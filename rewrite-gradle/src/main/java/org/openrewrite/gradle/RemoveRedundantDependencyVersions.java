@@ -328,6 +328,8 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                             }.visitNonNull(tree, ctx);
 
                             tree = removeRedundantPins().visitNonNull(tree, ctx);
+                            // Duplicates are compared after managed versions are removed, as removing a version can
+                            // make two declarations identical
                             J visited = super.visit(tree, ctx);
                             J after = visited == null ? null : withoutDuplicates(visited, ctx);
                             return after == original || !(after instanceof JavaSourceFile) ? after :
@@ -541,9 +543,6 @@ public class RemoveRedundantDependencyVersions extends Recipe {
         return boms.values();
     }
 
-    /**
-     * Runs after managed versions are removed, so that declarations which that leaves identical go in the same cycle.
-     */
     private J withoutDuplicates(J sourceFile, ExecutionContext ctx) {
         return new JavaVisitor<ExecutionContext>() {
             @Override
