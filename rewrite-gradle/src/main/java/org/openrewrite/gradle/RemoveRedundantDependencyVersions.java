@@ -216,36 +216,32 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                 public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
                                     J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
                                     if ("dependencies".equals(m.getSimpleName())) {
-                                        // Gradle tolerates multiple declarations of the same dependency, but only the one with the newest version is used
-                                        List<DeclaredDependency> declared = new ArrayList<>();
+                                        // Gradle tolerates multiple declarations of the same dependency in a configuration, but only the one with the newest version is used
+                                        // Filter out duplicates
+                                        Map<String, Map<GroupArtifact, List<GradleDependency>>> declarations = new HashMap<>();
                                         new JavaIsoVisitor<ExecutionContext>() {
                                             @Override
                                             public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext executionContext) {
                                                 J.MethodInvocation m1 = super.visitMethodInvocation(method, executionContext);
-                                                new GradleDependency.Matcher()
-                                                        .groupId(groupPattern)
-                                                        .artifactId(artifactPattern)
-                                                        .get(getCursor())
-                                                        .ifPresent(it -> {
-                                                            Dependency requested = it.getResolvedDependency().getRequested();
-                                                            declared.add(new DeclaredDependency(it.getConfigurationName(), requested.getGav().asGroupArtifact(),
-                                                                    requested.getVersion(), requested.getClassifier(), requested.getType(), it.isPlatform(), m1));
-                                                        });
+                                                new GradleDependency.Matcher().groupId(groupPattern).artifactId(artifactPattern).get(getCursor()).ifPresent(it -> {
+                                                    if (it.getResolvedDependency().getRequested().getVersion() != null) {
+                                                        declarations.computeIfAbsent(it.getConfigurationName(), configuration -> new HashMap<>())
+                                                                .computeIfAbsent(it.getResolvedDependency().getGav().asGroupArtifact(), groupArtifact -> new ArrayList<>())
+                                                                .add(it);
+                                                    }
+                                                });
                                                 return m1;
                                             }
                                         }.visit(m.getArguments().get(0), ctx, getCursor());
 
-                                        for (int i = 0; i < declared.size(); i++) {
-                                            DeclaredDependency candidate = declared.get(i);
-                                            for (int j = 0; j < declared.size(); j++) {
-                                                if (i != j && isRedundant(candidate, declared.get(j), j < i)) {
-                                                    statementsToRemove.add(candidate.getDeclaration());
-                                                    if (!Objects.equals(candidate.getVersion(), declared.get(j).getVersion())) {
-                                                        removedDeclarations.computeIfAbsent(candidate.getConfiguration(), k -> new HashSet<>())
-                                                                .add(new GroupArtifactVersion(candidate.getGa().getGroupId(), candidate.getGa().getArtifactId(), candidate.getVersion()));
-                                                    }
-                                                    break;
-                                                }
+                                        for (Map<GroupArtifact, List<GradleDependency>> configurationDeclarations : declarations.values()) {
+                                            for (List<GradleDependency> sameDependency : configurationDeclarations.values()) {
+                                                sameDependency.stream()
+                                                        .sorted((d1, d2) -> VERSION_COMPARATOR.compare(
+                                                                d2.getResolvedDependency().getRequested().getVersion(),
+                                                                d1.getResolvedDependency().getRequested().getVersion()))
+                                                        .skip(1)
+                                                        .forEach(redundant -> statementsToRemove.add(redundant.getTree()));
                                             }
                                         }
                                     } else if ("constraints".equals(m.getSimpleName())) {
@@ -299,25 +295,6 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                                         return null;
                                     }
                                     return r;
-                                }
-
-                                /**
-                                 * Only declarations in the same configuration are compared, as the same module in another configuration
-                                 * lands on different classpaths. A missing version adds nothing, and among equal versions the first
-                                 * declaration is kept.
-                                 */
-                                private boolean isRedundant(DeclaredDependency candidate, DeclaredDependency other, boolean otherDeclaredFirst) {
-                                    if (!candidate.getConfiguration().equals(other.getConfiguration()) ||
-                                        !candidate.getGa().equals(other.getGa()) ||
-                                        !Objects.equals(candidate.getClassifier(), other.getClassifier()) ||
-                                        !Objects.equals(candidate.getType(), other.getType()) ||
-                                        candidate.isPlatform() != other.isPlatform()) {
-                                        return false;
-                                    }
-                                    int comparison = candidate.getVersion() == null ? (other.getVersion() == null ? 0 : 1) :
-                                            other.getVersion() == null ? -1 :
-                                                    VERSION_COMPARATOR.compare(null, other.getVersion(), candidate.getVersion());
-                                    return comparison > 0 || (comparison == 0 && otherDeclaredFirst);
                                 }
 
                                 private boolean isDependencyManagementMethod(String methodName) {
@@ -552,24 +529,6 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                     }
                 }
         );
-    }
-
-    @Value
-    private static class DeclaredDependency {
-        String configuration;
-        GroupArtifact ga;
-
-        @Nullable
-        String version;
-
-        @Nullable
-        String classifier;
-
-        @Nullable
-        String type;
-
-        boolean platform;
-        J.MethodInvocation declaration;
     }
 
     static @Nullable String managedVersion(GroupArtifact ga, Collection<ResolvedPom> boms) {
