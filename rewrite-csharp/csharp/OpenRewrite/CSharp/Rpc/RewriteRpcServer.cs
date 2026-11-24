@@ -1796,7 +1796,7 @@ public class RewriteRpcServer
         var tree = await GetObjectFromRemoteAsync(request.TreeId, request.SourceFileType);
         var cursor = await GetCursorFromRemoteAsync(request.CursorIds, request.SourceFileType);
 
-        var result = visitor.Visit(tree, ctx, cursor);
+        var result = LineEndings.Preserve(tree, visitor.Visit(tree, ctx, cursor));
 
         var modified = !ReferenceEquals(tree, result);
         if (result == null)
@@ -1886,7 +1886,7 @@ public class RewriteRpcServer
             var visitor = VisitorFor(item.Visitor, ctx);
 
             var visitStart = sw.ElapsedMilliseconds;
-            var result = visitor.Visit(tree, ctx, cursor);
+            var result = LineEndings.Preserve(tree, visitor.Visit(tree, ctx, cursor));
             visitMs += sw.ElapsedMilliseconds - visitStart;
 
             var modified = !ReferenceEquals(tree, result);
