@@ -54,3 +54,10 @@
 *.war           binary
 *.ear           binary
 *.rar           binary
+
+# Generated files, collapsed in GitHub diffs and excluded from language statistics
+**/internal/grammar/**                      linguist-generated
+**/internal/grammar/XMLParserBase.java      -linguist-generated
+**/src/main/antlr/*.tokens                  linguist-generated
+rewrite-csharp/csharp/OpenRewrite/Xml/Grammar/**  linguist-generated
+**/META-INF/rewrite/recipes.csv             linguist-generated
