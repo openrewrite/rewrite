@@ -522,6 +522,42 @@ platform type. Python is the exception that proves the mechanism is representati
 linguistic: its parser reuses `JavaType.MultiCatch`, the node Java has for a multicatch parameter, to
 hold a union — so a union is storable there and nowhere else.
 
+## What a recipe can address
+
+`TypeUtils` answers questions, but a recipe reaches a type or a method through a pattern — a
+`TypeMatcher`, which is what `FindTypes` and `ChangeType` are built on, or a `MethodMatcher`. The
+pattern is a fully qualified name, and the author writes it after reading the language, not after
+reading the model. So the question is whether a pattern built from the compiler's own name reaches
+what the parse stored. This is the one question with no compiler to disagree with: the oracle is the
+compiler's names, and the claim under test is that a pattern written from them arrives.
+
+| | `TypeMatcher` on the compiler's name reaches nothing |
+|---|---|
+| Java (control) | 0 of 23 sources |
+| Kotlin | 9 names |
+
+The control reaching everything is what makes the Kotlin result readable. Eight of the nine are one
+cause, and it is the recipe-facing face of the `Primitive` enum:
+
+    a TypeMatcher on the compiler's name for aByte reaches nothing: kotlin.Byte
+        stored as Primitive byte
+
+`kotlin.Byte`, `kotlin.Char`, `kotlin.Double`, `kotlin.Int`, `kotlin.Long`, `kotlin.Short` and
+`kotlin.Unit` are the names Kotlin gives those types and the names a reader of the source would
+write. Each is stored as a `JavaType.Primitive`, whose name is `byte`, `char`, `int`, `void`. No
+pattern a recipe author could write from the language reaches them. The ninth, a source-declared
+`Readable` stored as `Class Readable`, is unexplained and is not claimed as the same cause.
+
+`MethodMatcher` is asked the same way, from the compiler's names for the owner, the method and its
+parameters, in two forms: the exact signature and a loose `(..)`. A failure of the loose form means
+the owner or the name is wrong, and of the exact form alone that the parameter types are. The
+control reaches every method by both, which validates the form — and it took two corrections to get
+there. Asking about the first stored method of a name compared a pattern for one overload against
+another, so every overloaded name looked broken; and the signature of a generic method is not
+expressible at all, since the pattern syntax has no spelling for a type variable and erasing it to
+its bound would name a different type, which is why the project's own recipes reach such a method
+with `(..)`.
+
 ## Not yet measured
 
 **Editing and printing.** Every fact above is about what the model *answers*, which is what a recipe
