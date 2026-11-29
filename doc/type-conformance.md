@@ -485,10 +485,22 @@ model's nodes. Every predicate divergence then carries whether its operands were
 | C# | 14 | 38 | **23** | 13 | 88 |
 | | 144 | 280 | **673** | 96 | 1,193 |
 
+**Every count here is a lower bound.** A fact exists only where a source asks for it, and a shape
+difference registers only where the vocabulary has a word for it: this one carries kind, arity and
+nullability, so a wrong element type, a channel's direction, a variance annotation or a refinement
+passes unseen. A richer corpus and a richer vocabulary would both raise every column. The one thing
+that could inflate a count instead is an error in the harness, and the control bounds that at three
+facts across twenty-three sources with no shape difference at all.
+
 **Faithful means the parse reached the node intended for the construct**, not that nothing was lost
 inside it. The model has one array node for a Go slice and a Go array, so a source mixing them is
-faithful by this test and collapsed by its identity facts instead. The test is necessary, not
-sufficient, and the 673 is an upper bound on the irreducible rather than a measurement of it.
+faithful by this test and collapsed by its identity facts instead.
+
+So the 673 carries two bounds in opposite directions, and they answer different questions. As a
+share of these 1,193 facts it is an upper bound, because a type with the right kind and lossy
+insides is counted faithful and its divergence charged to the relation when the parse may deserve
+it. As a count of the irreducible itself it is a lower bound, because the corpus and the vocabulary
+only reach so far. The number to expect from more work is larger, not smaller.
 
 **673 facts rest on a type the parse recorded faithfully and are still answered wrongly.** No fix to
 a mapper reaches them: the parse did its job, and the rule attached to the node it correctly chose is
@@ -521,8 +533,9 @@ exposure is larger than measured, not smaller.
 nullability, which is enough to say whether the parse reached the intended node. It does not descend:
 a Go map flattened to a class is caught, because there is no map node, but a type whose own shape is
 right and whose element, key or parameter types are wrong is not. Each language's correspondence to
-the model's nodes is also a documented judgement rather than a measurement, so the 673 is an upper
-bound on the irreducible.
+the model's nodes is also a documented judgement rather than a measurement. Descending into
+component types is the work that would tighten the partition; more corpus is the work that would
+raise the totals.
 
 ## What configuration a parse runs under
 
