@@ -124,6 +124,51 @@ class GradlePluginTest implements RewriteTest {
         }
 
         @Test
+        void externalPluginApplyFalseWithoutVersion() {
+            rewriteRun(
+              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
+              buildGradle(
+                """
+                  plugins {
+                      id "org.openrewrite.rewrite" apply false
+                  }
+                  """,
+                """
+                  plugins {
+                      /*~~(org.openrewrite.rewrite:null:false)~~>*/id "org.openrewrite.rewrite" apply false
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void aliasApplyFalse() {
+            rewriteRun(
+              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
+              toml(
+                """
+                  [plugins]
+                  openrewrite = { id = "org.openrewrite.rewrite", version = "7.0.0" }
+                  """,
+                spec -> spec.path("gradle/libs.versions.toml")
+              ),
+              buildGradle(
+                """
+                  plugins {
+                      alias libs.plugins.openrewrite apply false
+                  }
+                  """,
+                """
+                  plugins {
+                      /*~~(null:null:false)~~>*/alias libs.plugins.openrewrite apply false
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
         void apply() {
             rewriteRun(
               spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree())))),
@@ -471,6 +516,70 @@ class GradlePluginTest implements RewriteTest {
                 """
                   plugins {
                       /*~~(org.openrewrite.rewrite:7.0.0:false)~~>*/id("org.openrewrite.rewrite") version "7.0.0" apply false
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void externalPluginApplyFalseWithoutVersion() {
+            rewriteRun(
+              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
+              buildGradleKts(
+                """
+                  plugins {
+                      id("org.openrewrite.rewrite") apply false
+                  }
+                  """,
+                """
+                  plugins {
+                      /*~~(org.openrewrite.rewrite:null:false)~~>*/id("org.openrewrite.rewrite") apply false
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void aliasApplyFalse() {
+            rewriteRun(
+              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
+              toml(
+                """
+                  [plugins]
+                  openrewrite = { id = "org.openrewrite.rewrite", version = "7.0.0" }
+                  """,
+                spec -> spec.path("gradle/libs.versions.toml")
+              ),
+              buildGradleKts(
+                """
+                  plugins {
+                      alias(libs.plugins.openrewrite) apply false
+                  }
+                  """,
+                """
+                  plugins {
+                      /*~~(null:null:false)~~>*/alias(libs.plugins.openrewrite) apply false
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void kotlinPluginApplyFalseWithoutVersion() {
+            rewriteRun(
+              spec -> spec.recipe(RewriteTest.toRecipe(() -> new GradlePlugin.Matcher().asVisitor(plugin -> SearchResult.found(plugin.getTree(), plugin.getPluginId() + ":" + plugin.getVersion() + ":" + plugin.isApplied())))),
+              buildGradleKts(
+                """
+                  plugins {
+                      kotlin("jvm") apply false
+                  }
+                  """,
+                """
+                  plugins {
+                      /*~~(org.jetbrains.kotlin.jvm:null:false)~~>*/kotlin("jvm") apply false
                   }
                   """
               )
