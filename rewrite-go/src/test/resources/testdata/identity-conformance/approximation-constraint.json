@@ -1,0 +1,62 @@
+{
+  "feature": "a constraint admitting an underlying type",
+  "declarations": [
+    "Approx",
+    "Exact",
+    "Name",
+    "name",
+    "plain"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "Approx|Exact": false,
+    "Approx|Name": false,
+    "Approx|name": false,
+    "Approx|plain": false,
+    "Exact|Name": false,
+    "Exact|name": false,
+    "Exact|plain": false,
+    "Name|name": true,
+    "Name|plain": false,
+    "name|plain": false
+  },
+  "nilAssignable": {
+    "Approx": true,
+    "Exact": true,
+    "Name": false,
+    "name": false,
+    "plain": false
+  },
+  "assignable": {
+    "Approx->Exact": false,
+    "Approx->Name": false,
+    "Approx->name": false,
+    "Approx->plain": false,
+    "Exact->Approx": true,
+    "Exact->Name": false,
+    "Exact->name": false,
+    "Exact->plain": false,
+    "Name->Approx": true,
+    "Name->Exact": false,
+    "Name->name": true,
+    "Name->plain": false,
+    "name->Approx": true,
+    "name->Exact": false,
+    "name->Name": true,
+    "name->plain": false,
+    "plain->Approx": true,
+    "plain->Exact": true,
+    "plain->Name": false,
+    "plain->name": false
+  },
+  "resolves": {
+    "Approx.AbsentMember": "",
+    "Exact.AbsentMember": "",
+    "Name.AbsentMember": "",
+    "name.AbsentMember": "",
+    "plain.AbsentMember": ""
+  },
+  "locals": {}
+}

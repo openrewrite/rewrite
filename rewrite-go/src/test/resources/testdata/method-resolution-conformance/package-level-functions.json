@@ -1,0 +1,47 @@
+{
+  "feature": "a function belonging to no type",
+  "declarations": [
+    "Free",
+    "Handler",
+    "handler",
+    "i"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "Free|Handler": false,
+    "Free|handler": false,
+    "Free|i": false,
+    "Handler|handler": true,
+    "Handler|i": false,
+    "handler|i": false
+  },
+  "nilAssignable": {
+    "Free": true,
+    "Handler": true,
+    "handler": true,
+    "i": false
+  },
+  "assignable": {
+    "Free->Handler": true,
+    "Free->handler": true,
+    "Free->i": false,
+    "Handler->Free": true,
+    "Handler->handler": true,
+    "Handler->i": false,
+    "handler->Free": true,
+    "handler->Handler": true,
+    "handler->i": false,
+    "i->Free": false,
+    "i->Handler": false,
+    "i->handler": false
+  },
+  "resolves": {
+    "Free.AbsentMember": "",
+    "Handler.AbsentMember": "",
+    "handler.AbsentMember": "",
+    "i.AbsentMember": ""
+  },
+  "locals": {}
+}

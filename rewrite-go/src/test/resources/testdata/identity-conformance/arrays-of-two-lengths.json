@@ -1,0 +1,26 @@
+{
+  "feature": "arrays-of-two-lengths",
+  "declarations": [
+    "four",
+    "three"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "four|three": false
+  },
+  "nilAssignable": {
+    "four": false,
+    "three": false
+  },
+  "assignable": {
+    "four->three": false,
+    "three->four": false
+  },
+  "resolves": {
+    "four.AbsentMember": "",
+    "three.AbsentMember": ""
+  },
+  "locals": {}
+}

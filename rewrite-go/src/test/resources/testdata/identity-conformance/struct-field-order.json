@@ -1,0 +1,32 @@
+{
+  "feature": "struct-field-order",
+  "declarations": [
+    "xy",
+    "yx"
+  ],
+  "members": [
+    "AbsentMember",
+    "X",
+    "Y"
+  ],
+  "identical": {
+    "xy|yx": false
+  },
+  "nilAssignable": {
+    "xy": false,
+    "yx": false
+  },
+  "assignable": {
+    "xy->yx": false,
+    "yx->xy": false
+  },
+  "resolves": {
+    "xy.AbsentMember": "",
+    "xy.X": "",
+    "xy.Y": "",
+    "yx.AbsentMember": "",
+    "yx.X": "",
+    "yx.Y": ""
+  },
+  "locals": {}
+}

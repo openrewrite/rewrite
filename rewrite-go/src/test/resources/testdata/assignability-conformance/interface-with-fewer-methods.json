@@ -1,0 +1,74 @@
+{
+  "feature": "interface-with-fewer-methods",
+  "declarations": [
+    "ReadWriter",
+    "Reader",
+    "other",
+    "r",
+    "rw"
+  ],
+  "members": [
+    "AbsentMember",
+    "Read",
+    "Write"
+  ],
+  "identical": {
+    "ReadWriter|Reader": false,
+    "ReadWriter|other": false,
+    "ReadWriter|r": false,
+    "ReadWriter|rw": true,
+    "Reader|other": false,
+    "Reader|r": true,
+    "Reader|rw": false,
+    "other|r": false,
+    "other|rw": false,
+    "r|rw": false
+  },
+  "nilAssignable": {
+    "ReadWriter": true,
+    "Reader": true,
+    "other": false,
+    "r": true,
+    "rw": true
+  },
+  "assignable": {
+    "ReadWriter->Reader": true,
+    "ReadWriter->other": false,
+    "ReadWriter->r": true,
+    "ReadWriter->rw": true,
+    "Reader->ReadWriter": false,
+    "Reader->other": false,
+    "Reader->r": true,
+    "Reader->rw": false,
+    "other->ReadWriter": false,
+    "other->Reader": false,
+    "other->r": false,
+    "other->rw": false,
+    "r->ReadWriter": false,
+    "r->Reader": true,
+    "r->other": false,
+    "r->rw": false,
+    "rw->ReadWriter": true,
+    "rw->Reader": true,
+    "rw->other": false,
+    "rw->r": true
+  },
+  "resolves": {
+    "ReadWriter.AbsentMember": "",
+    "ReadWriter.Read": "conformance.ReadWriter",
+    "ReadWriter.Write": "conformance.ReadWriter",
+    "Reader.AbsentMember": "",
+    "Reader.Read": "conformance.Reader",
+    "Reader.Write": "",
+    "other.AbsentMember": "",
+    "other.Read": "",
+    "other.Write": "",
+    "r.AbsentMember": "",
+    "r.Read": "conformance.Reader",
+    "r.Write": "",
+    "rw.AbsentMember": "",
+    "rw.Read": "conformance.ReadWriter",
+    "rw.Write": "conformance.ReadWriter"
+  },
+  "locals": {}
+}

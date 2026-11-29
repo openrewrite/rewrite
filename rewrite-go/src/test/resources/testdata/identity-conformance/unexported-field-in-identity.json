@@ -1,0 +1,32 @@
+{
+  "feature": "unexported-field-in-identity",
+  "declarations": [
+    "exported",
+    "unexported"
+  ],
+  "members": [
+    "AbsentMember",
+    "X",
+    "x"
+  ],
+  "identical": {
+    "exported|unexported": false
+  },
+  "nilAssignable": {
+    "exported": false,
+    "unexported": false
+  },
+  "assignable": {
+    "exported->unexported": false,
+    "unexported->exported": false
+  },
+  "resolves": {
+    "exported.AbsentMember": "",
+    "exported.X": "",
+    "exported.x": "",
+    "unexported.AbsentMember": "",
+    "unexported.X": "",
+    "unexported.x": ""
+  },
+  "locals": {}
+}

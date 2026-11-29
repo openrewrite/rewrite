@@ -1,0 +1,68 @@
+{
+  "feature": "the comparable constraint",
+  "declarations": [
+    "Key",
+    "Set",
+    "byInt",
+    "byString",
+    "s"
+  ],
+  "members": [
+    "AbsentMember",
+    "members"
+  ],
+  "identical": {
+    "Key|Set": false,
+    "Key|byInt": false,
+    "Key|byString": false,
+    "Key|s": false,
+    "Set|byInt": false,
+    "Set|byString": false,
+    "Set|s": false,
+    "byInt|byString": false,
+    "byInt|s": false,
+    "byString|s": false
+  },
+  "nilAssignable": {
+    "Key": true,
+    "Set": false,
+    "byInt": false,
+    "byString": false,
+    "s": false
+  },
+  "assignable": {
+    "Key->Set": false,
+    "Key->byInt": false,
+    "Key->byString": false,
+    "Key->s": false,
+    "Set->Key": false,
+    "Set->byInt": false,
+    "Set->byString": false,
+    "Set->s": false,
+    "byInt->Key": false,
+    "byInt->Set": false,
+    "byInt->byString": false,
+    "byInt->s": false,
+    "byString->Key": false,
+    "byString->Set": false,
+    "byString->byInt": false,
+    "byString->s": false,
+    "s->Key": true,
+    "s->Set": false,
+    "s->byInt": false,
+    "s->byString": false
+  },
+  "resolves": {
+    "Key.AbsentMember": "",
+    "Key.members": "",
+    "Set.AbsentMember": "",
+    "Set.members": "conformance.Set",
+    "byInt.AbsentMember": "",
+    "byInt.members": "conformance.Set",
+    "byString.AbsentMember": "",
+    "byString.members": "conformance.Set",
+    "s.AbsentMember": "",
+    "s.members": ""
+  },
+  "locals": {}
+}

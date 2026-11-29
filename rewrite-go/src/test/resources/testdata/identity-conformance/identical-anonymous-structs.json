@@ -1,0 +1,43 @@
+{
+  "feature": "identical-anonymous-structs",
+  "declarations": [
+    "a",
+    "b",
+    "other"
+  ],
+  "members": [
+    "A",
+    "AbsentMember",
+    "X"
+  ],
+  "identical": {
+    "a|b": true,
+    "a|other": false,
+    "b|other": false
+  },
+  "nilAssignable": {
+    "a": false,
+    "b": false,
+    "other": false
+  },
+  "assignable": {
+    "a->b": true,
+    "a->other": false,
+    "b->a": true,
+    "b->other": false,
+    "other->a": false,
+    "other->b": false
+  },
+  "resolves": {
+    "a.A": "",
+    "a.AbsentMember": "",
+    "a.X": "",
+    "b.A": "",
+    "b.AbsentMember": "",
+    "b.X": "",
+    "other.A": "",
+    "other.AbsentMember": "",
+    "other.X": ""
+  },
+  "locals": {}
+}

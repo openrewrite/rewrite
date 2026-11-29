@@ -1,0 +1,71 @@
+{
+  "feature": "one method promoted at two different depths",
+  "declarations": [
+    "Deep",
+    "Middle",
+    "Outer",
+    "Shallow",
+    "outer"
+  ],
+  "members": [
+    "AbsentMember",
+    "Get"
+  ],
+  "identical": {
+    "Deep|Middle": false,
+    "Deep|Outer": false,
+    "Deep|Shallow": false,
+    "Deep|outer": false,
+    "Middle|Outer": false,
+    "Middle|Shallow": false,
+    "Middle|outer": false,
+    "Outer|Shallow": false,
+    "Outer|outer": true,
+    "Shallow|outer": false
+  },
+  "nilAssignable": {
+    "Deep": false,
+    "Middle": false,
+    "Outer": false,
+    "Shallow": false,
+    "outer": false
+  },
+  "assignable": {
+    "Deep->Middle": false,
+    "Deep->Outer": false,
+    "Deep->Shallow": false,
+    "Deep->outer": false,
+    "Middle->Deep": false,
+    "Middle->Outer": false,
+    "Middle->Shallow": false,
+    "Middle->outer": false,
+    "Outer->Deep": false,
+    "Outer->Middle": false,
+    "Outer->Shallow": false,
+    "Outer->outer": true,
+    "Shallow->Deep": false,
+    "Shallow->Middle": false,
+    "Shallow->Outer": false,
+    "Shallow->outer": false,
+    "outer->Deep": false,
+    "outer->Middle": false,
+    "outer->Outer": true,
+    "outer->Shallow": false
+  },
+  "resolves": {
+    "Deep.AbsentMember": "",
+    "Deep.Get": "conformance.Deep",
+    "Middle.AbsentMember": "",
+    "Middle.Get": "conformance.Deep",
+    "Outer.AbsentMember": "",
+    "Outer.Get": "conformance.Shallow",
+    "Shallow.AbsentMember": "",
+    "Shallow.Get": "conformance.Shallow",
+    "outer.AbsentMember": "",
+    "outer.Get": "conformance.Shallow"
+  },
+  "locals": {
+    "d": "Deep",
+    "s": "Shallow"
+  }
+}

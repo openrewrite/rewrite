@@ -1,0 +1,70 @@
+{
+  "feature": "structural-satisfaction",
+  "declarations": [
+    "Store",
+    "impl",
+    "memory",
+    "other",
+    "store"
+  ],
+  "members": [
+    "AbsentMember",
+    "Get"
+  ],
+  "identical": {
+    "Store|impl": false,
+    "Store|memory": false,
+    "Store|other": false,
+    "Store|store": true,
+    "impl|memory": true,
+    "impl|other": false,
+    "impl|store": false,
+    "memory|other": false,
+    "memory|store": false,
+    "other|store": false
+  },
+  "nilAssignable": {
+    "Store": true,
+    "impl": false,
+    "memory": false,
+    "other": false,
+    "store": true
+  },
+  "assignable": {
+    "Store->impl": false,
+    "Store->memory": false,
+    "Store->other": false,
+    "Store->store": true,
+    "impl->Store": true,
+    "impl->memory": true,
+    "impl->other": false,
+    "impl->store": true,
+    "memory->Store": true,
+    "memory->impl": true,
+    "memory->other": false,
+    "memory->store": true,
+    "other->Store": false,
+    "other->impl": false,
+    "other->memory": false,
+    "other->store": false,
+    "store->Store": true,
+    "store->impl": false,
+    "store->memory": false,
+    "store->other": false
+  },
+  "resolves": {
+    "Store.AbsentMember": "",
+    "Store.Get": "conformance.Store",
+    "impl.AbsentMember": "",
+    "impl.Get": "conformance.memory",
+    "memory.AbsentMember": "",
+    "memory.Get": "conformance.memory",
+    "other.AbsentMember": "",
+    "other.Get": "",
+    "store.AbsentMember": "",
+    "store.Get": "conformance.Store"
+  },
+  "locals": {
+    "m": "impl"
+  }
+}

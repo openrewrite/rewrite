@@ -1,0 +1,57 @@
+{
+  "feature": "unexported-interface-method",
+  "declarations": [
+    "allowed",
+    "imitator",
+    "mine",
+    "sealed"
+  ],
+  "members": [
+    "AbsentMember",
+    "Get",
+    "secret"
+  ],
+  "identical": {
+    "allowed|imitator": false,
+    "allowed|mine": false,
+    "allowed|sealed": false,
+    "imitator|mine": true,
+    "imitator|sealed": false,
+    "mine|sealed": false
+  },
+  "nilAssignable": {
+    "allowed": false,
+    "imitator": false,
+    "mine": false,
+    "sealed": true
+  },
+  "assignable": {
+    "allowed->imitator": false,
+    "allowed->mine": false,
+    "allowed->sealed": true,
+    "imitator->allowed": false,
+    "imitator->mine": true,
+    "imitator->sealed": false,
+    "mine->allowed": false,
+    "mine->imitator": true,
+    "mine->sealed": false,
+    "sealed->allowed": false,
+    "sealed->imitator": false,
+    "sealed->mine": false
+  },
+  "resolves": {
+    "allowed.AbsentMember": "",
+    "allowed.Get": "example.com/shop/store.Allowed",
+    "allowed.secret": "",
+    "imitator.AbsentMember": "",
+    "imitator.Get": "conformance.imitator",
+    "imitator.secret": "conformance.imitator",
+    "mine.AbsentMember": "",
+    "mine.Get": "conformance.imitator",
+    "mine.secret": "conformance.imitator",
+    "sealed.AbsentMember": "",
+    "sealed.Get": "example.com/shop/store.Sealed",
+    "sealed.secret": ""
+  },
+  "locals": {}
+}

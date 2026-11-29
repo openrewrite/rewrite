@@ -1,0 +1,52 @@
+{
+  "feature": "embedding-struct-and-embedded",
+  "declarations": [
+    "Inner",
+    "Outer",
+    "inner",
+    "outer"
+  ],
+  "members": [
+    "AbsentMember",
+    "X"
+  ],
+  "identical": {
+    "Inner|Outer": false,
+    "Inner|inner": true,
+    "Inner|outer": false,
+    "Outer|inner": false,
+    "Outer|outer": true,
+    "inner|outer": false
+  },
+  "nilAssignable": {
+    "Inner": false,
+    "Outer": false,
+    "inner": false,
+    "outer": false
+  },
+  "assignable": {
+    "Inner->Outer": false,
+    "Inner->inner": true,
+    "Inner->outer": false,
+    "Outer->Inner": false,
+    "Outer->inner": false,
+    "Outer->outer": true,
+    "inner->Inner": true,
+    "inner->Outer": false,
+    "inner->outer": false,
+    "outer->Inner": false,
+    "outer->Outer": true,
+    "outer->inner": false
+  },
+  "resolves": {
+    "Inner.AbsentMember": "",
+    "Inner.X": "conformance.Inner",
+    "Outer.AbsentMember": "",
+    "Outer.X": "conformance.Inner",
+    "inner.AbsentMember": "",
+    "inner.X": "conformance.Inner",
+    "outer.AbsentMember": "",
+    "outer.X": "conformance.Inner"
+  },
+  "locals": {}
+}

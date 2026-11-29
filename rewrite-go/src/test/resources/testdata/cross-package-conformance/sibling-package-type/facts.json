@@ -1,0 +1,54 @@
+{
+  "feature": "sibling-package-type",
+  "declarations": [
+    "declared",
+    "fromPackage",
+    "local",
+    "mine"
+  ],
+  "members": [
+    "AbsentMember",
+    "Get"
+  ],
+  "identical": {
+    "declared|fromPackage": false,
+    "declared|local": false,
+    "declared|mine": false,
+    "fromPackage|local": false,
+    "fromPackage|mine": false,
+    "local|mine": true
+  },
+  "nilAssignable": {
+    "declared": true,
+    "fromPackage": false,
+    "local": false,
+    "mine": false
+  },
+  "assignable": {
+    "declared->fromPackage": false,
+    "declared->local": false,
+    "declared->mine": false,
+    "fromPackage->declared": true,
+    "fromPackage->local": false,
+    "fromPackage->mine": false,
+    "local->declared": true,
+    "local->fromPackage": false,
+    "local->mine": true,
+    "mine->declared": true,
+    "mine->fromPackage": false,
+    "mine->local": true
+  },
+  "resolves": {
+    "declared.AbsentMember": "",
+    "declared.Get": "example.com/shop/store.Store",
+    "fromPackage.AbsentMember": "",
+    "fromPackage.Get": "example.com/shop/store.Memory",
+    "local.AbsentMember": "",
+    "local.Get": "conformance.local",
+    "mine.AbsentMember": "",
+    "mine.Get": "conformance.local"
+  },
+  "locals": {
+    "l": "local"
+  }
+}

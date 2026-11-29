@@ -1,0 +1,47 @@
+{
+  "feature": "function-types-one-signature",
+  "declarations": [
+    "Handler",
+    "anonymous",
+    "named",
+    "other"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "Handler|anonymous": false,
+    "Handler|named": true,
+    "Handler|other": false,
+    "anonymous|named": false,
+    "anonymous|other": false,
+    "named|other": false
+  },
+  "nilAssignable": {
+    "Handler": true,
+    "anonymous": true,
+    "named": true,
+    "other": false
+  },
+  "assignable": {
+    "Handler->anonymous": true,
+    "Handler->named": true,
+    "Handler->other": false,
+    "anonymous->Handler": true,
+    "anonymous->named": true,
+    "anonymous->other": false,
+    "named->Handler": true,
+    "named->anonymous": true,
+    "named->other": false,
+    "other->Handler": false,
+    "other->anonymous": false,
+    "other->named": false
+  },
+  "resolves": {
+    "Handler.AbsentMember": "",
+    "anonymous.AbsentMember": "",
+    "named.AbsentMember": "",
+    "other.AbsentMember": ""
+  },
+  "locals": {}
+}

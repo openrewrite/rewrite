@@ -1,0 +1,52 @@
+{
+  "feature": "pointer-receiver-method-set",
+  "declarations": [
+    "Store",
+    "impl",
+    "memory",
+    "store"
+  ],
+  "members": [
+    "AbsentMember",
+    "Get"
+  ],
+  "identical": {
+    "Store|impl": false,
+    "Store|memory": false,
+    "Store|store": true,
+    "impl|memory": true,
+    "impl|store": false,
+    "memory|store": false
+  },
+  "nilAssignable": {
+    "Store": true,
+    "impl": false,
+    "memory": false,
+    "store": true
+  },
+  "assignable": {
+    "Store->impl": false,
+    "Store->memory": false,
+    "Store->store": true,
+    "impl->Store": false,
+    "impl->memory": true,
+    "impl->store": false,
+    "memory->Store": false,
+    "memory->impl": true,
+    "memory->store": false,
+    "store->Store": true,
+    "store->impl": false,
+    "store->memory": false
+  },
+  "resolves": {
+    "Store.AbsentMember": "",
+    "Store.Get": "conformance.Store",
+    "impl.AbsentMember": "",
+    "impl.Get": "conformance.memory",
+    "memory.AbsentMember": "",
+    "memory.Get": "conformance.memory",
+    "store.AbsentMember": "",
+    "store.Get": "conformance.Store"
+  },
+  "locals": {}
+}

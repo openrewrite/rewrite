@@ -1,0 +1,29 @@
+{
+  "feature": "struct-tag-difference",
+  "declarations": [
+    "plain",
+    "tagged"
+  ],
+  "members": [
+    "AbsentMember",
+    "X"
+  ],
+  "identical": {
+    "plain|tagged": false
+  },
+  "nilAssignable": {
+    "plain": false,
+    "tagged": false
+  },
+  "assignable": {
+    "plain->tagged": false,
+    "tagged->plain": false
+  },
+  "resolves": {
+    "plain.AbsentMember": "",
+    "plain.X": "",
+    "tagged.AbsentMember": "",
+    "tagged.X": ""
+  },
+  "locals": {}
+}

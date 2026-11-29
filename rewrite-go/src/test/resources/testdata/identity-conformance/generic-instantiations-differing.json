@@ -1,0 +1,39 @@
+{
+  "feature": "generic-instantiations-differing",
+  "declarations": [
+    "Box",
+    "ints",
+    "strings"
+  ],
+  "members": [
+    "AbsentMember",
+    "v"
+  ],
+  "identical": {
+    "Box|ints": false,
+    "Box|strings": false,
+    "ints|strings": false
+  },
+  "nilAssignable": {
+    "Box": false,
+    "ints": false,
+    "strings": false
+  },
+  "assignable": {
+    "Box->ints": false,
+    "Box->strings": false,
+    "ints->Box": false,
+    "ints->strings": false,
+    "strings->Box": false,
+    "strings->ints": false
+  },
+  "resolves": {
+    "Box.AbsentMember": "",
+    "Box.v": "conformance.Box",
+    "ints.AbsentMember": "",
+    "ints.v": "conformance.Box",
+    "strings.AbsentMember": "",
+    "strings.v": "conformance.Box"
+  },
+  "locals": {}
+}

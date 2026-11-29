@@ -1,0 +1,62 @@
+{
+  "feature": "an interface embedded through another interface",
+  "declarations": [
+    "Innermost",
+    "Middle",
+    "Outermost",
+    "out"
+  ],
+  "members": [
+    "AbsentMember",
+    "Deep",
+    "Mid",
+    "Out"
+  ],
+  "identical": {
+    "Innermost|Middle": false,
+    "Innermost|Outermost": false,
+    "Innermost|out": false,
+    "Middle|Outermost": false,
+    "Middle|out": false,
+    "Outermost|out": true
+  },
+  "nilAssignable": {
+    "Innermost": true,
+    "Middle": true,
+    "Outermost": true,
+    "out": true
+  },
+  "assignable": {
+    "Innermost->Middle": false,
+    "Innermost->Outermost": false,
+    "Innermost->out": false,
+    "Middle->Innermost": true,
+    "Middle->Outermost": false,
+    "Middle->out": false,
+    "Outermost->Innermost": true,
+    "Outermost->Middle": true,
+    "Outermost->out": true,
+    "out->Innermost": true,
+    "out->Middle": true,
+    "out->Outermost": true
+  },
+  "resolves": {
+    "Innermost.AbsentMember": "",
+    "Innermost.Deep": "conformance.Innermost",
+    "Innermost.Mid": "",
+    "Innermost.Out": "",
+    "Middle.AbsentMember": "",
+    "Middle.Deep": "conformance.Innermost",
+    "Middle.Mid": "conformance.Middle",
+    "Middle.Out": "",
+    "Outermost.AbsentMember": "",
+    "Outermost.Deep": "conformance.Innermost",
+    "Outermost.Mid": "conformance.Middle",
+    "Outermost.Out": "conformance.Outermost",
+    "out.AbsentMember": "",
+    "out.Deep": "conformance.Innermost",
+    "out.Mid": "conformance.Middle",
+    "out.Out": "conformance.Outermost"
+  },
+  "locals": {}
+}

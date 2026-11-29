@@ -1,0 +1,26 @@
+{
+  "feature": "function-types-differing",
+  "declarations": [
+    "one",
+    "two"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "one|two": false
+  },
+  "nilAssignable": {
+    "one": true,
+    "two": true
+  },
+  "assignable": {
+    "one->two": false,
+    "two->one": false
+  },
+  "resolves": {
+    "one.AbsentMember": "",
+    "two.AbsentMember": ""
+  },
+  "locals": {}
+}

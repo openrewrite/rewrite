@@ -1,0 +1,35 @@
+{
+  "feature": "anonymous-structs-differing",
+  "declarations": [
+    "oneField",
+    "otherFields"
+  ],
+  "members": [
+    "A",
+    "AbsentMember",
+    "B",
+    "X"
+  ],
+  "identical": {
+    "oneField|otherFields": false
+  },
+  "nilAssignable": {
+    "oneField": false,
+    "otherFields": false
+  },
+  "assignable": {
+    "oneField->otherFields": false,
+    "otherFields->oneField": false
+  },
+  "resolves": {
+    "oneField.A": "",
+    "oneField.AbsentMember": "",
+    "oneField.B": "",
+    "oneField.X": "",
+    "otherFields.A": "",
+    "otherFields.AbsentMember": "",
+    "otherFields.B": "",
+    "otherFields.X": ""
+  },
+  "locals": {}
+}

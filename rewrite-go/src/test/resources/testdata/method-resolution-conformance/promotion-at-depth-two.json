@@ -1,0 +1,54 @@
+{
+  "feature": "a method promoted through two levels of embedding",
+  "declarations": [
+    "Deep",
+    "Middle",
+    "Outer",
+    "outer"
+  ],
+  "members": [
+    "AbsentMember",
+    "Get"
+  ],
+  "identical": {
+    "Deep|Middle": false,
+    "Deep|Outer": false,
+    "Deep|outer": false,
+    "Middle|Outer": false,
+    "Middle|outer": false,
+    "Outer|outer": true
+  },
+  "nilAssignable": {
+    "Deep": false,
+    "Middle": false,
+    "Outer": false,
+    "outer": false
+  },
+  "assignable": {
+    "Deep->Middle": false,
+    "Deep->Outer": false,
+    "Deep->outer": false,
+    "Middle->Deep": false,
+    "Middle->Outer": false,
+    "Middle->outer": false,
+    "Outer->Deep": false,
+    "Outer->Middle": false,
+    "Outer->outer": true,
+    "outer->Deep": false,
+    "outer->Middle": false,
+    "outer->Outer": true
+  },
+  "resolves": {
+    "Deep.AbsentMember": "",
+    "Deep.Get": "conformance.Deep",
+    "Middle.AbsentMember": "",
+    "Middle.Get": "conformance.Deep",
+    "Outer.AbsentMember": "",
+    "Outer.Get": "conformance.Deep",
+    "outer.AbsentMember": "",
+    "outer.Get": "conformance.Deep"
+  },
+  "locals": {
+    "d": "Deep"
+  }
+}

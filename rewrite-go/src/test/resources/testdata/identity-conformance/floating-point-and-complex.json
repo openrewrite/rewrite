@@ -1,0 +1,62 @@
+{
+  "feature": "the floating point and complex kinds",
+  "declarations": [
+    "c128",
+    "c64",
+    "f32",
+    "f64",
+    "i"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "c128|c64": false,
+    "c128|f32": false,
+    "c128|f64": false,
+    "c128|i": false,
+    "c64|f32": false,
+    "c64|f64": false,
+    "c64|i": false,
+    "f32|f64": false,
+    "f32|i": false,
+    "f64|i": false
+  },
+  "nilAssignable": {
+    "c128": false,
+    "c64": false,
+    "f32": false,
+    "f64": false,
+    "i": false
+  },
+  "assignable": {
+    "c128->c64": false,
+    "c128->f32": false,
+    "c128->f64": false,
+    "c128->i": false,
+    "c64->c128": false,
+    "c64->f32": false,
+    "c64->f64": false,
+    "c64->i": false,
+    "f32->c128": false,
+    "f32->c64": false,
+    "f32->f64": false,
+    "f32->i": false,
+    "f64->c128": false,
+    "f64->c64": false,
+    "f64->f32": false,
+    "f64->i": false,
+    "i->c128": false,
+    "i->c64": false,
+    "i->f32": false,
+    "i->f64": false
+  },
+  "resolves": {
+    "c128.AbsentMember": "",
+    "c64.AbsentMember": "",
+    "f32.AbsentMember": "",
+    "f64.AbsentMember": "",
+    "i.AbsentMember": ""
+  },
+  "locals": {}
+}

@@ -1,0 +1,26 @@
+{
+  "feature": "unsigned-and-signed",
+  "declarations": [
+    "s",
+    "u"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "s|u": false
+  },
+  "nilAssignable": {
+    "s": false,
+    "u": false
+  },
+  "assignable": {
+    "s->u": false,
+    "u->s": false
+  },
+  "resolves": {
+    "s.AbsentMember": "",
+    "u.AbsentMember": ""
+  },
+  "locals": {}
+}

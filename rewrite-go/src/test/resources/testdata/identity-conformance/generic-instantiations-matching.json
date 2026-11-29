@@ -1,0 +1,52 @@
+{
+  "feature": "generic-instantiations-matching",
+  "declarations": [
+    "Box",
+    "one",
+    "other",
+    "two"
+  ],
+  "members": [
+    "AbsentMember",
+    "v"
+  ],
+  "identical": {
+    "Box|one": false,
+    "Box|other": false,
+    "Box|two": false,
+    "one|other": false,
+    "one|two": true,
+    "other|two": false
+  },
+  "nilAssignable": {
+    "Box": false,
+    "one": false,
+    "other": false,
+    "two": false
+  },
+  "assignable": {
+    "Box->one": false,
+    "Box->other": false,
+    "Box->two": false,
+    "one->Box": false,
+    "one->other": false,
+    "one->two": true,
+    "other->Box": false,
+    "other->one": false,
+    "other->two": false,
+    "two->Box": false,
+    "two->one": true,
+    "two->other": false
+  },
+  "resolves": {
+    "Box.AbsentMember": "",
+    "Box.v": "conformance.Box",
+    "one.AbsentMember": "",
+    "one.v": "conformance.Box",
+    "other.AbsentMember": "",
+    "other.v": "conformance.Box",
+    "two.AbsentMember": "",
+    "two.v": "conformance.Box"
+  },
+  "locals": {}
+}

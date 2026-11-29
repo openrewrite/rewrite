@@ -1,0 +1,26 @@
+{
+  "feature": "top-type-to-value",
+  "declarations": [
+    "i",
+    "top"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "i|top": false
+  },
+  "nilAssignable": {
+    "i": false,
+    "top": true
+  },
+  "assignable": {
+    "i->top": true,
+    "top->i": false
+  },
+  "resolves": {
+    "i.AbsentMember": "",
+    "top.AbsentMember": ""
+  },
+  "locals": {}
+}

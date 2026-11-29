@@ -1,0 +1,47 @@
+{
+  "feature": "defined-type-over-slice",
+  "declarations": [
+    "Names",
+    "names",
+    "other",
+    "plain"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "Names|names": true,
+    "Names|other": false,
+    "Names|plain": false,
+    "names|other": false,
+    "names|plain": false,
+    "other|plain": false
+  },
+  "nilAssignable": {
+    "Names": true,
+    "names": true,
+    "other": true,
+    "plain": true
+  },
+  "assignable": {
+    "Names->names": true,
+    "Names->other": false,
+    "Names->plain": true,
+    "names->Names": true,
+    "names->other": false,
+    "names->plain": true,
+    "other->Names": false,
+    "other->names": false,
+    "other->plain": false,
+    "plain->Names": true,
+    "plain->names": true,
+    "plain->other": false
+  },
+  "resolves": {
+    "Names.AbsentMember": "",
+    "names.AbsentMember": "",
+    "other.AbsentMember": "",
+    "plain.AbsentMember": ""
+  },
+  "locals": {}
+}

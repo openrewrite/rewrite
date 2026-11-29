@@ -1,0 +1,59 @@
+{
+  "feature": "one type declared differently under two build constraints",
+  "declarations": [
+    "Backend",
+    "Store",
+    "active",
+    "declared"
+  ],
+  "members": [
+    "AbsentMember",
+    "Get",
+    "Registry"
+  ],
+  "identical": {
+    "Backend|Store": false,
+    "Backend|active": true,
+    "Backend|declared": false,
+    "Store|active": false,
+    "Store|declared": true,
+    "active|declared": false
+  },
+  "nilAssignable": {
+    "Backend": false,
+    "Store": true,
+    "active": false,
+    "declared": true
+  },
+  "assignable": {
+    "Backend->Store": true,
+    "Backend->active": true,
+    "Backend->declared": true,
+    "Store->Backend": false,
+    "Store->active": false,
+    "Store->declared": true,
+    "active->Backend": true,
+    "active->Store": true,
+    "active->declared": true,
+    "declared->Backend": false,
+    "declared->Store": true,
+    "declared->active": false
+  },
+  "resolves": {
+    "Backend.AbsentMember": "",
+    "Backend.Get": "conformance.Backend",
+    "Backend.Registry": "conformance.Backend",
+    "Store.AbsentMember": "",
+    "Store.Get": "conformance.Store",
+    "Store.Registry": "",
+    "active.AbsentMember": "",
+    "active.Get": "conformance.Backend",
+    "active.Registry": "conformance.Backend",
+    "declared.AbsentMember": "",
+    "declared.Get": "conformance.Store",
+    "declared.Registry": ""
+  },
+  "locals": {
+    "b": "Backend"
+  }
+}

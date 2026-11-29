@@ -1,0 +1,52 @@
+{
+  "feature": "two-named-structs-one-shape",
+  "declarations": [
+    "A",
+    "B",
+    "a",
+    "b"
+  ],
+  "members": [
+    "AbsentMember",
+    "X"
+  ],
+  "identical": {
+    "A|B": false,
+    "A|a": true,
+    "A|b": false,
+    "B|a": false,
+    "B|b": true,
+    "a|b": false
+  },
+  "nilAssignable": {
+    "A": false,
+    "B": false,
+    "a": false,
+    "b": false
+  },
+  "assignable": {
+    "A->B": false,
+    "A->a": true,
+    "A->b": false,
+    "B->A": false,
+    "B->a": false,
+    "B->b": true,
+    "a->A": true,
+    "a->B": false,
+    "a->b": false,
+    "b->A": false,
+    "b->B": true,
+    "b->a": false
+  },
+  "resolves": {
+    "A.AbsentMember": "",
+    "A.X": "conformance.A",
+    "B.AbsentMember": "",
+    "B.X": "conformance.B",
+    "a.AbsentMember": "",
+    "a.X": "conformance.A",
+    "b.AbsentMember": "",
+    "b.X": "conformance.B"
+  },
+  "locals": {}
+}

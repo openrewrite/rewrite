@@ -1,0 +1,35 @@
+{
+  "feature": "defined-type-and-underlying",
+  "declarations": [
+    "Celsius",
+    "c",
+    "i"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "Celsius|c": true,
+    "Celsius|i": false,
+    "c|i": false
+  },
+  "nilAssignable": {
+    "Celsius": false,
+    "c": false,
+    "i": false
+  },
+  "assignable": {
+    "Celsius->c": true,
+    "Celsius->i": false,
+    "c->Celsius": true,
+    "c->i": false,
+    "i->Celsius": false,
+    "i->c": false
+  },
+  "resolves": {
+    "Celsius.AbsentMember": "",
+    "c.AbsentMember": "",
+    "i.AbsentMember": ""
+  },
+  "locals": {}
+}

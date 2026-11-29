@@ -1,0 +1,26 @@
+{
+  "feature": "channel-direction",
+  "declarations": [
+    "both",
+    "receive"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "both|receive": false
+  },
+  "nilAssignable": {
+    "both": true,
+    "receive": true
+  },
+  "assignable": {
+    "both->receive": true,
+    "receive->both": false
+  },
+  "resolves": {
+    "both.AbsentMember": "",
+    "receive.AbsentMember": ""
+  },
+  "locals": {}
+}

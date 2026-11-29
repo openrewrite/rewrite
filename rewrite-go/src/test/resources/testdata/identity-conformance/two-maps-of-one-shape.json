@@ -1,0 +1,35 @@
+{
+  "feature": "two-maps-of-one-shape",
+  "declarations": [
+    "one",
+    "other",
+    "two"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "one|other": false,
+    "one|two": true,
+    "other|two": false
+  },
+  "nilAssignable": {
+    "one": true,
+    "other": true,
+    "two": true
+  },
+  "assignable": {
+    "one->other": false,
+    "one->two": true,
+    "other->one": false,
+    "other->two": false,
+    "two->one": true,
+    "two->other": false
+  },
+  "resolves": {
+    "one.AbsentMember": "",
+    "other.AbsentMember": "",
+    "two.AbsentMember": ""
+  },
+  "locals": {}
+}

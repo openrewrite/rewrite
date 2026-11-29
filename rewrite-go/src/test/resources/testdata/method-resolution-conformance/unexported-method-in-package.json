@@ -1,0 +1,31 @@
+{
+  "feature": "an unexported method in the package that declares it",
+  "declarations": [
+    "impl",
+    "memory"
+  ],
+  "members": [
+    "AbsentMember",
+    "secret"
+  ],
+  "identical": {
+    "impl|memory": true
+  },
+  "nilAssignable": {
+    "impl": false,
+    "memory": false
+  },
+  "assignable": {
+    "impl->memory": true,
+    "memory->impl": true
+  },
+  "resolves": {
+    "impl.AbsentMember": "",
+    "impl.secret": "conformance.memory",
+    "memory.AbsentMember": "",
+    "memory.secret": "conformance.memory"
+  },
+  "locals": {
+    "m": "impl"
+  }
+}

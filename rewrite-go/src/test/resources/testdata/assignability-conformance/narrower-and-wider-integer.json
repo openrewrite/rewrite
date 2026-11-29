@@ -1,0 +1,26 @@
+{
+  "feature": "narrower-and-wider-integer",
+  "declarations": [
+    "narrow",
+    "wide"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "narrow|wide": false
+  },
+  "nilAssignable": {
+    "narrow": false,
+    "wide": false
+  },
+  "assignable": {
+    "narrow->wide": false,
+    "wide->narrow": false
+  },
+  "resolves": {
+    "narrow.AbsentMember": "",
+    "wide.AbsentMember": ""
+  },
+  "locals": {}
+}

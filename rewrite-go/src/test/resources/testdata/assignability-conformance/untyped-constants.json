@@ -1,0 +1,62 @@
+{
+  "feature": "an untyped constant against several kinds",
+  "declarations": [
+    "f",
+    "i8",
+    "one",
+    "s",
+    "text"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "f|i8": false,
+    "f|one": false,
+    "f|s": false,
+    "f|text": false,
+    "i8|one": false,
+    "i8|s": false,
+    "i8|text": false,
+    "one|s": false,
+    "one|text": false,
+    "s|text": false
+  },
+  "nilAssignable": {
+    "f": false,
+    "i8": false,
+    "one": false,
+    "s": false,
+    "text": false
+  },
+  "assignable": {
+    "f->i8": false,
+    "f->one": false,
+    "f->s": false,
+    "f->text": false,
+    "i8->f": false,
+    "i8->one": false,
+    "i8->s": false,
+    "i8->text": false,
+    "one->f": true,
+    "one->i8": true,
+    "one->s": false,
+    "one->text": false,
+    "s->f": false,
+    "s->i8": false,
+    "s->one": false,
+    "s->text": false,
+    "text->f": false,
+    "text->i8": false,
+    "text->one": false,
+    "text->s": true
+  },
+  "resolves": {
+    "f.AbsentMember": "",
+    "i8.AbsentMember": "",
+    "one.AbsentMember": "",
+    "s.AbsentMember": "",
+    "text.AbsentMember": ""
+  },
+  "locals": {}
+}

@@ -1,0 +1,57 @@
+{
+  "feature": "a variadic parameter in a signature",
+  "declarations": [
+    "Sink",
+    "collector",
+    "impl",
+    "sink"
+  ],
+  "members": [
+    "AbsentMember",
+    "Put",
+    "PutOne"
+  ],
+  "identical": {
+    "Sink|collector": false,
+    "Sink|impl": false,
+    "Sink|sink": true,
+    "collector|impl": true,
+    "collector|sink": false,
+    "impl|sink": false
+  },
+  "nilAssignable": {
+    "Sink": true,
+    "collector": false,
+    "impl": false,
+    "sink": true
+  },
+  "assignable": {
+    "Sink->collector": false,
+    "Sink->impl": false,
+    "Sink->sink": true,
+    "collector->Sink": true,
+    "collector->impl": true,
+    "collector->sink": true,
+    "impl->Sink": true,
+    "impl->collector": true,
+    "impl->sink": true,
+    "sink->Sink": true,
+    "sink->collector": false,
+    "sink->impl": false
+  },
+  "resolves": {
+    "Sink.AbsentMember": "",
+    "Sink.Put": "conformance.Sink",
+    "Sink.PutOne": "",
+    "collector.AbsentMember": "",
+    "collector.Put": "conformance.collector",
+    "collector.PutOne": "conformance.collector",
+    "impl.AbsentMember": "",
+    "impl.Put": "conformance.collector",
+    "impl.PutOne": "conformance.collector",
+    "sink.AbsentMember": "",
+    "sink.Put": "conformance.Sink",
+    "sink.PutOne": ""
+  },
+  "locals": {}
+}

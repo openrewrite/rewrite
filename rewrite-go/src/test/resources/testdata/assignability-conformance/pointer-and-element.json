@@ -1,0 +1,35 @@
+{
+  "feature": "pointer-and-element",
+  "declarations": [
+    "memory",
+    "p",
+    "v"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "memory|p": false,
+    "memory|v": true,
+    "p|v": false
+  },
+  "nilAssignable": {
+    "memory": false,
+    "p": true,
+    "v": false
+  },
+  "assignable": {
+    "memory->p": false,
+    "memory->v": true,
+    "p->memory": false,
+    "p->v": false,
+    "v->memory": true,
+    "v->p": false
+  },
+  "resolves": {
+    "memory.AbsentMember": "",
+    "p.AbsentMember": "",
+    "v.AbsentMember": ""
+  },
+  "locals": {}
+}

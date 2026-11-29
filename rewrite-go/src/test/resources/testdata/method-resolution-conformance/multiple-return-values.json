@@ -1,0 +1,54 @@
+{
+  "feature": "a signature returning more than one value",
+  "declarations": [
+    "Reader",
+    "file",
+    "impl",
+    "reader"
+  ],
+  "members": [
+    "AbsentMember",
+    "Read"
+  ],
+  "identical": {
+    "Reader|file": false,
+    "Reader|impl": false,
+    "Reader|reader": true,
+    "file|impl": true,
+    "file|reader": false,
+    "impl|reader": false
+  },
+  "nilAssignable": {
+    "Reader": true,
+    "file": false,
+    "impl": false,
+    "reader": true
+  },
+  "assignable": {
+    "Reader->file": false,
+    "Reader->impl": false,
+    "Reader->reader": true,
+    "file->Reader": true,
+    "file->impl": true,
+    "file->reader": true,
+    "impl->Reader": true,
+    "impl->file": true,
+    "impl->reader": true,
+    "reader->Reader": true,
+    "reader->file": false,
+    "reader->impl": false
+  },
+  "resolves": {
+    "Reader.AbsentMember": "",
+    "Reader.Read": "conformance.Reader",
+    "file.AbsentMember": "",
+    "file.Read": "conformance.file",
+    "impl.AbsentMember": "",
+    "impl.Read": "conformance.file",
+    "reader.AbsentMember": "",
+    "reader.Read": "conformance.Reader"
+  },
+  "locals": {
+    "f": "file"
+  }
+}

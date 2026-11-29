@@ -1,0 +1,68 @@
+{
+  "feature": "same-method-set",
+  "declarations": [
+    "ClientSimulator",
+    "ServerRunner",
+    "other",
+    "runner",
+    "simulator"
+  ],
+  "members": [
+    "AbsentMember",
+    "Run"
+  ],
+  "identical": {
+    "ClientSimulator|ServerRunner": false,
+    "ClientSimulator|other": false,
+    "ClientSimulator|runner": false,
+    "ClientSimulator|simulator": true,
+    "ServerRunner|other": false,
+    "ServerRunner|runner": true,
+    "ServerRunner|simulator": false,
+    "other|runner": false,
+    "other|simulator": false,
+    "runner|simulator": false
+  },
+  "nilAssignable": {
+    "ClientSimulator": true,
+    "ServerRunner": true,
+    "other": false,
+    "runner": true,
+    "simulator": true
+  },
+  "assignable": {
+    "ClientSimulator->ServerRunner": true,
+    "ClientSimulator->other": false,
+    "ClientSimulator->runner": true,
+    "ClientSimulator->simulator": true,
+    "ServerRunner->ClientSimulator": true,
+    "ServerRunner->other": false,
+    "ServerRunner->runner": true,
+    "ServerRunner->simulator": true,
+    "other->ClientSimulator": false,
+    "other->ServerRunner": false,
+    "other->runner": false,
+    "other->simulator": false,
+    "runner->ClientSimulator": true,
+    "runner->ServerRunner": true,
+    "runner->other": false,
+    "runner->simulator": true,
+    "simulator->ClientSimulator": true,
+    "simulator->ServerRunner": true,
+    "simulator->other": false,
+    "simulator->runner": true
+  },
+  "resolves": {
+    "ClientSimulator.AbsentMember": "",
+    "ClientSimulator.Run": "conformance.ClientSimulator",
+    "ServerRunner.AbsentMember": "",
+    "ServerRunner.Run": "conformance.ServerRunner",
+    "other.AbsentMember": "",
+    "other.Run": "",
+    "runner.AbsentMember": "",
+    "runner.Run": "conformance.ServerRunner",
+    "simulator.AbsentMember": "",
+    "simulator.Run": "conformance.ClientSimulator"
+  },
+  "locals": {}
+}

@@ -1,0 +1,52 @@
+{
+  "feature": "struct tags differing in more than one way",
+  "declarations": [
+    "otherTag",
+    "sameTag",
+    "tagged",
+    "untagged"
+  ],
+  "members": [
+    "AbsentMember",
+    "X"
+  ],
+  "identical": {
+    "otherTag|sameTag": false,
+    "otherTag|tagged": false,
+    "otherTag|untagged": false,
+    "sameTag|tagged": true,
+    "sameTag|untagged": false,
+    "tagged|untagged": false
+  },
+  "nilAssignable": {
+    "otherTag": false,
+    "sameTag": false,
+    "tagged": false,
+    "untagged": false
+  },
+  "assignable": {
+    "otherTag->sameTag": false,
+    "otherTag->tagged": false,
+    "otherTag->untagged": false,
+    "sameTag->otherTag": false,
+    "sameTag->tagged": true,
+    "sameTag->untagged": false,
+    "tagged->otherTag": false,
+    "tagged->sameTag": true,
+    "tagged->untagged": false,
+    "untagged->otherTag": false,
+    "untagged->sameTag": false,
+    "untagged->tagged": false
+  },
+  "resolves": {
+    "otherTag.AbsentMember": "",
+    "otherTag.X": "",
+    "sameTag.AbsentMember": "",
+    "sameTag.X": "",
+    "tagged.AbsentMember": "",
+    "tagged.X": "",
+    "untagged.AbsentMember": "",
+    "untagged.X": ""
+  },
+  "locals": {}
+}

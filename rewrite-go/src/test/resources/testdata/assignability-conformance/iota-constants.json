@@ -1,0 +1,62 @@
+{
+  "feature": "constants declared with iota",
+  "declarations": [
+    "Monday",
+    "Tuesday",
+    "Weekday",
+    "day",
+    "i"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "Monday|Tuesday": true,
+    "Monday|Weekday": true,
+    "Monday|day": true,
+    "Monday|i": false,
+    "Tuesday|Weekday": true,
+    "Tuesday|day": true,
+    "Tuesday|i": false,
+    "Weekday|day": true,
+    "Weekday|i": false,
+    "day|i": false
+  },
+  "nilAssignable": {
+    "Monday": false,
+    "Tuesday": false,
+    "Weekday": false,
+    "day": false,
+    "i": false
+  },
+  "assignable": {
+    "Monday->Tuesday": true,
+    "Monday->Weekday": true,
+    "Monday->day": true,
+    "Monday->i": false,
+    "Tuesday->Monday": true,
+    "Tuesday->Weekday": true,
+    "Tuesday->day": true,
+    "Tuesday->i": false,
+    "Weekday->Monday": true,
+    "Weekday->Tuesday": true,
+    "Weekday->day": true,
+    "Weekday->i": false,
+    "day->Monday": true,
+    "day->Tuesday": true,
+    "day->Weekday": true,
+    "day->i": false,
+    "i->Monday": false,
+    "i->Tuesday": false,
+    "i->Weekday": false,
+    "i->day": false
+  },
+  "resolves": {
+    "Monday.AbsentMember": "",
+    "Tuesday.AbsentMember": "",
+    "Weekday.AbsentMember": "",
+    "day.AbsentMember": "",
+    "i.AbsentMember": ""
+  },
+  "locals": {}
+}

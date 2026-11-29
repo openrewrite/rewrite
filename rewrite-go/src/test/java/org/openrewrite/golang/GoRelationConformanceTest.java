@@ -1,0 +1,369 @@
+/*
+ * Copyright 2026 the original author or authors.
+ * <p>
+ * Licensed under the Moderne Source Available License (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://docs.moderne.io/licensing/moderne-source-available-license
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.openrewrite.golang;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import org.jspecify.annotations.Nullable;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.Parser;
+import org.openrewrite.SourceFile;
+import org.openrewrite.golang.internal.GoExecutor;
+import org.openrewrite.golang.rpc.GoRewriteRpc;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.TypeUtils;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Java-side driver for the shared relation conformance corpus.
+ * <p>
+ * Each source in {@code src/test/resources/testdata/*-conformance/} has a sibling {@code .json}
+ * holding every answer Go's type system gives about it: which of its declarations name the same
+ * type, which are assignable to which, and what each selector on each of them resolves to. The
+ * Go-side {@code TestRelationConformanceCorpus} generates those goldens from the compiler and
+ * fails when one no longer matches it, so the golden is a cache of the compiler's answers rather
+ * than anyone's expectation of them.
+ * <p>
+ * A source states no question of its own, so no question can be the only one asked. A model
+ * insensitive to a distinction the source contains — two of Go's types it has collapsed into one,
+ * a member it cannot reach — cannot agree with the compiler by coincidence on the one pair someone
+ * thought to check, because every pair is checked.
+ * <p>
+ * A shared Java recipe reaches a Go tree through {@link TypeUtils} and
+ * {@link org.openrewrite.java.MethodMatcher}, whose rules are Java's. Every fact that disagrees
+ * here is an answer such a recipe acts on that Go would not give.
+ */
+@EnabledIf("org.openrewrite.golang.GoRelationConformanceTest#goIsAvailable")
+class GoRelationConformanceTest {
+
+    private static final Path CORPUS_ROOT = Paths.get("src/test/resources/testdata");
+
+    private static final List<String> CORPUS_DIRS = List.of(
+            "assignability-conformance",
+            "identity-conformance",
+            "method-resolution-conformance");
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    @BeforeAll
+    static void startEngine() throws Exception {
+        BundledEngine.use();
+    }
+
+    @AfterAll
+    static void stopEngine() {
+        GoRewriteRpc.shutdownCurrent();
+    }
+
+    @SuppressWarnings("unused")
+    static boolean goIsAvailable() {
+        return GoExecutor.GO.find() != null;
+    }
+
+    @TestFactory
+    Stream<DynamicTest> theModelAnswersAsGoDoes() throws IOException {
+        List<DynamicTest> tests = new ArrayList<>();
+        for (String dir : CORPUS_DIRS) {
+            Path corpus = CORPUS_ROOT.resolve(dir);
+            List<Path> sources;
+            try (Stream<Path> listing = Files.list(corpus)) {
+                sources = listing.filter(p -> p.getFileName().toString().endsWith(".go"))
+                        .sorted(Comparator.comparing(Path::toString))
+                        .toList();
+            }
+            for (Path source : sources) {
+                String caseName = source.getFileName().toString().replaceFirst("\\.go$", "");
+                tests.add(DynamicTest.dynamicTest(dir + "/" + caseName, () -> assertCase(source, caseName)));
+            }
+        }
+        assertThat(tests).as("conformance corpus is non-empty").isNotEmpty();
+        return tests.stream();
+    }
+
+    private void assertCase(Path source, String caseName) throws IOException {
+        JsonNode golden = MAPPER.readTree(Files.readString(source.resolveSibling(caseName + ".json")));
+        compare(golden, typesIn(Files.readString(source)), caseName);
+    }
+
+    /**
+     * A case of several files and more than one package, whose facts are over the declarations of
+     * the module's root package. Their types are declared in a sibling package, which is what the
+     * case is for, so the parse carries the module context a lone source does not need.
+     */
+    @TestFactory
+    Stream<DynamicTest> theModelAnswersAsGoDoesAcrossPackages() throws IOException {
+        Path root = CORPUS_ROOT.resolve("cross-package-conformance");
+        List<Path> cases;
+        try (Stream<Path> listing = Files.list(root)) {
+            cases = listing.filter(Files::isDirectory)
+                    .sorted(Comparator.comparing(Path::toString))
+                    .toList();
+        }
+        assertThat(cases).as("cross-package corpus is non-empty").isNotEmpty();
+        return cases.stream().map(caseDir -> DynamicTest.dynamicTest(
+                caseDir.getFileName().toString(), () -> assertCrossPackageCase(caseDir)));
+    }
+
+    private void assertCrossPackageCase(Path caseDir) throws IOException {
+        JsonNode golden = MAPPER.readTree(Files.readString(caseDir.resolve("facts.json")));
+        String goMod = Files.readString(caseDir.resolve("go.mod"));
+        Matcher module = Pattern.compile("(?m)^module\\s+(\\S+)").matcher(goMod);
+        assertThat(module.find()).as("a module directive in %s/go.mod", caseDir.getFileName()).isTrue();
+
+        List<Parser.Input> inputs = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(caseDir)) {
+            for (Path file : walk.filter(p -> p.getFileName().toString().endsWith(".go"))
+                    .sorted(Comparator.comparing(Path::toString)).toList()) {
+                inputs.add(new Parser.Input(file, () -> read(file)));
+            }
+        }
+
+        Map<String, JavaType> types = new HashMap<>();
+        GolangParser.builder()
+                .module(module.group(1))
+                .goMod(goMod)
+                .build()
+                .parseInputs(inputs, caseDir, new InMemoryExecutionContext())
+                // the module's root package is the one whose declarations the facts are over
+                .filter(sf -> sf.getSourcePath().getParent() == null ||
+                              sf.getSourcePath().getParent().equals(caseDir))
+                .forEach(sf -> new GolangVisitor<Integer>() {
+                    @Override
+                    public J visitIdentifier(J.Identifier ident, Integer p) {
+                        if (ident.getType() != null) {
+                            types.putIfAbsent(ident.getSimpleName(), ident.getType());
+                        }
+                        return super.visitIdentifier(ident, p);
+                    }
+                }.visit(sf, 0));
+
+        compare(golden, types, caseDir.getFileName().toString());
+    }
+
+    private static InputStream read(Path path) {
+        try {
+            return Files.newInputStream(path);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private void compare(JsonNode golden, Map<String, JavaType> types, String caseName) {
+        List<String> divergences = new ArrayList<>();
+
+        for (JsonNode declaration : golden.get("declarations")) {
+            if (!types.containsKey(declaration.asText())) {
+                divergences.add("  %s — the model gives this declaration no type to ask about"
+                        .formatted(declaration.asText()));
+            }
+        }
+
+        for (Iterator<String> keys = golden.get("identical").fieldNames(); keys.hasNext(); ) {
+            String key = keys.next();
+            String[] pair = key.split("\\|", 2);
+            JavaType left = types.get(pair[0]);
+            JavaType right = types.get(pair[1]);
+            if (left == null || right == null) {
+                continue;
+            }
+            boolean goSays = golden.get("identical").get(key).asBoolean();
+            if (TypeUtils.isOfType(left, right) != goSays) {
+                divergences.add("  %s are %s to go, %s to the model%s%n      %s %s%n      %s %s"
+                        .formatted(key, same(goSays), same(!goSays),
+                                left.equals(right) ? " — the two are one JavaType" : "",
+                                pair[0], describe(left), pair[1], describe(right)));
+            }
+        }
+
+        for (Iterator<String> keys = golden.get("assignable").fieldNames(); keys.hasNext(); ) {
+            String key = keys.next();
+            String[] pair = key.split("->", 2);
+            JavaType from = types.get(pair[0]);
+            JavaType to = types.get(pair[1]);
+            if (from == null || to == null) {
+                continue;
+            }
+            boolean goSays = golden.get("assignable").get(key).asBoolean();
+            if (TypeUtils.isAssignableTo(to, from) != goSays) {
+                divergences.add("  %s — go %s it, the model %s it%n      from %s %s%n      to   %s %s"
+                        .formatted(key, goSays ? "accepts" : "rejects", goSays ? "rejects" : "accepts",
+                                pair[0], describe(from), pair[1], describe(to)));
+            }
+        }
+
+        for (Iterator<String> keys = golden.get("nilAssignable").fieldNames(); keys.hasNext(); ) {
+            String name = keys.next();
+            JavaType declared = types.get(name);
+            if (declared == null) {
+                continue;
+            }
+            boolean goSays = golden.get("nilAssignable").get(name).asBoolean();
+            // Java's null type is below every reference type; Go admits nil for a pointer, slice,
+            // map, channel, function and interface and refuses it everywhere else.
+            if (TypeUtils.isAssignableTo(declared, JavaType.Primitive.Null) != goSays) {
+                divergences.add("  nil %s a value of %s to go, %s to the model%n      %s %s"
+                        .formatted(goSays ? "is" : "is not", name, goSays ? "is not" : "is",
+                                name, describe(declared)));
+            }
+        }
+
+        for (Iterator<String> keys = golden.get("resolves").fieldNames(); keys.hasNext(); ) {
+            String key = keys.next();
+            int dot = key.lastIndexOf('.');
+            JavaType receiver = types.get(key.substring(0, dot));
+            if (receiver == null) {
+                continue;
+            }
+            String goOwner = golden.get("resolves").get(key).asText();
+            String modelOwner = resolveOwner(receiver, key.substring(dot + 1));
+            if (!modelOwner.equals(goOwner)) {
+                divergences.add("  %s resolves to %s for go, %s for the model%n      receiver %s"
+                        .formatted(key, named(goOwner), named(modelOwner), describe(receiver)));
+            }
+        }
+
+        JsonNode locals = golden.get("locals");
+        if (locals != null) {
+            for (Iterator<String> keys = locals.fieldNames(); keys.hasNext(); ) {
+                String name = keys.next();
+                String declaration = locals.get(name).asText();
+                JavaType bound = types.get(name);
+                JavaType expected = types.get(declaration);
+                if (bound == null) {
+                    divergences.add("  the binding %s carries no type for the model, where go gives it "
+                                    + "the type of %s".formatted(name, declaration));
+                } else if (expected != null && !TypeUtils.isOfType(bound, expected)) {
+                    divergences.add("  the binding %s has the type of %s to go, a different type to the "
+                                    + "model%n      %s %s%n      %s %s"
+                            .formatted(name, declaration, name, describe(bound),
+                                    declaration, describe(expected)));
+                }
+            }
+        }
+
+        assertThat(divergences)
+                .as("%s: the model and go/types answer differently about %s%n%s",
+                        golden.get("feature").asText(), caseName, String.join("\n", divergences))
+                .isEmpty();
+    }
+
+    /**
+     * @return The fully qualified name of the type declaring what the member resolves to on this
+     * receiver, or the empty string when nothing does, matching how a golden records a selector the
+     * compiler refuses.
+     * <p>
+     * The search is by name alone. Go has no overloading, so a selector names at most one method of
+     * a type and {@code types.LookupFieldOrMethod} takes no signature; comparing against
+     * {@link TypeUtils#findDeclaredMethod}, which matches Java's overloads by argument type, would
+     * report every method that takes a parameter as unresolvable.
+     */
+    private static String resolveOwner(JavaType receiver, String member) {
+        return receiver instanceof JavaType.FullyQualified ?
+                ownerOfMemberNamed((JavaType.FullyQualified) receiver, member,
+                        Collections.newSetFromMap(new IdentityHashMap<>())) :
+                "";
+    }
+
+    private static String ownerOfMemberNamed(JavaType.@Nullable FullyQualified type, String member,
+                                             Set<JavaType.FullyQualified> seen) {
+        // A Go tree's type graph can be cyclic where Java's cannot, so a walk that does not record
+        // where it has been need not terminate.
+        if (type == null || !seen.add(type)) {
+            return "";
+        }
+        for (JavaType.Method method : type.getMethods()) {
+            if (method.getName().equals(member)) {
+                return method.getDeclaringType() == null ? "" :
+                        method.getDeclaringType().getFullyQualifiedName();
+            }
+        }
+        // Go's lookup finds a field or a method under one name, and a struct embeds mainly to
+        // promote fields, so a search over methods alone would answer nothing for the commoner case.
+        for (JavaType.Variable field : type.getMembers()) {
+            if (field.getName().equals(member)) {
+                return field.getOwner() instanceof JavaType.FullyQualified ?
+                        ((JavaType.FullyQualified) field.getOwner()).getFullyQualifiedName() : "";
+            }
+        }
+        String fromSupertype = ownerOfMemberNamed(type.getSupertype(), member, seen);
+        if (!fromSupertype.isEmpty()) {
+            return fromSupertype;
+        }
+        for (JavaType.FullyQualified each : type.getInterfaces()) {
+            String fromInterface = ownerOfMemberNamed(each, member, seen);
+            if (!fromInterface.isEmpty()) {
+                return fromInterface;
+            }
+        }
+        return "";
+    }
+
+    private static String same(boolean identical) {
+        return identical ? "one type" : "different types";
+    }
+
+    private static String named(String owner) {
+        return owner.isEmpty() ? "nothing" : owner;
+    }
+
+    private static String describe(JavaType type) {
+        return type.getClass().getSimpleName() + " " + type;
+    }
+
+    private static Map<String, JavaType> typesIn(String source) {
+        SourceFile cu = GolangParser.builder().build()
+                .parse(new InMemoryExecutionContext(), source)
+                .findFirst().orElseThrow();
+        Map<String, JavaType> types = new HashMap<>();
+        new GolangVisitor<Integer>() {
+            @Override
+            public J visitIdentifier(J.Identifier ident, Integer p) {
+                if (ident.getType() != null) {
+                    types.putIfAbsent(ident.getSimpleName(), ident.getType());
+                }
+                return super.visitIdentifier(ident, p);
+            }
+        }.visit(cu, 0);
+        return types;
+    }
+}

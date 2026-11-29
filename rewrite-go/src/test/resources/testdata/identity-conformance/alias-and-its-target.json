@@ -1,0 +1,47 @@
+{
+  "feature": "alias-and-its-target",
+  "declarations": [
+    "Alias",
+    "a",
+    "i",
+    "other"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "Alias|a": true,
+    "Alias|i": true,
+    "Alias|other": false,
+    "a|i": true,
+    "a|other": false,
+    "i|other": false
+  },
+  "nilAssignable": {
+    "Alias": false,
+    "a": false,
+    "i": false,
+    "other": false
+  },
+  "assignable": {
+    "Alias->a": true,
+    "Alias->i": true,
+    "Alias->other": false,
+    "a->Alias": true,
+    "a->i": true,
+    "a->other": false,
+    "i->Alias": true,
+    "i->a": true,
+    "i->other": false,
+    "other->Alias": false,
+    "other->a": false,
+    "other->i": false
+  },
+  "resolves": {
+    "Alias.AbsentMember": "",
+    "a.AbsentMember": "",
+    "i.AbsentMember": "",
+    "other.AbsentMember": ""
+  },
+  "locals": {}
+}

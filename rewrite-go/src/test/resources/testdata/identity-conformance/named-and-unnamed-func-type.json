@@ -1,0 +1,35 @@
+{
+  "feature": "named-and-unnamed-func-type",
+  "declarations": [
+    "Handler",
+    "anonymous",
+    "named"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "Handler|anonymous": false,
+    "Handler|named": true,
+    "anonymous|named": false
+  },
+  "nilAssignable": {
+    "Handler": true,
+    "anonymous": true,
+    "named": true
+  },
+  "assignable": {
+    "Handler->anonymous": true,
+    "Handler->named": true,
+    "anonymous->Handler": true,
+    "anonymous->named": true,
+    "named->Handler": true,
+    "named->anonymous": true
+  },
+  "resolves": {
+    "Handler.AbsentMember": "",
+    "anonymous.AbsentMember": "",
+    "named.AbsentMember": ""
+  },
+  "locals": {}
+}

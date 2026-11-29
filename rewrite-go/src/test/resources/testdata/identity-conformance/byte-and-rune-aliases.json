@@ -1,0 +1,62 @@
+{
+  "feature": "Go's predefined aliases for uint8 and int32",
+  "declarations": [
+    "b",
+    "i",
+    "i32",
+    "r",
+    "u8"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "b|i": false,
+    "b|i32": false,
+    "b|r": false,
+    "b|u8": true,
+    "i32|r": true,
+    "i32|u8": false,
+    "i|i32": false,
+    "i|r": false,
+    "i|u8": false,
+    "r|u8": false
+  },
+  "nilAssignable": {
+    "b": false,
+    "i": false,
+    "i32": false,
+    "r": false,
+    "u8": false
+  },
+  "assignable": {
+    "b->i": false,
+    "b->i32": false,
+    "b->r": false,
+    "b->u8": true,
+    "i->b": false,
+    "i->i32": false,
+    "i->r": false,
+    "i->u8": false,
+    "i32->b": false,
+    "i32->i": false,
+    "i32->r": true,
+    "i32->u8": false,
+    "r->b": false,
+    "r->i": false,
+    "r->i32": true,
+    "r->u8": false,
+    "u8->b": true,
+    "u8->i": false,
+    "u8->i32": false,
+    "u8->r": false
+  },
+  "resolves": {
+    "b.AbsentMember": "",
+    "i.AbsentMember": "",
+    "i32.AbsentMember": "",
+    "r.AbsentMember": "",
+    "u8.AbsentMember": ""
+  },
+  "locals": {}
+}

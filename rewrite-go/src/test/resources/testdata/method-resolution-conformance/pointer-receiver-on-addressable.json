@@ -1,0 +1,29 @@
+{
+  "feature": "a pointer receiver reached through an addressable value",
+  "declarations": [
+    "impl",
+    "memory"
+  ],
+  "members": [
+    "AbsentMember",
+    "Get"
+  ],
+  "identical": {
+    "impl|memory": true
+  },
+  "nilAssignable": {
+    "impl": false,
+    "memory": false
+  },
+  "assignable": {
+    "impl->memory": true,
+    "memory->impl": true
+  },
+  "resolves": {
+    "impl.AbsentMember": "",
+    "impl.Get": "conformance.memory",
+    "memory.AbsentMember": "",
+    "memory.Get": "conformance.memory"
+  },
+  "locals": {}
+}

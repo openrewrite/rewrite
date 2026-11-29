@@ -1,0 +1,39 @@
+{
+  "feature": "same-shape-across-packages",
+  "declarations": [
+    "Record",
+    "mine",
+    "theirs"
+  ],
+  "members": [
+    "AbsentMember",
+    "X"
+  ],
+  "identical": {
+    "Record|mine": true,
+    "Record|theirs": false,
+    "mine|theirs": false
+  },
+  "nilAssignable": {
+    "Record": false,
+    "mine": false,
+    "theirs": false
+  },
+  "assignable": {
+    "Record->mine": true,
+    "Record->theirs": false,
+    "mine->Record": true,
+    "mine->theirs": false,
+    "theirs->Record": false,
+    "theirs->mine": false
+  },
+  "resolves": {
+    "Record.AbsentMember": "",
+    "Record.X": "conformance.Record",
+    "mine.AbsentMember": "",
+    "mine.X": "conformance.Record",
+    "theirs.AbsentMember": "",
+    "theirs.X": "example.com/shop/store.Record"
+  },
+  "locals": {}
+}

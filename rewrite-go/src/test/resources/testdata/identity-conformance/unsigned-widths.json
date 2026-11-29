@@ -1,0 +1,80 @@
+{
+  "feature": "the unsigned integer widths",
+  "declarations": [
+    "i32",
+    "u",
+    "u16",
+    "u32",
+    "u64",
+    "u8"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "i32|u": false,
+    "i32|u16": false,
+    "i32|u32": false,
+    "i32|u64": false,
+    "i32|u8": false,
+    "u16|u32": false,
+    "u16|u64": false,
+    "u16|u8": false,
+    "u32|u64": false,
+    "u32|u8": false,
+    "u64|u8": false,
+    "u|u16": false,
+    "u|u32": false,
+    "u|u64": false,
+    "u|u8": false
+  },
+  "nilAssignable": {
+    "i32": false,
+    "u": false,
+    "u16": false,
+    "u32": false,
+    "u64": false,
+    "u8": false
+  },
+  "assignable": {
+    "i32->u": false,
+    "i32->u16": false,
+    "i32->u32": false,
+    "i32->u64": false,
+    "i32->u8": false,
+    "u->i32": false,
+    "u->u16": false,
+    "u->u32": false,
+    "u->u64": false,
+    "u->u8": false,
+    "u16->i32": false,
+    "u16->u": false,
+    "u16->u32": false,
+    "u16->u64": false,
+    "u16->u8": false,
+    "u32->i32": false,
+    "u32->u": false,
+    "u32->u16": false,
+    "u32->u64": false,
+    "u32->u8": false,
+    "u64->i32": false,
+    "u64->u": false,
+    "u64->u16": false,
+    "u64->u32": false,
+    "u64->u8": false,
+    "u8->i32": false,
+    "u8->u": false,
+    "u8->u16": false,
+    "u8->u32": false,
+    "u8->u64": false
+  },
+  "resolves": {
+    "i32.AbsentMember": "",
+    "u.AbsentMember": "",
+    "u16.AbsentMember": "",
+    "u32.AbsentMember": "",
+    "u64.AbsentMember": "",
+    "u8.AbsentMember": ""
+  },
+  "locals": {}
+}

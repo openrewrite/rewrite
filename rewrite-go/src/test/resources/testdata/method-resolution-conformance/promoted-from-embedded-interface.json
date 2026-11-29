@@ -1,0 +1,43 @@
+{
+  "feature": "a method promoted from an embedded interface",
+  "declarations": [
+    "ReadWriter",
+    "Reader",
+    "rw"
+  ],
+  "members": [
+    "AbsentMember",
+    "Get",
+    "Put"
+  ],
+  "identical": {
+    "ReadWriter|Reader": false,
+    "ReadWriter|rw": true,
+    "Reader|rw": false
+  },
+  "nilAssignable": {
+    "ReadWriter": true,
+    "Reader": true,
+    "rw": true
+  },
+  "assignable": {
+    "ReadWriter->Reader": true,
+    "ReadWriter->rw": true,
+    "Reader->ReadWriter": false,
+    "Reader->rw": false,
+    "rw->ReadWriter": true,
+    "rw->Reader": true
+  },
+  "resolves": {
+    "ReadWriter.AbsentMember": "",
+    "ReadWriter.Get": "conformance.Reader",
+    "ReadWriter.Put": "conformance.ReadWriter",
+    "Reader.AbsentMember": "",
+    "Reader.Get": "conformance.Reader",
+    "Reader.Put": "",
+    "rw.AbsentMember": "",
+    "rw.Get": "conformance.Reader",
+    "rw.Put": "conformance.ReadWriter"
+  },
+  "locals": {}
+}

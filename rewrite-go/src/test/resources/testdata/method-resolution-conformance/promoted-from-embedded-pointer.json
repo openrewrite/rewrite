@@ -1,0 +1,39 @@
+{
+  "feature": "a method promoted from an embedded pointer",
+  "declarations": [
+    "Inner",
+    "Outer",
+    "outer"
+  ],
+  "members": [
+    "AbsentMember",
+    "Get"
+  ],
+  "identical": {
+    "Inner|Outer": false,
+    "Inner|outer": false,
+    "Outer|outer": true
+  },
+  "nilAssignable": {
+    "Inner": false,
+    "Outer": false,
+    "outer": false
+  },
+  "assignable": {
+    "Inner->Outer": false,
+    "Inner->outer": false,
+    "Outer->Inner": false,
+    "Outer->outer": true,
+    "outer->Inner": false,
+    "outer->Outer": true
+  },
+  "resolves": {
+    "Inner.AbsentMember": "",
+    "Inner.Get": "conformance.Inner",
+    "Outer.AbsentMember": "",
+    "Outer.Get": "conformance.Inner",
+    "outer.AbsentMember": "",
+    "outer.Get": "conformance.Inner"
+  },
+  "locals": {}
+}

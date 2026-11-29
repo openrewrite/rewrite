@@ -1,0 +1,26 @@
+{
+  "feature": "slice-and-array",
+  "declarations": [
+    "a",
+    "s"
+  ],
+  "members": [
+    "AbsentMember"
+  ],
+  "identical": {
+    "a|s": false
+  },
+  "nilAssignable": {
+    "a": false,
+    "s": true
+  },
+  "assignable": {
+    "a->s": false,
+    "s->a": false
+  },
+  "resolves": {
+    "a.AbsentMember": "",
+    "s.AbsentMember": ""
+  },
+  "locals": {}
+}

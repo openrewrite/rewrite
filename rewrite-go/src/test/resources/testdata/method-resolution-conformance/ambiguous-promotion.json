@@ -1,0 +1,59 @@
+{
+  "feature": "one method promoted from two embedded structs at one depth",
+  "declarations": [
+    "Left",
+    "Outer",
+    "Right",
+    "outer"
+  ],
+  "members": [
+    "AbsentMember",
+    "Get",
+    "Only"
+  ],
+  "identical": {
+    "Left|Outer": false,
+    "Left|Right": false,
+    "Left|outer": false,
+    "Outer|Right": false,
+    "Outer|outer": true,
+    "Right|outer": false
+  },
+  "nilAssignable": {
+    "Left": false,
+    "Outer": false,
+    "Right": false,
+    "outer": false
+  },
+  "assignable": {
+    "Left->Outer": false,
+    "Left->Right": false,
+    "Left->outer": false,
+    "Outer->Left": false,
+    "Outer->Right": false,
+    "Outer->outer": true,
+    "Right->Left": false,
+    "Right->Outer": false,
+    "Right->outer": false,
+    "outer->Left": false,
+    "outer->Outer": true,
+    "outer->Right": false
+  },
+  "resolves": {
+    "Left.AbsentMember": "",
+    "Left.Get": "conformance.Left",
+    "Left.Only": "conformance.Left",
+    "Outer.AbsentMember": "",
+    "Outer.Get": "",
+    "Outer.Only": "conformance.Left",
+    "Right.AbsentMember": "",
+    "Right.Get": "conformance.Right",
+    "Right.Only": "",
+    "outer.AbsentMember": "",
+    "outer.Get": "",
+    "outer.Only": "conformance.Left"
+  },
+  "locals": {
+    "r": "Right"
+  }
+}

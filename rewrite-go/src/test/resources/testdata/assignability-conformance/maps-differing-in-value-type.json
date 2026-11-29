@@ -1,0 +1,54 @@
+{
+  "feature": "maps-differing-in-value-type",
+  "declarations": [
+    "Animal",
+    "Dog",
+    "animals",
+    "dogs"
+  ],
+  "members": [
+    "AbsentMember",
+    "Noise"
+  ],
+  "identical": {
+    "Animal|Dog": false,
+    "Animal|animals": false,
+    "Animal|dogs": false,
+    "Dog|animals": false,
+    "Dog|dogs": false,
+    "animals|dogs": false
+  },
+  "nilAssignable": {
+    "Animal": true,
+    "Dog": false,
+    "animals": true,
+    "dogs": true
+  },
+  "assignable": {
+    "Animal->Dog": false,
+    "Animal->animals": false,
+    "Animal->dogs": false,
+    "Dog->Animal": true,
+    "Dog->animals": false,
+    "Dog->dogs": false,
+    "animals->Animal": false,
+    "animals->Dog": false,
+    "animals->dogs": false,
+    "dogs->Animal": false,
+    "dogs->Dog": false,
+    "dogs->animals": false
+  },
+  "resolves": {
+    "Animal.AbsentMember": "",
+    "Animal.Noise": "conformance.Animal",
+    "Dog.AbsentMember": "",
+    "Dog.Noise": "conformance.Dog",
+    "animals.AbsentMember": "",
+    "animals.Noise": "",
+    "dogs.AbsentMember": "",
+    "dogs.Noise": ""
+  },
+  "locals": {
+    "d": "Dog"
+  }
+}
