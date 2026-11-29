@@ -1,0 +1,51 @@
+{
+  "feature": "pattern-narrowing",
+  "declarations": [
+    "anObject",
+    "anything",
+    "byCast",
+    "byPattern"
+  ],
+  "members": [
+    "AbsentMember",
+    "Probe"
+  ],
+  "identical": {
+    "anObject|anything": true,
+    "anObject|byCast": false,
+    "anObject|byPattern": false,
+    "anything|byCast": false,
+    "anything|byPattern": false,
+    "byCast|byPattern": true
+  },
+  "nullAssignable": {
+    "anObject": false,
+    "anything": false,
+    "byCast": false,
+    "byPattern": false
+  },
+  "assignable": {
+    "anObject->anything": true,
+    "anObject->byCast": false,
+    "anObject->byPattern": false,
+    "anything->anObject": true,
+    "anything->byCast": false,
+    "anything->byPattern": false,
+    "byCast->anObject": true,
+    "byCast->anything": true,
+    "byCast->byPattern": true,
+    "byPattern->anObject": true,
+    "byPattern->anything": true,
+    "byPattern->byCast": true
+  },
+  "resolves": {
+    "anObject.AbsentMember": "",
+    "anObject.Probe": "",
+    "anything.AbsentMember": "",
+    "anything.Probe": "",
+    "byCast.AbsentMember": "",
+    "byCast.Probe": "",
+    "byPattern.AbsentMember": "",
+    "byPattern.Probe": ""
+  }
+}

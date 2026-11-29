@@ -1,0 +1,67 @@
+{
+  "feature": "tuples-and-multiple-results",
+  "declarations": [
+    "anInt",
+    "named",
+    "referenceTuple",
+    "reversed",
+    "unnamed"
+  ],
+  "members": [
+    "AbsentMember",
+    "Probe"
+  ],
+  "identical": {
+    "anInt|named": false,
+    "anInt|referenceTuple": false,
+    "anInt|reversed": false,
+    "anInt|unnamed": false,
+    "named|referenceTuple": false,
+    "named|reversed": false,
+    "named|unnamed": false,
+    "referenceTuple|reversed": false,
+    "referenceTuple|unnamed": false,
+    "reversed|unnamed": false
+  },
+  "nullAssignable": {
+    "anInt": false,
+    "named": false,
+    "referenceTuple": false,
+    "reversed": false,
+    "unnamed": false
+  },
+  "assignable": {
+    "anInt->named": false,
+    "anInt->referenceTuple": false,
+    "anInt->reversed": false,
+    "anInt->unnamed": false,
+    "named->anInt": false,
+    "named->referenceTuple": false,
+    "named->reversed": false,
+    "named->unnamed": true,
+    "referenceTuple->anInt": false,
+    "referenceTuple->named": false,
+    "referenceTuple->reversed": false,
+    "referenceTuple->unnamed": false,
+    "reversed->anInt": false,
+    "reversed->named": false,
+    "reversed->referenceTuple": false,
+    "reversed->unnamed": false,
+    "unnamed->anInt": false,
+    "unnamed->named": true,
+    "unnamed->referenceTuple": false,
+    "unnamed->reversed": false
+  },
+  "resolves": {
+    "anInt.AbsentMember": "",
+    "anInt.Probe": "",
+    "named.AbsentMember": "",
+    "named.Probe": "",
+    "referenceTuple.AbsentMember": "",
+    "referenceTuple.Probe": "",
+    "reversed.AbsentMember": "",
+    "reversed.Probe": "",
+    "unnamed.AbsentMember": "",
+    "unnamed.Probe": ""
+  }
+}

@@ -1,0 +1,282 @@
+/*
+ * Copyright 2026 the original author or authors.
+ * <p>
+ * Licensed under the Moderne Source Available License (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://docs.moderne.io/licensing/moderne-source-available-license
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Xunit;
+
+namespace OpenRewrite.Tests.Conformance;
+
+/// <summary>
+/// Records every answer Roslyn gives about each source in the relation conformance corpus, so the
+/// goldens the Java side reads are the compiler's answers rather than anyone's expectation of them.
+/// <para>
+/// Each source declares a <c>Probe</c> class whose fields are the declarations the relation is
+/// asked over. A source states no question of its own: every pair is compared, in both directions
+/// for convertibility, so a model that cannot see a distinction the source contains has no way to
+/// agree by coincidence on the one pair someone thought to check.
+/// </para>
+/// <para>
+/// Set <c>UPDATE_GOLDENS=1</c> to write the goldens; without it a golden that no longer matches
+/// what the compiler says fails here, so neither side can drift from the other.
+/// </para>
+/// </summary>
+public class RelationConformanceTests
+{
+    private const string AbsentMember = "AbsentMember";
+
+    private sealed record RelationFacts
+    {
+        [JsonPropertyName("feature")] public string Feature { get; init; } = "";
+        [JsonPropertyName("declarations")] public List<string> Declarations { get; init; } = new();
+        [JsonPropertyName("members")] public List<string> Members { get; init; } = new();
+        [JsonPropertyName("identical")] public SortedDictionary<string, bool> Identical { get; init; } = new();
+        [JsonPropertyName("nullAssignable")] public SortedDictionary<string, bool> NullAssignable { get; init; } = new();
+        [JsonPropertyName("assignable")] public SortedDictionary<string, bool> Assignable { get; init; } = new();
+        [JsonPropertyName("resolves")] public SortedDictionary<string, string> Resolves { get; init; } = new();
+    }
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    public static IEnumerable<object[]> Corpus()
+    {
+        return Directory.EnumerateFiles(CorpusDirectory(), "*.cs")
+            .OrderBy(path => path)
+            .Select(path => new object[] { Path.GetFileNameWithoutExtension(path) });
+    }
+
+    [Theory]
+    [MemberData(nameof(Corpus))]
+    public void TheCompilerAnswersAreRecorded(string caseName)
+    {
+        string directory = CorpusDirectory();
+        string sourcePath = Path.Combine(directory, caseName + ".cs");
+        string goldenPath = Path.Combine(directory, caseName + ".json");
+        string source = File.ReadAllText(sourcePath);
+
+        string feature = caseName;
+        if (File.Exists(goldenPath))
+        {
+            var prior = JsonSerializer.Deserialize<RelationFacts>(File.ReadAllText(goldenPath), Json);
+            if (!string.IsNullOrEmpty(prior?.Feature))
+            {
+                feature = prior!.Feature;
+            }
+        }
+
+        RelationFacts actual = FactsOf(source, caseName + ".cs", feature);
+
+        if (Environment.GetEnvironmentVariable("UPDATE_GOLDENS") is { Length: > 0 })
+        {
+            // Newlines are normalised: the serializer writes Environment.NewLine, which would make a
+            // golden written on Windows differ from the same golden written anywhere else, and the
+            // Java side reads the same file.
+            string encoded = JsonSerializer.Serialize(actual, Json).ReplaceLineEndings("\n");
+            File.WriteAllText(goldenPath, encoded + "\n");
+            return;
+        }
+
+        Assert.True(File.Exists(goldenPath),
+            $"{caseName}.json is missing; run with UPDATE_GOLDENS=1 to write it");
+        var expected = JsonSerializer.Deserialize<RelationFacts>(File.ReadAllText(goldenPath), Json);
+        Assert.NotNull(expected);
+        Assert.Equal(expected!.Declarations, actual.Declarations);
+        Assert.Equal(expected.Members, actual.Members);
+        Assert.Equal(expected.Identical, actual.Identical);
+        Assert.Equal(expected.NullAssignable, actual.NullAssignable);
+        Assert.Equal(expected.Assignable, actual.Assignable);
+        Assert.Equal(expected.Resolves, actual.Resolves);
+    }
+
+    private static RelationFacts FactsOf(string source, string fileName, string feature)
+    {
+        var tree = CSharpSyntaxTree.ParseText(source, path: fileName);
+        var compilation = CSharpCompilation.Create("conformance",
+            new[] { tree },
+            RoslynOracleSpikeTests.Net10References(),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
+                nullableContextOptions: NullableContextOptions.Enable,
+                allowUnsafe: true));
+        var model = compilation.GetSemanticModel(tree);
+
+        var probe = compilation.GetTypeByMetadataName("Probe");
+        Assert.NotNull(probe);
+
+        var declared = new SortedDictionary<string, ITypeSymbol>(StringComparer.Ordinal);
+        foreach (var field in probe!.GetMembers().OfType<IFieldSymbol>())
+        {
+            if (!field.IsImplicitlyDeclared)
+            {
+                declared[field.Name] = field.Type;
+            }
+        }
+
+        // Every name the source declares as a member of anything, so a selector on any declaration
+        // is asked about every one of them, plus one the source never declares.
+        var members = new SortedSet<string>(StringComparer.Ordinal) { AbsentMember };
+        foreach (var node in tree.GetRoot().DescendantNodes().OfType<MemberDeclarationSyntax>())
+        {
+            if (model.GetDeclaredSymbol(node) is { } symbol && symbol.CanBeReferencedByName)
+            {
+                members.Add(symbol.Name);
+            }
+        }
+
+        var facts = new RelationFacts
+        {
+            Feature = feature,
+            Declarations = declared.Keys.ToList(),
+            Members = members.ToList()
+        };
+
+        var acceptsNull = NullAcceptance(compilation, declared);
+        foreach (var (name, type) in declared)
+        {
+            facts.NullAssignable[name] = acceptsNull[name];
+            foreach (var member in facts.Members)
+            {
+                facts.Resolves[name + "." + member] = OwnerOfMemberNamed(type, member);
+            }
+        }
+
+        foreach (var (left, leftType) in declared)
+        {
+            foreach (var (right, rightType) in declared)
+            {
+                int order = StringComparer.Ordinal.Compare(left, right);
+                if (order < 0)
+                {
+                    // Nullability is part of what the compiler tracks, so identity includes it;
+                    // the default comparer would hold `string` and `string?` to be one type.
+                    facts.Identical[left + "|" + right] =
+                        SymbolEqualityComparer.IncludeNullability.Equals(leftType, rightType);
+                }
+                if (order != 0)
+                {
+                    facts.Assignable[left + "->" + right] =
+                        compilation.ClassifyConversion(leftType, rightType).IsImplicit;
+                }
+            }
+        }
+
+        return facts;
+    }
+
+    /// <summary>
+    /// Whether the compiler accepts <c>null</c> as a value of each declaration's type, asked by
+    /// compiling the assignment and reading the diagnostics rather than by classifying a
+    /// conversion. A nullable reference annotation does not change what converts — null converts
+    /// implicitly to any reference type, as it does on the CLR — it changes what the compiler
+    /// reports, so a conversion classification would say every reference type accepts null and
+    /// miss the guarantee C# actually offers under <c>#nullable enable</c>.
+    /// </summary>
+    private static Dictionary<string, bool> NullAcceptance(
+        CSharpCompilation compilation, SortedDictionary<string, ITypeSymbol> declared)
+    {
+        var names = declared.Keys.ToList();
+        var lines = new List<string>
+        {
+            "#nullable enable",
+            "class NullProbe",
+            "{",
+            "    void Assign()",
+            "    {"
+        };
+        int firstAssignment = lines.Count;
+        lines.AddRange(names.Select((name, index) =>
+            $"        {declared[name].ToDisplayString()} v{index} = null;"));
+        lines.Add("    }");
+        lines.Add("}");
+
+        var probeTree = CSharpSyntaxTree.ParseText(string.Join("\n", lines), path: "NullProbe.cs");
+        var withProbe = compilation.AddSyntaxTrees(probeTree);
+
+        var refused = new HashSet<int>();
+        foreach (var diagnostic in withProbe.GetSemanticModel(probeTree).GetDiagnostics())
+        {
+            // CS0037 cannot convert null to a non-nullable value type; CS8600 and CS8625 the
+            // nullable reference analysis refusing it.
+            if (diagnostic.Id is "CS0037" or "CS8600" or "CS8625")
+            {
+                refused.Add(diagnostic.Location.GetLineSpan().StartLinePosition.Line - firstAssignment);
+            }
+        }
+
+        return names.Select((name, index) => (name, accepted: !refused.Contains(index)))
+            .ToDictionary(pair => pair.name, pair => pair.accepted);
+    }
+
+    /// <summary>
+    /// The type declaring the member of this name reachable on <paramref name="type"/>, or the empty
+    /// string when none is. The search is by name alone: a selector in C# can name an overload set,
+    /// and which overload applies is a question about a call rather than about the type.
+    /// </summary>
+    private static string OwnerOfMemberNamed(ITypeSymbol type, string member)
+    {
+        for (ITypeSymbol? current = type; current is not null; current = current.BaseType)
+        {
+            foreach (var candidate in current.GetMembers(member))
+            {
+                if (candidate.CanBeReferencedByName)
+                {
+                    return candidate.ContainingType?.ToDisplayString() ?? "";
+                }
+            }
+        }
+        foreach (var each in type.AllInterfaces)
+        {
+            foreach (var candidate in each.GetMembers(member))
+            {
+                if (candidate.CanBeReferencedByName)
+                {
+                    return candidate.ContainingType?.ToDisplayString() ?? "";
+                }
+            }
+        }
+        return "";
+    }
+
+    /// <summary>
+    /// The corpus the Java side also reads, found by walking up from the test assembly rather than
+    /// assuming a working directory.
+    /// </summary>
+    private static string CorpusDirectory()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            string candidate = Path.Combine(directory.FullName,
+                "src", "test", "resources", "testdata", "relation-conformance");
+            if (Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+            directory = directory.Parent;
+        }
+        throw new DirectoryNotFoundException(
+            "no src/test/resources/testdata/relation-conformance above " + AppContext.BaseDirectory);
+    }
+}

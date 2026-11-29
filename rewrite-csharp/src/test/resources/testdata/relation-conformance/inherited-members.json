@@ -1,0 +1,61 @@
+{
+  "feature": "inherited-members",
+  "declarations": [
+    "asBase",
+    "fromBase",
+    "fromShadowing",
+    "shadowing"
+  ],
+  "members": [
+    "AbsentMember",
+    "Base",
+    "Probe",
+    "Shadowing"
+  ],
+  "identical": {
+    "asBase|fromBase": false,
+    "asBase|fromShadowing": false,
+    "asBase|shadowing": false,
+    "fromBase|fromShadowing": false,
+    "fromBase|shadowing": false,
+    "fromShadowing|shadowing": false
+  },
+  "nullAssignable": {
+    "asBase": false,
+    "fromBase": false,
+    "fromShadowing": false,
+    "shadowing": false
+  },
+  "assignable": {
+    "asBase->fromBase": true,
+    "asBase->fromShadowing": false,
+    "asBase->shadowing": false,
+    "fromBase->asBase": false,
+    "fromBase->fromShadowing": false,
+    "fromBase->shadowing": false,
+    "fromShadowing->asBase": false,
+    "fromShadowing->fromBase": true,
+    "fromShadowing->shadowing": false,
+    "shadowing->asBase": true,
+    "shadowing->fromBase": true,
+    "shadowing->fromShadowing": false
+  },
+  "resolves": {
+    "asBase.AbsentMember": "",
+    "asBase.Base": "",
+    "asBase.Probe": "",
+    "asBase.Shadowing": "",
+    "fromBase.AbsentMember": "",
+    "fromBase.Base": "",
+    "fromBase.Probe": "",
+    "fromBase.Shadowing": "",
+    "fromShadowing.AbsentMember": "",
+    "fromShadowing.Base": "",
+    "fromShadowing.Probe": "",
+    "fromShadowing.Shadowing": "",
+    "shadowing.AbsentMember": "",
+    "shadowing.Base": "",
+    "shadowing.Probe": "",
+    "shadowing.Shadowing": ""
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "feature": "overloads-and-defaults",
+  "declarations": [
+    "byInt",
+    "byOther",
+    "byString",
+    "omitted"
+  ],
+  "members": [
+    "AbsentMember",
+    "Pick",
+    "Probe",
+    "WithDefaults"
+  ],
+  "identical": {
+    "byInt|byOther": false,
+    "byInt|byString": false,
+    "byInt|omitted": false,
+    "byOther|byString": false,
+    "byOther|omitted": false,
+    "byString|omitted": true
+  },
+  "nullAssignable": {
+    "byInt": false,
+    "byOther": false,
+    "byString": false,
+    "omitted": false
+  },
+  "assignable": {
+    "byInt->byOther": true,
+    "byInt->byString": false,
+    "byInt->omitted": false,
+    "byOther->byInt": false,
+    "byOther->byString": false,
+    "byOther->omitted": false,
+    "byString->byInt": false,
+    "byString->byOther": true,
+    "byString->omitted": true,
+    "omitted->byInt": false,
+    "omitted->byOther": true,
+    "omitted->byString": true
+  },
+  "resolves": {
+    "byInt.AbsentMember": "",
+    "byInt.Pick": "",
+    "byInt.Probe": "",
+    "byInt.WithDefaults": "",
+    "byOther.AbsentMember": "",
+    "byOther.Pick": "",
+    "byOther.Probe": "",
+    "byOther.WithDefaults": "",
+    "byString.AbsentMember": "",
+    "byString.Pick": "",
+    "byString.Probe": "",
+    "byString.WithDefaults": "",
+    "omitted.AbsentMember": "",
+    "omitted.Pick": "",
+    "omitted.Probe": "",
+    "omitted.WithDefaults": ""
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "feature": "nullable-value-types",
+  "declarations": [
+    "asValueType",
+    "boxed",
+    "nullableValue",
+    "value"
+  ],
+  "members": [
+    "AbsentMember",
+    "Probe"
+  ],
+  "identical": {
+    "asValueType|boxed": false,
+    "asValueType|nullableValue": false,
+    "asValueType|value": false,
+    "boxed|nullableValue": false,
+    "boxed|value": false,
+    "nullableValue|value": false
+  },
+  "nullAssignable": {
+    "asValueType": false,
+    "boxed": false,
+    "nullableValue": true,
+    "value": false
+  },
+  "assignable": {
+    "asValueType->boxed": true,
+    "asValueType->nullableValue": false,
+    "asValueType->value": false,
+    "boxed->asValueType": false,
+    "boxed->nullableValue": false,
+    "boxed->value": false,
+    "nullableValue->asValueType": true,
+    "nullableValue->boxed": true,
+    "nullableValue->value": false,
+    "value->asValueType": true,
+    "value->boxed": true,
+    "value->nullableValue": true
+  },
+  "resolves": {
+    "asValueType.AbsentMember": "",
+    "asValueType.Probe": "",
+    "boxed.AbsentMember": "",
+    "boxed.Probe": "",
+    "nullableValue.AbsentMember": "",
+    "nullableValue.Probe": "",
+    "value.AbsentMember": "",
+    "value.Probe": ""
+  }
+}

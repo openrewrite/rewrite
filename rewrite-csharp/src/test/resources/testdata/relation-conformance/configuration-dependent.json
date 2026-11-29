@@ -1,0 +1,38 @@
+{
+  "feature": "configuration-dependent",
+  "declarations": [
+    "always",
+    "alwaysText",
+    "underRelease"
+  ],
+  "members": [
+    "AbsentMember",
+    "Probe"
+  ],
+  "identical": {
+    "always|alwaysText": false,
+    "always|underRelease": false,
+    "alwaysText|underRelease": true
+  },
+  "nullAssignable": {
+    "always": false,
+    "alwaysText": false,
+    "underRelease": false
+  },
+  "assignable": {
+    "always->alwaysText": false,
+    "always->underRelease": false,
+    "alwaysText->always": false,
+    "alwaysText->underRelease": true,
+    "underRelease->always": false,
+    "underRelease->alwaysText": true
+  },
+  "resolves": {
+    "always.AbsentMember": "",
+    "always.Probe": "",
+    "alwaysText.AbsentMember": "",
+    "alwaysText.Probe": "",
+    "underRelease.AbsentMember": "",
+    "underRelease.Probe": ""
+  }
+}

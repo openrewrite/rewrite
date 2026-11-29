@@ -1,0 +1,42 @@
+{
+  "feature": "user-defined-conversions",
+  "declarations": [
+    "anInt",
+    "celsius",
+    "degrees"
+  ],
+  "members": [
+    "AbsentMember",
+    "Celsius",
+    "Probe"
+  ],
+  "identical": {
+    "anInt|celsius": false,
+    "anInt|degrees": false,
+    "celsius|degrees": false
+  },
+  "nullAssignable": {
+    "anInt": false,
+    "celsius": false,
+    "degrees": false
+  },
+  "assignable": {
+    "anInt->celsius": false,
+    "anInt->degrees": true,
+    "celsius->anInt": false,
+    "celsius->degrees": true,
+    "degrees->anInt": false,
+    "degrees->celsius": false
+  },
+  "resolves": {
+    "anInt.AbsentMember": "",
+    "anInt.Celsius": "",
+    "anInt.Probe": "",
+    "celsius.AbsentMember": "",
+    "celsius.Celsius": "",
+    "celsius.Probe": "",
+    "degrees.AbsentMember": "",
+    "degrees.Celsius": "",
+    "degrees.Probe": ""
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "feature": "pointers-and-unsafe",
+  "declarations": [
+    "nativeInt",
+    "opaque",
+    "pointer",
+    "value"
+  ],
+  "members": [
+    "AbsentMember",
+    "Probe"
+  ],
+  "identical": {
+    "nativeInt|opaque": false,
+    "nativeInt|pointer": false,
+    "nativeInt|value": false,
+    "opaque|pointer": false,
+    "opaque|value": false,
+    "pointer|value": false
+  },
+  "nullAssignable": {
+    "nativeInt": false,
+    "opaque": true,
+    "pointer": true,
+    "value": false
+  },
+  "assignable": {
+    "nativeInt->opaque": false,
+    "nativeInt->pointer": false,
+    "nativeInt->value": false,
+    "opaque->nativeInt": false,
+    "opaque->pointer": false,
+    "opaque->value": false,
+    "pointer->nativeInt": false,
+    "pointer->opaque": true,
+    "pointer->value": false,
+    "value->nativeInt": true,
+    "value->opaque": false,
+    "value->pointer": false
+  },
+  "resolves": {
+    "nativeInt.AbsentMember": "",
+    "nativeInt.Probe": "",
+    "opaque.AbsentMember": "",
+    "opaque.Probe": "",
+    "pointer.AbsentMember": "",
+    "pointer.Probe": "",
+    "value.AbsentMember": "",
+    "value.Probe": ""
+  }
+}

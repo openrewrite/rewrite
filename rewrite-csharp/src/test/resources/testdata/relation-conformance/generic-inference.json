@@ -1,0 +1,61 @@
+{
+  "feature": "generic-inference",
+  "declarations": [
+    "anInt",
+    "inferredInt",
+    "inferredString",
+    "variadic"
+  ],
+  "members": [
+    "AbsentMember",
+    "Count",
+    "Identity",
+    "Probe"
+  ],
+  "identical": {
+    "anInt|inferredInt": true,
+    "anInt|inferredString": false,
+    "anInt|variadic": false,
+    "inferredInt|inferredString": false,
+    "inferredInt|variadic": false,
+    "inferredString|variadic": false
+  },
+  "nullAssignable": {
+    "anInt": false,
+    "inferredInt": false,
+    "inferredString": false,
+    "variadic": false
+  },
+  "assignable": {
+    "anInt->inferredInt": true,
+    "anInt->inferredString": false,
+    "anInt->variadic": false,
+    "inferredInt->anInt": true,
+    "inferredInt->inferredString": false,
+    "inferredInt->variadic": false,
+    "inferredString->anInt": false,
+    "inferredString->inferredInt": false,
+    "inferredString->variadic": false,
+    "variadic->anInt": false,
+    "variadic->inferredInt": false,
+    "variadic->inferredString": false
+  },
+  "resolves": {
+    "anInt.AbsentMember": "",
+    "anInt.Count": "",
+    "anInt.Identity": "",
+    "anInt.Probe": "",
+    "inferredInt.AbsentMember": "",
+    "inferredInt.Count": "",
+    "inferredInt.Identity": "",
+    "inferredInt.Probe": "",
+    "inferredString.AbsentMember": "",
+    "inferredString.Count": "",
+    "inferredString.Identity": "",
+    "inferredString.Probe": "",
+    "variadic.AbsentMember": "",
+    "variadic.Count": "System.Collections.ICollection",
+    "variadic.Identity": "",
+    "variadic.Probe": ""
+  }
+}

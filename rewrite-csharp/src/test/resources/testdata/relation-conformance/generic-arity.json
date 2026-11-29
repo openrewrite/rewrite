@@ -1,0 +1,42 @@
+{
+  "feature": "generic-arity",
+  "declarations": [
+    "anInt",
+    "ofOne",
+    "ofTwo"
+  ],
+  "members": [
+    "AbsentMember",
+    "Holder",
+    "Probe"
+  ],
+  "identical": {
+    "anInt|ofOne": false,
+    "anInt|ofTwo": false,
+    "ofOne|ofTwo": false
+  },
+  "nullAssignable": {
+    "anInt": false,
+    "ofOne": false,
+    "ofTwo": false
+  },
+  "assignable": {
+    "anInt->ofOne": false,
+    "anInt->ofTwo": false,
+    "ofOne->anInt": false,
+    "ofOne->ofTwo": false,
+    "ofTwo->anInt": false,
+    "ofTwo->ofOne": false
+  },
+  "resolves": {
+    "anInt.AbsentMember": "",
+    "anInt.Holder": "",
+    "anInt.Probe": "",
+    "ofOne.AbsentMember": "",
+    "ofOne.Holder": "",
+    "ofOne.Probe": "",
+    "ofTwo.AbsentMember": "",
+    "ofTwo.Holder": "",
+    "ofTwo.Probe": ""
+  }
+}

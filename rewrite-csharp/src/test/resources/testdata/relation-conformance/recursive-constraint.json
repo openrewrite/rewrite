@@ -1,0 +1,50 @@
+{
+  "feature": "recursive-constraint",
+  "declarations": [
+    "comparable",
+    "sorter",
+    "version"
+  ],
+  "members": [
+    "AbsentMember",
+    "CompareTo",
+    "Probe",
+    "Sorter",
+    "Version"
+  ],
+  "identical": {
+    "comparable|sorter": false,
+    "comparable|version": false,
+    "sorter|version": false
+  },
+  "nullAssignable": {
+    "comparable": false,
+    "sorter": false,
+    "version": false
+  },
+  "assignable": {
+    "comparable->sorter": false,
+    "comparable->version": false,
+    "sorter->comparable": false,
+    "sorter->version": false,
+    "version->comparable": true,
+    "version->sorter": false
+  },
+  "resolves": {
+    "comparable.AbsentMember": "",
+    "comparable.CompareTo": "System.IComparable<Version>",
+    "comparable.Probe": "",
+    "comparable.Sorter": "",
+    "comparable.Version": "",
+    "sorter.AbsentMember": "",
+    "sorter.CompareTo": "",
+    "sorter.Probe": "",
+    "sorter.Sorter": "",
+    "sorter.Version": "",
+    "version.AbsentMember": "",
+    "version.CompareTo": "Version",
+    "version.Probe": "",
+    "version.Sorter": "",
+    "version.Version": ""
+  }
+}

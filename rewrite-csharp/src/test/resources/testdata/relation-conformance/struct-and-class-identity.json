@@ -1,0 +1,66 @@
+{
+  "feature": "struct-and-class-identity",
+  "declarations": [
+    "alsoLeft",
+    "left",
+    "reference",
+    "right"
+  ],
+  "members": [
+    "AbsentMember",
+    "Left",
+    "Probe",
+    "Reference",
+    "Right"
+  ],
+  "identical": {
+    "alsoLeft|left": true,
+    "alsoLeft|reference": false,
+    "alsoLeft|right": false,
+    "left|reference": false,
+    "left|right": false,
+    "reference|right": false
+  },
+  "nullAssignable": {
+    "alsoLeft": false,
+    "left": false,
+    "reference": false,
+    "right": false
+  },
+  "assignable": {
+    "alsoLeft->left": true,
+    "alsoLeft->reference": false,
+    "alsoLeft->right": false,
+    "left->alsoLeft": true,
+    "left->reference": false,
+    "left->right": false,
+    "reference->alsoLeft": false,
+    "reference->left": false,
+    "reference->right": false,
+    "right->alsoLeft": false,
+    "right->left": false,
+    "right->reference": false
+  },
+  "resolves": {
+    "alsoLeft.AbsentMember": "",
+    "alsoLeft.Left": "",
+    "alsoLeft.Probe": "",
+    "alsoLeft.Reference": "",
+    "alsoLeft.Right": "",
+    "left.AbsentMember": "",
+    "left.Left": "",
+    "left.Probe": "",
+    "left.Reference": "",
+    "left.Right": "",
+    "reference.AbsentMember": "",
+    "reference.Left": "",
+    "reference.Probe": "",
+    "reference.Reference": "",
+    "reference.Right": "",
+    "right.AbsentMember": "",
+    "right.Left": "",
+    "right.Probe": "",
+    "right.Reference": "",
+    "right.Right": ""
+  }
+}

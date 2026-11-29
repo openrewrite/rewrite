@@ -1,0 +1,42 @@
+{
+  "feature": "one-type-two-declarations",
+  "declarations": [
+    "aString",
+    "anInt",
+    "partial"
+  ],
+  "members": [
+    "AbsentMember",
+    "Partial",
+    "Probe"
+  ],
+  "identical": {
+    "anInt|partial": false,
+    "aString|anInt": false,
+    "aString|partial": false
+  },
+  "nullAssignable": {
+    "anInt": false,
+    "aString": false,
+    "partial": false
+  },
+  "assignable": {
+    "anInt->aString": false,
+    "anInt->partial": false,
+    "aString->anInt": false,
+    "aString->partial": false,
+    "partial->anInt": false,
+    "partial->aString": false
+  },
+  "resolves": {
+    "anInt.AbsentMember": "",
+    "anInt.Partial": "",
+    "anInt.Probe": "",
+    "aString.AbsentMember": "",
+    "aString.Partial": "",
+    "aString.Probe": "",
+    "partial.AbsentMember": "",
+    "partial.Partial": "",
+    "partial.Probe": ""
+  }
+}

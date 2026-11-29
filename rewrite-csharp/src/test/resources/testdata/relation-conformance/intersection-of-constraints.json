@@ -1,0 +1,71 @@
+{
+  "feature": "intersection-of-constraints",
+  "declarations": [
+    "both",
+    "implementation",
+    "readable",
+    "writable"
+  ],
+  "members": [
+    "AbsentMember",
+    "Both",
+    "IReadable",
+    "IWritable",
+    "Implementation",
+    "Probe"
+  ],
+  "identical": {
+    "both|implementation": false,
+    "both|readable": false,
+    "both|writable": false,
+    "implementation|readable": false,
+    "implementation|writable": false,
+    "readable|writable": false
+  },
+  "nullAssignable": {
+    "both": false,
+    "implementation": false,
+    "readable": false,
+    "writable": false
+  },
+  "assignable": {
+    "both->implementation": false,
+    "both->readable": false,
+    "both->writable": false,
+    "implementation->both": false,
+    "implementation->readable": true,
+    "implementation->writable": true,
+    "readable->both": false,
+    "readable->implementation": false,
+    "readable->writable": false,
+    "writable->both": false,
+    "writable->implementation": false,
+    "writable->readable": false
+  },
+  "resolves": {
+    "both.AbsentMember": "",
+    "both.Both": "",
+    "both.Implementation": "",
+    "both.IReadable": "",
+    "both.IWritable": "",
+    "both.Probe": "",
+    "implementation.AbsentMember": "",
+    "implementation.Both": "",
+    "implementation.Implementation": "",
+    "implementation.IReadable": "",
+    "implementation.IWritable": "",
+    "implementation.Probe": "",
+    "readable.AbsentMember": "",
+    "readable.Both": "",
+    "readable.Implementation": "",
+    "readable.IReadable": "",
+    "readable.IWritable": "",
+    "readable.Probe": "",
+    "writable.AbsentMember": "",
+    "writable.Both": "",
+    "writable.Implementation": "",
+    "writable.IReadable": "",
+    "writable.IWritable": "",
+    "writable.Probe": ""
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "feature": "function-types",
+  "declarations": [
+    "asynchronous",
+    "differing",
+    "generic",
+    "named",
+    "returningVoid"
+  ],
+  "members": [
+    "AbsentMember",
+    "Handler",
+    "Probe"
+  ],
+  "identical": {
+    "asynchronous|differing": false,
+    "asynchronous|generic": false,
+    "asynchronous|named": false,
+    "asynchronous|returningVoid": false,
+    "differing|generic": false,
+    "differing|named": false,
+    "differing|returningVoid": false,
+    "generic|named": false,
+    "generic|returningVoid": false,
+    "named|returningVoid": false
+  },
+  "nullAssignable": {
+    "asynchronous": false,
+    "differing": false,
+    "generic": false,
+    "named": false,
+    "returningVoid": false
+  },
+  "assignable": {
+    "asynchronous->differing": false,
+    "asynchronous->generic": false,
+    "asynchronous->named": false,
+    "asynchronous->returningVoid": false,
+    "differing->asynchronous": false,
+    "differing->generic": false,
+    "differing->named": false,
+    "differing->returningVoid": false,
+    "generic->asynchronous": false,
+    "generic->differing": false,
+    "generic->named": false,
+    "generic->returningVoid": false,
+    "named->asynchronous": false,
+    "named->differing": false,
+    "named->generic": false,
+    "named->returningVoid": false,
+    "returningVoid->asynchronous": false,
+    "returningVoid->differing": false,
+    "returningVoid->generic": false,
+    "returningVoid->named": false
+  },
+  "resolves": {
+    "asynchronous.AbsentMember": "",
+    "asynchronous.Handler": "",
+    "asynchronous.Probe": "",
+    "differing.AbsentMember": "",
+    "differing.Handler": "",
+    "differing.Probe": "",
+    "generic.AbsentMember": "",
+    "generic.Handler": "",
+    "generic.Probe": "",
+    "named.AbsentMember": "",
+    "named.Handler": "",
+    "named.Probe": "",
+    "returningVoid.AbsentMember": "",
+    "returningVoid.Handler": "",
+    "returningVoid.Probe": ""
+  }
+}

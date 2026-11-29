@@ -1,0 +1,71 @@
+{
+  "feature": "nested-and-static-types",
+  "declarations": [
+    "anInt",
+    "nested",
+    "nestedGeneric",
+    "outer"
+  ],
+  "members": [
+    "AbsentMember",
+    "Nested",
+    "NestedGeneric",
+    "Outer",
+    "Probe",
+    "Statics"
+  ],
+  "identical": {
+    "anInt|nested": false,
+    "anInt|nestedGeneric": false,
+    "anInt|outer": false,
+    "nested|nestedGeneric": false,
+    "nested|outer": false,
+    "nestedGeneric|outer": false
+  },
+  "nullAssignable": {
+    "anInt": false,
+    "nested": false,
+    "nestedGeneric": false,
+    "outer": false
+  },
+  "assignable": {
+    "anInt->nested": false,
+    "anInt->nestedGeneric": false,
+    "anInt->outer": false,
+    "nested->anInt": false,
+    "nested->nestedGeneric": false,
+    "nested->outer": false,
+    "nestedGeneric->anInt": false,
+    "nestedGeneric->nested": false,
+    "nestedGeneric->outer": false,
+    "outer->anInt": false,
+    "outer->nested": false,
+    "outer->nestedGeneric": false
+  },
+  "resolves": {
+    "anInt.AbsentMember": "",
+    "anInt.Nested": "",
+    "anInt.NestedGeneric": "",
+    "anInt.Outer": "",
+    "anInt.Probe": "",
+    "anInt.Statics": "",
+    "nested.AbsentMember": "",
+    "nested.Nested": "",
+    "nested.NestedGeneric": "",
+    "nested.Outer": "",
+    "nested.Probe": "",
+    "nested.Statics": "",
+    "nestedGeneric.AbsentMember": "",
+    "nestedGeneric.Nested": "",
+    "nestedGeneric.NestedGeneric": "",
+    "nestedGeneric.Outer": "",
+    "nestedGeneric.Probe": "",
+    "nestedGeneric.Statics": "",
+    "outer.AbsentMember": "",
+    "outer.Nested": "Outer",
+    "outer.NestedGeneric": "Outer",
+    "outer.Outer": "",
+    "outer.Probe": "",
+    "outer.Statics": ""
+  }
+}

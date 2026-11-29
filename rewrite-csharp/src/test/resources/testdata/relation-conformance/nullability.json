@@ -1,0 +1,51 @@
+{
+  "feature": "nullability",
+  "declarations": [
+    "anObject",
+    "nullableObject",
+    "nullableText",
+    "text"
+  ],
+  "members": [
+    "AbsentMember",
+    "Probe"
+  ],
+  "identical": {
+    "anObject|nullableObject": false,
+    "anObject|nullableText": false,
+    "anObject|text": false,
+    "nullableObject|nullableText": false,
+    "nullableObject|text": false,
+    "nullableText|text": false
+  },
+  "nullAssignable": {
+    "anObject": false,
+    "nullableObject": true,
+    "nullableText": true,
+    "text": false
+  },
+  "assignable": {
+    "anObject->nullableObject": true,
+    "anObject->nullableText": false,
+    "anObject->text": false,
+    "nullableObject->anObject": true,
+    "nullableObject->nullableText": false,
+    "nullableObject->text": false,
+    "nullableText->anObject": true,
+    "nullableText->nullableObject": true,
+    "nullableText->text": true,
+    "text->anObject": true,
+    "text->nullableObject": true,
+    "text->nullableText": true
+  },
+  "resolves": {
+    "anObject.AbsentMember": "",
+    "anObject.Probe": "",
+    "nullableObject.AbsentMember": "",
+    "nullableObject.Probe": "",
+    "nullableText.AbsentMember": "",
+    "nullableText.Probe": "",
+    "text.AbsentMember": "",
+    "text.Probe": ""
+  }
+}

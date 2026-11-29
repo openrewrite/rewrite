@@ -4,7 +4,7 @@ Every language OpenRewrite parses is attributed with the type model written for 
 where that model's answers differ from the answers the language's own compiler gives, what each
 difference would take to close, and how to measure the next language.
 
-Go and Kotlin are measured. The others are not yet.
+Go, Kotlin and C# are measured. The others are not yet.
 
 ## Why the differences are one thing
 
@@ -39,7 +39,7 @@ rather than going unasked.
 |---|---|---|---|
 | Go | 38 | 38 | 0 |
 | Kotlin | 50 | 47 | 3 |
-| C# | 52 | — | — |
+| C# | 52 | 52 | 0 |
 | Scala | 55 | — | — |
 | TypeScript | 47 | — | — |
 | Python | 52 | — | — |
@@ -192,6 +192,41 @@ variance on the declaration, which Java expresses only at a use site as a wildca
 subtyping differences are concentrated in variance, collection mutability — `List` against
 `MutableList` — and function types, where `suspend` changes a signature with nothing to change it
 in.
+
+## Where C# stands
+
+Roslyn answers through public API designed for these questions: `ClassifyConversion` for
+convertibility and `SymbolEqualityComparer.IncludeNullability` for identity. It runs in another
+process, so the C#-side test records its answers in goldens the Java side reads, as the Go corpus
+does. Whether `null` is accepted is asked by compiling the assignment and reading the diagnostics
+rather than by classifying a conversion: a nullable reference annotation does not change what
+converts — null converts to any reference type, as it does on the CLR — it changes what the compiler
+reports, so a conversion classification would say every reference type accepts null and miss the
+guarantee C# offers under `#nullable enable`.
+
+| | |
+|---|---|
+| Sources | 27 |
+| Facts that differ | 146 — null 92, convertibility 38, resolution 12, identity 3 |
+| Sources that agree completely | none |
+| Capabilities covered | 52 of 52 |
+
+### What differs, by the change that would close it
+
+**A non-nullable reference type admits null — 90 facts.** The same mechanism as Go and Kotlin: a C#
+type that is not annotated nullable maps to a `JavaType.Class`, and Java's rule that the null type
+sits below every reference type admits null as a value of it.
+
+**Declaration-site variance is absent, and here it makes the model too strict — 38 facts.**
+`Dog[]` converts to `IEnumerable<Animal>`, `List<Dog>` to `IEnumerable<Animal>`, `Dog[]` to
+`IReadOnlyList<Dog>`, and the model rejects each. Go's variance difference ran the other way — Java's
+array covariance firing where Go is invariant — and both come from the same absence: a variance a
+rule could consult. Which direction it surfaces in depends only on whether a Java rule happens to
+be keyed on the node the type landed on.
+
+**A member's declaring type loses its type arguments — 12 facts.** `animalConsumer.Take` resolves to
+`IConsumer<Animal>` for the compiler and to `IConsumer` for the model. A `MethodMatcher` naming the
+instantiated interface cannot match, and one naming the raw interface matches every instantiation.
 
 ## Not yet measured
 

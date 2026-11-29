@@ -1,0 +1,51 @@
+{
+  "feature": "dynamic-and-object",
+  "declarations": [
+    "anInt",
+    "anObject",
+    "dynamicValue",
+    "text"
+  ],
+  "members": [
+    "AbsentMember",
+    "Probe"
+  ],
+  "identical": {
+    "anInt|anObject": false,
+    "anInt|dynamicValue": false,
+    "anInt|text": false,
+    "anObject|dynamicValue": false,
+    "anObject|text": false,
+    "dynamicValue|text": false
+  },
+  "nullAssignable": {
+    "anInt": false,
+    "anObject": false,
+    "dynamicValue": false,
+    "text": false
+  },
+  "assignable": {
+    "anInt->anObject": true,
+    "anInt->dynamicValue": true,
+    "anInt->text": false,
+    "anObject->anInt": false,
+    "anObject->dynamicValue": true,
+    "anObject->text": false,
+    "dynamicValue->anInt": false,
+    "dynamicValue->anObject": true,
+    "dynamicValue->text": false,
+    "text->anInt": false,
+    "text->anObject": true,
+    "text->dynamicValue": true
+  },
+  "resolves": {
+    "anInt.AbsentMember": "",
+    "anInt.Probe": "",
+    "anObject.AbsentMember": "",
+    "anObject.Probe": "",
+    "dynamicValue.AbsentMember": "",
+    "dynamicValue.Probe": "",
+    "text.AbsentMember": "",
+    "text.Probe": ""
+  }
+}
