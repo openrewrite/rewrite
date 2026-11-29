@@ -47,6 +47,7 @@ import org.openrewrite.Parser;
 import org.openrewrite.SourceFile;
 import org.openrewrite.java.tree.J;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.java.TypeMatcher;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.kotlin.internal.CompiledSource;
@@ -237,6 +238,24 @@ class KotlinRelationConformanceTest {
                                 .formatted(each.getKey(), member, named(compilerOwner),
                                         named(modelOwner), describe(modelType)));
                     }
+                }
+            }
+
+            // What FindTypes and ChangeType reach a type through. The pattern is the compiler's
+            // own fully qualified name, which is what a recipe author writes after reading the
+            // language; where the model stores the type under another name, no pattern a reader of
+            // the source could write reaches it.
+            for (Map.Entry<String, ConeKotlinType> each : compiler.entrySet()) {
+                JavaType stored = model.get(each.getKey());
+                if (stored == null || !(each.getValue() instanceof ConeClassLikeType)) {
+                    continue;
+                }
+                String compilerName = ((ConeClassLikeType) each.getValue()).getLookupTag()
+                        .getClassId().asFqNameString();
+                if (!new TypeMatcher(compilerName).matches(stored)) {
+                    divergences.add(("  a TypeMatcher on the compiler's name for %s reaches "
+                                     + "nothing: %s%n      stored as %s")
+                            .formatted(each.getKey(), compilerName, describe(stored)));
                 }
             }
 

@@ -23,6 +23,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 import org.openrewrite.SourceFile;
+import org.openrewrite.java.MethodMatcher;
+import org.openrewrite.java.TypeMatcher;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
@@ -259,6 +261,85 @@ class JavaRelationConformanceTest {
                                 + "the model%n      %s %s%n      %s %s"
                         .formatted(each.getKey(), each.getValue(), each.getKey(), describe(bound),
                                 each.getValue(), describe(expected)));
+            }
+        }
+
+
+        // What a recipe actually calls. A MethodMatcher pattern is built from javac's own names for
+        // the owner, the method and its parameters — which is what a recipe author writes, reading
+        // the language rather than the model — and then asked to match the model's method. The
+        // exact pattern and a loose one are both asked, so a failure says which part is wrong: if
+        // `(..)` matches and the signature does not, the parameter types are wrong; if neither
+        // matches, the owner or the name is.
+        //
+        // This is the one question with no compiler to disagree with, since MethodMatcher is the
+        // model's own API. The oracle is the compiler's names, and the claim under test is that a
+        // pattern written from them reaches the method they name.
+        for (Map.Entry<String, TypeMirror> each : compiled.declarations.entrySet()) {
+            JavaType modelType = model.get(each.getKey());
+            if (!(modelType instanceof JavaType.FullyQualified) ||
+                each.getValue().getKind() != TypeKind.DECLARED) {
+                continue;
+            }
+            TypeElement element = (TypeElement) ((DeclaredType) each.getValue()).asElement();
+            for (ExecutableElement method : ElementFilter.methodsIn(element.getEnclosedElements())) {
+                String selector = method.getSimpleName().toString();
+                // Every stored method of the name, not the first: a name can be overloaded, and a
+                // pattern for one overload asked about another would report a difference that is
+                // only a mismatch of which overload was looked at.
+                List<JavaType.Method> stored = modelMethodsNamed(
+                        (JavaType.FullyQualified) modelType, selector,
+                        Collections.newSetFromMap(new IdentityHashMap<>()));
+                if (stored.isEmpty()) {
+                    continue;
+                }
+                String owner = element.getQualifiedName().toString();
+                List<String> parameters = new ArrayList<>();
+                // A pattern cannot name a type variable: MethodMatcher's syntax has no spelling for
+                // one, and erasing it to its bound would name a different type. So the signature of
+                // a generic method is not expressible, and only the loose form is asked of it —
+                // which is why the project's own recipes reach such a method with `(..)`.
+                boolean signatureExpressible = true;
+                for (VariableElement parameter : method.getParameters()) {
+                    if (mentionsTypeVariable(parameter.asType())) {
+                        signatureExpressible = false;
+                        break;
+                    }
+                    parameters.add(patternNameOf(parameter.asType(), compiled.types));
+                }
+                String exact = "%s %s(%s)".formatted(owner, selector,
+                        String.join(", ", parameters));
+                String loose = "%s %s(..)".formatted(owner, selector);
+                MethodMatcher exactMatcher = new MethodMatcher(exact);
+                MethodMatcher looseMatcher = new MethodMatcher(loose);
+                boolean exactMatches = stored.stream().anyMatch(exactMatcher::matches);
+                boolean looseMatches = stored.stream().anyMatch(looseMatcher::matches);
+                if (!looseMatches) {
+                    divergences.add(("  a matcher written from javac's names reaches no method: "
+                                     + "%s%n      stored as %s").formatted(loose, stored));
+                } else if (signatureExpressible && !exactMatches) {
+                    divergences.add(("  a matcher reaches %s by name but no overload by signature: "
+                                     + "%s%n      stored as %s").formatted(selector, exact, stored));
+                }
+            }
+        }
+
+
+        // What FindTypes and ChangeType reach a type through. A TypeMatcher pattern is the
+        // compiler's own fully qualified name for the type, which is what a recipe author writes
+        // after reading the language rather than the model. Where the model stores the type under
+        // another name, no pattern a reader of the source could write reaches it.
+        for (Map.Entry<String, TypeMirror> each : compiled.declarations.entrySet()) {
+            JavaType stored = model.get(each.getKey());
+            if (stored == null || each.getValue().getKind() != TypeKind.DECLARED) {
+                continue;
+            }
+            String javacName = ((TypeElement) ((DeclaredType) compiled.types.erasure(each.getValue()))
+                    .asElement()).getQualifiedName().toString();
+            if (!new TypeMatcher(javacName).matches(stored)) {
+                divergences.add(("  a TypeMatcher on javac's name for %s reaches nothing: %s%n"
+                                 + "      stored as %s").formatted(each.getKey(), javacName,
+                        describe(stored)));
             }
         }
 
@@ -592,6 +673,56 @@ class JavaRelationConformanceTest {
             }
         }
         return " [stored type faithful]";
+    }
+
+    /**
+     * @return The model's method of this name reachable on the type, by name alone, as every other
+     * question here asks.
+     */
+    private static List<JavaType.Method> modelMethodsNamed(JavaType.@Nullable FullyQualified type,
+                                                           String name,
+                                                           Set<JavaType.FullyQualified> seen) {
+        if (type == null || !seen.add(type)) {
+            return List.of();
+        }
+        List<JavaType.Method> found = new ArrayList<>();
+        for (JavaType.Method method : type.getMethods()) {
+            if (method.getName().equals(name)) {
+                found.add(method);
+            }
+        }
+        found.addAll(modelMethodsNamed(type.getSupertype(), name, seen));
+        for (JavaType.FullyQualified each : type.getInterfaces()) {
+            found.addAll(modelMethodsNamed(each, name, seen));
+        }
+        return found;
+    }
+
+    private static boolean mentionsTypeVariable(TypeMirror type) {
+        return switch (type.getKind()) {
+            case TYPEVAR -> true;
+            case ARRAY -> mentionsTypeVariable(((javax.lang.model.type.ArrayType) type)
+                    .getComponentType());
+            case DECLARED -> ((DeclaredType) type).getTypeArguments().stream()
+                    .anyMatch(JavaRelationConformanceTest::mentionsTypeVariable);
+            case WILDCARD -> true;
+            default -> false;
+        };
+    }
+
+    /**
+     * A parameter's type as a MethodMatcher pattern spells it: erased, qualified for a class, bare
+     * for a primitive, and suffixed for an array.
+     */
+    private static String patternNameOf(TypeMirror type, Types types) {
+        TypeMirror erased = types.erasure(type);
+        return switch (erased.getKind()) {
+            case DECLARED -> ((TypeElement) ((DeclaredType) erased).asElement())
+                    .getQualifiedName().toString();
+            case ARRAY -> patternNameOf(((javax.lang.model.type.ArrayType) erased)
+                    .getComponentType(), types) + "[]";
+            default -> erased.toString();
+        };
     }
 
     private static String named(String owner) {
