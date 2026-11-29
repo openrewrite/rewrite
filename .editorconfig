@@ -23,11 +23,6 @@ trim_trailing_whitespace = false
 [*/rewrite/{test,tests,fixtures}/**]
 trim_trailing_whitespace = false
 
-# Golden files are compared byte for byte.
-[**/resources/**]
-insert_final_newline = false
-trim_trailing_whitespace = false
-
 [*.err]
 indent_size = 2
 
@@ -81,3 +76,13 @@ indent_size = 2
 [*.sln]
 indent_style = tab
 indent_size = unset
+
+# Golden files are compared byte for byte, so editors leave their whitespace
+# alone. `unset` rather than `false`, which would mean "remove the final newline".
+# Last, so that it wins over the file type sections above.
+[**/resources/**]
+indent_style = unset
+indent_size = unset
+ij_continuation_indent_size = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
