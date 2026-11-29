@@ -7,4 +7,6 @@ class Probe {
     Function<Object, Integer> objectToInt = o -> 1;
     Supplier<String> givesString = () -> "";
     Runnable takesNothing = () -> {};
+    String anArgument = "";
+    Integer aResult = 1;
 }

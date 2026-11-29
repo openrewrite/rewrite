@@ -78,5 +78,6 @@
     "other": "int",
     "runner": "conformance.ServerRunner",
     "simulator": "conformance.ClientSimulator"
-  }
+  },
+  "components": {}
 }

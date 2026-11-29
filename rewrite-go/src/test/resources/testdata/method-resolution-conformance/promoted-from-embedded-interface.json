@@ -49,5 +49,6 @@
     "ReadWriter": "conformance.ReadWriter",
     "Reader": "conformance.Reader",
     "rw": "conformance.ReadWriter"
-  }
+  },
+  "components": {}
 }

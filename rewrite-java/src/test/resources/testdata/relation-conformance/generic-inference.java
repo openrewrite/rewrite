@@ -10,4 +10,7 @@ class Probe {
         var inferred = java.util.List.of("");
         var inferredNumber = java.util.List.of(1);
     }
+    String anArgument = "";
+    Integer aNumber = 1;
+    Object aTopArgument = 1;
 }

@@ -45,5 +45,6 @@
     "Record": "conformance.Record",
     "mine": "conformance.Record",
     "theirs": "example.com/shop/store.Record"
-  }
+  },
+  "components": {}
 }

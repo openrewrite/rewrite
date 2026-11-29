@@ -37,5 +37,19 @@
     "other": "map",
     "two": "map"
   },
-  "names": {}
+  "names": {},
+  "components": {
+    "one": [
+      "",
+      ""
+    ],
+    "other": [
+      "",
+      ""
+    ],
+    "two": [
+      "",
+      ""
+    ]
+  }
 }

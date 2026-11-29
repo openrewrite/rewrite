@@ -6,4 +6,5 @@ class Probe {
     List<String> ofString = null;
     List<Object> ofObject = null;
     Object aTop = null;
+    String anArgument = "";
 }

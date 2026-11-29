@@ -343,6 +343,60 @@ class JavaRelationConformanceTest {
             }
         }
 
+
+        // A shape says a type's kind and arity, which is enough to tell whether the parse reached
+        // the intended node but nothing about what the node holds: a List<String> stored as a
+        // List<Object> has the right kind and the right arity. So each component is named by a
+        // declaration it is identical to, as a local binding is, which keeps the comparison off the
+        // notation each side writes types in. A component matching no declaration is skipped, since
+        // there is nothing to name it by.
+        for (Map.Entry<String, TypeMirror> each : compiled.declarations.entrySet()) {
+            JavaType stored = model.get(each.getKey());
+            if (stored == null) {
+                continue;
+            }
+            List<TypeMirror> javacParts = componentsOf(each.getValue());
+            List<JavaType> modelParts = componentsOf(stored);
+            if (javacParts.isEmpty()) {
+                continue;
+            }
+            if (javacParts.size() != modelParts.size()) {
+                divergences.add(("  %s holds %d component types to javac and %d to the model%n"
+                                 + "      stored as %s").formatted(each.getKey(), javacParts.size(),
+                        modelParts.size(), describe(stored)));
+                continue;
+            }
+            // A wildcard or a type variable cannot be the type of a declaration, so there is no
+            // name for it and its absence is not a gap in the source.
+            int nameable = 0;
+            int compared = 0;
+            for (int index = 0; index < javacParts.size(); index++) {
+                TypeKind kind = javacParts.get(index).getKind();
+                if (kind == TypeKind.WILDCARD || kind == TypeKind.TYPEVAR) {
+                    continue;
+                }
+                nameable++;
+                String named = declarationIdenticalTo(javacParts.get(index), compiled);
+                if (named == null) {
+                    continue;
+                }
+                compared++;
+                JavaType expected = model.get(named);
+                JavaType actual = modelParts.get(index);
+                if (expected != null && !TypeUtils.isOfType(expected, actual)) {
+                    divergences.add(("  component %d of %s is the type of %s to javac, another type "
+                                     + "to the model%n      holds %s%n      %s is %s")
+                            .formatted(index, each.getKey(), named, describe(actual), named,
+                                    describe(expected)));
+                }
+            }
+            if (nameable > 0 && compared == 0) {
+                divergences.add(("  %s holds component types that no declaration names, so none "
+                                 + "could be compared — the source needs a declaration of each")
+                        .formatted(each.getKey()));
+            }
+        }
+
         assertThat(divergences)
                 .as("the model and javac answer differently about %s, which cannot be a difference "
                     + "between languages because there is only one%n%s", name,
@@ -723,6 +777,40 @@ class JavaRelationConformanceTest {
                     .getComponentType(), types) + "[]";
             default -> erased.toString();
         };
+    }
+
+    /** A type's type arguments, or an array's component, in order; empty where it holds none. */
+    private static List<TypeMirror> componentsOf(TypeMirror type) {
+        if (type.getKind() == TypeKind.DECLARED) {
+            return new ArrayList<>(((DeclaredType) type).getTypeArguments());
+        }
+        if (type.getKind() == TypeKind.ARRAY) {
+            return List.of(((javax.lang.model.type.ArrayType) type).getComponentType());
+        }
+        return List.of();
+    }
+
+    private static List<JavaType> componentsOf(JavaType type) {
+        if (type instanceof JavaType.Parameterized) {
+            return new ArrayList<>(((JavaType.Parameterized) type).getTypeParameters());
+        }
+        if (type instanceof JavaType.Array) {
+            return List.of(((JavaType.Array) type).getElemType());
+        }
+        return List.of();
+    }
+
+    /**
+     * @return The name of a declaration whose type javac calls identical to this one, or null where
+     * no declaration does — in which case the component cannot be named and is not compared.
+     */
+    private static @Nullable String declarationIdenticalTo(TypeMirror type, Compiled compiled) {
+        for (Map.Entry<String, TypeMirror> each : compiled.declarations().entrySet()) {
+            if (compiled.types().isSameType(type, each.getValue())) {
+                return each.getKey();
+            }
+        }
+        return null;
     }
 
     private static String named(String owner) {

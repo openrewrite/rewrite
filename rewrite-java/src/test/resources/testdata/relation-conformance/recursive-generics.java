@@ -12,4 +12,5 @@ class Probe {
     Recursive<?> aRecursive = null;
     Bounded<String> aBounded = null;
     Object aTop = null;
+    String anArgument = "";
 }

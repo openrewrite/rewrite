@@ -210,5 +210,16 @@
     "aliasPrimitive": "int",
     "named": "conformance.Underlying",
     "primitive": "int"
+  },
+  "components": {
+    "AliasOfSlice": [
+      "AliasOfPrimitive"
+    ],
+    "aliasSlice": [
+      "AliasOfPrimitive"
+    ],
+    "slice": [
+      "AliasOfPrimitive"
+    ]
   }
 }

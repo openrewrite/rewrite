@@ -73,6 +73,12 @@ type relationFacts struct {
 	// Names is the fully qualified name go/types gives each declaration's type, which is the name a
 	// recipe author writes into a TypeMatcher after reading the source rather than the model.
 	Names map[string]string `json:"names"`
+
+	// Components is what each declaration's type holds — a slice's element, a map's key and value,
+	// a type argument — named by a declaration identical to it rather than written out, so the
+	// comparison stays off the notation each side writes types in. A shape says a type's kind and
+	// arity and nothing about its contents, so without this a []int stored as a []string agrees.
+	Components map[string][]string `json:"components"`
 }
 
 // corpusDirs are the directories of sources the relation is computed over. Each is a label only:
@@ -140,6 +146,7 @@ func TestRelationConformanceCorpus(t *testing.T) {
 				assert.Equal(t, expected.Locals, actual.Locals, "local binding facts")
 				assert.Equal(t, expected.Shapes, actual.Shapes, "shape facts")
 				assert.Equal(t, expected.Names, actual.Names, "name facts")
+				assert.Equal(t, expected.Components, actual.Components, "component facts")
 			})
 		}
 	}
@@ -180,6 +187,61 @@ func ownerOf(receiver types.Type, obj types.Object, index []int) string {
 // namesOf is the name go/types gives each declaration's type, qualified by its package's import
 // path, which is how a reader of the source names it. A type with no name of its own — a slice, a
 // map, a func — is omitted, since there is nothing for a pattern to spell.
+// componentsOf is what each declaration's type holds, in order, each named by a declaration whose
+// type is identical to it. A component no declaration names is recorded as the empty string: the
+// consumer skips it rather than guessing, since there is nothing to compare it against.
+func componentsOf(declared map[string]types.Type) map[string][]string {
+	components := map[string][]string{}
+	for name, t := range declared {
+		parts := partsOf(types.Unalias(t))
+		if len(parts) == 0 {
+			continue
+		}
+		named := make([]string, 0, len(parts))
+		for _, part := range parts {
+			named = append(named, declarationIdenticalTo(part, declared))
+		}
+		components[name] = named
+	}
+	return components
+}
+
+func partsOf(t types.Type) []types.Type {
+	switch u := t.(type) {
+	case *types.Named:
+		args := u.TypeArgs()
+		if args == nil {
+			return nil
+		}
+		parts := make([]types.Type, 0, args.Len())
+		for i := 0; i < args.Len(); i++ {
+			parts = append(parts, args.At(i))
+		}
+		return parts
+	case *types.Slice:
+		return []types.Type{u.Elem()}
+	case *types.Array:
+		return []types.Type{u.Elem()}
+	case *types.Pointer:
+		return []types.Type{u.Elem()}
+	case *types.Chan:
+		return []types.Type{u.Elem()}
+	case *types.Map:
+		return []types.Type{u.Key(), u.Elem()}
+	default:
+		return nil
+	}
+}
+
+func declarationIdenticalTo(t types.Type, declared map[string]types.Type) string {
+	for _, name := range sortedKeys(declared) {
+		if types.Identical(t, declared[name]) {
+			return name
+		}
+	}
+	return ""
+}
+
 func namesOf(declared map[string]types.Type) map[string]string {
 	names := map[string]string{}
 	for name, t := range declared {
@@ -402,6 +464,7 @@ func factsFrom(pkg *types.Package, files []*ast.File, info *types.Info, feature 
 		Locals:        localsOf(pkg, info, declared),
 		Shapes:        shapesOf(declared),
 		Names:         namesOf(declared),
+		Components:    componentsOf(declared),
 	}
 	for i, left := range names {
 		for j, right := range names {

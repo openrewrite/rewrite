@@ -40,5 +40,6 @@
   "names": {
     "Handler": "conformance.Handler",
     "named": "conformance.Handler"
-  }
+  },
+  "components": {}
 }

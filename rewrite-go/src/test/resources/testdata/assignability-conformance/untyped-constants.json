@@ -72,5 +72,6 @@
     "one": "untyped int",
     "s": "string",
     "text": "untyped string"
-  }
+  },
+  "components": {}
 }

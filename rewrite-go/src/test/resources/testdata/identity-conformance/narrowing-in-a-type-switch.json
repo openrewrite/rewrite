@@ -181,5 +181,6 @@
     "aString": "string",
     "anInt": "int",
     "memory": "conformance.memory"
-  }
+  },
+  "components": {}
 }

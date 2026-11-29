@@ -37,5 +37,16 @@
     "other": "chan",
     "receive": "chan"
   },
-  "names": {}
+  "names": {},
+  "components": {
+    "both": [
+      ""
+    ],
+    "other": [
+      ""
+    ],
+    "receive": [
+      ""
+    ]
+  }
 }

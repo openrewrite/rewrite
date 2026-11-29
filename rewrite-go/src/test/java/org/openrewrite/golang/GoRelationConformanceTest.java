@@ -470,6 +470,42 @@ class GoRelationConformanceTest {
             }
         }
 
+        // What each declaration's type holds. A shape says a kind and an arity and nothing about
+        // contents, so a []int stored as a []string agrees on shape; each component is therefore
+        // named by a declaration identical to it, as a local binding is.
+        JsonNode components = golden.get("components");
+        if (components != null) {
+            for (Iterator<String> keys = components.fieldNames(); keys.hasNext(); ) {
+                String name = keys.next();
+                JavaType stored = types.get(name);
+                if (stored == null) {
+                    continue;
+                }
+                JsonNode expectedParts = components.get(name);
+                List<JavaType> actualParts = componentsOf(stored);
+                if (expectedParts.size() != actualParts.size()) {
+                    divergences.add(("  %s holds %d component types to go and %d to the model%n"
+                                     + "      stored as %s").formatted(name, expectedParts.size(),
+                            actualParts.size(), describe(stored)));
+                    continue;
+                }
+                for (int index = 0; index < expectedParts.size(); index++) {
+                    String named = expectedParts.get(index).asText();
+                    if (named.isEmpty()) {
+                        continue;
+                    }
+                    JavaType expected = types.get(named);
+                    JavaType actual = actualParts.get(index);
+                    if (expected != null && !TypeUtils.isOfType(expected, actual)) {
+                        divergences.add(("  component %d of %s is the type of %s to go, another "
+                                         + "type to the model%n      holds %s%n      %s is %s")
+                                .formatted(index, name, named, describe(actual), named,
+                                        describe(expected)));
+                    }
+                }
+            }
+        }
+
         assertThat(divergences)
                 .as("%s: the model and go/types answer differently about %s%n%s",
                         golden.get("feature").asText(), caseName, String.join("\n", divergences))
@@ -617,6 +653,17 @@ class GoRelationConformanceTest {
             found.addAll(modelMethodsNamed(each, name, seen));
         }
         return found;
+    }
+
+    /** What a stored type holds: its type arguments, or an array's element. */
+    private static List<JavaType> componentsOf(JavaType type) {
+        if (type instanceof JavaType.Parameterized) {
+            return new ArrayList<>(((JavaType.Parameterized) type).getTypeParameters());
+        }
+        if (type instanceof JavaType.Array) {
+            return List.of(((JavaType.Array) type).getElemType());
+        }
+        return List.of();
     }
 
     private static String describe(JavaType type) {

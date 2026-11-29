@@ -62,5 +62,6 @@
     "fromPackage": "example.com/shop/store.Memory",
     "local": "conformance.local",
     "mine": "conformance.local"
-  }
+  },
+  "components": {}
 }

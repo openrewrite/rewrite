@@ -27,5 +27,13 @@
     "a": "array",
     "s": "slice"
   },
-  "names": {}
+  "names": {},
+  "components": {
+    "a": [
+      ""
+    ],
+    "s": [
+      ""
+    ]
+  }
 }

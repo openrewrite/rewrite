@@ -72,5 +72,6 @@
     "Name": "conformance.Name",
     "name": "conformance.Name",
     "plain": "string"
-  }
+  },
+  "components": {}
 }

@@ -36,5 +36,6 @@
     "oneField": "struct",
     "otherFields": "struct"
   },
-  "names": {}
+  "names": {},
+  "components": {}
 }

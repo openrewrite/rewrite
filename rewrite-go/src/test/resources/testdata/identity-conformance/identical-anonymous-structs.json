@@ -45,5 +45,6 @@
     "b": "struct",
     "other": "struct"
   },
-  "names": {}
+  "names": {},
+  "components": {}
 }

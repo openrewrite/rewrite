@@ -84,5 +84,6 @@
     "other": "int",
     "r": "conformance.Reader",
     "rw": "conformance.ReadWriter"
-  }
+  },
+  "components": {}
 }

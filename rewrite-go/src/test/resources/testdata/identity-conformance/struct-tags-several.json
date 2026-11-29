@@ -55,5 +55,6 @@
     "tagged": "struct",
     "untagged": "struct"
   },
-  "names": {}
+  "names": {},
+  "components": {}
 }

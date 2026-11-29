@@ -30,5 +30,6 @@
     "plain": "struct",
     "tagged": "struct"
   },
-  "names": {}
+  "names": {},
+  "components": {}
 }

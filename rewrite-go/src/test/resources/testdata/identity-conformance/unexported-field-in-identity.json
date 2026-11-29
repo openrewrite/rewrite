@@ -33,5 +33,6 @@
     "exported": "struct",
     "unexported": "struct"
   },
-  "names": {}
+  "names": {},
+  "components": {}
 }

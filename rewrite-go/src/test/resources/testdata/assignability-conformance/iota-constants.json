@@ -72,5 +72,6 @@
     "Weekday": "conformance.Weekday",
     "day": "conformance.Weekday",
     "i": "int"
-  }
+  },
+  "components": {}
 }

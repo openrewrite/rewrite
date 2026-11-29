@@ -60,5 +60,6 @@
     "impl": "conformance.memory",
     "memory": "conformance.memory",
     "store": "conformance.Store"
-  }
+  },
+  "components": {}
 }

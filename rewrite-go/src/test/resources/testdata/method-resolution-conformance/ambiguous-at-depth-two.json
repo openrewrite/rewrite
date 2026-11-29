@@ -108,5 +108,6 @@
     "Outer": "conformance.Outer",
     "Right": "conformance.Right",
     "outer": "conformance.Outer"
-  }
+  },
+  "components": {}
 }

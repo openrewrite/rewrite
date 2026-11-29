@@ -92,5 +92,6 @@
     "u32": "uint32",
     "u64": "uint64",
     "u8": "uint8"
-  }
+  },
+  "components": {}
 }

@@ -41,5 +41,10 @@
     "memory": "conformance.memory",
     "p": "conformance.memory",
     "v": "conformance.memory"
+  },
+  "components": {
+    "p": [
+      "memory"
+    ]
   }
 }

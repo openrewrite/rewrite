@@ -60,5 +60,16 @@
     "one": "conformance.Box",
     "other": "conformance.Box",
     "two": "conformance.Box"
+  },
+  "components": {
+    "one": [
+      ""
+    ],
+    "other": [
+      ""
+    ],
+    "two": [
+      ""
+    ]
   }
 }

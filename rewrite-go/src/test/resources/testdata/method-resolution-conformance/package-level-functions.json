@@ -54,5 +54,6 @@
     "Handler": "conformance.Handler",
     "handler": "conformance.Handler",
     "i": "int"
-  }
+  },
+  "components": {}
 }

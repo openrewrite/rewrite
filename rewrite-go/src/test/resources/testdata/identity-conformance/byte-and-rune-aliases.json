@@ -72,5 +72,6 @@
     "i32": "int32",
     "r": "rune",
     "u8": "uint8"
-  }
+  },
+  "components": {}
 }

@@ -53,5 +53,13 @@
   "names": {
     "Names": "conformance.Names",
     "names": "conformance.Names"
+  },
+  "components": {
+    "other": [
+      ""
+    ],
+    "plain": [
+      ""
+    ]
   }
 }

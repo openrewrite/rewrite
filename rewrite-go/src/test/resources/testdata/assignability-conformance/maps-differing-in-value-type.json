@@ -60,5 +60,15 @@
   "names": {
     "Animal": "conformance.Animal",
     "Dog": "conformance.Dog"
+  },
+  "components": {
+    "animals": [
+      "",
+      "Animal"
+    ],
+    "dogs": [
+      "",
+      "Dog"
+    ]
   }
 }

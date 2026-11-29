@@ -30,5 +30,6 @@
   "names": {
     "narrow": "int32",
     "wide": "int64"
-  }
+  },
+  "components": {}
 }

@@ -80,5 +80,6 @@
     "memory": "conformance.memory",
     "other": "int",
     "store": "conformance.Store"
-  }
+  },
+  "components": {}
 }

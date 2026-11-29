@@ -209,5 +209,20 @@
     "n": "int",
     "p": "conformance.memory",
     "v": "conformance.memory"
+  },
+  "components": {
+    "c": [
+      "n"
+    ],
+    "m": [
+      "",
+      "n"
+    ],
+    "p": [
+      "memory"
+    ],
+    "s": [
+      "n"
+    ]
   }
 }

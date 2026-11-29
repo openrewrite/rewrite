@@ -9,4 +9,6 @@ class Probe {
     List<? extends Object> ofExtendsObject = null;
     List<? super String> ofSuperString = null;
     List<?> ofAnything = null;
+    String anArgument = "";
+    Object aTopArgument = 1;
 }

@@ -45,5 +45,13 @@
     "Box": "conformance.Box",
     "ints": "conformance.Box",
     "strings": "conformance.Box"
+  },
+  "components": {
+    "ints": [
+      ""
+    ],
+    "strings": [
+      ""
+    ]
   }
 }

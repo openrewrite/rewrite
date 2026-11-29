@@ -27,5 +27,13 @@
     "four": "array",
     "three": "array"
   },
-  "names": {}
+  "names": {},
+  "components": {
+    "four": [
+      ""
+    ],
+    "three": [
+      ""
+    ]
+  }
 }

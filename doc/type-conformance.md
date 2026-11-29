@@ -609,6 +609,34 @@ expressible at all, since the pattern syntax has no spelling for a type variable
 its bound would name a different type, which is why the project's own recipes reach such a method
 with `(..)`.
 
+### Descending into what a type holds
+
+A shape says a type's kind and arity and nothing about its contents, so a `[]int` stored as a
+`[]string` agrees on shape and a `List<String>` stored as a `List<Object>` agrees on both kind and
+arity. Each component — a slice's element, a map's key and value, a type argument — is therefore
+named by a declaration identical to it, the same way a narrowed local binding is, which keeps the
+comparison off the notation each side writes types in.
+
+| | Component count differs | Component type differs | Held components no declaration names |
+|---|---|---|---|
+| Java (control) | 0 | 0 | 0 |
+| Go | 3 | 0 | 0 |
+
+Go's three are pointers: `*T` holds one component to `go/types` and none to the model, which stores
+the pointee's class directly because there is no pointer node. Everything else Go holds survives —
+a map keeps its key and value, a channel its element, a slice its element — which is the same
+result as its names and its shapes, and the reason Go's divergences are rules applied to faithful
+types rather than types it could not store.
+
+The check is verified by its own vacuity guard rather than by passing. A component can only be
+compared where some declaration shares its type, and on the first run the control compared
+**nothing**: nineteen declarations across seven sources held components that no declaration named,
+and the check reported success. Those sources now declare their component types. A wildcard or a
+type variable is exempt, because no declaration can have that type and its absence is not a gap.
+
+Java and Go are done. The other five columns compare shapes but not contents, so a right-kinded type
+holding the wrong thing still passes there.
+
 ## Not yet measured
 
 **Editing and printing.** Every fact above is about what the model *answers*, which is what a recipe
@@ -616,13 +644,10 @@ consults before deciding. Nothing yet checks that the tree a recipe produces pri
 compiler accepts, which is where a wrong answer becomes a broken file rather than a missed edit. The
 exposure is larger than measured, not smaller.
 
-**What a faithful shape still hides.** The shape comparison asks each type's kind, arity and
-nullability, which is enough to say whether the parse reached the intended node. It does not descend:
-a Go map flattened to a class is caught, because there is no map node, but a type whose own shape is
-right and whose element, key or parameter types are wrong is not. Each language's correspondence to
-the model's nodes is also a documented judgement rather than a measurement. Descending into
-component types is the work that would tighten the partition; more corpus is the work that would
-raise the totals.
+**What a faithful shape still hides, in five columns.** Java and Go now descend into what a type
+holds; the other five compare kind and arity only, so a right-kinded type holding the wrong thing
+still passes there. Each language's correspondence to the model's nodes is also a documented
+judgement rather than a measurement. More corpus is the work that would raise the totals.
 
 ## What configuration a parse runs under
 

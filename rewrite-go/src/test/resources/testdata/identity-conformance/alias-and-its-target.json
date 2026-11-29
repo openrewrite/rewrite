@@ -55,5 +55,6 @@
     "a": "int",
     "i": "int",
     "other": "string"
-  }
+  },
+  "components": {}
 }

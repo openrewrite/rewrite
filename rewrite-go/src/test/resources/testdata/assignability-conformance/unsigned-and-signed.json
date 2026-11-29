@@ -30,5 +30,6 @@
   "names": {
     "s": "int32",
     "u": "uint32"
-  }
+  },
+  "components": {}
 }

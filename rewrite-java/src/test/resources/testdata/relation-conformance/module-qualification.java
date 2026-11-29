@@ -4,4 +4,5 @@ class Probe {
     java.util.List<String> fromJavaBase = null;
     java.awt.List fromJavaDesktop = null;
     Object aTop = null;
+    String anArgument = "";
 }

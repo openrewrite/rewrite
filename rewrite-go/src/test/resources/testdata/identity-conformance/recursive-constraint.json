@@ -115,5 +115,10 @@
     "one": "conformance.Version",
     "two": "conformance.Version",
     "versions": "conformance.Sorter"
+  },
+  "components": {
+    "versions": [
+      "Version"
+    ]
   }
 }

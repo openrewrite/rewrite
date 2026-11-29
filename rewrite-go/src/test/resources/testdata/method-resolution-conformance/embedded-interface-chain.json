@@ -70,5 +70,6 @@
     "Middle": "conformance.Middle",
     "Outermost": "conformance.Outermost",
     "out": "conformance.Outermost"
-  }
+  },
+  "components": {}
 }

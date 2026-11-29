@@ -48,5 +48,6 @@
     "Inner": "conformance.Inner",
     "Outer": "conformance.Outer",
     "outer": "conformance.Outer"
-  }
+  },
+  "components": {}
 }

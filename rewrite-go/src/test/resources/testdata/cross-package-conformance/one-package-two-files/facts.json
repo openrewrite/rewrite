@@ -53,5 +53,6 @@
     "Store": "conformance.Store",
     "aString": "string",
     "store": "conformance.Store"
-  }
+  },
+  "components": {}
 }

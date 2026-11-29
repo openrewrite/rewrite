@@ -81,5 +81,6 @@
     "Outer": "conformance.Outer",
     "Shallow": "conformance.Shallow",
     "outer": "conformance.Outer"
-  }
+  },
+  "components": {}
 }

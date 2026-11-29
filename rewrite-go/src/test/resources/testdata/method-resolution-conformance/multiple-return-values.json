@@ -62,5 +62,6 @@
     "file": "conformance.file",
     "impl": "conformance.file",
     "reader": "conformance.Reader"
-  }
+  },
+  "components": {}
 }

@@ -60,5 +60,6 @@
     "B": "conformance.B",
     "a": "conformance.A",
     "b": "conformance.B"
-  }
+  },
+  "components": {}
 }

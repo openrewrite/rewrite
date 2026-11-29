@@ -54,5 +54,6 @@
     "Handler": "conformance.Handler",
     "named": "conformance.Handler",
     "other": "int"
-  }
+  },
+  "components": {}
 }

@@ -123,5 +123,13 @@
     "ints": "conformance.Box",
     "s": "string",
     "strs": "conformance.Box"
+  },
+  "components": {
+    "ints": [
+      "i"
+    ],
+    "strs": [
+      "s"
+    ]
   }
 }
