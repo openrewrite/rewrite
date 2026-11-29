@@ -77,3 +77,13 @@ ij_continuation_indent_size = 8
 
 [doc/**.md]
 indent_size = 2
+
+[rewrite-csharp/csharp/**.cs]
+max_line_length = 150
+
+[*.{csproj,props,targets}]
+indent_size = 2
+
+[*.sln]
+indent_style = tab
+indent_size = unset
