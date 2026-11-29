@@ -4,15 +4,52 @@ Every language OpenRewrite parses is attributed with the type model written for 
 where that model's answers differ from the answers the language's own compiler gives, what each
 difference would take to close, and how to measure the next language.
 
-All six languages are measured.
+Seven languages are measured: the six peers, and Java itself as a control.
 
-## Why the differences are one thing
+## The syntax model stretches; the semantic model does not
 
-`JavaType` has thirteen kinds, none of which carries the language a type came from, and the relation
-over them — `TypeUtils.isAssignableTo`, `isOfType`, `MethodMatcher` — applies the rules of the Java
-Language Specification. A peer language's syntax is mapped onto Java's nodes, and from there every
-rule dispatches on the node it landed on. A type records no origin, so the node is the only thing a
-rule can key on, and choosing a node is choosing its rules.
+The two halves of the model are not in the same position, and the measurements separate them.
+
+**The syntax model absorbs the peer grammars.** A grammar is a flexible thing to map, and `J` plus a
+language's own `S`, `K` or `Py` nodes have proved able to hold what the peers write. The measurements
+say so positively rather than by assumption: C# declares `Holder<T>` and `Holder<T, U>` as two types
+under one name and instantiates one of them at `int`, both of which Java forbids outright, and the
+model stores them as distinct parameterized types that Roslyn agrees are distinct. Nothing about
+representing peer syntax is the problem, and that is the unsurprising half.
+
+**The semantic model cannot be shared.** `JavaType` has thirteen kinds, none of which carries the
+language a type came from, and the relation over them — `TypeUtils.isAssignableTo`, `isOfType`,
+`MethodMatcher` — applies the rules of the Java Language Specification. A type records no origin, so
+the node is the only thing a rule can key on, and **choosing a node is choosing its rules.** The
+rules are not a layer over the model that could be swapped; they are what the model means.
+
+### Erasure, as the worked example
+
+Java erases generics and C# does not, and the consequence is visible from both directions in the
+corpora.
+
+Erasure is why Java has a raw type at all. `List` with no type argument is a type in Java, and the
+JLS admits an unchecked conversion from it to `List<String>`, because at run time there is nothing
+left to check. The Java control column measures exactly that and finds the model refusing it:
+
+    raw->ofString — javac accepts it, the model rejects it
+        from raw      Class java.util.List
+        to   ofString Parameterized java.util.List<java.lang.String>
+
+C# has no such type and no such conversion. A `List` with no type argument is an error, not a raw
+type, because `List<int>` and `List<string>` are distinct at run time and no conversion between them
+exists to admit. So the model carries a rule — unchecked conversion between a raw type and a
+parameterized one — that is not merely wrong for C# but meaningless in it, keyed on a node a C# type
+occupies. In the other direction, C# permits what Java's rules forbid: arity overloading under one
+name, and a value type as a type argument. The model *stores* both faithfully. What it cannot do is
+hold Java's erasure rules and C#'s reification rules at once, because a single relation over an
+origin-less type has only one answer to give.
+
+That is the shape of the whole finding. The representation stretches. The rules cannot.
+
+### The four consequences
+
+Every difference measured so far is one of four consequences of sharing the semantic model:
 
 Every difference measured so far is one of four consequences:
 
@@ -28,7 +65,7 @@ Every difference measured so far is one of four consequences:
 
 ## Which capabilities are covered
 
-`doc/type-conformance-cells.tsv` enumerates 69 type-system capabilities against six languages,
+`doc/type-conformance-cells.tsv` enumerates 69 type-system capabilities against seven languages,
 marking each one the language does not have as `absent`. Every source in a corpus names the
 capabilities it exercises in a `// cells:` header, and each corpus carries an `unexpressed.tsv`
 naming any capability no source can state yet, with the reason. A test per language holds the three
@@ -37,6 +74,7 @@ rather than going unasked.
 
 | | Applicable | Covered | Declared with a reason |
 |---|---|---|---|
+| Java (control) | 35 | 35 | 0 |
 | Go | 38 | 38 | 0 |
 | Kotlin | 50 | 47 | 3 |
 | C# | 52 | 52 | 0 |
@@ -75,6 +113,39 @@ cd rewrite-go && UPDATE_GOLDENS=1 go test ./test/ -run Relation     # after chan
 Adding a case is one `.go` file under `src/test/resources/testdata/*-conformance/` and a `.json`
 holding just a `feature` line; the Go side fills in the facts. A case needing more than one package
 is a directory with its own `go.mod`, under `cross-package-conformance/`.
+
+## Where Java stands
+
+Java is the control. Its rules are the ones the relation already applies, so the model and javac
+must agree about every source here; a divergence is not a difference between languages, because
+there is no second language. It calibrates every column that follows: a corpus whose form
+manufactured divergences would manufacture them here too.
+
+| | |
+|---|---|
+| Sources | 23 |
+| Facts that differ | 3 — assignability 2, identity 1 |
+| Sources that agree completely | 20 of 23 |
+| Capabilities covered | 35 of 35 |
+| Oracle | `javax.lang.model.util.Types` through a `JavacTask`, in the same process |
+
+Three facts across 23 sources, against 1,058 across the peers' 196, is the evidence that the form
+measures what it claims to. Both Java divergences are ordinary defects, fixable where they are:
+
+**A raw type does not convert to a parameterized one — 2 facts.** `List` converts to `List<String>`
+and to `List<Object>` for javac, by the unchecked conversion the JLS admits because erasure leaves
+nothing to check at run time. The model refuses both. This is the erasure rule the peers cannot
+share, and the model does not yet implement it for the language it was written for.
+
+**`List<? extends Object>` and `List<?>` are two types — 1 fact.** They are one type to javac, as
+the JLS says an unbounded wildcard is a wildcard bounded above by `Object`. The model renders the
+first `Generic{? extends }`, with the variance kept and the bound dropped, which makes it unequal to
+`Generic{?}`.
+
+The column also asks one question no other column asks: what a member declares it throws. Java is
+the only one of the seven whose checked exceptions are part of a signature the relation can be asked
+about, and the model records them correctly — which is why the capability is exercised here and
+declared unexpressible in Kotlin, whose `@Throws` changes a JVM signature rather than a Kotlin type.
 
 ## Where Go stands
 
@@ -153,7 +224,7 @@ process boundary or to go stale.
 | | |
 |---|---|
 | Sources | 39 |
-| Facts that differ | 225 — null 134, subtyping 77, identity 14 |
+| Facts that differ | 251 — null 134, subtyping 81, resolution 22, identity 14 |
 | Sources that agree completely | none |
 | Capabilities covered | 47 of 50 |
 
@@ -207,7 +278,7 @@ guarantee C# offers under `#nullable enable`.
 | | |
 |---|---|
 | Sources | 27 |
-| Facts that differ | 72 — convertibility 38, null 18, resolution 12, identity 3 |
+| Facts that differ | 74 — convertibility 40, null 18, resolution 12, identity 3, unattributed 1 |
 | Sources that agree completely | 9 of 27 |
 | Capabilities covered | 52 of 52 |
 
@@ -236,7 +307,7 @@ records two types as the same type exactly when each is assignable to the other.
 | | |
 |---|---|
 | Sources | 21 |
-| Facts that differ | 146 — assignability 82, identity 26, null 24, resolution 14 |
+| Facts that differ | 157 — assignability 90, identity 27, null 26, resolution 14 |
 | Sources that agree completely | 2 of 21 |
 | Capabilities covered | 47 of 47 |
 
@@ -283,7 +354,7 @@ follows and quietly corrupt every fact after the first.
 | | |
 |---|---|
 | Sources | 17 |
-| Facts that differ | 117 — null 52, assignability 44, identity 12, resolution 9 |
+| Facts that differ | 132 — assignability 54, null 52, identity 17, resolution 9 |
 | Sources that agree completely | 9 of 27 |
 | Capabilities covered | 52 of 52 |
 
@@ -319,7 +390,7 @@ records its answers in goldens the Java side reads.
 | Sources that agree completely | 7 of 19 |
 | Capabilities covered | 55 of 55 |
 
-The smallest count of the six, and the only column where sources agree completely. Scala runs on
+The smallest count of the six peers, and the only peer column where sources agree completely. Scala runs on
 the JVM and its type system coincides with Java's exactly where Java's rules are keyed: `Null` is
 below `AnyRef`, classes are nominal, and generics erase.
 
@@ -332,7 +403,7 @@ neither does a singleton `object`.
 
 **And one fact runs the other way, which no other column shows.** `String` and `String | Null` are
 one type to the compiler and two to the model, so here the model is *more* precise than the
-language. Every other difference in all six columns is the model being less precise.
+language. Every other difference in all six peer columns is the model being less precise.
 
 **Literal types are erased into the primitive they widen to.** `a` and `String` are one
 `JavaType`, as are `1` and `Int`, exactly as in TypeScript — and the assignability that follows:
@@ -347,20 +418,23 @@ consults before deciding. Nothing yet checks that the tree a recipe produces pri
 compiler accepts, which is where a wrong answer becomes a broken file rather than a missed edit. The
 exposure is larger than measured, not smaller.
 
-**Member resolution, unevenly.** Every column compares identity, assignability and null. Go also
-compares what a type switch narrows a binding to, which no other column does. Kotlin reaches a
-member by declaring a property from the member access, so the type the compiler resolved it to is
-that property's type. No column compares what a recipe would then do with the answer.
+**The parse itself, mostly.** Every fact above is an answer the relation gives, and the relation
+is what a recipe consults — so what is measured is the find phase. The parse phase's own product is
+the stored type, and it is measured here only where nothing was stored at all. Separating the two
+needs a question with no predicate in it: whether the stored type has the kind, name, arity,
+supertypes and members the compiler's does. Where it does and the answer is still wrong, no mapper
+fix can reach it, and that is the irreducible count this document cannot yet quote.
 
 ## What configuration a parse runs under
 
-Three of the six languages have a compiler flag that decides whether a reference type admits null,
+Three of the six peers have a compiler flag that decides whether a reference type admits null,
 and null is the largest group of differences in three columns. So which configuration a parse runs
 under is not a detail: it decides what the language's own answer is, and therefore what counts as a
 difference at all.
 
 | | Settable by a caller | What a parse of a loose source gets |
 |---|---|---|
+| Java | classpath, **language level**, styles | the running JDK's level |
 | Go | module path, go.mod, module root | the host `GOOS`/`GOARCH` |
 | Kotlin | classpath, script options | the compiler's defaults |
 | C# | assembly references | `NullableContextOptions.Disable`, no preprocessor symbols |
@@ -373,6 +447,8 @@ difference at all.
 `tsconfig.json` over the pinned defaults. For those two the configuration is not unreachable — it
 comes from the project rather than from the caller.
 
+**Java is the only one whose level a caller sets.** `JavaParser.fromJavaVersion()` takes a language level, which is the one configuration any of the seven accepts from the caller rather than from a project or a host. It is also the one language with no null strictness to be told about.
+
 **Two of them cannot be told at all.** `GolangParser` carries no build context, so `//go:build` is
 evaluated against the host and a source the host excludes is parsed with no types (0 of 13
 identifiers in the measured case). `ScalaCompilerBridge.configuredContext` sets the source level,
@@ -382,7 +458,7 @@ That flag changes whether `String` admits null at all — `ExplicitNullsAttribut
 same source twice to show the compiler's answer really does change, and that no parameter exists to
 ask for it.
 
-**And a loose source gets the permissive default in every one of the six.** That is what every
+**And where a language has a strictness to get wrong, a loose source gets the permissive default.** That is what every
 recipe test parses: a string with no project. So a recipe is tested against type semantics that can
 differ from the ones it will meet in the repository it runs on — most sharply where a project turns
 strictness on and the test did not.
@@ -404,15 +480,16 @@ to get wrong. Python's remains a small residual: the model derives a `--python-v
 from its language level and the generator passes none, so the two agree only while `ty`'s default
 matches.
 
-## The six together
+## The seven together
 
 | | Sources | Facts differing | Sources agreeing | Oracle | Where it runs |
 |---|---|---|---|---|---|
+| Java (control) | 23 | 3 | 20 | `javax.lang.model.util.Types` | the same JVM |
 | Go | 73 | 383 | 1 | `go/types` | a Go test |
-| Kotlin | 39 | 225 | 0 | `AbstractTypeChecker` | the same JVM |
-| TypeScript | 21 | 146 | 2 | `isTypeAssignableTo` | node |
-| C# | 27 | 72 | 9 | `ClassifyConversion`, diagnostics | .NET |
-| Python | 17 | 117 | 0 | `ty` diagnostics | a subprocess |
+| Kotlin | 39 | 251 | 0 | `AbstractTypeChecker` | the same JVM |
+| TypeScript | 21 | 157 | 2 | `isTypeAssignableTo` | node |
+| Python | 17 | 132 | 0 | `ty` diagnostics | a subprocess |
+| C# | 27 | 74 | 9 | `ClassifyConversion`, diagnostics | .NET |
 | Scala | 19 | 61 | 7 | `<:<` and `=:=` | a Scala test |
 
 The counts are not comparable as sizes — a column with more sources, or more declarations per
@@ -420,10 +497,10 @@ source, produces more facts — but three things hold across all of them.
 
 **Every column shows the same four consequences, and no column shows a fifth.** Identity collapse,
 a Java rule firing where the language rejects it, a peer relation with no Java edge, and scope
-unmodelled. That is what makes this one mechanism rather than a list of defects: six languages, four
+unmodelled. That is what makes this one mechanism rather than a list of defects: six peers, four
 shapes, no remainder.
 
-**Null is the largest single group in three of the six** — Go 200, Kotlin 134, Python 52 — and small in the other three for a reason worth separating. Scala keeps `Null` below `AnyRef` exactly as Java does, so Java's rule is Scala's. C# and TypeScript parse a loose source with their null strictness off, where the language itself admits null into a reference type, so there is little for the model to get wrong. Where a language's rule is Java's, or where the configuration in force makes it Java's, the model is right; where it differs, the model is wrong by the whole of the difference.
+**Null is the largest single group in three of the six peers** — Go 200, Kotlin 134, Python 52 — and small in the other three for a reason worth separating. Scala keeps `Null` below `AnyRef` exactly as Java does, so Java's rule is Scala's. C# and TypeScript parse a loose source with their null strictness off, where the language itself admits null into a reference type, so there is little for the model to get wrong. Where a language's rule is Java's, or where the configuration in force makes it Java's, the model is right; where it differs, the model is wrong by the whole of the difference.
 
 **A function type is one type in three columns.** Go maps one to a `JavaType.Method` with no owner
 and no name; TypeScript's are mutually assignable; Python's `Callable`s collapse together. Three
@@ -437,7 +514,7 @@ the mapper chose did.
 
 And one fact runs against the grain, in Scala alone: `String` and `String | Null` are one type to
 the compiler and two to the model, so there the model is *more* precise than the language. It is the
-only such fact in all six columns.
+only such fact in all six peer columns.
 
 ## Fixed while measuring
 
