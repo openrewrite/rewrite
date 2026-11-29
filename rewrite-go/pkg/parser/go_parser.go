@@ -46,6 +46,23 @@ type GoParser struct {
 	// evaluation in ParsePackage. Defaults to build.Default (the host's
 	// GOOS/GOARCH). Recipe authors that need cross-platform analysis can
 	// set this explicitly via NewGoParserWithBuildContext.
+	//
+	// Nothing carries a context across the Parse RPC, so a parse driven from
+	// Java gets the host's and cannot ask for another: no field on the request
+	// holds one, and no recipe API exposes the notion of a configuration. A
+	// file the context excludes is still parsed for its syntax and left
+	// unattributed, so a type-directed recipe reaches it and finds nothing
+	// there — on a host that excludes half a cross-platform package, that half
+	// is silently beyond reach. Carrying one would mean a field on the Parse
+	// request and a parser built per request, which is what the immutability
+	// NewGoParserWithBuildContext documents already asks for; it is absent
+	// because no caller has needed it, not because it conflicts with anything.
+	//
+	// Note also that exported_types.go pins a context of its own to
+	// linux/amd64, so that a dependency's exported-type table is the same on
+	// every machine. Each choice is deliberate, and together they mean the
+	// types read from a dependency can come from a configuration the host's
+	// own sources were not read under.
 	BuildContext build.Context
 
 	// ParseOnly produces trees without type attribution, for callers that read

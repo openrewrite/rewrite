@@ -634,6 +634,9 @@ type parseRequest struct {
 	ModuleRoot   string         `json:"moduleRoot,omitempty"`
 	GoModContent string         `json:"goModContent,omitempty"`
 	Options      map[string]any `json:"options,omitempty"`
+	// No build context: a parse evaluates `//go:build` and filename suffixes against the host's
+	// GOOS/GOARCH, and a caller cannot ask for another. GoParser.BuildContext says why, and what
+	// adding one here would involve.
 }
 
 // parseInput can be a path-based or text-based input.
