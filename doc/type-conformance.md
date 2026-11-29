@@ -76,7 +76,7 @@ rather than going unasked.
 |---|---|---|---|
 | Java (control) | 35 | 35 | 0 |
 | Go | 38 | 38 | 0 |
-| Kotlin | 50 | 47 | 3 |
+| Kotlin | 50 | 48 | 2 |
 | C# | 52 | 52 | 0 |
 | Scala | 55 | 55 | 0 |
 | TypeScript | 47 | 47 | 0 |
@@ -142,10 +142,13 @@ the JLS says an unbounded wildcard is a wildcard bounded above by `Object`. The 
 first `Generic{? extends }`, with the variance kept and the bound dropped, which makes it unequal to
 `Generic{?}`.
 
-The column also asks one question no other column asks: what a member declares it throws. Java is
-the only one of the seven whose checked exceptions are part of a signature the relation can be asked
-about, and the model records them correctly — which is why the capability is exercised here and
-declared unexpressible in Kotlin, whose `@Throws` changes a JVM signature rather than a Kotlin type.
+The column also asks what a member declares it throws, and the model records Java's correctly.
+Kotlin is asked the same question to the opposite end: it has no checked exceptions at all, so
+`@Throws` writes a throws clause into the JVM signature for Java callers to catch and obliges no
+Kotlin caller. The model records `java.io.IOException` on a `@Throws`-annotated Kotlin function
+anyway, so a recipe reading the thrown exceptions of Kotlin code learns a checkedness the language
+does not have. That capability was declared unexpressible in Kotlin until member resolution existed
+to ask it; it is now exercised.
 
 ## Where Go stands
 

@@ -317,6 +317,37 @@ class KotlinRelationConformanceTest {
                 }
             }
 
+            // What a member declares it throws. Kotlin has no checked exceptions: @Throws writes
+            // a throws clause into the JVM signature so Java callers can catch, and changes
+            // nothing about the Kotlin type — no Kotlin caller is obliged to handle it. The
+            // compiler's own view is the annotation's presence; the model's is whatever it stored
+            // on the method. Where the model records an exception, a recipe reading it learns a
+            // checkedness the language does not have.
+            for (Map.Entry<String, ConeKotlinType> each : compiler.entrySet()) {
+                JavaType modelType = model.get(each.getKey());
+                if (!(modelType instanceof JavaType.FullyQualified)) {
+                    continue;
+                }
+                for (String member : members) {
+                    for (JavaType.Method method : modelMethodsNamed(
+                            (JavaType.FullyQualified) modelType, member,
+                            Collections.newSetFromMap(new IdentityHashMap<>()))) {
+                        List<String> thrown = new ArrayList<>();
+                        for (JavaType each2 : method.getThrownExceptions()) {
+                            if (each2 instanceof JavaType.FullyQualified) {
+                                thrown.add(((JavaType.FullyQualified) each2).getFullyQualifiedName());
+                            }
+                        }
+                        if (!thrown.isEmpty()) {
+                            divergences.add(("  %s.%s is recorded as throwing %s, which is a "
+                                             + "checkedness Kotlin does not have — @Throws writes a "
+                                             + "JVM signature and obliges no Kotlin caller")
+                                    .formatted(each.getKey(), member, thrown));
+                        }
+                    }
+                }
+            }
+
             List<String> names = new ArrayList<>(compiler.keySet());
             for (int i = 0; i < names.size(); i++) {
                 for (int j = 0; j < names.size(); j++) {
@@ -489,6 +520,25 @@ class KotlinRelationConformanceTest {
             return List.of(((JavaType.Array) type).getElemType());
         }
         return List.of();
+    }
+
+    private static List<JavaType.Method> modelMethodsNamed(JavaType.@Nullable FullyQualified type,
+                                                           String name,
+                                                           Set<JavaType.FullyQualified> seen) {
+        if (type == null || !seen.add(type)) {
+            return List.of();
+        }
+        List<JavaType.Method> found = new ArrayList<>();
+        for (JavaType.Method method : type.getMethods()) {
+            if (method.getName().equals(name)) {
+                found.add(method);
+            }
+        }
+        found.addAll(modelMethodsNamed(type.getSupertype(), name, seen));
+        for (JavaType.FullyQualified each : type.getInterfaces()) {
+            found.addAll(modelMethodsNamed(each, name, seen));
+        }
+        return found;
     }
 
     private static Map<String, JavaType> modelTypes(String text, String name) {
