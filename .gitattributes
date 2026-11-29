@@ -61,3 +61,4 @@
 **/src/main/antlr/*.tokens                  linguist-generated
 rewrite-csharp/csharp/OpenRewrite/Xml/Grammar/**  linguist-generated
 **/META-INF/rewrite/recipes.csv             linguist-generated
+.moderne/context/**                         linguist-generated
