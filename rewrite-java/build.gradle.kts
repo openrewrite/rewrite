@@ -104,3 +104,9 @@ tasks.named<ShadowJar>("shadowJar").configure {
     // this jar as com.puppycrawl.tools:checkstyle.
     exclude("META-INF/maven/**")
 }
+
+configure<nl.javadude.gradle.plugins.license.LicenseExtension> {
+    // A conformance fixture is a source javac and the model both parse; a license header
+    // prepended to one changes the text under measurement.
+    excludePatterns.add("**/testdata/**")
+}

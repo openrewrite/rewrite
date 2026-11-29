@@ -234,8 +234,8 @@ class CSharpRelationConformanceTest {
                 JavaType bound = model.get(name);
                 JavaType expected = model.get(declaration);
                 if (bound == null) {
-                    divergences.add("  the binding %s carries no type for the model, where roslyn "
-                                    + "gives it the type of %s".formatted(name, declaration));
+                    divergences.add(("  the binding %s carries no type for the model, where "
+                                     + "roslyn gives it the type of %s").formatted(name, declaration));
                 } else if (expected != null && !TypeUtils.isOfType(bound, expected)) {
                     divergences.add("  the binding %s has the type of %s to roslyn, a different "
                                     + "type to the model%n      %s %s%n      %s %s"

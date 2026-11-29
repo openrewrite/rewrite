@@ -325,8 +325,8 @@ class GoRelationConformanceTest {
                 JavaType bound = types.get(name);
                 JavaType expected = types.get(declaration);
                 if (bound == null) {
-                    divergences.add("  the binding %s carries no type for the model, where go gives it "
-                                    + "the type of %s".formatted(name, declaration));
+                    divergences.add(("  the binding %s carries no type for the model, where go "
+                                     + "gives it the type of %s").formatted(name, declaration));
                 } else if (expected != null && !TypeUtils.isOfType(bound, expected)) {
                     divergences.add("  the binding %s has the type of %s to go, a different type to the "
                                     + "model%n      %s %s%n      %s %s"
