@@ -86,8 +86,9 @@ export namespace Xml {
          */
         readonly misc: Misc[]
         /**
-         * Only populated in trees parsed before JSP directives were kept in order with the rest of `misc`;
-         * a parser leaves it empty, and it prints after `misc`.
+         * Always empty: JSP directives are kept in order with the rest of `misc`.
+         *
+         * @deprecated Kept for the RPC wire format, to be removed together with `Xml.Prolog.jspDirectives` in Java.
          */
         readonly jspDirectives: JspDirective[]
     }

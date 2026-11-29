@@ -48,6 +48,7 @@ public class XmlSender extends XmlVisitor<RpcSendQueue> {
     }
 
     @Override
+    @SuppressWarnings("deprecation") // still on the wire, for peers that send it
     public Xml visitProlog(Xml.Prolog prolog, RpcSendQueue q) {
         q.getAndSend(prolog, Xml.Prolog::getXmlDecl, d -> visit(d, q));
         q.getAndSendList(prolog, Xml.Prolog::getMisc, m -> m.getId(),

@@ -65,6 +65,7 @@ public class XmlReceiver extends XmlVisitor<RpcReceiveQueue> {
     }
 
     @Override
+    @SuppressWarnings("deprecation") // still on the wire, for peers that send it
     public Xml visitProlog(Xml.Prolog prolog, RpcReceiveQueue q) {
         return prolog
                 .withXmlDecl(q.receive(prolog.getXmlDecl(), d -> (Xml.XmlDecl) visitNonNull(d, q)))

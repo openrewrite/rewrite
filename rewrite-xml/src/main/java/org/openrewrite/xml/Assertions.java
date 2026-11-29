@@ -77,4 +77,30 @@ public class Assertions {
             spec.accept(s);
         });
     }
+
+    public static SourceSpecs jsp(@Language("html") @Nullable String before) {
+        return jsp(before, s -> {
+        });
+    }
+
+    public static SourceSpecs jsp(@Language("html") @Nullable String before, Consumer<SourceSpec<Xml.Document>> spec) {
+        return xml(before, s -> {
+            s.path("index.jsp");
+            spec.accept(s);
+        });
+    }
+
+    public static SourceSpecs jsp(@Language("html") @Nullable String before,
+                                  @Language("html") @Nullable String after) {
+        return jsp(before, after, s -> {
+        });
+    }
+
+    public static SourceSpecs jsp(@Language("html") @Nullable String before, @Language("html") @Nullable String after,
+                                  Consumer<SourceSpec<Xml.Document>> spec) {
+        return xml(before, after, s -> {
+            s.path("index.jsp");
+            spec.accept(s);
+        });
+    }
 }

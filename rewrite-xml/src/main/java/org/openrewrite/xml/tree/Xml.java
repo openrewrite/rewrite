@@ -26,6 +26,7 @@ import org.openrewrite.*;
 import org.openrewrite.internal.CommentService;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
+import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.internal.TreeShapeValidationService;
 import org.openrewrite.internal.WhitespaceValidationService;
 import org.openrewrite.marker.Markers;
@@ -48,6 +49,7 @@ import java.util.UUID;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toList;
 import static org.openrewrite.Tree.randomId;
@@ -216,9 +218,24 @@ public interface Xml extends Tree {
         /// Everything before the root element, in source order, JSP directives and scriptlets included.
         List<Misc> misc;
 
-        /// Only populated in LSTs parsed before JSP directives were kept in order with the rest of [#misc];
-        /// a parser leaves it empty, and it prints after [#misc].
+        /// Always empty. JSP directives are kept in order with the rest of [#misc], and directives in an LST
+        /// serialized before that are appended to [#misc] on construction, which is where they printed.
+        @Deprecated
+        @ToBeRemoved(after = "2027-05-29", reason = "JSP directives are kept in `misc`; the CLI's LST codecs " +
+                                                    "must retire the field's id when it goes")
         List<JspDirective> jspDirectives;
+
+        @JsonCreator
+        public Prolog(UUID id, String prefixUnsafe, Markers markers, @Nullable XmlDecl xmlDecl, List<Misc> misc,
+                      @Nullable List<JspDirective> jspDirectives) {
+            this.id = id;
+            this.prefixUnsafe = prefixUnsafe;
+            this.markers = markers;
+            this.xmlDecl = xmlDecl;
+            this.misc = jspDirectives == null || jspDirectives.isEmpty() ? misc :
+                    requireNonNull(ListUtils.concatAll(misc, jspDirectives));
+            this.jspDirectives = emptyList();
+        }
 
         @Override
         public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
