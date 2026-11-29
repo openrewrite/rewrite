@@ -49,8 +49,7 @@ xmldecl
     ;
 
 misc
-    :   (COMMENT | doctypedecl | processinginstruction | jspdirective | jspscriptlet | jspexpression | jspdeclaration |
-         jspcomment)
+    :   (COMMENT | doctypedecl | processinginstruction | jsp)
     ;
 
 doctypedecl
@@ -79,8 +78,7 @@ processinginstruction
     ;
 
 content
-    :   (element | reference | processinginstruction | CDATA | COMMENT |
-         jspdirective | jspscriptlet | jspexpression | jspdeclaration | jspcomment | chardata) ;
+    :   (element | reference | processinginstruction | CDATA | COMMENT | jsp | chardata) ;
 
 element
     :   OPEN name=Name attribute*
@@ -95,6 +93,10 @@ element
 // Empty marker rule, present in the parse tree only when an HTML void element was matched.
 voidClose
     :
+    ;
+
+jsp
+    :   jspdirective | jspscriptlet | jspexpression | jspdeclaration | jspcomment
     ;
 
 jspdirective

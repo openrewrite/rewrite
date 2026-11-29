@@ -152,16 +152,8 @@ class XmlParserReader {
                 misc.push(this.parseDocTypeDecl(prefix));
             } else if (this.startsWith("<?") && !this.startsWithXmlDecl()) {
                 misc.push(this.parseProcessingInstruction(prefix));
-            } else if (this.startsWith("<%--")) {
-                misc.push(this.parseJspComment(prefix));
-            } else if (this.startsWith("<%!")) {
-                misc.push(this.parseDelimited(prefix, Xml.Kind.JspDeclaration, "<%!", "%>"));
-            } else if (this.startsWith("<%@")) {
-                misc.push(this.parseJspDirective(prefix));
-            } else if (this.startsWith("<%=")) {
-                misc.push(this.parseDelimited(prefix, Xml.Kind.JspExpression, "<%=", "%>"));
-            } else if (this.startsWithJspScriptlet()) {
-                misc.push(this.parseDelimited(prefix, Xml.Kind.JspScriptlet, "<%", "%>"));
+            } else if (this.startsWithJsp()) {
+                misc.push(this.parseJsp(prefix));
             } else {
                 this.cursor = start;
                 break;
@@ -306,16 +298,8 @@ class XmlParserReader {
                 text,
                 afterText: ""
             };
-        } else if (this.startsWith("<%--")) {
-            return this.parseJspComment(prefix);
-        } else if (this.startsWith("<%!")) {
-            return this.parseDelimited(prefix, Xml.Kind.JspDeclaration, "<%!", "%>");
-        } else if (this.startsWith("<%=")) {
-            return this.parseDelimited(prefix, Xml.Kind.JspExpression, "<%=", "%>");
-        } else if (this.startsWith("<%@")) {
-            return this.parseJspDirective(prefix);
-        } else if (this.startsWithJspScriptlet()) {
-            return this.parseDelimited(prefix, Xml.Kind.JspScriptlet, "<%", "%>");
+        } else if (this.startsWithJsp()) {
+            return this.parseJsp(prefix);
         } else if (this.startsWith("<?") && !this.startsWithXmlDecl()) {
             return this.parseProcessingInstruction(prefix);
         } else if (this.startsWithTag()) {
@@ -678,8 +662,26 @@ class XmlParserReader {
         return index;
     }
 
-    private startsWithJspScriptlet(): boolean {
-        return this.startsWith("<%") && this.cursor + 2 < this.source.length && !"@-".includes(this.source[this.cursor + 2]);
+    private startsWithJsp(): boolean {
+        return this.startsWith("<%--") || (this.startsWith("<%") && this.cursor + 2 < this.source.length &&
+            this.source[this.cursor + 2] !== "-");
+    }
+
+    /**
+     * A JSP element, which may appear in the prolog as well as in content, mirroring the `jsp` grammar rule.
+     */
+    private parseJsp(prefix: string): Xml.JspDirective | Xml.JspScriptlet | Xml.JspExpression |
+        Xml.JspDeclaration | Xml.JspComment {
+        if (this.startsWith("<%--")) {
+            return this.parseJspComment(prefix);
+        } else if (this.startsWith("<%!")) {
+            return this.parseDelimited(prefix, Xml.Kind.JspDeclaration, "<%!", "%>");
+        } else if (this.startsWith("<%=")) {
+            return this.parseDelimited(prefix, Xml.Kind.JspExpression, "<%=", "%>");
+        } else if (this.startsWith("<%@")) {
+            return this.parseJspDirective(prefix);
+        }
+        return this.parseDelimited(prefix, Xml.Kind.JspScriptlet, "<%", "%>");
     }
 
     /**
