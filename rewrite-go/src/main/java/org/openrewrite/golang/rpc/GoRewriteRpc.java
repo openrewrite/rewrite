@@ -149,7 +149,8 @@ public class GoRewriteRpc extends RewriteRpc {
             String sourceFileType,
             ExecutionContext ctx,
             String module,
-            @Nullable String goModContent) {
+            @Nullable String goModContent,
+            @Nullable String moduleRoot) {
         java.util.List<Parser.Input> inputList = new java.util.ArrayList<>();
         java.util.List<Parse.Input> mappedInputs = new java.util.ArrayList<>();
         for (Parser.Input input : inputs) {
@@ -172,6 +173,7 @@ public class GoRewriteRpc extends RewriteRpc {
                 relativeTo != null ? relativeTo.toString() : null,
                 module,
                 goModContent,
+                moduleRoot,
                 parseOptions(ctx)
         ), ParseResponse.class);
         if (ids.size() != inputList.size()) {

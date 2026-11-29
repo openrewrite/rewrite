@@ -624,9 +624,14 @@ func (s *server) handleGetLanguages() []string {
 // them, the server falls back to per-file parsing with the stdlib
 // importer (today's behavior).
 type parseRequest struct {
-	Inputs       []parseInput   `json:"inputs"`
-	RelativeTo   *string        `json:"relativeTo"`
-	Module       string         `json:"module,omitempty"`
+	Inputs     []parseInput `json:"inputs"`
+	RelativeTo *string      `json:"relativeTo"`
+	Module     string       `json:"module,omitempty"`
+	// ModuleRoot is the directory the module is rooted in, relative to RelativeTo, when the two
+	// differ. An import path is derived from a source's path relative to the module root, so a
+	// module staged below RelativeTo cannot be read from RelativeTo alone. Absent, the root is
+	// found by walking from a source's own directory to its go.mod, which needs files on disk.
+	ModuleRoot   string         `json:"moduleRoot,omitempty"`
 	GoModContent string         `json:"goModContent,omitempty"`
 	Options      map[string]any `json:"options,omitempty"`
 }
@@ -701,6 +706,37 @@ func printIdempotencyError(cu *golang.CompilationUnit, source string) error {
 		diff.Unified(source, printed, cu.SourcePath))
 }
 
+// moduleRootOf finds the directory the module is rooted in, by walking from each source's own
+// directory up to the nearest go.mod at or below relativeTo, and returns it relative to
+// relativeTo. It reads the filesystem, so inputs carrying text rather than a file on disk, as a
+// test's do, yield "." and have to state their root instead.
+func moduleRootOf(sourcePaths []string, relativeTo *string) string {
+	if relativeTo == nil || *relativeTo == "" {
+		return "."
+	}
+	root := filepath.Clean(*relativeTo)
+	for _, sourcePath := range sourcePaths {
+		if !strings.HasSuffix(sourcePath, ".go") {
+			continue
+		}
+		dir := filepath.Dir(filepath.Join(root, sourcePath))
+		for strings.HasPrefix(dir, root) {
+			if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+				if rel, relErr := filepath.Rel(root, dir); relErr == nil {
+					return rel
+				}
+				return "."
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
+		}
+	}
+	return "."
+}
+
 // When req.Module + req.GoModContent are set, the handler builds a
 // ProjectImporter from the parsed go.mod (requires) plus every .go input
 // in the batch (siblings) and uses it for type attribution. Inputs in the
@@ -768,8 +804,24 @@ func (s *server) handleParse(params json.RawMessage) (any, *rpcError) {
 	// resolution — replace directives in the go.mod redirect that walk.
 	if req.Module != "" {
 		pi := goparser.NewProjectImporter(req.Module, nil)
+		// A source's import path is derived from its path relative to the module root, which is
+		// the directory holding go.mod. A project staged under a directory of its own puts that
+		// root below RelativeTo, so relativizing against RelativeTo would carry the project
+		// directory into every import path and leave a sibling package unresolvable.
+		moduleDir := req.ModuleRoot
+		if moduleDir == "" {
+			paths := make([]string, 0, len(resolvedInputs))
+			for _, r := range resolvedInputs {
+				paths = append(paths, r.sourcePath)
+			}
+			moduleDir = moduleRootOf(paths, req.RelativeTo)
+		}
 		if req.RelativeTo != nil && *req.RelativeTo != "" {
-			pi.SetProjectRoot(*req.RelativeTo)
+			root := *req.RelativeTo
+			if moduleDir != "." && moduleDir != "" {
+				root = filepath.Join(root, moduleDir)
+			}
+			pi.SetProjectRoot(root)
 		}
 		if req.GoModContent != "" {
 			if mrr, err := goparser.ParseGoMod("go.mod", req.GoModContent); err == nil && mrr != nil {
@@ -783,9 +835,19 @@ func (s *server) handleParse(params json.RawMessage) (any, *rpcError) {
 			}
 		}
 		for _, r := range resolvedInputs {
-			if strings.HasSuffix(r.sourcePath, ".go") {
-				pi.AddSource(r.sourcePath, r.source)
+			if !strings.HasSuffix(r.sourcePath, ".go") {
+				continue
 			}
+			rel := r.sourcePath
+			if moduleDir != "." && moduleDir != "" {
+				if stripped, err := filepath.Rel(moduleDir, rel); err == nil {
+					rel = stripped
+				}
+			}
+			// AddSource derives the import path with the slash-based path.Dir, so a path
+			// carrying this platform's separator would register every file under the module
+			// root and leave a sibling package's import unresolved.
+			pi.AddSource(filepath.ToSlash(rel), r.source)
 		}
 		p.Importer = pi
 	}

@@ -55,6 +55,15 @@ public class GoParseRequest implements RpcRequest {
     String goModContent;
 
     /**
+     * The directory the module is rooted in, relative to {@link #relativeTo}, when the two
+     * differ. The Go server derives a source's import path from its path relative to the module
+     * root, and walks from a source's own directory to find the {@code go.mod} when this is
+     * absent, which only succeeds for inputs that exist on disk.
+     */
+    @Nullable
+    String moduleRoot;
+
+    /**
      * Parser options the Go server interprets, keyed as in {@link org.openrewrite.ExecutionContext}.
      * The only key today is {@code REQUIRE_PRINT_EQUALS_INPUT}, which the server treats
      * as enabled when absent.

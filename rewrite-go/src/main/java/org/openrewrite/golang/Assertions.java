@@ -132,14 +132,16 @@ public final class Assertions {
     }
 
     public static SourceSpecs goProject(String project, Consumer<SourceSpec<SourceFile>> spec, SourceSpecs... sources) {
-        moduleContext(sources);
+        moduleContext(project, sources);
         return SourceSpecs.dir(project, spec, sources);
     }
 
     /**
-     * The module path and go.mod content of the sibling go.mod, onto the parser of every {@code .go} spec.
+     * The module path and go.mod content of the sibling go.mod, onto the parser of every {@code .go} spec,
+     * along with the directory those sources are staged under. The sources a spec describes have no files
+     * on disk to walk, so the parser cannot find the go.mod beside them and is told where the module begins.
      */
-    private static void moduleContext(SourceSpecs... sources) {
+    private static void moduleContext(String project, SourceSpecs... sources) {
         String goModContent = null;
         // Iterating a nested SourceSpecs is what applies its directory prefix, and that is not
         // idempotent, so only direct children are examined.
@@ -164,7 +166,8 @@ public final class Assertions {
             if (multiSpec instanceof SourceSpec && ((SourceSpec<?>) multiSpec).getParser() instanceof GolangParser.Builder) {
                 ((GolangParser.Builder) ((SourceSpec<?>) multiSpec).getParser())
                         .module(resolution.getModulePath())
-                        .goMod(goModContent);
+                        .goMod(goModContent)
+                        .moduleRoot(project);
             }
         }
     }

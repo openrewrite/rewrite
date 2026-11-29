@@ -43,14 +43,16 @@ public class GolangParser implements Parser {
 
     private final @Nullable String module;
     private final @Nullable String goModContent;
+    private final @Nullable String moduleRoot;
 
-    GolangParser(@Nullable String module, @Nullable String goModContent) {
+    GolangParser(@Nullable String module, @Nullable String goModContent, @Nullable String moduleRoot) {
         this.module = module;
         this.goModContent = goModContent;
+        this.moduleRoot = moduleRoot;
     }
 
     public GolangParser() {
-        this(null, null);
+        this(null, null, null);
     }
 
     @Override
@@ -58,7 +60,7 @@ public class GolangParser implements Parser {
         GoRewriteRpc rpc = GoRewriteRpc.getOrStart();
         if (module != null && !module.isEmpty()) {
             return rpc.parseWithProject(sources, relativeTo, this,
-                    Go.CompilationUnit.class.getName(), ctx, module, goModContent);
+                    Go.CompilationUnit.class.getName(), ctx, module, goModContent, moduleRoot);
         }
         return rpc.parse(sources, relativeTo, this,
                 Go.CompilationUnit.class.getName(), ctx, GoRewriteRpc.parseOptions(ctx));
@@ -82,9 +84,25 @@ public class GolangParser implements Parser {
 
         private @Nullable String module;
         private @Nullable String goModContent;
+        private @Nullable String moduleRoot;
 
         public Builder() {
             super(Go.CompilationUnit.class);
+        }
+
+        /**
+         * The directory the module is rooted in, relative to the {@code relativeTo} a parse is
+         * given, when the two differ. A source's import path is derived from its path relative to
+         * the module root, so a module staged below the parse root needs this to be told apart
+         * from the root itself.
+         * <p>
+         * A parse of a checkout leaves this unset: there the module root is discoverable from
+         * disk, by the {@code go.mod} beside the sources. Only a caller whose sources have no
+         * files to walk, as a test's do, has to state it.
+         */
+        Builder moduleRoot(@Nullable String moduleRoot) {
+            this.moduleRoot = moduleRoot;
+            return this;
         }
 
         /**
@@ -108,7 +126,7 @@ public class GolangParser implements Parser {
 
         @Override
         public GolangParser build() {
-            return new GolangParser(module, goModContent);
+            return new GolangParser(module, goModContent, moduleRoot);
         }
 
         @Override

@@ -47,7 +47,7 @@ class GoParseOptionsTest {
 
         // A rename on either side falls back to the default rather than failing.
 
-        assertThat(mapper.writeValueAsString(new GoParseRequest(Collections.emptyList(), null, null, null,
+        assertThat(mapper.writeValueAsString(new GoParseRequest(Collections.emptyList(), null, null, null, null,
                 Collections.singletonMap(ExecutionContext.REQUIRE_PRINT_EQUALS_INPUT, "false"))))
                 .contains("\"options\":{\"org.openrewrite.requirePrintEqualsInput\":\"false\"}");
 
