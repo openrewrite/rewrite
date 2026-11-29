@@ -1,3 +1,4 @@
+// cells: Variadic generics
 package conformance
 
 type Sink interface{ Put(xs ...int) }

@@ -1,3 +1,4 @@
+// cells: Enum semantics
 package conformance
 
 type Weekday int

@@ -1,3 +1,4 @@
+// cells: Promoted and inherited members
 package conformance
 
 type Inner struct{}

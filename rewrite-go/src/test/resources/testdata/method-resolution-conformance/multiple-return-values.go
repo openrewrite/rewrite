@@ -1,3 +1,5 @@
+// cells: Multiple results
+// cells: Tuple types
 package conformance
 
 type Reader interface{ Read() (int, error) }

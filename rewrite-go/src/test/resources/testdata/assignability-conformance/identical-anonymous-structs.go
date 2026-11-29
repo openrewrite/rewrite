@@ -1,3 +1,4 @@
+// cells: Anonymous type identity
 package conformance
 
 var a struct{ X int }

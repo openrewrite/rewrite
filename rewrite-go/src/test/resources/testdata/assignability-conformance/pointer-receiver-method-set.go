@@ -1,3 +1,4 @@
+// cells: Receiver kinds
 package conformance
 
 type Store interface{ Get(k string) string }

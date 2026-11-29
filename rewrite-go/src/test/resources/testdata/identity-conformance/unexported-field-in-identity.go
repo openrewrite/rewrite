@@ -1,3 +1,4 @@
+// cells: Visibility
 package conformance
 
 var exported struct {

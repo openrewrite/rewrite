@@ -167,3 +167,10 @@ val generateCompilerVersion = tasks.register("generateCompilerVersion") {
 sourceSets.named("main") {
     java.srcDir(generateCompilerVersion)
 }
+
+// Sources under testdata/ are sample Kotlin programs a conformance corpus asks questions about,
+// not first-party code, and a header above each would bury the few lines that are the point. The
+// Go module exempts its corpus for the same reason.
+configure<nl.javadude.gradle.plugins.license.LicenseExtension> {
+    excludePatterns.add("**/testdata/**")
+}

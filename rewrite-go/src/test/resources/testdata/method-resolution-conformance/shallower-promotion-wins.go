@@ -1,3 +1,4 @@
+// cells: Member-resolution order
 package conformance
 
 type Deep struct{}

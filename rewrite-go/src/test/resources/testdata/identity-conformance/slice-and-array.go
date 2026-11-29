@@ -1,3 +1,4 @@
+// cells: Array and slice variance
 package conformance
 
 var s []int

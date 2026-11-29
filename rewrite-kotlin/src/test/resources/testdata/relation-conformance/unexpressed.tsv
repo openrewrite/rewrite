@@ -1,0 +1,4 @@
+Cell	Why
+Checked exceptions	not observable through a property type; @Throws changes the JVM signature, not the Kotlin type
+Visibility	internal is module-scoped, so a refusal needs a second module the parser compiles separately
+Configuration-dependent attribution	needs expect/actual across two targets

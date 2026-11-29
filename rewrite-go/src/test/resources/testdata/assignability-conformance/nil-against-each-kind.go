@@ -1,3 +1,4 @@
+// cells: The null type as a rule
 package conformance
 
 type Store interface{ Get() string }

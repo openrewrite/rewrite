@@ -1,3 +1,4 @@
+// cells: Array and slice variance
 package conformance
 
 type Animal interface{ Noise() string }

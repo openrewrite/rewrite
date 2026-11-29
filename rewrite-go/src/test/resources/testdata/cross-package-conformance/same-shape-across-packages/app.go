@@ -1,3 +1,4 @@
+// cells: Nominal vs structural identity
 package conformance
 
 import "example.com/shop/store"

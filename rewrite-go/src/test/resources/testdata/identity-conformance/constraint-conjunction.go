@@ -1,3 +1,4 @@
+// cells: Intersection types
 package conformance
 
 type Reader interface{ Read() string }

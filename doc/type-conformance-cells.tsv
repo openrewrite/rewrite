@@ -1,0 +1,70 @@
+Feature	Go	C#	Kotlin	Scala	TypeScript	Python
+Nominal vs structural identity	both	?	?	?	skip	skip
+Anonymous type identity	skip	?	?	?	?	?
+Nullability in identity	absent	?	both	?	?	?
+Nullable value types	absent	?	?	absent	absent	absent
+Generic arity in identity	absent	skip	absent	absent	absent	absent
+Pointer-ness in identity	both	skip	absent	absent	absent	absent
+A new nominal type over a representation	?	?	?	?	?	?
+Module or assembly qualification	?	?	?	?	?	?
+Platform types	absent	?	?	?	absent	absent
+Visibility	?	?	?	?	?	?
+Annotations that change a type	absent	?	?	absent	?	?
+Unsigned and other numeric kinds	?	?	?	?	?	?
+Two tops under one name	absent	absent	?	skip	absent	absent
+Declared vs computed satisfaction	both	?	?	?	skip	skip
+Top type	skip	skip	?	skip	skip	?
+Bottom type	absent	absent	skip	skip	skip	?
+Implicit numeric conversion	dodged	agrees	over	?	?	?
+`char` widening	?	?	over	?	absent	absent
+The null type as a rule	?	?	over	?	over	over
+Boxing and unboxing	absent	?	?	?	absent	absent
+Array and slice variance	over	agrees	dodged	over	?	?
+Declared chain against convertibility	absent	over	absent	absent	absent	absent
+Unit against `void`	absent	absent	agrees	?	absent	absent
+User-defined conversions	absent	?	absent	?	absent	?
+Function-type assignability	skip	?	?	?	?	?
+Gradual typing escape	absent	?	absent	absent	skip	?
+Cyclic satisfaction read as inheritance	both	absent	absent	absent	?	?
+Unchecked and raw conversion	absent	absent	absent	absent	absent	?
+Flow-sensitive typing	?	?	?	?	?	?
+Operators resolved as methods	absent	?	?	?	absent	?
+Declaration-site variance	absent	?	skip	skip	?	?
+Use-site variance and wildcards	absent	absent	?	?	absent	absent
+Lower bounds	absent	absent	absent	?	absent	absent
+Upper bounds	skip	?	?	?	?	?
+Constraints that are not types	skip	skip	?	?	absent	?
+Primitives as type arguments	?	?	?	?	absent	absent
+F-bounded and recursive generics	?	?	?	?	?	?
+Higher-kinded types	absent	absent	absent	?	absent	absent
+Variadic generics	?	?	?	?	?	?
+Default type arguments	absent	absent	absent	absent	?	?
+Generic method inference	?	?	?	?	?	?
+Type parameters outside class or method	absent	?	?	?	?	?
+Union types	absent	absent	absent	?	?	agrees
+Intersection types	?	?	?	skip	?	absent
+Type sets	over	absent	absent	absent	absent	absent
+Tuple types	?	?	absent	?	?	?
+Multiple results	?	?	absent	absent	absent	?
+Literal and singleton types	absent	absent	absent	?	skip	?
+Enum semantics	?	?	?	?	?	?
+Sealed hierarchies and exhaustiveness	absent	?	?	?	?	?
+Type-level computation	absent	absent	absent	?	skip	absent
+Immutability and collection mutability	absent	?	?	?	?	?
+Self and this-types	absent	absent	absent	?	?	?
+Structural members	?	absent	absent	?	?	?
+How a member finds its owner	skip	?	?	?	?	?
+Where a declaration's type lives	skip	?	?	?	?	?
+Receiver kinds	both	?	?	?	absent	?
+Promoted and inherited members	skip	?	?	?	?	?
+Default and optional parameters	absent	?	?	?	?	?
+Overload resolution and specificity	absent	?	?	?	?	?
+One type from many declarations	?	?	absent	absent	?	?
+Static-only types	?	?	?	?	?	?
+Member-resolution order	?	?	?	?	absent	?
+Functions belonging to no type	?	absent	?	?	?	?
+Checked exceptions	absent	absent	?	absent	absent	absent
+Signature coloring	absent	?	?	absent	?	?
+Properties, indexers, events	absent	?	?	?	?	?
+Configuration-dependent attribution	?	skip	?	?	?	?
+Out-of-module depth	skip	?	?	?	?	?

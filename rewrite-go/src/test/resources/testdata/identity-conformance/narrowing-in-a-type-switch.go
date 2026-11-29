@@ -1,3 +1,4 @@
+// cells: Flow-sensitive typing
 package conformance
 
 type Store interface{ Get() string }

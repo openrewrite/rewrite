@@ -1,3 +1,4 @@
+// cells: `char` widening
 package conformance
 
 var b byte

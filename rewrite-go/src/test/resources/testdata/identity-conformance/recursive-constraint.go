@@ -1,3 +1,4 @@
+// cells: F-bounded and recursive generics
 package conformance
 
 type Ordered[T any] interface {

@@ -1,3 +1,4 @@
+// cells: Primitives as type arguments
 package conformance
 
 type Box[T any] struct{ v T }

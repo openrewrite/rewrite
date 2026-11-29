@@ -1,3 +1,4 @@
+// cells: A new nominal type over a representation
 package conformance
 
 type Underlying struct{ X int }

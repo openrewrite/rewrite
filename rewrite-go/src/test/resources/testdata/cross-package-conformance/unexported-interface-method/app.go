@@ -1,3 +1,4 @@
+// cells: Visibility
 package conformance
 
 import "example.com/shop/store"

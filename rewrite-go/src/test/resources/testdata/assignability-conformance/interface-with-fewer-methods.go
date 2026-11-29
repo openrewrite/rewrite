@@ -1,3 +1,4 @@
+// cells: Declared vs computed satisfaction
 package conformance
 
 type Reader interface{ Read() string }

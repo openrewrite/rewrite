@@ -1,3 +1,4 @@
+// cells: Constraints that are not types
 package conformance
 
 type Approx interface{ ~string }

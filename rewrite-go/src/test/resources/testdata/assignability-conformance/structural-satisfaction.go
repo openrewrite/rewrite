@@ -1,3 +1,4 @@
+// cells: Declared vs computed satisfaction
 package conformance
 
 type Store interface{ Get(k string) string }

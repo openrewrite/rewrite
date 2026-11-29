@@ -1,3 +1,5 @@
+// cells: Type sets
+// cells: Upper bounds
 package conformance
 
 type Num interface{ int | string }

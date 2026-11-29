@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.openrewrite.InMemoryExecutionContext;
@@ -76,6 +77,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @EnabledIf("org.openrewrite.golang.GoRelationConformanceTest#goIsAvailable")
 class GoRelationConformanceTest {
 
+    private static final String CELL_HEADER = "// cells:";
+
     private static final Path CORPUS_ROOT = Paths.get("src/test/resources/testdata");
 
     private static final List<String> CORPUS_DIRS = List.of(
@@ -98,6 +101,52 @@ class GoRelationConformanceTest {
     @SuppressWarnings("unused")
     static boolean goIsAvailable() {
         return GoExecutor.GO.find() != null;
+    }
+
+    /**
+     * Every capability the matrix records for Go is either exercised by a source or declared, with
+     * a reason, as one the corpus cannot state yet. A capability no source names and no declaration
+     * excuses would otherwise be missing in a way nothing reveals: the corpus would simply never
+     * ask about it and every test would pass.
+     */
+    @Test
+    void everyCapabilityIsAccountedFor() throws IOException {
+        List<String> rows = Files.readAllLines(Paths.get("../doc/type-conformance-cells.tsv"));
+        int column = List.of(rows.get(0).split("\t")).indexOf("Go");
+        assertThat(column).as("the matrix has a Go column").isNotNegative();
+        List<String> applicable = new ArrayList<>();
+        for (String row : rows.subList(1, rows.size())) {
+            String[] cell = row.split("\t");
+            if (cell.length > column && !"absent".equals(cell[column])) {
+                applicable.add(cell[0]);
+            }
+        }
+
+        List<String> exercised = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(CORPUS_ROOT)) {
+            for (Path source : walk.filter(p -> p.getFileName().toString().endsWith(".go")).toList()) {
+                for (String line : Files.readAllLines(source)) {
+                    if (line.startsWith(CELL_HEADER)) {
+                        exercised.add(line.substring(CELL_HEADER.length()).trim());
+                    } else if (!line.isBlank() && !line.startsWith("//")) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        Path unexpressed = CORPUS_ROOT.resolve("unexpressed.tsv");
+        List<String> declaredRows = Files.readAllLines(unexpressed);
+        List<String> declared = declaredRows.subList(1, declaredRows.size()).stream()
+                .map(row -> row.split("\t")[0]).toList();
+
+        assertThat(exercised).as("every source names a capability the matrix records").isSubsetOf(applicable);
+        assertThat(applicable)
+                .as("every Go capability is exercised by a source or declared in %s with a reason",
+                        unexpressed.getFileName())
+                .allSatisfy(capability -> assertThat(exercised.contains(capability)
+                                                     || declared.contains(capability))
+                        .as("%s is accounted for", capability).isTrue());
     }
 
     @TestFactory
@@ -189,6 +238,12 @@ class GoRelationConformanceTest {
     }
 
     private void compare(JsonNode golden, Map<String, JavaType> types, String caseName) {
+        // A source with fewer than two declarations yields no pair to compare and would pass
+        // whatever the model answered, so the corpus refuses one rather than counting it.
+        assertThat(golden.get("declarations"))
+                .as("%s declares at least two things for the relation to be asked about", caseName)
+                .hasSizeGreaterThan(1);
+
         List<String> divergences = new ArrayList<>();
 
         for (JsonNode declaration : golden.get("declarations")) {

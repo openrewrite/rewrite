@@ -4,7 +4,7 @@ Every language OpenRewrite parses is attributed with the type model written for 
 where that model's answers differ from the answers the language's own compiler gives, what each
 difference would take to close, and how to measure the next language.
 
-Go is measured. The others are not yet.
+Go and Kotlin are measured. The others are not yet.
 
 ## Why the differences are one thing
 
@@ -25,6 +25,28 @@ Every difference measured so far is one of four consequences:
   embedding, channel direction, a defined type's relation to its underlying type.
 - **Scope not modelled.** Package-scoped access has no representation, so members are reachable
   that the language forbids.
+
+## Which capabilities are covered
+
+`doc/type-conformance-cells.tsv` enumerates 69 type-system capabilities against six languages,
+marking each one the language does not have as `absent`. Every source in a corpus names the
+capabilities it exercises in a `// cells:` header, and each corpus carries an `unexpressed.tsv`
+naming any capability no source can state yet, with the reason. A test per language holds the three
+sets against each other, so a capability that is neither exercised nor declared fails the build
+rather than going unasked.
+
+| | Applicable | Covered | Declared with a reason |
+|---|---|---|---|
+| Go | 38 | 38 | 0 |
+| Kotlin | 50 | 47 | 3 |
+| C# | 52 | — | — |
+| Scala | 55 | — | — |
+| TypeScript | 47 | — | — |
+| Python | 52 | — | — |
+
+Kotlin's three: checked exceptions, which `@Throws` expresses in a JVM signature rather than in a
+Kotlin type; `internal` visibility, whose refusal needs a second module compiled separately; and
+`expect`/`actual`, which needs two targets.
 
 ## How it is measured
 
@@ -67,7 +89,7 @@ Measured and **matching**: build-constraint selection, type-switch and assertion
 resolution, generic instantiation at differing type arguments, map invariance, and the nominal
 distinctness of identically-shaped named types.
 
-## What differs, by the change that would close it
+### What differs, by the change that would close it
 
 **Go's basic types are reference types in the model — 197 facts.** `int` maps to a `JavaType.Class`
 named `int` rather than a `JavaType.Primitive`, so Java's rule that the null type sits below every
@@ -105,7 +127,7 @@ Go refuses. A recipe can match and rename a member it has no access to.
 its package clause, a type of an imported package by its import path. A `MethodMatcher` written
 against one form does not match the other.
 
-## Gaps that no comparison of answers can reach
+### Gaps that no comparison of answers can reach
 
 **A source the build configuration excludes carries no type at all.** It is parsed, so a recipe
 reaches its whole syntax tree, and 0 of 13 identifiers in the measured case carry a type. A
@@ -120,6 +142,57 @@ dependency's types can be read under a configuration the host's own sources were
 Neither is a wrong answer, so no amount of comparing answers surfaces them. Both were found by
 asking what the corpus could not express.
 
+## Where Kotlin stands
+
+`rewrite-kotlin` parses with the compiler's own frontend, so the oracle and the model come from one
+process and one front end: a difference between them cannot be the parse, only the mapping onto
+`JavaType`. Nothing is cached — `AbstractTypeChecker.isSubtypeOf` and `equalTypes` are asked live
+through the session's own type context, so unlike the Go corpus there is no golden to bridge a
+process boundary or to go stale.
+
+| | |
+|---|---|
+| Sources | 39 |
+| Facts that differ | 225 — null 134, subtyping 77, identity 14 |
+| Sources that agree completely | none |
+| Capabilities covered | 47 of 50 |
+
+Each source is compared over every pair of its declarations, in both directions for subtyping. A
+member is reached by declaring a property from the member access, so the type the compiler resolved
+it to is the property's type, and candidates that differ in type make the resolved type say which
+one won — no scope walk is needed to compare resolution.
+
+### What differs, by the change that would close it
+
+**A non-null type admits null — 77 facts.** Every Kotlin type that is not marked nullable maps to a
+`JavaType.Class` or `Parameterized`, so Java's rule that the null type sits below every reference
+type admits `null` as a value of `String`, of `Array<Dog>`, of `List<String>`. Null safety is the
+language's central guarantee and the model does not hold it. `JavaType` carries no nullability for a
+rule to consult, so this cannot be closed by choosing a different node.
+
+**Nullability is absent from identity — 10 facts.** `String` and `String?` are one
+`JavaType.Class kotlin.String`; so are `Any` and `Any?`, and `Nothing` and `Nothing?`. The model
+therefore accepts assigning a `String?` where a `String` is required, which is the assignment the
+language exists to reject. Both the top and the bottom of the lattice are collapsed with their
+nullable forms.
+
+**`Nothing` is below nothing.** Kotlin's bottom type is uninhabited and below every type, `Int`
+included. It maps to an ordinary class with no subtype edges, so every assignment from it is
+rejected. This is the inverse of the null case, and the two are unrelated: Java has no bottom type
+to lend — its null type is inhabited by one value and sits below reference types only — so
+over-applying that rule and never applying Kotlin's are two gaps, not one with a sign error.
+
+**Java's numeric widening fires where Kotlin has none — 13 facts.** `Byte` to `Short` to `Int` to
+`Long` to `Double`, and `Char` to any of them. Kotlin removed implicit numeric conversion
+deliberately and `Char` is not a number in it; the model accepts all of them because the types land
+on `JavaType.Primitive`, which is exactly where the JLS widening rule is keyed.
+
+**Declaration-site variance has no slot.** `Producer<out P>` and `Consumer<in C>` record their
+variance on the declaration, which Java expresses only at a use site as a wildcard. The remaining
+subtyping differences are concentrated in variance, collection mutability — `List` against
+`MutableList` — and function types, where `suspend` changes a signature with nothing to change it
+in.
+
 ## Not yet measured
 
 **Editing and printing.** Every fact above is about what the model *answers*, which is what a recipe
@@ -127,9 +200,14 @@ consults before deciding. Nothing yet checks that the tree a recipe produces pri
 compiler accepts, which is where a wrong answer becomes a broken file rather than a missed edit. The
 exposure is larger than measured, not smaller.
 
-**The other languages.** C#, Kotlin, Scala, TypeScript and Python each have a compiler that can
-serve as the same oracle. Go was first because its oracle is the cheapest: `go/types` answers in
-process, and the corpus needs no toolchain beyond the one `rewrite-go` already requires.
+**The other languages.** C#, Scala, TypeScript and Python each have a compiler that can serve as the
+same oracle. Go was first because its oracle is the cheapest and Kotlin second because its oracle is
+already a build dependency; C# and TypeScript need a process boundary, and Scala's compiler is the
+slowest to drive.
+
+**Member resolution and narrowing, outside Go.** The Go column compares what a selector resolves to
+and what a type switch narrows a binding to. The Kotlin column compares identity, subtyping and
+null only.
 
 ## Fixed while measuring
 

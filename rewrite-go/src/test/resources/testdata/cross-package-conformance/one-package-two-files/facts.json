@@ -1,0 +1,47 @@
+{
+  "feature": "one type whose methods are declared across two files of a package",
+  "declarations": [
+    "Store",
+    "aString",
+    "store"
+  ],
+  "members": [
+    "AbsentMember",
+    "Describe",
+    "Name",
+    "name"
+  ],
+  "identical": {
+    "Store|aString": false,
+    "Store|store": true,
+    "aString|store": false
+  },
+  "nilAssignable": {
+    "Store": false,
+    "aString": false,
+    "store": false
+  },
+  "assignable": {
+    "Store->aString": false,
+    "Store->store": true,
+    "aString->Store": false,
+    "aString->store": false,
+    "store->Store": true,
+    "store->aString": false
+  },
+  "resolves": {
+    "Store.AbsentMember": "",
+    "Store.Describe": "conformance.Store",
+    "Store.Name": "conformance.Store",
+    "Store.name": "conformance.Store",
+    "aString.AbsentMember": "",
+    "aString.Describe": "",
+    "aString.Name": "",
+    "aString.name": "",
+    "store.AbsentMember": "",
+    "store.Describe": "conformance.Store",
+    "store.Name": "conformance.Store",
+    "store.name": "conformance.Store"
+  },
+  "locals": {}
+}

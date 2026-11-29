@@ -1,3 +1,4 @@
+// cells: Unsigned and other numeric kinds
 package conformance
 
 var u8 uint8

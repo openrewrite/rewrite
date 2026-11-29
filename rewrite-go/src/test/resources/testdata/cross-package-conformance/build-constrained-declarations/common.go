@@ -1,3 +1,4 @@
+// cells: Configuration-dependent attribution
 package conformance
 
 type Store interface {

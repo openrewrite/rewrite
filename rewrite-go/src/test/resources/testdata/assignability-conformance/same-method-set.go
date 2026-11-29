@@ -1,3 +1,4 @@
+// cells: Cyclic satisfaction read as inheritance
 package conformance
 
 type ServerRunner interface{ Run() error }

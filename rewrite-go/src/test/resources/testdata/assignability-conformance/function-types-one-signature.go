@@ -1,3 +1,4 @@
+// cells: Function-type assignability
 package conformance
 
 type Handler func(s string) error

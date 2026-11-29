@@ -1,3 +1,4 @@
+// cells: Generic method inference
 package conformance
 
 func Identity[T any](value T) T { return value }

@@ -1,3 +1,4 @@
+// cells: Structural members
 package conformance
 
 var xy struct {

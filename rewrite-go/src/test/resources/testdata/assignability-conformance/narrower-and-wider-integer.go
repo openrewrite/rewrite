@@ -1,3 +1,4 @@
+// cells: Implicit numeric conversion
 package conformance
 
 var narrow int32

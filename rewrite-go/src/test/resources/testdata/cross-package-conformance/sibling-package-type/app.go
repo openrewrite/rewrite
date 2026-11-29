@@ -1,3 +1,5 @@
+// cells: Module or assembly qualification
+// cells: Out-of-module depth
 package conformance
 
 import "example.com/shop/store"
