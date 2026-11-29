@@ -99,5 +99,6 @@
     "writable.Probe": "",
     "writable.Read": "",
     "writable.Write": "IWritable"
-  }
+  },
+  "locals": {}
 }

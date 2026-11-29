@@ -46,5 +46,6 @@
     "version.Probe": "",
     "version.Sorter": "",
     "version.Version": ""
-  }
+  },
+  "locals": {}
 }

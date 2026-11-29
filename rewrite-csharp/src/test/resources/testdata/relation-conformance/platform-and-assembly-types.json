@@ -82,5 +82,6 @@
     "keywordString.Probe": "",
     "privateField.AbsentMember": "",
     "privateField.Probe": ""
-  }
+  },
+  "locals": {}
 }

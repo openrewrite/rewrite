@@ -38,5 +38,6 @@
     "partial.AbsentMember": "",
     "partial.Partial": "",
     "partial.Probe": ""
-  }
+  },
+  "locals": {}
 }

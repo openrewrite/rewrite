@@ -69,5 +69,6 @@
     "returningVoid.AbsentMember": "",
     "returningVoid.Handler": "",
     "returningVoid.Probe": ""
-  }
+  },
+  "locals": {}
 }

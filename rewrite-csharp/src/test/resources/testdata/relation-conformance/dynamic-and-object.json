@@ -47,5 +47,6 @@
     "dynamicValue.Probe": "",
     "text.AbsentMember": "",
     "text.Probe": ""
-  }
+  },
+  "locals": {}
 }

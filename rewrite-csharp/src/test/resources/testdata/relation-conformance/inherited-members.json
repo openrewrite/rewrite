@@ -57,5 +57,6 @@
     "shadowing.Base": "",
     "shadowing.Probe": "",
     "shadowing.Shadowing": ""
-  }
+  },
+  "locals": {}
 }

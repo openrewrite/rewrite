@@ -1,6 +1,8 @@
 {
   "feature": "generics",
   "declarations": [
+    "TBound",
+    "TConstrained",
     "a_dog",
     "an_animal",
     "bounded",
@@ -11,6 +13,15 @@
     "held"
   ],
   "identical": {
+    "TBound|TConstrained": false,
+    "TBound|a_dog": false,
+    "TBound|an_animal": false,
+    "TBound|bounded": false,
+    "TBound|constrained": false,
+    "TConstrained|a_dog": false,
+    "TConstrained|an_animal": false,
+    "TConstrained|bounded": false,
+    "TConstrained|constrained": false,
     "a_dog|an_animal": false,
     "a_dog|bounded": false,
     "a_dog|constrained": false,
@@ -25,6 +36,14 @@
     "constrained": false
   },
   "assignable": {
+    "TBound->a_dog": false,
+    "TBound->an_animal": false,
+    "TBound->bounded": false,
+    "TBound->constrained": false,
+    "TConstrained->a_dog": false,
+    "TConstrained->an_animal": false,
+    "TConstrained->bounded": false,
+    "TConstrained->constrained": false,
     "a_dog->an_animal": true,
     "a_dog->bounded": false,
     "a_dog->constrained": false,
@@ -39,6 +58,10 @@
     "constrained->bounded": false
   },
   "resolves": {
+    "TBound.absent_member": "",
+    "TBound.held": "",
+    "TConstrained.absent_member": "",
+    "TConstrained.held": "",
     "a_dog.absent_member": "",
     "a_dog.held": "",
     "an_animal.absent_member": "",

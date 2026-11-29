@@ -226,6 +226,25 @@ class CSharpRelationConformanceTest {
             }
         }
 
+        JsonNode locals = golden.get("locals");
+        if (locals != null) {
+            for (Iterator<String> keys = locals.fieldNames(); keys.hasNext(); ) {
+                String name = keys.next();
+                String declaration = locals.get(name).asText();
+                JavaType bound = model.get(name);
+                JavaType expected = model.get(declaration);
+                if (bound == null) {
+                    divergences.add("  the binding %s carries no type for the model, where roslyn "
+                                    + "gives it the type of %s".formatted(name, declaration));
+                } else if (expected != null && !TypeUtils.isOfType(bound, expected)) {
+                    divergences.add("  the binding %s has the type of %s to roslyn, a different "
+                                    + "type to the model%n      %s %s%n      %s %s"
+                            .formatted(name, declaration, name, describe(bound),
+                                    declaration, describe(expected)));
+                }
+            }
+        }
+
         assertThat(divergences)
                 .as("%s: the model and roslyn answer differently about %s%n%s",
                         golden.get("feature").asText(), caseName, String.join("\n", divergences))

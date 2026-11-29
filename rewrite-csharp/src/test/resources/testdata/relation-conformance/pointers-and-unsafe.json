@@ -47,5 +47,6 @@
     "pointer.Probe": "",
     "value.AbsentMember": "",
     "value.Probe": ""
-  }
+  },
+  "locals": {}
 }

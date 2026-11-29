@@ -515,3 +515,9 @@ tasks.named<ProcessResources>("processTestResources") {
     dependsOn(syncLockFixtures)
     from(lockFixturesDir)
 }
+
+configure<nl.javadude.gradle.plugins.license.LicenseExtension> {
+    // A conformance fixture is a source the compiler and the model both parse; a license header
+    // prepended to one changes the text under measurement and invalidates its goldens.
+    excludePatterns.add("**/testdata/**")
+}

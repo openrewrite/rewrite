@@ -57,5 +57,6 @@
     "omitted.Pick": "",
     "omitted.Probe": "",
     "omitted.WithDefaults": ""
-  }
+  },
+  "locals": {}
 }

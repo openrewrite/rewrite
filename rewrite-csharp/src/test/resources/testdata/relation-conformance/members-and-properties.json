@@ -81,5 +81,6 @@
     "throughProperty.Method": "",
     "throughProperty.Probe": "",
     "throughProperty.Property": ""
-  }
+  },
+  "locals": {}
 }

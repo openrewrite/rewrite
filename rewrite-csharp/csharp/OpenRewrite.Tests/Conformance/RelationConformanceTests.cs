@@ -53,6 +53,7 @@ public class RelationConformanceTests
         [JsonPropertyName("nullAssignable")] public SortedDictionary<string, bool> NullAssignable { get; init; } = new();
         [JsonPropertyName("assignable")] public SortedDictionary<string, bool> Assignable { get; init; } = new();
         [JsonPropertyName("resolves")] public SortedDictionary<string, string> Resolves { get; init; } = new();
+        [JsonPropertyName("locals")] public SortedDictionary<string, string> Locals { get; init; } = new();
     }
 
     private static readonly JsonSerializerOptions Json = new()
@@ -109,6 +110,7 @@ public class RelationConformanceTests
         Assert.Equal(expected.NullAssignable, actual.NullAssignable);
         Assert.Equal(expected.Assignable, actual.Assignable);
         Assert.Equal(expected.Resolves, actual.Resolves);
+        Assert.Equal(expected.Locals, actual.Locals);
     }
 
     private static RelationFacts FactsOf(string source, string fileName, string feature)
@@ -157,7 +159,8 @@ public class RelationConformanceTests
         {
             Feature = feature,
             Declarations = declared.Keys.ToList(),
-            Members = members.ToList()
+            Members = members.ToList(),
+            Locals = LocalsOf(model, declared)
         };
 
         var acceptsNull = NullAcceptance(compilation, source, declared);
@@ -201,6 +204,67 @@ public class RelationConformanceTests
     /// reports, so a conversion classification would say every reference type accepts null and
     /// miss the guarantee C# actually offers under <c>#nullable enable</c>.
     /// </summary>
+    /// <summary>
+    /// The type of every binding inside a method body, named by a declaration it is identical to
+    /// rather than written out, so the fact compares types and not the notation each side prints
+    /// them in. A field cannot be <c>var</c>, so an inferred narrowing is observable only on a
+    /// local: <c>anything is string s</c> gives <c>s</c> the type string where the field it came
+    /// from is object, and no field declaration can record that. A name bound more than once is
+    /// dropped, since a model reached by name cannot tell those apart.
+    /// </summary>
+    private static SortedDictionary<string, string> LocalsOf(
+        SemanticModel model, SortedDictionary<string, ITypeSymbol> declared)
+    {
+        var bound = new Dictionary<string, ITypeSymbol>();
+        var repeated = new HashSet<string>();
+
+        void Record(string name, ITypeSymbol? type)
+        {
+            if (type is null || name == "_")
+            {
+                return;
+            }
+            if (!bound.TryAdd(name, type))
+            {
+                repeated.Add(name);
+            }
+        }
+
+        var root = model.SyntaxTree.GetRoot();
+        foreach (var node in root.DescendantNodes())
+        {
+            switch (node)
+            {
+                case VariableDeclaratorSyntax declarator
+                    when model.GetDeclaredSymbol(declarator) is ILocalSymbol local:
+                    Record(local.Name, local.Type);
+                    break;
+                case SingleVariableDesignationSyntax designation
+                    when model.GetDeclaredSymbol(designation) is ILocalSymbol pattern:
+                    Record(pattern.Name, pattern.Type);
+                    break;
+            }
+        }
+
+        var locals = new SortedDictionary<string, string>();
+        foreach (var (name, type) in bound)
+        {
+            if (repeated.Contains(name))
+            {
+                continue;
+            }
+            foreach (var declaration in declared.Keys)
+            {
+                if (SymbolEqualityComparer.IncludeNullability.Equals(type, declared[declaration]))
+                {
+                    locals[name] = declaration;
+                    break;
+                }
+            }
+        }
+        return locals;
+    }
+
     private static Dictionary<string, bool> NullAcceptance(
         CSharpCompilation compilation, string source, SortedDictionary<string, ITypeSymbol> declared)
     {

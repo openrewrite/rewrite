@@ -99,5 +99,6 @@
     "flags.One": "Flags",
     "flags.Probe": "",
     "flags.South": ""
-  }
+  },
+  "locals": {}
 }

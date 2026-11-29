@@ -138,5 +138,6 @@
     "dogProducer.Probe": "",
     "dogProducer.Produce": "IProducer<Dog>",
     "dogProducer.Take": ""
-  }
+  },
+  "locals": {}
 }

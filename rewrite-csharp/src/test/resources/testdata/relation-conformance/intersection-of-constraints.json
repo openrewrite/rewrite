@@ -67,5 +67,6 @@
     "writable.IReadable": "",
     "writable.IWritable": "",
     "writable.Probe": ""
-  }
+  },
+  "locals": {}
 }

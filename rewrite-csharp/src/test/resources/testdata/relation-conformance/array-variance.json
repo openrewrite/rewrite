@@ -96,5 +96,6 @@
     "readOnlyDogs.Animal": "",
     "readOnlyDogs.Dog": "",
     "readOnlyDogs.Probe": ""
-  }
+  },
+  "locals": {}
 }

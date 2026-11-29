@@ -34,5 +34,6 @@
     "alwaysText.Probe": "",
     "underRelease.AbsentMember": "",
     "underRelease.Probe": ""
-  }
+  },
+  "locals": {}
 }

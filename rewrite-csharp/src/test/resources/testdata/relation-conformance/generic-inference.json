@@ -57,5 +57,6 @@
     "variadic.Count": "System.Collections.ICollection",
     "variadic.Identity": "",
     "variadic.Probe": ""
-  }
+  },
+  "locals": {}
 }

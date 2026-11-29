@@ -1,6 +1,8 @@
 {
   "feature": "variance-and-variadics",
   "declarations": [
+    "TContravariant",
+    "TCovariant",
     "animal_consumer",
     "animal_producer",
     "dog_consumer",
@@ -12,6 +14,15 @@
     "take"
   ],
   "identical": {
+    "TContravariant|TCovariant": false,
+    "TContravariant|animal_consumer": false,
+    "TContravariant|animal_producer": false,
+    "TContravariant|dog_consumer": false,
+    "TContravariant|dog_producer": false,
+    "TCovariant|animal_consumer": false,
+    "TCovariant|animal_producer": false,
+    "TCovariant|dog_consumer": false,
+    "TCovariant|dog_producer": false,
     "animal_consumer|animal_producer": false,
     "animal_consumer|dog_consumer": false,
     "animal_consumer|dog_producer": false,
@@ -26,6 +37,14 @@
     "dog_producer": false
   },
   "assignable": {
+    "TContravariant->animal_consumer": false,
+    "TContravariant->animal_producer": false,
+    "TContravariant->dog_consumer": false,
+    "TContravariant->dog_producer": false,
+    "TCovariant->animal_consumer": false,
+    "TCovariant->animal_producer": false,
+    "TCovariant->dog_consumer": false,
+    "TCovariant->dog_producer": false,
     "animal_consumer->animal_producer": false,
     "animal_consumer->dog_consumer": true,
     "animal_consumer->dog_producer": false,
@@ -40,6 +59,12 @@
     "dog_producer->dog_consumer": false
   },
   "resolves": {
+    "TContravariant.absent_member": "",
+    "TContravariant.produce": "",
+    "TContravariant.take": "",
+    "TCovariant.absent_member": "",
+    "TCovariant.produce": "",
+    "TCovariant.take": "",
     "animal_consumer.absent_member": "",
     "animal_consumer.produce": "",
     "animal_consumer.take": "resolved",

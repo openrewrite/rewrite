@@ -3,44 +3,77 @@
   "declarations": [
     "a_str",
     "an_int",
+    "an_object",
     "anything",
-    "by_cast"
+    "by_cast",
+    "by_int_guard",
+    "by_isinstance"
   ],
   "members": [
     "absent_member"
   ],
   "identical": {
     "a_str|an_int": false,
+    "a_str|an_object": false,
     "a_str|anything": true,
-    "a_str|by_cast": true,
+    "a_str|by_cast": false,
+    "a_str|by_int_guard": false,
+    "a_str|by_isinstance": false,
+    "an_int|an_object": true,
     "an_int|anything": true,
     "an_int|by_cast": false,
-    "anything|by_cast": true
+    "an_int|by_int_guard": false,
+    "an_int|by_isinstance": false,
+    "an_object|anything": true,
+    "an_object|by_cast": false,
+    "an_object|by_int_guard": false,
+    "an_object|by_isinstance": false,
+    "anything|by_cast": false,
+    "anything|by_int_guard": false,
+    "anything|by_isinstance": false,
+    "by_cast|by_int_guard": false,
+    "by_cast|by_isinstance": false,
+    "by_int_guard|by_isinstance": false
   },
   "nullAssignable": {
     "a_str": false,
     "an_int": false,
-    "anything": true,
-    "by_cast": false
+    "an_object": true,
+    "anything": true
   },
   "assignable": {
     "a_str->an_int": false,
+    "a_str->an_object": true,
     "a_str->anything": true,
-    "a_str->by_cast": true,
     "an_int->a_str": false,
+    "an_int->an_object": true,
     "an_int->anything": true,
-    "an_int->by_cast": false,
+    "an_object->a_str": false,
+    "an_object->an_int": true,
+    "an_object->anything": true,
     "anything->a_str": true,
     "anything->an_int": true,
-    "anything->by_cast": true,
+    "anything->an_object": true,
     "by_cast->a_str": true,
     "by_cast->an_int": false,
-    "by_cast->anything": true
+    "by_cast->an_object": true,
+    "by_cast->anything": true,
+    "by_int_guard->a_str": false,
+    "by_int_guard->an_int": true,
+    "by_int_guard->an_object": true,
+    "by_int_guard->anything": true,
+    "by_isinstance->a_str": true,
+    "by_isinstance->an_int": false,
+    "by_isinstance->an_object": true,
+    "by_isinstance->anything": true
   },
   "resolves": {
     "a_str.absent_member": "",
     "an_int.absent_member": "",
+    "an_object.absent_member": "",
     "anything.absent_member": "resolved",
-    "by_cast.absent_member": ""
+    "by_cast.absent_member": "",
+    "by_int_guard.absent_member": "",
+    "by_isinstance.absent_member": ""
   }
 }

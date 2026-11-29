@@ -157,5 +157,6 @@
     "aSbyte.Probe": "",
     "aShort.AbsentMember": "",
     "aShort.Probe": ""
-  }
+  },
+  "locals": {}
 }

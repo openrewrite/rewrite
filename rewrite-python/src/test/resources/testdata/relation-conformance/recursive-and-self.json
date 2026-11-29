@@ -1,6 +1,7 @@
 {
   "feature": "recursive-and-self",
   "declarations": [
+    "T",
     "comparable",
     "fluent",
     "sorter"
@@ -12,6 +13,9 @@
     "me"
   ],
   "identical": {
+    "T|comparable": false,
+    "T|fluent": false,
+    "T|sorter": false,
     "comparable|fluent": false,
     "comparable|sorter": false,
     "fluent|sorter": false
@@ -22,6 +26,9 @@
     "sorter": false
   },
   "assignable": {
+    "T->comparable": false,
+    "T->fluent": false,
+    "T->sorter": false,
     "comparable->fluent": false,
     "comparable->sorter": false,
     "fluent->comparable": false,
@@ -30,6 +37,10 @@
     "sorter->fluent": false
   },
   "resolves": {
+    "T.absent_member": "",
+    "T.items": "",
+    "T.less": "",
+    "T.me": "",
     "comparable.absent_member": "",
     "comparable.items": "",
     "comparable.less": "resolved",

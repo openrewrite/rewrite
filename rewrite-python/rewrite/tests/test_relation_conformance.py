@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Optional
 
 import pytest
 
@@ -57,15 +58,23 @@ def ty_executable() -> str:
     pytest.skip("ty is not installed in this environment")
 
 
-def annotations_of(source: str) -> dict[str, str]:
-    """Each module-level annotated name, with the text of its annotation."""
+def annotations_of(source: str) -> dict[str, Optional[str]]:
+    """Each module-level name, with the text of its annotation, or None where it has none.
+
+    A name without an annotation carries whatever the checker infers, which is where a narrowing
+    shows up: `x if isinstance(x, str) else ""` is `str` only because the guard narrowed it. Such a
+    name has no annotation text to reuse, so it can stand on the right of a probe's assignment but
+    not as its target.
+    """
     tree = ast.parse(source)
-    found = {}
+    found: dict[str, Optional[str]] = {}
     for node in tree.body:
         if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            text = ast.get_source_segment(source, node.annotation)
-            if text:
-                found[node.target.id] = text
+            found[node.target.id] = ast.get_source_segment(source, node.annotation)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and not target.id.startswith("_"):
+                    found.setdefault(target.id, None)
     return dict(sorted(found.items()))
 
 
@@ -112,10 +121,11 @@ def facts_of(ty: str, source: str, feature: str) -> dict:
         probe.append(line)
 
     for index, name in enumerate(names):
-        ask("null", name, f"__null{index}: {annotated[name]} = None")
+        if annotated[name] is not None:
+            ask("null", name, f"__null{index}: {annotated[name]} = None")
     for left in names:
         for right in names:
-            if left != right:
+            if left != right and annotated[right] is not None:
                 ask("assignable", f"{left}->{right}",
                     f"__a{len(probe)}: {annotated[right]} = {left}")
     for name in names:

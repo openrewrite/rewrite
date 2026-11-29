@@ -18,6 +18,16 @@ package org.openrewrite.kotlin;
 import org.jetbrains.kotlin.com.intellij.openapi.Disposable;
 import org.jetbrains.kotlin.com.intellij.openapi.util.Disposer;
 import org.jetbrains.kotlin.fir.FirSession;
+import org.jetbrains.kotlin.fir.declarations.FirCallableDeclaration;
+import org.jetbrains.kotlin.fir.declarations.FirClass;
+import org.jetbrains.kotlin.fir.declarations.FirConstructor;
+import org.jetbrains.kotlin.fir.resolve.providers.FirSymbolProviderKt;
+import org.jetbrains.kotlin.fir.symbols.impl.FirClassLikeSymbol;
+import org.jetbrains.kotlin.fir.symbols.impl.FirClassSymbol;
+import org.jetbrains.kotlin.fir.types.ConeClassLikeType;
+import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef;
+import org.jetbrains.kotlin.fir.types.FirTypeRef;
+import org.jetbrains.kotlin.name.ClassId;
 import org.jetbrains.kotlin.fir.declarations.FirDeclaration;
 import org.jetbrains.kotlin.fir.declarations.FirFile;
 import org.jetbrains.kotlin.fir.declarations.FirProperty;
@@ -33,6 +43,7 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Parser;
 import org.openrewrite.SourceFile;
 import org.openrewrite.java.tree.J;
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.kotlin.internal.CompiledSource;
@@ -48,6 +59,11 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.Set;
+import java.util.LinkedHashSet;
+import java.util.IdentityHashMap;
+import java.util.HashSet;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -144,7 +160,8 @@ class KotlinRelationConformanceTest {
         Disposable disposable = Disposer.newDisposable();
         try {
             Map<String, ConeKotlinType> compiler = new LinkedHashMap<>();
-            ConeInferenceContext context = compilerTypes(text, name, disposable, compiler);
+            Set<String> members = new LinkedHashSet<>();
+            ConeInferenceContext context = compilerTypes(text, name, disposable, compiler, members);
             Map<String, JavaType> model = modelTypes(text, name);
 
             // A source with fewer than two declarations yields no pair to compare and would pass
@@ -175,6 +192,27 @@ class KotlinRelationConformanceTest {
                     divergences.add("  null %s a value of %s to the compiler, %s to the model%n      %s %s"
                             .formatted(compilerSays ? "is" : "is not", each.getKey(),
                                     compilerSays ? "is not" : "is", each.getKey(), describe(modelType)));
+                }
+            }
+
+            // Which type declares the member a name reaches. Two supertypes can declare the same
+            // member at the same type, so the owner is a fact the type facts cannot stand in for.
+            for (Map.Entry<String, ConeKotlinType> each : compiler.entrySet()) {
+                JavaType modelType = model.get(each.getKey());
+                if (modelType == null) {
+                    continue;
+                }
+                for (String member : members) {
+                    String compilerOwner = ownerOfMemberNamed(each.getValue(), member,
+                            context.getSession(), new HashSet<>());
+                    String modelOwner = modelType instanceof JavaType.FullyQualified ?
+                            ownerOfModelMemberNamed((JavaType.FullyQualified) modelType, member,
+                                    Collections.newSetFromMap(new IdentityHashMap<>())) : "";
+                    if (!modelOwner.equals(compilerOwner)) {
+                        divergences.add("  %s.%s resolves to %s for the compiler, %s for the model%n      receiver %s"
+                                .formatted(each.getKey(), member, named(compilerOwner),
+                                        named(modelOwner), describe(modelType)));
+                    }
                 }
             }
 
@@ -225,7 +263,8 @@ class KotlinRelationConformanceTest {
      * context its predicates are asked through.
      */
     private static ConeInferenceContext compilerTypes(String text, String name, Disposable disposable,
-                                                      Map<String, ConeKotlinType> into) {
+                                                      Map<String, ConeKotlinType> into,
+                                                      Set<String> members) {
         CompiledSource compiled = KotlinParser.builder()
                 .moduleName("conformance")
                 .build()
@@ -241,6 +280,7 @@ class KotlinRelationConformanceTest {
                         FirTypeUtilsKt.getConeType(property.getReturnTypeRef()));
             }
         }
+        members.addAll(memberNamesOf(file));
         return TypeComponentsKt.getTypeContext(session);
     }
 
@@ -269,6 +309,109 @@ class KotlinRelationConformanceTest {
             }
         }.visit(parsed, 0);
         return types;
+    }
+
+    /**
+     * @return The fully qualified name of the classifier declaring the member of this name
+     * reachable on the receiver, or the empty string when none is. The search is by name alone:
+     * which overload a call selects is a question about the call, not about the type.
+     */
+    private static String ownerOfMemberNamed(@Nullable ConeKotlinType type, String member,
+                                             FirSession session, Set<ClassId> seen) {
+        if (!(type instanceof ConeClassLikeType)) {
+            return "";
+        }
+        ClassId id = ((ConeClassLikeType) type).getLookupTag().getClassId();
+        if (!seen.add(id)) {
+            return "";
+        }
+        FirClassLikeSymbol<?> symbol =
+                FirSymbolProviderKt.getSymbolProvider(session).getClassLikeSymbolByClassId(id);
+        if (!(symbol instanceof FirClassSymbol)) {
+            return "";
+        }
+        FirClass declaring = (FirClass) ((FirClassSymbol<?>) symbol).getFir();
+        for (FirDeclaration declaration : declaring.getDeclarations()) {
+            if (declaration instanceof FirCallableDeclaration && !(declaration instanceof FirConstructor) &&
+                member.equals(((FirCallableDeclaration) declaration).getSymbol()
+                        .getCallableId().getCallableName().asString())) {
+                return id.asFqNameString();
+            }
+        }
+        for (FirTypeRef supertype : declaring.getSuperTypeRefs()) {
+            if (!(supertype instanceof FirResolvedTypeRef)) {
+                continue;
+            }
+            String owner = ownerOfMemberNamed(((FirResolvedTypeRef) supertype).getConeType(), member,
+                    session, seen);
+            if (!owner.isEmpty()) {
+                return owner;
+            }
+        }
+        return "";
+    }
+
+    /**
+     * @return Every member name any classifier in this source declares. A name is enough: the
+     * question asked of it is which type declares it, not which signature a call would select.
+     */
+    private static Set<String> memberNamesOf(FirFile file) {
+        Set<String> members = new LinkedHashSet<>();
+        for (FirDeclaration declaration : file.getDeclarations()) {
+            if (declaration instanceof FirClass) {
+                for (FirDeclaration member : ((FirClass) declaration).getDeclarations()) {
+                    // A constructor is not a member a name reaches: Kotlin gives it the class's
+                    // own name as its callable name rather than a marker like <init>, so it would
+                    // otherwise be counted as a member and found on nothing.
+                    if (member instanceof FirCallableDeclaration && !(member instanceof FirConstructor)) {
+                        String memberName = ((FirCallableDeclaration) member).getSymbol()
+                                .getCallableId().getCallableName().asString();
+                        // A delegate the compiler synthesises for `by` is not a member any source
+                        // names, so no model is wrong for not recording it.
+                        if (!memberName.startsWith("$$")) {
+                            members.add(memberName);
+                        }
+                    }
+                }
+            }
+        }
+        return members;
+    }
+
+    /**
+     * The model's answer to the same question, walked by name over the hierarchy a
+     * {@link JavaType.FullyQualified} records.
+     */
+    private static String ownerOfModelMemberNamed(JavaType.@Nullable FullyQualified type,
+                                                  String member, Set<JavaType.FullyQualified> seen) {
+        if (type == null || !seen.add(type)) {
+            return "";
+        }
+        for (JavaType.Variable field : type.getMembers()) {
+            if (field.getName().equals(member)) {
+                return type.getFullyQualifiedName();
+            }
+        }
+        for (JavaType.Method method : type.getMethods()) {
+            if (method.getName().equals(member)) {
+                return type.getFullyQualifiedName();
+            }
+        }
+        String owner = ownerOfModelMemberNamed(type.getSupertype(), member, seen);
+        if (!owner.isEmpty()) {
+            return owner;
+        }
+        for (JavaType.FullyQualified each : type.getInterfaces()) {
+            owner = ownerOfModelMemberNamed(each, member, seen);
+            if (!owner.isEmpty()) {
+                return owner;
+            }
+        }
+        return "";
+    }
+
+    private static String named(String owner) {
+        return owner.isEmpty() ? "nothing" : owner;
     }
 
     private static Parser.Input input(String text, String name) {

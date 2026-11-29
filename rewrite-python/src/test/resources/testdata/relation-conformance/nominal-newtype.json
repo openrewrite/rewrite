@@ -1,6 +1,7 @@
 {
   "feature": "nominal-newtype",
   "declarations": [
+    "UserId",
     "an_int",
     "annotated",
     "constant",
@@ -11,6 +12,11 @@
     "absent_member"
   ],
   "identical": {
+    "UserId|an_int": false,
+    "UserId|annotated": false,
+    "UserId|constant": false,
+    "UserId|plain": false,
+    "UserId|user_id": false,
     "an_int|annotated": false,
     "an_int|constant": true,
     "an_int|plain": false,
@@ -30,6 +36,11 @@
     "user_id": false
   },
   "assignable": {
+    "UserId->an_int": false,
+    "UserId->annotated": false,
+    "UserId->constant": false,
+    "UserId->plain": false,
+    "UserId->user_id": false,
     "an_int->annotated": false,
     "an_int->constant": true,
     "an_int->plain": false,
@@ -52,6 +63,7 @@
     "user_id->plain": true
   },
   "resolves": {
+    "UserId.absent_member": "",
     "an_int.absent_member": "",
     "annotated.absent_member": "",
     "constant.absent_member": "",

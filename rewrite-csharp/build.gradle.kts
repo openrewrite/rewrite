@@ -607,3 +607,9 @@ val licenseFormatCsharp = tasks.register<LicenseFormat>("licenseFormatCsharp") {
 
 tasks.named("licenseMain") { dependsOn(licenseCsharp) }
 tasks.named("licenseFormatMain") { dependsOn(licenseFormatCsharp) }
+
+configure<nl.javadude.gradle.plugins.license.LicenseExtension> {
+    // A conformance fixture is a source the compiler and the model both parse; a license header
+    // prepended to one changes the text under measurement and invalidates its goldens.
+    excludePatterns.add("**/testdata/**")
+}

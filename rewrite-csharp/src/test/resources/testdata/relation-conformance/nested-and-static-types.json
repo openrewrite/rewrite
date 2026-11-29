@@ -67,5 +67,6 @@
     "outer.Outer": "",
     "outer.Probe": "",
     "outer.Statics": ""
-  }
+  },
+  "locals": {}
 }
