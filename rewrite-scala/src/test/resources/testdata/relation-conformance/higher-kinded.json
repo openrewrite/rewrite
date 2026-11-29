@@ -1,0 +1,55 @@
+{
+  "feature": "higher-kinded",
+  "declarations": ["aList", "anInt", "identity", "listFunctor"],
+  "members": ["Probe", "absentMember", "f", "fa", "map"],
+  "identical": {
+    "aList|anInt": false,
+    "aList|identity": false,
+    "aList|listFunctor": false,
+    "anInt|identity": true,
+    "anInt|listFunctor": false,
+    "identity|listFunctor": false
+  },
+  "nullAssignable": {
+    "aList": true,
+    "anInt": false,
+    "identity": false,
+    "listFunctor": true
+  },
+  "assignable": {
+    "aList->anInt": false,
+    "aList->identity": false,
+    "aList->listFunctor": false,
+    "anInt->aList": false,
+    "anInt->identity": true,
+    "anInt->listFunctor": false,
+    "identity->aList": false,
+    "identity->anInt": true,
+    "identity->listFunctor": false,
+    "listFunctor->aList": false,
+    "listFunctor->anInt": false,
+    "listFunctor->identity": false
+  },
+  "resolves": {
+    "aList.Probe": "",
+    "aList.absentMember": "",
+    "aList.f": "",
+    "aList.fa": "",
+    "aList.map": "scala.collection.immutable.List",
+    "anInt.Probe": "",
+    "anInt.absentMember": "",
+    "anInt.f": "",
+    "anInt.fa": "",
+    "anInt.map": "",
+    "identity.Probe": "",
+    "identity.absentMember": "",
+    "identity.f": "",
+    "identity.fa": "",
+    "identity.map": "",
+    "listFunctor.Probe": "",
+    "listFunctor.absentMember": "",
+    "listFunctor.f": "",
+    "listFunctor.fa": "",
+    "listFunctor.map": "Functor"
+  }
+}

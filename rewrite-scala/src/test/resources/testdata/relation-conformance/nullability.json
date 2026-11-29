@@ -1,0 +1,43 @@
+{
+  "feature": "nullability",
+  "declarations": ["aString", "anInt", "anOption", "orNull"],
+  "members": ["Probe", "absentMember"],
+  "identical": {
+    "aString|anInt": false,
+    "aString|anOption": false,
+    "aString|orNull": true,
+    "anInt|anOption": false,
+    "anInt|orNull": false,
+    "anOption|orNull": false
+  },
+  "nullAssignable": {
+    "aString": true,
+    "anInt": false,
+    "anOption": true,
+    "orNull": true
+  },
+  "assignable": {
+    "aString->anInt": false,
+    "aString->anOption": false,
+    "aString->orNull": true,
+    "anInt->aString": false,
+    "anInt->anOption": false,
+    "anInt->orNull": false,
+    "anOption->aString": false,
+    "anOption->anInt": false,
+    "anOption->orNull": false,
+    "orNull->aString": true,
+    "orNull->anInt": false,
+    "orNull->anOption": false
+  },
+  "resolves": {
+    "aString.Probe": "",
+    "aString.absentMember": "",
+    "anInt.Probe": "",
+    "anInt.absentMember": "",
+    "anOption.Probe": "",
+    "anOption.absentMember": "",
+    "orNull.Probe": "",
+    "orNull.absentMember": ""
+  }
+}

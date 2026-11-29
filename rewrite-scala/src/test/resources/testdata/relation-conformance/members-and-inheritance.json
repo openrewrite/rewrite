@@ -1,0 +1,55 @@
+{
+  "feature": "members-and-inheritance",
+  "declarations": ["base", "fromMethod", "shadowing", "withMixin"],
+  "members": ["Probe", "absentMember", "held", "method", "mixed"],
+  "identical": {
+    "base|fromMethod": false,
+    "base|shadowing": false,
+    "base|withMixin": false,
+    "fromMethod|shadowing": false,
+    "fromMethod|withMixin": false,
+    "shadowing|withMixin": false
+  },
+  "nullAssignable": {
+    "base": true,
+    "fromMethod": false,
+    "shadowing": true,
+    "withMixin": true
+  },
+  "assignable": {
+    "base->fromMethod": false,
+    "base->shadowing": false,
+    "base->withMixin": false,
+    "fromMethod->base": false,
+    "fromMethod->shadowing": false,
+    "fromMethod->withMixin": false,
+    "shadowing->base": true,
+    "shadowing->fromMethod": false,
+    "shadowing->withMixin": false,
+    "withMixin->base": true,
+    "withMixin->fromMethod": false,
+    "withMixin->shadowing": false
+  },
+  "resolves": {
+    "base.Probe": "",
+    "base.absentMember": "",
+    "base.held": "Base",
+    "base.method": "Base",
+    "base.mixed": "",
+    "fromMethod.Probe": "",
+    "fromMethod.absentMember": "",
+    "fromMethod.held": "",
+    "fromMethod.method": "",
+    "fromMethod.mixed": "",
+    "shadowing.Probe": "",
+    "shadowing.absentMember": "",
+    "shadowing.held": "Shadowing",
+    "shadowing.method": "Base",
+    "shadowing.mixed": "",
+    "withMixin.Probe": "",
+    "withMixin.absentMember": "",
+    "withMixin.held": "Base",
+    "withMixin.method": "Base",
+    "withMixin.mixed": "Mixin"
+  }
+}

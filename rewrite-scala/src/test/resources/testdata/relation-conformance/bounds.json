@@ -1,0 +1,63 @@
+{
+  "feature": "bounds",
+  "declarations": ["aDog", "anAnimal", "bounded", "lower", "upper"],
+  "members": ["Probe", "absentMember", "held"],
+  "identical": {
+    "aDog|anAnimal": false,
+    "aDog|bounded": false,
+    "aDog|lower": false,
+    "aDog|upper": false,
+    "anAnimal|bounded": false,
+    "anAnimal|lower": false,
+    "anAnimal|upper": false,
+    "bounded|lower": false,
+    "bounded|upper": false,
+    "lower|upper": false
+  },
+  "nullAssignable": {
+    "aDog": true,
+    "anAnimal": true,
+    "bounded": true,
+    "lower": true,
+    "upper": true
+  },
+  "assignable": {
+    "aDog->anAnimal": true,
+    "aDog->bounded": false,
+    "aDog->lower": false,
+    "aDog->upper": false,
+    "anAnimal->aDog": false,
+    "anAnimal->bounded": false,
+    "anAnimal->lower": false,
+    "anAnimal->upper": false,
+    "bounded->aDog": false,
+    "bounded->anAnimal": false,
+    "bounded->lower": false,
+    "bounded->upper": false,
+    "lower->aDog": false,
+    "lower->anAnimal": false,
+    "lower->bounded": false,
+    "lower->upper": false,
+    "upper->aDog": false,
+    "upper->anAnimal": false,
+    "upper->bounded": false,
+    "upper->lower": false
+  },
+  "resolves": {
+    "aDog.Probe": "",
+    "aDog.absentMember": "",
+    "aDog.held": "",
+    "anAnimal.Probe": "",
+    "anAnimal.absentMember": "",
+    "anAnimal.held": "",
+    "bounded.Probe": "",
+    "bounded.absentMember": "",
+    "bounded.held": "Bounded",
+    "lower.Probe": "",
+    "lower.absentMember": "",
+    "lower.held": "Lower",
+    "upper.Probe": "",
+    "upper.absentMember": "",
+    "upper.held": "Upper"
+  }
+}

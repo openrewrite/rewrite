@@ -1,0 +1,43 @@
+{
+  "feature": "tuples",
+  "declarations": ["pair", "reversed", "triple", "unit"],
+  "members": ["Probe", "absentMember"],
+  "identical": {
+    "pair|reversed": false,
+    "pair|triple": false,
+    "pair|unit": false,
+    "reversed|triple": false,
+    "reversed|unit": false,
+    "triple|unit": false
+  },
+  "nullAssignable": {
+    "pair": true,
+    "reversed": true,
+    "triple": true,
+    "unit": false
+  },
+  "assignable": {
+    "pair->reversed": false,
+    "pair->triple": false,
+    "pair->unit": false,
+    "reversed->pair": false,
+    "reversed->triple": false,
+    "reversed->unit": false,
+    "triple->pair": false,
+    "triple->reversed": false,
+    "triple->unit": false,
+    "unit->pair": false,
+    "unit->reversed": false,
+    "unit->triple": false
+  },
+  "resolves": {
+    "pair.Probe": "",
+    "pair.absentMember": "",
+    "reversed.Probe": "",
+    "reversed.absentMember": "",
+    "triple.Probe": "",
+    "triple.absentMember": "",
+    "unit.Probe": "",
+    "unit.absentMember": ""
+  }
+}

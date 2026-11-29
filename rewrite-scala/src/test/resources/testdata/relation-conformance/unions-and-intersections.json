@@ -1,0 +1,55 @@
+{
+  "feature": "unions-and-intersections",
+  "declarations": ["aString", "intersection", "onlyReadable", "union"],
+  "members": ["Probe", "absentMember", "read", "s", "write"],
+  "identical": {
+    "aString|intersection": false,
+    "aString|onlyReadable": false,
+    "aString|union": false,
+    "intersection|onlyReadable": false,
+    "intersection|union": false,
+    "onlyReadable|union": false
+  },
+  "nullAssignable": {
+    "aString": true,
+    "intersection": true,
+    "onlyReadable": true,
+    "union": true
+  },
+  "assignable": {
+    "aString->intersection": false,
+    "aString->onlyReadable": false,
+    "aString->union": true,
+    "intersection->aString": false,
+    "intersection->onlyReadable": true,
+    "intersection->union": false,
+    "onlyReadable->aString": false,
+    "onlyReadable->intersection": false,
+    "onlyReadable->union": false,
+    "union->aString": false,
+    "union->intersection": false,
+    "union->onlyReadable": false
+  },
+  "resolves": {
+    "aString.Probe": "",
+    "aString.absentMember": "",
+    "aString.read": "",
+    "aString.s": "",
+    "aString.write": "",
+    "intersection.Probe": "",
+    "intersection.absentMember": "",
+    "intersection.read": "Readable",
+    "intersection.s": "",
+    "intersection.write": "Writable",
+    "onlyReadable.Probe": "",
+    "onlyReadable.absentMember": "",
+    "onlyReadable.read": "Readable",
+    "onlyReadable.s": "",
+    "onlyReadable.write": "",
+    "union.Probe": "",
+    "union.absentMember": "",
+    "union.read": "",
+    "union.s": "",
+    "union.write": ""
+  }
+}

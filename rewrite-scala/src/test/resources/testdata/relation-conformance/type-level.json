@@ -1,0 +1,51 @@
+{
+  "feature": "type-level",
+  "declarations": ["aString", "anInt", "computed", "inferred"],
+  "members": ["Probe", "absentMember", "identity", "value"],
+  "identical": {
+    "aString|anInt": false,
+    "aString|computed": false,
+    "aString|inferred": false,
+    "anInt|computed": true,
+    "anInt|inferred": true,
+    "computed|inferred": true
+  },
+  "nullAssignable": {
+    "aString": true,
+    "anInt": false,
+    "computed": false,
+    "inferred": false
+  },
+  "assignable": {
+    "aString->anInt": false,
+    "aString->computed": false,
+    "aString->inferred": false,
+    "anInt->aString": false,
+    "anInt->computed": true,
+    "anInt->inferred": true,
+    "computed->aString": false,
+    "computed->anInt": true,
+    "computed->inferred": true,
+    "inferred->aString": false,
+    "inferred->anInt": true,
+    "inferred->computed": true
+  },
+  "resolves": {
+    "aString.Probe": "",
+    "aString.absentMember": "",
+    "aString.identity": "",
+    "aString.value": "String",
+    "anInt.Probe": "",
+    "anInt.absentMember": "",
+    "anInt.identity": "",
+    "anInt.value": "",
+    "computed.Probe": "",
+    "computed.absentMember": "",
+    "computed.identity": "",
+    "computed.value": "",
+    "inferred.Probe": "",
+    "inferred.absentMember": "",
+    "inferred.identity": "",
+    "inferred.value": ""
+  }
+}

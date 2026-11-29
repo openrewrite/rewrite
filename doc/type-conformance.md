@@ -4,7 +4,7 @@ Every language OpenRewrite parses is attributed with the type model written for 
 where that model's answers differ from the answers the language's own compiler gives, what each
 difference would take to close, and how to measure the next language.
 
-Go, Kotlin, C#, TypeScript and Python are measured. Scala is not yet.
+All six languages are measured.
 
 ## Why the differences are one thing
 
@@ -40,7 +40,7 @@ rather than going unasked.
 | Go | 38 | 38 | 0 |
 | Kotlin | 50 | 47 | 3 |
 | C# | 52 | 52 | 0 |
-| Scala | 55 | — | — |
+| Scala | 55 | 55 | 0 |
 | TypeScript | 47 | 47 | 0 |
 | Python | 52 | 52 | 0 |
 
@@ -80,10 +80,10 @@ is a directory with its own `go.mod`, under `cross-package-conformance/`.
 
 | | |
 |---|---|
-| Sources | 72 — 68 single-file, 4 multi-package |
-| Facts compared | 2,421 |
-| Facts that differ | 380 |
-| Sources with at least one difference | 71 of 72 |
+| Sources | 73 — 68 single-file, 5 multi-package |
+| Facts compared | 2,528 |
+| Facts that differ | 383 |
+| Sources with at least one difference | 72 of 73 |
 
 Measured and **matching**: build-constraint selection, type-switch and assertion narrowing, alias
 resolution, generic instantiation at differing type arguments, map invariance, and the nominal
@@ -91,7 +91,7 @@ distinctness of identically-shaped named types.
 
 ### What differs, by the change that would close it
 
-**Go's basic types are reference types in the model — 197 facts.** `int` maps to a `JavaType.Class`
+**Go's basic types are reference types in the model — 200 facts.** `int` maps to a `JavaType.Class`
 named `int` rather than a `JavaType.Primitive`, so Java's rule that the null type sits below every
 reference type admits `nil` as a value of `int`, of a defined type, and of an array. Go admits `nil`
 only for a pointer, slice, map, channel, function or interface. This is the largest single group and
@@ -164,13 +164,13 @@ one won — no scope walk is needed to compare resolution.
 
 ### What differs, by the change that would close it
 
-**A non-null type admits null — 77 facts.** Every Kotlin type that is not marked nullable maps to a
+**A non-null type admits null — 134 facts.** Every Kotlin type that is not marked nullable maps to a
 `JavaType.Class` or `Parameterized`, so Java's rule that the null type sits below every reference
 type admits `null` as a value of `String`, of `Array<Dog>`, of `List<String>`. Null safety is the
 language's central guarantee and the model does not hold it. `JavaType` carries no nullability for a
 rule to consult, so this cannot be closed by choosing a different node.
 
-**Nullability is absent from identity — 10 facts.** `String` and `String?` are one
+**Nullability is absent from identity — 14 facts.** `String` and `String?` are one
 `JavaType.Class kotlin.String`; so are `Any` and `Any?`, and `Nothing` and `Nothing?`. The model
 therefore accepts assigning a `String?` where a `String` is required, which is the assignment the
 language exists to reject. Both the top and the bottom of the lattice are collapsed with their
@@ -207,13 +207,13 @@ guarantee C# offers under `#nullable enable`.
 | | |
 |---|---|
 | Sources | 27 |
-| Facts that differ | 146 — null 92, convertibility 38, resolution 12, identity 3 |
+| Facts that differ | 146 — null 92, convertibility 38, resolution 12, identity 4 |
 | Sources that agree completely | none |
 | Capabilities covered | 52 of 52 |
 
 ### What differs, by the change that would close it
 
-**A non-nullable reference type admits null — 90 facts.** The same mechanism as Go and Kotlin: a C#
+**A non-nullable reference type admits null — 92 facts.** The same mechanism as Go and Kotlin: a C#
 type that is not annotated nullable maps to a `JavaType.Class`, and Java's rule that the null type
 sits below every reference type admits null as a value of it.
 
@@ -247,7 +247,7 @@ directions at once.
 
 ### What differs, by the change that would close it
 
-**A type that does not include null admits null — 65 facts.** The fourth language to show the same
+**A type that does not include null admits null — 70 facts, 65 of them in the one direction.** The fourth language to show the same
 mechanism, and under `strictNullChecks` a `string` is as far from accepting null as Kotlin's
 non-null `String` is.
 
@@ -291,7 +291,7 @@ follows and quietly corrupt every fact after the first.
 
 ### What differs, by the change that would close it
 
-**A type that does not include None admits it — 50 facts.** The fifth language to show the same
+**A type that does not include None admits it — 52 facts, 50 of them in the one direction.** The fifth language to show the same
 mechanism.
 
 **Every `Callable` is one type — 12 identity facts and most of the assignability ones.** The model
@@ -307,6 +307,41 @@ for the checker, because `Any` admits every attribute, and does not for the mode
 built-ins — `a_float.__add__`, `a_float.__float__` — are not found either, so operators resolved as
 methods are invisible.
 
+## Where Scala stands
+
+The compiler answers with its own `<:<` and `=:=`, reached from a Scala test through the
+`ScalaParseResult` the bridge already returns, which carries both the typed tree and the `Context`
+those predicates need. It runs in the same JVM, but the model's side is Java, so the Scala-side test
+records its answers in goldens the Java side reads.
+
+| | |
+|---|---|
+| Sources | 19 |
+| Facts that differ | 61 — assignability 37, resolution 13, null 6, identity 5 |
+| Sources that agree completely | 7 of 19 |
+| Capabilities covered | 55 of 55 |
+
+The smallest count of the six, and the only column where sources agree completely. Scala runs on
+the JVM and its type system coincides with Java's exactly where Java's rules are keyed: `Null` is
+below `AnyRef`, classes are nominal, and generics erase.
+
+### What differs, by the change that would close it
+
+**Null is the one place the model is nearly right — 6 facts.** Without `-Yexplicit-nulls`, Scala
+keeps `Null` below every reference type, so Java's rule is Scala's rule. The six that differ are
+where Scala is narrower than that: a literal type and an `opaque type` do not admit null, and
+neither does a singleton `object`.
+
+**And one fact runs the other way, which no other column shows.** `String` and `String | Null` are
+one type to the compiler and two to the model, so here the model is *more* precise than the
+language. Every other difference in all six columns is the model being less precise.
+
+**Literal types are erased into the primitive they widen to.** `a` and `String` are one
+`JavaType`, as are `1` and `Int`, exactly as in TypeScript — and the assignability that follows:
+`widened->literal` and `anInt->numericLiteral` are accepted where the compiler refuses them.
+
+**A type argument is sometimes not consulted.** `List[String]` is held assignable to `Seq[Int]`.
+
 ## Not yet measured
 
 **Editing and printing.** Every fact above is about what the model *answers*, which is what a recipe
@@ -314,14 +349,48 @@ consults before deciding. Nothing yet checks that the tree a recipe produces pri
 compiler accepts, which is where a wrong answer becomes a broken file rather than a missed edit. The
 exposure is larger than measured, not smaller.
 
-**The other languages.** C#, Scala, TypeScript and Python each have a compiler that can serve as the
-same oracle. Go was first because its oracle is the cheapest and Kotlin second because its oracle is
-already a build dependency; C# and TypeScript need a process boundary, and Scala's compiler is the
-slowest to drive.
+**Member resolution, unevenly.** Every column compares identity, assignability and null. Go also
+compares what a type switch narrows a binding to, which no other column does. Kotlin reaches a
+member by declaring a property from the member access, so the type the compiler resolved it to is
+that property's type. No column compares what a recipe would then do with the answer.
 
-**Member resolution and narrowing, outside Go.** The Go column compares what a selector resolves to
-and what a type switch narrows a binding to. The Kotlin column compares identity, subtyping and
-null only.
+## The six together
+
+| | Sources | Facts differing | Sources agreeing | Oracle | Where it runs |
+|---|---|---|---|---|---|
+| Go | 73 | 383 | 1 | `go/types` | a Go test |
+| Kotlin | 39 | 225 | 0 | `AbstractTypeChecker` | the same JVM |
+| TypeScript | 21 | 206 | 0 | `isTypeAssignableTo` | node |
+| C# | 27 | 146 | 0 | `ClassifyConversion`, diagnostics | .NET |
+| Python | 17 | 117 | 0 | `ty` diagnostics | a subprocess |
+| Scala | 19 | 61 | 7 | `<:<` and `=:=` | a Scala test |
+
+The counts are not comparable as sizes — a column with more sources, or more declarations per
+source, produces more facts — but three things hold across all of them.
+
+**Every column shows the same four consequences, and no column shows a fifth.** Identity collapse,
+a Java rule firing where the language rejects it, a peer relation with no Java edge, and scope
+unmodelled. That is what makes this one mechanism rather than a list of defects: six languages, four
+shapes, no remainder.
+
+**Null is the largest single group in five of the six** — Go 200, Kotlin 134, C# 92, TypeScript 70,
+Python 52 — and in the sixth it is the smallest, because Scala keeps `Null` below `AnyRef` exactly
+as Java does. The exception is the proof: where a language's rule happens to be Java's the model is
+right, and where it differs the model is wrong by the whole of the difference.
+
+**A function type is one type in three columns.** Go maps one to a `JavaType.Method` with no owner
+and no name; TypeScript's are mutually assignable; Python's `Callable`s collapse together. Three
+languages arrived at the same place independently, which is what a missing representation looks like
+from several directions at once.
+
+One asymmetry is worth keeping in view: **the model is too loose in some columns and too strict in
+others for the same reason.** Java's array covariance fires on a Go slice, which is invariant, and
+fails to fire on a TypeScript array, which is covariant. The rule never changed. Only the container
+the mapper chose did.
+
+And one fact runs against the grain, in Scala alone: `String` and `String | Null` are one type to
+the compiler and two to the model, so there the model is *more* precise than the language. It is the
+only such fact in all six columns.
 
 ## Fixed while measuring
 

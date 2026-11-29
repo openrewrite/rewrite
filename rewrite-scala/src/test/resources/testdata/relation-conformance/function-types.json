@@ -1,0 +1,58 @@
+{
+  "feature": "function-types",
+  "declarations": ["binary", "differing", "nullary", "partial", "unary"],
+  "members": ["Probe", "absentMember"],
+  "identical": {
+    "binary|differing": false,
+    "binary|nullary": false,
+    "binary|partial": false,
+    "binary|unary": false,
+    "differing|nullary": false,
+    "differing|partial": false,
+    "differing|unary": false,
+    "nullary|partial": false,
+    "nullary|unary": false,
+    "partial|unary": false
+  },
+  "nullAssignable": {
+    "binary": true,
+    "differing": true,
+    "nullary": true,
+    "partial": true,
+    "unary": true
+  },
+  "assignable": {
+    "binary->differing": false,
+    "binary->nullary": false,
+    "binary->partial": false,
+    "binary->unary": false,
+    "differing->binary": false,
+    "differing->nullary": false,
+    "differing->partial": false,
+    "differing->unary": false,
+    "nullary->binary": false,
+    "nullary->differing": false,
+    "nullary->partial": false,
+    "nullary->unary": false,
+    "partial->binary": false,
+    "partial->differing": false,
+    "partial->nullary": false,
+    "partial->unary": true,
+    "unary->binary": false,
+    "unary->differing": false,
+    "unary->nullary": false,
+    "unary->partial": false
+  },
+  "resolves": {
+    "binary.Probe": "",
+    "binary.absentMember": "",
+    "differing.Probe": "",
+    "differing.absentMember": "",
+    "nullary.Probe": "",
+    "nullary.absentMember": "",
+    "partial.Probe": "",
+    "partial.absentMember": "",
+    "unary.Probe": "",
+    "unary.absentMember": ""
+  }
+}

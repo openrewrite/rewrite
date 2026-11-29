@@ -1,0 +1,43 @@
+{
+  "feature": "narrowing",
+  "declarations": ["aString", "anything", "byCast", "byMatch"],
+  "members": ["Probe", "absentMember"],
+  "identical": {
+    "aString|anything": false,
+    "aString|byCast": true,
+    "aString|byMatch": true,
+    "anything|byCast": false,
+    "anything|byMatch": false,
+    "byCast|byMatch": true
+  },
+  "nullAssignable": {
+    "aString": true,
+    "anything": true,
+    "byCast": true,
+    "byMatch": true
+  },
+  "assignable": {
+    "aString->anything": true,
+    "aString->byCast": true,
+    "aString->byMatch": true,
+    "anything->aString": false,
+    "anything->byCast": false,
+    "anything->byMatch": false,
+    "byCast->aString": true,
+    "byCast->anything": true,
+    "byCast->byMatch": true,
+    "byMatch->aString": true,
+    "byMatch->anything": true,
+    "byMatch->byCast": true
+  },
+  "resolves": {
+    "aString.Probe": "",
+    "aString.absentMember": "",
+    "anything.Probe": "",
+    "anything.absentMember": "",
+    "byCast.Probe": "",
+    "byCast.absentMember": "",
+    "byMatch.Probe": "",
+    "byMatch.absentMember": ""
+  }
+}

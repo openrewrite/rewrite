@@ -1,0 +1,9 @@
+// cells: Immutability and collection mutability
+// cells: Primitives as type arguments
+import scala.collection.mutable
+
+object Probe:
+  val immutable: List[Int] = Nil
+  val mutableBuffer: mutable.Buffer[Int] = mutable.Buffer()
+  val seq: Seq[Int] = Nil
+  val ofString: List[String] = Nil

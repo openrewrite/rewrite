@@ -1,0 +1,40 @@
+{
+  "feature": "structural-and-self",
+  "declarations": ["fluent", "implementation", "structural"],
+  "members": ["Probe", "absentMember", "me", "read", "self"],
+  "identical": {
+    "fluent|implementation": false,
+    "fluent|structural": false,
+    "implementation|structural": false
+  },
+  "nullAssignable": {
+    "fluent": true,
+    "implementation": true,
+    "structural": true
+  },
+  "assignable": {
+    "fluent->implementation": false,
+    "fluent->structural": false,
+    "implementation->fluent": true,
+    "implementation->structural": false,
+    "structural->fluent": false,
+    "structural->implementation": false
+  },
+  "resolves": {
+    "fluent.Probe": "",
+    "fluent.absentMember": "",
+    "fluent.me": "Fluent",
+    "fluent.read": "",
+    "fluent.self": "",
+    "implementation.Probe": "",
+    "implementation.absentMember": "",
+    "implementation.me": "Fluent",
+    "implementation.read": "",
+    "implementation.self": "",
+    "structural.Probe": "",
+    "structural.absentMember": "",
+    "structural.me": "",
+    "structural.read": "",
+    "structural.self": ""
+  }
+}

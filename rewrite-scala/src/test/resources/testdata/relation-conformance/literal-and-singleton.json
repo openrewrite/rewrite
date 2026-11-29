@@ -1,0 +1,58 @@
+{
+  "feature": "literal-and-singleton",
+  "declarations": ["anInt", "literal", "numericLiteral", "opaqueValue", "widened"],
+  "members": ["Probe", "absentMember"],
+  "identical": {
+    "anInt|literal": false,
+    "anInt|numericLiteral": false,
+    "anInt|opaqueValue": false,
+    "anInt|widened": false,
+    "literal|numericLiteral": false,
+    "literal|opaqueValue": false,
+    "literal|widened": false,
+    "numericLiteral|opaqueValue": false,
+    "numericLiteral|widened": false,
+    "opaqueValue|widened": false
+  },
+  "nullAssignable": {
+    "anInt": false,
+    "literal": false,
+    "numericLiteral": false,
+    "opaqueValue": false,
+    "widened": true
+  },
+  "assignable": {
+    "anInt->literal": false,
+    "anInt->numericLiteral": false,
+    "anInt->opaqueValue": false,
+    "anInt->widened": false,
+    "literal->anInt": false,
+    "literal->numericLiteral": false,
+    "literal->opaqueValue": false,
+    "literal->widened": true,
+    "numericLiteral->anInt": true,
+    "numericLiteral->literal": false,
+    "numericLiteral->opaqueValue": false,
+    "numericLiteral->widened": false,
+    "opaqueValue->anInt": false,
+    "opaqueValue->literal": false,
+    "opaqueValue->numericLiteral": false,
+    "opaqueValue->widened": false,
+    "widened->anInt": false,
+    "widened->literal": false,
+    "widened->numericLiteral": false,
+    "widened->opaqueValue": false
+  },
+  "resolves": {
+    "anInt.Probe": "",
+    "anInt.absentMember": "",
+    "literal.Probe": "",
+    "literal.absentMember": "",
+    "numericLiteral.Probe": "",
+    "numericLiteral.absentMember": "",
+    "opaqueValue.Probe": "",
+    "opaqueValue.absentMember": "",
+    "widened.Probe": "",
+    "widened.absentMember": ""
+  }
+}

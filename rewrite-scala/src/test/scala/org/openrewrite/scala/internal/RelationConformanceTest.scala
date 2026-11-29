@@ -1,0 +1,158 @@
+package org.openrewrite.scala.internal
+
+import dotty.tools.dotc.ast.tpd
+import dotty.tools.dotc.core.Contexts.Context
+import dotty.tools.dotc.core.Names.termName
+import dotty.tools.dotc.core.Types.Type
+import org.junit.jupiter.api.Assertions.{assertNotNull, assertTrue}
+import org.junit.jupiter.api.{Test, TestInstance}
+import org.junit.jupiter.api.TestInstance.Lifecycle
+import org.junit.jupiter.api.io.TempDir
+
+import java.nio.file.{Files, Path, Paths}
+import java.util.ArrayList
+import scala.jdk.CollectionConverters.*
+
+/**
+ * Records every answer the Scala compiler gives about each source in the relation conformance
+ * corpus, so the goldens the Java side reads are the compiler's answers rather than anyone's
+ * expectation of them.
+ *
+ * Each source declares `object Probe` whose `val`s are the declarations the relation is asked
+ * over. A source states no question of its own: every pair is compared, in both directions for
+ * conformance, so a model that cannot see a distinction the source contains has no way to agree by
+ * coincidence on the one pair someone thought to check.
+ *
+ * Set UPDATE_GOLDENS=1 to write the goldens; without it a golden that no longer matches what the
+ * compiler says fails here, so neither side can drift from the other.
+ */
+@TestInstance(Lifecycle.PER_CLASS)
+class RelationConformanceTest:
+
+  private val AbsentMember = "absentMember"
+
+  /** The corpus the Java side also reads, found by walking up rather than assuming a cwd. */
+  private def corpusDirectory: Path =
+    var directory = Paths.get("").toAbsolutePath
+    while directory != null do
+      val candidate = directory.resolve("src/test/resources/testdata/relation-conformance")
+      if Files.isDirectory(candidate) then return candidate
+      directory = directory.getParent
+    throw AssertionError("no src/test/resources/testdata/relation-conformance above " +
+      Paths.get("").toAbsolutePath)
+
+  private def compilerClasspath: java.util.List[String] =
+    val classpath = new ArrayList[String]()
+    System.getProperty("java.class.path").split(java.io.File.pathSeparator).foreach(classpath.add)
+    classpath
+
+  @Test
+  def theCompilersAnswersAreRecorded(@TempDir outDir: Path): Unit =
+    val directory = corpusDirectory
+    val sources = Files.list(directory).iterator.asScala
+      .filter(_.getFileName.toString.endsWith(".scala"))
+      .toList.sortBy(_.toString)
+    assertTrue(sources.nonEmpty, "conformance corpus is non-empty")
+
+    val update = Option(System.getenv("UPDATE_GOLDENS")).exists(_.nonEmpty)
+    val bridge = new ScalaCompilerBridge()
+    try
+      var mismatches = List.empty[String]
+      for source <- sources do
+        val caseName = source.getFileName.toString.stripSuffix(".scala")
+        val text = Files.readString(source)
+        val goldenPath = directory.resolve(caseName + ".json")
+
+        val entries = new ArrayList[SourceEntry]()
+        entries.add(SourceEntry(caseName + ".scala", text))
+        val results = bridge.compileAll(entries, compilerClasspath, outDir.resolve(caseName).toString)
+        val result = results.get(caseName + ".scala")
+        assertNotNull(result, s"$caseName compiled")
+        assertTrue(result.typedTree.isDefined, s"$caseName type-checked")
+
+        val feature =
+          if Files.exists(goldenPath) then
+            val prior = Files.readString(goldenPath)
+            val marker = "\"feature\": \""
+            val at = prior.indexOf(marker)
+            if at >= 0 then prior.substring(at + marker.length, prior.indexOf('"', at + marker.length))
+            else caseName
+          else caseName
+
+        val actual = factsOf(result, feature)(using result.context)
+        if update then Files.writeString(goldenPath, actual)
+        else
+          assertTrue(Files.exists(goldenPath),
+            s"$caseName.json is missing; run with UPDATE_GOLDENS=1 to write it")
+          val expected = Files.readString(goldenPath).replace("\r\n", "\n")
+          if expected != actual then mismatches = caseName :: mismatches
+      assertTrue(mismatches.isEmpty,
+        s"the compiler no longer answers as these goldens record: ${mismatches.reverse.mkString(", ")}")
+    finally bridge.release()
+
+  /** Every answer the compiler gives about one source, as the canonical JSON the Java side reads. */
+  private def factsOf(result: ScalaParseResult, feature: String)(using Context): String =
+    val declared = scala.collection.mutable.LinkedHashMap.empty[String, Type]
+    val members = scala.collection.mutable.TreeSet(AbsentMember)
+
+    new tpd.TreeTraverser:
+      def traverse(tree: tpd.Tree)(using Context): Unit =
+        tree match
+          case definition: tpd.ValDef
+            if !definition.name.toString.contains("$") && definition.symbol.exists =>
+            if definition.symbol.owner.exists &&
+               definition.symbol.owner.name.toString.startsWith("Probe") then
+              declared(definition.name.toString) = definition.tpt.tpe
+            else members += definition.name.toString
+          case definition: tpd.DefDef
+            if !definition.name.toString.contains("$") &&
+               definition.name.toString != "<init>" =>
+            // A constructor is not a selector anyone writes, and the model exposes none under
+            // that name, so asking about it would report a difference nothing acts on.
+            members += definition.name.toString
+          case _ => ()
+        traverseChildren(tree)
+    .traverse(result.typedTree.get)
+
+    val names = declared.keys.toList.sorted
+    val memberNames = members.toList
+    val nullType = summon[Context].definitions.NullType
+
+    val identical = for
+      (left, index) <- names.zipWithIndex
+      right <- names.drop(index + 1)
+    yield s""""$left|$right": ${declared(left) =:= declared(right)}"""
+
+    val nullAssignable = names.map(name => s""""$name": ${nullType <:< declared(name)}""")
+
+    val assignable = for
+      left <- names
+      right <- names if left != right
+    yield s""""$left->$right": ${declared(left) <:< declared(right)}"""
+
+    val resolves = for
+      name <- names
+      member <- memberNames
+    yield
+      val denotation = declared(name).member(termName(member))
+      // A member a type does not have has no denotation, and one naming an overload set has no
+      // single symbol, so neither has an owner to read.
+      val owner =
+        if denotation.exists && denotation.symbol.exists && denotation.symbol.owner.exists
+        then denotation.symbol.owner.showFullName else ""
+      s""""$name.$member": "$owner""""
+
+    s"""{
+       |  "feature": "$feature",
+       |  "declarations": [${names.map(n => s""""$n"""").mkString(", ")}],
+       |  "members": [${memberNames.map(m => s""""$m"""").mkString(", ")}],
+       |  "identical": {${identical.map("\n    " + _).mkString(",")}
+       |  },
+       |  "nullAssignable": {${nullAssignable.map("\n    " + _).mkString(",")}
+       |  },
+       |  "assignable": {${assignable.map("\n    " + _).mkString(",")}
+       |  },
+       |  "resolves": {${resolves.map("\n    " + _).mkString(",")}
+       |  }
+       |}
+       |""".stripMargin

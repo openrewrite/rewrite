@@ -1,0 +1,43 @@
+{
+  "feature": "collections-and-mutability",
+  "declarations": ["immutable", "mutableBuffer", "ofString", "seq"],
+  "members": ["Probe", "absentMember"],
+  "identical": {
+    "immutable|mutableBuffer": false,
+    "immutable|ofString": false,
+    "immutable|seq": false,
+    "mutableBuffer|ofString": false,
+    "mutableBuffer|seq": false,
+    "ofString|seq": false
+  },
+  "nullAssignable": {
+    "immutable": true,
+    "mutableBuffer": true,
+    "ofString": true,
+    "seq": true
+  },
+  "assignable": {
+    "immutable->mutableBuffer": false,
+    "immutable->ofString": false,
+    "immutable->seq": true,
+    "mutableBuffer->immutable": false,
+    "mutableBuffer->ofString": false,
+    "mutableBuffer->seq": false,
+    "ofString->immutable": false,
+    "ofString->mutableBuffer": false,
+    "ofString->seq": false,
+    "seq->immutable": false,
+    "seq->mutableBuffer": false,
+    "seq->ofString": false
+  },
+  "resolves": {
+    "immutable.Probe": "",
+    "immutable.absentMember": "",
+    "mutableBuffer.Probe": "",
+    "mutableBuffer.absentMember": "",
+    "ofString.Probe": "",
+    "ofString.absentMember": "",
+    "seq.Probe": "",
+    "seq.absentMember": ""
+  }
+}
