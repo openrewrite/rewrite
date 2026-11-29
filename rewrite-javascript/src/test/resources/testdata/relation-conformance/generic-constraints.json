@@ -1,0 +1,61 @@
+{
+  "feature": "generic-constraints",
+  "declarations": [
+    "aliased",
+    "bounded",
+    "defaulted",
+    "explicitly"
+  ],
+  "members": [
+    "absentMember",
+    "breed",
+    "held",
+    "kind"
+  ],
+  "identical": {
+    "aliased|bounded": false,
+    "aliased|defaulted": true,
+    "aliased|explicitly": true,
+    "bounded|defaulted": false,
+    "bounded|explicitly": false,
+    "defaulted|explicitly": true
+  },
+  "nullAssignable": {
+    "aliased": false,
+    "bounded": false,
+    "defaulted": false,
+    "explicitly": false
+  },
+  "assignable": {
+    "aliased->bounded": false,
+    "aliased->defaulted": true,
+    "aliased->explicitly": true,
+    "bounded->aliased": false,
+    "bounded->defaulted": false,
+    "bounded->explicitly": false,
+    "defaulted->aliased": true,
+    "defaulted->bounded": false,
+    "defaulted->explicitly": true,
+    "explicitly->aliased": true,
+    "explicitly->bounded": false,
+    "explicitly->defaulted": true
+  },
+  "resolves": {
+    "aliased.absentMember": "",
+    "aliased.breed": "",
+    "aliased.held": "",
+    "aliased.kind": "",
+    "bounded.absentMember": "",
+    "bounded.breed": "",
+    "bounded.held": "Bounded",
+    "bounded.kind": "",
+    "defaulted.absentMember": "",
+    "defaulted.breed": "",
+    "defaulted.held": "Defaulted",
+    "defaulted.kind": "",
+    "explicitly.absentMember": "",
+    "explicitly.breed": "",
+    "explicitly.held": "Defaulted",
+    "explicitly.kind": ""
+  }
+}

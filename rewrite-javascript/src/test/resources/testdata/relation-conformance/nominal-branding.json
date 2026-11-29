@@ -1,0 +1,73 @@
+{
+  "feature": "nominal-branding",
+  "declarations": [
+    "aString",
+    "branded",
+    "mutableField",
+    "plain",
+    "readOnlyField"
+  ],
+  "members": [
+    "__brand",
+    "absentMember",
+    "held"
+  ],
+  "identical": {
+    "aString|branded": false,
+    "aString|mutableField": false,
+    "aString|plain": true,
+    "aString|readOnlyField": false,
+    "branded|mutableField": false,
+    "branded|plain": false,
+    "branded|readOnlyField": false,
+    "mutableField|plain": false,
+    "mutableField|readOnlyField": true,
+    "plain|readOnlyField": false
+  },
+  "nullAssignable": {
+    "aString": false,
+    "branded": false,
+    "mutableField": false,
+    "plain": false,
+    "readOnlyField": false
+  },
+  "assignable": {
+    "aString->branded": false,
+    "aString->mutableField": false,
+    "aString->plain": true,
+    "aString->readOnlyField": false,
+    "branded->aString": true,
+    "branded->mutableField": false,
+    "branded->plain": true,
+    "branded->readOnlyField": false,
+    "mutableField->aString": false,
+    "mutableField->branded": false,
+    "mutableField->plain": false,
+    "mutableField->readOnlyField": true,
+    "plain->aString": true,
+    "plain->branded": false,
+    "plain->mutableField": false,
+    "plain->readOnlyField": false,
+    "readOnlyField->aString": false,
+    "readOnlyField->branded": false,
+    "readOnlyField->mutableField": true,
+    "readOnlyField->plain": false
+  },
+  "resolves": {
+    "aString.__brand": "",
+    "aString.absentMember": "",
+    "aString.held": "",
+    "branded.__brand": "",
+    "branded.absentMember": "",
+    "branded.held": "",
+    "mutableField.__brand": "",
+    "mutableField.absentMember": "",
+    "mutableField.held": "",
+    "plain.__brand": "",
+    "plain.absentMember": "",
+    "plain.held": "",
+    "readOnlyField.__brand": "",
+    "readOnlyField.absentMember": "",
+    "readOnlyField.held": ""
+  }
+}

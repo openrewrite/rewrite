@@ -1,0 +1,61 @@
+{
+  "feature": "literal-and-widened",
+  "declarations": [
+    "aBigInt",
+    "aNumber",
+    "literal",
+    "numericLiteral",
+    "widened"
+  ],
+  "members": [
+    "absentMember"
+  ],
+  "identical": {
+    "aBigInt|aNumber": false,
+    "aBigInt|literal": false,
+    "aBigInt|numericLiteral": false,
+    "aBigInt|widened": false,
+    "aNumber|literal": false,
+    "aNumber|numericLiteral": false,
+    "aNumber|widened": false,
+    "literal|numericLiteral": false,
+    "literal|widened": false,
+    "numericLiteral|widened": false
+  },
+  "nullAssignable": {
+    "aBigInt": false,
+    "aNumber": false,
+    "literal": false,
+    "numericLiteral": false,
+    "widened": false
+  },
+  "assignable": {
+    "aBigInt->aNumber": false,
+    "aBigInt->literal": false,
+    "aBigInt->numericLiteral": false,
+    "aBigInt->widened": false,
+    "aNumber->aBigInt": false,
+    "aNumber->literal": false,
+    "aNumber->numericLiteral": false,
+    "aNumber->widened": false,
+    "literal->aBigInt": false,
+    "literal->aNumber": false,
+    "literal->numericLiteral": false,
+    "literal->widened": true,
+    "numericLiteral->aBigInt": false,
+    "numericLiteral->aNumber": true,
+    "numericLiteral->literal": false,
+    "numericLiteral->widened": false,
+    "widened->aBigInt": false,
+    "widened->aNumber": false,
+    "widened->literal": false,
+    "widened->numericLiteral": false
+  },
+  "resolves": {
+    "aBigInt.absentMember": "",
+    "aNumber.absentMember": "",
+    "literal.absentMember": "",
+    "numericLiteral.absentMember": "",
+    "widened.absentMember": ""
+  }
+}

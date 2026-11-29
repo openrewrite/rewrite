@@ -1,0 +1,79 @@
+{
+  "feature": "tops-and-bottoms",
+  "declarations": [
+    "aNumber",
+    "anObject",
+    "anything",
+    "nothing",
+    "text",
+    "unknownValue"
+  ],
+  "members": [
+    "absentMember"
+  ],
+  "identical": {
+    "aNumber|anObject": false,
+    "aNumber|anything": true,
+    "aNumber|nothing": false,
+    "aNumber|text": false,
+    "aNumber|unknownValue": false,
+    "anObject|anything": true,
+    "anObject|nothing": false,
+    "anObject|text": false,
+    "anObject|unknownValue": false,
+    "anything|nothing": false,
+    "anything|text": true,
+    "anything|unknownValue": true,
+    "nothing|text": false,
+    "nothing|unknownValue": false,
+    "text|unknownValue": false
+  },
+  "nullAssignable": {
+    "aNumber": false,
+    "anObject": false,
+    "anything": true,
+    "nothing": false,
+    "text": false,
+    "unknownValue": true
+  },
+  "assignable": {
+    "aNumber->anObject": false,
+    "aNumber->anything": true,
+    "aNumber->nothing": false,
+    "aNumber->text": false,
+    "aNumber->unknownValue": true,
+    "anObject->aNumber": false,
+    "anObject->anything": true,
+    "anObject->nothing": false,
+    "anObject->text": false,
+    "anObject->unknownValue": true,
+    "anything->aNumber": true,
+    "anything->anObject": true,
+    "anything->nothing": false,
+    "anything->text": true,
+    "anything->unknownValue": true,
+    "nothing->aNumber": true,
+    "nothing->anObject": true,
+    "nothing->anything": true,
+    "nothing->text": true,
+    "nothing->unknownValue": true,
+    "text->aNumber": false,
+    "text->anObject": false,
+    "text->anything": true,
+    "text->nothing": false,
+    "text->unknownValue": true,
+    "unknownValue->aNumber": false,
+    "unknownValue->anObject": false,
+    "unknownValue->anything": true,
+    "unknownValue->nothing": false,
+    "unknownValue->text": false
+  },
+  "resolves": {
+    "aNumber.absentMember": "",
+    "anObject.absentMember": "",
+    "anything.absentMember": "",
+    "nothing.absentMember": "",
+    "text.absentMember": "",
+    "unknownValue.absentMember": ""
+  }
+}

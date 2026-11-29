@@ -1,0 +1,66 @@
+{
+  "feature": "declaration-site-variance",
+  "declarations": [
+    "animalConsumer",
+    "animalProducer",
+    "dogConsumer",
+    "dogProducer"
+  ],
+  "members": [
+    "absentMember",
+    "breed",
+    "kind",
+    "produce",
+    "take"
+  ],
+  "identical": {
+    "animalConsumer|animalProducer": false,
+    "animalConsumer|dogConsumer": false,
+    "animalConsumer|dogProducer": false,
+    "animalProducer|dogConsumer": false,
+    "animalProducer|dogProducer": false,
+    "dogConsumer|dogProducer": false
+  },
+  "nullAssignable": {
+    "animalConsumer": false,
+    "animalProducer": false,
+    "dogConsumer": false,
+    "dogProducer": false
+  },
+  "assignable": {
+    "animalConsumer->animalProducer": false,
+    "animalConsumer->dogConsumer": true,
+    "animalConsumer->dogProducer": false,
+    "animalProducer->animalConsumer": false,
+    "animalProducer->dogConsumer": false,
+    "animalProducer->dogProducer": false,
+    "dogConsumer->animalConsumer": false,
+    "dogConsumer->animalProducer": false,
+    "dogConsumer->dogProducer": false,
+    "dogProducer->animalConsumer": false,
+    "dogProducer->animalProducer": true,
+    "dogProducer->dogConsumer": false
+  },
+  "resolves": {
+    "animalConsumer.absentMember": "",
+    "animalConsumer.breed": "",
+    "animalConsumer.kind": "",
+    "animalConsumer.produce": "",
+    "animalConsumer.take": "Consumer",
+    "animalProducer.absentMember": "",
+    "animalProducer.breed": "",
+    "animalProducer.kind": "",
+    "animalProducer.produce": "Producer",
+    "animalProducer.take": "",
+    "dogConsumer.absentMember": "",
+    "dogConsumer.breed": "",
+    "dogConsumer.kind": "",
+    "dogConsumer.produce": "",
+    "dogConsumer.take": "Consumer",
+    "dogProducer.absentMember": "",
+    "dogProducer.breed": "",
+    "dogProducer.kind": "",
+    "dogProducer.produce": "Producer",
+    "dogProducer.take": ""
+  }
+}

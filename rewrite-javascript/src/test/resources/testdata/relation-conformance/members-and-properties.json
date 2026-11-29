@@ -1,0 +1,66 @@
+{
+  "feature": "members-and-properties",
+  "declarations": [
+    "holder",
+    "throughField",
+    "throughIndexer",
+    "throughProperty"
+  ],
+  "members": [
+    "absentMember",
+    "field",
+    "hidden",
+    "method",
+    "property"
+  ],
+  "identical": {
+    "holder|throughField": false,
+    "holder|throughIndexer": false,
+    "holder|throughProperty": false,
+    "throughField|throughIndexer": false,
+    "throughField|throughProperty": false,
+    "throughIndexer|throughProperty": false
+  },
+  "nullAssignable": {
+    "holder": false,
+    "throughField": false,
+    "throughIndexer": true,
+    "throughProperty": false
+  },
+  "assignable": {
+    "holder->throughField": false,
+    "holder->throughIndexer": true,
+    "holder->throughProperty": false,
+    "throughField->holder": false,
+    "throughField->throughIndexer": true,
+    "throughField->throughProperty": false,
+    "throughIndexer->holder": false,
+    "throughIndexer->throughField": false,
+    "throughIndexer->throughProperty": false,
+    "throughProperty->holder": false,
+    "throughProperty->throughField": false,
+    "throughProperty->throughIndexer": true
+  },
+  "resolves": {
+    "holder.absentMember": "",
+    "holder.field": "Holder",
+    "holder.hidden": "Holder",
+    "holder.method": "Holder",
+    "holder.property": "Holder",
+    "throughField.absentMember": "",
+    "throughField.field": "",
+    "throughField.hidden": "",
+    "throughField.method": "",
+    "throughField.property": "",
+    "throughIndexer.absentMember": "",
+    "throughIndexer.field": "",
+    "throughIndexer.hidden": "",
+    "throughIndexer.method": "",
+    "throughIndexer.property": "",
+    "throughProperty.absentMember": "",
+    "throughProperty.field": "",
+    "throughProperty.hidden": "",
+    "throughProperty.method": "",
+    "throughProperty.property": ""
+  }
+}

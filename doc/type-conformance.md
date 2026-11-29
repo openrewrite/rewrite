@@ -4,7 +4,7 @@ Every language OpenRewrite parses is attributed with the type model written for 
 where that model's answers differ from the answers the language's own compiler gives, what each
 difference would take to close, and how to measure the next language.
 
-Go, Kotlin and C# are measured. The others are not yet.
+Go, Kotlin, C# and TypeScript are measured. Scala and Python are not yet.
 
 ## Why the differences are one thing
 
@@ -41,7 +41,7 @@ rather than going unasked.
 | Kotlin | 50 | 47 | 3 |
 | C# | 52 | 52 | 0 |
 | Scala | 55 | — | — |
-| TypeScript | 47 | — | — |
+| TypeScript | 47 | 47 | 0 |
 | Python | 52 | — | — |
 
 Kotlin's three: checked exceptions, which `@Throws` expresses in a JVM signature rather than in a
@@ -227,6 +227,47 @@ be keyed on the node the type landed on.
 **A member's declaring type loses its type arguments — 12 facts.** `animalConsumer.Take` resolves to
 `IConsumer<Animal>` for the compiler and to `IConsumer` for the model. A `MethodMatcher` naming the
 instantiated interface cannot match, and one naming the raw interface matches every instantiation.
+
+## Where TypeScript stands
+
+The checker answers through `isTypeAssignableTo`, which is internal API reached through a cast —
+nothing public answers it. It runs in node, so the TypeScript-side test records its answers in
+goldens the Java side reads. TypeScript is structural and has no nominal identity, so the golden
+records two types as the same type exactly when each is assignable to the other.
+
+| | |
+|---|---|
+| Sources | 21 |
+| Facts that differ | 206 — assignability 89, null 70, identity 33, resolution 14 |
+| Sources that agree completely | none |
+| Capabilities covered | 47 of 47 |
+
+The largest of the four columns, and the first where the model is substantially wrong in both
+directions at once.
+
+### What differs, by the change that would close it
+
+**A type that does not include null admits null — 65 facts.** The fourth language to show the same
+mechanism, and under `strictNullChecks` a `string` is as far from accepting null as Kotlin's
+non-null `String` is.
+
+**Literal types are erased into the primitive they widen to — part of 33 identity facts.** `a` and
+`string` are one `JavaType`, and so are `1` and `number`. Literal and singleton types are what
+discriminated unions are built from, so a model that cannot hold them apart cannot hold apart the
+members of any discriminated union either.
+
+**Every function type is mutually assignable.** The model accepts `(s: string) => Promise<number>`
+where `() => number` is required, and the reverse, so signatures differing in arity, parameter type,
+optionality or return type are one type to it. Go showed the same thing from the other side: a
+function type there maps to a `JavaType.Method` with no owner and no name.
+
+**Array covariance is the mirror image of Go's.** TypeScript's arrays *are* covariant — `Dog[]`
+assigns to `Animal[]` — and the model rejects it, where Go's arrays are invariant and the model
+accepts it. One rule, two opposite errors, decided by which container the mapper chose. `readonly`
+has no representation either, so `Dog[]` to `readonly Dog[]` is refused.
+
+**An interface's members are not found.** `animalConsumer.take` resolves to `Consumer` for the
+checker and to nothing for the model.
 
 ## Not yet measured
 

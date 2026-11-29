@@ -1,0 +1,56 @@
+{
+  "feature": "array-variance",
+  "declarations": [
+    "animals",
+    "dogs",
+    "readOnlyAnimals",
+    "readOnlyDogs"
+  ],
+  "members": [
+    "absentMember",
+    "breed",
+    "kind"
+  ],
+  "identical": {
+    "animals|dogs": false,
+    "animals|readOnlyAnimals": false,
+    "animals|readOnlyDogs": false,
+    "dogs|readOnlyAnimals": false,
+    "dogs|readOnlyDogs": false,
+    "readOnlyAnimals|readOnlyDogs": false
+  },
+  "nullAssignable": {
+    "animals": false,
+    "dogs": false,
+    "readOnlyAnimals": false,
+    "readOnlyDogs": false
+  },
+  "assignable": {
+    "animals->dogs": false,
+    "animals->readOnlyAnimals": true,
+    "animals->readOnlyDogs": false,
+    "dogs->animals": true,
+    "dogs->readOnlyAnimals": true,
+    "dogs->readOnlyDogs": true,
+    "readOnlyAnimals->animals": false,
+    "readOnlyAnimals->dogs": false,
+    "readOnlyAnimals->readOnlyDogs": false,
+    "readOnlyDogs->animals": false,
+    "readOnlyDogs->dogs": false,
+    "readOnlyDogs->readOnlyAnimals": true
+  },
+  "resolves": {
+    "animals.absentMember": "",
+    "animals.breed": "",
+    "animals.kind": "",
+    "dogs.absentMember": "",
+    "dogs.breed": "",
+    "dogs.kind": "",
+    "readOnlyAnimals.absentMember": "",
+    "readOnlyAnimals.breed": "",
+    "readOnlyAnimals.kind": "",
+    "readOnlyDogs.absentMember": "",
+    "readOnlyDogs.breed": "",
+    "readOnlyDogs.kind": ""
+  }
+}

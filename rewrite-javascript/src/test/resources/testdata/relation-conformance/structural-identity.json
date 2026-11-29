@@ -1,0 +1,56 @@
+{
+  "feature": "structural-identity",
+  "declarations": [
+    "alsoNamed",
+    "anonymous",
+    "extra",
+    "named"
+  ],
+  "members": [
+    "absentMember",
+    "age",
+    "name"
+  ],
+  "identical": {
+    "alsoNamed|anonymous": true,
+    "alsoNamed|extra": false,
+    "alsoNamed|named": true,
+    "anonymous|extra": false,
+    "anonymous|named": true,
+    "extra|named": false
+  },
+  "nullAssignable": {
+    "alsoNamed": false,
+    "anonymous": false,
+    "extra": false,
+    "named": false
+  },
+  "assignable": {
+    "alsoNamed->anonymous": true,
+    "alsoNamed->extra": false,
+    "alsoNamed->named": true,
+    "anonymous->alsoNamed": true,
+    "anonymous->extra": false,
+    "anonymous->named": true,
+    "extra->alsoNamed": true,
+    "extra->anonymous": true,
+    "extra->named": true,
+    "named->alsoNamed": true,
+    "named->anonymous": true,
+    "named->extra": false
+  },
+  "resolves": {
+    "alsoNamed.absentMember": "",
+    "alsoNamed.age": "",
+    "alsoNamed.name": "AlsoNamed",
+    "anonymous.absentMember": "",
+    "anonymous.age": "",
+    "anonymous.name": "",
+    "extra.absentMember": "",
+    "extra.age": "Extra",
+    "extra.name": "Extra",
+    "named.absentMember": "",
+    "named.age": "",
+    "named.name": "Named"
+  }
+}

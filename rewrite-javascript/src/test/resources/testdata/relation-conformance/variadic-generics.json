@@ -1,0 +1,46 @@
+{
+  "feature": "variadic-generics",
+  "declarations": [
+    "fixed",
+    "oneArg",
+    "spread",
+    "twoArgs"
+  ],
+  "members": [
+    "absentMember"
+  ],
+  "identical": {
+    "fixed|oneArg": true,
+    "fixed|spread": true,
+    "fixed|twoArgs": false,
+    "oneArg|spread": true,
+    "oneArg|twoArgs": false,
+    "spread|twoArgs": false
+  },
+  "nullAssignable": {
+    "fixed": false,
+    "oneArg": false,
+    "spread": false,
+    "twoArgs": false
+  },
+  "assignable": {
+    "fixed->oneArg": true,
+    "fixed->spread": true,
+    "fixed->twoArgs": true,
+    "oneArg->fixed": true,
+    "oneArg->spread": true,
+    "oneArg->twoArgs": true,
+    "spread->fixed": true,
+    "spread->oneArg": true,
+    "spread->twoArgs": false,
+    "twoArgs->fixed": false,
+    "twoArgs->oneArg": false,
+    "twoArgs->spread": false
+  },
+  "resolves": {
+    "fixed.absentMember": "",
+    "oneArg.absentMember": "",
+    "spread.absentMember": "",
+    "twoArgs.absentMember": ""
+  }
+}

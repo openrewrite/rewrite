@@ -1,0 +1,56 @@
+{
+  "feature": "declaration-merging",
+  "declarations": [
+    "aNumber",
+    "functionReference",
+    "merged",
+    "viaNamespace"
+  ],
+  "members": [
+    "absentMember",
+    "first",
+    "second"
+  ],
+  "identical": {
+    "aNumber|functionReference": false,
+    "aNumber|merged": false,
+    "aNumber|viaNamespace": true,
+    "functionReference|merged": false,
+    "functionReference|viaNamespace": false,
+    "merged|viaNamespace": false
+  },
+  "nullAssignable": {
+    "aNumber": false,
+    "functionReference": false,
+    "merged": false,
+    "viaNamespace": false
+  },
+  "assignable": {
+    "aNumber->functionReference": false,
+    "aNumber->merged": false,
+    "aNumber->viaNamespace": true,
+    "functionReference->aNumber": false,
+    "functionReference->merged": false,
+    "functionReference->viaNamespace": false,
+    "merged->aNumber": false,
+    "merged->functionReference": false,
+    "merged->viaNamespace": false,
+    "viaNamespace->aNumber": true,
+    "viaNamespace->functionReference": false,
+    "viaNamespace->merged": false
+  },
+  "resolves": {
+    "aNumber.absentMember": "",
+    "aNumber.first": "",
+    "aNumber.second": "",
+    "functionReference.absentMember": "",
+    "functionReference.first": "",
+    "functionReference.second": "",
+    "merged.absentMember": "",
+    "merged.first": "Merged",
+    "merged.second": "Merged",
+    "viaNamespace.absentMember": "",
+    "viaNamespace.first": "",
+    "viaNamespace.second": ""
+  }
+}

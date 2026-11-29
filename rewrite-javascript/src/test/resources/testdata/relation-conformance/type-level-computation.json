@@ -1,0 +1,73 @@
+{
+  "feature": "type-level-computation",
+  "declarations": [
+    "aString",
+    "conditionalFalse",
+    "conditionalTrue",
+    "keys",
+    "mapped"
+  ],
+  "members": [
+    "a",
+    "absentMember",
+    "b"
+  ],
+  "identical": {
+    "aString|conditionalFalse": false,
+    "aString|conditionalTrue": false,
+    "aString|keys": false,
+    "aString|mapped": false,
+    "conditionalFalse|conditionalTrue": false,
+    "conditionalFalse|keys": false,
+    "conditionalFalse|mapped": false,
+    "conditionalTrue|keys": false,
+    "conditionalTrue|mapped": false,
+    "keys|mapped": false
+  },
+  "nullAssignable": {
+    "aString": false,
+    "conditionalFalse": false,
+    "conditionalTrue": false,
+    "keys": false,
+    "mapped": false
+  },
+  "assignable": {
+    "aString->conditionalFalse": false,
+    "aString->conditionalTrue": false,
+    "aString->keys": false,
+    "aString->mapped": false,
+    "conditionalFalse->aString": false,
+    "conditionalFalse->conditionalTrue": false,
+    "conditionalFalse->keys": false,
+    "conditionalFalse->mapped": false,
+    "conditionalTrue->aString": false,
+    "conditionalTrue->conditionalFalse": false,
+    "conditionalTrue->keys": false,
+    "conditionalTrue->mapped": false,
+    "keys->aString": true,
+    "keys->conditionalFalse": false,
+    "keys->conditionalTrue": false,
+    "keys->mapped": false,
+    "mapped->aString": false,
+    "mapped->conditionalFalse": false,
+    "mapped->conditionalTrue": false,
+    "mapped->keys": false
+  },
+  "resolves": {
+    "aString.a": "",
+    "aString.absentMember": "",
+    "aString.b": "",
+    "conditionalFalse.a": "",
+    "conditionalFalse.absentMember": "",
+    "conditionalFalse.b": "",
+    "conditionalTrue.a": "",
+    "conditionalTrue.absentMember": "",
+    "conditionalTrue.b": "",
+    "keys.a": "",
+    "keys.absentMember": "",
+    "keys.b": "",
+    "mapped.a": "",
+    "mapped.absentMember": "",
+    "mapped.b": ""
+  }
+}

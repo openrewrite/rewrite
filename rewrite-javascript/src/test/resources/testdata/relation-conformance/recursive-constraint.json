@@ -1,0 +1,46 @@
+{
+  "feature": "recursive-constraint",
+  "declarations": [
+    "fluent",
+    "sorter",
+    "version"
+  ],
+  "members": [
+    "absentMember",
+    "items",
+    "less",
+    "self"
+  ],
+  "identical": {
+    "fluent|sorter": false,
+    "fluent|version": false,
+    "sorter|version": false
+  },
+  "nullAssignable": {
+    "fluent": false,
+    "sorter": false,
+    "version": false
+  },
+  "assignable": {
+    "fluent->sorter": false,
+    "fluent->version": false,
+    "sorter->fluent": false,
+    "sorter->version": false,
+    "version->fluent": false,
+    "version->sorter": false
+  },
+  "resolves": {
+    "fluent.absentMember": "",
+    "fluent.items": "",
+    "fluent.less": "",
+    "fluent.self": "Fluent",
+    "sorter.absentMember": "",
+    "sorter.items": "Sorter",
+    "sorter.less": "",
+    "sorter.self": "",
+    "version.absentMember": "",
+    "version.items": "",
+    "version.less": "Version",
+    "version.self": ""
+  }
+}

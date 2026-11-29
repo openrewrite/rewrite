@@ -1,0 +1,61 @@
+{
+  "feature": "narrowing",
+  "declarations": [
+    "aNumber",
+    "aString",
+    "anything",
+    "byAssertion",
+    "byGuard"
+  ],
+  "members": [
+    "absentMember"
+  ],
+  "identical": {
+    "aNumber|aString": false,
+    "aNumber|anything": false,
+    "aNumber|byAssertion": false,
+    "aNumber|byGuard": false,
+    "aString|anything": false,
+    "aString|byAssertion": true,
+    "aString|byGuard": true,
+    "anything|byAssertion": false,
+    "anything|byGuard": false,
+    "byAssertion|byGuard": true
+  },
+  "nullAssignable": {
+    "aNumber": false,
+    "aString": false,
+    "anything": true,
+    "byAssertion": false,
+    "byGuard": false
+  },
+  "assignable": {
+    "aNumber->aString": false,
+    "aNumber->anything": true,
+    "aNumber->byAssertion": false,
+    "aNumber->byGuard": false,
+    "aString->aNumber": false,
+    "aString->anything": true,
+    "aString->byAssertion": true,
+    "aString->byGuard": true,
+    "anything->aNumber": false,
+    "anything->aString": false,
+    "anything->byAssertion": false,
+    "anything->byGuard": false,
+    "byAssertion->aNumber": false,
+    "byAssertion->aString": true,
+    "byAssertion->anything": true,
+    "byAssertion->byGuard": true,
+    "byGuard->aNumber": false,
+    "byGuard->aString": true,
+    "byGuard->anything": true,
+    "byGuard->byAssertion": true
+  },
+  "resolves": {
+    "aNumber.absentMember": "",
+    "aString.absentMember": "",
+    "anything.absentMember": "",
+    "byAssertion.absentMember": "",
+    "byGuard.absentMember": ""
+  }
+}

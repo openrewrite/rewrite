@@ -1,0 +1,56 @@
+{
+  "feature": "unions-and-intersections",
+  "declarations": [
+    "intersection",
+    "narrowerUnion",
+    "onlyReadable",
+    "union"
+  ],
+  "members": [
+    "absentMember",
+    "read",
+    "write"
+  ],
+  "identical": {
+    "intersection|narrowerUnion": false,
+    "intersection|onlyReadable": false,
+    "intersection|union": false,
+    "narrowerUnion|onlyReadable": false,
+    "narrowerUnion|union": false,
+    "onlyReadable|union": false
+  },
+  "nullAssignable": {
+    "intersection": false,
+    "narrowerUnion": false,
+    "onlyReadable": false,
+    "union": false
+  },
+  "assignable": {
+    "intersection->narrowerUnion": false,
+    "intersection->onlyReadable": true,
+    "intersection->union": false,
+    "narrowerUnion->intersection": false,
+    "narrowerUnion->onlyReadable": false,
+    "narrowerUnion->union": true,
+    "onlyReadable->intersection": false,
+    "onlyReadable->narrowerUnion": false,
+    "onlyReadable->union": false,
+    "union->intersection": false,
+    "union->narrowerUnion": false,
+    "union->onlyReadable": false
+  },
+  "resolves": {
+    "intersection.absentMember": "",
+    "intersection.read": "Readable",
+    "intersection.write": "Writable",
+    "narrowerUnion.absentMember": "",
+    "narrowerUnion.read": "",
+    "narrowerUnion.write": "",
+    "onlyReadable.absentMember": "",
+    "onlyReadable.read": "Readable",
+    "onlyReadable.write": "",
+    "union.absentMember": "",
+    "union.read": "",
+    "union.write": ""
+  }
+}

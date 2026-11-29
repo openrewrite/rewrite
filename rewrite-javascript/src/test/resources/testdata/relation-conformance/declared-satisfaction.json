@@ -1,0 +1,56 @@
+{
+  "feature": "declared-satisfaction",
+  "declarations": [
+    "derived",
+    "shape",
+    "square",
+    "untyped"
+  ],
+  "members": [
+    "absentMember",
+    "area",
+    "extra"
+  ],
+  "identical": {
+    "derived|shape": false,
+    "derived|square": false,
+    "derived|untyped": false,
+    "shape|square": true,
+    "shape|untyped": true,
+    "square|untyped": true
+  },
+  "nullAssignable": {
+    "derived": false,
+    "shape": false,
+    "square": false,
+    "untyped": false
+  },
+  "assignable": {
+    "derived->shape": true,
+    "derived->square": true,
+    "derived->untyped": true,
+    "shape->derived": false,
+    "shape->square": true,
+    "shape->untyped": true,
+    "square->derived": false,
+    "square->shape": true,
+    "square->untyped": true,
+    "untyped->derived": false,
+    "untyped->shape": true,
+    "untyped->square": true
+  },
+  "resolves": {
+    "derived.absentMember": "",
+    "derived.area": "Square",
+    "derived.extra": "Derived",
+    "shape.absentMember": "",
+    "shape.area": "Shape",
+    "shape.extra": "",
+    "square.absentMember": "",
+    "square.area": "Square",
+    "square.extra": "",
+    "untyped.absentMember": "",
+    "untyped.area": "Untyped",
+    "untyped.extra": ""
+  }
+}

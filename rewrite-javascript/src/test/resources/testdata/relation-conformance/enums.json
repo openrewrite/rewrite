@@ -1,0 +1,61 @@
+{
+  "feature": "enums",
+  "declarations": [
+    "aNumber",
+    "direction",
+    "discriminated",
+    "inlined"
+  ],
+  "members": [
+    "a",
+    "absentMember",
+    "b",
+    "kind"
+  ],
+  "identical": {
+    "aNumber|direction": true,
+    "aNumber|discriminated": false,
+    "aNumber|inlined": true,
+    "direction|discriminated": false,
+    "direction|inlined": false,
+    "discriminated|inlined": false
+  },
+  "nullAssignable": {
+    "aNumber": false,
+    "direction": false,
+    "discriminated": false,
+    "inlined": false
+  },
+  "assignable": {
+    "aNumber->direction": true,
+    "aNumber->discriminated": false,
+    "aNumber->inlined": true,
+    "direction->aNumber": true,
+    "direction->discriminated": false,
+    "direction->inlined": false,
+    "discriminated->aNumber": false,
+    "discriminated->direction": false,
+    "discriminated->inlined": false,
+    "inlined->aNumber": true,
+    "inlined->direction": false,
+    "inlined->discriminated": false
+  },
+  "resolves": {
+    "aNumber.a": "",
+    "aNumber.absentMember": "",
+    "aNumber.b": "",
+    "aNumber.kind": "",
+    "direction.a": "",
+    "direction.absentMember": "",
+    "direction.b": "",
+    "direction.kind": "",
+    "discriminated.a": "",
+    "discriminated.absentMember": "",
+    "discriminated.b": "",
+    "discriminated.kind": "",
+    "inlined.a": "",
+    "inlined.absentMember": "",
+    "inlined.b": "",
+    "inlined.kind": ""
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "feature": "overloads",
+  "declarations": [
+    "aString",
+    "byNumber",
+    "byOther",
+    "byString"
+  ],
+  "members": [
+    "absentMember"
+  ],
+  "identical": {
+    "aString|byNumber": false,
+    "aString|byOther": false,
+    "aString|byString": true,
+    "byNumber|byOther": false,
+    "byNumber|byString": false,
+    "byOther|byString": false
+  },
+  "nullAssignable": {
+    "aString": false,
+    "byNumber": false,
+    "byOther": true,
+    "byString": false
+  },
+  "assignable": {
+    "aString->byNumber": false,
+    "aString->byOther": true,
+    "aString->byString": true,
+    "byNumber->aString": false,
+    "byNumber->byOther": true,
+    "byNumber->byString": false,
+    "byOther->aString": false,
+    "byOther->byNumber": false,
+    "byOther->byString": false,
+    "byString->aString": true,
+    "byString->byNumber": false,
+    "byString->byOther": true
+  },
+  "resolves": {
+    "aString.absentMember": "",
+    "byNumber.absentMember": "",
+    "byOther.absentMember": "",
+    "byString.absentMember": ""
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "feature": "function-types",
+  "declarations": [
+    "asynchronous",
+    "differing",
+    "nullary",
+    "optionalParameter",
+    "unary"
+  ],
+  "members": [
+    "absentMember"
+  ],
+  "identical": {
+    "asynchronous|differing": false,
+    "asynchronous|nullary": false,
+    "asynchronous|optionalParameter": false,
+    "asynchronous|unary": false,
+    "differing|nullary": false,
+    "differing|optionalParameter": false,
+    "differing|unary": false,
+    "nullary|optionalParameter": true,
+    "nullary|unary": false,
+    "optionalParameter|unary": false
+  },
+  "nullAssignable": {
+    "asynchronous": false,
+    "differing": false,
+    "nullary": false,
+    "optionalParameter": false,
+    "unary": false
+  },
+  "assignable": {
+    "asynchronous->differing": false,
+    "asynchronous->nullary": false,
+    "asynchronous->optionalParameter": false,
+    "asynchronous->unary": false,
+    "differing->asynchronous": false,
+    "differing->nullary": false,
+    "differing->optionalParameter": false,
+    "differing->unary": false,
+    "nullary->asynchronous": false,
+    "nullary->differing": true,
+    "nullary->optionalParameter": true,
+    "nullary->unary": true,
+    "optionalParameter->asynchronous": false,
+    "optionalParameter->differing": false,
+    "optionalParameter->nullary": true,
+    "optionalParameter->unary": true,
+    "unary->asynchronous": false,
+    "unary->differing": false,
+    "unary->nullary": false,
+    "unary->optionalParameter": false
+  },
+  "resolves": {
+    "asynchronous.absentMember": "",
+    "differing.absentMember": "",
+    "nullary.absentMember": "",
+    "optionalParameter.absentMember": "",
+    "unary.absentMember": ""
+  }
+}

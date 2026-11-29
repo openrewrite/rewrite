@@ -1,0 +1,61 @@
+{
+  "feature": "module-and-ambient-types",
+  "declarations": [
+    "aMap",
+    "aString",
+    "fromLib",
+    "fromLibArray",
+    "plainArray"
+  ],
+  "members": [
+    "absentMember"
+  ],
+  "identical": {
+    "aMap|aString": false,
+    "aMap|fromLib": false,
+    "aMap|fromLibArray": false,
+    "aMap|plainArray": false,
+    "aString|fromLib": false,
+    "aString|fromLibArray": false,
+    "aString|plainArray": false,
+    "fromLib|fromLibArray": false,
+    "fromLib|plainArray": false,
+    "fromLibArray|plainArray": true
+  },
+  "nullAssignable": {
+    "aMap": false,
+    "aString": false,
+    "fromLib": false,
+    "fromLibArray": false,
+    "plainArray": false
+  },
+  "assignable": {
+    "aMap->aString": false,
+    "aMap->fromLib": false,
+    "aMap->fromLibArray": false,
+    "aMap->plainArray": false,
+    "aString->aMap": false,
+    "aString->fromLib": false,
+    "aString->fromLibArray": false,
+    "aString->plainArray": false,
+    "fromLib->aMap": false,
+    "fromLib->aString": false,
+    "fromLib->fromLibArray": false,
+    "fromLib->plainArray": false,
+    "fromLibArray->aMap": false,
+    "fromLibArray->aString": false,
+    "fromLibArray->fromLib": false,
+    "fromLibArray->plainArray": true,
+    "plainArray->aMap": false,
+    "plainArray->aString": false,
+    "plainArray->fromLib": false,
+    "plainArray->fromLibArray": true
+  },
+  "resolves": {
+    "aMap.absentMember": "",
+    "aString.absentMember": "",
+    "fromLib.absentMember": "",
+    "fromLibArray.absentMember": "",
+    "plainArray.absentMember": ""
+  }
+}
