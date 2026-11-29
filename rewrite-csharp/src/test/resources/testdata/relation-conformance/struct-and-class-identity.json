@@ -63,5 +63,11 @@
     "right.Reference": "",
     "right.Right": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "alsoLeft": "struct",
+    "left": "struct",
+    "reference": "class",
+    "right": "struct"
+  }
 }

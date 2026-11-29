@@ -5,6 +5,11 @@
     "sorter",
     "version"
   ],
+  "shapes": {
+    "fluent": "class",
+    "sorter": "parameterized/1",
+    "version": "class"
+  },
   "members": [
     "absentMember",
     "items",

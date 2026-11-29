@@ -50,5 +50,11 @@
   },
   "locals": {
     "l": "local"
+  },
+  "shapes": {
+    "declared": "named",
+    "fromPackage": "named",
+    "local": "named",
+    "mine": "named"
   }
 }

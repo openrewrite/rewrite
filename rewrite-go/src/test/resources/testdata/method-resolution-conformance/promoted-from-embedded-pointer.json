@@ -35,5 +35,10 @@
     "outer.AbsentMember": "",
     "outer.Get": "conformance.Inner"
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Inner": "named",
+    "Outer": "named",
+    "outer": "named"
+  }
 }

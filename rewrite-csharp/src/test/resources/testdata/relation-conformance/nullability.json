@@ -48,5 +48,11 @@
     "text.AbsentMember": "",
     "text.Probe": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "anObject": "class",
+    "nullableObject": "class?",
+    "nullableText": "class?",
+    "text": "class"
+  }
 }

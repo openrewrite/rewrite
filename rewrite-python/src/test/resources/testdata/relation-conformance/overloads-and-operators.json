@@ -6,6 +6,12 @@
     "by_str",
     "celsius"
   ],
+  "shapes": {
+    "a_float": "primitive",
+    "by_int": "primitive",
+    "by_str": "primitive",
+    "celsius": "class"
+  },
   "members": [
     "__add__",
     "__float__",

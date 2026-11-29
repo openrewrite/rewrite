@@ -53,5 +53,11 @@
     "sealed.Get": "example.com/shop/store.Sealed",
     "sealed.secret": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "allowed": "named",
+    "imitator": "named",
+    "mine": "named",
+    "sealed": "named"
+  }
 }

@@ -31,5 +31,10 @@
     "anonymous.AbsentMember": "",
     "named.AbsentMember": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Handler": "named",
+    "anonymous": "func",
+    "named": "named"
+  }
 }

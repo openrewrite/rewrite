@@ -93,5 +93,14 @@
     "nothing.absentMember": "",
     "unit.Probe": "",
     "unit.absentMember": ""
+  },
+  "shapes": {
+    "aString": "class",
+    "anInt": "value-class",
+    "any": "class",
+    "anyRef": "class",
+    "anyVal": "class",
+    "nothing": "class",
+    "unit": "value-class"
   }
 }

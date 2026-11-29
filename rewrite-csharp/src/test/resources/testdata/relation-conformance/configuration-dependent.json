@@ -35,5 +35,10 @@
     "underRelease.AbsentMember": "",
     "underRelease.Probe": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "always": "primitive",
+    "alwaysText": "class",
+    "underRelease": "class"
+  }
 }

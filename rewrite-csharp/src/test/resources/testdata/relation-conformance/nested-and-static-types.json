@@ -68,5 +68,11 @@
     "outer.Probe": "",
     "outer.Statics": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "anInt": "primitive",
+    "nested": "class",
+    "nestedGeneric": "parameterized/1",
+    "outer": "class"
+  }
 }

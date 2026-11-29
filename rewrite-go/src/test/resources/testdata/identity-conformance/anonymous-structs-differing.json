@@ -31,5 +31,9 @@
     "otherFields.B": "",
     "otherFields.X": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "oneField": "struct",
+    "otherFields": "struct"
+  }
 }

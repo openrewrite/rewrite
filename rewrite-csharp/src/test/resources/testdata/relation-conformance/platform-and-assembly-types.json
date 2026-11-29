@@ -83,5 +83,13 @@
     "privateField.AbsentMember": "",
     "privateField.Probe": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "frameworkString": "class",
+    "fromCollections": "parameterized/1",
+    "fromImmutable": "parameterized/1",
+    "internalField": "primitive",
+    "keywordString": "class",
+    "privateField": "primitive"
+  }
 }

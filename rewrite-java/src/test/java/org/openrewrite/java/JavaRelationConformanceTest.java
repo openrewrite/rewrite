@@ -139,6 +139,28 @@ class JavaRelationConformanceTest {
             }
         }
 
+        // The stored type's own shape, asked without a predicate. A declaration whose shape
+        // differs is one the parse did not record faithfully, so a predicate asked about it was
+        // asked about the wrong type; a declaration whose shape agrees and whose answers still
+        // differ is the relation applying a rule the language does not have. Which of the two a
+        // divergence is cannot be read off the divergence itself, so every operand's shape is
+        // resolved first and the predicate divergences are tagged with it below.
+        Set<String> unfaithful = new LinkedHashSet<>();
+        for (Map.Entry<String, TypeMirror> each : compiled.declarations.entrySet()) {
+            JavaType modelType = model.get(each.getKey());
+            if (modelType == null) {
+                continue;
+            }
+            String javacShape = shapeOf(each.getValue());
+            String modelShape = shapeOf(modelType);
+            if (!javacShape.equals(modelShape)) {
+                unfaithful.add(each.getKey());
+                divergences.add("  %s has the shape %s to javac, %s to the model%n      %s %s"
+                        .formatted(each.getKey(), javacShape, modelShape, each.getKey(),
+                                describe(modelType)));
+            }
+        }
+
         TypeMirror nullType = compiled.types.getNullType();
         for (Map.Entry<String, TypeMirror> each : compiled.declarations.entrySet()) {
             JavaType modelType = model.get(each.getKey());
@@ -147,9 +169,10 @@ class JavaRelationConformanceTest {
             }
             boolean javacSays = compiled.types.isAssignable(nullType, each.getValue());
             if (TypeUtils.isAssignableTo(modelType, JavaType.Primitive.Null) != javacSays) {
-                divergences.add("  null %s a value of %s to javac, %s to the model%n      %s %s"
+                divergences.add("  null %s a value of %s to javac, %s to the model%s%n      %s %s"
                         .formatted(javacSays ? "is" : "is not", each.getKey(),
-                                javacSays ? "is not" : "is", each.getKey(), describe(modelType)));
+                                javacSays ? "is not" : "is", basis(unfaithful, each.getKey()),
+                                each.getKey(), describe(modelType)));
             }
         }
 
@@ -168,18 +191,20 @@ class JavaRelationConformanceTest {
                 if (i < j) {
                     boolean javacSays = compiled.types.isSameType(javacLeft, javacRight);
                     if (TypeUtils.isOfType(modelLeft, modelRight) != javacSays) {
-                        divergences.add("  %s|%s are %s to javac, %s to the model%n      %s %s%n      %s %s"
+                        divergences.add("  %s|%s are %s to javac, %s to the model%s%n      %s %s%n      %s %s"
                                 .formatted(left, right, same(javacSays), same(!javacSays),
+                                        basis(unfaithful, left, right),
                                         left, describe(modelLeft), right, describe(modelRight)));
                     }
                 }
                 if (i != j) {
                     boolean javacSays = compiled.types.isAssignable(javacLeft, javacRight);
                     if (TypeUtils.isAssignableTo(modelRight, modelLeft) != javacSays) {
-                        divergences.add("  %s->%s — javac %s it, the model %s it%n      from %s %s%n      to   %s %s"
+                        divergences.add("  %s->%s — javac %s it, the model %s it%s%n      from %s %s%n      to   %s %s"
                                 .formatted(left, right,
                                         javacSays ? "accepts" : "rejects",
                                         javacSays ? "rejects" : "accepts",
+                                        basis(unfaithful, left, right),
                                         left, describe(modelLeft), right, describe(modelRight)));
                     }
                 }
@@ -242,6 +267,59 @@ class JavaRelationConformanceTest {
                     + "between languages because there is only one%n%s", name,
                         String.join("\n", divergences))
                 .isEmpty();
+    }
+
+    /**
+     * A type's kind and type-argument count, in a vocabulary both sides can state. Deliberately not
+     * its name: naming conventions differ between a compiler and the model even where both are
+     * right, and a comparison of notation would report agreement as difference. Kind and arity are
+     * notation-free, and are what decides which rules a stored type will attract.
+     */
+    private static String shapeOf(TypeMirror type) {
+        return switch (type.getKind()) {
+            case DECLARED -> {
+                int arity = ((DeclaredType) type).getTypeArguments().size();
+                yield arity == 0 ? "class" : "parameterized/" + arity;
+            }
+            case ARRAY -> "array";
+            case TYPEVAR -> "type-variable";
+            case WILDCARD -> "wildcard";
+            case INTERSECTION -> "intersection";
+            case UNION -> "union";
+            case EXECUTABLE -> "method";
+            case VOID -> "void";
+            case NULL -> "null";
+            default -> type.getKind().isPrimitive() ? "primitive" : "other";
+        };
+    }
+
+    private static String shapeOf(JavaType type) {
+        if (type instanceof JavaType.Parameterized) {
+            return "parameterized/" + ((JavaType.Parameterized) type).getTypeParameters().size();
+        }
+        if (type instanceof JavaType.Array) {
+            return "array";
+        }
+        if (type instanceof JavaType.GenericTypeVariable) {
+            // The model writes an unbounded wildcard as a generic named "?", which is a wildcard
+            // rather than a type variable; the name is the only thing distinguishing them.
+            return "?".equals(((JavaType.GenericTypeVariable) type).getName()) ?
+                    "wildcard" : "type-variable";
+        }
+        if (type instanceof JavaType.Primitive) {
+            return type == JavaType.Primitive.Null ? "null" :
+                    type == JavaType.Primitive.Void ? "void" : "primitive";
+        }
+        if (type instanceof JavaType.Intersection) {
+            return "intersection";
+        }
+        if (type instanceof JavaType.Method) {
+            return "method";
+        }
+        if (type instanceof JavaType.Class) {
+            return "class";
+        }
+        return "other";
     }
 
     private record Compiled(Types types, Map<String, TypeMirror> declarations,
@@ -500,6 +578,20 @@ class JavaRelationConformanceTest {
             }
         }.visit(parsed, 0);
         return types;
+    }
+
+    /**
+     * Whether a predicate's divergence rests on a type the parse recorded faithfully. Where it does
+     * not, the predicate was asked about the wrong type and the answer says nothing about the rule;
+     * where it does, the rule itself is what differs, and no mapper can reach it.
+     */
+    private static String basis(Set<String> unfaithful, String... operands) {
+        for (String operand : operands) {
+            if (unfaithful.contains(operand)) {
+                return " [stored type unfaithful]";
+            }
+        }
+        return " [stored type faithful]";
     }
 
     private static String named(String owner) {

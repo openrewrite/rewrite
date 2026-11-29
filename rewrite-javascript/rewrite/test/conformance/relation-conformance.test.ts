@@ -27,6 +27,54 @@ interface RelationFacts {
     nullAssignable: Record<string, boolean>;
     assignable: Record<string, boolean>;
     resolves: Record<string, string>;
+
+    /**
+     * Each declaration's kind and arity in TypeScript's own vocabulary, so that a type the model
+     * recorded as something else is separable from a rule the model applied wrongly to a type it
+     * recorded correctly. Stated in TypeScript's terms rather than pre-mapped to the model's, since
+     * a kind the model has no node for must register as a difference.
+     */
+    shapes: Record<string, string>;
+}
+
+/** A type's kind and arity, without its name: naming conventions differ even where both sides are right. */
+function shapeOf(type: ts.Type, checker: ts.TypeChecker): string {
+    const flags = type.flags;
+    if (flags & ts.TypeFlags.Union) {
+        return `union/${(type as ts.UnionType).types.length}`;
+    }
+    if (flags & ts.TypeFlags.Intersection) {
+        return `intersection/${(type as ts.IntersectionType).types.length}`;
+    }
+    if (flags & ts.TypeFlags.TypeParameter) {
+        return "type-parameter";
+    }
+    if (flags & (ts.TypeFlags.StringLiteral | ts.TypeFlags.NumberLiteral |
+                 ts.TypeFlags.BooleanLiteral | ts.TypeFlags.BigIntLiteral)) {
+        return "literal";
+    }
+    if (flags & ts.TypeFlags.Any) return "any";
+    if (flags & ts.TypeFlags.Unknown) return "unknown";
+    if (flags & ts.TypeFlags.Never) return "never";
+    if (flags & ts.TypeFlags.Void) return "void";
+    if (flags & ts.TypeFlags.Null) return "null";
+    if (flags & ts.TypeFlags.Undefined) return "undefined";
+    if (flags & (ts.TypeFlags.String | ts.TypeFlags.Number | ts.TypeFlags.Boolean |
+                 ts.TypeFlags.BigInt | ts.TypeFlags.ESSymbol)) {
+        return "primitive";
+    }
+    if (flags & ts.TypeFlags.Object) {
+        if (checker.isArrayType(type)) return "array";
+        if (checker.isTupleType(type)) {
+            return `tuple/${checker.getTypeArguments(type as ts.TypeReference).length}`;
+        }
+        const args = checker.getTypeArguments(type as ts.TypeReference);
+        if (args.length > 0) return `parameterized/${args.length}`;
+        const signatures = type.getCallSignatures();
+        if (signatures.length > 0) return "function";
+        return "class";
+    }
+    return "other";
 }
 
 /** The corpus the Java side also reads, found by walking up rather than assuming a working directory. */
@@ -110,6 +158,7 @@ function factsOf(source: string, fileName: string, feature: string): RelationFac
     const facts: RelationFacts = {
         feature,
         declarations: names,
+        shapes: Object.fromEntries(names.map(name => [name, shapeOf(declared.get(name)!, checker)])),
         members: memberNames,
         identical: {},
         nullAssignable: {},

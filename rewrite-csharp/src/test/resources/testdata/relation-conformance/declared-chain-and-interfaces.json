@@ -100,5 +100,12 @@
     "writable.Read": "",
     "writable.Write": "IWritable"
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "anObject": "class",
+    "both": "class",
+    "derived": "class",
+    "readable": "interface",
+    "writable": "interface"
+  }
 }

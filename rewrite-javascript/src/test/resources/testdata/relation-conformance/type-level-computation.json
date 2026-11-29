@@ -7,6 +7,13 @@
     "keys",
     "mapped"
   ],
+  "shapes": {
+    "aString": "primitive",
+    "conditionalFalse": "union/2",
+    "conditionalTrue": "primitive",
+    "keys": "union/2",
+    "mapped": "class"
+  },
   "members": [
     "a",
     "absentMember",

@@ -8,6 +8,14 @@
     "text",
     "unknownValue"
   ],
+  "shapes": {
+    "aNumber": "primitive",
+    "anObject": "other",
+    "anything": "any",
+    "nothing": "never",
+    "text": "primitive",
+    "unknownValue": "unknown"
+  },
   "members": [
     "absentMember"
   ],

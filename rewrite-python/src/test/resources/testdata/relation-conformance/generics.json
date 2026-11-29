@@ -8,6 +8,12 @@
     "bounded",
     "constrained"
   ],
+  "shapes": {
+    "a_dog": "class",
+    "an_animal": "class",
+    "bounded": "parameterized/1",
+    "constrained": "parameterized/1"
+  },
   "members": [
     "absent_member",
     "held"

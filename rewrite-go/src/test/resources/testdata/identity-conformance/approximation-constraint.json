@@ -58,5 +58,12 @@
     "name.AbsentMember": "",
     "plain.AbsentMember": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Approx": "named",
+    "Exact": "named",
+    "Name": "named",
+    "name": "named",
+    "plain": "basic"
+  }
 }

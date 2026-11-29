@@ -6,6 +6,12 @@
     "defaulted",
     "explicitly"
   ],
+  "shapes": {
+    "aliased": "class",
+    "bounded": "parameterized/1",
+    "defaulted": "parameterized/1",
+    "explicitly": "parameterized/1"
+  },
   "members": [
     "absentMember",
     "breed",

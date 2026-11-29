@@ -48,5 +48,11 @@
     "b.AbsentMember": "",
     "b.X": "conformance.B"
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "A": "named",
+    "B": "named",
+    "a": "named",
+    "b": "named"
+  }
 }

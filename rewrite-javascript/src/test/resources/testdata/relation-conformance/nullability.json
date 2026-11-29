@@ -6,6 +6,12 @@
     "orUndefined",
     "text"
   ],
+  "shapes": {
+    "orBoth": "primitive",
+    "orNull": "primitive",
+    "orUndefined": "primitive",
+    "text": "primitive"
+  },
   "members": [
     "absentMember"
   ],

@@ -54,5 +54,12 @@
     "partial.absentMember": "",
     "unary.Probe": "",
     "unary.absentMember": ""
+  },
+  "shapes": {
+    "binary": "parameterized/3",
+    "differing": "parameterized/2",
+    "nullary": "parameterized/1",
+    "partial": "parameterized/2",
+    "unary": "parameterized/2"
   }
 }

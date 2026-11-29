@@ -189,5 +189,17 @@
     "slice.AbsentMember": "",
     "slice.X": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "AliasOfNamed": "named",
+    "AliasOfPrimitive": "basic",
+    "AliasOfSlice": "slice",
+    "Underlying": "named",
+    "aliasNamed": "named",
+    "aliasPrimitive": "basic",
+    "aliasSlice": "slice",
+    "named": "named",
+    "primitive": "basic",
+    "slice": "slice"
+  }
 }

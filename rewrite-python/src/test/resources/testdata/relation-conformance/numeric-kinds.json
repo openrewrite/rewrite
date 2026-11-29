@@ -7,6 +7,13 @@
     "a_float",
     "an_int"
   ],
+  "shapes": {
+    "a_bool": "primitive",
+    "a_bytes": "primitive",
+    "a_complex": "primitive",
+    "a_float": "primitive",
+    "an_int": "primitive"
+  },
   "members": [
     "absent_member"
   ],

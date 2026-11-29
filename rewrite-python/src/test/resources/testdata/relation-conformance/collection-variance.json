@@ -7,6 +7,13 @@
     "dog_sequence",
     "dogs"
   ],
+  "shapes": {
+    "a_tuple": "parameterized/2",
+    "animal_sequence": "parameterized/1",
+    "animals": "parameterized/1",
+    "dog_sequence": "parameterized/1",
+    "dogs": "parameterized/1"
+  },
   "members": [
     "absent_member"
   ],

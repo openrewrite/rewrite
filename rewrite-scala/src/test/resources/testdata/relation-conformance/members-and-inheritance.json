@@ -51,5 +51,11 @@
     "withMixin.held": "Base",
     "withMixin.method": "Base",
     "withMixin.mixed": "Mixin"
+  },
+  "shapes": {
+    "base": "class",
+    "fromMethod": "value-class",
+    "shadowing": "class",
+    "withMixin": "class"
   }
 }

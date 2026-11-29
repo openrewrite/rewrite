@@ -22,5 +22,9 @@
     "one.AbsentMember": "",
     "two.AbsentMember": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "one": "func",
+    "two": "func"
+  }
 }

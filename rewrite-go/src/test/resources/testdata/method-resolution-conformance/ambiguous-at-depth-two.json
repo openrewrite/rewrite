@@ -92,5 +92,13 @@
   },
   "locals": {
     "r": "Right"
+  },
+  "shapes": {
+    "Left": "named",
+    "MiddleA": "named",
+    "MiddleB": "named",
+    "Outer": "named",
+    "Right": "named",
+    "outer": "named"
   }
 }

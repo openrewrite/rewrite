@@ -6,6 +6,12 @@
     "readOnlyAnimals",
     "readOnlyDogs"
   ],
+  "shapes": {
+    "animals": "array",
+    "dogs": "array",
+    "readOnlyAnimals": "array",
+    "readOnlyDogs": "array"
+  },
   "members": [
     "absentMember",
     "breed",

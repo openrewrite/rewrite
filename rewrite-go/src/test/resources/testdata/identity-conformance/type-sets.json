@@ -105,5 +105,14 @@
     "strs.AbsentMember": "",
     "strs.v": "conformance.Box"
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Box": "named",
+    "JustInt": "named",
+    "Num": "named",
+    "i": "basic",
+    "ints": "parameterized/1",
+    "s": "basic",
+    "strs": "parameterized/1"
+  }
 }

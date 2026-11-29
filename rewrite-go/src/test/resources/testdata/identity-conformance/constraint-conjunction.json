@@ -113,5 +113,14 @@
     "reader.Read": "conformance.Reader",
     "reader.Write": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Both": "named",
+    "Reader": "named",
+    "Writer": "named",
+    "both": "named",
+    "file": "named",
+    "impl": "named",
+    "reader": "named"
+  }
 }

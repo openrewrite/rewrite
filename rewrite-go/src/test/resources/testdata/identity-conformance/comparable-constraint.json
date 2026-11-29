@@ -64,5 +64,12 @@
     "s.AbsentMember": "",
     "s.members": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Key": "named",
+    "Set": "named",
+    "byInt": "parameterized/1",
+    "byString": "parameterized/1",
+    "s": "basic"
+  }
 }

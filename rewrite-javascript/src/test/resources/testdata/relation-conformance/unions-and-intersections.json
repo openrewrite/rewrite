@@ -6,6 +6,12 @@
     "onlyReadable",
     "union"
   ],
+  "shapes": {
+    "intersection": "intersection/2",
+    "narrowerUnion": "primitive",
+    "onlyReadable": "class",
+    "union": "union/2"
+  },
   "members": [
     "absentMember",
     "read",

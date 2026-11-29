@@ -5,6 +5,11 @@
     "concrete",
     "readable"
   ],
+  "shapes": {
+    "also_readable": "class",
+    "concrete": "class",
+    "readable": "class"
+  },
   "members": [
     "absent_member",
     "read"

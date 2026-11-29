@@ -7,6 +7,13 @@
     "a_str",
     "ordered"
   ],
+  "shapes": {
+    "a_date": "class",
+    "a_datetime": "class",
+    "a_dict": "parameterized/2",
+    "a_str": "primitive",
+    "ordered": "parameterized/2"
+  },
   "members": [
     "absent_member"
   ],

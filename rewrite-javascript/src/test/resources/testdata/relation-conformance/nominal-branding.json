@@ -7,6 +7,13 @@
     "plain",
     "readOnlyField"
   ],
+  "shapes": {
+    "aString": "primitive",
+    "branded": "intersection/2",
+    "mutableField": "class",
+    "plain": "primitive",
+    "readOnlyField": "class"
+  },
   "members": [
     "__brand",
     "absentMember",

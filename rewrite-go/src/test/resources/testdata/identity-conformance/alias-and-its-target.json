@@ -43,5 +43,11 @@
     "i.AbsentMember": "",
     "other.AbsentMember": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Alias": "basic",
+    "a": "basic",
+    "i": "basic",
+    "other": "basic"
+  }
 }

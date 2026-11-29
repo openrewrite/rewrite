@@ -39,5 +39,10 @@
     "rw.Get": "conformance.Reader",
     "rw.Put": "conformance.ReadWriter"
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "ReadWriter": "named",
+    "Reader": "named",
+    "rw": "named"
+  }
 }

@@ -7,6 +7,13 @@
     "optionalParameter",
     "unary"
   ],
+  "shapes": {
+    "asynchronous": "function",
+    "differing": "function",
+    "nullary": "function",
+    "optionalParameter": "function",
+    "unary": "function"
+  },
   "members": [
     "absentMember"
   ],

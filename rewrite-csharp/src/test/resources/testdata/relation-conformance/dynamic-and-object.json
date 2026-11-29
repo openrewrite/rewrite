@@ -48,5 +48,11 @@
     "text.AbsentMember": "",
     "text.Probe": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "anInt": "primitive",
+    "anObject": "class",
+    "dynamicValue": "dynamic",
+    "text": "class"
+  }
 }

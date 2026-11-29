@@ -43,5 +43,11 @@
     "handler.AbsentMember": "",
     "i.AbsentMember": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Free": "func",
+    "Handler": "named",
+    "handler": "named",
+    "i": "basic"
+  }
 }

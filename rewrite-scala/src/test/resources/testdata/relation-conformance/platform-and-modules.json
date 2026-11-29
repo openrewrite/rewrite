@@ -72,5 +72,13 @@
     "scalaList.absentMember": "",
     "scalaString.Probe": "",
     "scalaString.absentMember": ""
+  },
+  "shapes": {
+    "javaInteger": "class",
+    "javaList": "parameterized/1",
+    "javaString": "class",
+    "scalaInt": "value-class",
+    "scalaList": "parameterized/1",
+    "scalaString": "class"
   }
 }

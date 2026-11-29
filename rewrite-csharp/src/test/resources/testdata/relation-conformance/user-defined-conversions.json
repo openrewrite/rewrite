@@ -39,5 +39,10 @@
     "degrees.Celsius": "",
     "degrees.Probe": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "anInt": "primitive",
+    "celsius": "struct",
+    "degrees": "primitive"
+  }
 }

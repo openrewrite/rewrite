@@ -31,5 +31,10 @@
     "other.AbsentMember": "",
     "two.AbsentMember": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "one": "map",
+    "other": "map",
+    "two": "map"
+  }
 }

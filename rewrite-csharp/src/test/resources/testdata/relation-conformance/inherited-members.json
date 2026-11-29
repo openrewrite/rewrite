@@ -58,5 +58,11 @@
     "shadowing.Probe": "",
     "shadowing.Shadowing": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "asBase": "class",
+    "fromBase": "class",
+    "fromShadowing": "class",
+    "shadowing": "class"
+  }
 }

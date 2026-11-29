@@ -39,5 +39,10 @@
     "ofTwo.Holder": "",
     "ofTwo.Probe": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "anInt": "primitive",
+    "ofOne": "parameterized/1",
+    "ofTwo": "parameterized/2"
+  }
 }

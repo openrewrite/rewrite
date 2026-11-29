@@ -6,6 +6,12 @@
     "spread",
     "twoArgs"
   ],
+  "shapes": {
+    "fixed": "function",
+    "oneArg": "function",
+    "spread": "function",
+    "twoArgs": "function"
+  },
   "members": [
     "absentMember"
   ],

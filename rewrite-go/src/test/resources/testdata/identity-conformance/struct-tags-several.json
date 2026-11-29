@@ -48,5 +48,11 @@
     "untagged.AbsentMember": "",
     "untagged.X": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "otherTag": "struct",
+    "sameTag": "struct",
+    "tagged": "struct",
+    "untagged": "struct"
+  }
 }

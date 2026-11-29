@@ -90,5 +90,13 @@
     "strings.Value": "conformance.Box",
     "strings.value": "conformance.Box"
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Box": "named",
+    "Identity": "func",
+    "Pairs": "func",
+    "counts": "map",
+    "ints": "parameterized/1",
+    "strings": "parameterized/1"
+  }
 }

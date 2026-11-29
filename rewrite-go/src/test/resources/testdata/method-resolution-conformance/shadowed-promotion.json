@@ -38,5 +38,10 @@
   "locals": {
     "i": "Inner",
     "o": "Outer"
+  },
+  "shapes": {
+    "Inner": "named",
+    "Outer": "named",
+    "outer": "named"
   }
 }

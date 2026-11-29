@@ -38,6 +38,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -150,6 +151,27 @@ class TypeScriptRelationConformanceTest {
             }
         }
 
+        // The stored type's own kind, asked without a predicate, so that a divergence caused by
+        // the parse recording the wrong kind is separable from one caused by the relation applying
+        // a rule TypeScript does not have to a kind it recorded correctly.
+        Set<String> unfaithful = new LinkedHashSet<>();
+        JsonNode shapes = golden.get("shapes");
+        if (shapes != null) {
+            for (Iterator<String> keys = shapes.fieldNames(); keys.hasNext(); ) {
+                String name = keys.next();
+                JavaType stored = model.get(name);
+                if (stored == null) {
+                    continue;
+                }
+                String checkerKind = shapes.get(name).asText();
+                if (!carries(checkerKind, shapeOf(stored))) {
+                    unfaithful.add(name);
+                    divergences.add("  %s is a %s to the checker, stored as %s by the model%n      %s %s"
+                            .formatted(name, checkerKind, shapeOf(stored), name, describe(stored)));
+                }
+            }
+        }
+
         for (Iterator<String> keys = golden.get("identical").fieldNames(); keys.hasNext(); ) {
             String key = keys.next();
             String[] pair = key.split("\\|", 2);
@@ -160,9 +182,10 @@ class TypeScriptRelationConformanceTest {
             }
             boolean checkerSays = golden.get("identical").get(key).asBoolean();
             if (TypeUtils.isOfType(left, right) != checkerSays) {
-                divergences.add("  %s are %s to the checker, %s to the model%s%n      %s %s%n      %s %s"
+                divergences.add("  %s are %s to the checker, %s to the model%s%s%n      %s %s%n      %s %s"
                         .formatted(key, same(checkerSays), same(!checkerSays),
                                 left.equals(right) ? " — the two are one JavaType" : "",
+                                basis(unfaithful, pair[0], pair[1]),
                                 pair[0], describe(left), pair[1], describe(right)));
             }
         }
@@ -175,9 +198,10 @@ class TypeScriptRelationConformanceTest {
             }
             boolean checkerSays = golden.get("nullAssignable").get(name).asBoolean();
             if (TypeUtils.isAssignableTo(declared, JavaType.Primitive.Null) != checkerSays) {
-                divergences.add("  null %s a value of %s to the checker, %s to the model%n      %s %s"
+                divergences.add("  null %s a value of %s to the checker, %s to the model%s%n      %s %s"
                         .formatted(checkerSays ? "is" : "is not", name,
-                                checkerSays ? "is not" : "is", name, describe(declared)));
+                                checkerSays ? "is not" : "is", basis(unfaithful, name),
+                                name, describe(declared)));
             }
         }
 
@@ -191,9 +215,10 @@ class TypeScriptRelationConformanceTest {
             }
             boolean checkerSays = golden.get("assignable").get(key).asBoolean();
             if (TypeUtils.isAssignableTo(to, from) != checkerSays) {
-                divergences.add("  %s — the checker %s it, the model %s it%n      from %s %s%n      to   %s %s"
+                divergences.add("  %s — the checker %s it, the model %s it%s%n      from %s %s%n      to   %s %s"
                         .formatted(key, checkerSays ? "accepts" : "rejects",
                                 checkerSays ? "rejects" : "accepts",
+                                basis(unfaithful, pair[0], pair[1]),
                                 pair[0], describe(from), pair[1], describe(to)));
             }
         }
@@ -297,6 +322,68 @@ class TypeScriptRelationConformanceTest {
 
     private static String named(String owner) {
         return owner.isEmpty() ? "nothing" : owner;
+    }
+
+    /**
+     * Which stored shapes can faithfully carry a TypeScript kind. A correspondence rather than a
+     * mapping of TypeScript's kinds into the model's vocabulary, because a kind the model has no
+     * node for has to register as a difference: a union or a tuple flattened into a class would
+     * otherwise report agreement precisely where the kind was lost.
+     * <p>
+     * Faithful means the parse reached the node intended for the construct, not that nothing was
+     * lost inside it.
+     */
+    private static final Map<String, Set<String>> CARRIES = Map.of(
+            "class", Set.of("class"),
+            "primitive", Set.of("primitive", "class"),
+            "array", Set.of("array"),
+            "function", Set.of("class", "method"),
+            "type-parameter", Set.of("type-variable"),
+            "void", Set.of("void"));
+
+    private static boolean carries(String checkerKind, String modelShape) {
+        if (checkerKind.startsWith("parameterized/")) {
+            return checkerKind.equals(modelShape);
+        }
+        if (checkerKind.startsWith("intersection/")) {
+            return "intersection".equals(modelShape);
+        }
+        // A union, a tuple, a literal type, any, unknown, never, null and undefined have no node.
+        return CARRIES.getOrDefault(checkerKind, Set.of()).contains(modelShape);
+    }
+
+    private static String shapeOf(JavaType type) {
+        if (type instanceof JavaType.Parameterized) {
+            return "parameterized/" + ((JavaType.Parameterized) type).getTypeParameters().size();
+        }
+        if (type instanceof JavaType.Array) {
+            return "array";
+        }
+        if (type instanceof JavaType.GenericTypeVariable) {
+            return "type-variable";
+        }
+        if (type instanceof JavaType.Primitive) {
+            return type == JavaType.Primitive.Void ? "void" : "primitive";
+        }
+        if (type instanceof JavaType.Intersection) {
+            return "intersection";
+        }
+        if (type instanceof JavaType.Method) {
+            return "method";
+        }
+        if (type instanceof JavaType.Class) {
+            return "class";
+        }
+        return "other";
+    }
+
+    private static String basis(Set<String> unfaithful, String... operands) {
+        for (String operand : operands) {
+            if (unfaithful.contains(operand)) {
+                return " [stored type unfaithful]";
+            }
+        }
+        return " [stored type faithful]";
     }
 
     private static String describe(JavaType type) {

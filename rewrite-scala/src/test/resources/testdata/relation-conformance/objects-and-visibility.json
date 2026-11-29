@@ -124,5 +124,12 @@
     "singleton.unapply": "",
     "singleton.value": "",
     "singleton.x": ""
+  },
+  "shapes": {
+    "holder": "class",
+    "left": "class",
+    "reference": "parameterized/2",
+    "right": "class",
+    "singleton": "singleton"
   }
 }

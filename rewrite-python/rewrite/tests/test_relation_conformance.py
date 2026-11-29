@@ -107,6 +107,55 @@ def refused(ty: str, source: str, probe: list[str], first_probe_line: int) -> se
     return lines
 
 
+def shape_of(annotation: Optional[str]) -> str:
+    """A declaration's kind and arity read from its annotation's syntax, so that a type the model
+    recorded as something else is separable from a rule the model applied wrongly to a type it
+    recorded correctly. Read from the annotation rather than from the checker because ty reports
+    types as text, and comparing notation would report agreement as difference.
+    """
+    if annotation is None:
+        return ""
+    try:
+        node = ast.parse(annotation, mode="eval").body
+    except SyntaxError:
+        return "other"
+    return _shape(node)
+
+
+_PRIMITIVES = {"int", "float", "bool", "str", "bytes", "complex"}
+
+
+def _shape(node: ast.expr) -> str:
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        return "union/%d" % _union_arity(node)
+    if isinstance(node, ast.Subscript):
+        head = node.value.id if isinstance(node.value, ast.Name) else (
+            node.value.attr if isinstance(node.value, ast.Attribute) else "")
+        arity = len(node.slice.elts) if isinstance(node.slice, ast.Tuple) else 1
+        if head == "Optional":
+            return "union/2"
+        if head == "Union":
+            return "union/%d" % arity
+        if head == "Callable":
+            return "func"
+        if head == "Literal":
+            return "literal"
+        return "parameterized/%d" % arity
+    if isinstance(node, ast.Name):
+        return "primitive" if node.id in _PRIMITIVES else "class"
+    if isinstance(node, ast.Attribute):
+        return "class"
+    if isinstance(node, ast.Constant):
+        return "null" if node.value is None else "literal"
+    return "other"
+
+
+def _union_arity(node: ast.expr) -> int:
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        return _union_arity(node.left) + _union_arity(node.right)
+    return 1
+
+
 def facts_of(ty: str, source: str, feature: str) -> dict:
     annotated = annotations_of(source)
     names = list(annotated)
@@ -137,6 +186,8 @@ def facts_of(ty: str, source: str, feature: str) -> dict:
     facts: dict = {
         "feature": feature,
         "declarations": names,
+        "shapes": {name: shape_of(annotated[name]) for name in names
+                   if shape_of(annotated[name])},
         "members": members,
         "identical": {},
         "nullAssignable": {},

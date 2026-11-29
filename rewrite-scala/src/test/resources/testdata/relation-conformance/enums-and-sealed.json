@@ -103,5 +103,11 @@
     "result.value": "",
     "result.valueOf": "",
     "result.values": ""
+  },
+  "shapes": {
+    "anInt": "value-class",
+    "direction": "class",
+    "ok": "class",
+    "result": "class"
   }
 }

@@ -22,5 +22,9 @@
     "four.AbsentMember": "",
     "three.AbsentMember": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "four": "array",
+    "three": "array"
+  }
 }

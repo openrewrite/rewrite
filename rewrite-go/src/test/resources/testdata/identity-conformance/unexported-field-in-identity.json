@@ -28,5 +28,9 @@
     "unexported.X": "",
     "unexported.x": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "exported": "struct",
+    "unexported": "struct"
+  }
 }

@@ -54,6 +54,14 @@ public class RelationConformanceTests
         [JsonPropertyName("assignable")] public SortedDictionary<string, bool> Assignable { get; init; } = new();
         [JsonPropertyName("resolves")] public SortedDictionary<string, string> Resolves { get; init; } = new();
         [JsonPropertyName("locals")] public SortedDictionary<string, string> Locals { get; init; } = new();
+
+        /// <summary>
+        /// Each declaration's kind, arity and nullable annotation in C#'s own vocabulary, so that a
+        /// type the model recorded as something else is separable from a rule the model applied
+        /// wrongly to a type it recorded correctly. Stated in C#'s terms rather than pre-mapped to
+        /// the model's, since a kind the model has no node for must register as a difference.
+        /// </summary>
+        [JsonPropertyName("shapes")] public SortedDictionary<string, string> Shapes { get; init; } = new();
     }
 
     private static readonly JsonSerializerOptions Json = new()
@@ -111,6 +119,7 @@ public class RelationConformanceTests
         Assert.Equal(expected.Assignable, actual.Assignable);
         Assert.Equal(expected.Resolves, actual.Resolves);
         Assert.Equal(expected.Locals, actual.Locals);
+        Assert.Equal(expected.Shapes, actual.Shapes);
     }
 
     private static RelationFacts FactsOf(string source, string fileName, string feature)
@@ -160,7 +169,8 @@ public class RelationConformanceTests
             Feature = feature,
             Declarations = declared.Keys.ToList(),
             Members = members.ToList(),
-            Locals = LocalsOf(model, declared)
+            Locals = LocalsOf(model, declared),
+            Shapes = ShapesOf(declared)
         };
 
         var acceptsNull = NullAcceptance(compilation, source, declared);
@@ -204,6 +214,44 @@ public class RelationConformanceTests
     /// reports, so a conversion classification would say every reference type accepts null and
     /// miss the guarantee C# actually offers under <c>#nullable enable</c>.
     /// </summary>
+    private static SortedDictionary<string, string> ShapesOf(
+        SortedDictionary<string, ITypeSymbol> declared)
+    {
+        var shapes = new SortedDictionary<string, string>();
+        foreach (var (name, type) in declared)
+        {
+            shapes[name] = ShapeOf(type);
+        }
+        return shapes;
+    }
+
+    private static string ShapeOf(ITypeSymbol type)
+    {
+        // A nullable annotation belongs in the shape because it decides which values the type
+        // admits, and the model has no slot for it — saying so is the point rather than a nuisance.
+        var nullable = type.NullableAnnotation == NullableAnnotation.Annotated ? "?" : "";
+        var kind = type switch
+        {
+            IArrayTypeSymbol => "array",
+            IPointerTypeSymbol => "pointer",
+            ITypeParameterSymbol => "type-parameter",
+            IDynamicTypeSymbol => "dynamic",
+            INamedTypeSymbol named when named.IsTupleType => $"tuple/{named.TupleElements.Length}",
+            INamedTypeSymbol named when named.TypeArguments.Length > 0 =>
+                $"parameterized/{named.TypeArguments.Length}",
+            INamedTypeSymbol named => named.TypeKind switch
+            {
+                TypeKind.Enum => "enum",
+                TypeKind.Interface => "interface",
+                TypeKind.Delegate => "delegate",
+                TypeKind.Struct => named.SpecialType != SpecialType.None ? "primitive" : "struct",
+                _ => "class"
+            },
+            _ => "other"
+        };
+        return kind + nullable;
+    }
+
     /// <summary>
     /// The type of every binding inside a method body, named by a declaration it is identical to
     /// rather than written out, so the fact compares types and not the notation each side prints

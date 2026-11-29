@@ -189,5 +189,17 @@
     "v.AbsentMember": "",
     "v.Get": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Store": "named",
+    "c": "chan",
+    "f": "func",
+    "i": "named",
+    "m": "map",
+    "memory": "named",
+    "n": "basic",
+    "p": "pointer",
+    "s": "slice",
+    "v": "named"
+  }
 }

@@ -35,5 +35,10 @@
     "theirs.AbsentMember": "",
     "theirs.X": "example.com/shop/store.Record"
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Record": "named",
+    "mine": "named",
+    "theirs": "named"
+  }
 }

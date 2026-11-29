@@ -58,5 +58,11 @@
     "out.Mid": "conformance.Middle",
     "out.Out": "conformance.Outermost"
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Innermost": "named",
+    "Middle": "named",
+    "Outermost": "named",
+    "out": "named"
+  }
 }

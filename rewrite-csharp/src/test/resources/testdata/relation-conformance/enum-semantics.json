@@ -100,5 +100,12 @@
     "flags.Probe": "",
     "flags.South": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "aLong": "primitive",
+    "anInt": "primitive",
+    "asEnum": "class",
+    "direction": "enum",
+    "flags": "enum"
+  }
 }

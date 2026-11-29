@@ -17,6 +17,7 @@
 package test
 
 import (
+	"fmt"
 	"bytes"
 	"encoding/json"
 	"go/ast"
@@ -62,6 +63,12 @@ type relationFacts struct {
 	// switch or an assertion narrows one. A table over package-scope declarations cannot reach
 	// them, and narrowing is the only place a name's type depends on where in the code it is read.
 	Locals map[string]string `json:"locals"`
+
+	// Shapes is each declaration's kind in Go's own vocabulary, so that a stored type the model
+	// recorded as something else is separable from a rule the model applied wrongly to a type it
+	// recorded correctly. Stated in Go's terms rather than pre-mapped to the model's, since a kind
+	// the model has no node for must register as a difference rather than be flattened into one.
+	Shapes map[string]string `json:"shapes"`
 }
 
 // corpusDirs are the directories of sources the relation is computed over. Each is a label only:
@@ -127,6 +134,7 @@ func TestRelationConformanceCorpus(t *testing.T) {
 				assert.Equal(t, expected.Assignable, actual.Assignable, "assignability facts")
 				assert.Equal(t, expected.Resolves, actual.Resolves, "resolution facts")
 				assert.Equal(t, expected.Locals, actual.Locals, "local binding facts")
+				assert.Equal(t, expected.Shapes, actual.Shapes, "shape facts")
 			})
 		}
 	}
@@ -158,6 +166,51 @@ func ownerOf(receiver types.Type, obj types.Object, index []int) string {
 		return namedNameOf(current)
 	default:
 		return ""
+	}
+}
+
+// shapesOf is each declaration's kind and, where it has one, its arity. A pointer, a map and a
+// channel are named as themselves: the model has no node for any of them, and a comparison that
+// pre-mapped them to a class would report agreement where the kind was lost.
+func shapesOf(declared map[string]types.Type) map[string]string {
+	shapes := map[string]string{}
+	for name, t := range declared {
+		shapes[name] = shapeOf(t)
+	}
+	return shapes
+}
+
+func shapeOf(t types.Type) string {
+	switch u := types.Unalias(t).(type) {
+	case *types.Named:
+		if args := u.TypeArgs(); args != nil && args.Len() > 0 {
+			return fmt.Sprintf("parameterized/%d", args.Len())
+		}
+		// A defined type's kind is its own, not its underlying's: the model stores a class for it
+		// either way, and a defined type over a slice is the case that distinguishes them.
+		return "named"
+	case *types.Pointer:
+		return "pointer"
+	case *types.Slice:
+		return "slice"
+	case *types.Array:
+		return "array"
+	case *types.Map:
+		return "map"
+	case *types.Chan:
+		return "chan"
+	case *types.Signature:
+		return "func"
+	case *types.Interface:
+		return "interface"
+	case *types.Struct:
+		return "struct"
+	case *types.Basic:
+		return "basic"
+	case *types.TypeParam:
+		return "type-parameter"
+	default:
+		return "other"
 	}
 }
 
@@ -319,6 +372,7 @@ func factsFrom(pkg *types.Package, files []*ast.File, info *types.Info, feature 
 		Assignable:    map[string]bool{},
 		Resolves:      map[string]string{},
 		Locals:        localsOf(pkg, info, declared),
+		Shapes:        shapesOf(declared),
 	}
 	for i, left := range names {
 		for j, right := range names {

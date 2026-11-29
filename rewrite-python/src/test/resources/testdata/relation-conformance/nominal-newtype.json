@@ -8,6 +8,13 @@
     "plain",
     "user_id"
   ],
+  "shapes": {
+    "an_int": "primitive",
+    "annotated": "parameterized/2",
+    "constant": "parameterized/1",
+    "plain": "primitive",
+    "user_id": "class"
+  },
   "members": [
     "absent_member"
   ],

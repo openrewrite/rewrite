@@ -39,5 +39,11 @@
     "ofString.absentMember": "",
     "seq.Probe": "",
     "seq.absentMember": ""
+  },
+  "shapes": {
+    "immutable": "parameterized/1",
+    "mutableBuffer": "parameterized/1",
+    "ofString": "parameterized/1",
+    "seq": "parameterized/1"
   }
 }

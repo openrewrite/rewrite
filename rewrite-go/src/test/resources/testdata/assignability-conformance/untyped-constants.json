@@ -58,5 +58,12 @@
     "s.AbsentMember": "",
     "text.AbsentMember": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "f": "basic",
+    "i8": "basic",
+    "one": "basic",
+    "s": "basic",
+    "text": "basic"
+  }
 }

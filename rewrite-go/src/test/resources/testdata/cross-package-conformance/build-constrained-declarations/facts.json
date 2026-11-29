@@ -55,5 +55,11 @@
   },
   "locals": {
     "b": "Backend"
+  },
+  "shapes": {
+    "Backend": "named",
+    "Store": "named",
+    "active": "named",
+    "declared": "named"
   }
 }

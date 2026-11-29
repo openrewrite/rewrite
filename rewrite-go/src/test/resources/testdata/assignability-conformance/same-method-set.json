@@ -64,5 +64,12 @@
     "simulator.AbsentMember": "",
     "simulator.Run": "conformance.ClientSimulator"
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "ClientSimulator": "named",
+    "ServerRunner": "named",
+    "other": "basic",
+    "runner": "named",
+    "simulator": "named"
+  }
 }

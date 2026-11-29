@@ -55,5 +55,11 @@
   },
   "locals": {
     "r": "Right"
+  },
+  "shapes": {
+    "Left": "named",
+    "Outer": "named",
+    "Right": "named",
+    "outer": "named"
   }
 }

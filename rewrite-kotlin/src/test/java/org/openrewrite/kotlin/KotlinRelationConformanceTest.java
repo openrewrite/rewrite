@@ -32,6 +32,9 @@ import org.jetbrains.kotlin.fir.declarations.FirDeclaration;
 import org.jetbrains.kotlin.fir.declarations.FirFile;
 import org.jetbrains.kotlin.fir.declarations.FirProperty;
 import org.jetbrains.kotlin.fir.types.ConeInferenceContext;
+import org.jetbrains.kotlin.fir.types.ConeFlexibleType;
+import org.jetbrains.kotlin.fir.types.ConeIntersectionType;
+import org.jetbrains.kotlin.fir.types.ConeTypeParameterType;
 import org.jetbrains.kotlin.fir.types.ConeKotlinType;
 import org.jetbrains.kotlin.fir.types.FirTypeUtilsKt;
 import org.jetbrains.kotlin.fir.types.TypeComponentsKt;
@@ -177,6 +180,25 @@ class KotlinRelationConformanceTest {
                 }
             }
 
+            // The stored type's own shape, asked without a predicate, so that a divergence caused
+            // by the parse recording the wrong type is separable from one caused by the relation
+            // applying a rule the language does not have.
+            Set<String> unfaithful = new LinkedHashSet<>();
+            for (Map.Entry<String, ConeKotlinType> each : compiler.entrySet()) {
+                JavaType modelType = model.get(each.getKey());
+                if (modelType == null) {
+                    continue;
+                }
+                String compilerShape = shapeOf(each.getValue(), context, nullTypeOf(context));
+                String modelShape = shapeOf(modelType);
+                if (!compilerShape.equals(modelShape)) {
+                    unfaithful.add(each.getKey());
+                    divergences.add("  %s has the shape %s to the compiler, %s to the model%n      %s %s"
+                            .formatted(each.getKey(), compilerShape, modelShape, each.getKey(),
+                                    describe(modelType)));
+                }
+            }
+
             // Whether null is a value of each type. Kotlin's type of null is Nothing?, so the
             // question is subtyping like any other; Java's null type is below every reference type,
             // which covers a different set.
@@ -189,9 +211,11 @@ class KotlinRelationConformanceTest {
                 boolean compilerSays = AbstractTypeChecker.INSTANCE.isSubtypeOf(
                         context, nullType, each.getValue(), false);
                 if (TypeUtils.isAssignableTo(modelType, JavaType.Primitive.Null) != compilerSays) {
-                    divergences.add("  null %s a value of %s to the compiler, %s to the model%n      %s %s"
+                    divergences.add("  null %s a value of %s to the compiler, %s to the model%s%n      %s %s"
                             .formatted(compilerSays ? "is" : "is not", each.getKey(),
-                                    compilerSays ? "is not" : "is", each.getKey(), describe(modelType)));
+                                    compilerSays ? "is not" : "is",
+                                    basis(unfaithful, each.getKey()),
+                                    each.getKey(), describe(modelType)));
                 }
             }
 
@@ -230,8 +254,9 @@ class KotlinRelationConformanceTest {
                         boolean compilerSays = AbstractTypeChecker.INSTANCE.equalTypes(
                                 context, compiler.get(left), compiler.get(right), false, false);
                         if (TypeUtils.isOfType(modelLeft, modelRight) != compilerSays) {
-                            divergences.add("  %s|%s are %s to the compiler, %s to the model%n      %s %s%n      %s %s"
+                            divergences.add("  %s|%s are %s to the compiler, %s to the model%s%n      %s %s%n      %s %s"
                                     .formatted(left, right, same(compilerSays), same(!compilerSays),
+                                            basis(unfaithful, left, right),
                                             left, describe(modelLeft), right, describe(modelRight)));
                         }
                     }
@@ -239,10 +264,11 @@ class KotlinRelationConformanceTest {
                         boolean compilerSays = AbstractTypeChecker.INSTANCE.isSubtypeOf(
                                 context, compiler.get(left), compiler.get(right), false);
                         if (TypeUtils.isAssignableTo(modelRight, modelLeft) != compilerSays) {
-                            divergences.add("  %s->%s — the compiler %s it, the model %s it%n      from %s %s%n      to   %s %s"
+                            divergences.add("  %s->%s — the compiler %s it, the model %s it%s%n      from %s %s%n      to   %s %s"
                                     .formatted(left, right,
                                             compilerSays ? "accepts" : "rejects",
                                             compilerSays ? "rejects" : "accepts",
+                                            basis(unfaithful, left, right),
                                             left, describe(modelLeft), right, describe(modelRight)));
                         }
                     }
@@ -290,6 +316,74 @@ class KotlinRelationConformanceTest {
      */
     private static ConeKotlinType nullTypeOf(ConeInferenceContext context) {
         return FirTypeUtilsKt.getConeType(context.getSession().getBuiltinTypes().getNullableNothingType());
+    }
+
+    /**
+     * A type's kind, type-argument count and nullability, in a vocabulary both sides can state.
+     * Deliberately not its name: naming conventions differ between a compiler and the model even
+     * where both are right. Nullability belongs here because it decides which values a type admits,
+     * and the model has no slot for it — so a nullable Kotlin type cannot be stored faithfully, and
+     * saying so is the point rather than a nuisance.
+     */
+    private static String shapeOf(ConeKotlinType type, ConeInferenceContext context,
+                                  ConeKotlinType nullType) {
+        // Nullability is read by asking the compiler whether its own type admits null, rather than
+        // through a flag: Nothing? is a subtype of exactly the types that admit it. The model has
+        // no slot for the answer either way, which is what makes a nullable type unstorable.
+        String nullability = AbstractTypeChecker.INSTANCE.isSubtypeOf(context, nullType, type, false) ?
+                "?" : "";
+        if (type instanceof ConeTypeParameterType) {
+            return "type-variable" + nullability;
+        }
+        if (type instanceof ConeIntersectionType) {
+            return "intersection" + nullability;
+        }
+        if (type instanceof ConeFlexibleType) {
+            return "flexible" + nullability;
+        }
+        if (type instanceof ConeClassLikeType) {
+            int arity = ((ConeClassLikeType) type).getTypeArguments().length;
+            return (arity == 0 ? "class" : "parameterized/" + arity) + nullability;
+        }
+        return "other" + nullability;
+    }
+
+    private static String shapeOf(JavaType type) {
+        if (type instanceof JavaType.Parameterized) {
+            return "parameterized/" + ((JavaType.Parameterized) type).getTypeParameters().size();
+        }
+        if (type instanceof JavaType.Array) {
+            return "array";
+        }
+        if (type instanceof JavaType.GenericTypeVariable) {
+            return "?".equals(((JavaType.GenericTypeVariable) type).getName()) ?
+                    "wildcard" : "type-variable";
+        }
+        if (type instanceof JavaType.Primitive) {
+            return type == JavaType.Primitive.Null ? "null" :
+                    type == JavaType.Primitive.Void ? "void" : "primitive";
+        }
+        if (type instanceof JavaType.Intersection) {
+            return "intersection";
+        }
+        if (type instanceof JavaType.Class) {
+            return "class";
+        }
+        return "other";
+    }
+
+    /**
+     * Whether a predicate's divergence rests on a type the parse recorded faithfully. Where it does
+     * not, the predicate was asked about the wrong type and its answer says nothing about the rule;
+     * where it does, the rule itself is what differs, and no mapper can reach it.
+     */
+    private static String basis(Set<String> unfaithful, String... operands) {
+        for (String operand : operands) {
+            if (unfaithful.contains(operand)) {
+                return " [stored type unfaithful]";
+            }
+        }
+        return " [stored type faithful]";
     }
 
     private static Map<String, JavaType> modelTypes(String text, String name) {

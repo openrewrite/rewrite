@@ -6,6 +6,12 @@
     "throughIndexer",
     "throughProperty"
   ],
+  "shapes": {
+    "holder": "class",
+    "throughField": "primitive",
+    "throughIndexer": "unknown",
+    "throughProperty": "primitive"
+  },
   "members": [
     "absentMember",
     "field",

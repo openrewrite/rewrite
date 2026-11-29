@@ -43,5 +43,10 @@
     "store.Name": "conformance.Store",
     "store.name": "conformance.Store"
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Store": "named",
+    "aString": "basic",
+    "store": "named"
+  }
 }

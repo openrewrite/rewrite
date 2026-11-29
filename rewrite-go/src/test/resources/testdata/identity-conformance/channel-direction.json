@@ -22,5 +22,9 @@
     "both.AbsentMember": "",
     "receive.AbsentMember": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "both": "chan",
+    "receive": "chan"
+  }
 }

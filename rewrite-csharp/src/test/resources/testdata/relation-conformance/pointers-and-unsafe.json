@@ -48,5 +48,11 @@
     "value.AbsentMember": "",
     "value.Probe": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "nativeInt": "primitive",
+    "opaque": "pointer",
+    "pointer": "pointer",
+    "value": "primitive"
+  }
 }

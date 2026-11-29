@@ -39,5 +39,10 @@
     "other.AbsentMember": "",
     "other.X": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "a": "struct",
+    "b": "struct",
+    "other": "struct"
+  }
 }

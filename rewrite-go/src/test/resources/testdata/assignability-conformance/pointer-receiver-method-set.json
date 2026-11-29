@@ -48,5 +48,11 @@
     "store.AbsentMember": "",
     "store.Get": "conformance.Store"
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Store": "named",
+    "impl": "named",
+    "memory": "named",
+    "store": "named"
+  }
 }

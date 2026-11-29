@@ -25,5 +25,9 @@
     "tagged.AbsentMember": "",
     "tagged.X": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "plain": "struct",
+    "tagged": "struct"
+  }
 }

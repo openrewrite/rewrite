@@ -6,6 +6,11 @@
     "fluent",
     "sorter"
   ],
+  "shapes": {
+    "comparable": "class",
+    "fluent": "class",
+    "sorter": "parameterized/1"
+  },
   "members": [
     "absent_member",
     "items",

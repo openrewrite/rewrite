@@ -7,6 +7,13 @@
     "literal_one",
     "widened"
   ],
+  "shapes": {
+    "an_int": "primitive",
+    "direction": "class",
+    "literal_a": "literal",
+    "literal_one": "literal",
+    "widened": "primitive"
+  },
   "members": [
     "absent_member"
   ],

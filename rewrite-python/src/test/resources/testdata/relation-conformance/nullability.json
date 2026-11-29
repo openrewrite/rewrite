@@ -6,6 +6,12 @@
     "opt_str",
     "union_str"
   ],
+  "shapes": {
+    "a_str": "primitive",
+    "an_int": "primitive",
+    "opt_str": "union/2",
+    "union_str": "union/2"
+  },
   "members": [
     "absent_member"
   ],

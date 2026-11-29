@@ -39,5 +39,11 @@
     "anOption.absentMember": "",
     "orNull.Probe": "",
     "orNull.absentMember": ""
+  },
+  "shapes": {
+    "aString": "class",
+    "anInt": "value-class",
+    "anOption": "parameterized/1",
+    "orNull": "union"
   }
 }

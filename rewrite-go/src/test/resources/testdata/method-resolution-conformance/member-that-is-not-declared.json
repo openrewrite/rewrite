@@ -27,5 +27,9 @@
   },
   "locals": {
     "m": "impl"
+  },
+  "shapes": {
+    "impl": "named",
+    "memory": "named"
   }
 }

@@ -50,5 +50,11 @@
   },
   "locals": {
     "f": "file"
+  },
+  "shapes": {
+    "Reader": "named",
+    "file": "named",
+    "impl": "named",
+    "reader": "named"
   }
 }

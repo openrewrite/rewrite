@@ -18,7 +18,8 @@ package org.openrewrite.scala.internal
 import dotty.tools.dotc.ast.tpd
 import dotty.tools.dotc.core.Contexts.Context
 import dotty.tools.dotc.core.Names.termName
-import dotty.tools.dotc.core.Types.Type
+import dotty.tools.dotc.core.Symbols.defn
+import dotty.tools.dotc.core.Types.{AndType, AppliedType, ConstantType, OrType, TermRef, Type, TypeParamRef, TypeRef}
 import org.junit.jupiter.api.Assertions.{assertNotNull, assertTrue}
 import org.junit.jupiter.api.{Test, TestInstance}
 import org.junit.jupiter.api.TestInstance.Lifecycle
@@ -157,6 +158,24 @@ class RelationConformanceTest:
         then denotation.symbol.owner.showFullName else ""
       s""""$name.$member": "$owner""""
 
+    // Each declaration's kind and arity in Scala's own vocabulary, so that a type the model
+    // recorded as something else is separable from a rule the model applied wrongly to a type it
+    // recorded correctly. Stated in Scala's terms rather than pre-mapped to the model's, since a
+    // kind the model has no node for must register as a difference. Deliberately not the type's
+    // name: naming conventions differ even where both sides are right.
+    def shapeOf(tpe: Type): String = tpe.dealias match
+      case applied: AppliedType => s"parameterized/${applied.args.length}"
+      case _: AndType => "intersection"
+      case _: OrType => "union"
+      case _: ConstantType => "literal"
+      case _: TypeParamRef => "type-parameter"
+      case ref: TypeRef if ref.symbol.exists && ref.symbol.isClass =>
+        if defn.ScalaValueClasses().contains(ref.symbol) then "value-class" else "class"
+      case _: TermRef => "singleton"
+      case _ => "other"
+
+    val shapes = names.map(name => s""""$name": "${shapeOf(declared(name))}"""")
+
     s"""{
        |  "feature": "$feature",
        |  "declarations": [${names.map(n => s""""$n"""").mkString(", ")}],
@@ -168,6 +187,8 @@ class RelationConformanceTest:
        |  "assignable": {${assignable.map("\n    " + _).mkString(",")}
        |  },
        |  "resolves": {${resolves.map("\n    " + _).mkString(",")}
+       |  },
+       |  "shapes": {${shapes.map("\n    " + _).mkString(",")}
        |  }
        |}
        |""".stripMargin

@@ -9,6 +9,12 @@
     "by_int_guard",
     "by_isinstance"
   ],
+  "shapes": {
+    "a_str": "primitive",
+    "an_int": "primitive",
+    "an_object": "class",
+    "anything": "class"
+  },
   "members": [
     "absent_member"
   ],

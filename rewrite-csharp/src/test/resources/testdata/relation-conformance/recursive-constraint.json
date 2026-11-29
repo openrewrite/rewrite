@@ -47,5 +47,10 @@
     "version.Sorter": "",
     "version.Version": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "comparable": "parameterized/1",
+    "sorter": "parameterized/1",
+    "version": "class"
+  }
 }

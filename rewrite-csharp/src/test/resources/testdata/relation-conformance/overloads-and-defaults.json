@@ -58,5 +58,11 @@
     "omitted.Probe": "",
     "omitted.WithDefaults": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "byInt": "primitive",
+    "byOther": "class",
+    "byString": "class",
+    "omitted": "class"
+  }
 }

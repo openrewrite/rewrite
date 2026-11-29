@@ -36,5 +36,10 @@
     "structural.me": "",
     "structural.read": "",
     "structural.self": ""
+  },
+  "shapes": {
+    "fluent": "class",
+    "implementation": "class",
+    "structural": "other"
   }
 }

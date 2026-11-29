@@ -48,5 +48,11 @@
     "two.AbsentMember": "",
     "two.v": "conformance.Box"
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Box": "named",
+    "one": "parameterized/1",
+    "other": "parameterized/1",
+    "two": "parameterized/1"
+  }
 }

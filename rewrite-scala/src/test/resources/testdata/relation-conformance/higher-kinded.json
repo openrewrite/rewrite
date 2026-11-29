@@ -51,5 +51,11 @@
     "listFunctor.f": "",
     "listFunctor.fa": "",
     "listFunctor.map": "Functor"
+  },
+  "shapes": {
+    "aList": "parameterized/1",
+    "anInt": "value-class",
+    "identity": "value-class",
+    "listFunctor": "parameterized/1"
   }
 }

@@ -64,5 +64,12 @@
     "unnamed.AbsentMember": "",
     "unnamed.Probe": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "anInt": "primitive",
+    "named": "tuple/2",
+    "referenceTuple": "parameterized/2",
+    "reversed": "tuple/2",
+    "unnamed": "tuple/2"
+  }
 }

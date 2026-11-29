@@ -7,6 +7,13 @@
     "variadicTuple",
     "withOptional"
   ],
+  "shapes": {
+    "pair": "tuple/2",
+    "plainArray": "array",
+    "reversed": "tuple/2",
+    "variadicTuple": "tuple/2",
+    "withOptional": "tuple/2"
+  },
   "members": [
     "absentMember"
   ],

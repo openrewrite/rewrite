@@ -6,6 +6,12 @@
     "diamond",
     "left"
   ],
+  "shapes": {
+    "a_str": "primitive",
+    "base": "class",
+    "diamond": "class",
+    "left": "class"
+  },
   "members": [
     "absent_member",
     "held"

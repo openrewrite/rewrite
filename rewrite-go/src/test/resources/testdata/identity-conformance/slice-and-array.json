@@ -22,5 +22,9 @@
     "a.AbsentMember": "",
     "s.AbsentMember": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "a": "array",
+    "s": "slice"
+  }
 }

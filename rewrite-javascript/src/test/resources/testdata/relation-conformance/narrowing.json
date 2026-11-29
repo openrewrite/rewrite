@@ -9,6 +9,15 @@
     "byNumberGuard",
     "unknownValue"
   ],
+  "shapes": {
+    "aNumber": "primitive",
+    "aString": "primitive",
+    "anything": "unknown",
+    "byAssertion": "primitive",
+    "byGuard": "primitive",
+    "byNumberGuard": "primitive",
+    "unknownValue": "unknown"
+  },
   "members": [
     "absentMember"
   ],

@@ -6,6 +6,12 @@
     "merged",
     "viaNamespace"
   ],
+  "shapes": {
+    "aNumber": "primitive",
+    "functionReference": "function",
+    "merged": "class",
+    "viaNamespace": "primitive"
+  },
   "members": [
     "absentMember",
     "first",

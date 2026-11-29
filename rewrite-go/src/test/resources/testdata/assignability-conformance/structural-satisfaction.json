@@ -66,5 +66,12 @@
   },
   "locals": {
     "m": "impl"
+  },
+  "shapes": {
+    "Store": "named",
+    "impl": "named",
+    "memory": "named",
+    "other": "basic",
+    "store": "named"
   }
 }

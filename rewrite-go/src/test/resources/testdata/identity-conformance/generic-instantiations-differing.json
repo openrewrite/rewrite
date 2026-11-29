@@ -35,5 +35,10 @@
     "strings.AbsentMember": "",
     "strings.v": "conformance.Box"
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Box": "named",
+    "ints": "parameterized/1",
+    "strings": "parameterized/1"
+  }
 }

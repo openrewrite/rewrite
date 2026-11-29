@@ -6,6 +6,12 @@
     "square",
     "untyped"
   ],
+  "shapes": {
+    "derived": "class",
+    "shape": "class",
+    "square": "class",
+    "untyped": "class"
+  },
   "members": [
     "absentMember",
     "area",

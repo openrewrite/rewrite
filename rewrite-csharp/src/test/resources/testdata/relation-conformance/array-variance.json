@@ -97,5 +97,13 @@
     "readOnlyDogs.Dog": "",
     "readOnlyDogs.Probe": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "animalArray": "array",
+    "animalList": "parameterized/1",
+    "animalSequence": "parameterized/1",
+    "dogArray": "array",
+    "dogList": "parameterized/1",
+    "readOnlyDogs": "parameterized/1"
+  }
 }

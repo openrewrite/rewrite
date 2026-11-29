@@ -6,6 +6,12 @@
     "byOther",
     "byString"
   ],
+  "shapes": {
+    "aString": "primitive",
+    "byNumber": "primitive",
+    "byOther": "unknown",
+    "byString": "primitive"
+  },
   "members": [
     "absentMember"
   ],

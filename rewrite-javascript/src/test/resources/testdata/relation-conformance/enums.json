@@ -6,6 +6,12 @@
     "discriminated",
     "inlined"
   ],
+  "shapes": {
+    "aNumber": "primitive",
+    "direction": "union/2",
+    "discriminated": "union/2",
+    "inlined": "literal"
+  },
   "members": [
     "a",
     "absentMember",

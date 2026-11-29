@@ -100,5 +100,12 @@
     "valueConstrained.Unbounded": "",
     "valueConstrained.ValueConstrained": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "animal": "class",
+    "bounded": "parameterized/1",
+    "dog": "class",
+    "unbounded": "parameterized/1",
+    "valueConstrained": "parameterized/1"
+  }
 }

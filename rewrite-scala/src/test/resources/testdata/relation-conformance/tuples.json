@@ -39,5 +39,11 @@
     "triple.absentMember": "",
     "unit.Probe": "",
     "unit.absentMember": ""
+  },
+  "shapes": {
+    "pair": "parameterized/2",
+    "reversed": "parameterized/2",
+    "triple": "parameterized/3",
+    "unit": "value-class"
   }
 }

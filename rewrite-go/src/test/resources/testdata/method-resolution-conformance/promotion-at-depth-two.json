@@ -50,5 +50,11 @@
   },
   "locals": {
     "d": "Deep"
+  },
+  "shapes": {
+    "Deep": "named",
+    "Middle": "named",
+    "Outer": "named",
+    "outer": "named"
   }
 }

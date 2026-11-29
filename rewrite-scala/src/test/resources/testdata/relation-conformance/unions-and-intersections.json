@@ -51,5 +51,11 @@
     "union.read": "",
     "union.s": "",
     "union.write": ""
+  },
+  "shapes": {
+    "aString": "class",
+    "intersection": "intersection",
+    "onlyReadable": "class",
+    "union": "union"
   }
 }

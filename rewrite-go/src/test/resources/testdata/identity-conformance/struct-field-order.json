@@ -28,5 +28,9 @@
     "yx.X": "",
     "yx.Y": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "xy": "struct",
+    "yx": "struct"
+  }
 }

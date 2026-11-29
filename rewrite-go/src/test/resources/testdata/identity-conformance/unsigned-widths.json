@@ -76,5 +76,13 @@
     "u64.AbsentMember": "",
     "u8.AbsentMember": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "i32": "basic",
+    "u": "basic",
+    "u16": "basic",
+    "u32": "basic",
+    "u64": "basic",
+    "u8": "basic"
+  }
 }

@@ -91,5 +91,11 @@
     "celsius.toString": "Any",
     "celsius.unapply": "",
     "celsius.value": ""
+  },
+  "shapes": {
+    "aDouble": "value-class",
+    "byAny": "class",
+    "byString": "class",
+    "celsius": "class"
   }
 }

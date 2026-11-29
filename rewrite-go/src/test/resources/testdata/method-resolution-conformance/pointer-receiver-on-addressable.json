@@ -25,5 +25,9 @@
     "memory.AbsentMember": "",
     "memory.Get": "conformance.memory"
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "impl": "named",
+    "memory": "named"
+  }
 }

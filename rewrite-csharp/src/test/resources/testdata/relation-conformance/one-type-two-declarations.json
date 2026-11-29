@@ -39,5 +39,10 @@
     "partial.Partial": "",
     "partial.Probe": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "anInt": "primitive",
+    "aString": "class",
+    "partial": "class"
+  }
 }

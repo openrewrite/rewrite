@@ -149,5 +149,15 @@
     "dogProducer.held": "",
     "dogProducer.produced": "Producer",
     "dogProducer.take": ""
+  },
+  "shapes": {
+    "animalArray": "parameterized/1",
+    "animalConsumer": "parameterized/1",
+    "animalList": "parameterized/1",
+    "animalProducer": "parameterized/1",
+    "dogArray": "parameterized/1",
+    "dogConsumer": "parameterized/1",
+    "dogList": "parameterized/1",
+    "dogProducer": "parameterized/1"
   }
 }

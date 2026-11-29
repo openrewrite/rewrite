@@ -466,6 +466,50 @@ Go's 19 are listed with the first group but belong with neither: they are member
 embedding, which is the case that needs members to flow along an edge assignability must not follow,
 and is treated under Go's own column.
 
+## The separation: which phase owns each fact
+
+A predicate's answer cannot say by itself whether the relation applied a rule the language does not
+have, or whether it was asked about a type the parse never recorded properly. So every declaration's
+shape — its kind, its arity, and its nullability where the language has one — is now compared
+without a predicate, in each language's own vocabulary against an explicit correspondence to the
+model's nodes. Every predicate divergence then carries whether its operands were stored faithfully.
+
+| | Wrong kind stored | Rested on an unfaithful type | **Rested on a faithful type** | Member dropped or invented | Total |
+|---|---|---|---|---|---|
+| Java (control) | 0 | 0 | **3** | 0 | 3 |
+| Go | 16 | 20 | **329** | 34 | 399 |
+| Kotlin | 34 | 51 | **178** | 22 | 285 |
+| TypeScript | 30 | 79 | **64** | 14 | 187 |
+| Python | 18 | 55 | **68** | 0 | 141 |
+| Scala | 32 | 37 | **11** | 13 | 93 |
+| C# | 14 | 38 | **23** | 13 | 88 |
+| | 144 | 280 | **673** | 96 | 1,193 |
+
+**Faithful means the parse reached the node intended for the construct**, not that nothing was lost
+inside it. The model has one array node for a Go slice and a Go array, so a source mixing them is
+faithful by this test and collapsed by its identity facts instead. The test is necessary, not
+sufficient, and the 673 is an upper bound on the irreducible rather than a measurement of it.
+
+**673 facts rest on a type the parse recorded faithfully and are still answered wrongly.** No fix to
+a mapper reaches them: the parse did its job, and the rule attached to the node it correctly chose is
+Java's. That is the number the argument rests on, and the control column is what makes it readable —
+Java's own three facts are in the same bucket, which is correct, because for Java the rule is Java's
+and the three are ordinary defects in applying it.
+
+**The columns divide into two kinds, which the totals had hidden.** Go's divergences are
+overwhelmingly rules applied to faithfully stored types: 329 of 399. Scala's are overwhelmingly types
+that could not be stored at all: 11 faithful against 69 shape-or-unfaithful. TypeScript and C# sit
+with Scala, Kotlin and Python in between. So "the semantic model cannot be shared" is true twice over
+and for different reasons — Go is told the right thing and reasoned about wrongly, while Scala cannot
+be told the right thing in the first place.
+
+The kinds with nowhere to live, by language: a Go pointer, map and channel; a C# tuple, pointer,
+`dynamic` and any nullable annotation; a TypeScript union, tuple, literal type, `any`, `unknown` and
+`never`; a Scala value class, union, literal type and singleton; a Kotlin nullable type and a flexible
+platform type. Python is the exception that proves the mechanism is representational rather than
+linguistic: its parser reuses `JavaType.MultiCatch`, the node Java has for a multicatch parameter, to
+hold a union — so a union is storable there and nowhere else.
+
 ## Not yet measured
 
 **Editing and printing.** Every fact above is about what the model *answers*, which is what a recipe
@@ -473,17 +517,12 @@ consults before deciding. Nothing yet checks that the tree a recipe produces pri
 compiler accepts, which is where a wrong answer becomes a broken file rather than a missed edit. The
 exposure is larger than measured, not smaller.
 
-**The parse, past its members.** Sixty-four facts have been separated out as the parse's own, by
-asking which side of a resolution divergence held the member, and each group checked against what
-the parse stored. That covers members. It does not cover the rest of a stored type's shape — its
-kind, name, arity and supertypes — so a type that is wrong in one of those and still answers every
-member question correctly would not be caught. Completing it needs the same question asked of the
-whole shape rather than of members alone.
-
-**The irreducible count.** With the parse's own defects now separable, what remains unquantified is
-the opposite residue: facts where the stored type is faithful and the answer is still wrong, which
-no mapper fix can reach. That is the number the argument rests on, and it needs the shape comparison
-above before it can be quoted.
+**What a faithful shape still hides.** The shape comparison asks each type's kind, arity and
+nullability, which is enough to say whether the parse reached the intended node. It does not descend:
+a Go map flattened to a class is caught, because there is no map node, but a type whose own shape is
+right and whose element, key or parameter types are wrong is not. Each language's correspondence to
+the model's nodes is also a documented judgement rather than a measurement, so the 673 is an upper
+bound on the irreducible.
 
 ## What configuration a parse runs under
 

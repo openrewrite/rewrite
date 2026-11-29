@@ -47,5 +47,11 @@
     "inferred.absentMember": "",
     "inferred.identity": "",
     "inferred.value": ""
+  },
+  "shapes": {
+    "aString": "class",
+    "anInt": "value-class",
+    "computed": "value-class",
+    "inferred": "value-class"
   }
 }

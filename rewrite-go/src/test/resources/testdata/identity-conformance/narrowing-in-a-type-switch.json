@@ -163,5 +163,16 @@
     "m": "memory",
     "narrowedToInt": "anInt",
     "narrowedToStore": "Store"
+  },
+  "shapes": {
+    "Store": "named",
+    "aStore": "named",
+    "aString": "basic",
+    "anInt": "basic",
+    "assertToString": "func",
+    "memory": "named",
+    "narrowToInt": "func",
+    "narrowToStore": "func",
+    "value": "interface"
   }
 }

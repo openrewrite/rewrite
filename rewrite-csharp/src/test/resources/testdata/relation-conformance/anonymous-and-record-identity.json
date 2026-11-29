@@ -94,5 +94,12 @@
     "valuePoint.Shape": "",
     "valuePoint.ValuePoint": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "circle": "class",
+    "other": "class",
+    "point": "class",
+    "shape": "class",
+    "valuePoint": "struct"
+  }
 }

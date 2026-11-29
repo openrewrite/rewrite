@@ -82,5 +82,12 @@
     "throughProperty.Probe": "",
     "throughProperty.Property": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "holder": "class",
+    "throughField": "primitive",
+    "throughIndexer": "class",
+    "throughMethod": "primitive",
+    "throughProperty": "class"
+  }
 }

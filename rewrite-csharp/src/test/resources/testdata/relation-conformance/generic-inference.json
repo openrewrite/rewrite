@@ -58,5 +58,11 @@
     "variadic.Identity": "",
     "variadic.Probe": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "anInt": "primitive",
+    "inferredInt": "primitive",
+    "inferredString": "class",
+    "variadic": "array"
+  }
 }

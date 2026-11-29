@@ -31,5 +31,10 @@
     "c.AbsentMember": "",
     "i.AbsentMember": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Celsius": "named",
+    "c": "named",
+    "i": "basic"
+  }
 }

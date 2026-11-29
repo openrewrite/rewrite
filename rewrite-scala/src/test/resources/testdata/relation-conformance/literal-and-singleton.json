@@ -54,5 +54,12 @@
     "opaqueValue.absentMember": "",
     "widened.Probe": "",
     "widened.absentMember": ""
+  },
+  "shapes": {
+    "anInt": "value-class",
+    "literal": "literal",
+    "numericLiteral": "literal",
+    "opaqueValue": "other",
+    "widened": "class"
   }
 }

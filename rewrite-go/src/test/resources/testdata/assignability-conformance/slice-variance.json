@@ -50,5 +50,11 @@
   },
   "locals": {
     "d": "Dog"
+  },
+  "shapes": {
+    "Animal": "named",
+    "Dog": "named",
+    "animals": "slice",
+    "dogs": "slice"
   }
 }

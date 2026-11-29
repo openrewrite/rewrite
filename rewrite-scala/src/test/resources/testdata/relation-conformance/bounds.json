@@ -59,5 +59,12 @@
     "upper.Probe": "",
     "upper.absentMember": "",
     "upper.held": "Upper"
+  },
+  "shapes": {
+    "aDog": "class",
+    "anAnimal": "class",
+    "bounded": "parameterized/1",
+    "lower": "parameterized/1",
+    "upper": "parameterized/1"
   }
 }

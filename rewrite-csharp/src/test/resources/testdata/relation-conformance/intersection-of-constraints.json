@@ -68,5 +68,11 @@
     "writable.IWritable": "",
     "writable.Probe": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "both": "parameterized/1",
+    "implementation": "class",
+    "readable": "interface",
+    "writable": "interface"
+  }
 }

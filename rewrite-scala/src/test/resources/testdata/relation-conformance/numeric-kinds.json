@@ -93,5 +93,14 @@
     "anInt.absentMember": "",
     "boxed.Probe": "",
     "boxed.absentMember": ""
+  },
+  "shapes": {
+    "aByte": "value-class",
+    "aChar": "value-class",
+    "aDouble": "value-class",
+    "aLong": "value-class",
+    "aShort": "value-class",
+    "anInt": "value-class",
+    "boxed": "class"
   }
 }

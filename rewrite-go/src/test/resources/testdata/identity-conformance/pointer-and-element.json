@@ -31,5 +31,10 @@
     "p.AbsentMember": "",
     "v.AbsentMember": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "memory": "named",
+    "p": "pointer",
+    "v": "named"
+  }
 }

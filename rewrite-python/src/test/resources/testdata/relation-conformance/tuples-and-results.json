@@ -6,6 +6,12 @@
     "pair",
     "reversed_pair"
   ],
+  "shapes": {
+    "a_list": "parameterized/1",
+    "homogeneous": "parameterized/2",
+    "pair": "parameterized/2",
+    "reversed_pair": "parameterized/2"
+  },
   "members": [
     "absent_member"
   ],

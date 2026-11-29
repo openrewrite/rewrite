@@ -48,5 +48,11 @@
     "value.AbsentMember": "",
     "value.Probe": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "asValueType": "class",
+    "boxed": "class",
+    "nullableValue": "parameterized/1?",
+    "value": "primitive"
+  }
 }

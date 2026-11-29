@@ -59,5 +59,11 @@
     "byPattern": "aString",
     "i": "anInt",
     "s": "aString"
+  },
+  "shapes": {
+    "anInt": "primitive",
+    "anObject": "class",
+    "anything": "class",
+    "aString": "class"
   }
 }

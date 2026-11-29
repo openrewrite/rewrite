@@ -93,5 +93,14 @@
     "byIntMatch.absentMember": "",
     "byMatch.Probe": "",
     "byMatch.absentMember": ""
+  },
+  "shapes": {
+    "aString": "class",
+    "anAny": "class",
+    "anInt": "value-class",
+    "anything": "class",
+    "byCast": "class",
+    "byIntMatch": "value-class",
+    "byMatch": "class"
   }
 }

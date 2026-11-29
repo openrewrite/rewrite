@@ -6,6 +6,12 @@
     "dogConsumer",
     "dogProducer"
   ],
+  "shapes": {
+    "animalConsumer": "parameterized/1",
+    "animalProducer": "parameterized/1",
+    "dogConsumer": "parameterized/1",
+    "dogProducer": "parameterized/1"
+  },
   "members": [
     "absentMember",
     "breed",

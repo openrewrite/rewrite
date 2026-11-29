@@ -6,6 +6,12 @@
     "extra",
     "named"
   ],
+  "shapes": {
+    "alsoNamed": "class",
+    "anonymous": "class",
+    "extra": "class",
+    "named": "class"
+  },
   "members": [
     "absentMember",
     "age",

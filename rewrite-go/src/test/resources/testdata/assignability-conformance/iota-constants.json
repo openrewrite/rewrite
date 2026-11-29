@@ -58,5 +58,12 @@
     "day.AbsentMember": "",
     "i.AbsentMember": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Monday": "named",
+    "Tuesday": "named",
+    "Weekday": "named",
+    "day": "named",
+    "i": "basic"
+  }
 }

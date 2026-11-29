@@ -45,6 +45,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -253,6 +254,27 @@ class GoRelationConformanceTest {
             }
         }
 
+        // The stored type's own kind, asked without a predicate, so that a divergence caused by
+        // the parse recording the wrong kind is separable from one caused by the relation applying
+        // a rule Go does not have to a kind it recorded correctly.
+        Set<String> unfaithful = new LinkedHashSet<>();
+        JsonNode shapes = golden.get("shapes");
+        if (shapes != null) {
+            for (Iterator<String> keys = shapes.fieldNames(); keys.hasNext(); ) {
+                String name = keys.next();
+                JavaType stored = types.get(name);
+                if (stored == null) {
+                    continue;
+                }
+                String goKind = shapes.get(name).asText();
+                if (!carries(goKind, shapeOf(stored))) {
+                    unfaithful.add(name);
+                    divergences.add("  %s is a %s to go, stored as %s by the model%n      %s %s"
+                            .formatted(name, goKind, shapeOf(stored), name, describe(stored)));
+                }
+            }
+        }
+
         for (Iterator<String> keys = golden.get("identical").fieldNames(); keys.hasNext(); ) {
             String key = keys.next();
             String[] pair = key.split("\\|", 2);
@@ -263,9 +285,10 @@ class GoRelationConformanceTest {
             }
             boolean goSays = golden.get("identical").get(key).asBoolean();
             if (TypeUtils.isOfType(left, right) != goSays) {
-                divergences.add("  %s are %s to go, %s to the model%s%n      %s %s%n      %s %s"
+                divergences.add("  %s are %s to go, %s to the model%s%s%n      %s %s%n      %s %s"
                         .formatted(key, same(goSays), same(!goSays),
                                 left.equals(right) ? " — the two are one JavaType" : "",
+                                basis(unfaithful, pair[0], pair[1]),
                                 pair[0], describe(left), pair[1], describe(right)));
             }
         }
@@ -280,8 +303,9 @@ class GoRelationConformanceTest {
             }
             boolean goSays = golden.get("assignable").get(key).asBoolean();
             if (TypeUtils.isAssignableTo(to, from) != goSays) {
-                divergences.add("  %s — go %s it, the model %s it%n      from %s %s%n      to   %s %s"
+                divergences.add("  %s — go %s it, the model %s it%s%n      from %s %s%n      to   %s %s"
                         .formatted(key, goSays ? "accepts" : "rejects", goSays ? "rejects" : "accepts",
+                                basis(unfaithful, pair[0], pair[1]),
                                 pair[0], describe(from), pair[1], describe(to)));
             }
         }
@@ -296,9 +320,9 @@ class GoRelationConformanceTest {
             // Java's null type is below every reference type; Go admits nil for a pointer, slice,
             // map, channel, function and interface and refuses it everywhere else.
             if (TypeUtils.isAssignableTo(declared, JavaType.Primitive.Null) != goSays) {
-                divergences.add("  nil %s a value of %s to go, %s to the model%n      %s %s"
+                divergences.add("  nil %s a value of %s to go, %s to the model%s%n      %s %s"
                         .formatted(goSays ? "is" : "is not", name, goSays ? "is not" : "is",
-                                name, describe(declared)));
+                                basis(unfaithful, name), name, describe(declared)));
             }
         }
 
@@ -399,6 +423,66 @@ class GoRelationConformanceTest {
 
     private static String named(String owner) {
         return owner.isEmpty() ? "nothing" : owner;
+    }
+
+    /**
+     * Which stored shapes can faithfully carry a Go kind. Stated as a correspondence rather than by
+     * pre-mapping Go's kinds into the model's vocabulary, because a kind the model has no node for
+     * has to register as a difference: a map or a channel flattened into a featureless class would
+     * otherwise report agreement precisely where the kind was lost.
+     * <p>
+     * Faithful here means the parse reached the node intended for the construct, not that nothing
+     * was lost inside it. The model has one array node for both a Go slice and a Go array, so a
+     * source mixing them is faithful by this test and collapsed by the identity facts, which is
+     * where that loss is visible instead.
+     */
+    private static final Map<String, Set<String>> CARRIES = Map.of(
+            "named", Set.of("class"),
+            "basic", Set.of("class", "primitive"),
+            "interface", Set.of("class"),
+            "struct", Set.of("class"),
+            "slice", Set.of("array"),
+            "array", Set.of("array"),
+            "func", Set.of("method", "class"),
+            "type-parameter", Set.of("type-variable"));
+
+    private static boolean carries(String goKind, String modelShape) {
+        if (goKind.startsWith("parameterized/")) {
+            return goKind.equals(modelShape);
+        }
+        // A pointer, a map and a channel have no node, so nothing stored can carry them.
+        return CARRIES.getOrDefault(goKind, Set.of()).contains(modelShape);
+    }
+
+    private static String shapeOf(JavaType type) {
+        if (type instanceof JavaType.Parameterized) {
+            return "parameterized/" + ((JavaType.Parameterized) type).getTypeParameters().size();
+        }
+        if (type instanceof JavaType.Array) {
+            return "array";
+        }
+        if (type instanceof JavaType.GenericTypeVariable) {
+            return "type-variable";
+        }
+        if (type instanceof JavaType.Primitive) {
+            return "primitive";
+        }
+        if (type instanceof JavaType.Method) {
+            return "method";
+        }
+        if (type instanceof JavaType.Class) {
+            return "class";
+        }
+        return "other";
+    }
+
+    private static String basis(Set<String> unfaithful, String... operands) {
+        for (String operand : operands) {
+            if (unfaithful.contains(operand)) {
+                return " [stored type unfaithful]";
+            }
+        }
+        return " [stored type faithful]";
     }
 
     private static String describe(JavaType type) {

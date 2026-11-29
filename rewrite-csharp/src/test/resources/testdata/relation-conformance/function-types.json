@@ -70,5 +70,12 @@
     "returningVoid.Handler": "",
     "returningVoid.Probe": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "asynchronous": "parameterized/1",
+    "differing": "parameterized/2",
+    "generic": "parameterized/2",
+    "named": "delegate",
+    "returningVoid": "parameterized/1"
+  }
 }

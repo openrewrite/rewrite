@@ -53,5 +53,11 @@
     "sink.Put": "conformance.Sink",
     "sink.PutOne": ""
   },
-  "locals": {}
+  "locals": {},
+  "shapes": {
+    "Sink": "named",
+    "collector": "named",
+    "impl": "named",
+    "sink": "named"
+  }
 }

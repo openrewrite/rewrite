@@ -6,6 +6,12 @@
     "through_field",
     "through_property"
   ],
+  "shapes": {
+    "an_int": "primitive",
+    "holder": "class",
+    "through_field": "primitive",
+    "through_property": "primitive"
+  },
   "members": [
     "_private",
     "absent_member",
