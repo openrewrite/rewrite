@@ -411,6 +411,61 @@ language. Every other difference in all six peer columns is the model being less
 
 **A type argument is sometimes not consulted.** `List[String]` is held assignable to `Seq[Int]`.
 
+## Where the parse itself is wrong
+
+Every fact above is an answer the relation gives. A smaller group is different: the compiler finds a
+member and the stored type has none of it, or the stored type has one the compiler does not. No
+predicate is involved in either, so these are the parse's own defects, and they were separated by
+asking which side of each resolution divergence held the member.
+
+| | Member absent from the stored type | Member the compiler does not have | Nothing stored at all |
+|---|---|---|---|
+| Java (control) | 0 | 0 | 0 |
+| Go | 19 | 2 | 0 |
+| Kotlin | 21 | 0 | 0 |
+| TypeScript | 14 | 0 | 0 |
+| C# | 5 | 0 | 2 |
+| Scala | 3 | 0 | 0 |
+| Python | 0 | 0 | 0 |
+
+Sixty-four facts, which had been counted among the relation's. The control column scoring zero is
+what makes the attribution safe: the shape is not an artifact of how the question is asked. Python
+scoring zero is a result in its own right.
+
+Each group was then checked against what the parse actually stored, rather than inferred from the
+divergence, and they have three different causes.
+
+**A member the mapper never records — TypeScript 14, Kotlin 21.** These are ordinary defects, fixable
+where they are. TypeScript's `interface Producer<out P> { produce(): P }` is stored as a
+`Parameterized` over a `Class Producer` whose `methods` list is empty, so nothing reaches `produce`
+by name. Kotlin's `class Bounded<T>(val held: T)` stores a class whose `members` list is empty,
+while a property declared in the class body is recorded correctly — so it is the primary
+constructor's properties specifically that are dropped.
+
+**A node with nowhere to put one — C# 5, Scala 3.** These cannot be fixed in a mapper, and the
+reason is in the model's declaration rather than in any language's:
+
+    enum Primitive implements JavaType { Boolean, Byte, Char, ... }
+    class Array implements JavaType { JavaType elemType; ... }
+
+`Primitive` is an enum, so `int` is a singleton shared by every language OpenRewrite parses, and it
+has no slot for a member, a supertype or an interface. Scala's `Int` is a real type below `Any` and
+has `toString`; C#'s `int` is a struct implementing `INumberBase<int>` and has `One`; Java's `int`
+is not a type with members at all. All three are the same object. A fix cannot be a mapper writing
+something different, because there is nowhere to write it and nowhere to write it per-language —
+which makes this the sharpest instance of the finding, provable from a declaration rather than from
+a measurement. `Array` is the same shape: a C# array implements `ICollection` and `JavaType.Array`
+holds an element type and nothing else.
+
+**Scope the model does not carry — Go 2.** `allowed.secret` is reachable on the model where Go
+forbids it, because an unexported interface method is unexported, and nothing in the stored type
+records the package that decides it. The model does not fail to find a member here; it invents
+access the language refuses.
+
+Go's 19 are listed with the first group but belong with neither: they are members promoted through
+embedding, which is the case that needs members to flow along an edge assignability must not follow,
+and is treated under Go's own column.
+
 ## Not yet measured
 
 **Editing and printing.** Every fact above is about what the model *answers*, which is what a recipe
@@ -418,12 +473,17 @@ consults before deciding. Nothing yet checks that the tree a recipe produces pri
 compiler accepts, which is where a wrong answer becomes a broken file rather than a missed edit. The
 exposure is larger than measured, not smaller.
 
-**The parse itself, mostly.** Every fact above is an answer the relation gives, and the relation
-is what a recipe consults — so what is measured is the find phase. The parse phase's own product is
-the stored type, and it is measured here only where nothing was stored at all. Separating the two
-needs a question with no predicate in it: whether the stored type has the kind, name, arity,
-supertypes and members the compiler's does. Where it does and the answer is still wrong, no mapper
-fix can reach it, and that is the irreducible count this document cannot yet quote.
+**The parse, past its members.** Sixty-four facts have been separated out as the parse's own, by
+asking which side of a resolution divergence held the member, and each group checked against what
+the parse stored. That covers members. It does not cover the rest of a stored type's shape — its
+kind, name, arity and supertypes — so a type that is wrong in one of those and still answers every
+member question correctly would not be caught. Completing it needs the same question asked of the
+whole shape rather than of members alone.
+
+**The irreducible count.** With the parse's own defects now separable, what remains unquantified is
+the opposite residue: facts where the stored type is faithful and the answer is still wrong, which
+no mapper fix can reach. That is the number the argument rests on, and it needs the shape comparison
+above before it can be quoted.
 
 ## What configuration a parse runs under
 
