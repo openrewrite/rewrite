@@ -2,35 +2,64 @@
   "feature": "slice-and-array",
   "declarations": [
     "a",
+    "deeper",
+    "nested",
     "s"
   ],
   "members": [
     "AbsentMember"
   ],
   "identical": {
-    "a|s": false
+    "a|deeper": false,
+    "a|nested": false,
+    "a|s": false,
+    "deeper|nested": false,
+    "deeper|s": false,
+    "nested|s": false
   },
   "nilAssignable": {
     "a": false,
+    "deeper": true,
+    "nested": true,
     "s": true
   },
   "assignable": {
+    "a->deeper": false,
+    "a->nested": false,
     "a->s": false,
-    "s->a": false
+    "deeper->a": false,
+    "deeper->nested": false,
+    "deeper->s": false,
+    "nested->a": false,
+    "nested->deeper": false,
+    "nested->s": false,
+    "s->a": false,
+    "s->deeper": false,
+    "s->nested": false
   },
   "resolves": {
     "a.AbsentMember": "",
+    "deeper.AbsentMember": "",
+    "nested.AbsentMember": "",
     "s.AbsentMember": ""
   },
   "locals": {},
   "shapes": {
     "a": "array",
+    "deeper": "slice",
+    "nested": "slice",
     "s": "slice"
   },
   "names": {},
   "components": {
     "a": [
       ""
+    ],
+    "deeper": [
+      "nested"
+    ],
+    "nested": [
+      "s"
     ],
     "s": [
       ""

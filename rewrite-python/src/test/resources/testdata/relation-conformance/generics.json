@@ -6,19 +6,32 @@
     "a_dog",
     "an_animal",
     "bounded",
-    "constrained"
+    "constrained",
+    "deeper",
+    "nested"
   ],
   "shapes": {
     "a_dog": "class",
     "an_animal": "class",
     "bounded": "parameterized/1",
-    "constrained": "parameterized/1"
+    "constrained": "parameterized/1",
+    "deeper": "parameterized/1",
+    "nested": "parameterized/1"
   },
   "names": {
     "a_dog": "Dog",
-    "an_animal": "Animal"
+    "an_animal": "Animal",
+    "deeper": "list",
+    "nested": "list"
   },
-  "components": {},
+  "components": {
+    "deeper": [
+      "nested"
+    ],
+    "nested": [
+      ""
+    ]
+  },
   "members": [
     "absent_member",
     "held"
@@ -29,44 +42,81 @@
     "TBound|an_animal": false,
     "TBound|bounded": false,
     "TBound|constrained": false,
+    "TBound|deeper": false,
+    "TBound|nested": false,
     "TConstrained|a_dog": false,
     "TConstrained|an_animal": false,
     "TConstrained|bounded": false,
     "TConstrained|constrained": false,
+    "TConstrained|deeper": false,
+    "TConstrained|nested": false,
     "a_dog|an_animal": false,
     "a_dog|bounded": false,
     "a_dog|constrained": false,
+    "a_dog|deeper": false,
+    "a_dog|nested": false,
     "an_animal|bounded": false,
     "an_animal|constrained": false,
-    "bounded|constrained": false
+    "an_animal|deeper": false,
+    "an_animal|nested": false,
+    "bounded|constrained": false,
+    "bounded|deeper": false,
+    "bounded|nested": false,
+    "constrained|deeper": false,
+    "constrained|nested": false,
+    "deeper|nested": false
   },
   "nullAssignable": {
     "a_dog": false,
     "an_animal": false,
     "bounded": false,
-    "constrained": false
+    "constrained": false,
+    "deeper": false,
+    "nested": false
   },
   "assignable": {
     "TBound->a_dog": false,
     "TBound->an_animal": false,
     "TBound->bounded": false,
     "TBound->constrained": false,
+    "TBound->deeper": false,
+    "TBound->nested": false,
     "TConstrained->a_dog": false,
     "TConstrained->an_animal": false,
     "TConstrained->bounded": false,
     "TConstrained->constrained": false,
+    "TConstrained->deeper": false,
+    "TConstrained->nested": false,
     "a_dog->an_animal": true,
     "a_dog->bounded": false,
     "a_dog->constrained": false,
+    "a_dog->deeper": false,
+    "a_dog->nested": false,
     "an_animal->a_dog": false,
     "an_animal->bounded": false,
     "an_animal->constrained": false,
+    "an_animal->deeper": false,
+    "an_animal->nested": false,
     "bounded->a_dog": false,
     "bounded->an_animal": false,
     "bounded->constrained": false,
+    "bounded->deeper": false,
+    "bounded->nested": false,
     "constrained->a_dog": false,
     "constrained->an_animal": false,
-    "constrained->bounded": false
+    "constrained->bounded": false,
+    "constrained->deeper": false,
+    "constrained->nested": false,
+    "deeper->a_dog": false,
+    "deeper->an_animal": false,
+    "deeper->bounded": false,
+    "deeper->constrained": false,
+    "deeper->nested": false,
+    "nested->a_dog": false,
+    "nested->an_animal": false,
+    "nested->bounded": false,
+    "nested->constrained": false,
+    "nested->deeper": false
   },
   "resolves": {
     "TBound.absent_member": "",
@@ -80,6 +130,10 @@
     "bounded.absent_member": "",
     "bounded.held": "resolved",
     "constrained.absent_member": "",
-    "constrained.held": "resolved"
+    "constrained.held": "resolved",
+    "deeper.absent_member": "",
+    "deeper.held": "",
+    "nested.absent_member": "",
+    "nested.held": ""
   }
 }

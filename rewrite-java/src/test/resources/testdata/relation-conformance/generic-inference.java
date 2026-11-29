@@ -13,4 +13,6 @@ class Probe {
     String anArgument = "";
     Integer aNumber = 1;
     Object aTopArgument = 1;
+    List<List<String>> nested = java.util.Collections.emptyList();
+    List<List<List<String>>> deeper = java.util.Collections.emptyList();
 }

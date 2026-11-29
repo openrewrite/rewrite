@@ -2,8 +2,10 @@
   "feature": "generic-inference",
   "declarations": [
     "anInt",
+    "deeper",
     "inferredInt",
     "inferredString",
+    "nested",
     "variadic"
   ],
   "members": [
@@ -13,38 +15,71 @@
     "Probe"
   ],
   "identical": {
+    "anInt|deeper": false,
     "anInt|inferredInt": true,
     "anInt|inferredString": false,
+    "anInt|nested": false,
     "anInt|variadic": false,
+    "deeper|inferredInt": false,
+    "deeper|inferredString": false,
+    "deeper|nested": false,
+    "deeper|variadic": false,
     "inferredInt|inferredString": false,
+    "inferredInt|nested": false,
     "inferredInt|variadic": false,
-    "inferredString|variadic": false
+    "inferredString|nested": false,
+    "inferredString|variadic": false,
+    "nested|variadic": false
   },
   "nullAssignable": {
     "anInt": false,
+    "deeper": true,
     "inferredInt": false,
     "inferredString": true,
+    "nested": true,
     "variadic": true
   },
   "assignable": {
+    "anInt->deeper": false,
     "anInt->inferredInt": true,
     "anInt->inferredString": false,
+    "anInt->nested": false,
     "anInt->variadic": false,
+    "deeper->anInt": false,
+    "deeper->inferredInt": false,
+    "deeper->inferredString": false,
+    "deeper->nested": false,
+    "deeper->variadic": false,
     "inferredInt->anInt": true,
+    "inferredInt->deeper": false,
     "inferredInt->inferredString": false,
+    "inferredInt->nested": false,
     "inferredInt->variadic": false,
     "inferredString->anInt": false,
+    "inferredString->deeper": false,
     "inferredString->inferredInt": false,
+    "inferredString->nested": false,
     "inferredString->variadic": false,
+    "nested->anInt": false,
+    "nested->deeper": false,
+    "nested->inferredInt": false,
+    "nested->inferredString": false,
+    "nested->variadic": false,
     "variadic->anInt": false,
+    "variadic->deeper": false,
     "variadic->inferredInt": false,
-    "variadic->inferredString": false
+    "variadic->inferredString": false,
+    "variadic->nested": false
   },
   "resolves": {
     "anInt.AbsentMember": "",
     "anInt.Count": "",
     "anInt.Identity": "",
     "anInt.Probe": "",
+    "deeper.AbsentMember": "",
+    "deeper.Count": "",
+    "deeper.Identity": "",
+    "deeper.Probe": "",
     "inferredInt.AbsentMember": "",
     "inferredInt.Count": "",
     "inferredInt.Identity": "",
@@ -53,6 +88,10 @@
     "inferredString.Count": "",
     "inferredString.Identity": "",
     "inferredString.Probe": "",
+    "nested.AbsentMember": "",
+    "nested.Count": "",
+    "nested.Identity": "",
+    "nested.Probe": "",
     "variadic.AbsentMember": "",
     "variadic.Count": "System.Collections.ICollection",
     "variadic.Identity": "",
@@ -61,16 +100,26 @@
   "locals": {},
   "shapes": {
     "anInt": "primitive",
+    "deeper": "parameterized/1",
     "inferredInt": "primitive",
     "inferredString": "class",
+    "nested": "parameterized/1",
     "variadic": "array"
   },
   "names": {
     "anInt": "System.Int32",
+    "deeper": "List",
     "inferredInt": "System.Int32",
-    "inferredString": "System.String"
+    "inferredString": "System.String",
+    "nested": "List"
   },
   "components": {
+    "deeper": [
+      "nested"
+    ],
+    "nested": [
+      ""
+    ],
     "variadic": [
       "anInt"
     ]

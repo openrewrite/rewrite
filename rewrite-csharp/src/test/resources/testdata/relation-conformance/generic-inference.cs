@@ -11,4 +11,6 @@ class Probe
     string inferredString = Identity("");
     int[] variadic;
     int anInt;
+    List<List<int>> nested;
+    List<List<List<int>>> deeper;
 }

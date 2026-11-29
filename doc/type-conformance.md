@@ -627,8 +627,13 @@ comparison off the notation each side writes types in.
 | TypeScript | 4 | 0 |
 | Python | 2 | 2 |
 | Go | 3 | 0 |
-| C# | 0 | 0 |
+| C# | 2 | 0 |
 | Scala | 0 | 0 |
+
+The checker descends one level, and that is enough for any depth: a nest is covered by declaring
+each of its levels, because a component that is itself a declaration is compared in its own right —
+`List<List<String>>` holds `List<String>`, which holds `String`. Declaring the intermediate type is
+what makes the chain, and it found something a single level had missed.
 
 The control finds nothing, which is what makes the rest readable. What the others lose is each a
 thing the shape check could not see, because the kind and the arity were right:
@@ -642,9 +647,13 @@ thing the shape check could not see, because the kind and the arity were right:
 - **Python loses a tuple's components too**, and stores `Sequence[Animal]`'s argument as `Unknown`.
 - **A Go pointer holds nothing**, because the model stores the pointee's class directly. Everything
   else Go holds survives: a map keeps its key and value, a channel its element, a slice its element.
+- **C# does not represent a nested generic at all.** `List<List<int>>` and `List<List<List<int>>>`
+  are stored as `JavaType.Unknown`, which the shape comparison reports as well — a `parameterized/1`
+  to roslyn stored as something else entirely. Nothing in the column's single-level declarations had
+  reached this, and it is the one finding the nesting earned on its own.
 
-C# and Scala lose nothing here, which is worth saying beside their shape results — both store the
-*contents* of a type faithfully while failing to store the type's own kind.
+Scala loses nothing here, which is worth saying beside its shape results: it stores the *contents*
+of a type faithfully while failing to store the type's own kind.
 
 The check is verified by its own vacuity rather than by passing, and that mattered: a component can
 only be compared where some declaration shares its type, and on first run the control compared
@@ -667,10 +676,10 @@ consults before deciding. Nothing yet checks that the tree a recipe produces pri
 compiler accepts, which is where a wrong answer becomes a broken file rather than a missed edit. The
 exposure is larger than measured, not smaller.
 
-**What a faithful shape still hides.** All seven columns now descend one level into what a type
-holds, but no further: a component whose own components are wrong still passes. Each language's
-correspondence to the model's nodes is also a documented judgement rather than a measurement. More
-corpus is the work that would raise the totals.
+**What a faithful shape still hides.** The correspondence between each language's kinds and the
+model's nodes is a documented judgement rather than a measurement, and more corpus is the work that
+would raise the totals. Depth is no longer the limit: a nest is covered by declaring each of its
+levels, since a component that is itself a declaration is compared in its own right.
 
 ## What configuration a parse runs under
 

@@ -8,3 +8,5 @@ val intArray: IntArray = intArrayOf()
 val boxedArray: Array<Int> = arrayOf()
 val aString: String = ""
 val aBoxedInt: Int? = 1
+val nested: List<List<Int>> = listOf()
+val deeper: List<List<List<Int>>> = listOf()

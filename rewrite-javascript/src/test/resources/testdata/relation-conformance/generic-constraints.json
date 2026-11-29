@@ -5,34 +5,46 @@
     "aString",
     "aliased",
     "bounded",
+    "deeper",
     "defaulted",
-    "explicitly"
+    "explicitly",
+    "nested"
   ],
   "shapes": {
     "aDog": "class",
     "aString": "primitive",
     "aliased": "class",
     "bounded": "parameterized/1",
+    "deeper": "array",
     "defaulted": "parameterized/1",
-    "explicitly": "parameterized/1"
+    "explicitly": "parameterized/1",
+    "nested": "array"
   },
   "components": {
     "bounded": [
       "aDog"
+    ],
+    "deeper": [
+      "nested"
     ],
     "defaulted": [
       "aString"
     ],
     "explicitly": [
       "aString"
+    ],
+    "nested": [
+      ""
     ]
   },
   "names": {
     "aDog": "Dog",
     "aliased": "Alias",
     "bounded": "Bounded",
+    "deeper": "Array",
     "defaulted": "Defaulted",
-    "explicitly": "Defaulted"
+    "explicitly": "Defaulted",
+    "nested": "Array"
   },
   "members": [
     "absentMember",
@@ -44,58 +56,99 @@
     "aDog|aString": false,
     "aDog|aliased": false,
     "aDog|bounded": false,
+    "aDog|deeper": false,
     "aDog|defaulted": false,
     "aDog|explicitly": false,
+    "aDog|nested": false,
     "aString|aliased": false,
     "aString|bounded": false,
+    "aString|deeper": false,
     "aString|defaulted": false,
     "aString|explicitly": false,
+    "aString|nested": false,
     "aliased|bounded": false,
+    "aliased|deeper": false,
     "aliased|defaulted": true,
     "aliased|explicitly": true,
+    "aliased|nested": false,
+    "bounded|deeper": false,
     "bounded|defaulted": false,
     "bounded|explicitly": false,
-    "defaulted|explicitly": true
+    "bounded|nested": false,
+    "deeper|defaulted": false,
+    "deeper|explicitly": false,
+    "deeper|nested": false,
+    "defaulted|explicitly": true,
+    "defaulted|nested": false,
+    "explicitly|nested": false
   },
   "nullAssignable": {
     "aDog": true,
     "aString": true,
     "aliased": true,
     "bounded": true,
+    "deeper": true,
     "defaulted": true,
-    "explicitly": true
+    "explicitly": true,
+    "nested": true
   },
   "assignable": {
     "aDog->aString": false,
     "aDog->aliased": false,
     "aDog->bounded": false,
+    "aDog->deeper": false,
     "aDog->defaulted": false,
     "aDog->explicitly": false,
+    "aDog->nested": false,
     "aString->aDog": false,
     "aString->aliased": false,
     "aString->bounded": false,
+    "aString->deeper": false,
     "aString->defaulted": false,
     "aString->explicitly": false,
+    "aString->nested": false,
     "aliased->aDog": false,
     "aliased->aString": false,
     "aliased->bounded": false,
+    "aliased->deeper": false,
     "aliased->defaulted": true,
     "aliased->explicitly": true,
+    "aliased->nested": false,
     "bounded->aDog": false,
     "bounded->aString": false,
     "bounded->aliased": false,
+    "bounded->deeper": false,
     "bounded->defaulted": false,
     "bounded->explicitly": false,
+    "bounded->nested": false,
+    "deeper->aDog": false,
+    "deeper->aString": false,
+    "deeper->aliased": false,
+    "deeper->bounded": false,
+    "deeper->defaulted": false,
+    "deeper->explicitly": false,
+    "deeper->nested": false,
     "defaulted->aDog": false,
     "defaulted->aString": false,
     "defaulted->aliased": true,
     "defaulted->bounded": false,
+    "defaulted->deeper": false,
     "defaulted->explicitly": true,
+    "defaulted->nested": false,
     "explicitly->aDog": false,
     "explicitly->aString": false,
     "explicitly->aliased": true,
     "explicitly->bounded": false,
-    "explicitly->defaulted": true
+    "explicitly->deeper": false,
+    "explicitly->defaulted": true,
+    "explicitly->nested": false,
+    "nested->aDog": false,
+    "nested->aString": false,
+    "nested->aliased": false,
+    "nested->bounded": false,
+    "nested->deeper": false,
+    "nested->defaulted": false,
+    "nested->explicitly": false
   },
   "resolves": {
     "aDog.absentMember": "",
@@ -114,6 +167,10 @@
     "bounded.breed": "",
     "bounded.held": "Bounded",
     "bounded.kind": "",
+    "deeper.absentMember": "",
+    "deeper.breed": "",
+    "deeper.held": "",
+    "deeper.kind": "",
     "defaulted.absentMember": "",
     "defaulted.breed": "",
     "defaulted.held": "Defaulted",
@@ -121,6 +178,10 @@
     "explicitly.absentMember": "",
     "explicitly.breed": "",
     "explicitly.held": "Defaulted",
-    "explicitly.kind": ""
+    "explicitly.kind": "",
+    "nested.absentMember": "",
+    "nested.breed": "",
+    "nested.held": "",
+    "nested.kind": ""
   }
 }

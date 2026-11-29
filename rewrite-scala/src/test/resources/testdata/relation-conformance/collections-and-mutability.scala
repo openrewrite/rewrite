@@ -9,3 +9,5 @@ object Probe:
   val ofString: List[String] = Nil
   val anInt: Int = 1
   val aString: String = ""
+  val nested: List[List[Int]] = Nil
+  val deeper: List[List[List[Int]]] = Nil

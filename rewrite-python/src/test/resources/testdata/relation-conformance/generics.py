@@ -21,3 +21,5 @@ bounded: Bounded[Dog] = Bounded()
 constrained: Constrained[str] = Constrained()
 a_dog: Dog = Dog()
 an_animal: Animal = Animal()
+nested: list[list[Dog]] = []
+deeper: list[list[list[Dog]]] = []

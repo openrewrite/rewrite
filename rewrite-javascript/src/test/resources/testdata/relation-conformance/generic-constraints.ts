@@ -14,3 +14,5 @@ let explicitly: Defaulted<string> = {held: ""};
 let aliased: Alias<string> = {held: ""};
 let aDog: Dog = new Dog();
 let aString: string = "";
+let nested: Array<Array<string>> = [];
+let deeper: Array<Array<Array<string>>> = [];
