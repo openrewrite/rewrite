@@ -3,6 +3,17 @@ root = true
 [*]
 insert_final_newline = true
 trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+end_of_line = lf
+charset = utf-8
+
+# Matches the eol=crlf rules in .gitattributes.
+[*.{bat,cmd}]
+end_of_line = crlf
+
+[**/src/main/**.java]
+ij_continuation_indent_size = 8
 
 [**/src/{test,integTest}/**.java]
 indent_size = 4
@@ -16,3 +27,53 @@ trim_trailing_whitespace = false
 [**/resources/**]
 insert_final_newline = false
 trim_trailing_whitespace = false
+
+[*.err]
+indent_size = 2
+
+[{*.go,go.mod}]
+indent_style = tab
+indent_size = unset
+
+[*.iml]
+indent_size = 2
+
+[*.js]
+indent_size = 2
+ij_continuation_indent_size = 2
+
+[*.json]
+indent_size = 2
+
+[*.kt]
+ij_continuation_indent_size = 4
+
+[*.kts]
+ij_continuation_indent_size = 4
+
+[*.lock]
+indent_size = 2
+
+[*.md]
+indent_size = unset
+
+[*.py]
+ij_continuation_indent_size = 4
+
+[*.scala]
+indent_size = 2
+
+[*.ts]
+ij_continuation_indent_size = 4
+
+[*.yaml]
+indent_size = 2
+
+[*.yml]
+indent_size = 2
+
+[rewrite-benchmarks/**.java]
+ij_continuation_indent_size = 8
+
+[doc/**.md]
+indent_size = 2
