@@ -481,9 +481,9 @@ model's nodes. Every predicate divergence then carries whether its operands were
 | Kotlin | 34 | 51 | **178** | 22 | 285 |
 | TypeScript | 30 | 79 | **64** | 14 | 187 |
 | Python | 18 | 55 | **68** | 0 | 141 |
-| Scala | 32 | 37 | **11** | 13 | 93 |
-| C# | 14 | 38 | **23** | 13 | 88 |
-| | 144 | 280 | **673** | 96 | 1,193 |
+| Scala | 32 | 37 | **11** | 12 | 92 |
+| C# | 14 | 38 | **23** | 6 | 81 |
+| | 144 | 280 | **673** | 88 | 1,185 |
 
 **Every count here is a lower bound.** A fact exists only where a source asks for it, and a shape
 difference registers only where the vocabulary has a word for it: this one carries kind, arity and
@@ -531,15 +531,21 @@ reading the model. So the question is whether a pattern built from the compiler'
 what the parse stored. This is the one question with no compiler to disagree with: the oracle is the
 compiler's names, and the claim under test is that a pattern written from them arrives.
 
-| | `TypeMatcher` on the compiler's name reaches nothing |
-|---|---|
-| Java (control) | **0**, over 25 sources |
-| Go | **0**, over 79% of declarations |
-| Scala | 14 |
-| Python | 12 |
-| Kotlin | 9 |
-| C# | 9 |
-| TypeScript | 7 |
+| | `TypeMatcher` reaches nothing | `MethodMatcher` reaches nothing |
+|---|---|---|
+| Java (control) | **0**, over 25 sources | **0** |
+| Go | **0**, over 79% of declarations | **0** |
+| Scala | 11 | 2 |
+| Python | 9 | not askable |
+| Kotlin | 8 | 0 |
+| C# | 7 | 0 |
+| TypeScript | 6 | 0 |
+
+`MethodMatcher` is asked in its loose form, `owner method(..)`, built from the owner and name the
+compiler gives: a parameter list would need the compiler's names for the parameter types, and for a
+generic method no pattern can spell them at all. Python cannot be asked, because its resolution fact
+records only whether a member resolved and not the type declaring it, so there is no owner to build
+a pattern from.
 
 Two columns reach everything, and the difference between them and the rest is a mapper's choice
 rather than a language's nature. **Go keeps Go's names.** Its `string` is stored as a
@@ -566,6 +572,32 @@ the first version of this measurement skipped are included, which is what makes 
 Two failures are unexplained and are not claimed: a source-declared `Readable` in Scala and in
 Kotlin, each stored as a `Class` of that very name. An unpackaged name is not the obstacle, since
 the control reaches one.
+
+### A name `java.lang` already uses is unreachable
+
+One failure appeared in the Kotlin, Scala and Python columns at once — a source-declared `Readable`,
+stored as a `JavaType.Class` named exactly `Readable`, that a pattern naming it did not reach. It is
+one cause, and it is not in any language's mapper. `TypeMatcher` rewrites an unqualified pattern:
+
+```java
+// Check if it's a java.lang type
+if (TypeUtils.findQualifiedJavaLangTypeName(baseType) != null) {
+    baseType = "java.lang." + baseType;
+}
+```
+
+That is a convenience for Java — a pattern can say `String` rather than `java.lang.String` — applied
+unconditionally. A type that genuinely has no package and is named `Readable`, `Iterable`,
+`Comparable`, `Number`, `Record`, `Runnable`, `Character`, `Thread` or `Exception` is therefore
+unreachable: the pattern resolves to the JDK's type, matches nothing, and reports no error. The
+parser is the one `MethodMatcher` shares, so both are affected, which is why Scala's
+`Readable read(..)` fails too. `TypeMatcherUnpackagedTest` records the behaviour.
+
+It is worse for the peers than for Java, because a peer type the model stores without a package has
+no other name to be reached by, and every one of these languages lets a source declare a `Number` or
+an `Error`. The list consulted is also partial — `java.lang.Process` exists and a bare `Process`
+still reaches an unpackaged type of that name — so which names are unreachable cannot be predicted
+from the JDK.
 
 `MethodMatcher` is asked the same way, from the compiler's names for the owner, the method and its
 parameters, in two forms: the exact signature and a loose `(..)`. A failure of the loose form means

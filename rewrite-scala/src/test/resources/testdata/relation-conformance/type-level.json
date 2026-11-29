@@ -34,7 +34,7 @@
     "aString.Probe": "",
     "aString.absentMember": "",
     "aString.identity": "",
-    "aString.value": "String",
+    "aString.value": "java.lang.String",
     "anInt.Probe": "",
     "anInt.absentMember": "",
     "anInt.identity": "",

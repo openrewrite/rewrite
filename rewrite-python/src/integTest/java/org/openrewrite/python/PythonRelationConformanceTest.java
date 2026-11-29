@@ -25,6 +25,7 @@ import org.junit.jupiter.api.TestFactory;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.SourceFile;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.MethodMatcher;
 import org.openrewrite.java.TypeMatcher;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
@@ -261,6 +262,10 @@ class PythonRelationConformanceTest {
             }
         }
 
+        // A MethodMatcher cannot be asked here: ty's resolution fact records only whether a
+        // member resolved, not the type that declares it, so there is no owner to build a pattern
+        // from. Asking with the marker as an owner would compare a pattern against nothing.
+
         assertThat(divergences)
                 .as("%s: the model and ty answer differently about %s%n%s",
                         golden.get("feature").asText(), caseName, String.join("\n", divergences))
@@ -405,6 +410,30 @@ class PythonRelationConformanceTest {
             }
         }
         return " [stored type faithful]";
+    }
+
+    /**
+     * Every stored method of this name reachable on the type, not the first: a name can be
+     * overloaded, and a pattern for one overload asked about another would report a difference that
+     * is only a mismatch of which overload was looked at.
+     */
+    private static List<JavaType.Method> modelMethodsNamed(JavaType.@Nullable FullyQualified type,
+                                                           String name,
+                                                           Set<JavaType.FullyQualified> seen) {
+        if (type == null || !seen.add(type)) {
+            return List.of();
+        }
+        List<JavaType.Method> found = new ArrayList<>();
+        for (JavaType.Method method : type.getMethods()) {
+            if (method.getName().equals(name)) {
+                found.add(method);
+            }
+        }
+        found.addAll(modelMethodsNamed(type.getSupertype(), name, seen));
+        for (JavaType.FullyQualified each : type.getInterfaces()) {
+            found.addAll(modelMethodsNamed(each, name, seen));
+        }
+        return found;
     }
 
     private static String describe(JavaType type) {

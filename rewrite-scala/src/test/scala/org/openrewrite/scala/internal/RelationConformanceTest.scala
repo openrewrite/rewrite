@@ -155,7 +155,7 @@ class RelationConformanceTest:
       // single symbol, so neither has an owner to read.
       val owner =
         if denotation.exists && denotation.symbol.exists && denotation.symbol.owner.exists
-        then denotation.symbol.owner.showFullName else ""
+        then denotation.symbol.owner.fullName.toString else ""
       s""""$name.$member": "$owner""""
 
     // Each declaration's kind and arity in Scala's own vocabulary, so that a type the model

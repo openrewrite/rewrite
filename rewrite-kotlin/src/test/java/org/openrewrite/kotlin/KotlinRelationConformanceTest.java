@@ -254,8 +254,11 @@ class KotlinRelationConformanceTest {
                         .getClassId().asFqNameString();
                 if (!new TypeMatcher(compilerName).matches(stored)) {
                     divergences.add(("  a TypeMatcher on the compiler's name for %s reaches "
-                                     + "nothing: %s%n      stored as %s")
-                            .formatted(each.getKey(), compilerName, describe(stored)));
+                                     + "nothing: %s%n      stored as %s, whose own name is %s")
+                            .formatted(each.getKey(), compilerName, describe(stored),
+                                    stored instanceof JavaType.FullyQualified ?
+                                            ((JavaType.FullyQualified) stored)
+                                                    .getFullyQualifiedName() : "none"));
                 }
             }
 

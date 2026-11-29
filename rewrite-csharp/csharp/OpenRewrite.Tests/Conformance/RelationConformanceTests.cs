@@ -398,7 +398,9 @@ public class RelationConformanceTests
             {
                 if (candidate.CanBeReferencedByName)
                 {
-                    return candidate.ContainingType?.ToDisplayString() ?? "";
+                    return candidate.ContainingType is { } owner
+                        ? owner.OriginalDefinition.ToDisplayString(QualifiedName)
+                        : "";
                 }
             }
         }
@@ -408,7 +410,9 @@ public class RelationConformanceTests
             {
                 if (candidate.CanBeReferencedByName)
                 {
-                    return candidate.ContainingType?.ToDisplayString() ?? "";
+                    return candidate.ContainingType is { } owner
+                        ? owner.OriginalDefinition.ToDisplayString(QualifiedName)
+                        : "";
                 }
             }
         }

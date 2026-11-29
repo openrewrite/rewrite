@@ -24,6 +24,7 @@ import org.junit.jupiter.api.TestFactory;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.SourceFile;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.MethodMatcher;
 import org.openrewrite.java.TypeMatcher;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
@@ -252,8 +253,46 @@ class ScalaRelationConformanceTest {
                 }
                 if (!new TypeMatcher(qualified).matches(stored)) {
                     divergences.add(("  a TypeMatcher on scalac's name for %s reaches nothing: %s%n"
-                                     + "      stored as %s").formatted(name, qualified,
-                            describe(stored)));
+                                     + "      stored as %s, whose own name is %s")
+                            .formatted(name, qualified, describe(stored),
+                                    stored instanceof JavaType.FullyQualified ?
+                                            ((JavaType.FullyQualified) stored)
+                                                    .getFullyQualifiedName() : "none"));
+                }
+            }
+        }
+
+        // What a recipe reaches a method through. The pattern is built from scalac's own name for the
+        // owner and the method, which is what a recipe author writes after reading the source. Only
+        // the loose form is asked: a parameter list would need the compiler's names for the
+        // parameter types, and for a generic method no pattern can spell them at all.
+        JsonNode resolvesForMatcher = golden.get("resolves");
+        if (resolvesForMatcher != null) {
+            for (Iterator<String> keys = resolvesForMatcher.fieldNames(); keys.hasNext(); ) {
+                String key = keys.next();
+                String owner = resolvesForMatcher.get(key).asText();
+                int dot = key.lastIndexOf('.');
+                if (owner.isEmpty() || dot < 0) {
+                    continue;
+                }
+                JavaType receiver = model.get(key.substring(0, dot));
+                String member = key.substring(dot + 1);
+                if (!(receiver instanceof JavaType.FullyQualified)) {
+                    continue;
+                }
+                List<JavaType.Method> stored = modelMethodsNamed(
+                        (JavaType.FullyQualified) receiver, member,
+                        Collections.newSetFromMap(new IdentityHashMap<>()));
+                if (stored.isEmpty()) {
+                    // No method of the name: either a field, or a member the parse dropped, which
+                    // the resolution facts already report.
+                    continue;
+                }
+                String pattern = "%s %s(..)".formatted(owner, member);
+                MethodMatcher matcher = new MethodMatcher(pattern);
+                if (stored.stream().noneMatch(matcher::matches)) {
+                    divergences.add(("  a MethodMatcher on scalac's names reaches no method: %s%n"
+                                     + "      stored as %s").formatted(pattern, stored));
                 }
             }
         }
@@ -399,6 +438,30 @@ class ScalaRelationConformanceTest {
             }
         }
         return " [stored type faithful]";
+    }
+
+    /**
+     * Every stored method of this name reachable on the type, not the first: a name can be
+     * overloaded, and a pattern for one overload asked about another would report a difference that
+     * is only a mismatch of which overload was looked at.
+     */
+    private static List<JavaType.Method> modelMethodsNamed(JavaType.@Nullable FullyQualified type,
+                                                           String name,
+                                                           Set<JavaType.FullyQualified> seen) {
+        if (type == null || !seen.add(type)) {
+            return List.of();
+        }
+        List<JavaType.Method> found = new ArrayList<>();
+        for (JavaType.Method method : type.getMethods()) {
+            if (method.getName().equals(name)) {
+                found.add(method);
+            }
+        }
+        found.addAll(modelMethodsNamed(type.getSupertype(), name, seen));
+        for (JavaType.FullyQualified each : type.getInterfaces()) {
+            found.addAll(modelMethodsNamed(each, name, seen));
+        }
+        return found;
     }
 
     private static String describe(JavaType type) {

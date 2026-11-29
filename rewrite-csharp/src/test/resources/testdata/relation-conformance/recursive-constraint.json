@@ -32,7 +32,7 @@
   },
   "resolves": {
     "comparable.AbsentMember": "",
-    "comparable.CompareTo": "System.IComparable<Version>",
+    "comparable.CompareTo": "System.IComparable",
     "comparable.Probe": "",
     "comparable.Sorter": "",
     "comparable.Version": "",
