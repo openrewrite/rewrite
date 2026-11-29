@@ -21,10 +21,10 @@
     "discriminated|inlined": false
   },
   "nullAssignable": {
-    "aNumber": false,
-    "direction": false,
-    "discriminated": false,
-    "inlined": false
+    "aNumber": true,
+    "direction": true,
+    "discriminated": true,
+    "inlined": true
   },
   "assignable": {
     "aNumber->direction": true,

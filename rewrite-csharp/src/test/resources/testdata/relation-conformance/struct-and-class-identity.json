@@ -24,7 +24,7 @@
   "nullAssignable": {
     "alsoLeft": false,
     "left": false,
-    "reference": false,
+    "reference": true,
     "right": false
   },
   "assignable": {

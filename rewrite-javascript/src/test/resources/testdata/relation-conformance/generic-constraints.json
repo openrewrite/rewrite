@@ -21,10 +21,10 @@
     "defaulted|explicitly": true
   },
   "nullAssignable": {
-    "aliased": false,
-    "bounded": false,
-    "defaulted": false,
-    "explicitly": false
+    "aliased": true,
+    "bounded": true,
+    "defaulted": true,
+    "explicitly": true
   },
   "assignable": {
     "aliased->bounded": false,

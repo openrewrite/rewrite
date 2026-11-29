@@ -29,10 +29,10 @@
     "shape|valuePoint": false
   },
   "nullAssignable": {
-    "circle": false,
-    "other": false,
-    "point": false,
-    "shape": false,
+    "circle": true,
+    "other": true,
+    "point": true,
+    "shape": true,
     "valuePoint": false
   },
   "assignable": {

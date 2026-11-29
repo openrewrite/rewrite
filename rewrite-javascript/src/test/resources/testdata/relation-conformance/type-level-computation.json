@@ -25,11 +25,11 @@
     "keys|mapped": false
   },
   "nullAssignable": {
-    "aString": false,
-    "conditionalFalse": false,
-    "conditionalTrue": false,
-    "keys": false,
-    "mapped": false
+    "aString": true,
+    "conditionalFalse": true,
+    "conditionalTrue": true,
+    "keys": true,
+    "mapped": true
   },
   "assignable": {
     "aString->conditionalFalse": false,

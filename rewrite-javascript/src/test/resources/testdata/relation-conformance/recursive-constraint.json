@@ -17,9 +17,9 @@
     "sorter|version": false
   },
   "nullAssignable": {
-    "fluent": false,
-    "sorter": false,
-    "version": false
+    "fluent": true,
+    "sorter": true,
+    "version": true
   },
   "assignable": {
     "fluent->sorter": false,

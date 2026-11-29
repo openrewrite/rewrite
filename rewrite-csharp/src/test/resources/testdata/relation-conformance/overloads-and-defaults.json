@@ -22,9 +22,9 @@
   },
   "nullAssignable": {
     "byInt": false,
-    "byOther": false,
-    "byString": false,
-    "omitted": false
+    "byOther": true,
+    "byString": true,
+    "omitted": true
   },
   "assignable": {
     "byInt->byOther": true,

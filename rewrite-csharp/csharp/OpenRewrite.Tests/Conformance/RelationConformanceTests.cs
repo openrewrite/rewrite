@@ -114,11 +114,19 @@ public class RelationConformanceTests
     private static RelationFacts FactsOf(string source, string fileName, string feature)
     {
         var tree = CSharpSyntaxTree.ParseText(source, path: fileName);
+        // The options a parse of a loose source gets: every compilation the parser builds passes
+        // only an OutputKind, so nullableContextOptions is its default, Disable. Asking the
+        // compiler with it enabled while the model parsed with it disabled would report a
+        // configuration mismatch as a difference in the model — with it disabled C# itself admits
+        // null into a string, so the model answering that would be right rather than wrong. A
+        // source's own `#nullable enable` still applies, and both sides honour it.
+        //
+        // Whether a parse can be told the project's nullable context is a separate question, and
+        // one SolutionParser answers for a real project through MSBuild.
         var compilation = CSharpCompilation.Create("conformance",
             new[] { tree },
             RoslynOracleSpikeTests.Net10References(),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
-                nullableContextOptions: NullableContextOptions.Enable,
                 allowUnsafe: true));
         var model = compilation.GetSemanticModel(tree);
 
@@ -152,7 +160,7 @@ public class RelationConformanceTests
             Members = members.ToList()
         };
 
-        var acceptsNull = NullAcceptance(compilation, declared);
+        var acceptsNull = NullAcceptance(compilation, source, declared);
         foreach (var (name, type) in declared)
         {
             facts.NullAssignable[name] = acceptsNull[name];
@@ -194,12 +202,16 @@ public class RelationConformanceTests
     /// miss the guarantee C# actually offers under <c>#nullable enable</c>.
     /// </summary>
     private static Dictionary<string, bool> NullAcceptance(
-        CSharpCompilation compilation, SortedDictionary<string, ITypeSymbol> declared)
+        CSharpCompilation compilation, string source, SortedDictionary<string, ITypeSymbol> declared)
     {
         var names = declared.Keys.ToList();
-        var lines = new List<string>
+
+        // The probe is appended to the source rather than compiled beside it, so that a
+        // `#nullable` directive the source sets reaches the assignments: the directive applies
+        // from where it appears to the end of its file, and a separate file would be checked
+        // under the compilation's own context instead of the declaration's.
+        var lines = new List<string>(source.TrimEnd('\n', '\r').Split('\n'))
         {
-            "#nullable enable",
             "class NullProbe",
             "{",
             "    void Assign()",

@@ -25,11 +25,11 @@
     "plain|readOnlyField": false
   },
   "nullAssignable": {
-    "aString": false,
-    "branded": false,
-    "mutableField": false,
-    "plain": false,
-    "readOnlyField": false
+    "aString": true,
+    "branded": true,
+    "mutableField": true,
+    "plain": true,
+    "readOnlyField": true
   },
   "assignable": {
     "aString->branded": false,

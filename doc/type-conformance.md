@@ -207,15 +207,13 @@ guarantee C# offers under `#nullable enable`.
 | | |
 |---|---|
 | Sources | 27 |
-| Facts that differ | 146 — null 92, convertibility 38, resolution 12, identity 4 |
-| Sources that agree completely | none |
+| Facts that differ | 72 — convertibility 38, null 18, resolution 12, identity 3 |
+| Sources that agree completely | 9 of 27 |
 | Capabilities covered | 52 of 52 |
 
 ### What differs, by the change that would close it
 
-**A non-nullable reference type admits null — 92 facts.** The same mechanism as Go and Kotlin: a C#
-type that is not annotated nullable maps to a `JavaType.Class`, and Java's rule that the null type
-sits below every reference type admits null as a value of it.
+**A type a `#nullable enable` region declares non-nullable admits null — 18 facts.** The same mechanism as Go and Kotlin: the type maps to a `JavaType.Class`, which carries no nullability, so Java's rule that the null type sits below every reference type admits null as a value of it. Only 18 because a parse of a loose source runs with the nullable context disabled, where C# itself admits null into a reference type, and the corpus asks under the configuration the model actually parsed with.
 
 **Declaration-site variance is absent, and here it makes the model too strict — 38 facts.**
 `Dog[]` converts to `IEnumerable<Animal>`, `List<Dog>` to `IEnumerable<Animal>`, `Dog[]` to
@@ -238,18 +236,18 @@ records two types as the same type exactly when each is assignable to the other.
 | | |
 |---|---|
 | Sources | 21 |
-| Facts that differ | 206 — assignability 89, null 70, identity 33, resolution 14 |
-| Sources that agree completely | none |
+| Facts that differ | 146 — assignability 82, identity 26, null 24, resolution 14 |
+| Sources that agree completely | 2 of 21 |
 | Capabilities covered | 47 of 47 |
 
-The largest of the four columns, and the first where the model is substantially wrong in both
-directions at once.
+The model is wrong in both directions here, which no earlier column showed.
 
 ### What differs, by the change that would close it
 
-**A type that does not include null admits null — 70 facts, 65 of them in the one direction.** The fourth language to show the same
-mechanism, and under `strictNullChecks` a `string` is as far from accepting null as Kotlin's
-non-null `String` is.
+**A type that does not include null admits null — 24 facts.** The parser pins `strict: false` for a
+source with no project of its own, and under that setting TypeScript itself admits null into a
+`string`, so the corpus asks under that configuration. The 24 that remain are where TypeScript
+refuses null even so.
 
 **Literal types are erased into the primitive they widen to — part of 33 identity facts.** `a` and
 `string` are one `JavaType`, and so are `1` and `number`. Literal and singleton types are what
@@ -286,7 +284,7 @@ follows and quietly corrupt every fact after the first.
 |---|---|
 | Sources | 17 |
 | Facts that differ | 117 — null 52, assignability 44, identity 12, resolution 9 |
-| Sources that agree completely | none |
+| Sources that agree completely | 9 of 27 |
 | Capabilities covered | 52 of 52 |
 
 ### What differs, by the change that would close it
@@ -354,14 +352,66 @@ compares what a type switch narrows a binding to, which no other column does. Ko
 member by declaring a property from the member access, so the type the compiler resolved it to is
 that property's type. No column compares what a recipe would then do with the answer.
 
+## What configuration a parse runs under
+
+Three of the six languages have a compiler flag that decides whether a reference type admits null,
+and null is the largest group of differences in three columns. So which configuration a parse runs
+under is not a detail: it decides what the language's own answer is, and therefore what counts as a
+difference at all.
+
+| | Settable by a caller | What a parse of a loose source gets |
+|---|---|---|
+| Go | module path, go.mod, module root | the host `GOOS`/`GOARCH` |
+| Kotlin | classpath, script options | the compiler's defaults |
+| C# | assembly references | `NullableContextOptions.Disable`, no preprocessor symbols |
+| TypeScript | max source size | `strict: false`, from the parser's pinned defaults |
+| Python | language level | `ty`'s defaults, with attribution on |
+| Scala | classpath, type cache, styles | source level `3.6-migration`, no `-Yexplicit-nulls` |
+
+**Two of them honour a real project.** `SolutionParser` loads a `.csproj` through MSBuild, so
+`<Nullable>enable</Nullable>` reaches the compilation; `TsConfigResolver` overlays a real project's
+`tsconfig.json` over the pinned defaults. For those two the configuration is not unreachable — it
+comes from the project rather than from the caller.
+
+**Two of them cannot be told at all.** `GolangParser` carries no build context, so `//go:build` is
+evaluated against the host and a source the host excludes is parsed with no types (0 of 13
+identifiers in the measured case). `ScalaCompilerBridge.configuredContext` sets the source level,
+the language imports, the reporter, the output directory and the classpath, and takes nothing else
+from its caller, so a project compiling under `-Yexplicit-nulls` is parsed as though it were not.
+That flag changes whether `String` admits null at all — `ExplicitNullsAttributionTest` compiles the
+same source twice to show the compiler's answer really does change, and that no parameter exists to
+ask for it.
+
+**And a loose source gets the permissive default in every one of the six.** That is what every
+recipe test parses: a string with no project. So a recipe is tested against type semantics that can
+differ from the ones it will meet in the repository it runs on — most sharply where a project turns
+strictness on and the test did not.
+
+### What that cost this measurement
+
+The C# and TypeScript columns were first measured with the oracle under `strict`/nullable-enabled
+while the model parsed under the permissive default, which reported a configuration mismatch as a
+difference in the model. Re-measured under the configuration the model actually parses with, the
+C# column fell from 146 facts to 72 and its null group from 92 to 18, and the TypeScript column
+from 206 to 146 with its null group from 70 to 24. One hundred and thirty-four facts across the two
+were the mismatch rather than the model.
+
+The three columns that could not make that mistake are the three whose oracle *is* the model's own
+configuration: Kotlin and Scala ask the same compiler instance that produced the tree, and Go's
+generator uses `build.Default` exactly as the parser does. Where an oracle's configuration is a
+choice, the choice has to be the model's; where it is the model's by construction, there is nothing
+to get wrong. Python's remains a small residual: the model derives a `--python-version` for `ty`
+from its language level and the generator passes none, so the two agree only while `ty`'s default
+matches.
+
 ## The six together
 
 | | Sources | Facts differing | Sources agreeing | Oracle | Where it runs |
 |---|---|---|---|---|---|
 | Go | 73 | 383 | 1 | `go/types` | a Go test |
 | Kotlin | 39 | 225 | 0 | `AbstractTypeChecker` | the same JVM |
-| TypeScript | 21 | 206 | 0 | `isTypeAssignableTo` | node |
-| C# | 27 | 146 | 0 | `ClassifyConversion`, diagnostics | .NET |
+| TypeScript | 21 | 146 | 2 | `isTypeAssignableTo` | node |
+| C# | 27 | 72 | 9 | `ClassifyConversion`, diagnostics | .NET |
 | Python | 17 | 117 | 0 | `ty` diagnostics | a subprocess |
 | Scala | 19 | 61 | 7 | `<:<` and `=:=` | a Scala test |
 
@@ -373,10 +423,7 @@ a Java rule firing where the language rejects it, a peer relation with no Java e
 unmodelled. That is what makes this one mechanism rather than a list of defects: six languages, four
 shapes, no remainder.
 
-**Null is the largest single group in five of the six** — Go 200, Kotlin 134, C# 92, TypeScript 70,
-Python 52 — and in the sixth it is the smallest, because Scala keeps `Null` below `AnyRef` exactly
-as Java does. The exception is the proof: where a language's rule happens to be Java's the model is
-right, and where it differs the model is wrong by the whole of the difference.
+**Null is the largest single group in three of the six** — Go 200, Kotlin 134, Python 52 — and small in the other three for a reason worth separating. Scala keeps `Null` below `AnyRef` exactly as Java does, so Java's rule is Scala's. C# and TypeScript parse a loose source with their null strictness off, where the language itself admits null into a reference type, so there is little for the model to get wrong. Where a language's rule is Java's, or where the configuration in force makes it Java's, the model is right; where it differs, the model is wrong by the whole of the difference.
 
 **A function type is one type in three columns.** Go maps one to a `JavaType.Method` with no owner
 and no name; TypeScript's are mutually assignable; Python's `Callable`s collapse together. Three

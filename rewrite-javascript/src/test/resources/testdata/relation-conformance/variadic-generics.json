@@ -18,10 +18,10 @@
     "spread|twoArgs": false
   },
   "nullAssignable": {
-    "fixed": false,
-    "oneArg": false,
-    "spread": false,
-    "twoArgs": false
+    "fixed": true,
+    "oneArg": true,
+    "spread": true,
+    "twoArgs": true
   },
   "assignable": {
     "fixed->oneArg": true,

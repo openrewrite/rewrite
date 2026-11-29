@@ -23,11 +23,11 @@
     "fromLibArray|plainArray": true
   },
   "nullAssignable": {
-    "aMap": false,
-    "aString": false,
-    "fromLib": false,
-    "fromLibArray": false,
-    "plainArray": false
+    "aMap": true,
+    "aString": true,
+    "fromLib": true,
+    "fromLibArray": true,
+    "plainArray": true
   },
   "assignable": {
     "aMap->aString": false,

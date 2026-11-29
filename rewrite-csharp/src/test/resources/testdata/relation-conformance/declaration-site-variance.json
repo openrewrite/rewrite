@@ -38,12 +38,12 @@
     "dogInvariant|dogProducer": false
   },
   "nullAssignable": {
-    "animalConsumer": false,
-    "animalInvariant": false,
-    "animalProducer": false,
-    "dogConsumer": false,
-    "dogInvariant": false,
-    "dogProducer": false
+    "animalConsumer": true,
+    "animalInvariant": true,
+    "animalProducer": true,
+    "dogConsumer": true,
+    "dogInvariant": true,
+    "dogProducer": true
   },
   "assignable": {
     "animalConsumer->animalInvariant": false,

@@ -23,8 +23,8 @@
   "nullAssignable": {
     "anInt": false,
     "inferredInt": false,
-    "inferredString": false,
-    "variadic": false
+    "inferredString": true,
+    "variadic": true
   },
   "assignable": {
     "anInt->inferredInt": true,

@@ -23,11 +23,11 @@
     "variadicTuple|withOptional": false
   },
   "nullAssignable": {
-    "pair": false,
-    "plainArray": false,
-    "reversed": false,
-    "variadicTuple": false,
-    "withOptional": false
+    "pair": true,
+    "plainArray": true,
+    "reversed": true,
+    "variadicTuple": true,
+    "withOptional": true
   },
   "assignable": {
     "pair->plainArray": false,
@@ -49,7 +49,7 @@
     "withOptional->pair": false,
     "withOptional->plainArray": false,
     "withOptional->reversed": false,
-    "withOptional->variadicTuple": false
+    "withOptional->variadicTuple": true
   },
   "resolves": {
     "pair.absentMember": "",

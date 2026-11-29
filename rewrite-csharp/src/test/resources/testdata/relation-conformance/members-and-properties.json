@@ -27,11 +27,11 @@
     "throughMethod|throughProperty": false
   },
   "nullAssignable": {
-    "holder": false,
+    "holder": true,
     "throughField": false,
-    "throughIndexer": false,
+    "throughIndexer": true,
     "throughMethod": false,
-    "throughProperty": false
+    "throughProperty": true
   },
   "assignable": {
     "holder->throughField": false,

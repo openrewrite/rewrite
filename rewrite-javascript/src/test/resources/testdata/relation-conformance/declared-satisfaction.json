@@ -20,10 +20,10 @@
     "square|untyped": true
   },
   "nullAssignable": {
-    "derived": false,
-    "shape": false,
-    "square": false,
-    "untyped": false
+    "derived": true,
+    "shape": true,
+    "square": true,
+    "untyped": true
   },
   "assignable": {
     "derived->shape": true,

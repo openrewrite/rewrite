@@ -30,11 +30,11 @@
     "unbounded|valueConstrained": false
   },
   "nullAssignable": {
-    "animal": false,
-    "bounded": false,
-    "dog": false,
-    "unbounded": false,
-    "valueConstrained": false
+    "animal": true,
+    "bounded": true,
+    "dog": true,
+    "unbounded": true,
+    "valueConstrained": true
   },
   "assignable": {
     "animal->bounded": false,

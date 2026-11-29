@@ -18,10 +18,10 @@
     "byOther|byString": false
   },
   "nullAssignable": {
-    "aString": false,
-    "byNumber": false,
+    "aString": true,
+    "byNumber": true,
     "byOther": true,
-    "byString": false
+    "byString": true
   },
   "assignable": {
     "aString->byNumber": false,

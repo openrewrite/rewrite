@@ -23,11 +23,11 @@
     "byAssertion|byGuard": true
   },
   "nullAssignable": {
-    "aNumber": false,
-    "aString": false,
+    "aNumber": true,
+    "aString": true,
     "anything": true,
-    "byAssertion": false,
-    "byGuard": false
+    "byAssertion": true,
+    "byGuard": true
   },
   "assignable": {
     "aNumber->aString": false,

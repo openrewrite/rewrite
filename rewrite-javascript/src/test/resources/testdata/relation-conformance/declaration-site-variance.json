@@ -22,10 +22,10 @@
     "dogConsumer|dogProducer": false
   },
   "nullAssignable": {
-    "animalConsumer": false,
-    "animalProducer": false,
-    "dogConsumer": false,
-    "dogProducer": false
+    "animalConsumer": true,
+    "animalProducer": true,
+    "dogConsumer": true,
+    "dogProducer": true
   },
   "assignable": {
     "animalConsumer->animalProducer": false,

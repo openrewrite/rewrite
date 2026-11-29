@@ -20,10 +20,10 @@
     "merged|viaNamespace": false
   },
   "nullAssignable": {
-    "aNumber": false,
-    "functionReference": false,
-    "merged": false,
-    "viaNamespace": false
+    "aNumber": true,
+    "functionReference": true,
+    "merged": true,
+    "viaNamespace": true
   },
   "assignable": {
     "aNumber->functionReference": false,

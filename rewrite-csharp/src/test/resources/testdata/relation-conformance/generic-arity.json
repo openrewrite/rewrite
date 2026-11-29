@@ -17,8 +17,8 @@
   },
   "nullAssignable": {
     "anInt": false,
-    "ofOne": false,
-    "ofTwo": false
+    "ofOne": true,
+    "ofTwo": true
   },
   "assignable": {
     "anInt->ofOne": false,

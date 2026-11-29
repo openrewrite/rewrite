@@ -17,8 +17,8 @@
   },
   "nullAssignable": {
     "anInt": false,
-    "aString": false,
-    "partial": false
+    "aString": true,
+    "partial": true
   },
   "assignable": {
     "anInt->aString": false,

@@ -30,11 +30,11 @@
     "keywordString|privateField": false
   },
   "nullAssignable": {
-    "frameworkString": false,
-    "fromCollections": false,
-    "fromImmutable": false,
+    "frameworkString": true,
+    "fromCollections": true,
+    "fromImmutable": true,
     "internalField": false,
-    "keywordString": false,
+    "keywordString": true,
     "privateField": false
   },
   "assignable": {

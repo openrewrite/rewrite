@@ -21,10 +21,10 @@
     "fromShadowing|shadowing": false
   },
   "nullAssignable": {
-    "asBase": false,
-    "fromBase": false,
-    "fromShadowing": false,
-    "shadowing": false
+    "asBase": true,
+    "fromBase": true,
+    "fromShadowing": true,
+    "shadowing": true
   },
   "assignable": {
     "asBase->fromBase": true,

@@ -22,10 +22,10 @@
     "throughIndexer|throughProperty": false
   },
   "nullAssignable": {
-    "holder": false,
-    "throughField": false,
+    "holder": true,
+    "throughField": true,
     "throughIndexer": true,
-    "throughProperty": false
+    "throughProperty": true
   },
   "assignable": {
     "holder->throughField": false,

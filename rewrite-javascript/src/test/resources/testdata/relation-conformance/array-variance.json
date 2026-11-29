@@ -20,10 +20,10 @@
     "readOnlyAnimals|readOnlyDogs": false
   },
   "nullAssignable": {
-    "animals": false,
-    "dogs": false,
-    "readOnlyAnimals": false,
-    "readOnlyDogs": false
+    "animals": true,
+    "dogs": true,
+    "readOnlyAnimals": true,
+    "readOnlyDogs": true
   },
   "assignable": {
     "animals->dogs": false,

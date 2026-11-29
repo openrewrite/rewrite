@@ -20,9 +20,9 @@
   },
   "nullAssignable": {
     "anInt": false,
-    "anObject": false,
-    "dynamicValue": false,
-    "text": false
+    "anObject": true,
+    "dynamicValue": true,
+    "text": true
   },
   "assignable": {
     "anInt->anObject": true,

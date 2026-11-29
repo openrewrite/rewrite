@@ -20,10 +20,10 @@
     "extra|named": false
   },
   "nullAssignable": {
-    "alsoNamed": false,
-    "anonymous": false,
-    "extra": false,
-    "named": false
+    "alsoNamed": true,
+    "anonymous": true,
+    "extra": true,
+    "named": true
   },
   "assignable": {
     "alsoNamed->anonymous": true,

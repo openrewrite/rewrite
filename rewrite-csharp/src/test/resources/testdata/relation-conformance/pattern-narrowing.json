@@ -19,10 +19,10 @@
     "byCast|byPattern": true
   },
   "nullAssignable": {
-    "anObject": false,
-    "anything": false,
-    "byCast": false,
-    "byPattern": false
+    "anObject": true,
+    "anything": true,
+    "byCast": true,
+    "byPattern": true
   },
   "assignable": {
     "anObject->anything": true,

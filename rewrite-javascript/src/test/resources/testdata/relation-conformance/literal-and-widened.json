@@ -23,11 +23,11 @@
     "numericLiteral|widened": false
   },
   "nullAssignable": {
-    "aBigInt": false,
-    "aNumber": false,
-    "literal": false,
-    "numericLiteral": false,
-    "widened": false
+    "aBigInt": true,
+    "aNumber": true,
+    "literal": true,
+    "numericLiteral": true,
+    "widened": true
   },
   "assignable": {
     "aBigInt->aNumber": false,

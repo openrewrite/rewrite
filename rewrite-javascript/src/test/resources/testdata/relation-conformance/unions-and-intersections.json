@@ -20,10 +20,10 @@
     "onlyReadable|union": false
   },
   "nullAssignable": {
-    "intersection": false,
-    "narrowerUnion": false,
-    "onlyReadable": false,
-    "union": false
+    "intersection": true,
+    "narrowerUnion": true,
+    "onlyReadable": true,
+    "union": true
   },
   "assignable": {
     "intersection->narrowerUnion": false,

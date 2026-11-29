@@ -32,12 +32,12 @@
     "dogList|readOnlyDogs": false
   },
   "nullAssignable": {
-    "animalArray": false,
-    "animalList": false,
-    "animalSequence": false,
-    "dogArray": false,
-    "dogList": false,
-    "readOnlyDogs": false
+    "animalArray": true,
+    "animalList": true,
+    "animalSequence": true,
+    "dogArray": true,
+    "dogList": true,
+    "readOnlyDogs": true
   },
   "assignable": {
     "animalArray->animalList": false,

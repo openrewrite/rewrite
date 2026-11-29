@@ -30,11 +30,11 @@
     "readable|writable": false
   },
   "nullAssignable": {
-    "anObject": false,
-    "both": false,
-    "derived": false,
-    "readable": false,
-    "writable": false
+    "anObject": true,
+    "both": true,
+    "derived": true,
+    "readable": true,
+    "writable": true
   },
   "assignable": {
     "anObject->both": false,

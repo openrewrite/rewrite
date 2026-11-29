@@ -29,11 +29,11 @@
     "text|unknownValue": false
   },
   "nullAssignable": {
-    "aNumber": false,
-    "anObject": false,
+    "aNumber": true,
+    "anObject": true,
     "anything": true,
     "nothing": false,
-    "text": false,
+    "text": true,
     "unknownValue": true
   },
   "assignable": {

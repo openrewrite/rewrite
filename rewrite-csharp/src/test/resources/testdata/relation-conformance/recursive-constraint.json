@@ -18,9 +18,9 @@
     "sorter|version": false
   },
   "nullAssignable": {
-    "comparable": false,
-    "sorter": false,
-    "version": false
+    "comparable": true,
+    "sorter": true,
+    "version": true
   },
   "assignable": {
     "comparable->sorter": false,

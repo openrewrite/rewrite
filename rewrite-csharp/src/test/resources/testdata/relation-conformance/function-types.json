@@ -25,11 +25,11 @@
     "named|returningVoid": false
   },
   "nullAssignable": {
-    "asynchronous": false,
-    "differing": false,
-    "generic": false,
-    "named": false,
-    "returningVoid": false
+    "asynchronous": true,
+    "differing": true,
+    "generic": true,
+    "named": true,
+    "returningVoid": true
   },
   "assignable": {
     "asynchronous->differing": false,

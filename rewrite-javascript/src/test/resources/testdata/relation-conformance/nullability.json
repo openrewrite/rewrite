@@ -10,29 +10,29 @@
     "absentMember"
   ],
   "identical": {
-    "orBoth|orNull": false,
-    "orBoth|orUndefined": false,
-    "orBoth|text": false,
-    "orNull|orUndefined": false,
-    "orNull|text": false,
-    "orUndefined|text": false
+    "orBoth|orNull": true,
+    "orBoth|orUndefined": true,
+    "orBoth|text": true,
+    "orNull|orUndefined": true,
+    "orNull|text": true,
+    "orUndefined|text": true
   },
   "nullAssignable": {
     "orBoth": true,
     "orNull": true,
-    "orUndefined": false,
-    "text": false
+    "orUndefined": true,
+    "text": true
   },
   "assignable": {
-    "orBoth->orNull": false,
-    "orBoth->orUndefined": false,
-    "orBoth->text": false,
+    "orBoth->orNull": true,
+    "orBoth->orUndefined": true,
+    "orBoth->text": true,
     "orNull->orBoth": true,
-    "orNull->orUndefined": false,
-    "orNull->text": false,
+    "orNull->orUndefined": true,
+    "orNull->text": true,
     "orUndefined->orBoth": true,
-    "orUndefined->orNull": false,
-    "orUndefined->text": false,
+    "orUndefined->orNull": true,
+    "orUndefined->text": true,
     "text->orBoth": true,
     "text->orNull": true,
     "text->orUndefined": true

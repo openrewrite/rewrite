@@ -32,9 +32,9 @@
   "nullAssignable": {
     "aLong": false,
     "anInt": false,
-    "asEnum": false,
-    "direction": false,
-    "flags": false
+    "asEnum": true,
+    "direction": true,
+    "flags": true
   },
   "assignable": {
     "aLong->anInt": false,

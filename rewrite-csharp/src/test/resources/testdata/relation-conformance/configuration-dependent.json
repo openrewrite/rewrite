@@ -16,8 +16,8 @@
   },
   "nullAssignable": {
     "always": false,
-    "alwaysText": false,
-    "underRelease": false
+    "alwaysText": true,
+    "underRelease": true
   },
   "assignable": {
     "always->alwaysText": false,

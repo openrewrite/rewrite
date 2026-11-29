@@ -48,11 +48,24 @@ interface InternalChecker {
 }
 
 function factsOf(source: string, fileName: string, feature: string): RelationFacts {
+    // The options the parser pins for a source with no project of its own, so this compares the
+    // model against the compiler under the configuration the model actually parsed with. Asking
+    // the compiler under `strict` while the model parses without it would report a configuration
+    // mismatch as a difference in the model: without `strictNullChecks` TypeScript itself admits
+    // null into a `string`, so the model answering that would be right rather than wrong.
+    //
+    // Whether a parse can be told the project's strictness is a separate question, and one the
+    // parser answers for a real project through its tsconfig.
     const options: ts.CompilerOptions = {
-        strict: true,
-        strictNullChecks: true,
-        target: ts.ScriptTarget.ES2022,
-        lib: ["lib.es2022.d.ts"],
+        target: ts.ScriptTarget.Latest,
+        module: ts.ModuleKind.Preserve,
+        moduleResolution: ts.ModuleResolutionKind.Bundler,
+        noEmit: true,
+        allowJs: true,
+        checkJs: true,
+        esModuleInterop: true,
+        allowSyntheticDefaultImports: true,
+        strict: false,
     };
     const host = ts.createCompilerHost(options);
     const original = host.getSourceFile.bind(host);

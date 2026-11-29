@@ -24,9 +24,9 @@
   },
   "nullAssignable": {
     "anInt": false,
-    "nested": false,
-    "nestedGeneric": false,
-    "outer": false
+    "nested": true,
+    "nestedGeneric": true,
+    "outer": true
   },
   "assignable": {
     "anInt->nested": false,

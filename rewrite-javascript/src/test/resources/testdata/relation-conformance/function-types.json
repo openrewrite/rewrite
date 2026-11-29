@@ -20,14 +20,14 @@
     "differing|unary": false,
     "nullary|optionalParameter": true,
     "nullary|unary": false,
-    "optionalParameter|unary": false
+    "optionalParameter|unary": true
   },
   "nullAssignable": {
-    "asynchronous": false,
-    "differing": false,
-    "nullary": false,
-    "optionalParameter": false,
-    "unary": false
+    "asynchronous": true,
+    "differing": true,
+    "nullary": true,
+    "optionalParameter": true,
+    "unary": true
   },
   "assignable": {
     "asynchronous->differing": false,
@@ -49,7 +49,7 @@
     "unary->asynchronous": false,
     "unary->differing": false,
     "unary->nullary": false,
-    "unary->optionalParameter": false
+    "unary->optionalParameter": true
   },
   "resolves": {
     "asynchronous.absentMember": "",

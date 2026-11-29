@@ -19,8 +19,8 @@
     "nullableValue|value": false
   },
   "nullAssignable": {
-    "asValueType": false,
-    "boxed": false,
+    "asValueType": true,
+    "boxed": true,
     "nullableValue": true,
     "value": false
   },

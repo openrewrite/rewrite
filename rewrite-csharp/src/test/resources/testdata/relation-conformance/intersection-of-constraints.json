@@ -23,10 +23,10 @@
     "readable|writable": false
   },
   "nullAssignable": {
-    "both": false,
-    "implementation": false,
-    "readable": false,
-    "writable": false
+    "both": true,
+    "implementation": true,
+    "readable": true,
+    "writable": true
   },
   "assignable": {
     "both->implementation": false,
