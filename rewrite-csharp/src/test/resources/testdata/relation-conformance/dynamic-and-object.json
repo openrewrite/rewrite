@@ -60,5 +60,6 @@
     "anObject": "System.Object",
     "dynamicValue": "dynamic",
     "text": "System.String"
-  }
+  },
+  "components": {}
 }

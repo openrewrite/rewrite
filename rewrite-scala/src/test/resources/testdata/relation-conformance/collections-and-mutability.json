@@ -1,8 +1,17 @@
 {
   "feature": "collections-and-mutability",
-  "declarations": ["immutable", "mutableBuffer", "ofString", "seq"],
+  "declarations": ["aString", "anInt", "immutable", "mutableBuffer", "ofString", "seq"],
   "members": ["Probe", "absentMember"],
   "identical": {
+    "aString|anInt": false,
+    "aString|immutable": false,
+    "aString|mutableBuffer": false,
+    "aString|ofString": false,
+    "aString|seq": false,
+    "anInt|immutable": false,
+    "anInt|mutableBuffer": false,
+    "anInt|ofString": false,
+    "anInt|seq": false,
     "immutable|mutableBuffer": false,
     "immutable|ofString": false,
     "immutable|seq": false,
@@ -11,26 +20,50 @@
     "ofString|seq": false
   },
   "nullAssignable": {
+    "aString": true,
+    "anInt": false,
     "immutable": true,
     "mutableBuffer": true,
     "ofString": true,
     "seq": true
   },
   "assignable": {
+    "aString->anInt": false,
+    "aString->immutable": false,
+    "aString->mutableBuffer": false,
+    "aString->ofString": false,
+    "aString->seq": false,
+    "anInt->aString": false,
+    "anInt->immutable": false,
+    "anInt->mutableBuffer": false,
+    "anInt->ofString": false,
+    "anInt->seq": false,
+    "immutable->aString": false,
+    "immutable->anInt": false,
     "immutable->mutableBuffer": false,
     "immutable->ofString": false,
     "immutable->seq": true,
+    "mutableBuffer->aString": false,
+    "mutableBuffer->anInt": false,
     "mutableBuffer->immutable": false,
     "mutableBuffer->ofString": false,
     "mutableBuffer->seq": false,
+    "ofString->aString": false,
+    "ofString->anInt": false,
     "ofString->immutable": false,
     "ofString->mutableBuffer": false,
     "ofString->seq": false,
+    "seq->aString": false,
+    "seq->anInt": false,
     "seq->immutable": false,
     "seq->mutableBuffer": false,
     "seq->ofString": false
   },
   "resolves": {
+    "aString.Probe": "",
+    "aString.absentMember": "",
+    "anInt.Probe": "",
+    "anInt.absentMember": "",
     "immutable.Probe": "",
     "immutable.absentMember": "",
     "mutableBuffer.Probe": "",
@@ -41,15 +74,25 @@
     "seq.absentMember": ""
   },
   "shapes": {
+    "aString": "class",
+    "anInt": "value-class",
     "immutable": "parameterized/1",
     "mutableBuffer": "parameterized/1",
     "ofString": "parameterized/1",
     "seq": "parameterized/1"
   },
   "names": {
+    "aString": "java.lang.String",
+    "anInt": "scala.Int",
     "immutable": "scala.collection.immutable.List",
     "mutableBuffer": "scala.collection.mutable.Buffer",
     "ofString": "scala.collection.immutable.List",
     "seq": "scala.collection.immutable.Seq"
+  },
+  "components": {
+    "immutable": ["anInt"],
+    "mutableBuffer": ["anInt"],
+    "ofString": ["aString"],
+    "seq": ["anInt"]
   }
 }

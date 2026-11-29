@@ -193,6 +193,46 @@ def name_of(annotation: Optional[str]) -> str:
     return ""
 
 
+def components_of(annotation: Optional[str], annotated: dict) -> Optional[list[str]]:
+    """What a declaration's type holds, each named by a declaration annotated the same way.
+
+    Read from the annotation's syntax, and matched on the annotation text rather than on a checker's
+    type: ty reports types as text, so there is nothing to compare structurally. Textual equality is
+    sound here only because both spellings come from the same file, where one spelling means one
+    type; it would not be sound across files.
+    """
+    if annotation is None:
+        return None
+    try:
+        node = ast.parse(annotation, mode="eval").body
+    except SyntaxError:
+        return None
+    if not isinstance(node, ast.Subscript):
+        return None
+    # Only a real generic container's subscript holds type components. A typing wrapper's does not:
+    # Annotated's second element is metadata, Callable's first is a parameter list, and Literal's
+    # are values — counting those as components would report the count of my own reading.
+    head = node.value
+    container = head.id if isinstance(head, ast.Name) else (
+        head.attr if isinstance(head, ast.Attribute) else "")
+    if container not in {"list", "dict", "set", "frozenset", "tuple", "type", "Sequence",
+                         "Mapping", "Iterable", "Iterator", "Collection", "AbstractSet"}:
+        return None
+    parts = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+    # tuple[X, ...] holds one type and an ellipsis, which is not one.
+    parts = [part for part in parts if not (isinstance(part, ast.Constant) and part.value is Ellipsis)]
+    spellings = [ast.unparse(part) for part in parts]
+    named = []
+    for spelling in spellings:
+        match = ""
+        for candidate, text in annotated.items():
+            if text is not None and text.strip() == spelling.strip():
+                match = candidate
+                break
+        named.append(match)
+    return named
+
+
 def facts_of(ty: str, source: str, feature: str) -> dict:
     annotated = annotations_of(source)
     names = list(annotated)
@@ -227,6 +267,8 @@ def facts_of(ty: str, source: str, feature: str) -> dict:
                    if shape_of(annotated[name])},
         "names": {name: name_of(annotated[name]) for name in names
                   if name_of(annotated[name])},
+        "components": {name: components_of(annotated[name], annotated) for name in names
+                       if components_of(annotated[name], annotated)},
         "members": members,
         "identical": {},
         "nullAssignable": {},

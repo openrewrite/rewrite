@@ -1,34 +1,68 @@
 {
   "feature": "collection-variance",
   "declarations": [
+    "a_dog",
     "a_tuple",
+    "an_animal",
     "animal_sequence",
     "animals",
     "dog_sequence",
     "dogs"
   ],
   "shapes": {
+    "a_dog": "class",
     "a_tuple": "parameterized/2",
+    "an_animal": "class",
     "animal_sequence": "parameterized/1",
     "animals": "parameterized/1",
     "dog_sequence": "parameterized/1",
     "dogs": "parameterized/1"
   },
   "names": {
+    "a_dog": "Dog",
     "a_tuple": "tuple",
+    "an_animal": "Animal",
     "animal_sequence": "Sequence",
     "animals": "list",
     "dog_sequence": "Sequence",
     "dogs": "list"
   },
+  "components": {
+    "a_tuple": [
+      "a_dog"
+    ],
+    "animal_sequence": [
+      "an_animal"
+    ],
+    "animals": [
+      "an_animal"
+    ],
+    "dog_sequence": [
+      "a_dog"
+    ],
+    "dogs": [
+      "a_dog"
+    ]
+  },
   "members": [
     "absent_member"
   ],
   "identical": {
+    "a_dog|a_tuple": false,
+    "a_dog|an_animal": false,
+    "a_dog|animal_sequence": false,
+    "a_dog|animals": false,
+    "a_dog|dog_sequence": false,
+    "a_dog|dogs": false,
+    "a_tuple|an_animal": false,
     "a_tuple|animal_sequence": false,
     "a_tuple|animals": false,
     "a_tuple|dog_sequence": false,
     "a_tuple|dogs": false,
+    "an_animal|animal_sequence": false,
+    "an_animal|animals": false,
+    "an_animal|dog_sequence": false,
+    "an_animal|dogs": false,
     "animal_sequence|animals": true,
     "animal_sequence|dog_sequence": true,
     "animal_sequence|dogs": true,
@@ -37,36 +71,62 @@
     "dog_sequence|dogs": true
   },
   "nullAssignable": {
+    "a_dog": false,
     "a_tuple": false,
+    "an_animal": false,
     "animal_sequence": false,
     "animals": false,
     "dog_sequence": false,
     "dogs": false
   },
   "assignable": {
+    "a_dog->a_tuple": false,
+    "a_dog->an_animal": true,
+    "a_dog->animal_sequence": false,
+    "a_dog->animals": false,
+    "a_dog->dog_sequence": false,
+    "a_dog->dogs": false,
+    "a_tuple->a_dog": false,
+    "a_tuple->an_animal": false,
     "a_tuple->animal_sequence": true,
     "a_tuple->animals": false,
     "a_tuple->dog_sequence": true,
     "a_tuple->dogs": false,
+    "an_animal->a_dog": false,
+    "an_animal->a_tuple": false,
+    "an_animal->animal_sequence": false,
+    "an_animal->animals": false,
+    "an_animal->dog_sequence": false,
+    "an_animal->dogs": false,
+    "animal_sequence->a_dog": false,
     "animal_sequence->a_tuple": false,
+    "animal_sequence->an_animal": false,
     "animal_sequence->animals": true,
     "animal_sequence->dog_sequence": true,
     "animal_sequence->dogs": true,
+    "animals->a_dog": false,
     "animals->a_tuple": false,
+    "animals->an_animal": false,
     "animals->animal_sequence": true,
     "animals->dog_sequence": false,
     "animals->dogs": false,
+    "dog_sequence->a_dog": false,
     "dog_sequence->a_tuple": false,
+    "dog_sequence->an_animal": false,
     "dog_sequence->animal_sequence": true,
     "dog_sequence->animals": true,
     "dog_sequence->dogs": true,
+    "dogs->a_dog": false,
     "dogs->a_tuple": false,
+    "dogs->an_animal": false,
     "dogs->animal_sequence": true,
     "dogs->animals": false,
     "dogs->dog_sequence": true
   },
   "resolves": {
+    "a_dog.absent_member": "",
     "a_tuple.absent_member": "",
+    "an_animal.absent_member": "",
     "animal_sequence.absent_member": "",
     "animals.absent_member": "",
     "dog_sequence.absent_member": "",

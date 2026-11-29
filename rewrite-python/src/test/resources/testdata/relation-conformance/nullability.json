@@ -16,6 +16,7 @@
     "a_str": "str",
     "an_int": "int"
   },
+  "components": {},
   "members": [
     "absent_member"
   ],

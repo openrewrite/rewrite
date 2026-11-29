@@ -12,6 +12,7 @@
     "throughIndexer": "unknown",
     "throughProperty": "primitive"
   },
+  "components": {},
   "names": {
     "holder": "Holder"
   },

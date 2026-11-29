@@ -21,6 +21,7 @@
     "a_float": "float",
     "an_int": "int"
   },
+  "components": {},
   "members": [
     "absent_member"
   ],

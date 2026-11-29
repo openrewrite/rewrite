@@ -18,6 +18,7 @@
     "a_dog": "Dog",
     "an_animal": "Animal"
   },
+  "components": {},
   "members": [
     "absent_member",
     "held"

@@ -18,6 +18,7 @@
     "by_str": "str",
     "celsius": "Celsius"
   },
+  "components": {},
   "members": [
     "__add__",
     "__float__",

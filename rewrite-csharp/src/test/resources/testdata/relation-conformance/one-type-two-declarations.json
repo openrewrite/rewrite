@@ -49,5 +49,6 @@
     "anInt": "System.Int32",
     "aString": "System.String",
     "partial": "Partial"
-  }
+  },
+  "components": {}
 }

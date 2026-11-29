@@ -7,3 +7,5 @@ object Probe:
   val mutableBuffer: mutable.Buffer[Int] = mutable.Buffer()
   val seq: Seq[Int] = Nil
   val ofString: List[String] = Nil
+  val anInt: Int = 1
+  val aString: String = ""

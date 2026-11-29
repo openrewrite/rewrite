@@ -114,5 +114,6 @@
     "derived": "Derived",
     "readable": "IReadable",
     "writable": "IWritable"
-  }
+  },
+  "components": {}
 }

@@ -12,3 +12,5 @@ asynchronous: Callable[[str], Awaitable[int]] = None  # type: ignore[assignment]
 def free(value: int) -> int: return value
 
 reference: Callable[[int], int] = free
+a_str: str = ""
+an_int: int = 1

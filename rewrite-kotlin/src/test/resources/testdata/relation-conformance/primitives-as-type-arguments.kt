@@ -6,3 +6,5 @@ val stringList: List<String> = listOf()
 val anInt: Int = 1
 val intArray: IntArray = intArrayOf()
 val boxedArray: Array<Int> = arrayOf()
+val aString: String = ""
+val aBoxedInt: Int? = 1

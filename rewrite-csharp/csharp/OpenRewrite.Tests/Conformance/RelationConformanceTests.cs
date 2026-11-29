@@ -68,6 +68,14 @@ public class RelationConformanceTests
         /// author writes into a TypeMatcher after reading the source rather than the model.
         /// </summary>
         [JsonPropertyName("names")] public SortedDictionary<string, string> Names { get; init; } = new();
+
+        /// <summary>
+        /// What each declaration's type holds — a type argument, an array's element — named by a
+        /// declaration identical to it rather than written out, so the comparison stays off the
+        /// notation each side writes types in. A shape says a kind and an arity and nothing about
+        /// contents, so without this a List&lt;string&gt; stored as a List&lt;object&gt; agrees.
+        /// </summary>
+        [JsonPropertyName("components")] public SortedDictionary<string, List<string>> Components { get; init; } = new();
     }
 
     private static readonly JsonSerializerOptions Json = new()
@@ -127,6 +135,7 @@ public class RelationConformanceTests
         Assert.Equal(expected.Locals, actual.Locals);
         Assert.Equal(expected.Shapes, actual.Shapes);
         Assert.Equal(expected.Names, actual.Names);
+        Assert.Equal(expected.Components, actual.Components);
     }
 
     private static RelationFacts FactsOf(string source, string fileName, string feature)
@@ -178,7 +187,8 @@ public class RelationConformanceTests
             Members = members.ToList(),
             Locals = LocalsOf(model, declared),
             Shapes = ShapesOf(declared),
-            Names = NamesOf(declared)
+            Names = NamesOf(declared),
+            Components = ComponentsOf(declared)
         };
 
         var acceptsNull = NullAcceptance(compilation, source, declared);
@@ -225,6 +235,33 @@ public class RelationConformanceTests
     private static readonly SymbolDisplayFormat QualifiedName = new(
         globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Omitted,
         typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces);
+
+    private static SortedDictionary<string, List<string>> ComponentsOf(
+        SortedDictionary<string, ITypeSymbol> declared)
+    {
+        var components = new SortedDictionary<string, List<string>>();
+        foreach (var (name, type) in declared)
+        {
+            var parts = type switch
+            {
+                IArrayTypeSymbol array => new List<ITypeSymbol> { array.ElementType },
+                INamedTypeSymbol named when named.TypeArguments.Length > 0 =>
+                    named.TypeArguments.ToList(),
+                _ => new List<ITypeSymbol>()
+            };
+            if (parts.Count == 0)
+            {
+                continue;
+            }
+            // A component no declaration names is the empty string: the consumer skips it rather
+            // than guessing, since there is nothing to compare it against.
+            components[name] = parts
+                .Select(part => declared.FirstOrDefault(pair =>
+                    SymbolEqualityComparer.IncludeNullability.Equals(part, pair.Value)).Key ?? "")
+                .ToList();
+        }
+        return components;
+    }
 
     private static SortedDictionary<string, string> NamesOf(
         SortedDictionary<string, ITypeSymbol> declared)

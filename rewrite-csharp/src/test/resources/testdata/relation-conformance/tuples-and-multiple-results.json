@@ -75,5 +75,23 @@
   "names": {
     "anInt": "System.Int32",
     "referenceTuple": "System.Tuple"
+  },
+  "components": {
+    "named": [
+      "anInt",
+      ""
+    ],
+    "referenceTuple": [
+      "anInt",
+      ""
+    ],
+    "reversed": [
+      "",
+      "anInt"
+    ],
+    "unnamed": [
+      "anInt",
+      ""
+    ]
   }
 }

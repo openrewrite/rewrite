@@ -35,6 +35,8 @@ import org.jetbrains.kotlin.fir.types.ConeInferenceContext;
 import org.jetbrains.kotlin.fir.types.ConeFlexibleType;
 import org.jetbrains.kotlin.fir.types.ConeIntersectionType;
 import org.jetbrains.kotlin.fir.types.ConeTypeParameterType;
+import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection;
+import org.jetbrains.kotlin.fir.types.ConeTypeProjection;
 import org.jetbrains.kotlin.fir.types.ConeKotlinType;
 import org.jetbrains.kotlin.fir.types.FirTypeUtilsKt;
 import org.jetbrains.kotlin.fir.types.TypeComponentsKt;
@@ -262,6 +264,59 @@ class KotlinRelationConformanceTest {
                 }
             }
 
+            // What each declaration's type holds. A shape says a kind and an arity and nothing
+            // about contents, so a List<String> stored as a List<Any> agrees on both; each
+            // component is therefore named by a declaration the compiler calls the same type.
+            for (Map.Entry<String, ConeKotlinType> each : compiler.entrySet()) {
+                JavaType stored = model.get(each.getKey());
+                if (stored == null) {
+                    continue;
+                }
+                List<ConeKotlinType> compilerParts = componentsOf(each.getValue());
+                List<JavaType> modelParts = componentsOf(stored);
+                if (compilerParts.isEmpty()) {
+                    continue;
+                }
+                if (compilerParts.size() != modelParts.size()) {
+                    divergences.add(("  %s holds %d component types to the compiler and %d to the "
+                                     + "model%n      stored as %s").formatted(each.getKey(),
+                            compilerParts.size(), modelParts.size(), describe(stored)));
+                    continue;
+                }
+                int nameable = 0;
+                int compared = 0;
+                for (int index = 0; index < compilerParts.size(); index++) {
+                    String named = null;
+                    for (Map.Entry<String, ConeKotlinType> candidate : compiler.entrySet()) {
+                        if (AbstractTypeChecker.INSTANCE.equalTypes(context, compilerParts.get(index),
+                                candidate.getValue(), false, false)) {
+                            named = candidate.getKey();
+                            break;
+                        }
+                    }
+                    if (named == null) {
+                        continue;
+                    }
+                    nameable++;
+                    JavaType expected = model.get(named);
+                    if (expected == null) {
+                        continue;
+                    }
+                    compared++;
+                    if (!TypeUtils.isOfType(expected, modelParts.get(index))) {
+                        divergences.add(("  component %d of %s is the type of %s to the compiler, "
+                                         + "another type to the model%n      holds %s%n      %s is %s")
+                                .formatted(index, each.getKey(), named,
+                                        describe(modelParts.get(index)), named, describe(expected)));
+                    }
+                }
+                if (compared == 0) {
+                    divergences.add(("  %s holds component types that no declaration names, so "
+                                     + "none could be compared — the source needs a declaration "
+                                     + "of each").formatted(each.getKey()));
+                }
+            }
+
             List<String> names = new ArrayList<>(compiler.keySet());
             for (int i = 0; i < names.size(); i++) {
                 for (int j = 0; j < names.size(); j++) {
@@ -406,6 +461,34 @@ class KotlinRelationConformanceTest {
             }
         }
         return " [stored type faithful]";
+    }
+
+    /** What a type holds: its type arguments, with a star projection skipped as unnameable. */
+    private static List<ConeKotlinType> componentsOf(ConeKotlinType type) {
+        if (!(type instanceof ConeClassLikeType)) {
+            return List.of();
+        }
+        List<ConeKotlinType> parts = new ArrayList<>();
+        for (ConeTypeProjection projection : ((ConeClassLikeType) type).getTypeArguments()) {
+            if (projection instanceof ConeKotlinType) {
+                parts.add((ConeKotlinType) projection);
+            } else if (projection instanceof ConeKotlinTypeProjection) {
+                parts.add(((ConeKotlinTypeProjection) projection).getType());
+            } else {
+                return List.of();
+            }
+        }
+        return parts;
+    }
+
+    private static List<JavaType> componentsOf(JavaType type) {
+        if (type instanceof JavaType.Parameterized) {
+            return new ArrayList<>(((JavaType.Parameterized) type).getTypeParameters());
+        }
+        if (type instanceof JavaType.Array) {
+            return List.of(((JavaType.Array) type).getElemType());
+        }
+        return List.of();
     }
 
     private static Map<String, JavaType> modelTypes(String text, String name) {

@@ -18,6 +18,7 @@
     "diamond": "Diamond",
     "left": "Left"
   },
+  "components": {},
   "members": [
     "absent_member",
     "held"

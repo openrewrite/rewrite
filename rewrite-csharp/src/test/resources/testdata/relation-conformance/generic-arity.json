@@ -49,5 +49,14 @@
     "anInt": "System.Int32",
     "ofOne": "Holder",
     "ofTwo": "Holder"
+  },
+  "components": {
+    "ofOne": [
+      "anInt"
+    ],
+    "ofTwo": [
+      "anInt",
+      "anInt"
+    ]
   }
 }

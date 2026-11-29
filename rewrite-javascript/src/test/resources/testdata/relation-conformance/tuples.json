@@ -1,6 +1,8 @@
 {
   "feature": "tuples",
   "declarations": [
+    "aNumber",
+    "aString",
     "pair",
     "plainArray",
     "reversed",
@@ -8,11 +10,34 @@
     "withOptional"
   ],
   "shapes": {
+    "aNumber": "primitive",
+    "aString": "primitive",
     "pair": "tuple/2",
     "plainArray": "array",
     "reversed": "tuple/2",
     "variadicTuple": "tuple/2",
     "withOptional": "tuple/2"
+  },
+  "components": {
+    "pair": [
+      "aString",
+      "aNumber"
+    ],
+    "plainArray": [
+      "aString"
+    ],
+    "reversed": [
+      "aNumber",
+      "aString"
+    ],
+    "variadicTuple": [
+      "aString",
+      "aNumber"
+    ],
+    "withOptional": [
+      "aString",
+      "aNumber"
+    ]
   },
   "names": {
     "plainArray": "Array"
@@ -21,6 +46,17 @@
     "absentMember"
   ],
   "identical": {
+    "aNumber|aString": false,
+    "aNumber|pair": false,
+    "aNumber|plainArray": false,
+    "aNumber|reversed": false,
+    "aNumber|variadicTuple": false,
+    "aNumber|withOptional": false,
+    "aString|pair": false,
+    "aString|plainArray": false,
+    "aString|reversed": false,
+    "aString|variadicTuple": false,
+    "aString|withOptional": false,
     "pair|plainArray": false,
     "pair|reversed": false,
     "pair|variadicTuple": false,
@@ -33,6 +69,8 @@
     "variadicTuple|withOptional": false
   },
   "nullAssignable": {
+    "aNumber": true,
+    "aString": true,
     "pair": true,
     "plainArray": true,
     "reversed": true,
@@ -40,28 +78,52 @@
     "withOptional": true
   },
   "assignable": {
+    "aNumber->aString": false,
+    "aNumber->pair": false,
+    "aNumber->plainArray": false,
+    "aNumber->reversed": false,
+    "aNumber->variadicTuple": false,
+    "aNumber->withOptional": false,
+    "aString->aNumber": false,
+    "aString->pair": false,
+    "aString->plainArray": false,
+    "aString->reversed": false,
+    "aString->variadicTuple": false,
+    "aString->withOptional": false,
+    "pair->aNumber": false,
+    "pair->aString": false,
     "pair->plainArray": false,
     "pair->reversed": false,
     "pair->variadicTuple": true,
     "pair->withOptional": true,
+    "plainArray->aNumber": false,
+    "plainArray->aString": false,
     "plainArray->pair": false,
     "plainArray->reversed": false,
     "plainArray->variadicTuple": false,
     "plainArray->withOptional": false,
+    "reversed->aNumber": false,
+    "reversed->aString": false,
     "reversed->pair": false,
     "reversed->plainArray": false,
     "reversed->variadicTuple": false,
     "reversed->withOptional": false,
+    "variadicTuple->aNumber": false,
+    "variadicTuple->aString": false,
     "variadicTuple->pair": false,
     "variadicTuple->plainArray": false,
     "variadicTuple->reversed": false,
     "variadicTuple->withOptional": false,
+    "withOptional->aNumber": false,
+    "withOptional->aString": false,
     "withOptional->pair": false,
     "withOptional->plainArray": false,
     "withOptional->reversed": false,
     "withOptional->variadicTuple": true
   },
   "resolves": {
+    "aNumber.absentMember": "",
+    "aString.absentMember": "",
     "pair.absentMember": "",
     "plainArray.absentMember": "",
     "reversed.absentMember": "",

@@ -75,5 +75,6 @@
     "left": "Left",
     "reference": "Reference",
     "right": "Right"
-  }
+  },
+  "components": {}
 }

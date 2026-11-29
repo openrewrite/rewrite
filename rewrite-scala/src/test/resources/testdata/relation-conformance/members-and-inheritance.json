@@ -63,5 +63,7 @@
     "fromMethod": "scala.Int",
     "shadowing": "Shadowing",
     "withMixin": "WithMixin"
+  },
+  "components": {
   }
 }

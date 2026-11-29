@@ -13,4 +13,6 @@ class Probe
     List<Animal> animalList;
     IReadOnlyList<Dog> readOnlyDogs;
     IEnumerable<Animal> animalSequence;
+    Animal anAnimal;
+    Dog aDog;
 }

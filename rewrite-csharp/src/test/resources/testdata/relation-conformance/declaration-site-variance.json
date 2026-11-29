@@ -1,6 +1,8 @@
 {
   "feature": "declaration-site-variance",
   "declarations": [
+    "aDog",
+    "anAnimal",
     "animalConsumer",
     "animalInvariant",
     "animalProducer",
@@ -21,6 +23,19 @@
     "Take"
   ],
   "identical": {
+    "aDog|anAnimal": false,
+    "aDog|animalConsumer": false,
+    "aDog|animalInvariant": false,
+    "aDog|animalProducer": false,
+    "aDog|dogConsumer": false,
+    "aDog|dogInvariant": false,
+    "aDog|dogProducer": false,
+    "anAnimal|animalConsumer": false,
+    "anAnimal|animalInvariant": false,
+    "anAnimal|animalProducer": false,
+    "anAnimal|dogConsumer": false,
+    "anAnimal|dogInvariant": false,
+    "anAnimal|dogProducer": false,
     "animalConsumer|animalInvariant": false,
     "animalConsumer|animalProducer": false,
     "animalConsumer|dogConsumer": false,
@@ -38,6 +53,8 @@
     "dogInvariant|dogProducer": false
   },
   "nullAssignable": {
+    "aDog": true,
+    "anAnimal": true,
     "animalConsumer": true,
     "animalInvariant": true,
     "animalProducer": true,
@@ -46,31 +63,57 @@
     "dogProducer": true
   },
   "assignable": {
+    "aDog->anAnimal": true,
+    "aDog->animalConsumer": false,
+    "aDog->animalInvariant": false,
+    "aDog->animalProducer": false,
+    "aDog->dogConsumer": false,
+    "aDog->dogInvariant": false,
+    "aDog->dogProducer": false,
+    "anAnimal->aDog": false,
+    "anAnimal->animalConsumer": false,
+    "anAnimal->animalInvariant": false,
+    "anAnimal->animalProducer": false,
+    "anAnimal->dogConsumer": false,
+    "anAnimal->dogInvariant": false,
+    "anAnimal->dogProducer": false,
+    "animalConsumer->aDog": false,
+    "animalConsumer->anAnimal": false,
     "animalConsumer->animalInvariant": false,
     "animalConsumer->animalProducer": false,
     "animalConsumer->dogConsumer": true,
     "animalConsumer->dogInvariant": false,
     "animalConsumer->dogProducer": false,
+    "animalInvariant->aDog": false,
+    "animalInvariant->anAnimal": false,
     "animalInvariant->animalConsumer": false,
     "animalInvariant->animalProducer": false,
     "animalInvariant->dogConsumer": false,
     "animalInvariant->dogInvariant": false,
     "animalInvariant->dogProducer": false,
+    "animalProducer->aDog": false,
+    "animalProducer->anAnimal": false,
     "animalProducer->animalConsumer": false,
     "animalProducer->animalInvariant": false,
     "animalProducer->dogConsumer": false,
     "animalProducer->dogInvariant": false,
     "animalProducer->dogProducer": false,
+    "dogConsumer->aDog": false,
+    "dogConsumer->anAnimal": false,
     "dogConsumer->animalConsumer": false,
     "dogConsumer->animalInvariant": false,
     "dogConsumer->animalProducer": false,
     "dogConsumer->dogInvariant": false,
     "dogConsumer->dogProducer": false,
+    "dogInvariant->aDog": false,
+    "dogInvariant->anAnimal": false,
     "dogInvariant->animalConsumer": false,
     "dogInvariant->animalInvariant": false,
     "dogInvariant->animalProducer": false,
     "dogInvariant->dogConsumer": false,
     "dogInvariant->dogProducer": false,
+    "dogProducer->aDog": false,
+    "dogProducer->anAnimal": false,
     "dogProducer->animalConsumer": false,
     "dogProducer->animalInvariant": false,
     "dogProducer->animalProducer": true,
@@ -78,6 +121,26 @@
     "dogProducer->dogInvariant": false
   },
   "resolves": {
+    "aDog.AbsentMember": "",
+    "aDog.Animal": "",
+    "aDog.Dog": "",
+    "aDog.Held": "",
+    "aDog.IConsumer": "",
+    "aDog.IInvariant": "",
+    "aDog.IProducer": "",
+    "aDog.Probe": "",
+    "aDog.Produce": "",
+    "aDog.Take": "",
+    "anAnimal.AbsentMember": "",
+    "anAnimal.Animal": "",
+    "anAnimal.Dog": "",
+    "anAnimal.Held": "",
+    "anAnimal.IConsumer": "",
+    "anAnimal.IInvariant": "",
+    "anAnimal.IProducer": "",
+    "anAnimal.Probe": "",
+    "anAnimal.Produce": "",
+    "anAnimal.Take": "",
     "animalConsumer.AbsentMember": "",
     "animalConsumer.Animal": "",
     "animalConsumer.Dog": "",
@@ -141,6 +204,8 @@
   },
   "locals": {},
   "shapes": {
+    "aDog": "class",
+    "anAnimal": "class",
     "animalConsumer": "parameterized/1",
     "animalInvariant": "parameterized/1",
     "animalProducer": "parameterized/1",
@@ -149,11 +214,33 @@
     "dogProducer": "parameterized/1"
   },
   "names": {
+    "aDog": "Dog",
+    "anAnimal": "Animal",
     "animalConsumer": "IConsumer",
     "animalInvariant": "IInvariant",
     "animalProducer": "IProducer",
     "dogConsumer": "IConsumer",
     "dogInvariant": "IInvariant",
     "dogProducer": "IProducer"
+  },
+  "components": {
+    "animalConsumer": [
+      "anAnimal"
+    ],
+    "animalInvariant": [
+      "anAnimal"
+    ],
+    "animalProducer": [
+      "anAnimal"
+    ],
+    "dogConsumer": [
+      "aDog"
+    ],
+    "dogInvariant": [
+      "aDog"
+    ],
+    "dogProducer": [
+      "aDog"
+    ]
   }
 }

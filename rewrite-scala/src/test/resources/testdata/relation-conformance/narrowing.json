@@ -111,5 +111,7 @@
     "byCast": "java.lang.String",
     "byIntMatch": "scala.Int",
     "byMatch": "java.lang.String"
+  },
+  "components": {
   }
 }

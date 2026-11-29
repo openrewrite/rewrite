@@ -21,3 +21,4 @@ object Probe:
   val left: Left = Left(1)
   val right: Right = Right(1)
   val reference: Int => Int = free
+  val anInt: Int = 1

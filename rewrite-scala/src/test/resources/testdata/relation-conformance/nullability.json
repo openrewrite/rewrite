@@ -51,5 +51,8 @@
     "anInt": "scala.Int",
     "anOption": "scala.Option",
     "orNull": ""
+  },
+  "components": {
+    "anOption": ["aString"]
   }
 }

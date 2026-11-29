@@ -73,5 +73,10 @@
     "bounded": "Bounded",
     "lower": "Lower",
     "upper": "Upper"
+  },
+  "components": {
+    "bounded": [""],
+    "lower": ["anAnimal"],
+    "upper": ["aDog"]
   }
 }

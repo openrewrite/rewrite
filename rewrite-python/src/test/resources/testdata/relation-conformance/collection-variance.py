@@ -10,3 +10,5 @@ animals: list[Animal] = []
 dog_sequence: Sequence[Dog] = []
 animal_sequence: Sequence[Animal] = []
 a_tuple: tuple[Dog, ...] = ()
+a_dog: Dog = Dog()
+an_animal: Animal = Animal()

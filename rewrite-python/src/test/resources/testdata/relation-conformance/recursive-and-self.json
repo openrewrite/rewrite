@@ -15,6 +15,7 @@
     "comparable": "Comparable",
     "fluent": "Fluent"
   },
+  "components": {},
   "members": [
     "absent_member",
     "items",

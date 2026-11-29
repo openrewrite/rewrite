@@ -617,25 +617,45 @@ arity. Each component — a slice's element, a map's key and value, a type argum
 named by a declaration identical to it, the same way a narrowed local binding is, which keeps the
 comparison off the notation each side writes types in.
 
-| | Component count differs | Component type differs | Held components no declaration names |
-|---|---|---|---|
-| Java (control) | 0 | 0 | 0 |
-| Go | 3 | 0 | 0 |
+| | Component count differs | Component type differs |
+|---|---|---|
+| Java (control) | 0 | 0 |
+| Kotlin | 0 | 5 |
+| TypeScript | 4 | 0 |
+| Python | 2 | 2 |
+| Go | 3 | 0 |
+| C# | 0 | 0 |
+| Scala | 0 | 0 |
 
-Go's three are pointers: `*T` holds one component to `go/types` and none to the model, which stores
-the pointee's class directly because there is no pointer node. Everything else Go holds survives —
-a map keeps its key and value, a channel its element, a slice its element — which is the same
-result as its names and its shapes, and the reason Go's divergences are rules applied to faithful
-types rather than types it could not store.
+The control finds nothing, which is what makes the rest readable. What the others lose is each a
+thing the shape check could not see, because the kind and the arity were right:
 
-The check is verified by its own vacuity guard rather than by passing. A component can only be
-compared where some declaration shares its type, and on the first run the control compared
-**nothing**: nineteen declarations across seven sources held components that no declaration named,
-and the check reported success. Those sources now declare their component types. A wildcard or a
-type variable is exempt, because no declaration can have that type and its absence is not a gap.
+- **Kotlin loses a use-site projection and a nullable argument.** `Box<out Animal>`, `Box<in Dog>`,
+  `Array<out Int>` and `List<out Number>` hold the projected type to the compiler and another to the
+  model, and `List<Int?>` holds `Int?` to the compiler and a type that is not `Int?` to the model.
+  The variance and the nullability both live on the argument, and neither survives.
+- **A TypeScript tuple holds nothing.** `[string, number]` has two components to the checker and
+  none to the model, which agrees with the shape finding that a tuple has no node.
+- **Python loses a tuple's components too**, and stores `Sequence[Animal]`'s argument as `Unknown`.
+- **A Go pointer holds nothing**, because the model stores the pointee's class directly. Everything
+  else Go holds survives: a map keeps its key and value, a channel its element, a slice its element.
 
-Java and Go are done. The other five columns compare shapes but not contents, so a right-kinded type
-holding the wrong thing still passes there.
+C# and Scala lose nothing here, which is worth saying beside their shape results — both store the
+*contents* of a type faithfully while failing to store the type's own kind.
+
+The check is verified by its own vacuity rather than by passing, and that mattered: a component can
+only be compared where some declaration shares its type, and on first run the control compared
+**nothing at all** — nineteen declarations across seven sources held components no declaration
+named, and the check reported success. Kotlin's first run was vacuous in all twelve of its sources
+with components. Every corpus now declares the types its components are, and a source that holds a
+nameable component none of its declarations reach fails rather than passing quietly. A wildcard, a
+type variable and a star projection are exempt, since no declaration can have those types.
+
+Two of my own readings were corrected rather than counted. Python's component extraction first took
+every element of a subscript, so `Annotated[str, "note"]` was read as holding two types and
+`Callable[[int], str]` likewise — ten of its twelve count divergences were that, and only a real
+generic container's subscript is read now.
+
 
 ## Not yet measured
 
@@ -644,10 +664,10 @@ consults before deciding. Nothing yet checks that the tree a recipe produces pri
 compiler accepts, which is where a wrong answer becomes a broken file rather than a missed edit. The
 exposure is larger than measured, not smaller.
 
-**What a faithful shape still hides, in five columns.** Java and Go now descend into what a type
-holds; the other five compare kind and arity only, so a right-kinded type holding the wrong thing
-still passes there. Each language's correspondence to the model's nodes is also a documented
-judgement rather than a measurement. More corpus is the work that would raise the totals.
+**What a faithful shape still hides.** All seven columns now descend one level into what a type
+holds, but no further: a component whose own components are wrong still passes. Each language's
+correspondence to the model's nodes is also a documented judgement rather than a measurement. More
+corpus is the work that would raise the totals.
 
 ## What configuration a parse runs under
 

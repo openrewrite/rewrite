@@ -12,3 +12,5 @@ let bounded: Bounded<Dog> = {held: new Dog()};
 let defaulted: Defaulted = {held: ""};
 let explicitly: Defaulted<string> = {held: ""};
 let aliased: Alias<string> = {held: ""};
+let aDog: Dog = new Dog();
+let aString: string = "";

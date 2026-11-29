@@ -1,8 +1,13 @@
 {
   "feature": "objects-and-visibility",
-  "declarations": ["holder", "left", "reference", "right", "singleton"],
+  "declarations": ["anInt", "holder", "left", "reference", "right", "singleton"],
   "members": ["Left", "Probe", "Right", "Singleton", "_1", "absentMember", "apply", "copy", "free", "guarded", "held", "hidden", "toString", "unapply", "value", "x"],
   "identical": {
+    "anInt|holder": false,
+    "anInt|left": false,
+    "anInt|reference": false,
+    "anInt|right": false,
+    "anInt|singleton": false,
     "holder|left": false,
     "holder|reference": false,
     "holder|right": false,
@@ -15,6 +20,7 @@
     "right|singleton": false
   },
   "nullAssignable": {
+    "anInt": false,
     "holder": true,
     "left": true,
     "reference": true,
@@ -22,28 +28,54 @@
     "singleton": false
   },
   "assignable": {
+    "anInt->holder": false,
+    "anInt->left": false,
+    "anInt->reference": false,
+    "anInt->right": false,
+    "anInt->singleton": false,
+    "holder->anInt": false,
     "holder->left": false,
     "holder->reference": false,
     "holder->right": false,
     "holder->singleton": false,
+    "left->anInt": false,
     "left->holder": false,
     "left->reference": false,
     "left->right": false,
     "left->singleton": false,
+    "reference->anInt": false,
     "reference->holder": false,
     "reference->left": false,
     "reference->right": false,
     "reference->singleton": false,
+    "right->anInt": false,
     "right->holder": false,
     "right->left": false,
     "right->reference": false,
     "right->singleton": false,
+    "singleton->anInt": false,
     "singleton->holder": false,
     "singleton->left": false,
     "singleton->reference": false,
     "singleton->right": false
   },
   "resolves": {
+    "anInt.Left": "",
+    "anInt.Probe": "",
+    "anInt.Right": "",
+    "anInt.Singleton": "",
+    "anInt._1": "",
+    "anInt.absentMember": "",
+    "anInt.apply": "",
+    "anInt.copy": "",
+    "anInt.free": "",
+    "anInt.guarded": "",
+    "anInt.held": "",
+    "anInt.hidden": "",
+    "anInt.toString": "scala.Any",
+    "anInt.unapply": "",
+    "anInt.value": "",
+    "anInt.x": "",
     "holder.Left": "",
     "holder.Probe": "",
     "holder.Right": "",
@@ -126,6 +158,7 @@
     "singleton.x": ""
   },
   "shapes": {
+    "anInt": "value-class",
     "holder": "class",
     "left": "class",
     "reference": "parameterized/2",
@@ -133,10 +166,14 @@
     "singleton": "singleton"
   },
   "names": {
+    "anInt": "scala.Int",
     "holder": "Holder",
     "left": "Left",
     "reference": "scala.Function1",
     "right": "Right",
     "singleton": "Singleton$"
+  },
+  "components": {
+    "reference": ["anInt", "anInt"]
   }
 }

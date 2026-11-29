@@ -1,6 +1,8 @@
 {
   "feature": "function-types",
   "declarations": [
+    "aString",
+    "anInt",
     "asynchronous",
     "differing",
     "generic",
@@ -13,6 +15,17 @@
     "Probe"
   ],
   "identical": {
+    "anInt|asynchronous": false,
+    "anInt|differing": false,
+    "anInt|generic": false,
+    "anInt|named": false,
+    "anInt|returningVoid": false,
+    "aString|anInt": false,
+    "aString|asynchronous": false,
+    "aString|differing": false,
+    "aString|generic": false,
+    "aString|named": false,
+    "aString|returningVoid": false,
     "asynchronous|differing": false,
     "asynchronous|generic": false,
     "asynchronous|named": false,
@@ -25,6 +38,8 @@
     "named|returningVoid": false
   },
   "nullAssignable": {
+    "anInt": false,
+    "aString": true,
     "asynchronous": true,
     "differing": true,
     "generic": true,
@@ -32,28 +47,56 @@
     "returningVoid": true
   },
   "assignable": {
+    "anInt->aString": false,
+    "anInt->asynchronous": false,
+    "anInt->differing": false,
+    "anInt->generic": false,
+    "anInt->named": false,
+    "anInt->returningVoid": false,
+    "aString->anInt": false,
+    "aString->asynchronous": false,
+    "aString->differing": false,
+    "aString->generic": false,
+    "aString->named": false,
+    "aString->returningVoid": false,
+    "asynchronous->anInt": false,
+    "asynchronous->aString": false,
     "asynchronous->differing": false,
     "asynchronous->generic": false,
     "asynchronous->named": false,
     "asynchronous->returningVoid": false,
+    "differing->anInt": false,
+    "differing->aString": false,
     "differing->asynchronous": false,
     "differing->generic": false,
     "differing->named": false,
     "differing->returningVoid": false,
+    "generic->anInt": false,
+    "generic->aString": false,
     "generic->asynchronous": false,
     "generic->differing": false,
     "generic->named": false,
     "generic->returningVoid": false,
+    "named->anInt": false,
+    "named->aString": false,
     "named->asynchronous": false,
     "named->differing": false,
     "named->generic": false,
     "named->returningVoid": false,
+    "returningVoid->anInt": false,
+    "returningVoid->aString": false,
     "returningVoid->asynchronous": false,
     "returningVoid->differing": false,
     "returningVoid->generic": false,
     "returningVoid->named": false
   },
   "resolves": {
+    "anInt.AbsentMember": "",
+    "anInt.Handler": "",
+    "anInt.Probe": "",
+    "aString.AbsentMember": "",
+    "aString.Handler": "",
+    "aString.Probe": "",
     "asynchronous.AbsentMember": "",
     "asynchronous.Handler": "",
     "asynchronous.Probe": "",
@@ -72,6 +115,8 @@
   },
   "locals": {},
   "shapes": {
+    "anInt": "primitive",
+    "aString": "class",
     "asynchronous": "parameterized/1",
     "differing": "parameterized/2",
     "generic": "parameterized/2",
@@ -79,10 +124,28 @@
     "returningVoid": "parameterized/1"
   },
   "names": {
+    "anInt": "System.Int32",
+    "aString": "System.String",
     "asynchronous": "System.Func",
     "differing": "System.Func",
     "generic": "System.Func",
     "named": "Handler",
     "returningVoid": "System.Action"
+  },
+  "components": {
+    "asynchronous": [
+      ""
+    ],
+    "differing": [
+      "anInt",
+      "anInt"
+    ],
+    "generic": [
+      "aString",
+      "anInt"
+    ],
+    "returningVoid": [
+      "aString"
+    ]
   }
 }

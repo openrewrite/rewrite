@@ -1,6 +1,7 @@
 {
   "feature": "literal-types",
   "declarations": [
+    "a_str",
     "an_int",
     "direction",
     "literal_a",
@@ -8,6 +9,7 @@
     "widened"
   ],
   "shapes": {
+    "a_str": "primitive",
     "an_int": "primitive",
     "direction": "class",
     "literal_a": "literal",
@@ -15,14 +17,21 @@
     "widened": "primitive"
   },
   "names": {
+    "a_str": "str",
     "an_int": "int",
     "direction": "Direction",
     "widened": "str"
   },
+  "components": {},
   "members": [
     "absent_member"
   ],
   "identical": {
+    "a_str|an_int": false,
+    "a_str|direction": false,
+    "a_str|literal_a": false,
+    "a_str|literal_one": false,
+    "a_str|widened": true,
     "an_int|direction": false,
     "an_int|literal_a": false,
     "an_int|literal_one": true,
@@ -35,6 +44,7 @@
     "literal_one|widened": false
   },
   "nullAssignable": {
+    "a_str": false,
     "an_int": false,
     "direction": false,
     "literal_a": false,
@@ -42,28 +52,39 @@
     "widened": false
   },
   "assignable": {
+    "a_str->an_int": false,
+    "a_str->direction": false,
+    "a_str->literal_a": false,
+    "a_str->literal_one": false,
+    "a_str->widened": true,
+    "an_int->a_str": false,
     "an_int->direction": false,
     "an_int->literal_a": false,
     "an_int->literal_one": true,
     "an_int->widened": false,
+    "direction->a_str": false,
     "direction->an_int": false,
     "direction->literal_a": false,
     "direction->literal_one": false,
     "direction->widened": false,
+    "literal_a->a_str": true,
     "literal_a->an_int": false,
     "literal_a->direction": false,
     "literal_a->literal_one": false,
     "literal_a->widened": true,
+    "literal_one->a_str": false,
     "literal_one->an_int": true,
     "literal_one->direction": false,
     "literal_one->literal_a": false,
     "literal_one->widened": false,
+    "widened->a_str": true,
     "widened->an_int": false,
     "widened->direction": false,
     "widened->literal_a": true,
     "widened->literal_one": false
   },
   "resolves": {
+    "a_str.absent_member": "",
     "an_int.absent_member": "",
     "direction.absent_member": "",
     "literal_a.absent_member": "",

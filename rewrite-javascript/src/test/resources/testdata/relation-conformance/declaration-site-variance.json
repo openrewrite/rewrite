@@ -1,18 +1,38 @@
 {
   "feature": "declaration-site-variance",
   "declarations": [
+    "aDog",
+    "anAnimal",
     "animalConsumer",
     "animalProducer",
     "dogConsumer",
     "dogProducer"
   ],
   "shapes": {
+    "aDog": "class",
+    "anAnimal": "class",
     "animalConsumer": "parameterized/1",
     "animalProducer": "parameterized/1",
     "dogConsumer": "parameterized/1",
     "dogProducer": "parameterized/1"
   },
+  "components": {
+    "animalConsumer": [
+      "anAnimal"
+    ],
+    "animalProducer": [
+      "anAnimal"
+    ],
+    "dogConsumer": [
+      "aDog"
+    ],
+    "dogProducer": [
+      "aDog"
+    ]
+  },
   "names": {
+    "aDog": "Dog",
+    "anAnimal": "Animal",
     "animalConsumer": "Consumer",
     "animalProducer": "Producer",
     "dogConsumer": "Consumer",
@@ -26,6 +46,15 @@
     "take"
   ],
   "identical": {
+    "aDog|anAnimal": false,
+    "aDog|animalConsumer": false,
+    "aDog|animalProducer": false,
+    "aDog|dogConsumer": false,
+    "aDog|dogProducer": false,
+    "anAnimal|animalConsumer": false,
+    "anAnimal|animalProducer": false,
+    "anAnimal|dogConsumer": false,
+    "anAnimal|dogProducer": false,
     "animalConsumer|animalProducer": false,
     "animalConsumer|dogConsumer": false,
     "animalConsumer|dogProducer": false,
@@ -34,26 +63,56 @@
     "dogConsumer|dogProducer": false
   },
   "nullAssignable": {
+    "aDog": true,
+    "anAnimal": true,
     "animalConsumer": true,
     "animalProducer": true,
     "dogConsumer": true,
     "dogProducer": true
   },
   "assignable": {
+    "aDog->anAnimal": true,
+    "aDog->animalConsumer": false,
+    "aDog->animalProducer": false,
+    "aDog->dogConsumer": false,
+    "aDog->dogProducer": false,
+    "anAnimal->aDog": false,
+    "anAnimal->animalConsumer": false,
+    "anAnimal->animalProducer": false,
+    "anAnimal->dogConsumer": false,
+    "anAnimal->dogProducer": false,
+    "animalConsumer->aDog": false,
+    "animalConsumer->anAnimal": false,
     "animalConsumer->animalProducer": false,
     "animalConsumer->dogConsumer": true,
     "animalConsumer->dogProducer": false,
+    "animalProducer->aDog": false,
+    "animalProducer->anAnimal": false,
     "animalProducer->animalConsumer": false,
     "animalProducer->dogConsumer": false,
     "animalProducer->dogProducer": false,
+    "dogConsumer->aDog": false,
+    "dogConsumer->anAnimal": false,
     "dogConsumer->animalConsumer": false,
     "dogConsumer->animalProducer": false,
     "dogConsumer->dogProducer": false,
+    "dogProducer->aDog": false,
+    "dogProducer->anAnimal": false,
     "dogProducer->animalConsumer": false,
     "dogProducer->animalProducer": true,
     "dogProducer->dogConsumer": false
   },
   "resolves": {
+    "aDog.absentMember": "",
+    "aDog.breed": "Dog",
+    "aDog.kind": "Animal",
+    "aDog.produce": "",
+    "aDog.take": "",
+    "anAnimal.absentMember": "",
+    "anAnimal.breed": "",
+    "anAnimal.kind": "Animal",
+    "anAnimal.produce": "",
+    "anAnimal.take": "",
     "animalConsumer.absentMember": "",
     "animalConsumer.breed": "",
     "animalConsumer.kind": "",

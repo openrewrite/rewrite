@@ -18,6 +18,7 @@
     "through_field": "int",
     "through_property": "str"
   },
+  "components": {},
   "members": [
     "_private",
     "absent_member",

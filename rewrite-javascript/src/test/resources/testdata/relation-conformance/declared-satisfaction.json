@@ -12,6 +12,7 @@
     "square": "class",
     "untyped": "class"
   },
+  "components": {},
   "names": {
     "derived": "Derived",
     "shape": "Shape",

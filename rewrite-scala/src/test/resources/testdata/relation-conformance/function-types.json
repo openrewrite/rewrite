@@ -1,8 +1,19 @@
 {
   "feature": "function-types",
-  "declarations": ["binary", "differing", "nullary", "partial", "unary"],
+  "declarations": ["aString", "anInt", "binary", "differing", "nullary", "partial", "unary"],
   "members": ["Probe", "absentMember"],
   "identical": {
+    "aString|anInt": false,
+    "aString|binary": false,
+    "aString|differing": false,
+    "aString|nullary": false,
+    "aString|partial": false,
+    "aString|unary": false,
+    "anInt|binary": false,
+    "anInt|differing": false,
+    "anInt|nullary": false,
+    "anInt|partial": false,
+    "anInt|unary": false,
     "binary|differing": false,
     "binary|nullary": false,
     "binary|partial": false,
@@ -15,6 +26,8 @@
     "partial|unary": false
   },
   "nullAssignable": {
+    "aString": true,
+    "anInt": false,
     "binary": true,
     "differing": true,
     "nullary": true,
@@ -22,28 +35,54 @@
     "unary": true
   },
   "assignable": {
+    "aString->anInt": false,
+    "aString->binary": false,
+    "aString->differing": false,
+    "aString->nullary": false,
+    "aString->partial": false,
+    "aString->unary": false,
+    "anInt->aString": false,
+    "anInt->binary": false,
+    "anInt->differing": false,
+    "anInt->nullary": false,
+    "anInt->partial": false,
+    "anInt->unary": false,
+    "binary->aString": false,
+    "binary->anInt": false,
     "binary->differing": false,
     "binary->nullary": false,
     "binary->partial": false,
     "binary->unary": false,
+    "differing->aString": false,
+    "differing->anInt": false,
     "differing->binary": false,
     "differing->nullary": false,
     "differing->partial": false,
     "differing->unary": false,
+    "nullary->aString": false,
+    "nullary->anInt": false,
     "nullary->binary": false,
     "nullary->differing": false,
     "nullary->partial": false,
     "nullary->unary": false,
+    "partial->aString": false,
+    "partial->anInt": false,
     "partial->binary": false,
     "partial->differing": false,
     "partial->nullary": false,
     "partial->unary": true,
+    "unary->aString": false,
+    "unary->anInt": false,
     "unary->binary": false,
     "unary->differing": false,
     "unary->nullary": false,
     "unary->partial": false
   },
   "resolves": {
+    "aString.Probe": "",
+    "aString.absentMember": "",
+    "anInt.Probe": "",
+    "anInt.absentMember": "",
     "binary.Probe": "",
     "binary.absentMember": "",
     "differing.Probe": "",
@@ -56,6 +95,8 @@
     "unary.absentMember": ""
   },
   "shapes": {
+    "aString": "class",
+    "anInt": "value-class",
     "binary": "parameterized/3",
     "differing": "parameterized/2",
     "nullary": "parameterized/1",
@@ -63,10 +104,19 @@
     "unary": "parameterized/2"
   },
   "names": {
+    "aString": "java.lang.String",
+    "anInt": "scala.Int",
     "binary": "scala.Function2",
     "differing": "scala.Function1",
     "nullary": "scala.Function0",
     "partial": "scala.PartialFunction",
     "unary": "scala.Function1"
+  },
+  "components": {
+    "binary": ["aString", "aString", "anInt"],
+    "differing": ["anInt", "anInt"],
+    "nullary": ["anInt"],
+    "partial": ["aString", "anInt"],
+    "unary": ["aString", "anInt"]
   }
 }

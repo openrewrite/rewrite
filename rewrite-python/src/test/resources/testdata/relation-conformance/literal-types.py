@@ -13,3 +13,5 @@ widened: str = "a"
 literal_one: Literal[1] = 1
 an_int: int = 1
 direction: Direction = Direction.NORTH
+a_str: str = ""
+an_int: int = 1

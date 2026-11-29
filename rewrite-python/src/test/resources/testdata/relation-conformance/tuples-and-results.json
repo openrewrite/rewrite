@@ -2,55 +2,108 @@
   "feature": "tuples-and-results",
   "declarations": [
     "a_list",
+    "a_str",
+    "an_int",
     "homogeneous",
     "pair",
     "reversed_pair"
   ],
   "shapes": {
     "a_list": "parameterized/1",
+    "a_str": "primitive",
+    "an_int": "primitive",
     "homogeneous": "parameterized/2",
     "pair": "parameterized/2",
     "reversed_pair": "parameterized/2"
   },
   "names": {
     "a_list": "list",
+    "a_str": "str",
+    "an_int": "int",
     "homogeneous": "tuple",
     "pair": "tuple",
     "reversed_pair": "tuple"
+  },
+  "components": {
+    "a_list": [
+      "a_str"
+    ],
+    "homogeneous": [
+      "a_str"
+    ],
+    "pair": [
+      "a_str",
+      "an_int"
+    ],
+    "reversed_pair": [
+      "an_int",
+      "a_str"
+    ]
   },
   "members": [
     "absent_member"
   ],
   "identical": {
+    "a_list|a_str": false,
+    "a_list|an_int": false,
     "a_list|homogeneous": false,
     "a_list|pair": false,
     "a_list|reversed_pair": false,
+    "a_str|an_int": false,
+    "a_str|homogeneous": false,
+    "a_str|pair": false,
+    "a_str|reversed_pair": false,
+    "an_int|homogeneous": false,
+    "an_int|pair": false,
+    "an_int|reversed_pair": false,
     "homogeneous|pair": false,
     "homogeneous|reversed_pair": false,
     "pair|reversed_pair": false
   },
   "nullAssignable": {
     "a_list": false,
+    "a_str": false,
+    "an_int": false,
     "homogeneous": false,
     "pair": false,
     "reversed_pair": false
   },
   "assignable": {
+    "a_list->a_str": false,
+    "a_list->an_int": false,
     "a_list->homogeneous": false,
     "a_list->pair": false,
     "a_list->reversed_pair": false,
+    "a_str->a_list": false,
+    "a_str->an_int": false,
+    "a_str->homogeneous": false,
+    "a_str->pair": false,
+    "a_str->reversed_pair": false,
+    "an_int->a_list": false,
+    "an_int->a_str": false,
+    "an_int->homogeneous": false,
+    "an_int->pair": false,
+    "an_int->reversed_pair": false,
     "homogeneous->a_list": false,
+    "homogeneous->a_str": false,
+    "homogeneous->an_int": false,
     "homogeneous->pair": false,
     "homogeneous->reversed_pair": false,
     "pair->a_list": false,
+    "pair->a_str": false,
+    "pair->an_int": false,
     "pair->homogeneous": false,
     "pair->reversed_pair": false,
     "reversed_pair->a_list": false,
+    "reversed_pair->a_str": false,
+    "reversed_pair->an_int": false,
     "reversed_pair->homogeneous": false,
     "reversed_pair->pair": false
   },
   "resolves": {
     "a_list.absent_member": "",
+    "a_str.absent_member": "",
+    "an_int.absent_member": "",
     "homogeneous.absent_member": "",
     "pair.absent_member": "",
     "reversed_pair.absent_member": ""

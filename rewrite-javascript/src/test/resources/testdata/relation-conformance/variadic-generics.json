@@ -12,6 +12,7 @@
     "spread": "function",
     "twoArgs": "function"
   },
+  "components": {},
   "names": {
     "oneArg": "Args",
     "twoArgs": "Args"

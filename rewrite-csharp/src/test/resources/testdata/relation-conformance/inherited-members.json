@@ -70,5 +70,6 @@
     "fromBase": "System.Object",
     "fromShadowing": "System.String",
     "shadowing": "Shadowing"
-  }
+  },
+  "components": {}
 }

@@ -115,5 +115,7 @@
     "direction": "Direction",
     "ok": "Ok",
     "result": "Result"
+  },
+  "components": {
   }
 }

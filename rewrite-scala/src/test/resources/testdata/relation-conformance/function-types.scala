@@ -7,3 +7,5 @@ object Probe:
   val differing: Int => Int = _ => 1
   val binary: (String, String) => Int = (_, _) => 1
   val partial: PartialFunction[String, Int] = { case _ => 1 }
+  val aString: String = ""
+  val anInt: Int = 1

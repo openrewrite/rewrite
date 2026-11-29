@@ -57,5 +57,13 @@
     "comparable": "System.IComparable",
     "sorter": "Sorter",
     "version": "Version"
+  },
+  "components": {
+    "comparable": [
+      "version"
+    ],
+    "sorter": [
+      "version"
+    ]
   }
 }

@@ -114,5 +114,6 @@
     "asEnum": "System.Enum",
     "direction": "Direction",
     "flags": "Flags"
-  }
+  },
+  "components": {}
 }

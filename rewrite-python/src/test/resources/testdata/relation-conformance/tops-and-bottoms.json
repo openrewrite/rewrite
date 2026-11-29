@@ -20,6 +20,7 @@
     "an_object": "object",
     "nothing": "Never"
   },
+  "components": {},
   "members": [
     "absent_member"
   ],

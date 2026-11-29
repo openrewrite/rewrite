@@ -15,6 +15,7 @@
     "concrete": "Concrete",
     "readable": "Readable"
   },
+  "components": {},
   "members": [
     "absent_member",
     "read"

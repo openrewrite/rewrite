@@ -59,5 +59,7 @@
     "anInt": "scala.Int",
     "computed": "scala.Int",
     "inferred": "scala.Int"
+  },
+  "components": {
   }
 }

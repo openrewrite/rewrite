@@ -9,3 +9,5 @@ let dogProducer: Producer<Dog> = {produce: () => new Dog()};
 let animalProducer: Producer<Animal> = {produce: () => new Animal()};
 let dogConsumer: Consumer<Dog> = {take: () => {}};
 let animalConsumer: Consumer<Animal> = {take: () => {}};
+let anAnimal: Animal = new Animal();
+let aDog: Dog = new Dog();

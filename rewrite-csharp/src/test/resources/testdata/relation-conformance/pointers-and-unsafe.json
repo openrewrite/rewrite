@@ -58,5 +58,6 @@
   "names": {
     "nativeInt": "nint",
     "value": "System.Int32"
-  }
+  },
+  "components": {}
 }

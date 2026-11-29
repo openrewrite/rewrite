@@ -45,5 +45,6 @@
     "always": "System.Int32",
     "alwaysText": "System.String",
     "underRelease": "System.String"
-  }
+  },
+  "components": {}
 }

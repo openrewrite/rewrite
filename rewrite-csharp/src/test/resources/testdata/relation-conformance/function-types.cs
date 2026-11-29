@@ -12,4 +12,6 @@ class Probe
     Func<int, int> differing;
     Action<string> returningVoid;
     Func<Task<int>> asynchronous;
+    string aString;
+    int anInt;
 }

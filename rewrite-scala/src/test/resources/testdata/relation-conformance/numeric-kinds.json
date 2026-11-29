@@ -111,5 +111,7 @@
     "aShort": "scala.Short",
     "anInt": "scala.Int",
     "boxed": "java.lang.Integer"
+  },
+  "components": {
   }
 }

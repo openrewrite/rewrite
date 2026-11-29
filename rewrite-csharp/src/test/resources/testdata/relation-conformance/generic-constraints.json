@@ -114,5 +114,16 @@
     "dog": "Dog",
     "unbounded": "Unbounded",
     "valueConstrained": "ValueConstrained"
+  },
+  "components": {
+    "bounded": [
+      "dog"
+    ],
+    "unbounded": [
+      "dog"
+    ],
+    "valueConstrained": [
+      ""
+    ]
   }
 }

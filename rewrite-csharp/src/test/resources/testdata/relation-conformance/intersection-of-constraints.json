@@ -80,5 +80,10 @@
     "implementation": "Implementation",
     "readable": "IReadable",
     "writable": "IWritable"
+  },
+  "components": {
+    "both": [
+      "implementation"
+    ]
   }
 }

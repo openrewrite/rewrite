@@ -317,6 +317,56 @@ class PythonRelationConformanceTest {
         // member resolved, not the type that declares it, so there is no owner to build a pattern
         // from. Asking with the marker as an owner would compare a pattern against nothing.
 
+        // What each declaration's type holds. A shape says a kind and an arity and nothing about
+        // contents, so a List<String> stored as a List<Object> agrees on both; each component is
+        // therefore named by a declaration identical to it, as a narrowed local binding is.
+        JsonNode components = golden.get("components");
+        if (components != null) {
+            for (Iterator<String> keys = components.fieldNames(); keys.hasNext(); ) {
+                String name = keys.next();
+                JavaType stored = model.get(name);
+                if (stored == null) {
+                    continue;
+                }
+                JsonNode expectedParts = components.get(name);
+                List<JavaType> actualParts = componentsOf(stored);
+                if (expectedParts.size() != actualParts.size()) {
+                    divergences.add(("  %s holds %d component types to ty and %d to the "
+                                     + "model%n      stored as %s").formatted(name,
+                            expectedParts.size(), actualParts.size(), describe(stored)));
+                    continue;
+                }
+                int nameable = 0;
+                int compared = 0;
+                for (int index = 0; index < expectedParts.size(); index++) {
+                    String named = expectedParts.get(index).asText();
+                    if (named.isEmpty()) {
+                        continue;
+                    }
+                    nameable++;
+                    JavaType expected = model.get(named);
+                    JavaType actual = actualParts.get(index);
+                    if (expected == null) {
+                        continue;
+                    }
+                    compared++;
+                    if (!TypeUtils.isOfType(expected, actual)) {
+                        divergences.add(("  component %d of %s is the type of %s to ty, "
+                                         + "another type to the model%n      holds %s%n"
+                                         + "      %s is %s").formatted(index, name, named,
+                                describe(actual), named, describe(expected)));
+                    }
+                }
+                // A check that compares nothing is how a check that tests nothing comes to look
+                // like one that passes, so a source holding nameable components that none of its
+                // declarations reach is reported rather than skipped.
+                if (nameable > 0 && compared == 0) {
+                    divergences.add(("  %s holds component types the model has no declaration for, "
+                                     + "so none could be compared").formatted(name));
+                }
+            }
+        }
+
         assertThat(divergences)
                 .as("%s: the model and ty answer differently about %s%n%s",
                         golden.get("feature").asText(), caseName, String.join("\n", divergences))
@@ -485,6 +535,17 @@ class PythonRelationConformanceTest {
             found.addAll(modelMethodsNamed(each, name, seen));
         }
         return found;
+    }
+
+    /** What a stored type holds: its type arguments, or an array's element. */
+    private static List<JavaType> componentsOf(JavaType type) {
+        if (type instanceof JavaType.Parameterized) {
+            return new ArrayList<>(((JavaType.Parameterized) type).getTypeParameters());
+        }
+        if (type instanceof JavaType.Array) {
+            return List.of(((JavaType.Array) type).getElemType());
+        }
+        return List.of();
     }
 
     private static String describe(JavaType type) {

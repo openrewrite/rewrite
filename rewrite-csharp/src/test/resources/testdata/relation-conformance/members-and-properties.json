@@ -96,5 +96,6 @@
     "throughIndexer": "System.String",
     "throughMethod": "System.Int32",
     "throughProperty": "System.String"
-  }
+  },
+  "components": {}
 }

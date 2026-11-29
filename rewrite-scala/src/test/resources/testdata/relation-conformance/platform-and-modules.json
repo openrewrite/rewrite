@@ -88,5 +88,9 @@
     "scalaInt": "scala.Int",
     "scalaList": "scala.collection.immutable.List",
     "scalaString": "java.lang.String"
+  },
+  "components": {
+    "javaList": ["javaString"],
+    "scalaList": ["javaString"]
   }
 }

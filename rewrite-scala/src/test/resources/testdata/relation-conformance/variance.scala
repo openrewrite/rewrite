@@ -18,3 +18,5 @@ object Probe:
   val animalArray: Array[Animal] = Array()
   val dogList: List[Dog] = Nil
   val animalList: List[Animal] = Nil
+  val anAnimal: Animal = Animal()
+  val aDog: Dog = Dog()

@@ -71,5 +71,6 @@
     "anObject": "System.Object",
     "anything": "System.Object",
     "aString": "System.String"
-  }
+  },
+  "components": {}
 }

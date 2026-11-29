@@ -63,5 +63,9 @@
     "anInt": "scala.Int",
     "identity": "scala.Int",
     "listFunctor": "Functor"
+  },
+  "components": {
+    "aList": ["anInt"],
+    "listFunctor": [""]
   }
 }

@@ -111,5 +111,7 @@
     "anyVal": "scala.AnyVal",
     "nothing": "scala.Nothing",
     "unit": "scala.Unit"
+  },
+  "components": {
   }
 }

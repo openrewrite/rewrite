@@ -20,6 +20,7 @@
     "an_int": "int",
     "an_object": "object"
   },
+  "components": {},
   "members": [
     "absent_member"
   ],

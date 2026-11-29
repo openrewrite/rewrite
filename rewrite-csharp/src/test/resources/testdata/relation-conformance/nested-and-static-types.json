@@ -80,5 +80,10 @@
     "nested": "Outer.Nested",
     "nestedGeneric": "Outer.NestedGeneric",
     "outer": "Outer"
+  },
+  "components": {
+    "nestedGeneric": [
+      "anInt"
+    ]
   }
 }

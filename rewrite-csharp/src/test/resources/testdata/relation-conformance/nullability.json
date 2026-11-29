@@ -60,5 +60,6 @@
     "nullableObject": "System.Object",
     "nullableText": "System.String",
     "text": "System.String"
-  }
+  },
+  "components": {}
 }

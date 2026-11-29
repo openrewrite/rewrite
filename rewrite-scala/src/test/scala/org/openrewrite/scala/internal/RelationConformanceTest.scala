@@ -184,6 +184,21 @@ class RelationConformanceTest:
 
     val typeNames = names.map(name => s""""$name": "${nameOf(declared(name))}"""")
 
+    // What each declaration's type holds, named by a declaration whose type is the same, so the
+    // comparison stays off notation. A shape says a kind and an arity and nothing about contents.
+    def partsOf(tpe: Type): List[Type] = tpe.dealias match
+      case applied: AppliedType => applied.args
+      case _ => Nil
+
+    def declarationSameAs(part: Type): String =
+      names.find(candidate => part =:= declared(candidate)).getOrElse("")
+
+    val componentFacts = names.flatMap { name =>
+      val parts = partsOf(declared(name))
+      if parts.isEmpty then None
+      else Some(s""""$name": [${parts.map(p => s""""${declarationSameAs(p)}"""").mkString(", ")}]""")
+    }
+
     s"""{
        |  "feature": "$feature",
        |  "declarations": [${names.map(n => s""""$n"""").mkString(", ")}],
@@ -199,6 +214,8 @@ class RelationConformanceTest:
        |  "shapes": {${shapes.map("\n    " + _).mkString(",")}
        |  },
        |  "names": {${typeNames.map("\n    " + _).mkString(",")}
+       |  },
+       |  "components": {${componentFacts.map("\n    " + _).mkString(",")}
        |  }
        |}
        |""".stripMargin

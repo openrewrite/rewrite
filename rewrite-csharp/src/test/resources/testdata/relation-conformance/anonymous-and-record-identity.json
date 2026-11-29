@@ -108,5 +108,6 @@
     "point": "Point",
     "shape": "Shape",
     "valuePoint": "ValuePoint"
-  }
+  },
+  "components": {}
 }

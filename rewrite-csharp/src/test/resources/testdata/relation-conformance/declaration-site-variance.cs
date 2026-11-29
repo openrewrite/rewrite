@@ -16,4 +16,6 @@ class Probe
     IConsumer<Animal> animalConsumer;
     IInvariant<Dog> dogInvariant;
     IInvariant<Animal> animalInvariant;
+    Animal anAnimal;
+    Dog aDog;
 }

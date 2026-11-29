@@ -69,5 +69,10 @@
     "anInt": "System.Int32",
     "inferredInt": "System.Int32",
     "inferredString": "System.String"
+  },
+  "components": {
+    "variadic": [
+      "anInt"
+    ]
   }
 }

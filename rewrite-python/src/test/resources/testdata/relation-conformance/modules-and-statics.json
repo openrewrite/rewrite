@@ -20,6 +20,12 @@
     "a_dict": "dict",
     "a_str": "str"
   },
+  "components": {
+    "a_dict": [
+      "a_str",
+      ""
+    ]
+  },
   "members": [
     "absent_member"
   ],

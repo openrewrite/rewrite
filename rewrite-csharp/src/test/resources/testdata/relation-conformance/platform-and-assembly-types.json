@@ -99,5 +99,13 @@
     "internalField": "System.Int32",
     "keywordString": "System.String",
     "privateField": "System.Int32"
+  },
+  "components": {
+    "fromCollections": [
+      "internalField"
+    ],
+    "fromImmutable": [
+      "internalField"
+    ]
   }
 }

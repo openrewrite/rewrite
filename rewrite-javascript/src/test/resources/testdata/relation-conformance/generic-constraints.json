@@ -1,18 +1,34 @@
 {
   "feature": "generic-constraints",
   "declarations": [
+    "aDog",
+    "aString",
     "aliased",
     "bounded",
     "defaulted",
     "explicitly"
   ],
   "shapes": {
+    "aDog": "class",
+    "aString": "primitive",
     "aliased": "class",
     "bounded": "parameterized/1",
     "defaulted": "parameterized/1",
     "explicitly": "parameterized/1"
   },
+  "components": {
+    "bounded": [
+      "aDog"
+    ],
+    "defaulted": [
+      "aString"
+    ],
+    "explicitly": [
+      "aString"
+    ]
+  },
   "names": {
+    "aDog": "Dog",
     "aliased": "Alias",
     "bounded": "Bounded",
     "defaulted": "Defaulted",
@@ -25,6 +41,15 @@
     "kind"
   ],
   "identical": {
+    "aDog|aString": false,
+    "aDog|aliased": false,
+    "aDog|bounded": false,
+    "aDog|defaulted": false,
+    "aDog|explicitly": false,
+    "aString|aliased": false,
+    "aString|bounded": false,
+    "aString|defaulted": false,
+    "aString|explicitly": false,
     "aliased|bounded": false,
     "aliased|defaulted": true,
     "aliased|explicitly": true,
@@ -33,26 +58,54 @@
     "defaulted|explicitly": true
   },
   "nullAssignable": {
+    "aDog": true,
+    "aString": true,
     "aliased": true,
     "bounded": true,
     "defaulted": true,
     "explicitly": true
   },
   "assignable": {
+    "aDog->aString": false,
+    "aDog->aliased": false,
+    "aDog->bounded": false,
+    "aDog->defaulted": false,
+    "aDog->explicitly": false,
+    "aString->aDog": false,
+    "aString->aliased": false,
+    "aString->bounded": false,
+    "aString->defaulted": false,
+    "aString->explicitly": false,
+    "aliased->aDog": false,
+    "aliased->aString": false,
     "aliased->bounded": false,
     "aliased->defaulted": true,
     "aliased->explicitly": true,
+    "bounded->aDog": false,
+    "bounded->aString": false,
     "bounded->aliased": false,
     "bounded->defaulted": false,
     "bounded->explicitly": false,
+    "defaulted->aDog": false,
+    "defaulted->aString": false,
     "defaulted->aliased": true,
     "defaulted->bounded": false,
     "defaulted->explicitly": true,
+    "explicitly->aDog": false,
+    "explicitly->aString": false,
     "explicitly->aliased": true,
     "explicitly->bounded": false,
     "explicitly->defaulted": true
   },
   "resolves": {
+    "aDog.absentMember": "",
+    "aDog.breed": "Dog",
+    "aDog.held": "",
+    "aDog.kind": "Animal",
+    "aString.absentMember": "",
+    "aString.breed": "",
+    "aString.held": "",
+    "aString.kind": "",
     "aliased.absentMember": "",
     "aliased.breed": "",
     "aliased.held": "",

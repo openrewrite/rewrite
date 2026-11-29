@@ -1,6 +1,8 @@
 {
   "feature": "array-variance",
   "declarations": [
+    "aDog",
+    "anAnimal",
     "animalArray",
     "animalList",
     "animalSequence",
@@ -15,6 +17,19 @@
     "Probe"
   ],
   "identical": {
+    "aDog|anAnimal": false,
+    "aDog|animalArray": false,
+    "aDog|animalList": false,
+    "aDog|animalSequence": false,
+    "aDog|dogArray": false,
+    "aDog|dogList": false,
+    "aDog|readOnlyDogs": false,
+    "anAnimal|animalArray": false,
+    "anAnimal|animalList": false,
+    "anAnimal|animalSequence": false,
+    "anAnimal|dogArray": false,
+    "anAnimal|dogList": false,
+    "anAnimal|readOnlyDogs": false,
     "animalArray|animalList": false,
     "animalArray|animalSequence": false,
     "animalArray|dogArray": false,
@@ -32,6 +47,8 @@
     "dogList|readOnlyDogs": false
   },
   "nullAssignable": {
+    "aDog": true,
+    "anAnimal": true,
     "animalArray": true,
     "animalList": true,
     "animalSequence": true,
@@ -40,31 +57,57 @@
     "readOnlyDogs": true
   },
   "assignable": {
+    "aDog->anAnimal": true,
+    "aDog->animalArray": false,
+    "aDog->animalList": false,
+    "aDog->animalSequence": false,
+    "aDog->dogArray": false,
+    "aDog->dogList": false,
+    "aDog->readOnlyDogs": false,
+    "anAnimal->aDog": false,
+    "anAnimal->animalArray": false,
+    "anAnimal->animalList": false,
+    "anAnimal->animalSequence": false,
+    "anAnimal->dogArray": false,
+    "anAnimal->dogList": false,
+    "anAnimal->readOnlyDogs": false,
+    "animalArray->aDog": false,
+    "animalArray->anAnimal": false,
     "animalArray->animalList": false,
     "animalArray->animalSequence": true,
     "animalArray->dogArray": false,
     "animalArray->dogList": false,
     "animalArray->readOnlyDogs": false,
+    "animalList->aDog": false,
+    "animalList->anAnimal": false,
     "animalList->animalArray": false,
     "animalList->animalSequence": true,
     "animalList->dogArray": false,
     "animalList->dogList": false,
     "animalList->readOnlyDogs": false,
+    "animalSequence->aDog": false,
+    "animalSequence->anAnimal": false,
     "animalSequence->animalArray": false,
     "animalSequence->animalList": false,
     "animalSequence->dogArray": false,
     "animalSequence->dogList": false,
     "animalSequence->readOnlyDogs": false,
+    "dogArray->aDog": false,
+    "dogArray->anAnimal": false,
     "dogArray->animalArray": true,
     "dogArray->animalList": false,
     "dogArray->animalSequence": true,
     "dogArray->dogList": false,
     "dogArray->readOnlyDogs": true,
+    "dogList->aDog": false,
+    "dogList->anAnimal": false,
     "dogList->animalArray": false,
     "dogList->animalList": false,
     "dogList->animalSequence": true,
     "dogList->dogArray": false,
     "dogList->readOnlyDogs": true,
+    "readOnlyDogs->aDog": false,
+    "readOnlyDogs->anAnimal": false,
     "readOnlyDogs->animalArray": false,
     "readOnlyDogs->animalList": false,
     "readOnlyDogs->animalSequence": true,
@@ -72,6 +115,14 @@
     "readOnlyDogs->dogList": false
   },
   "resolves": {
+    "aDog.AbsentMember": "",
+    "aDog.Animal": "",
+    "aDog.Dog": "",
+    "aDog.Probe": "",
+    "anAnimal.AbsentMember": "",
+    "anAnimal.Animal": "",
+    "anAnimal.Dog": "",
+    "anAnimal.Probe": "",
     "animalArray.AbsentMember": "",
     "animalArray.Animal": "",
     "animalArray.Dog": "",
@@ -99,6 +150,8 @@
   },
   "locals": {},
   "shapes": {
+    "aDog": "class",
+    "anAnimal": "class",
     "animalArray": "array",
     "animalList": "parameterized/1",
     "animalSequence": "parameterized/1",
@@ -107,9 +160,31 @@
     "readOnlyDogs": "parameterized/1"
   },
   "names": {
+    "aDog": "Dog",
+    "anAnimal": "Animal",
     "animalList": "System.Collections.Generic.List",
     "animalSequence": "System.Collections.Generic.IEnumerable",
     "dogList": "System.Collections.Generic.List",
     "readOnlyDogs": "System.Collections.Generic.IReadOnlyList"
+  },
+  "components": {
+    "animalArray": [
+      "anAnimal"
+    ],
+    "animalList": [
+      "anAnimal"
+    ],
+    "animalSequence": [
+      "anAnimal"
+    ],
+    "dogArray": [
+      "aDog"
+    ],
+    "dogList": [
+      "aDog"
+    ],
+    "readOnlyDogs": [
+      "aDog"
+    ]
   }
 }

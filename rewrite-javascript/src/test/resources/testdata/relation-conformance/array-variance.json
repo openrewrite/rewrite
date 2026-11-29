@@ -1,18 +1,38 @@
 {
   "feature": "array-variance",
   "declarations": [
+    "aDog",
+    "anAnimal",
     "animals",
     "dogs",
     "readOnlyAnimals",
     "readOnlyDogs"
   ],
   "shapes": {
+    "aDog": "class",
+    "anAnimal": "class",
     "animals": "array",
     "dogs": "array",
     "readOnlyAnimals": "array",
     "readOnlyDogs": "array"
   },
+  "components": {
+    "animals": [
+      "anAnimal"
+    ],
+    "dogs": [
+      "aDog"
+    ],
+    "readOnlyAnimals": [
+      "anAnimal"
+    ],
+    "readOnlyDogs": [
+      "aDog"
+    ]
+  },
   "names": {
+    "aDog": "Dog",
+    "anAnimal": "Animal",
     "animals": "Array",
     "dogs": "Array",
     "readOnlyAnimals": "ReadonlyArray",
@@ -24,6 +44,15 @@
     "kind"
   ],
   "identical": {
+    "aDog|anAnimal": false,
+    "aDog|animals": false,
+    "aDog|dogs": false,
+    "aDog|readOnlyAnimals": false,
+    "aDog|readOnlyDogs": false,
+    "anAnimal|animals": false,
+    "anAnimal|dogs": false,
+    "anAnimal|readOnlyAnimals": false,
+    "anAnimal|readOnlyDogs": false,
     "animals|dogs": false,
     "animals|readOnlyAnimals": false,
     "animals|readOnlyDogs": false,
@@ -32,26 +61,52 @@
     "readOnlyAnimals|readOnlyDogs": false
   },
   "nullAssignable": {
+    "aDog": true,
+    "anAnimal": true,
     "animals": true,
     "dogs": true,
     "readOnlyAnimals": true,
     "readOnlyDogs": true
   },
   "assignable": {
+    "aDog->anAnimal": true,
+    "aDog->animals": false,
+    "aDog->dogs": false,
+    "aDog->readOnlyAnimals": false,
+    "aDog->readOnlyDogs": false,
+    "anAnimal->aDog": false,
+    "anAnimal->animals": false,
+    "anAnimal->dogs": false,
+    "anAnimal->readOnlyAnimals": false,
+    "anAnimal->readOnlyDogs": false,
+    "animals->aDog": false,
+    "animals->anAnimal": false,
     "animals->dogs": false,
     "animals->readOnlyAnimals": true,
     "animals->readOnlyDogs": false,
+    "dogs->aDog": false,
+    "dogs->anAnimal": false,
     "dogs->animals": true,
     "dogs->readOnlyAnimals": true,
     "dogs->readOnlyDogs": true,
+    "readOnlyAnimals->aDog": false,
+    "readOnlyAnimals->anAnimal": false,
     "readOnlyAnimals->animals": false,
     "readOnlyAnimals->dogs": false,
     "readOnlyAnimals->readOnlyDogs": false,
+    "readOnlyDogs->aDog": false,
+    "readOnlyDogs->anAnimal": false,
     "readOnlyDogs->animals": false,
     "readOnlyDogs->dogs": false,
     "readOnlyDogs->readOnlyAnimals": true
   },
   "resolves": {
+    "aDog.absentMember": "",
+    "aDog.breed": "Dog",
+    "aDog.kind": "Animal",
+    "anAnimal.absentMember": "",
+    "anAnimal.breed": "",
+    "anAnimal.kind": "Animal",
     "animals.absentMember": "",
     "animals.breed": "",
     "animals.kind": "",

@@ -46,5 +46,7 @@
     "fluent": "Fluent",
     "implementation": "Implementation",
     "structural": "java.lang.Object"
+  },
+  "components": {
   }
 }

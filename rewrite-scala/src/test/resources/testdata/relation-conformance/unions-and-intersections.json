@@ -63,5 +63,7 @@
     "intersection": "",
     "onlyReadable": "Readable",
     "union": ""
+  },
+  "components": {
   }
 }

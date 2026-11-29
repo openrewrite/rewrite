@@ -49,5 +49,6 @@
     "anInt": "System.Int32",
     "celsius": "Celsius",
     "degrees": "System.Double"
-  }
+  },
+  "components": {}
 }

@@ -42,6 +42,14 @@ interface RelationFacts {
      * no symbol — a union, a literal, a primitive — is omitted, since there is nothing to spell.
      */
     names: Record<string, string>;
+
+    /**
+     * What each declaration's type holds — a type argument, an array's element, a tuple's members —
+     * named by a declaration identical to it rather than written out, so the comparison stays off
+     * the notation each side writes types in. A shape says a kind and an arity and nothing about
+     * contents, so without this a string[] stored as a number[] agrees.
+     */
+    components: Record<string, string[]>;
 }
 
 function nameOf(type: ts.Type, checker: ts.TypeChecker): string {
@@ -174,6 +182,15 @@ function factsOf(source: string, fileName: string, feature: string): RelationFac
         feature,
         declarations: names,
         shapes: Object.fromEntries(names.map(name => [name, shapeOf(declared.get(name)!, checker)])),
+        components: Object.fromEntries(names
+            .map(name => [name, (checker.getTypeArguments(declared.get(name)! as ts.TypeReference)
+                ?? []).map(part => names.find(candidate => {
+                    const other = declared.get(candidate)!;
+                    return internal.isTypeAssignableTo(part, other) &&
+                        internal.isTypeAssignableTo(other, part);
+                }) ?? "")])
+            .filter(([, parts]) => (parts as string[]).length > 0),
+        ),
         names: Object.fromEntries(names
             .map(name => [name, nameOf(declared.get(name)!, checker)])
             .filter(([, qualified]) => qualified !== "")),

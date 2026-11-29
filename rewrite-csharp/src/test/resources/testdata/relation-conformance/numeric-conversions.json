@@ -180,5 +180,6 @@
     "anUnsignedLong": "System.UInt64",
     "aSbyte": "System.SByte",
     "aShort": "System.Int16"
-  }
+  },
+  "components": {}
 }

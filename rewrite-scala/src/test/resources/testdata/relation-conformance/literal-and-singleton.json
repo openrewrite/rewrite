@@ -68,5 +68,7 @@
     "numericLiteral": "scala.Int",
     "opaqueValue": "",
     "widened": "java.lang.String"
+  },
+  "components": {
   }
 }

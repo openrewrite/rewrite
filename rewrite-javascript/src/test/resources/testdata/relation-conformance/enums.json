@@ -12,6 +12,7 @@
     "discriminated": "union/2",
     "inlined": "literal"
   },
+  "components": {},
   "names": {
     "direction": "Direction",
     "discriminated": "Discriminated",

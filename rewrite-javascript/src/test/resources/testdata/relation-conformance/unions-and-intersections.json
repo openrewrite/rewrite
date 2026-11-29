@@ -12,6 +12,7 @@
     "onlyReadable": "class",
     "union": "union/2"
   },
+  "components": {},
   "names": {
     "onlyReadable": "Readable"
   },

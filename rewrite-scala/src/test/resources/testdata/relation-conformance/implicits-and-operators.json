@@ -103,5 +103,7 @@
     "byAny": "scala.Any",
     "byString": "java.lang.String",
     "celsius": "Celsius"
+  },
+  "components": {
   }
 }
