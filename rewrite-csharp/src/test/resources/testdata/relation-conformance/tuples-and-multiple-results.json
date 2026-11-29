@@ -71,5 +71,9 @@
     "referenceTuple": "parameterized/2",
     "reversed": "tuple/2",
     "unnamed": "tuple/2"
+  },
+  "names": {
+    "anInt": "System.Int32",
+    "referenceTuple": "System.Tuple"
   }
 }

@@ -102,5 +102,14 @@
     "anyVal": "class",
     "nothing": "class",
     "unit": "value-class"
+  },
+  "names": {
+    "aString": "java.lang.String",
+    "anInt": "scala.Int",
+    "any": "scala.Any",
+    "anyRef": "java.lang.Object",
+    "anyVal": "scala.AnyVal",
+    "nothing": "scala.Nothing",
+    "unit": "scala.Unit"
   }
 }

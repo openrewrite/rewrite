@@ -54,5 +54,6 @@
     "sameTag": "struct",
     "tagged": "struct",
     "untagged": "struct"
-  }
+  },
+  "names": {}
 }

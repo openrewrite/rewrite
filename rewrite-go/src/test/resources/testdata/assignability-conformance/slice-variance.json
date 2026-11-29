@@ -56,5 +56,9 @@
     "Dog": "named",
     "animals": "slice",
     "dogs": "slice"
+  },
+  "names": {
+    "Animal": "conformance.Animal",
+    "Dog": "conformance.Dog"
   }
 }

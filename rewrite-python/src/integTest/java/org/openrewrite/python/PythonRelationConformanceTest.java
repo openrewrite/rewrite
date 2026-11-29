@@ -25,6 +25,7 @@ import org.junit.jupiter.api.TestFactory;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.SourceFile;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.TypeMatcher;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.python.rpc.PythonRewriteRpc;
@@ -237,6 +238,26 @@ class PythonRelationConformanceTest {
                 divergences.add("  %s %s for ty, %s for the model%n      receiver %s"
                         .formatted(key, tyResolves ? "resolves" : "does not resolve",
                                 modelResolves ? "resolves" : "does not", describe(receiver)));
+            }
+        }
+
+        // What FindTypes and ChangeType reach a type through. The pattern is the name a reader of
+        // the source would write, read from the annotation; where the model stores the type under
+        // another name, no pattern a reader could write reaches it.
+        JsonNode names = golden.get("names");
+        if (names != null) {
+            for (Iterator<String> keys = names.fieldNames(); keys.hasNext(); ) {
+                String name = keys.next();
+                String qualified = names.get(name).asText();
+                JavaType stored = model.get(name);
+                if (stored == null || qualified.isEmpty()) {
+                    continue;
+                }
+                if (!new TypeMatcher(qualified).matches(stored)) {
+                    divergences.add(("  a TypeMatcher on the source's name for %s reaches nothing: "
+                                     + "%s%n      stored as %s").formatted(name, qualified,
+                            describe(stored)));
+                }
             }
         }
 

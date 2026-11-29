@@ -12,6 +12,9 @@
     "throughIndexer": "unknown",
     "throughProperty": "primitive"
   },
+  "names": {
+    "holder": "Holder"
+  },
   "members": [
     "absentMember",
     "field",

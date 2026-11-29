@@ -71,5 +71,12 @@
     "other": "basic",
     "runner": "named",
     "simulator": "named"
+  },
+  "names": {
+    "ClientSimulator": "conformance.ClientSimulator",
+    "ServerRunner": "conformance.ServerRunner",
+    "other": "int",
+    "runner": "conformance.ServerRunner",
+    "simulator": "conformance.ClientSimulator"
   }
 }

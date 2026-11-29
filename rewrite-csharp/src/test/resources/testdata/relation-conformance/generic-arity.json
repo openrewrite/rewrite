@@ -44,5 +44,10 @@
     "anInt": "primitive",
     "ofOne": "parameterized/1",
     "ofTwo": "parameterized/2"
+  },
+  "names": {
+    "anInt": "System.Int32",
+    "ofOne": "Holder",
+    "ofTwo": "Holder"
   }
 }

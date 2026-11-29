@@ -101,5 +101,12 @@
     "point": "class",
     "shape": "class",
     "valuePoint": "struct"
+  },
+  "names": {
+    "circle": "Circle",
+    "other": "Other",
+    "point": "Point",
+    "shape": "Shape",
+    "valuePoint": "ValuePoint"
   }
 }

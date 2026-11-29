@@ -14,6 +14,9 @@
     "variadicTuple": "tuple/2",
     "withOptional": "tuple/2"
   },
+  "names": {
+    "plainArray": "Array"
+  },
   "members": [
     "absentMember"
   ],

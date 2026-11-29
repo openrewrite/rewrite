@@ -41,5 +41,10 @@
     "fluent": "class",
     "implementation": "class",
     "structural": "other"
+  },
+  "names": {
+    "fluent": "Fluent",
+    "implementation": "Implementation",
+    "structural": "java.lang.Object"
   }
 }

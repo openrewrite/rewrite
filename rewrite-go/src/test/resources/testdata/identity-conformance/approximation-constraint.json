@@ -65,5 +65,12 @@
     "Name": "named",
     "name": "named",
     "plain": "basic"
+  },
+  "names": {
+    "Approx": "conformance.Approx",
+    "Exact": "conformance.Exact",
+    "Name": "conformance.Name",
+    "name": "conformance.Name",
+    "plain": "string"
   }
 }

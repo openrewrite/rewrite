@@ -14,6 +14,13 @@
     "dog_sequence": "parameterized/1",
     "dogs": "parameterized/1"
   },
+  "names": {
+    "a_tuple": "tuple",
+    "animal_sequence": "Sequence",
+    "animals": "list",
+    "dog_sequence": "Sequence",
+    "dogs": "list"
+  },
   "members": [
     "absent_member"
   ],

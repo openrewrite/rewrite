@@ -122,5 +122,14 @@
     "file": "named",
     "impl": "named",
     "reader": "named"
+  },
+  "names": {
+    "Both": "conformance.Both",
+    "Reader": "conformance.Reader",
+    "Writer": "conformance.Writer",
+    "both": "conformance.Both",
+    "file": "conformance.file",
+    "impl": "conformance.file",
+    "reader": "conformance.Reader"
   }
 }

@@ -32,5 +32,6 @@
   "shapes": {
     "xy": "struct",
     "yx": "struct"
-  }
+  },
+  "names": {}
 }

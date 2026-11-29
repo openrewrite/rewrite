@@ -57,5 +57,11 @@
     "anInt": "value-class",
     "identity": "value-class",
     "listFunctor": "parameterized/1"
+  },
+  "names": {
+    "aList": "scala.collection.immutable.List",
+    "anInt": "scala.Int",
+    "identity": "scala.Int",
+    "listFunctor": "Functor"
   }
 }

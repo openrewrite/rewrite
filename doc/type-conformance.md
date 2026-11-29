@@ -533,20 +533,39 @@ compiler's names, and the claim under test is that a pattern written from them a
 
 | | `TypeMatcher` on the compiler's name reaches nothing |
 |---|---|
-| Java (control) | 0 of 23 sources |
-| Kotlin | 9 names |
+| Java (control) | **0**, over 25 sources |
+| Go | **0**, over 79% of declarations |
+| Scala | 14 |
+| Python | 12 |
+| Kotlin | 9 |
+| C# | 9 |
+| TypeScript | 7 |
 
-The control reaching everything is what makes the Kotlin result readable. Eight of the nine are one
-cause, and it is the recipe-facing face of the `Primitive` enum:
+Two columns reach everything, and the difference between them and the rest is a mapper's choice
+rather than a language's nature. **Go keeps Go's names.** Its `string` is stored as a
+`JavaType.Class` whose name is `string`, so a pattern a reader would write arrives; its cross-package
+names arrive too, import path and all — `example.com/shop/store.Allowed` matches, so the pattern
+grammar is not the obstacle. The other five map a value type onto `JavaType.Primitive`, whose names
+are Java's, and the name a reader would write then reaches nothing:
 
-    a TypeMatcher on the compiler's name for aByte reaches nothing: kotlin.Byte
-        stored as Primitive byte
+    kotlin.Byte   → Primitive byte          System.Int32 → Primitive int
+    scala.Int     → Primitive int           float        → Primitive double
+    kotlin.Unit   → Primitive void          bool         → Primitive boolean
 
-`kotlin.Byte`, `kotlin.Char`, `kotlin.Double`, `kotlin.Int`, `kotlin.Long`, `kotlin.Short` and
-`kotlin.Unit` are the names Kotlin gives those types and the names a reader of the source would
-write. Each is stored as a `JavaType.Primitive`, whose name is `byte`, `char`, `int`, `void`. No
-pattern a recipe author could write from the language reaches them. The ninth, a source-declared
-`Readable` stored as `Class Readable`, is unexplained and is not claimed as the same cause.
+Beyond the value types, each column loses something of its own. Scala's `Any` is stored as
+`java.lang.Object`, so the language's top type cannot be named; its `Array` is a Java array. Python's
+`Sequence[X]` is stored as a `list`, and a `Protocol` as the concrete class that satisfies it, so a
+pattern naming the protocol reaches the implementation instead. C#'s `dynamic` and TypeScript's
+mapped and aliased types are stored as `Unknown`.
+
+Go's figure covers 79% of its declarations, not all: a struct, slice, map, channel or func literal
+has no name for a pattern to spell, so there is nothing to ask. The 51 basic-typed declarations that
+the first version of this measurement skipped are included, which is what makes the zero meaningful
+— they are the category every other column fails on.
+
+Two failures are unexplained and are not claimed: a source-declared `Readable` in Scala and in
+Kotlin, each stored as a `Class` of that very name. An unpackaged name is not the obstacle, since
+the control reaches one.
 
 `MethodMatcher` is asked the same way, from the compiler's names for the owner, the method and its
 parameters, in two forms: the exact signature and a loose `(..)`. A failure of the loose form means

@@ -45,5 +45,11 @@
     "reversed": "parameterized/2",
     "triple": "parameterized/3",
     "unit": "value-class"
+  },
+  "names": {
+    "pair": "scala.Tuple2",
+    "reversed": "scala.Tuple2",
+    "triple": "scala.Tuple3",
+    "unit": "scala.Unit"
   }
 }

@@ -54,5 +54,11 @@
     "boxed": "class",
     "nullableValue": "parameterized/1?",
     "value": "primitive"
+  },
+  "names": {
+    "asValueType": "System.ValueType",
+    "boxed": "System.Object",
+    "nullableValue": "System.Nullable",
+    "value": "System.Int32"
   }
 }

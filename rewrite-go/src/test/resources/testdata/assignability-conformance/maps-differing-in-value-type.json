@@ -56,5 +56,9 @@
     "Dog": "named",
     "animals": "map",
     "dogs": "map"
+  },
+  "names": {
+    "Animal": "conformance.Animal",
+    "Dog": "conformance.Dog"
   }
 }

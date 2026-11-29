@@ -12,6 +12,12 @@
     "dogConsumer": "parameterized/1",
     "dogProducer": "parameterized/1"
   },
+  "names": {
+    "animalConsumer": "Consumer",
+    "animalProducer": "Producer",
+    "dogConsumer": "Consumer",
+    "dogProducer": "Producer"
+  },
   "members": [
     "absentMember",
     "breed",

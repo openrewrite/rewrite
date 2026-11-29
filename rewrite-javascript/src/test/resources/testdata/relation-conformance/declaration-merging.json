@@ -12,6 +12,9 @@
     "merged": "class",
     "viaNamespace": "primitive"
   },
+  "names": {
+    "merged": "Merged"
+  },
   "members": [
     "absentMember",
     "first",

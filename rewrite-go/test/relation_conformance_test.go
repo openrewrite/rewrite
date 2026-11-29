@@ -69,6 +69,10 @@ type relationFacts struct {
 	// recorded correctly. Stated in Go's terms rather than pre-mapped to the model's, since a kind
 	// the model has no node for must register as a difference rather than be flattened into one.
 	Shapes map[string]string `json:"shapes"`
+
+	// Names is the fully qualified name go/types gives each declaration's type, which is the name a
+	// recipe author writes into a TypeMatcher after reading the source rather than the model.
+	Names map[string]string `json:"names"`
 }
 
 // corpusDirs are the directories of sources the relation is computed over. Each is a label only:
@@ -135,6 +139,7 @@ func TestRelationConformanceCorpus(t *testing.T) {
 				assert.Equal(t, expected.Resolves, actual.Resolves, "resolution facts")
 				assert.Equal(t, expected.Locals, actual.Locals, "local binding facts")
 				assert.Equal(t, expected.Shapes, actual.Shapes, "shape facts")
+				assert.Equal(t, expected.Names, actual.Names, "name facts")
 			})
 		}
 	}
@@ -172,6 +177,29 @@ func ownerOf(receiver types.Type, obj types.Object, index []int) string {
 // shapesOf is each declaration's kind and, where it has one, its arity. A pointer, a map and a
 // channel are named as themselves: the model has no node for any of them, and a comparison that
 // pre-mapped them to a class would report agreement where the kind was lost.
+// namesOf is the name go/types gives each declaration's type, qualified by its package's import
+// path, which is how a reader of the source names it. A type with no name of its own — a slice, a
+// map, a func — is omitted, since there is nothing for a pattern to spell.
+func namesOf(declared map[string]types.Type) map[string]string {
+	names := map[string]string{}
+	for name, t := range declared {
+		qualified := namedNameOf(t)
+		if qualified == "" {
+			// A basic type is predeclared rather than declared in a package, so it has no
+			// qualified name — but it has the name a reader writes, which is the thing under test.
+			// A struct, slice, map, channel or func literal has no name at all, and is left out
+			// because there is nothing a pattern could spell.
+			if basic, ok := types.Unalias(t).(*types.Basic); ok {
+				qualified = basic.Name()
+			}
+		}
+		if qualified != "" {
+			names[name] = qualified
+		}
+	}
+	return names
+}
+
 func shapesOf(declared map[string]types.Type) map[string]string {
 	shapes := map[string]string{}
 	for name, t := range declared {
@@ -373,6 +401,7 @@ func factsFrom(pkg *types.Package, files []*ast.File, info *types.Info, feature 
 		Resolves:      map[string]string{},
 		Locals:        localsOf(pkg, info, declared),
 		Shapes:        shapesOf(declared),
+		Names:         namesOf(declared),
 	}
 	for i, left := range names {
 		for j, right := range names {

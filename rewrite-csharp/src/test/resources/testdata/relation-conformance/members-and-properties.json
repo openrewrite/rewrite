@@ -89,5 +89,12 @@
     "throughIndexer": "class",
     "throughMethod": "primitive",
     "throughProperty": "class"
+  },
+  "names": {
+    "holder": "Holder",
+    "throughField": "System.Int32",
+    "throughIndexer": "System.String",
+    "throughMethod": "System.Int32",
+    "throughProperty": "System.String"
   }
 }

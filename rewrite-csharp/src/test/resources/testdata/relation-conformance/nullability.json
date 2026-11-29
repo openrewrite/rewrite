@@ -54,5 +54,11 @@
     "nullableObject": "class?",
     "nullableText": "class?",
     "text": "class"
+  },
+  "names": {
+    "anObject": "System.Object",
+    "nullableObject": "System.Object",
+    "nullableText": "System.String",
+    "text": "System.String"
   }
 }

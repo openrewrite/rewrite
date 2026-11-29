@@ -159,5 +159,15 @@
     "dogConsumer": "parameterized/1",
     "dogList": "parameterized/1",
     "dogProducer": "parameterized/1"
+  },
+  "names": {
+    "animalArray": "scala.Array",
+    "animalConsumer": "Consumer",
+    "animalList": "scala.collection.immutable.List",
+    "animalProducer": "Producer",
+    "dogArray": "scala.Array",
+    "dogConsumer": "Consumer",
+    "dogList": "scala.collection.immutable.List",
+    "dogProducer": "Producer"
   }
 }

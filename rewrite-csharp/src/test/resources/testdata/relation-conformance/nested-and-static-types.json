@@ -74,5 +74,11 @@
     "nested": "class",
     "nestedGeneric": "parameterized/1",
     "outer": "class"
+  },
+  "names": {
+    "anInt": "System.Int32",
+    "nested": "Outer.Nested",
+    "nestedGeneric": "Outer.NestedGeneric",
+    "outer": "Outer"
   }
 }

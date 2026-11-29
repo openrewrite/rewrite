@@ -26,5 +26,9 @@
   "shapes": {
     "narrow": "basic",
     "wide": "basic"
+  },
+  "names": {
+    "narrow": "int32",
+    "wide": "int64"
   }
 }

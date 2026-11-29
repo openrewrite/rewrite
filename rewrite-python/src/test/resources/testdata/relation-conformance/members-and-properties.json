@@ -12,6 +12,12 @@
     "through_field": "primitive",
     "through_property": "primitive"
   },
+  "names": {
+    "an_int": "int",
+    "holder": "Holder",
+    "through_field": "int",
+    "through_property": "str"
+  },
   "members": [
     "_private",
     "absent_member",

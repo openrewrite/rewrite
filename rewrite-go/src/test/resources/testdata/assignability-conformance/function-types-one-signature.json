@@ -49,5 +49,10 @@
     "anonymous": "func",
     "named": "named",
     "other": "basic"
+  },
+  "names": {
+    "Handler": "conformance.Handler",
+    "named": "conformance.Handler",
+    "other": "int"
   }
 }

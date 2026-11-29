@@ -65,5 +65,12 @@
     "Weekday": "named",
     "day": "named",
     "i": "basic"
+  },
+  "names": {
+    "Monday": "conformance.Weekday",
+    "Tuesday": "conformance.Weekday",
+    "Weekday": "conformance.Weekday",
+    "day": "conformance.Weekday",
+    "i": "int"
   }
 }

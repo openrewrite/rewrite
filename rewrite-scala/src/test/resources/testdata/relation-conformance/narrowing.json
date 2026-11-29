@@ -102,5 +102,14 @@
     "byCast": "class",
     "byIntMatch": "value-class",
     "byMatch": "class"
+  },
+  "names": {
+    "aString": "java.lang.String",
+    "anAny": "scala.Any",
+    "anInt": "scala.Int",
+    "anything": "scala.Any",
+    "byCast": "java.lang.String",
+    "byIntMatch": "scala.Int",
+    "byMatch": "java.lang.String"
   }
 }

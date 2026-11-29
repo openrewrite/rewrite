@@ -15,6 +15,11 @@
     "plain": "primitive",
     "user_id": "class"
   },
+  "names": {
+    "an_int": "int",
+    "plain": "str",
+    "user_id": "UserId"
+  },
   "members": [
     "absent_member"
   ],

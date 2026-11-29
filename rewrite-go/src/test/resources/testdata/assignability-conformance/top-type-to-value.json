@@ -26,5 +26,8 @@
   "shapes": {
     "i": "basic",
     "top": "interface"
+  },
+  "names": {
+    "i": "int"
   }
 }

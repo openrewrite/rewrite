@@ -52,5 +52,10 @@
     "comparable": "parameterized/1",
     "sorter": "parameterized/1",
     "version": "class"
+  },
+  "names": {
+    "comparable": "System.IComparable",
+    "sorter": "Sorter",
+    "version": "Version"
   }
 }

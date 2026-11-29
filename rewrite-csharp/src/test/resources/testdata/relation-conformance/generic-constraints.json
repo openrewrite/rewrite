@@ -107,5 +107,12 @@
     "dog": "class",
     "unbounded": "parameterized/1",
     "valueConstrained": "parameterized/1"
+  },
+  "names": {
+    "animal": "Animal",
+    "bounded": "Bounded",
+    "dog": "Dog",
+    "unbounded": "Unbounded",
+    "valueConstrained": "ValueConstrained"
   }
 }

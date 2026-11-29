@@ -36,5 +36,6 @@
     "both": "chan",
     "other": "chan",
     "receive": "chan"
-  }
+  },
+  "names": {}
 }

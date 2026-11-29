@@ -56,5 +56,11 @@
     "fromPackage": "named",
     "local": "named",
     "mine": "named"
+  },
+  "names": {
+    "declared": "example.com/shop/store.Store",
+    "fromPackage": "example.com/shop/store.Memory",
+    "local": "conformance.local",
+    "mine": "conformance.local"
   }
 }

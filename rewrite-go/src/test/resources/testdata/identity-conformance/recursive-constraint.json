@@ -107,5 +107,13 @@
     "one": "named",
     "two": "named",
     "versions": "parameterized/1"
+  },
+  "names": {
+    "Ordered": "conformance.Ordered",
+    "Sorter": "conformance.Sorter",
+    "Version": "conformance.Version",
+    "one": "conformance.Version",
+    "two": "conformance.Version",
+    "versions": "conformance.Sorter"
   }
 }

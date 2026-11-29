@@ -35,5 +35,6 @@
   "shapes": {
     "oneField": "struct",
     "otherFields": "struct"
-  }
+  },
+  "names": {}
 }

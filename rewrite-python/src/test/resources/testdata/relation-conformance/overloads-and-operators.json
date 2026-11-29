@@ -12,6 +12,12 @@
     "by_str": "primitive",
     "celsius": "class"
   },
+  "names": {
+    "a_float": "float",
+    "by_int": "int",
+    "by_str": "str",
+    "celsius": "Celsius"
+  },
   "members": [
     "__add__",
     "__float__",

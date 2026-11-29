@@ -74,5 +74,11 @@
     "implementation": "class",
     "readable": "interface",
     "writable": "interface"
+  },
+  "names": {
+    "both": "Both",
+    "implementation": "Implementation",
+    "readable": "IReadable",
+    "writable": "IWritable"
   }
 }

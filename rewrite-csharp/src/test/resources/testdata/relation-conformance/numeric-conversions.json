@@ -169,5 +169,16 @@
     "anUnsignedLong": "primitive",
     "aSbyte": "primitive",
     "aShort": "primitive"
+  },
+  "names": {
+    "aChar": "System.Char",
+    "aDecimal": "System.Decimal",
+    "aDouble": "System.Double",
+    "aLong": "System.Int64",
+    "anInt": "System.Int32",
+    "anUnsignedInt": "System.UInt32",
+    "anUnsignedLong": "System.UInt64",
+    "aSbyte": "System.SByte",
+    "aShort": "System.Int16"
   }
 }

@@ -45,5 +45,11 @@
     "mutableBuffer": "parameterized/1",
     "ofString": "parameterized/1",
     "seq": "parameterized/1"
+  },
+  "names": {
+    "immutable": "scala.collection.immutable.List",
+    "mutableBuffer": "scala.collection.mutable.Buffer",
+    "ofString": "scala.collection.immutable.List",
+    "seq": "scala.collection.immutable.Seq"
   }
 }

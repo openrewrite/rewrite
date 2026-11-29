@@ -107,5 +107,12 @@
     "asEnum": "class",
     "direction": "enum",
     "flags": "enum"
+  },
+  "names": {
+    "aLong": "System.Int64",
+    "anInt": "System.Int32",
+    "asEnum": "System.Enum",
+    "direction": "Direction",
+    "flags": "Flags"
   }
 }

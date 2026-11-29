@@ -12,6 +12,9 @@
     "onlyReadable": "class",
     "union": "union/2"
   },
+  "names": {
+    "onlyReadable": "Readable"
+  },
   "members": [
     "absentMember",
     "read",

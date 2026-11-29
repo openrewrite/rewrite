@@ -12,6 +12,10 @@
     "spread": "function",
     "twoArgs": "function"
   },
+  "names": {
+    "oneArg": "Args",
+    "twoArgs": "Args"
+  },
   "members": [
     "absentMember"
   ],

@@ -44,5 +44,10 @@
     "ReadWriter": "named",
     "Reader": "named",
     "rw": "named"
+  },
+  "names": {
+    "ReadWriter": "conformance.ReadWriter",
+    "Reader": "conformance.Reader",
+    "rw": "conformance.ReadWriter"
   }
 }

@@ -29,5 +29,6 @@
   "shapes": {
     "plain": "struct",
     "tagged": "struct"
-  }
+  },
+  "names": {}
 }

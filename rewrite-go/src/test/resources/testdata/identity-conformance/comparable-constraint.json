@@ -71,5 +71,12 @@
     "byInt": "parameterized/1",
     "byString": "parameterized/1",
     "s": "basic"
+  },
+  "names": {
+    "Key": "conformance.Key",
+    "Set": "conformance.Set",
+    "byInt": "conformance.Set",
+    "byString": "conformance.Set",
+    "s": "string"
   }
 }

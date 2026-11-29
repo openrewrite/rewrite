@@ -40,5 +40,10 @@
     "Record": "named",
     "mine": "named",
     "theirs": "named"
+  },
+  "names": {
+    "Record": "conformance.Record",
+    "mine": "conformance.Record",
+    "theirs": "example.com/shop/store.Record"
   }
 }

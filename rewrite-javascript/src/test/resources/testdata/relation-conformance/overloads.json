@@ -12,6 +12,7 @@
     "byOther": "unknown",
     "byString": "primitive"
   },
+  "names": {},
   "members": [
     "absentMember"
   ],

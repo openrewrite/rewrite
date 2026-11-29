@@ -25,6 +25,7 @@ import org.junit.jupiter.api.TestFactory;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.SourceFile;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.TypeMatcher;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.javascript.rpc.JavaScriptRewriteRpc;
@@ -240,6 +241,27 @@ class TypeScriptRelationConformanceTest {
             if (!endsWithName(modelOwner, checkerOwner)) {
                 divergences.add("  %s resolves to %s for the checker, %s for the model%n      receiver %s"
                         .formatted(key, named(checkerOwner), named(modelOwner), describe(receiver)));
+            }
+        }
+
+        // What FindTypes and ChangeType reach a type through. The pattern is the checker's own fully
+        // qualified name, which is what a recipe author writes after reading the source rather than
+        // the model; where the model stores the type under another name, no pattern a reader could
+        // write reaches it.
+        JsonNode names = golden.get("names");
+        if (names != null) {
+            for (Iterator<String> keys = names.fieldNames(); keys.hasNext(); ) {
+                String name = keys.next();
+                String qualified = names.get(name).asText();
+                JavaType stored = model.get(name);
+                if (stored == null || qualified.isEmpty()) {
+                    continue;
+                }
+                if (!new TypeMatcher(qualified).matches(stored)) {
+                    divergences.add(("  a TypeMatcher on the checker's name for %s reaches nothing: %s%n"
+                                     + "      stored as %s").formatted(name, qualified,
+                            describe(stored)));
+                }
             }
         }
 

@@ -59,5 +59,11 @@
     "collector": "named",
     "impl": "named",
     "sink": "named"
+  },
+  "names": {
+    "Sink": "conformance.Sink",
+    "collector": "conformance.collector",
+    "impl": "conformance.collector",
+    "sink": "conformance.Sink"
   }
 }

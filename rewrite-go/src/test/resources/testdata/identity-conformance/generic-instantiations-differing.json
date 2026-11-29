@@ -40,5 +40,10 @@
     "Box": "named",
     "ints": "parameterized/1",
     "strings": "parameterized/1"
+  },
+  "names": {
+    "Box": "conformance.Box",
+    "ints": "conformance.Box",
+    "strings": "conformance.Box"
   }
 }

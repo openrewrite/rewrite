@@ -201,5 +201,14 @@
     "named": "named",
     "primitive": "basic",
     "slice": "slice"
+  },
+  "names": {
+    "AliasOfNamed": "conformance.Underlying",
+    "AliasOfPrimitive": "int",
+    "Underlying": "conformance.Underlying",
+    "aliasNamed": "conformance.Underlying",
+    "aliasPrimitive": "int",
+    "named": "conformance.Underlying",
+    "primitive": "int"
   }
 }

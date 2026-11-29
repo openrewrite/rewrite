@@ -61,5 +61,12 @@
     "nullary": "parameterized/1",
     "partial": "parameterized/2",
     "unary": "parameterized/2"
+  },
+  "names": {
+    "binary": "scala.Function2",
+    "differing": "scala.Function1",
+    "nullary": "scala.Function0",
+    "partial": "scala.PartialFunction",
+    "unary": "scala.Function1"
   }
 }

@@ -35,6 +35,21 @@ interface RelationFacts {
      * a kind the model has no node for must register as a difference.
      */
     shapes: Record<string, string>;
+
+    /**
+     * The fully qualified name the checker gives each declaration's type, which is what a recipe
+     * author writes into a TypeMatcher after reading the source rather than the model. A type with
+     * no symbol — a union, a literal, a primitive — is omitted, since there is nothing to spell.
+     */
+    names: Record<string, string>;
+}
+
+function nameOf(type: ts.Type, checker: ts.TypeChecker): string {
+    const symbol = type.aliasSymbol ?? type.getSymbol();
+    if (!symbol || symbol.name === "__type" || symbol.name === "__object") {
+        return "";
+    }
+    return checker.getFullyQualifiedName(symbol);
 }
 
 /** A type's kind and arity, without its name: naming conventions differ even where both sides are right. */
@@ -159,6 +174,9 @@ function factsOf(source: string, fileName: string, feature: string): RelationFac
         feature,
         declarations: names,
         shapes: Object.fromEntries(names.map(name => [name, shapeOf(declared.get(name)!, checker)])),
+        names: Object.fromEntries(names
+            .map(name => [name, nameOf(declared.get(name)!, checker)])
+            .filter(([, qualified]) => qualified !== "")),
         members: memberNames,
         identical: {},
         nullAssignable: {},

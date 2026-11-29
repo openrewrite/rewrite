@@ -64,5 +64,10 @@
     "inferredInt": "primitive",
     "inferredString": "class",
     "variadic": "array"
+  },
+  "names": {
+    "anInt": "System.Int32",
+    "inferredInt": "System.Int32",
+    "inferredString": "System.String"
   }
 }

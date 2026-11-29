@@ -84,5 +84,13 @@
     "u32": "basic",
     "u64": "basic",
     "u8": "basic"
+  },
+  "names": {
+    "i32": "int32",
+    "u": "uint",
+    "u16": "uint16",
+    "u32": "uint32",
+    "u64": "uint64",
+    "u8": "uint8"
   }
 }

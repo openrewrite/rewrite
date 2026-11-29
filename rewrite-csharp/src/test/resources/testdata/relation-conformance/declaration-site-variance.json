@@ -147,5 +147,13 @@
     "dogConsumer": "parameterized/1",
     "dogInvariant": "parameterized/1",
     "dogProducer": "parameterized/1"
+  },
+  "names": {
+    "animalConsumer": "IConsumer",
+    "animalInvariant": "IInvariant",
+    "animalProducer": "IProducer",
+    "dogConsumer": "IConsumer",
+    "dogInvariant": "IInvariant",
+    "dogProducer": "IProducer"
   }
 }

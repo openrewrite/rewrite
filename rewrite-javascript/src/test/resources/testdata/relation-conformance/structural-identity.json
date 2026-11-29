@@ -12,6 +12,11 @@
     "extra": "class",
     "named": "class"
   },
+  "names": {
+    "alsoNamed": "AlsoNamed",
+    "extra": "Extra",
+    "named": "Named"
+  },
   "members": [
     "absentMember",
     "age",

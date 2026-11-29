@@ -61,5 +61,12 @@
     "numericLiteral": "literal",
     "opaqueValue": "other",
     "widened": "class"
+  },
+  "names": {
+    "anInt": "scala.Int",
+    "literal": "java.lang.String",
+    "numericLiteral": "scala.Int",
+    "opaqueValue": "",
+    "widened": "java.lang.String"
   }
 }

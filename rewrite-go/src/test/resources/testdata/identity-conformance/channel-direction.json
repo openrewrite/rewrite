@@ -26,5 +26,6 @@
   "shapes": {
     "both": "chan",
     "receive": "chan"
-  }
+  },
+  "names": {}
 }

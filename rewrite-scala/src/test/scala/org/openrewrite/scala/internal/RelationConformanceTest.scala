@@ -176,6 +176,14 @@ class RelationConformanceTest:
 
     val shapes = names.map(name => s""""$name": "${shapeOf(declared(name))}"""")
 
+    // The name scalac gives each declaration's type, which is what a recipe author writes into a
+    // TypeMatcher after reading the source rather than the model.
+    def nameOf(tpe: Type): String =
+      val symbol = tpe.dealias.typeSymbol
+      if symbol.exists && symbol.isClass then symbol.fullName.toString else ""
+
+    val typeNames = names.map(name => s""""$name": "${nameOf(declared(name))}"""")
+
     s"""{
        |  "feature": "$feature",
        |  "declarations": [${names.map(n => s""""$n"""").mkString(", ")}],
@@ -189,6 +197,8 @@ class RelationConformanceTest:
        |  "resolves": {${resolves.map("\n    " + _).mkString(",")}
        |  },
        |  "shapes": {${shapes.map("\n    " + _).mkString(",")}
+       |  },
+       |  "names": {${typeNames.map("\n    " + _).mkString(",")}
        |  }
        |}
        |""".stripMargin

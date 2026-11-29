@@ -97,5 +97,11 @@
     "byAny": "class",
     "byString": "class",
     "celsius": "class"
+  },
+  "names": {
+    "aDouble": "scala.Double",
+    "byAny": "scala.Any",
+    "byString": "java.lang.String",
+    "celsius": "Celsius"
   }
 }

@@ -54,5 +54,11 @@
     "impl": "named",
     "memory": "named",
     "store": "named"
+  },
+  "names": {
+    "Store": "conformance.Store",
+    "impl": "conformance.memory",
+    "memory": "conformance.memory",
+    "store": "conformance.Store"
   }
 }

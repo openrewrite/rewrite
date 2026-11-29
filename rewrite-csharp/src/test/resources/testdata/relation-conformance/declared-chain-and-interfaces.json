@@ -107,5 +107,12 @@
     "derived": "class",
     "readable": "interface",
     "writable": "interface"
+  },
+  "names": {
+    "anObject": "System.Object",
+    "both": "Both",
+    "derived": "Derived",
+    "readable": "IReadable",
+    "writable": "IWritable"
   }
 }

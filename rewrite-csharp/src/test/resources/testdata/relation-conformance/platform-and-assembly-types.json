@@ -91,5 +91,13 @@
     "internalField": "primitive",
     "keywordString": "class",
     "privateField": "primitive"
+  },
+  "names": {
+    "frameworkString": "System.String",
+    "fromCollections": "System.Collections.Generic.List",
+    "fromImmutable": "System.Collections.Immutable.IImmutableList",
+    "internalField": "System.Int32",
+    "keywordString": "System.String",
+    "privateField": "System.Int32"
   }
 }

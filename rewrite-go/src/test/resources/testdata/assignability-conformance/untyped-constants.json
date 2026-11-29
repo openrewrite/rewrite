@@ -65,5 +65,12 @@
     "one": "basic",
     "s": "basic",
     "text": "basic"
+  },
+  "names": {
+    "f": "float64",
+    "i8": "int8",
+    "one": "untyped int",
+    "s": "string",
+    "text": "untyped string"
   }
 }

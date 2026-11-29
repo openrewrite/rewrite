@@ -12,6 +12,12 @@
     "diamond": "class",
     "left": "class"
   },
+  "names": {
+    "a_str": "str",
+    "base": "Base",
+    "diamond": "Diamond",
+    "left": "Left"
+  },
   "members": [
     "absent_member",
     "held"

@@ -105,5 +105,11 @@
     "dogArray": "array",
     "dogList": "parameterized/1",
     "readOnlyDogs": "parameterized/1"
+  },
+  "names": {
+    "animalList": "System.Collections.Generic.List",
+    "animalSequence": "System.Collections.Generic.IEnumerable",
+    "dogList": "System.Collections.Generic.List",
+    "readOnlyDogs": "System.Collections.Generic.IReadOnlyList"
   }
 }

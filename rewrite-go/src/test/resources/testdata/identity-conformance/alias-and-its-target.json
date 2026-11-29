@@ -49,5 +49,11 @@
     "a": "basic",
     "i": "basic",
     "other": "basic"
+  },
+  "names": {
+    "Alias": "int",
+    "a": "int",
+    "i": "int",
+    "other": "string"
   }
 }

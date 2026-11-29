@@ -14,6 +14,10 @@
     "bounded": "parameterized/1",
     "constrained": "parameterized/1"
   },
+  "names": {
+    "a_dog": "Dog",
+    "an_animal": "Animal"
+  },
   "members": [
     "absent_member",
     "held"

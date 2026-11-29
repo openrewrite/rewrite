@@ -32,5 +32,6 @@
   "shapes": {
     "exported": "struct",
     "unexported": "struct"
-  }
+  },
+  "names": {}
 }

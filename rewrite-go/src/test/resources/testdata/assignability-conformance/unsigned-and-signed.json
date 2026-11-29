@@ -26,5 +26,9 @@
   "shapes": {
     "s": "basic",
     "u": "basic"
+  },
+  "names": {
+    "s": "int32",
+    "u": "uint32"
   }
 }

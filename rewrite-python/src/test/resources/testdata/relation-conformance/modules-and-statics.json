@@ -14,6 +14,12 @@
     "a_str": "primitive",
     "ordered": "parameterized/2"
   },
+  "names": {
+    "a_date": "datetime.date",
+    "a_datetime": "datetime.datetime",
+    "a_dict": "dict",
+    "a_str": "str"
+  },
   "members": [
     "absent_member"
   ],

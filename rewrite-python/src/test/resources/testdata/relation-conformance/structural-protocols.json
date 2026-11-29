@@ -10,6 +10,11 @@
     "concrete": "class",
     "readable": "class"
   },
+  "names": {
+    "also_readable": "AlsoReadable",
+    "concrete": "Concrete",
+    "readable": "Readable"
+  },
   "members": [
     "absent_member",
     "read"

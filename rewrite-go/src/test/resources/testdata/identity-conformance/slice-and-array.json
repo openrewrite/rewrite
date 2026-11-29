@@ -26,5 +26,6 @@
   "shapes": {
     "a": "array",
     "s": "slice"
-  }
+  },
+  "names": {}
 }

@@ -66,5 +66,12 @@
     "bounded": "parameterized/1",
     "lower": "parameterized/1",
     "upper": "parameterized/1"
+  },
+  "names": {
+    "aDog": "Dog",
+    "anAnimal": "Animal",
+    "bounded": "Bounded",
+    "lower": "Lower",
+    "upper": "Upper"
   }
 }

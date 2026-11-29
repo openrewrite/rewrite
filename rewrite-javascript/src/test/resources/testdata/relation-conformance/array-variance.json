@@ -12,6 +12,12 @@
     "readOnlyAnimals": "array",
     "readOnlyDogs": "array"
   },
+  "names": {
+    "animals": "Array",
+    "dogs": "Array",
+    "readOnlyAnimals": "ReadonlyArray",
+    "readOnlyDogs": "ReadonlyArray"
+  },
   "members": [
     "absentMember",
     "breed",

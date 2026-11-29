@@ -26,5 +26,6 @@
   "shapes": {
     "four": "array",
     "three": "array"
-  }
+  },
+  "names": {}
 }

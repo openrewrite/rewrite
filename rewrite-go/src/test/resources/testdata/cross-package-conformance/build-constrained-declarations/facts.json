@@ -61,5 +61,11 @@
     "Store": "named",
     "active": "named",
     "declared": "named"
+  },
+  "names": {
+    "Backend": "conformance.Backend",
+    "Store": "conformance.Store",
+    "active": "conformance.Backend",
+    "declared": "conformance.Store"
   }
 }

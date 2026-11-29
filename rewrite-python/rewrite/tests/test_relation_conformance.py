@@ -156,6 +156,43 @@ def _union_arity(node: ast.expr) -> int:
     return 1
 
 
+def name_of(annotation: Optional[str]) -> str:
+    """The name a reader of the source would write for a declaration's type, read from its
+    annotation. A union has no single name, and neither does a literal, so those are omitted.
+    """
+    if annotation is None:
+        return ""
+    try:
+        node = ast.parse(annotation, mode="eval").body
+    except SyntaxError:
+        return ""
+    # A subscript's head is the type only for a real generic container. A typing wrapper —
+    # Annotated, Optional, Callable, Literal, ClassVar, Final — names something about the type
+    # rather than the type, so its head is not a name a pattern should be asked about.
+    _CONTAINERS = {"list", "dict", "set", "frozenset", "tuple", "type", "Sequence", "Mapping",
+                   "Iterable", "Iterator", "Collection", "AbstractSet"}
+    if isinstance(node, ast.Subscript):
+        head = node.value
+        name = head.id if isinstance(head, ast.Name) else (
+            head.attr if isinstance(head, ast.Attribute) else "")
+        if name not in _CONTAINERS:
+            return ""
+        node = head
+    if isinstance(node, ast.Name):
+        # Any is not a type a pattern targets; it is the absence of one.
+        return "" if node.id == "Any" else node.id
+    if isinstance(node, ast.Attribute):
+        parts = []
+        current: ast.expr = node
+        while isinstance(current, ast.Attribute):
+            parts.append(current.attr)
+            current = current.value
+        if isinstance(current, ast.Name):
+            parts.append(current.id)
+        return ".".join(reversed(parts))
+    return ""
+
+
 def facts_of(ty: str, source: str, feature: str) -> dict:
     annotated = annotations_of(source)
     names = list(annotated)
@@ -188,6 +225,8 @@ def facts_of(ty: str, source: str, feature: str) -> dict:
         "declarations": names,
         "shapes": {name: shape_of(annotated[name]) for name in names
                    if shape_of(annotated[name])},
+        "names": {name: name_of(annotated[name]) for name in names
+                  if name_of(annotated[name])},
         "members": members,
         "identical": {},
         "nullAssignable": {},

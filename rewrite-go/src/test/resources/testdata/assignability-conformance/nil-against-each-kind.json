@@ -201,5 +201,13 @@
     "p": "pointer",
     "s": "slice",
     "v": "named"
+  },
+  "names": {
+    "Store": "conformance.Store",
+    "i": "conformance.Store",
+    "memory": "conformance.memory",
+    "n": "int",
+    "p": "conformance.memory",
+    "v": "conformance.memory"
   }
 }

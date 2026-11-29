@@ -59,5 +59,11 @@
     "imitator": "named",
     "mine": "named",
     "sealed": "named"
+  },
+  "names": {
+    "allowed": "example.com/shop/store.Allowed",
+    "imitator": "conformance.imitator",
+    "mine": "conformance.imitator",
+    "sealed": "example.com/shop/store.Sealed"
   }
 }

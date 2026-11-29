@@ -12,6 +12,7 @@
     "orUndefined": "primitive",
     "text": "primitive"
   },
+  "names": {},
   "members": [
     "absentMember"
   ],

@@ -102,5 +102,14 @@
     "aShort": "value-class",
     "anInt": "value-class",
     "boxed": "class"
+  },
+  "names": {
+    "aByte": "scala.Byte",
+    "aChar": "scala.Char",
+    "aDouble": "scala.Double",
+    "aLong": "scala.Long",
+    "aShort": "scala.Short",
+    "anInt": "scala.Int",
+    "boxed": "java.lang.Integer"
   }
 }

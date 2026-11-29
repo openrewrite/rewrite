@@ -64,5 +64,11 @@
     "byOther": "class",
     "byString": "class",
     "omitted": "class"
+  },
+  "names": {
+    "byInt": "System.Int32",
+    "byOther": "System.Object",
+    "byString": "System.String",
+    "omitted": "System.String"
   }
 }

@@ -65,5 +65,12 @@
     "i32": "basic",
     "r": "basic",
     "u8": "basic"
+  },
+  "names": {
+    "b": "byte",
+    "i": "int",
+    "i32": "int32",
+    "r": "rune",
+    "u8": "uint8"
   }
 }

@@ -114,5 +114,14 @@
     "ints": "parameterized/1",
     "s": "basic",
     "strs": "parameterized/1"
+  },
+  "names": {
+    "Box": "conformance.Box",
+    "JustInt": "conformance.JustInt",
+    "Num": "conformance.Num",
+    "i": "int",
+    "ints": "conformance.Box",
+    "s": "string",
+    "strs": "conformance.Box"
   }
 }

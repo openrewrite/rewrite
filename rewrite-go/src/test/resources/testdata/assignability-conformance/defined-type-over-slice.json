@@ -49,5 +49,9 @@
     "names": "named",
     "other": "slice",
     "plain": "slice"
+  },
+  "names": {
+    "Names": "conformance.Names",
+    "names": "conformance.Names"
   }
 }

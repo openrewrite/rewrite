@@ -65,5 +65,12 @@
     "f32": "basic",
     "f64": "basic",
     "i": "basic"
+  },
+  "names": {
+    "c128": "complex128",
+    "c64": "complex64",
+    "f32": "float32",
+    "f64": "float64",
+    "i": "int"
   }
 }

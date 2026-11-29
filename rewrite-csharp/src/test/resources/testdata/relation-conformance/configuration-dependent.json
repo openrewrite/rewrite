@@ -40,5 +40,10 @@
     "always": "primitive",
     "alwaysText": "class",
     "underRelease": "class"
+  },
+  "names": {
+    "always": "System.Int32",
+    "alwaysText": "System.String",
+    "underRelease": "System.String"
   }
 }

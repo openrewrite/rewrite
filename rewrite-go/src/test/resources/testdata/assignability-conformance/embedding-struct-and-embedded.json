@@ -54,5 +54,11 @@
     "Outer": "named",
     "inner": "named",
     "outer": "named"
+  },
+  "names": {
+    "Inner": "conformance.Inner",
+    "Outer": "conformance.Outer",
+    "inner": "conformance.Inner",
+    "outer": "conformance.Outer"
   }
 }

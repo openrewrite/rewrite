@@ -14,6 +14,12 @@
     "fromLibArray": "array",
     "plainArray": "array"
   },
+  "names": {
+    "aMap": "Map",
+    "fromLib": "Promise",
+    "fromLibArray": "Array",
+    "plainArray": "Array"
+  },
   "members": [
     "absentMember"
   ],

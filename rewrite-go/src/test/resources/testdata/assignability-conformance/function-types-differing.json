@@ -26,5 +26,6 @@
   "shapes": {
     "one": "func",
     "two": "func"
-  }
+  },
+  "names": {}
 }

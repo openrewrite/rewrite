@@ -131,5 +131,12 @@
     "reference": "parameterized/2",
     "right": "class",
     "singleton": "singleton"
+  },
+  "names": {
+    "holder": "Holder",
+    "left": "Left",
+    "reference": "scala.Function1",
+    "right": "Right",
+    "singleton": "Singleton$"
   }
 }

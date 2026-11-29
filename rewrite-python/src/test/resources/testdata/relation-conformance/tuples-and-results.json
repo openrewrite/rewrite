@@ -12,6 +12,12 @@
     "pair": "parameterized/2",
     "reversed_pair": "parameterized/2"
   },
+  "names": {
+    "a_list": "list",
+    "homogeneous": "tuple",
+    "pair": "tuple",
+    "reversed_pair": "tuple"
+  },
   "members": [
     "absent_member"
   ],

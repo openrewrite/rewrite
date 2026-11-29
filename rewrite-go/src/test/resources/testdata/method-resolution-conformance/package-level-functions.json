@@ -49,5 +49,10 @@
     "Handler": "named",
     "handler": "named",
     "i": "basic"
+  },
+  "names": {
+    "Handler": "conformance.Handler",
+    "handler": "conformance.Handler",
+    "i": "int"
   }
 }

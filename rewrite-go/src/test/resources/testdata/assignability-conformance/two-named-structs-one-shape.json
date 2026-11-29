@@ -54,5 +54,11 @@
     "B": "named",
     "a": "named",
     "b": "named"
+  },
+  "names": {
+    "A": "conformance.A",
+    "B": "conformance.B",
+    "a": "conformance.A",
+    "b": "conformance.B"
   }
 }

@@ -56,5 +56,11 @@
     "file": "named",
     "impl": "named",
     "reader": "named"
+  },
+  "names": {
+    "Reader": "conformance.Reader",
+    "file": "conformance.file",
+    "impl": "conformance.file",
+    "reader": "conformance.Reader"
   }
 }

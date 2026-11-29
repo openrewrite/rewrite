@@ -64,5 +64,11 @@
     "Middle": "named",
     "Outermost": "named",
     "out": "named"
+  },
+  "names": {
+    "Innermost": "conformance.Innermost",
+    "Middle": "conformance.Middle",
+    "Outermost": "conformance.Outermost",
+    "out": "conformance.Outermost"
   }
 }

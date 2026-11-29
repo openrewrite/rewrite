@@ -74,5 +74,12 @@
     "Outer": "named",
     "Shallow": "named",
     "outer": "named"
+  },
+  "names": {
+    "Deep": "conformance.Deep",
+    "Middle": "conformance.Middle",
+    "Outer": "conformance.Outer",
+    "Shallow": "conformance.Shallow",
+    "outer": "conformance.Outer"
   }
 }

@@ -36,5 +36,10 @@
     "memory": "named",
     "p": "pointer",
     "v": "named"
+  },
+  "names": {
+    "memory": "conformance.memory",
+    "p": "conformance.memory",
+    "v": "conformance.memory"
   }
 }

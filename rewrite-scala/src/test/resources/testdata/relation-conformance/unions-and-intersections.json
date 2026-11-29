@@ -57,5 +57,11 @@
     "intersection": "intersection",
     "onlyReadable": "class",
     "union": "union"
+  },
+  "names": {
+    "aString": "java.lang.String",
+    "intersection": "",
+    "onlyReadable": "Readable",
+    "union": ""
   }
 }

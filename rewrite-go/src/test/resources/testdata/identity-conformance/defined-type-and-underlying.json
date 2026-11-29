@@ -36,5 +36,10 @@
     "Celsius": "named",
     "c": "named",
     "i": "basic"
+  },
+  "names": {
+    "Celsius": "conformance.Celsius",
+    "c": "conformance.Celsius",
+    "i": "int"
   }
 }

@@ -12,6 +12,12 @@
     "defaulted": "parameterized/1",
     "explicitly": "parameterized/1"
   },
+  "names": {
+    "aliased": "Alias",
+    "bounded": "Bounded",
+    "defaulted": "Defaulted",
+    "explicitly": "Defaulted"
+  },
   "members": [
     "absentMember",
     "breed",

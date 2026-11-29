@@ -54,5 +54,11 @@
     "anObject": "class",
     "dynamicValue": "dynamic",
     "text": "class"
+  },
+  "names": {
+    "anInt": "System.Int32",
+    "anObject": "System.Object",
+    "dynamicValue": "dynamic",
+    "text": "System.String"
   }
 }

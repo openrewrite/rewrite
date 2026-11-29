@@ -45,5 +45,11 @@
     "anInt": "value-class",
     "anOption": "parameterized/1",
     "orNull": "union"
+  },
+  "names": {
+    "aString": "java.lang.String",
+    "anInt": "scala.Int",
+    "anOption": "scala.Option",
+    "orNull": ""
   }
 }

@@ -18,6 +18,7 @@
     "byNumberGuard": "primitive",
     "unknownValue": "unknown"
   },
+  "names": {},
   "members": [
     "absentMember"
   ],

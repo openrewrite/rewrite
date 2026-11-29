@@ -54,5 +54,11 @@
     "one": "parameterized/1",
     "other": "parameterized/1",
     "two": "parameterized/1"
+  },
+  "names": {
+    "Box": "conformance.Box",
+    "one": "conformance.Box",
+    "other": "conformance.Box",
+    "two": "conformance.Box"
   }
 }

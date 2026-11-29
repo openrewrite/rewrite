@@ -29,5 +29,9 @@
   "shapes": {
     "impl": "named",
     "memory": "named"
+  },
+  "names": {
+    "impl": "conformance.memory",
+    "memory": "conformance.memory"
   }
 }

@@ -11,6 +11,10 @@
     "fluent": "class",
     "sorter": "parameterized/1"
   },
+  "names": {
+    "comparable": "Comparable",
+    "fluent": "Fluent"
+  },
   "members": [
     "absent_member",
     "items",

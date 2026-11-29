@@ -109,5 +109,11 @@
     "direction": "class",
     "ok": "class",
     "result": "class"
+  },
+  "names": {
+    "anInt": "scala.Int",
+    "direction": "Direction",
+    "ok": "Ok",
+    "result": "Result"
   }
 }

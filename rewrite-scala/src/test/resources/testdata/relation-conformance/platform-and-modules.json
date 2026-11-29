@@ -80,5 +80,13 @@
     "scalaInt": "value-class",
     "scalaList": "parameterized/1",
     "scalaString": "class"
+  },
+  "names": {
+    "javaInteger": "java.lang.Integer",
+    "javaList": "java.util.List",
+    "javaString": "java.lang.String",
+    "scalaInt": "scala.Int",
+    "scalaList": "scala.collection.immutable.List",
+    "scalaString": "java.lang.String"
   }
 }

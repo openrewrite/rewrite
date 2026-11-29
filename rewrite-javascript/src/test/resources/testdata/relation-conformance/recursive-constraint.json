@@ -10,6 +10,11 @@
     "sorter": "parameterized/1",
     "version": "class"
   },
+  "names": {
+    "fluent": "Fluent",
+    "sorter": "Sorter",
+    "version": "Version"
+  },
   "members": [
     "absentMember",
     "items",

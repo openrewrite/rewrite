@@ -174,5 +174,12 @@
     "narrowToInt": "func",
     "narrowToStore": "func",
     "value": "interface"
+  },
+  "names": {
+    "Store": "conformance.Store",
+    "aStore": "conformance.Store",
+    "aString": "string",
+    "anInt": "int",
+    "memory": "conformance.memory"
   }
 }

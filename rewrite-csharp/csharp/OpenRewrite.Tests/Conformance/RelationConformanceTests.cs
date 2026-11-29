@@ -62,6 +62,12 @@ public class RelationConformanceTests
         /// the model's, since a kind the model has no node for must register as a difference.
         /// </summary>
         [JsonPropertyName("shapes")] public SortedDictionary<string, string> Shapes { get; init; } = new();
+
+        /// <summary>
+        /// The fully qualified name roslyn gives each declaration's type, which is what a recipe
+        /// author writes into a TypeMatcher after reading the source rather than the model.
+        /// </summary>
+        [JsonPropertyName("names")] public SortedDictionary<string, string> Names { get; init; } = new();
     }
 
     private static readonly JsonSerializerOptions Json = new()
@@ -120,6 +126,7 @@ public class RelationConformanceTests
         Assert.Equal(expected.Resolves, actual.Resolves);
         Assert.Equal(expected.Locals, actual.Locals);
         Assert.Equal(expected.Shapes, actual.Shapes);
+        Assert.Equal(expected.Names, actual.Names);
     }
 
     private static RelationFacts FactsOf(string source, string fileName, string feature)
@@ -170,7 +177,8 @@ public class RelationConformanceTests
             Declarations = declared.Keys.ToList(),
             Members = members.ToList(),
             Locals = LocalsOf(model, declared),
-            Shapes = ShapesOf(declared)
+            Shapes = ShapesOf(declared),
+            Names = NamesOf(declared)
         };
 
         var acceptsNull = NullAcceptance(compilation, source, declared);
@@ -214,6 +222,30 @@ public class RelationConformanceTests
     /// reports, so a conversion classification would say every reference type accepts null and
     /// miss the guarantee C# actually offers under <c>#nullable enable</c>.
     /// </summary>
+    private static readonly SymbolDisplayFormat QualifiedName = new(
+        globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Omitted,
+        typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces);
+
+    private static SortedDictionary<string, string> NamesOf(
+        SortedDictionary<string, ITypeSymbol> declared)
+    {
+        var names = new SortedDictionary<string, string>();
+        foreach (var (name, type) in declared)
+        {
+            // The unbound definition, so a generic type is named without its arguments, which is
+            // what a pattern spells.
+            var symbol = type is INamedTypeSymbol named ? named.OriginalDefinition : type;
+            // A tuple's display string is "(T1, T2)", which is not a name a pattern can spell.
+            if (symbol is IArrayTypeSymbol or IPointerTypeSymbol or ITypeParameterSymbol ||
+                (symbol is INamedTypeSymbol tuple && tuple.IsTupleType))
+            {
+                continue;
+            }
+            names[name] = symbol.ToDisplayString(QualifiedName);
+        }
+        return names;
+    }
+
     private static SortedDictionary<string, string> ShapesOf(
         SortedDictionary<string, ITypeSymbol> declared)
     {

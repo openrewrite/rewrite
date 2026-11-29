@@ -48,5 +48,10 @@
     "Store": "named",
     "aString": "basic",
     "store": "named"
+  },
+  "names": {
+    "Store": "conformance.Store",
+    "aString": "string",
+    "store": "conformance.Store"
   }
 }

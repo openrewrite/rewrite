@@ -69,5 +69,11 @@
     "left": "struct",
     "reference": "class",
     "right": "struct"
+  },
+  "names": {
+    "alsoLeft": "Left",
+    "left": "Left",
+    "reference": "Reference",
+    "right": "Right"
   }
 }

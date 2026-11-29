@@ -14,6 +14,13 @@
     "a_float": "primitive",
     "an_int": "primitive"
   },
+  "names": {
+    "a_bool": "bool",
+    "a_bytes": "bytes",
+    "a_complex": "complex",
+    "a_float": "float",
+    "an_int": "int"
+  },
   "members": [
     "absent_member"
   ],

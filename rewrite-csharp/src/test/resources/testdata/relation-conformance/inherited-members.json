@@ -64,5 +64,11 @@
     "fromBase": "class",
     "fromShadowing": "class",
     "shadowing": "class"
+  },
+  "names": {
+    "asBase": "Base",
+    "fromBase": "System.Object",
+    "fromShadowing": "System.String",
+    "shadowing": "Shadowing"
   }
 }

@@ -53,5 +53,11 @@
     "anInt": "value-class",
     "computed": "value-class",
     "inferred": "value-class"
+  },
+  "names": {
+    "aString": "java.lang.String",
+    "anInt": "scala.Int",
+    "computed": "scala.Int",
+    "inferred": "scala.Int"
   }
 }

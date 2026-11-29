@@ -73,5 +73,12 @@
     "memory": "named",
     "other": "basic",
     "store": "named"
+  },
+  "names": {
+    "Store": "conformance.Store",
+    "impl": "conformance.memory",
+    "memory": "conformance.memory",
+    "other": "int",
+    "store": "conformance.Store"
   }
 }

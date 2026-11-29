@@ -57,5 +57,11 @@
     "fromMethod": "value-class",
     "shadowing": "class",
     "withMixin": "class"
+  },
+  "names": {
+    "base": "Base",
+    "fromMethod": "scala.Int",
+    "shadowing": "Shadowing",
+    "withMixin": "WithMixin"
   }
 }

@@ -12,6 +12,11 @@
     "discriminated": "union/2",
     "inlined": "literal"
   },
+  "names": {
+    "direction": "Direction",
+    "discriminated": "Discriminated",
+    "inlined": "Inlined.One"
+  },
   "members": [
     "a",
     "absentMember",

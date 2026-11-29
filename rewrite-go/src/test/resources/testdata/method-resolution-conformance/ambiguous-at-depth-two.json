@@ -100,5 +100,13 @@
     "Outer": "named",
     "Right": "named",
     "outer": "named"
+  },
+  "names": {
+    "Left": "conformance.Left",
+    "MiddleA": "conformance.MiddleA",
+    "MiddleB": "conformance.MiddleB",
+    "Outer": "conformance.Outer",
+    "Right": "conformance.Right",
+    "outer": "conformance.Outer"
   }
 }

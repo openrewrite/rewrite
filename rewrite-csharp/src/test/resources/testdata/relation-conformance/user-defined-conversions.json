@@ -44,5 +44,10 @@
     "anInt": "primitive",
     "celsius": "struct",
     "degrees": "primitive"
+  },
+  "names": {
+    "anInt": "System.Int32",
+    "celsius": "Celsius",
+    "degrees": "System.Double"
   }
 }
