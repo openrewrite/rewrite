@@ -28,49 +28,22 @@ trim_trailing_whitespace = false
 insert_final_newline = false
 trim_trailing_whitespace = false
 
-[*.err]
+[*.{csproj,err,iml,json,lock,props,scala,targets,yaml,yml}]
 indent_size = 2
 
-[{*.go,go.mod}]
+[{*.go,go.mod,*.sln}]
 indent_style = tab
 indent_size = unset
-
-[*.iml]
-indent_size = 2
 
 [*.js]
 indent_size = 2
 ij_continuation_indent_size = 2
 
-[*.json]
-indent_size = 2
-
-[*.kt]
+[*.{kt,kts,py,ts}]
 ij_continuation_indent_size = 4
-
-[*.kts]
-ij_continuation_indent_size = 4
-
-[*.lock]
-indent_size = 2
 
 [*.md]
 indent_size = unset
-
-[*.py]
-ij_continuation_indent_size = 4
-
-[*.scala]
-indent_size = 2
-
-[*.ts]
-ij_continuation_indent_size = 4
-
-[*.yaml]
-indent_size = 2
-
-[*.yml]
-indent_size = 2
 
 [rewrite-benchmarks/**.java]
 ij_continuation_indent_size = 8
@@ -80,10 +53,3 @@ indent_size = 2
 
 [rewrite-csharp/csharp/**.cs]
 max_line_length = 150
-
-[*.{csproj,props,targets}]
-indent_size = 2
-
-[*.sln]
-indent_style = tab
-indent_size = unset
