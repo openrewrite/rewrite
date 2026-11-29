@@ -121,6 +121,57 @@ class PythonRelationConformanceTest {
                         .as("%s is accounted for", capability).isTrue());
     }
 
+    /**
+     * A fact kind whose answer is the same throughout the corpus distinguishes nothing. The model
+     * could answer that value unconditionally and every source would still pass, so the facts of
+     * that kind are counted without being tested.
+     * <p>
+     * Flatness within one source is often legitimate — a source about variance declares types that
+     * are all distinct, so its identity answers are all false — and is reported rather than failed.
+     * Flatness across the whole corpus is not: it means the question was never really asked. This
+     * is the guard that the language-level configuration mismatch needed and did not have, where every
+     * null answer in the corpus was the same value for a season.
+     */
+    @Test
+    void everyFactKindDiscriminatesSomewhere() throws IOException {
+        Map<String, Set<Boolean>> answers = new LinkedHashMap<>();
+        Map<String, List<String>> flatSources = new LinkedHashMap<>();
+        try (Stream<Path> sources = Files.list(CORPUS)) {
+            for (Path golden : sources.filter(p -> p.toString().endsWith(".json")).sorted().toList()) {
+                JsonNode facts = MAPPER.readTree(golden.toFile());
+                for (String kind : new String[]{"identical", "assignable", "nullAssignable",
+                        "nilAssignable"}) {
+                    JsonNode node = facts.get(kind);
+                    if (node == null || !node.fieldNames().hasNext()) {
+                        continue;
+                    }
+                    Set<Boolean> inSource = new LinkedHashSet<>();
+                    for (Iterator<String> keys = node.fieldNames(); keys.hasNext(); ) {
+                        inSource.add(node.get(keys.next()).asBoolean());
+                    }
+                    answers.computeIfAbsent(kind, k -> new LinkedHashSet<>()).addAll(inSource);
+                    if (inSource.size() == 1) {
+                        flatSources.computeIfAbsent(kind, k -> new ArrayList<>())
+                                .add(golden.getFileName().toString().replace(".json", "")
+                                     + "=" + inSource.iterator().next());
+                    }
+                }
+            }
+        }
+
+        assertThat(answers).as("the corpus produces facts to check for discrimination").isNotEmpty();
+        List<String> constant = new ArrayList<>();
+        for (Map.Entry<String, Set<Boolean>> each : answers.entrySet()) {
+            if (each.getValue().size() == 1) {
+                constant.add(("%s is %s for every source in the corpus, so nothing "
+                              + "distinguishes a model that always answers that")
+                        .formatted(each.getKey(), each.getValue().iterator().next()));
+            }
+        }
+        assertThat(constant).as("no fact kind is constant across the whole corpus%n%s",
+                String.join("\n", constant)).isEmpty();
+    }
+
     @TestFactory
     Stream<DynamicTest> theModelAnswersAsTyDoes() throws IOException {
         List<Path> sources;
