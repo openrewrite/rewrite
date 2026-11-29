@@ -1,0 +1,61 @@
+{
+  "feature": "nominal-newtype",
+  "declarations": [
+    "an_int",
+    "annotated",
+    "constant",
+    "plain",
+    "user_id"
+  ],
+  "members": [
+    "absent_member"
+  ],
+  "identical": {
+    "an_int|annotated": false,
+    "an_int|constant": true,
+    "an_int|plain": false,
+    "an_int|user_id": false,
+    "annotated|constant": false,
+    "annotated|plain": true,
+    "annotated|user_id": false,
+    "constant|plain": false,
+    "constant|user_id": false,
+    "plain|user_id": false
+  },
+  "nullAssignable": {
+    "an_int": false,
+    "annotated": false,
+    "constant": false,
+    "plain": false,
+    "user_id": false
+  },
+  "assignable": {
+    "an_int->annotated": false,
+    "an_int->constant": true,
+    "an_int->plain": false,
+    "an_int->user_id": false,
+    "annotated->an_int": false,
+    "annotated->constant": false,
+    "annotated->plain": true,
+    "annotated->user_id": false,
+    "constant->an_int": true,
+    "constant->annotated": false,
+    "constant->plain": false,
+    "constant->user_id": false,
+    "plain->an_int": false,
+    "plain->annotated": true,
+    "plain->constant": false,
+    "plain->user_id": false,
+    "user_id->an_int": false,
+    "user_id->annotated": true,
+    "user_id->constant": false,
+    "user_id->plain": true
+  },
+  "resolves": {
+    "an_int.absent_member": "",
+    "annotated.absent_member": "",
+    "constant.absent_member": "",
+    "plain.absent_member": "",
+    "user_id.absent_member": ""
+  }
+}

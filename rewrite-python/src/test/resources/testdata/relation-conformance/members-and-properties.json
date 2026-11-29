@@ -1,0 +1,76 @@
+{
+  "feature": "members-and-properties",
+  "declarations": [
+    "an_int",
+    "holder",
+    "through_field",
+    "through_property"
+  ],
+  "members": [
+    "_private",
+    "absent_member",
+    "field",
+    "method",
+    "on_class",
+    "on_nothing",
+    "prop"
+  ],
+  "identical": {
+    "an_int|holder": false,
+    "an_int|through_field": true,
+    "an_int|through_property": false,
+    "holder|through_field": false,
+    "holder|through_property": false,
+    "through_field|through_property": false
+  },
+  "nullAssignable": {
+    "an_int": false,
+    "holder": false,
+    "through_field": false,
+    "through_property": false
+  },
+  "assignable": {
+    "an_int->holder": false,
+    "an_int->through_field": true,
+    "an_int->through_property": false,
+    "holder->an_int": false,
+    "holder->through_field": false,
+    "holder->through_property": false,
+    "through_field->an_int": true,
+    "through_field->holder": false,
+    "through_field->through_property": false,
+    "through_property->an_int": false,
+    "through_property->holder": false,
+    "through_property->through_field": false
+  },
+  "resolves": {
+    "an_int._private": "",
+    "an_int.absent_member": "",
+    "an_int.field": "",
+    "an_int.method": "",
+    "an_int.on_class": "",
+    "an_int.on_nothing": "",
+    "an_int.prop": "",
+    "holder._private": "resolved",
+    "holder.absent_member": "",
+    "holder.field": "resolved",
+    "holder.method": "resolved",
+    "holder.on_class": "resolved",
+    "holder.on_nothing": "resolved",
+    "holder.prop": "resolved",
+    "through_field._private": "",
+    "through_field.absent_member": "",
+    "through_field.field": "",
+    "through_field.method": "",
+    "through_field.on_class": "",
+    "through_field.on_nothing": "",
+    "through_field.prop": "",
+    "through_property._private": "",
+    "through_property.absent_member": "",
+    "through_property.field": "",
+    "through_property.method": "",
+    "through_property.on_class": "",
+    "through_property.on_nothing": "",
+    "through_property.prop": ""
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "feature": "tuples-and-results",
+  "declarations": [
+    "a_list",
+    "homogeneous",
+    "pair",
+    "reversed_pair"
+  ],
+  "members": [
+    "absent_member"
+  ],
+  "identical": {
+    "a_list|homogeneous": false,
+    "a_list|pair": false,
+    "a_list|reversed_pair": false,
+    "homogeneous|pair": false,
+    "homogeneous|reversed_pair": false,
+    "pair|reversed_pair": false
+  },
+  "nullAssignable": {
+    "a_list": false,
+    "homogeneous": false,
+    "pair": false,
+    "reversed_pair": false
+  },
+  "assignable": {
+    "a_list->homogeneous": false,
+    "a_list->pair": false,
+    "a_list->reversed_pair": false,
+    "homogeneous->a_list": false,
+    "homogeneous->pair": false,
+    "homogeneous->reversed_pair": false,
+    "pair->a_list": false,
+    "pair->homogeneous": false,
+    "pair->reversed_pair": false,
+    "reversed_pair->a_list": false,
+    "reversed_pair->homogeneous": false,
+    "reversed_pair->pair": false
+  },
+  "resolves": {
+    "a_list.absent_member": "",
+    "homogeneous.absent_member": "",
+    "pair.absent_member": "",
+    "reversed_pair.absent_member": ""
+  }
+}

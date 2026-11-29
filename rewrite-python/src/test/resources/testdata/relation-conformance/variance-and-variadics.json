@@ -1,0 +1,56 @@
+{
+  "feature": "variance-and-variadics",
+  "declarations": [
+    "animal_consumer",
+    "animal_producer",
+    "dog_consumer",
+    "dog_producer"
+  ],
+  "members": [
+    "absent_member",
+    "produce",
+    "take"
+  ],
+  "identical": {
+    "animal_consumer|animal_producer": false,
+    "animal_consumer|dog_consumer": false,
+    "animal_consumer|dog_producer": false,
+    "animal_producer|dog_consumer": false,
+    "animal_producer|dog_producer": false,
+    "dog_consumer|dog_producer": false
+  },
+  "nullAssignable": {
+    "animal_consumer": false,
+    "animal_producer": false,
+    "dog_consumer": false,
+    "dog_producer": false
+  },
+  "assignable": {
+    "animal_consumer->animal_producer": false,
+    "animal_consumer->dog_consumer": true,
+    "animal_consumer->dog_producer": false,
+    "animal_producer->animal_consumer": false,
+    "animal_producer->dog_consumer": false,
+    "animal_producer->dog_producer": false,
+    "dog_consumer->animal_consumer": false,
+    "dog_consumer->animal_producer": false,
+    "dog_consumer->dog_producer": false,
+    "dog_producer->animal_consumer": false,
+    "dog_producer->animal_producer": true,
+    "dog_producer->dog_consumer": false
+  },
+  "resolves": {
+    "animal_consumer.absent_member": "",
+    "animal_consumer.produce": "",
+    "animal_consumer.take": "resolved",
+    "animal_producer.absent_member": "",
+    "animal_producer.produce": "resolved",
+    "animal_producer.take": "",
+    "dog_consumer.absent_member": "",
+    "dog_consumer.produce": "",
+    "dog_consumer.take": "resolved",
+    "dog_producer.absent_member": "",
+    "dog_producer.produce": "resolved",
+    "dog_producer.take": ""
+  }
+}

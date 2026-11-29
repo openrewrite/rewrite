@@ -1,0 +1,46 @@
+{
+  "feature": "nullability",
+  "declarations": [
+    "a_str",
+    "an_int",
+    "opt_str",
+    "union_str"
+  ],
+  "members": [
+    "absent_member"
+  ],
+  "identical": {
+    "a_str|an_int": false,
+    "a_str|opt_str": false,
+    "a_str|union_str": false,
+    "an_int|opt_str": false,
+    "an_int|union_str": false,
+    "opt_str|union_str": true
+  },
+  "nullAssignable": {
+    "a_str": false,
+    "an_int": false,
+    "opt_str": true,
+    "union_str": true
+  },
+  "assignable": {
+    "a_str->an_int": false,
+    "a_str->opt_str": true,
+    "a_str->union_str": true,
+    "an_int->a_str": false,
+    "an_int->opt_str": false,
+    "an_int->union_str": false,
+    "opt_str->a_str": false,
+    "opt_str->an_int": false,
+    "opt_str->union_str": true,
+    "union_str->a_str": false,
+    "union_str->an_int": false,
+    "union_str->opt_str": true
+  },
+  "resolves": {
+    "a_str.absent_member": "",
+    "an_int.absent_member": "",
+    "opt_str.absent_member": "",
+    "union_str.absent_member": ""
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "feature": "modules-and-statics",
+  "declarations": [
+    "a_date",
+    "a_datetime",
+    "a_dict",
+    "a_str",
+    "ordered"
+  ],
+  "members": [
+    "absent_member"
+  ],
+  "identical": {
+    "a_date|a_datetime": false,
+    "a_date|a_dict": false,
+    "a_date|a_str": false,
+    "a_date|ordered": false,
+    "a_datetime|a_dict": false,
+    "a_datetime|a_str": false,
+    "a_datetime|ordered": false,
+    "a_dict|a_str": false,
+    "a_dict|ordered": false,
+    "a_str|ordered": false
+  },
+  "nullAssignable": {
+    "a_date": false,
+    "a_datetime": false,
+    "a_dict": false,
+    "a_str": false,
+    "ordered": false
+  },
+  "assignable": {
+    "a_date->a_datetime": false,
+    "a_date->a_dict": false,
+    "a_date->a_str": false,
+    "a_date->ordered": false,
+    "a_datetime->a_date": true,
+    "a_datetime->a_dict": false,
+    "a_datetime->a_str": false,
+    "a_datetime->ordered": false,
+    "a_dict->a_date": false,
+    "a_dict->a_datetime": false,
+    "a_dict->a_str": false,
+    "a_dict->ordered": false,
+    "a_str->a_date": false,
+    "a_str->a_datetime": false,
+    "a_str->a_dict": false,
+    "a_str->ordered": false,
+    "ordered->a_date": false,
+    "ordered->a_datetime": false,
+    "ordered->a_dict": true,
+    "ordered->a_str": false
+  },
+  "resolves": {
+    "a_date.absent_member": "",
+    "a_datetime.absent_member": "",
+    "a_dict.absent_member": "",
+    "a_str.absent_member": "",
+    "ordered.absent_member": ""
+  }
+}

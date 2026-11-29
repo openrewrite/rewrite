@@ -1,0 +1,51 @@
+{
+  "feature": "inheritance-and-order",
+  "declarations": [
+    "a_str",
+    "base",
+    "diamond",
+    "left"
+  ],
+  "members": [
+    "absent_member",
+    "held"
+  ],
+  "identical": {
+    "a_str|base": false,
+    "a_str|diamond": false,
+    "a_str|left": false,
+    "base|diamond": false,
+    "base|left": false,
+    "diamond|left": false
+  },
+  "nullAssignable": {
+    "a_str": false,
+    "base": false,
+    "diamond": false,
+    "left": false
+  },
+  "assignable": {
+    "a_str->base": false,
+    "a_str->diamond": false,
+    "a_str->left": false,
+    "base->a_str": false,
+    "base->diamond": false,
+    "base->left": false,
+    "diamond->a_str": false,
+    "diamond->base": true,
+    "diamond->left": true,
+    "left->a_str": false,
+    "left->base": true,
+    "left->diamond": false
+  },
+  "resolves": {
+    "a_str.absent_member": "",
+    "a_str.held": "",
+    "base.absent_member": "",
+    "base.held": "resolved",
+    "diamond.absent_member": "",
+    "diamond.held": "resolved",
+    "left.absent_member": "",
+    "left.held": "resolved"
+  }
+}

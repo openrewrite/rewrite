@@ -1,0 +1,51 @@
+{
+  "feature": "generics",
+  "declarations": [
+    "a_dog",
+    "an_animal",
+    "bounded",
+    "constrained"
+  ],
+  "members": [
+    "absent_member",
+    "held"
+  ],
+  "identical": {
+    "a_dog|an_animal": false,
+    "a_dog|bounded": false,
+    "a_dog|constrained": false,
+    "an_animal|bounded": false,
+    "an_animal|constrained": false,
+    "bounded|constrained": false
+  },
+  "nullAssignable": {
+    "a_dog": false,
+    "an_animal": false,
+    "bounded": false,
+    "constrained": false
+  },
+  "assignable": {
+    "a_dog->an_animal": true,
+    "a_dog->bounded": false,
+    "a_dog->constrained": false,
+    "an_animal->a_dog": false,
+    "an_animal->bounded": false,
+    "an_animal->constrained": false,
+    "bounded->a_dog": false,
+    "bounded->an_animal": false,
+    "bounded->constrained": false,
+    "constrained->a_dog": false,
+    "constrained->an_animal": false,
+    "constrained->bounded": false
+  },
+  "resolves": {
+    "a_dog.absent_member": "",
+    "a_dog.held": "",
+    "an_animal.absent_member": "",
+    "an_animal.held": "",
+    "bounded.absent_member": "",
+    "bounded.held": "resolved",
+    "constrained.absent_member": "",
+    "constrained.held": "resolved"
+  }
+}

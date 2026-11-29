@@ -1,0 +1,61 @@
+{
+  "feature": "literal-types",
+  "declarations": [
+    "an_int",
+    "direction",
+    "literal_a",
+    "literal_one",
+    "widened"
+  ],
+  "members": [
+    "absent_member"
+  ],
+  "identical": {
+    "an_int|direction": false,
+    "an_int|literal_a": false,
+    "an_int|literal_one": true,
+    "an_int|widened": false,
+    "direction|literal_a": false,
+    "direction|literal_one": false,
+    "direction|widened": false,
+    "literal_a|literal_one": false,
+    "literal_a|widened": true,
+    "literal_one|widened": false
+  },
+  "nullAssignable": {
+    "an_int": false,
+    "direction": false,
+    "literal_a": false,
+    "literal_one": false,
+    "widened": false
+  },
+  "assignable": {
+    "an_int->direction": false,
+    "an_int->literal_a": false,
+    "an_int->literal_one": true,
+    "an_int->widened": false,
+    "direction->an_int": false,
+    "direction->literal_a": false,
+    "direction->literal_one": false,
+    "direction->widened": false,
+    "literal_a->an_int": false,
+    "literal_a->direction": false,
+    "literal_a->literal_one": false,
+    "literal_a->widened": true,
+    "literal_one->an_int": true,
+    "literal_one->direction": false,
+    "literal_one->literal_a": false,
+    "literal_one->widened": false,
+    "widened->an_int": false,
+    "widened->direction": false,
+    "widened->literal_a": true,
+    "widened->literal_one": false
+  },
+  "resolves": {
+    "an_int.absent_member": "",
+    "direction.absent_member": "",
+    "literal_a.absent_member": "",
+    "literal_one.absent_member": "",
+    "widened.absent_member": ""
+  }
+}

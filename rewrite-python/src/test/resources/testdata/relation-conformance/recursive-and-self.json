@@ -1,0 +1,46 @@
+{
+  "feature": "recursive-and-self",
+  "declarations": [
+    "comparable",
+    "fluent",
+    "sorter"
+  ],
+  "members": [
+    "absent_member",
+    "items",
+    "less",
+    "me"
+  ],
+  "identical": {
+    "comparable|fluent": false,
+    "comparable|sorter": false,
+    "fluent|sorter": false
+  },
+  "nullAssignable": {
+    "comparable": false,
+    "fluent": false,
+    "sorter": false
+  },
+  "assignable": {
+    "comparable->fluent": false,
+    "comparable->sorter": false,
+    "fluent->comparable": false,
+    "fluent->sorter": false,
+    "sorter->comparable": false,
+    "sorter->fluent": false
+  },
+  "resolves": {
+    "comparable.absent_member": "",
+    "comparable.items": "",
+    "comparable.less": "resolved",
+    "comparable.me": "",
+    "fluent.absent_member": "",
+    "fluent.items": "",
+    "fluent.less": "",
+    "fluent.me": "resolved",
+    "sorter.absent_member": "",
+    "sorter.items": "resolved",
+    "sorter.less": "",
+    "sorter.me": ""
+  }
+}

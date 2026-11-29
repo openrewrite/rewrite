@@ -4,7 +4,7 @@ Every language OpenRewrite parses is attributed with the type model written for 
 where that model's answers differ from the answers the language's own compiler gives, what each
 difference would take to close, and how to measure the next language.
 
-Go, Kotlin, C# and TypeScript are measured. Scala and Python are not yet.
+Go, Kotlin, C#, TypeScript and Python are measured. Scala is not yet.
 
 ## Why the differences are one thing
 
@@ -42,7 +42,7 @@ rather than going unasked.
 | C# | 52 | 52 | 0 |
 | Scala | 55 | — | — |
 | TypeScript | 47 | 47 | 0 |
-| Python | 52 | — | — |
+| Python | 52 | 52 | 0 |
 
 Kotlin's three: checked exceptions, which `@Throws` expresses in a JVM signature rather than in a
 Kotlin type; `internal` visibility, whose refusal needs a second module compiled separately; and
@@ -268,6 +268,44 @@ has no representation either, so `Dog[]` to `readonly Dog[]` is refused.
 
 **An interface's members are not found.** `animalConsumer.take` resolves to `Consumer` for the
 checker and to nothing for the model.
+
+## Where Python stands
+
+`ty` is the checker `rewrite-python` already attributes with, so a difference between a golden and
+the model is the mapping onto `JavaType` and not two checkers disagreeing — which is why mypy was
+not used. It exposes no predicate, only diagnostics, so each question is asked by writing the code
+that would answer it and reading what the checker reports: an annotated assignment for
+assignability, an annotated `None` for nullability, an attribute access for resolution. That is the
+question the language itself asks.
+
+Each probe line annotates a fresh variable with a declaration's own annotation text rather than
+assigning to the declaration, since assigning to it would narrow its type for every line that
+follows and quietly corrupt every fact after the first.
+
+| | |
+|---|---|
+| Sources | 17 |
+| Facts that differ | 117 — null 52, assignability 44, identity 12, resolution 9 |
+| Sources that agree completely | none |
+| Capabilities covered | 52 of 52 |
+
+### What differs, by the change that would close it
+
+**A type that does not include None admits it — 50 facts.** The fifth language to show the same
+mechanism.
+
+**Every `Callable` is one type — 12 identity facts and most of the assignability ones.** The model
+accepts `Callable[[], int]` where `Callable[[str], int]` is required and holds the two to be the same
+type. Go and TypeScript showed this from their own sides; three languages, one absence.
+
+**Variance over `Sequence` and `tuple` is absent.** `tuple[Dog, ...]` satisfies `Sequence[Animal]`
+for the checker and not for the model, so the model is too strict here, as it was for C# and
+TypeScript and too loose for Go.
+
+**A gradual type accepts any member and the model refuses it.** `anything.absent_member` resolves
+for the checker, because `Any` admits every attribute, and does not for the model. Dunder methods on
+built-ins — `a_float.__add__`, `a_float.__float__` — are not found either, so operators resolved as
+methods are invisible.
 
 ## Not yet measured
 

@@ -1,0 +1,61 @@
+{
+  "feature": "overloads-and-operators",
+  "declarations": [
+    "a_float",
+    "by_int",
+    "by_str",
+    "celsius"
+  ],
+  "members": [
+    "__add__",
+    "__float__",
+    "__getitem__",
+    "absent_member"
+  ],
+  "identical": {
+    "a_float|by_int": false,
+    "a_float|by_str": false,
+    "a_float|celsius": false,
+    "by_int|by_str": false,
+    "by_int|celsius": false,
+    "by_str|celsius": false
+  },
+  "nullAssignable": {
+    "a_float": false,
+    "by_int": false,
+    "by_str": false,
+    "celsius": false
+  },
+  "assignable": {
+    "a_float->by_int": false,
+    "a_float->by_str": false,
+    "a_float->celsius": false,
+    "by_int->a_float": true,
+    "by_int->by_str": false,
+    "by_int->celsius": false,
+    "by_str->a_float": false,
+    "by_str->by_int": false,
+    "by_str->celsius": false,
+    "celsius->a_float": false,
+    "celsius->by_int": false,
+    "celsius->by_str": false
+  },
+  "resolves": {
+    "a_float.__add__": "resolved",
+    "a_float.__float__": "resolved",
+    "a_float.__getitem__": "",
+    "a_float.absent_member": "",
+    "by_int.__add__": "resolved",
+    "by_int.__float__": "resolved",
+    "by_int.__getitem__": "",
+    "by_int.absent_member": "",
+    "by_str.__add__": "resolved",
+    "by_str.__float__": "",
+    "by_str.__getitem__": "resolved",
+    "by_str.absent_member": "",
+    "celsius.__add__": "resolved",
+    "celsius.__float__": "resolved",
+    "celsius.__getitem__": "resolved",
+    "celsius.absent_member": ""
+  }
+}

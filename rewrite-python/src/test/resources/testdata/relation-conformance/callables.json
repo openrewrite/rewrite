@@ -1,0 +1,61 @@
+{
+  "feature": "callables",
+  "declarations": [
+    "asynchronous",
+    "differing",
+    "nullary",
+    "reference",
+    "unary"
+  ],
+  "members": [
+    "absent_member"
+  ],
+  "identical": {
+    "asynchronous|differing": false,
+    "asynchronous|nullary": false,
+    "asynchronous|reference": false,
+    "asynchronous|unary": false,
+    "differing|nullary": false,
+    "differing|reference": true,
+    "differing|unary": false,
+    "nullary|reference": false,
+    "nullary|unary": false,
+    "reference|unary": false
+  },
+  "nullAssignable": {
+    "asynchronous": false,
+    "differing": false,
+    "nullary": false,
+    "reference": false,
+    "unary": false
+  },
+  "assignable": {
+    "asynchronous->differing": false,
+    "asynchronous->nullary": false,
+    "asynchronous->reference": false,
+    "asynchronous->unary": false,
+    "differing->asynchronous": false,
+    "differing->nullary": false,
+    "differing->reference": true,
+    "differing->unary": false,
+    "nullary->asynchronous": false,
+    "nullary->differing": false,
+    "nullary->reference": false,
+    "nullary->unary": false,
+    "reference->asynchronous": false,
+    "reference->differing": true,
+    "reference->nullary": false,
+    "reference->unary": false,
+    "unary->asynchronous": false,
+    "unary->differing": false,
+    "unary->nullary": false,
+    "unary->reference": false
+  },
+  "resolves": {
+    "asynchronous.absent_member": "",
+    "differing.absent_member": "",
+    "nullary.absent_member": "",
+    "reference.absent_member": "",
+    "unary.absent_member": ""
+  }
+}

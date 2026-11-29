@@ -1,0 +1,61 @@
+{
+  "feature": "tops-and-bottoms",
+  "declarations": [
+    "a_str",
+    "an_int",
+    "an_object",
+    "anything",
+    "nothing"
+  ],
+  "members": [
+    "absent_member"
+  ],
+  "identical": {
+    "a_str|an_int": false,
+    "a_str|an_object": false,
+    "a_str|anything": true,
+    "a_str|nothing": false,
+    "an_int|an_object": true,
+    "an_int|anything": true,
+    "an_int|nothing": false,
+    "an_object|anything": true,
+    "an_object|nothing": false,
+    "anything|nothing": true
+  },
+  "nullAssignable": {
+    "a_str": false,
+    "an_int": false,
+    "an_object": true,
+    "anything": true,
+    "nothing": false
+  },
+  "assignable": {
+    "a_str->an_int": false,
+    "a_str->an_object": true,
+    "a_str->anything": true,
+    "a_str->nothing": false,
+    "an_int->a_str": false,
+    "an_int->an_object": true,
+    "an_int->anything": true,
+    "an_int->nothing": false,
+    "an_object->a_str": false,
+    "an_object->an_int": true,
+    "an_object->anything": true,
+    "an_object->nothing": false,
+    "anything->a_str": true,
+    "anything->an_int": true,
+    "anything->an_object": true,
+    "anything->nothing": true,
+    "nothing->a_str": true,
+    "nothing->an_int": true,
+    "nothing->an_object": true,
+    "nothing->anything": true
+  },
+  "resolves": {
+    "a_str.absent_member": "",
+    "an_int.absent_member": "",
+    "an_object.absent_member": "",
+    "anything.absent_member": "resolved",
+    "nothing.absent_member": "resolved"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "feature": "narrowing",
+  "declarations": [
+    "a_str",
+    "an_int",
+    "anything",
+    "by_cast"
+  ],
+  "members": [
+    "absent_member"
+  ],
+  "identical": {
+    "a_str|an_int": false,
+    "a_str|anything": true,
+    "a_str|by_cast": true,
+    "an_int|anything": true,
+    "an_int|by_cast": false,
+    "anything|by_cast": true
+  },
+  "nullAssignable": {
+    "a_str": false,
+    "an_int": false,
+    "anything": true,
+    "by_cast": false
+  },
+  "assignable": {
+    "a_str->an_int": false,
+    "a_str->anything": true,
+    "a_str->by_cast": true,
+    "an_int->a_str": false,
+    "an_int->anything": true,
+    "an_int->by_cast": false,
+    "anything->a_str": true,
+    "anything->an_int": true,
+    "anything->by_cast": true,
+    "by_cast->a_str": true,
+    "by_cast->an_int": false,
+    "by_cast->anything": true
+  },
+  "resolves": {
+    "a_str.absent_member": "",
+    "an_int.absent_member": "",
+    "anything.absent_member": "resolved",
+    "by_cast.absent_member": ""
+  }
+}

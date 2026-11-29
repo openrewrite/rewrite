@@ -1,0 +1,61 @@
+{
+  "feature": "numeric-kinds",
+  "declarations": [
+    "a_bool",
+    "a_bytes",
+    "a_complex",
+    "a_float",
+    "an_int"
+  ],
+  "members": [
+    "absent_member"
+  ],
+  "identical": {
+    "a_bool|a_bytes": false,
+    "a_bool|a_complex": false,
+    "a_bool|a_float": false,
+    "a_bool|an_int": false,
+    "a_bytes|a_complex": false,
+    "a_bytes|a_float": false,
+    "a_bytes|an_int": false,
+    "a_complex|a_float": false,
+    "a_complex|an_int": false,
+    "a_float|an_int": false
+  },
+  "nullAssignable": {
+    "a_bool": false,
+    "a_bytes": false,
+    "a_complex": false,
+    "a_float": false,
+    "an_int": false
+  },
+  "assignable": {
+    "a_bool->a_bytes": false,
+    "a_bool->a_complex": true,
+    "a_bool->a_float": true,
+    "a_bool->an_int": true,
+    "a_bytes->a_bool": false,
+    "a_bytes->a_complex": false,
+    "a_bytes->a_float": false,
+    "a_bytes->an_int": false,
+    "a_complex->a_bool": false,
+    "a_complex->a_bytes": false,
+    "a_complex->a_float": false,
+    "a_complex->an_int": false,
+    "a_float->a_bool": false,
+    "a_float->a_bytes": false,
+    "a_float->a_complex": true,
+    "a_float->an_int": false,
+    "an_int->a_bool": false,
+    "an_int->a_bytes": false,
+    "an_int->a_complex": true,
+    "an_int->a_float": true
+  },
+  "resolves": {
+    "a_bool.absent_member": "",
+    "a_bytes.absent_member": "",
+    "a_complex.absent_member": "",
+    "a_float.absent_member": "",
+    "an_int.absent_member": ""
+  }
+}

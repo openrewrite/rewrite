@@ -1,0 +1,38 @@
+{
+  "feature": "structural-protocols",
+  "declarations": [
+    "also_readable",
+    "concrete",
+    "readable"
+  ],
+  "members": [
+    "absent_member",
+    "read"
+  ],
+  "identical": {
+    "also_readable|concrete": true,
+    "also_readable|readable": true,
+    "concrete|readable": true
+  },
+  "nullAssignable": {
+    "also_readable": false,
+    "concrete": false,
+    "readable": false
+  },
+  "assignable": {
+    "also_readable->concrete": true,
+    "also_readable->readable": true,
+    "concrete->also_readable": true,
+    "concrete->readable": true,
+    "readable->also_readable": true,
+    "readable->concrete": true
+  },
+  "resolves": {
+    "also_readable.absent_member": "",
+    "also_readable.read": "resolved",
+    "concrete.absent_member": "",
+    "concrete.read": "resolved",
+    "readable.absent_member": "",
+    "readable.read": "resolved"
+  }
+}

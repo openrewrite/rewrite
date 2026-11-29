@@ -1,0 +1,183 @@
+"""Records every answer ty gives about each source in the relation conformance corpus.
+
+The goldens the Java side reads are the checker's answers rather than anyone's expectation of
+them. `ty` is the checker `rewrite-python` already attributes with, so a difference between a
+golden and the model is the mapping onto JavaType and not two checkers disagreeing.
+
+`ty` exposes no predicate, only diagnostics, so each question is asked by writing the code that
+would answer it and reading what the checker reports: an annotated assignment for assignability,
+an annotated `None` for nullability, an attribute access for resolution. That is the question the
+language itself asks, which a predicate would only approximate.
+
+Each probe line declares a fresh variable annotated with a declaration's own annotation text,
+rather than assigning to the declaration. Assigning to it would narrow its type for every line
+that follows and quietly corrupt the facts after the first.
+
+Set UPDATE_GOLDENS=1 to write the goldens; without it a golden that no longer matches what the
+checker says fails here.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+
+ABSENT_MEMBER = "absent_member"
+
+DIAGNOSTIC = re.compile(r"^(?P<path>.+?):(?P<line>\d+):\d+: (?P<severity>error|warning)\[")
+
+
+def corpus_directory() -> Path:
+    """The corpus the Java side also reads, found by walking up rather than assuming a cwd."""
+    directory = Path(__file__).resolve()
+    for _ in range(8):
+        directory = directory.parent
+        candidate = directory / "src" / "test" / "resources" / "testdata" / "relation-conformance"
+        if candidate.is_dir():
+            return candidate
+    raise AssertionError(f"no src/test/resources/testdata/relation-conformance above {__file__}")
+
+
+def ty_executable() -> str:
+    found = shutil.which("ty")
+    if found:
+        return found
+    candidate = Path(sys.executable).parent / ("ty.exe" if os.name == "nt" else "ty")
+    if candidate.exists():
+        return str(candidate)
+    pytest.skip("ty is not installed in this environment")
+
+
+def annotations_of(source: str) -> dict[str, str]:
+    """Each module-level annotated name, with the text of its annotation."""
+    tree = ast.parse(source)
+    found = {}
+    for node in tree.body:
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            text = ast.get_source_segment(source, node.annotation)
+            if text:
+                found[node.target.id] = text
+    return dict(sorted(found.items()))
+
+
+def members_of(source: str) -> list[str]:
+    """Every name the source declares as a member of a class, plus one it never declares."""
+    members = {ABSENT_MEMBER}
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ClassDef):
+            for statement in node.body:
+                if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    members.add(statement.name)
+                elif isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
+                    members.add(statement.target.id)
+    return sorted(members)
+
+
+def refused(ty: str, source: str, probe: list[str], first_probe_line: int) -> set[int]:
+    """The probe lines, indexed from the first, that the checker reports an error on."""
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "probe.py"
+        path.write_text(source.rstrip("\n") + "\n" + "\n".join(probe) + "\n", encoding="utf-8")
+        completed = subprocess.run(
+            [ty, "check", "--output-format", "concise", str(path)],
+            capture_output=True, text=True, cwd=directory)
+    lines = set()
+    for reported in (completed.stdout + completed.stderr).splitlines():
+        matched = DIAGNOSTIC.match(reported)
+        if matched and matched.group("severity") == "error":
+            lines.add(int(matched.group("line")) - first_probe_line)
+    return lines
+
+
+def facts_of(ty: str, source: str, feature: str) -> dict:
+    annotated = annotations_of(source)
+    names = list(annotated)
+    members = members_of(source)
+    first_probe_line = source.rstrip("\n").count("\n") + 2
+
+    questions: list[tuple[str, str]] = []
+    probe: list[str] = []
+
+    def ask(kind: str, key: str, line: str) -> None:
+        questions.append((kind, key))
+        probe.append(line)
+
+    for index, name in enumerate(names):
+        ask("null", name, f"__null{index}: {annotated[name]} = None")
+    for left in names:
+        for right in names:
+            if left != right:
+                ask("assignable", f"{left}->{right}",
+                    f"__a{len(probe)}: {annotated[right]} = {left}")
+    for name in names:
+        for member in members:
+            ask("resolves", f"{name}.{member}", f"__r{len(probe)} = {name}.{member}")
+
+    rejected = refused(ty, source, probe, first_probe_line)
+
+    facts: dict = {
+        "feature": feature,
+        "declarations": names,
+        "members": members,
+        "identical": {},
+        "nullAssignable": {},
+        "assignable": {},
+        "resolves": {},
+    }
+    for index, (kind, key) in enumerate(questions):
+        accepted = index not in rejected
+        if kind == "null":
+            facts["nullAssignable"][key] = accepted
+        elif kind == "assignable":
+            facts["assignable"][key] = accepted
+        else:
+            facts["resolves"][key] = "resolved" if accepted else ""
+
+    # Python's checkers answer no identity question of their own, and the language is structural
+    # wherever a protocol is involved, so two types are the same type exactly when each is
+    # assignable to the other.
+    for index, left in enumerate(names):
+        for right in names[index + 1:]:
+            facts["identical"][f"{left}|{right}"] = (
+                facts["assignable"].get(f"{left}->{right}", False)
+                and facts["assignable"].get(f"{right}->{left}", False))
+
+    return facts
+
+
+CORPUS = corpus_directory()
+CASES = sorted(path.stem for path in CORPUS.glob("*.py"))
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_checkers_answers_are_recorded(case: str) -> None:
+    ty = ty_executable()
+    source = (CORPUS / f"{case}.py").read_text(encoding="utf-8")
+    golden_path = CORPUS / f"{case}.json"
+
+    feature = case
+    if golden_path.exists():
+        feature = json.loads(golden_path.read_text(encoding="utf-8")).get("feature") or case
+
+    actual = facts_of(ty, source, feature)
+    assert len(actual["declarations"]) > 1, (
+        f"{case} declares at least two things for the relation to be asked about")
+
+    if os.environ.get("UPDATE_GOLDENS"):
+        # newline="\n" so a golden written on Windows matches one written anywhere else; the Java
+        # side reads the same file.
+        golden_path.write_text(json.dumps(actual, indent=2) + "\n",
+                               encoding="utf-8", newline="\n")
+        return
+
+    assert golden_path.exists(), f"{case}.json is missing; run with UPDATE_GOLDENS=1 to write it"
+    assert actual == json.loads(golden_path.read_text(encoding="utf-8"))
