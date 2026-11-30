@@ -469,6 +469,8 @@ extensions.configure<LicenseExtension> {
         "**/semver/fixtures-*", "**/semver/release-differences", "**/bun/hosted-git-info-valid", "**/bun/ini-cases",
         "**/npm-resolver/gh-acme-private", "**/npm-resolver/jsr-*"
     ))
+    // Real pnpm's recorded inputs and outcomes, compared byte for byte
+    exclude("**/pnpm/pnpm10/**")
 //    includePatterns.addAll(
 //        listOf("**/*.ts")
 //    )
@@ -477,7 +479,7 @@ extensions.configure<LicenseExtension> {
 // The lock regeneration test fixtures (recorded package-manager output, ~37000 files including binary tarballs)
 // live in openrewrite/rewrite-javascript-lock-fixtures. A change that needs new fixtures moves the pin with it.
 // Gradle reruns this task when a fixture goes missing, and the rerun extracts the downloaded archive again.
-val lockFixturesCommit = "13f41024e42da772360f9883dddd6eafdd148e2c"
+val lockFixturesCommit = "ba244a2128f74f072ecbe286eea7d836c01b2976"
 val lockFixturesDir = layout.buildDirectory.dir("lock-fixtures")
 val syncLockFixtures = tasks.register("syncLockFixtures") {
     inputs.property("commit", lockFixturesCommit)

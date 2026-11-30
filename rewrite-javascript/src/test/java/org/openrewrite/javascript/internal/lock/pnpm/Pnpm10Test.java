@@ -52,11 +52,56 @@ class Pnpm10Test {
      * and no question of {@link PnpmRelease} tells them apart ({@link #anAliasAnswersEveryQuestionAsItsRecording}).
      */
     private static final Map<String, String> RECORDED_AS = Map.ofEntries(
+      // v10.2.1..v10.3.0: strictDepBuilds (a lock-only install builds nothing), build warnings, verify-deps-before-run
+      Map.entry("10.2.1", "10.3.0"),
+      // v10.4.0..v10.4.1: lex-comparator and object.key-sorting for the lock's keys (the same order), init, builds
+      Map.entry("10.4.0", "10.4.1"),
+      // v10.5.1..v10.5.2: config set
+      Map.entry("10.5.1", "10.5.2"),
+      // v10.6.0..v10.6.1: reporting, approve-builds, package.json's patchedDependencies (patches are refused), a
+      // no matching version message
+      Map.entry("10.6.0", "10.6.1"),
+      // v10.6.2..v10.6.4: Node prerelease versions, workers, dlx, deploy, the projects graph of a filtered install (no
+      // filter reaches the engine)
+      Map.entry("10.6.2", "10.6.4"), Map.entry("10.6.3", "10.6.4"),
+      // v10.6.5..v10.10.0: environment placeholders and sharedWorkspaceLockfile in pnpm-workspace.yaml, !/ patterns
+      // and jsr: (refused), the registries refactor, the workspace settings read before the derived ones (none a
+      // --lockfile-only install reads), manifest specifiers of add and update, tilde paths, reporting
+      Map.entry("10.6.5", "10.10.0"), Map.entry("10.7.0", "10.10.0"), Map.entry("10.7.1", "10.10.0"),
+      Map.entry("10.8.0", "10.10.0"), Map.entry("10.8.1", "10.10.0"), Map.entry("10.9.0", "10.10.0"),
       // v10.12.0..v10.12.1 holds one commit, which makes @pnpm/tsconfig private
+      // v10.11.1..v10.12.1: catalogMode, the catalog resolution rework, the global virtual store, updating catalogs,
+      // the dependency graph hash, tinyglobby 0.2.14, the CI setting (none of them answers otherwise for the lock)
+      Map.entry("10.11.1", "10.12.1"),
       Map.entry("10.12.0", "10.12.1"),
+      // v10.12.1..v10.12.3: hoisting, the global virtual store, deploy and refactors
+      Map.entry("10.12.2", "10.12.1"), Map.entry("10.12.3", "10.12.1"),
+      // v10.12.4..v10.13.1: pnpmfiles and patches (refused), the workspace manifest writer's sort, builds, lifecycle
+      Map.entry("10.13.0", "10.12.4"), Map.entry("10.13.1", "10.12.4"),
+      // v10.16.0..v10.18.2: release-age rules (refused from 10.16.0 to 10.32.x), catalog cleanup on remove, store,
+      // build and reporting changes
+      Map.entry("10.16.0", "10.17.0"), Map.entry("10.16.1", "10.17.0"), Map.entry("10.17.1", "10.17.0"),
+      Map.entry("10.18.0", "10.17.0"), Map.entry("10.18.1", "10.17.0"), Map.entry("10.18.2", "10.17.0"),
+      // v10.18.3..v10.20.0: release-age rules (refused), the CLI switch's re-switch guard, store and reporting changes
+      Map.entry("10.18.3", "10.20.0"), Map.entry("10.19.0", "10.20.0"),
+      // v10.21.0..v10.25.0: trust and release-age rules (refused from 10.21.0 and 10.16.0 to 10.32.x), catalogs in
+      // the outdated-settings check, update of indirect dependencies, store, build and reporting changes
+      Map.entry("10.21.0", "10.24.0"), Map.entry("10.22.0", "10.24.0"), Map.entry("10.23.0", "10.24.0"),
+      Map.entry("10.25.0", "10.24.0"),
+      // v10.27.0..v10.28.0: a filtered install's locked manifests from the store, a pack hook, requiredScripts
+      // v10.26.0..v10.26.2: blockExoticSubdeps on add (no exotic dependency is in the profile), git and binary
+      // fetchers, engine bins, prefer-offline network use, a release-age message
+      Map.entry("10.26.0", "10.26.1"), Map.entry("10.26.2", "10.26.1"),
+      Map.entry("10.27.0", "10.28.0"),
+      // v10.29.2..v10.30.1: audit, list and why, dlx, deploy, worktree filters, tinyglobby 0.2.15 (globs alike)
+      Map.entry("10.29.2", "10.29.3"), Map.entry("10.30.0", "10.29.3"), Map.entry("10.30.1", "10.29.3"),
+      // v10.30.2..v10.30.3: @pnpm/exe's setup
+      Map.entry("10.30.2", "10.30.3"),
       // v10.33.0..v10.33.3: self-update, npm passthrough, global bin shim, fork-bomb guard and picomatch 4.0.3 to 4.0.4
       Map.entry("10.33.1", "10.33.0"), Map.entry("10.33.2", "10.33.0"), Map.entry("10.33.3", "10.33.0"),
       // v10.34.5..v10.34.9: self-update, signing keys, headless and modules-cleaner, Node 24 for @pnpm/exe
+      // v10.34.3..v10.34.4: hoisted node_modules aliases, config dependency names and patch-remove contained
+      Map.entry("10.34.3", "10.34.4"),
       Map.entry("10.34.5", "10.34.9"), Map.entry("10.34.6", "10.34.9"), Map.entry("10.34.7", "10.34.9"),
       Map.entry("10.34.8", "10.34.9")
     );
@@ -149,7 +194,7 @@ class Pnpm10Test {
         for (String version : pnpm10Releases().collect(Collectors.toList())) {
             assertThat(PnpmReleases.runs(version)).hasToString(version);
         }
-        for (String version : new String[]{"10.0.1", "10.11.1", "10.34.4", "^10.0.0"}) {
+        for (String version : new String[]{"10.29.1", "10.31.0", "10.34.2", "^10.0.0"}) {
             assertThatThrownBy(() -> PnpmReleases.installs(version))
               .isInstanceOf(org.openrewrite.javascript.internal.lock.CannotKnow.class);
         }
@@ -219,6 +264,37 @@ class Pnpm10Test {
               Collections.emptyMap(), version).toBuilder().manifests(Collections.singletonMap("", manifest)).build();
             assertThat(Pnpm10Profile.unsupported(inputs, PnpmRelease.of(version)))
               .as(version + " " + spec).isNull();
+        }
+    }
+
+    /**
+     * A packageManager version that is not clean, as switchCliVersion took it: below 10.4.0 (pnpm/pnpm#9057) a
+     * release to switch to, from 10.2.1 (pnpm/pnpm#9049) cleaned, so that one naming the running release installs.
+     */
+    @ParameterizedTest
+    @CsvSource({"10.0.0, pnpm@v10.11.0, true", "10.0.0, pnpm@v10.0.0, true", "10.2.0, pnpm@v10.2.0, true",
+      "10.2.1, pnpm@v10.2.1, false", "10.2.1, pnpm@v10.11.0, true", "10.3.0, pnpm@v10.11.0+sha512.abc, true",
+      "10.4.0, pnpm@v10.11.0, false", "10.11.0, pnpm@v10.0.0, false", "10.0.0, pnpm@=10.11.0, false",
+      "10.0.0, pnpm@10.11.0, false"})
+    void aPackageManagerVersionThatIsNotClean(String version, String packageManager, boolean refused) {
+        // given
+        Map<String, String> manifests = Collections.singletonMap("",
+          "{\"name\":\"test\",\"packageManager\":\"" + packageManager + "\"}");
+        PnpmLockRegenerator.Inputs inputs = PnpmLockRegenerator.Inputs.builder()
+          .manifests(manifests)
+          .files(Collections.emptyMap())
+          .paths(PnpmScenarios.paths(Collections.emptyMap(), manifests, ""))
+          .release(PnpmRelease.of(version))
+          .build();
+
+        // when
+        String unsupported = Pnpm10Profile.unsupported(inputs, PnpmRelease.of(version));
+
+        // then
+        if (refused) {
+            assertThat(unsupported).contains("packageManager " + packageManager);
+        } else {
+            assertThat(unsupported).isNull();
         }
     }
 
@@ -840,6 +916,364 @@ class Pnpm10Test {
             assertThat(result.getFailure().getDetail()).contains("pnpm 10 native profile",
               "a project .npmrc naming " + key);
         }
+    }
+
+    /**
+     * A pnpm-workspace.yaml holding a setting but no packages, beside package.json files in other directories, as
+     * pnpm read it: before 10.5.0 the file needs packages; in 10.29.0 to 10.29.1 and 10.31.0 to 10.32.0 every
+     * package.json outside node_modules is a project; otherwise the root alone.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.0.0", "10.11.0", "10.11.1", "10.12.0", "10.12.1", "10.28.2", "10.29.1", "10.29.2",
+      "10.29.3", "10.30.3", "10.31.0", "10.32.0", "10.32.1", "10.33.0", "10.34.9"})
+    void aWorkspaceManifestWithoutPackages(String version) {
+        assertRecorded("workspace-without-packages", version);
+    }
+
+    /**
+     * A lock whose importer version its unchanged range does not admit, as pnpm installed it: from 10.15.0
+     * (pnpm/pnpm#9832) the importer is out of date and resolved again; before, the lock is kept as it is.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.0.0", "10.11.0", "10.12.1", "10.14.0", "10.15.0", "10.16.0", "10.34.9"})
+    void anImporterVersionOutsideItsRange(String version) {
+        assertRecorded("importer-version-out-of-range", version);
+    }
+
+    /**
+     * A bare {@code workspace:} of a prerelease workspace package, as pnpm linked it, before and after 10.29.0
+     * (pnpm/pnpm#10436) alike.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.12.1", "10.28.2", "10.29.1", "10.34.9"})
+    void aBareWorkspaceSpecOfAPrerelease(String version) {
+        assertRecorded("bare-workspace-prerelease", version);
+    }
+
+    /**
+     * A dependency the registry lacks, or has no version of in range, under link-workspace-packages, beside a workspace
+     * package of a version outside the range, as pnpm resolved it: from 10.31.0 (pnpm/pnpm#10704) the registry's error;
+     * before, the workspace package is linked.
+     */
+    @ParameterizedTest
+    @CsvSource({"workspace-fallback-absent, 10.12.1", "workspace-fallback-absent, 10.30.3",
+      "workspace-fallback-absent, 10.31.0", "workspace-fallback-absent, 10.32.1", "workspace-fallback-absent, 10.34.9",
+      "workspace-fallback-no-match, 10.12.1", "workspace-fallback-no-match, 10.30.3",
+      "workspace-fallback-no-match, 10.31.0", "workspace-fallback-no-match, 10.32.1",
+      "workspace-fallback-no-match, 10.34.9"})
+    void aWorkspaceFallbackOutsideTheRange(String recording, String version) {
+        assertRecorded(recording, version);
+    }
+
+    /**
+     * An npm alias without a range, of a package whose latest is below its highest version, as pnpm resolved it,
+     * before and after 10.27.0 (pnpm/pnpm#10374) alike.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.12.1", "10.26.2", "10.27.0", "10.34.9"})
+    void anNpmAliasWithoutARange(String version) {
+        assertRecorded("npm-alias-without-range", version);
+    }
+
+    /**
+     * A registry setting with an uppercase host, as pnpm wrote the packages it resolved: from 10.28.1
+     * (normalize-registry-url 2.0.1, pnpm/pnpm#10470) the registry is the tarballs' own, and they are left out;
+     * before, each tarball is written.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.0.0", "10.12.1", "10.26.2", "10.27.0", "10.28.0", "10.28.1", "10.28.2", "10.34.9"})
+    void aRegistryWithAnUppercaseHost(String version) {
+        assertRecorded("registry-uppercase-host", version);
+    }
+
+    /**
+     * A dependency whose full packument alone declares libc, under minimumReleaseAge, as pnpm wrote it: from 10.16.0
+     * (pnpm/pnpm#9957) pnpm 10 fetches full metadata, and the lock has the libc; before, no release age is read.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.12.1", "10.15.0", "10.33.0", "10.34.9"})
+    void aReleaseAgeFetchesFullMetadata(String version) {
+        assertRecorded("release-age-libc", version);
+    }
+
+    /**
+     * A minimumReleaseAge from 10.16.0 to 10.32.x, whose rules the port does not have
+     * ({@link PnpmRelease#readsAReleaseAgeThePortDoesNot}).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.16.0", "10.26.2", "10.28.2"})
+    void refusesAReleaseAgeOfTheReleasesThatChangedIt(String version) {
+        assertCannotKnow("release-age-libc", version, "pnpm 10 native profile for minimumReleaseAge");
+    }
+
+    /**
+     * A root manifest's supportedArchitectures.libc, as pnpm wrote a dependency whose full packument alone declares
+     * libc: every pnpm 10 fetches full metadata for it, from 10.14.0 (pnpm/pnpm#9745) through getFetchFullMetadata.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.0.0", "10.11.0", "10.12.1", "10.13.1", "10.14.0", "10.34.9"})
+    void aRootManifestsLibc(String version) {
+        assertRecorded("libc-manifest", version);
+    }
+
+    /**
+     * A pnpm-workspace.yaml's supportedArchitectures.libc, as pnpm wrote a dependency whose full packument alone
+     * declares libc: from 10.14.0 (pnpm/pnpm#9745) full metadata is fetched for it; before, not.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.0.0", "10.11.0", "10.13.1", "10.14.0"})
+    void aWorkspaceManifestsLibc(String version) {
+        assertRecorded("libc-workspace-packages", version);
+    }
+
+    /**
+     * A package locked with hasBin whose abbreviated packument names no bin, its full one a directories.bin, beside a
+     * new dependency, as pnpm wrote it: from 10.18.3 (pnpm/pnpm#10065) hasBin is kept; before, it is dropped.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.12.1", "10.18.2", "10.18.3", "10.27.0", "10.34.9"})
+    void aLockedHasBinOfAManifestWithoutBin(String version) {
+        assertRecorded("locked-has-bin", version);
+    }
+
+    /**
+     * A packument's tarball URL with a default port, or an uppercase host, as pnpm wrote it: from 10.26.0
+     * (pnpm/pnpm#10273) the URL is serialized as WHATWG URL does; before, written as it is.
+     */
+    @ParameterizedTest
+    @CsvSource({"tarball-url-port80, 10.12.1", "tarball-url-port80, 10.25.0", "tarball-url-port80, 10.26.0",
+      "tarball-url-port80, 10.27.0", "tarball-url-port80, 10.34.9", "tarball-url-upper, 10.12.1",
+      "tarball-url-upper, 10.25.0", "tarball-url-upper, 10.26.0", "tarball-url-upper, 10.27.0",
+      "tarball-url-upper, 10.34.9"})
+    void aTarballUrlNotInItsCanonicalForm(String recording, String version) {
+        assertRecorded(recording, version);
+    }
+
+    /**
+     * trustPolicy no-downgrade, a newer version without the provenance an older has, as pnpm resolved a new dependency:
+     * from 10.21.0 (pnpm/pnpm#10103) {@code ERR_PNPM_TRUST_DOWNGRADE}; before, the setting is no setting. Before
+     * 10.5.0 a pnpm-workspace.yaml needs packages.
+     */
+    @ParameterizedTest
+    @CsvSource({"trust-policy-npmrc, 10.0.0", "trust-policy-npmrc, 10.12.1", "trust-policy-npmrc, 10.20.0",
+      "trust-policy-npmrc, 10.33.0", "trust-policy-npmrc, 10.34.9", "trust-policy-workspace, 10.0.0",
+      "trust-policy-workspace, 10.12.1", "trust-policy-workspace, 10.20.0", "trust-policy-workspace, 10.33.0",
+      "trust-policy-workspace, 10.34.9"})
+    void aTrustPolicy(String recording, String version) {
+        assertRecorded(recording, version);
+    }
+
+    /**
+     * trustPolicy no-downgrade from 10.21.0 to 10.32.x, whose rules the port does not have
+     * ({@link PnpmRelease#readsATrustPolicyThePortDoesNot}).
+     */
+    @ParameterizedTest
+    @CsvSource({"trust-policy-npmrc, 10.21.0", "trust-policy-npmrc, 10.26.2", "trust-policy-workspace, 10.21.0",
+      "trust-policy-workspace, 10.26.2"})
+    void refusesATrustPolicyOfTheReleasesThatChangedIt(String recording, String version) {
+        assertCannotKnow(recording, version, "pnpm 10 native profile for trustPolicy no-downgrade");
+    }
+
+    /**
+     * A dependency whose manifest has engines.runtime, as pnpm wrote it: before 10.21.0 (pnpm/pnpm#10141) an engines
+     * field like any other; from then a {@code runtime:} dependency, which the pnpm 10 profile does not resolve.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.12.1", "10.20.0"})
+    void theEnginesRuntimeOfADependency(String version) {
+        assertRecorded("engines-runtime-of-a-dependency", version);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"10.21.0", "10.27.0", "10.34.9"})
+    void refusesTheRuntimeDependencyOfADependency(String version) {
+        assertCannotKnow("engines-runtime-of-a-dependency", version, "runtime:");
+    }
+
+    /**
+     * A cycle of peers through npm aliases of the packages in it (upstream's deadlock case), as pnpm resolved it:
+     * from 10.12.4 (pnpm/pnpm#9675) the lock; before, pnpm waits forever.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.12.4", "10.34.9"})
+    void aPeerCycleThroughNpmAliases(String version) {
+        assertRecorded("aliased-peer-cycle", version);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"10.0.0", "10.11.0", "10.12.1", "10.12.3"})
+    void refusesAPeerCycleThroughNpmAliasesPnpmWaitsForForever(String version) {
+        assertCannotKnow("aliased-peer-cycle", version, "waits for forever");
+    }
+
+    /**
+     * An auto-installed peer an override then pins to an exact version below the locked one, as pnpm wrote it: from
+     * 10.30.2 (pnpm/pnpm#10655) the pinned version; before, the locked one is kept.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.12.1", "10.29.3", "10.30.1", "10.30.2", "10.32.1", "10.33.0", "10.34.9"})
+    void anExactPeerVersion(String version) {
+        assertRecorded("exact-peer-version", version);
+    }
+
+    /**
+     * A project peer whose range holds a {@code workspace:} or {@code catalog:} spec, as pnpm validated it: from
+     * 10.1.0 (pnpm/pnpm#8946) valid; before, only a spec that starts with it is.
+     */
+    @ParameterizedTest
+    @CsvSource({"project-peer-range-with-workspace, 10.0.0", "project-peer-range-with-workspace, 10.1.0",
+      "project-peer-range-with-workspace, 10.11.0", "project-peer-range-with-workspace, 10.34.9",
+      "project-peer-range-with-catalog, 10.0.0", "project-peer-range-with-catalog, 10.1.0",
+      "project-peer-range-with-catalog, 10.11.0", "project-peer-range-with-catalog, 10.34.9"})
+    void aProjectPeerRangeWithAWorkspaceOrCatalogSpec(String recording, String version) {
+        assertRecorded(recording, version);
+    }
+
+    /**
+     * An override of a package's peer by an npm alias or a dist-tag, as pnpm wrote it: from 10.2.0 (pnpm/pnpm#9000)
+     * a dependency of the package, its peer left as it is; before, the peer.
+     */
+    @ParameterizedTest
+    @CsvSource({"override-alias-of-a-peer, 10.0.0", "override-alias-of-a-peer, 10.1.0",
+      "override-alias-of-a-peer, 10.2.0", "override-alias-of-a-peer, 10.11.0", "override-alias-of-a-peer, 10.34.9",
+      "override-tag-of-a-peer, 10.0.0", "override-tag-of-a-peer, 10.1.0", "override-tag-of-a-peer, 10.2.0",
+      "override-tag-of-a-peer, 10.11.0", "override-tag-of-a-peer, 10.34.9"})
+    void anOverrideOfAPeerThatIsNoPeerRange(String recording, String version) {
+        assertRecorded(recording, version);
+    }
+
+    /**
+     * A {@code catalog:} dependency of an injected workspace package, as pnpm resolved it: from 10.6.5
+     * (pnpm/pnpm#9266) the catalog's range; before, no resolver supports it.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.0.0", "10.6.4", "10.6.5", "10.7.0", "10.11.0", "10.34.9"})
+    void aCatalogDependencyOfAnInjectedWorkspacePackage(String version) {
+        assertRecorded("injected-workspace-catalog", version);
+    }
+
+    /**
+     * strictPeerDependencies with a peer issue peerDependencyRules excuse, in the root manifest or in
+     * pnpm-workspace.yaml: from 10.11.0 (pnpm/pnpm#9505) the lock; before, pnpm fails, printing the issues the
+     * reporter's rules leave, which are the root manifest's alone before 10.6.2 (pnpm/pnpm#9245), and nothing where
+     * they leave none. Before 10.5.0 a pnpm-workspace.yaml needs packages.
+     */
+    @ParameterizedTest
+    @CsvSource({"strict-peer-rules-bad-manifest, 10.0.0", "strict-peer-rules-bad-manifest, 10.5.2",
+      "strict-peer-rules-bad-manifest, 10.6.1", "strict-peer-rules-bad-manifest, 10.6.2",
+      "strict-peer-rules-bad-manifest, 10.10.0", "strict-peer-rules-bad-manifest, 10.11.0",
+      "strict-peer-rules-bad-manifest, 10.34.9", "strict-peer-rules-bad-workspace, 10.0.0",
+      "strict-peer-rules-bad-workspace, 10.5.2", "strict-peer-rules-bad-workspace, 10.6.0",
+      "strict-peer-rules-bad-workspace, 10.6.1", "strict-peer-rules-bad-workspace, 10.6.2",
+      "strict-peer-rules-bad-workspace, 10.10.0", "strict-peer-rules-bad-workspace, 10.11.0",
+      "strict-peer-rules-bad-workspace, 10.34.9", "strict-peer-rules-missing-manifest, 10.0.0",
+      "strict-peer-rules-missing-manifest, 10.6.1", "strict-peer-rules-missing-manifest, 10.6.2",
+      "strict-peer-rules-missing-manifest, 10.10.0", "strict-peer-rules-missing-manifest, 10.11.0",
+      "strict-peer-rules-missing-manifest, 10.34.9", "strict-peer-rules-missing-workspace, 10.0.0",
+      "strict-peer-rules-missing-workspace, 10.5.2", "strict-peer-rules-missing-workspace, 10.6.1",
+      "strict-peer-rules-missing-workspace, 10.6.2", "strict-peer-rules-missing-workspace, 10.10.0",
+      "strict-peer-rules-missing-workspace, 10.11.0", "strict-peer-rules-missing-workspace, 10.34.9"})
+    void aStrictPeerIssueTheRulesExcuse(String recording, String version) {
+        assertRecorded(recording, version);
+    }
+
+    /**
+     * Overrides in pnpm-workspace.yaml, a root manifest with none, as pnpm wrote it: from 10.5.1 (pnpm/pnpm#9176)
+     * applied; before, the root manifest's empty ones replace them. Before 10.5.0 pnpm-workspace.yaml has no
+     * settings.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.0.0", "10.4.1", "10.5.0", "10.5.1", "10.11.0", "10.34.9"})
+    void workspaceOverridesBesideARootManifestWithout(String version) {
+        assertRecorded("workspace-overrides-empty-root", version);
+    }
+
+    /**
+     * overrides and packageExtensions in both the root manifest and pnpm-workspace.yaml, as pnpm wrote it: the root
+     * manifest's replace pnpm-workspace.yaml's whole, as installDeps spreads them over the config again.
+     */
+    @ParameterizedTest
+    @CsvSource({"root-and-workspace-overrides, 10.0.0", "root-and-workspace-overrides, 10.4.1",
+      "root-and-workspace-overrides, 10.5.0", "root-and-workspace-overrides, 10.5.1",
+      "root-and-workspace-overrides, 10.11.0", "root-and-workspace-overrides, 10.20.0",
+      "root-and-workspace-overrides, 10.34.9", "root-and-workspace-package-extensions, 10.0.0",
+      "root-and-workspace-package-extensions, 10.5.0", "root-and-workspace-package-extensions, 10.5.1",
+      "root-and-workspace-package-extensions, 10.11.0", "root-and-workspace-package-extensions, 10.20.0",
+      "root-and-workspace-package-extensions, 10.34.9"})
+    void aSettingOfBothTheRootManifestAndTheWorkspace(String recording, String version) {
+        assertRecorded(recording, version);
+    }
+
+    /**
+     * autoInstallPeers in pnpm-workspace.yaml, as pnpm wrote it: from 10.6.0 (pnpm/pnpm#9211) read; before, only the
+     * settings the root manifest's pnpm field holds are.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.5.0", "10.5.2", "10.6.0", "10.11.0", "10.34.9"})
+    void aWorkspaceSettingOutsideThePick(String version) {
+        assertRecorded("workspace-setting-outside-the-pick", version);
+    }
+
+    /**
+     * A pnpm-workspaces.yaml, as pnpm read it: from 10.5.1 (pnpm/pnpm#9173) a misspelling pnpm fails on; before, no
+     * workspace manifest.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.0.0", "10.5.0", "10.5.1", "10.11.0", "10.34.9"})
+    void aMisspelledWorkspaceManifest(String version) {
+        assertRecorded("misspelled-workspace-manifest", version);
+    }
+
+    /**
+     * lockfile: false in pnpm-workspace.yaml, as pnpm 10 wrote it: useLockfile is derived before pnpm-workspace.yaml
+     * is read, so the setting is none.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.0.0", "10.8.0", "10.8.1", "10.11.0", "10.20.0", "10.21.0", "10.34.9"})
+    void aWorkspaceWithoutALock(String version) {
+        assertRecorded("workspace-lockfile-false", version);
+    }
+
+    /**
+     * gitBranchLockfile in pnpm-workspace.yaml, as pnpm wrote it: before 10.21.0 (pnpm/pnpm#10139) no setting; from
+     * then the lock named after the git branch, which the engine does not know.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"10.0.0", "10.8.0", "10.8.1", "10.11.0", "10.20.0"})
+    void aWorkspaceGitBranchLock(String version) {
+        assertRecorded("workspace-git-branch-lockfile", version);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"10.21.0", "10.34.9"})
+    void refusesAWorkspaceGitBranchLock(String version) {
+        assertCannotKnow("workspace-git-branch-lockfile", version, "the git branch");
+    }
+
+    private static void assertRecorded(String name, String version) {
+        Pnpm10Recording recording = Pnpm10Recording.of(name);
+        Result result = recording.regenerate(version);
+        String lock = recording.lock(version);
+        if (lock != null) {
+            assertThat(result.isSuccess()).as(result.getErrorMessage()).isTrue();
+            assertThat(result.getLockFileContent()).isEqualTo(lock);
+        } else {
+            assertThat(result.getFailure()).as(result.getLockFileContent()).isNotNull();
+            String error = recording.error(version);
+            if (error == null) {
+                assertThat(result.getFailure().getKind()).as(result.getFailure().getDetail()).isEqualTo(Kind.PM_FAILS);
+            } else {
+                assertThat(result.getFailure().getKind()).isNotEqualTo(Kind.CANNOT_KNOW);
+                assertThat(result.getFailure().getDetail()).contains(error);
+            }
+        }
+    }
+
+    private static void assertCannotKnow(String name, String version, String detail) {
+        Result result = Pnpm10Recording.of(name).regenerate(version);
+        assertThat(result.getFailure()).as(result.getLockFileContent()).isNotNull();
+        assertThat(result.getFailure().getKind()).as(result.getFailure().getDetail()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains(detail);
     }
 
     private static Result regenerate(@Nullable String lock, Map<String, String> manifests, Map<String, String> files,

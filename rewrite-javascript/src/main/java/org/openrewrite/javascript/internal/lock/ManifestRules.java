@@ -52,7 +52,7 @@ public interface ManifestRules {
 
     /**
      * Where it reads an override at the workspace root {@code rootManifest} beside its workspace settings (null
-     * without them), for its {@code release} major (-1 for none).
+     * without them), by the rules of the {@code release} major (-1 for none) whose reading the release shares.
      */
     default OverridePlace overridePlace(String rootManifest, @Nullable Map<String, @Nullable Object> workspace,
                                         int release) {

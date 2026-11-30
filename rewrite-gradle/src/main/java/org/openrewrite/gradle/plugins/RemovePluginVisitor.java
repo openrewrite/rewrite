@@ -60,6 +60,15 @@ public class RemovePluginVisitor extends RemoveStatementsVisitor<ExecutionContex
         return b;
     }
 
+    private static boolean hasNoPlugins(J.MethodInvocation plugins) {
+        if (!(plugins.getArguments().get(0) instanceof J.Lambda) ||
+                !(((J.Lambda) plugins.getArguments().get(0)).getBody() instanceof J.Block)) {
+            return false;
+        }
+        J.Block body = (J.Block) ((J.Lambda) plugins.getArguments().get(0)).getBody();
+        return body.getStatements().isEmpty() && body.getEnd().getComments().isEmpty();
+    }
+
     private boolean isPluginDeclaration(J.MethodInvocation m) {
         Expression spec = m;
         if (isApplyMethodInvocation(spec)) {
@@ -108,11 +117,8 @@ public class RemovePluginVisitor extends RemoveStatementsVisitor<ExecutionContex
     public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext executionContext) {
         J.MethodInvocation m = super.visitMethodInvocation(method, executionContext);
 
-        // Check for empty plugins{} block
         if (isPluginsMethod(m)) {
-            if (m.getArguments().get(0) instanceof J.Lambda &&
-                    ((J.Lambda) m.getArguments().get(0)).getBody() instanceof J.Block &&
-                    ((J.Block) ((J.Lambda) m.getArguments().get(0)).getBody()).getStatements().isEmpty()) {
+            if (hasNoPlugins(m) && !hasNoPlugins(method)) {
                 remove(m);
             }
         }
