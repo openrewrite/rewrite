@@ -239,6 +239,15 @@ describe("XML parsing", () => {
         expect(await TreePrinters.print(jsp)).toEqual(source);
     });
 
+    test("a scriptlet may start with a minus, which does not make it a JSP comment", async () => {
+        // when
+        const jsp = await parseDocument(`<p><%-- note --%><%-offset; %></p>`, "index.jsp");
+
+        // then
+        expect(jsp.root!.content!.map(c => c.kind)).toEqual([Xml.Kind.JspComment, Xml.Kind.JspScriptlet]);
+        expect(await TreePrinters.print(jsp)).toEqual(`<p><%-- note --%><%-offset; %></p>`);
+    });
+
     test("content after the root element is a parse error", async () => {
         // when
         const sourceFile = await parse(`<a/>\n<b/>`);

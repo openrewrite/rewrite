@@ -79,6 +79,17 @@ class JspParserTest implements RewriteTest {
     }
 
     @Test
+    void scriptletStartingWithMinus() {
+        rewriteRun(
+          jsp(
+            "<p><%-- note --%><%-offset; %></p>",
+            spec -> spec.afterRecipe(doc -> assertThat(doc.getRoot().getContent())
+              .hasExactlyElementsOfTypes(Xml.JspComment.class, Xml.JspScriptlet.class))
+          )
+        );
+    }
+
+    @Test
     void expression() {
         rewriteRun(
           jsp(

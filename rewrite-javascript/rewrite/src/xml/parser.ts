@@ -663,8 +663,7 @@ class XmlParserReader {
     }
 
     private startsWithJsp(): boolean {
-        return this.startsWith("<%--") || (this.startsWith("<%") && this.cursor + 2 < this.source.length &&
-            this.source[this.cursor + 2] !== "-");
+        return this.startsWith("<%") && this.cursor + 2 < this.source.length;
     }
 
     /**
