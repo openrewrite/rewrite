@@ -88,6 +88,15 @@ ij_continuation_indent_size = 8
 [doc/**.md]
 indent_size = 2
 
+[*.cs]
+ij_continuation_indent_size = 4
+csharp_new_line_before_open_brace = all
+csharp_new_line_before_else = true
+csharp_new_line_before_catch = true
+csharp_new_line_before_finally = true
+csharp_space_after_keywords_in_control_flow_statements = true
+csharp_space_after_comma = true
+
 [rewrite-csharp/csharp/**.cs]
 max_line_length = 150
 
@@ -107,3 +116,4 @@ indent_size = unset
 ij_continuation_indent_size = unset
 insert_final_newline = unset
 trim_trailing_whitespace = unset
+
