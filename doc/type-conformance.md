@@ -719,9 +719,40 @@ parse. A recipe searching Kotlin for `Byte`, `Int` or `Long` reports no results,
 tell that from a codebase which genuinely uses none — the failure is not a wrong answer but an empty
 one.
 
-That is the whole of the edit phase measured so far: two recipes against three attribution states,
-and the lesson is the pairing rather than any count — a defect matters when a recipe consumes the
-part of the type that holds it.
+### Two kinds of defect, by how far they travel
+
+Pairing a third finding with a recipe that should consume it produced the generalisation the first
+two only hinted at. Kotlin drops the properties a primary constructor declares, so
+`class Bounded<T>(val held: T)` is stored with an empty member list — confirmed by reading the table
+directly. A field search over that class **finds the property anyway**:
+
+| recipe | source | member table | result |
+|---|---|---|---|
+| `FindFields("Bounded", "held")` | `class Bounded<T>(val held: T)` | empty | found |
+| `FindFields("Holder", "held")` | `class Holder { val held: String }` | holds `held` | found |
+
+The recipe walks the syntax and asks each node for its own type. It never reads
+`JavaType.FullyQualified.getMembers()`, which is the table the defect emptied, so the two cases are
+indistinguishable to it.
+
+That sorts the measurements by reach, and the sort is not even:
+
+- **A wrong type on a node travels.** A Kotlin value type recorded as a `JavaType.Primitive` defeats
+  every recipe that matches on it — `FindTypes` finds nothing by either name, and `ChangeType`
+  renames nothing. The node is what a recipe matches against, so there is nowhere for it to recover
+  the right answer from.
+- **A wrong table hanging off a type often does not.** Members and components are re-derivable from
+  the tree, and a recipe that re-derives them is unaffected. Something that reads the table —
+  resolving an inherited member, where syntax cannot answer — would be affected, and that has not
+  been measured.
+
+So the columns divide by likely consequence as well as by cause. The shape facts and the predicate
+facts are about the type on a node, which is the reaching kind. The member and component facts are
+about tables, which may not reach a user at all. That is a reason to report the groups separately
+rather than to sum them, and a reason not to read any single fact as a consequence.
+
+That is the edit phase as measured: three recipes against three findings. The lesson is the pairing
+rather than any count — a defect matters when a recipe consumes the part of the type that holds it.
 Printing is left alone, since `RewriteTest` asserts that every source in the project parses and
 prints back unchanged, which makes it the most heavily tested phase of the three.
 
