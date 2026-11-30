@@ -279,8 +279,7 @@ public class GitRemote {
                     .orElseGet(() -> {
                         String[] segments = normalizedUri.getPath().split("/");
                         String origin = normalizedUri.getHost() + maybePort(normalizedUri.getPort(), normalizedUri.getScheme());
-                        // GitLab nests repositories in subgroups of any depth, so a self-hosted
-                        // instance with gitlab in its host name is more likely to hold subgroups than a context path
+                        // Append context path to origin for BitBucket and others, except for arbitrarily nested GitLab
                         if (segments.length > 2 && !normalizedUri.getHost().toLowerCase(Locale.ENGLISH).contains("gitlab")) {
                             origin += Arrays.stream(segments, 0, segments.length - 2).collect(joining("/"));
                         }
