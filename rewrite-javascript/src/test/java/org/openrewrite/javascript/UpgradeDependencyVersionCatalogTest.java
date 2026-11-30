@@ -194,13 +194,13 @@ class UpgradeDependencyVersionCatalogTest implements RewriteTest {
         );
     }
 
-    // pnpm 10.0.0 reads no overrides from pnpm-workspace.yaml and rejects one without packages (pnpm-releases)
+    // pnpm 10.5.0's writer of pnpm-workspace.yaml fails, so no recording covers it
     @Test
     void aCatalogEntryOfAReleaseNoRecordingCoversIsDeclined() {
         String manifest = """
           {
             "name": "consumer",
-            "packageManager": "pnpm@10.0.0",
+            "packageManager": "pnpm@10.5.0",
             "dependencies": {
               "acme-logger": "catalog:"
             }
@@ -210,7 +210,7 @@ class UpgradeDependencyVersionCatalogTest implements RewriteTest {
           spec -> spec.recipe(new UpgradeDependencyVersion("acme-logger", null, "~1.5.0"))
             .dataTable(NodeDependencyEditsDeclined.Row.class, rows -> assertThat(rows).singleElement()
               .extracting(NodeDependencyEditsDeclined.Row::getReason).isEqualTo("acme-logger's catalog entry was not " +
-                "upgraded: pnpm 10.0.0 is not a release whose writes are recorded (" +
+                "upgraded: pnpm 10.5.0 is not a release whose writes are recorded (" +
                 org.openrewrite.javascript.internal.PnpmRelease.recorded() + ")")),
           packageJson(manifest, null, nodeResolutionResult(PackageManager.Pnpm, dependency("acme-logger", "1.4.1")),
             s -> s.noTrim()),
