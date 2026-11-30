@@ -27,7 +27,6 @@ import org.openrewrite.java.internal.PackageNameUtils;
 import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.search.FindMethods;
 import org.openrewrite.java.search.FindTypes;
-import org.openrewrite.java.style.Autodetect;
 import org.openrewrite.java.style.ImportLayoutStyle;
 import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.tree.*;
@@ -269,7 +268,7 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
 
     private List<JRightPadded<J.Import>> checkCRLF(JavaSourceFile cu, List<JRightPadded<J.Import>> newImports) {
         GeneralFormatStyle generalFormatStyle = NamedStyles.merge(GeneralFormatStyle.class, ListUtils.map(
-                cu.getMarkers().findAll(NamedStyles.class), styles -> styles instanceof Autodetect ? null : styles));
+                cu.getMarkers().findAll(NamedStyles.class), styles -> styles.getName().endsWith(".Autodetect") ? null : styles));
         if (generalFormatStyle == null) {
             generalFormatStyle = autodetectGeneralFormatStyle(cu);
         }
