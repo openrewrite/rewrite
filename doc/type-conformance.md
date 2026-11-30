@@ -819,6 +819,48 @@ defect to begin with.
 Printing is left alone, since `RewriteTest` asserts that every source in the project parses and
 prints back unchanged, which makes it the most heavily tested phase of the three.
 
+### Whether the attribution is real
+
+Everything above rests on the model having recorded a type — the conformance facts because they ask
+it, and the recipe results because recipes act on it. If a mapper resolved a reference by matching
+its simple name against something in scope, instead of taking what the compiler resolved, then the
+attribution would be a plausible guess and both sets of results would be measuring the guess.
+
+Two distinct types sharing a simple name separates the two, because a name lookup cannot tell them
+apart:
+
+```csharp
+namespace A { class Thing { } }
+namespace B { class Thing { } }
+
+class Probe
+{
+    A.Thing fromA;
+    B.Thing fromB;
+}
+```
+
+A search for `A.Thing` marks that namespace's declaration and the field declared with it, and leaves
+`B.Thing` and its field alone:
+
+    namespace A { class /*~~>*/Thing { } }
+    namespace B { class Thing { } }
+    class Probe
+    {
+        /*~~>*/A.Thing fromA;
+        B.Thing fromB;
+    }
+
+A search for `Z.Thing`, a namespace nothing declares, reaches neither — which rules out the other
+way a name match could imitate a type match. And the stored types read directly carry `A.Thing` and
+`B.Thing` respectively, so what the recipe matched on is on the record rather than inferred from the
+fact that it matched.
+
+So the attribution carries the compiler's answer. That matters most where the model is wrong: a
+Kotlin value type recorded as a primitive, a Scala top type recorded as `java.lang.Object`, a Go
+pointer recorded as its pointee. Each of those is a definite answer the model holds and recipes act
+on — not an absence that a recipe papers over with a name.
+
 ## Not yet measured
 
 **Editing, past two recipes.** Two recipes have been run against two findings, which is enough to
