@@ -57,6 +57,38 @@ class RecipeReachTest implements RewriteTest {
     }
 
     /**
+     * A rename, where reaching both is the right answer: renaming {@code Store} must rewrite
+     * {@code *Store} too. This is here to keep the finding above from being read as worse than it
+     * is — the collapse is a defect of what the model can say, and whether it costs a user anything
+     * depends on whether the recipe's correctness turns on the distinction.
+     */
+    @Test
+    void renamingTheValueTypeCorrectlyRewritesThePointerToo() {
+        rewriteRun(
+                spec -> spec.recipe(new org.openrewrite.java.ChangeType(
+                        "conformance.Store", "conformance.Vault", false)),
+                go(
+                        """
+                          package conformance
+
+                          type Store struct{ held int }
+
+                          var aValue Store
+                          var aPointer *Store
+                          """,
+                        """
+                          package conformance
+
+                          type Vault struct{ held int }
+
+                          var aValue Vault
+                          var aPointer *Vault
+                          """
+                )
+        );
+    }
+
+    /**
      * A value and a pointer to it, in one source, searched for by the value's name.
      */
     @Test

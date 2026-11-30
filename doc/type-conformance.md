@@ -795,7 +795,7 @@ C#, TypeScript and Scala generators now assert it too, and their corpora are cle
 finding here rests on a source that does not compile. Go's generator type-checks already, and
 Python has no compiler to ask.
 
-**A Go pointer and its pointee are one thing to a recipe, which is the second false positive.** The
+**A Go pointer and its pointee are one thing to a recipe.** The
 column reports that a pointer holds no component, since the model stores the pointee's class
 directly. A search for the value's name marks both declarations, and marks the pointer twice:
 
@@ -807,9 +807,11 @@ sets — only the pointer carries pointer-receiver methods — and only the poin
 migration written for one reaches the other, and a recipe counting occurrences counts the pointer
 twice.
 
-So two of the five probed findings cost an edit that should not happen rather than one that should,
-and both are in the same shape: the model collapsed a distinction the language makes, so a pattern
-naming one side reaches both. Scala's top type answering to `java.lang.Object` is the other.
+Whether that costs anything depends on the recipe. A rename is unaffected and correct:
+`ChangeType` on `Store` rewrites `*Store` to `*Vault` too, which is what a rename must do. The cost
+falls only on a recipe whose correctness turns on the distinction, and none has been run here. The
+one probed finding that does cost an unwanted edit is Scala's top type answering to
+`java.lang.Object`.
 
 That is the edit phase as measured: four recipes against six findings, in fourteen paired cases.
 The lesson is the pairing rather than any count. A defect matters when a recipe consumes the part of
@@ -860,6 +862,42 @@ So the attribution carries the compiler's answer. That matters most where the mo
 Kotlin value type recorded as a primitive, a Scala top type recorded as `java.lang.Object`, a Go
 pointer recorded as its pointee. Each of those is a definite answer the model holds and recipes act
 on — not an absence that a recipe papers over with a name.
+
+### Which code shapes a user would actually feel
+
+A wrong answer is not the same as a cost, and the probes separate them. Three shapes have a
+demonstrated cost, one was argued down, and the ordering is not the one the fact counts suggest.
+
+**A Kotlin declaration of a numeric or `Unit` type, with any type-targeted recipe.** `val n: Int`,
+`Byte`, `Long`, `Unit` — the most ordinary thing in a Kotlin file. `FindTypes("kotlin.Int")` reaches
+nothing and `ChangeType("kotlin.Byte", "kotlin.Short")` changes nothing, by either the language's
+name or the stored one. A migration over such a codebase reports success and silently skips every
+one of them, and a reader cannot tell that from a codebase which needed no change. This is the
+clearest cost here: ubiquitous shape, silent failure.
+
+**A Kotlin property declared in a primary constructor, inherited, with a recipe that resolves
+members through a hierarchy.** `class Base(val held: X)` with a subclass is a common idiom.
+`FindInheritedFields` returns nothing for it and returns the property when the same declaration sits
+in the class body. A recipe reading members off the tree is unaffected, so the cost depends on the
+recipe asking something syntax cannot answer.
+
+**A Scala `Any` in a repository that also holds Java, with a recipe targeting
+`java.lang.Object`.** The precondition is narrower than the other two, and the failure is the worse
+kind: `FindTypes("java.lang.Object")` marks declarations whose author wrote `Any`, in a language the
+recipe's author may never have considered. Every other cost here is an edit that does not happen;
+this is an edit that should not.
+
+**A Go pointer beside its pointee was argued down.** A search reaches both, and that reads as a
+false positive until the rename is tried: `ChangeType` on `Store` correctly rewrites `*Store` too,
+because renaming a type must rewrite pointer uses of it. The collapse costs a user only where a
+recipe's correctness turns on the distinction — a nil check that is valid only for the pointer, a
+migration valid only by value — and no such recipe has been run here. The defect in what the model
+can say is real; the cost is not demonstrated.
+
+The ordering is worth noticing. Null is the largest group of facts in three columns — Go 200,
+Kotlin 134, Python 52 — and none of it produced a demonstrated cost. The three that did come from
+small groups: how a type is named, and whether a member was recorded. Counting facts does not rank
+them, and nothing short of running a recipe did.
 
 ## Not yet measured
 
