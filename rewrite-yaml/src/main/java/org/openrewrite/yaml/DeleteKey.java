@@ -73,7 +73,7 @@ public class DeleteKey extends Recipe {
                     return s.withEntries(kept);
                 }
                 List<Yaml.Sequence.Entry> entries = s.getEntries();
-                List<Yaml.Sequence.Entry> kept = ListUtils.filter(entries, e ->
+                List<Yaml.Sequence.Entry> kept = ListUtils.filter(entries, e -> !isEmptied(e.getBlock()) &&
                         !matcher.matches(new Cursor(getCursor(), e)) && !matcher.matches(new Cursor(getCursor(), e.getBlock())));
                 if (kept.size() == entries.size()) {
                     return s;
@@ -83,8 +83,10 @@ public class DeleteKey extends Recipe {
                     Yaml.Sequence.Entry first = entries.get(0);
                     Yaml.Sequence.Entry last = entries.get(entries.size() - 1);
                     // the item now first takes the space after the opening bracket, and the one now last the comma
-                    // the last had, if any
-                    kept = ListUtils.mapFirst(kept, e -> e == first ? e : withLead(e, leadOf(first)));
+                    // the last had, if any. The space is read before the visit, which drops it with the entry of a
+                    // single-pair mapping it empties
+                    String lead = leadOf(sequence.getEntries().get(0));
+                    kept = ListUtils.mapFirst(kept, e -> e == first ? e : withLead(e, lead));
                     kept = ListUtils.mapLast(kept, e -> e == last ? e : e.withTrailingCommaPrefix(last.getTrailingCommaPrefix()));
                 }
                 return s.withEntries(kept);
@@ -121,8 +123,17 @@ public class DeleteKey extends Recipe {
      */
     private static String leadOf(Yaml.Sequence.Entry entry) {
         Yaml.Block block = entry.getBlock();
-        String lead = block instanceof Yaml.Sequence ? ((Yaml.Sequence) block).getOpeningBracketPrefix() :
-                block instanceof Yaml.Mapping ? ((Yaml.Mapping) block).getOpeningBracePrefix() : block.getPrefix();
+        String lead;
+        if (block instanceof Yaml.Sequence) {
+            lead = ((Yaml.Sequence) block).getOpeningBracketPrefix();
+        } else if (block instanceof Yaml.Mapping) {
+            Yaml.Mapping mapping = (Yaml.Mapping) block;
+            // a single-pair mapping in a flow sequence has no braces, so the space is on its entry
+            lead = mapping.getOpeningBracePrefix() != null || mapping.getEntries().isEmpty() ?
+                    mapping.getOpeningBracePrefix() : mapping.getEntries().get(0).getPrefix();
+        } else {
+            lead = block.getPrefix();
+        }
         return entry.getPrefix() + (lead == null ? "" : lead);
     }
 
