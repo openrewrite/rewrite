@@ -20,7 +20,6 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
-import org.openrewrite.internal.ListUtils;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.Semver;
@@ -288,6 +287,8 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
             // Old coordinates of the versionless dependencies changed in this pom, with the version their renamed
             // managed entry gets, or null when that entry keeps its version
             private final Map<GroupArtifact, @Nullable String> renamedVersionlessDependencies = new HashMap<>();
+            private final ChangeManagedDependencyGroupIdAndArtifactId managedDependencyChange =
+                    new ChangeManagedDependencyGroupIdAndArtifactId(oldGroupId, oldArtifactId, newGroupId, newArtifactId, newVersion, versionPattern);
 
             @Override
             public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
@@ -298,11 +299,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 }
                 safeVersionPlaceholdersToChange = getSafeVersionPlaceholdersToChange(oldGroupId, oldArtifactId, ctx);
                 if (configuredToChangeManagedDependency) {
-                    doAfterVisit(new ChangeManagedDependencyGroupIdAndArtifactId(
-                            oldGroupId, oldArtifactId,
-                            newGroupId,
-                            newArtifactId,
-                            newVersion, versionPattern).getVisitor());
+                    doAfterVisit(managedDependencyChange.getVisitor());
                 }
                 // Without a direct dependency on the old coordinates the new ones are only reachable
                 // transitively, so excluding them could strip something the excluding dependency needs.
@@ -352,7 +349,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 return d;
             }
 
-            // The local parent as ChangeManagedDependencyGroupIdAndArtifactId leaves it once it renamed the entries
+            // The local parent as ChangeManagedDependencyGroupIdAndArtifactId leaves it once it changed the entries
             // managing this pom's renamed versionless dependencies, or null when no local parent manages them
             private @Nullable MavenResolutionResult parentWithRenamedManagement(MavenResolutionResult mrr) {
                 MavenResolutionResult parent = mrr.getParent();
@@ -364,26 +361,11 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                     parent = parent.withParent(grandparent);
                 }
                 ResolvedPom parentPom = parent.getPom();
-                Pom requested = parentPom.getRequested();
-                List<ManagedDependency> managed = ListUtils.map(requested.getDependencyManagement(), md -> {
-                    if (!(md instanceof ManagedDependency.Defined)) {
-                        return md;
-                    }
-                    GroupArtifact ga = new GroupArtifact(parentPom.getValue(md.getGroupId()),
-                            requireNonNull(parentPom.getValue(md.getArtifactId())));
-                    if (!renamedVersionlessDependencies.containsKey(ga)) {
-                        return md;
-                    }
-                    String version = renamedVersionlessDependencies.get(ga);
-                    return ((ManagedDependency.Defined) md).withGav(new GroupArtifactVersion(
-                            renamedGroupId(ga.getGroupId()),
-                            requireNonNull(renamedArtifactId(ga.getArtifactId())),
-                            version != null ? version : md.getVersion()));
-                });
-                if (managed == requested.getDependencyManagement()) {
+                Pom changed = managedDependencyChange.withChangedManagement(parentPom, renamedVersionlessDependencies);
+                if (changed == parentPom.getRequested()) {
                     return grandparent == null ? null : parent;
                 }
-                return parent.withPom(parentPom.withRequested(requested.withDependencyManagement(managed)));
+                return parent.withPom(parentPom.withRequested(changed));
             }
 
             @Override

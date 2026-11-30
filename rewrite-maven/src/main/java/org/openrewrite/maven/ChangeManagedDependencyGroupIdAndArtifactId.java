@@ -20,6 +20,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.ExactVersion;
@@ -30,8 +31,11 @@ import org.openrewrite.xml.RemoveContentVisitor;
 import org.openrewrite.xml.tree.Xml;
 
 import java.util.*;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 import static java.util.Collections.max;
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toSet;
 import static org.openrewrite.Validated.test;
 import static org.openrewrite.internal.StringUtils.isBlank;
@@ -173,43 +177,25 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                 ResolvedPom pom = getResolutionResult().getPom();
                 List<Xml.Tag> superseded = new ArrayList<>();
                 for (Xml.Tag block : blocks) {
-                    Map<GroupArtifactClassifierType, List<Xml.Tag>> byKey = new LinkedHashMap<>();
-                    List<Xml.Tag> dependencies = block.getChildren("dependency");
-                    if (dependencies.stream().noneMatch(d -> changedVersions.containsKey(d.getId()))) {
-                        continue;
-                    }
-                    for (Xml.Tag dependency : dependencies) {
-                        byKey.computeIfAbsent(managementKey(pom, dependency), k -> new ArrayList<>()).add(dependency);
-                    }
-                    for (Map.Entry<GroupArtifactClassifierType, List<Xml.Tag>> group : byKey.entrySet()) {
-                        List<Xml.Tag> entries = group.getValue();
-                        if (entries.stream().noneMatch(e -> changedVersions.containsKey(e.getId()))) {
-                            continue;
-                        }
-                        Xml.Tag kept = entries.stream().filter(e -> !renamed.contains(e.getId())).findFirst().orElse(null);
-                        if (kept == null) {
-                            // Any entry left in this block overrides the one managed elsewhere, so that entry replaces
-                            // the renamed ones only if it can replace each of them. Otherwise one it cannot replace is kept.
-                            kept = entries.stream().filter(e -> !checkIfNewDependencyPresent(
-                                    group.getKey().getGroupId(), group.getKey().getArtifactId(), newVersion, e)).findFirst().orElse(null);
-                            if (kept == null) {
-                                superseded.addAll(entries);
-                                continue;
-                            }
-                        }
-                        for (Xml.Tag entry : entries) {
-                            if (entry != kept && replacesKept(version(pom, entry), version(pom, kept))) {
-                                kept = entry;
-                            }
-                        }
-                        for (Xml.Tag entry : entries) {
-                            if (entry != kept) {
-                                superseded.add(entry);
-                            }
-                        }
-                    }
+                    superseded.addAll(ChangeManagedDependencyGroupIdAndArtifactId.supersededEntries(
+                            block.getChildren("dependency"),
+                            entry -> managementKey(pom, entry),
+                            entry -> changedVersions.containsKey(entry.getId()),
+                            entry -> renamed.contains(entry.getId()),
+                            entry -> version(pom, entry),
+                            entry -> isReplacedByManagedElsewhere(pom, entry)));
                 }
                 return superseded;
+            }
+
+            private boolean isReplacedByManagedElsewhere(ResolvedPom pom, Xml.Tag entry) {
+                return ChangeManagedDependencyGroupIdAndArtifactId.this.isReplacedByManagedElsewhere(pom,
+                        pom.getValue(entry.getChildValue("groupId").orElse(null)),
+                        pom.getValue(entry.getChildValue("artifactId").orElse(null)),
+                        pom.getValue(entry.getChildValue("type").orElse(null)),
+                        pom.getValue(entry.getChildValue("classifier").orElse(null)),
+                        pom.getValue(entry.getChildValue("scope").orElse(null)),
+                        RemoveRedundantDependencyVersions.declaresOnlyCoordinatesVersionAndScope(entry));
             }
 
             private @Nullable String version(ResolvedPom pom, Xml.Tag entry) {
@@ -281,56 +267,6 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                         pom.getValue(dependency.getChildValue("type").orElse("jar")));
             }
 
-            /**
-             * An entry replaces the kept one only when its version is exact and the kept one has no version or a lower
-             * exact one. An exact new version counts even when it is not published. A selector that matched nothing
-             * published keeps the kept entry, as does a kept version that is a range or placeholder.
-             *
-             * @param version the resolved new version of an entry this pass changed, or else the entry's own version.
-             *                Null when that version is unknown, as for a renamed entry when the recipe has no new version.
-             */
-            private boolean replacesKept(@Nullable String version, @Nullable String keptVersion) {
-                if (!isExact(version)) {
-                    return false;
-                }
-                return keptVersion == null ||
-                       isExact(keptVersion) &&
-                       new Version(version).compareTo(new Version(keptVersion)) > 0;
-            }
-
-            private boolean isExact(@Nullable String version) {
-                if (version == null || version.contains("${")) {
-                    return false;
-                }
-                Validated<VersionComparator> comparator = Semver.validate(version, null);
-                return comparator.isValid() && comparator.getValue() instanceof ExactVersion;
-            }
-
-            private boolean checkIfNewDependencyPresent(@Nullable String groupId, @Nullable String artifactId, @Nullable String version, Xml.Tag changed) {
-                if (groupId == null || artifactId == null) {
-                    return false;
-                }
-                ResolvedPom pom = getResolutionResult().getPom();
-                ResolvedManagedDependency existing = pom.getManagedDependency(groupId, artifactId,
-                        pom.getValue(changed.getChildValue("type").orElse(null)),
-                        pom.getValue(changed.getChildValue("classifier").orElse(null)));
-                if (existing == null) {
-                    return false;
-                }
-                // Subject to compareVersions below, an entry in this pom's top-level dependencyManagement replaces
-                // the renamed one whatever else the renamed one declares, since a pom must not manage the same
-                // coordinates twice. Any other existing entry replaces it only if both declare the same scope and
-                // the renamed one declares no tags beyond groupId, artifactId, version, type, classifier and scope.
-                if (!pom.getRequested().getDependencyManagement().contains(existing.getRequested())) {
-                    String scope = pom.getValue(changed.getChildValue("scope").orElse(null));
-                    if (!RemoveRedundantDependencyVersions.declaresOnlyCoordinatesVersionAndScope(changed) ||
-                        (scope == null ? null : Scope.fromName(scope)) != existing.getScope()) {
-                        return false;
-                    }
-                }
-                return compareVersions(version, existing.getVersion());
-            }
-
             private Set<String> getSafeVersionPlaceholdersToChange(String groupId, String artifactId, ExecutionContext ctx) {
                 MavenResolutionResult result = getResolutionResult();
                 final ResolvedPom resolvedPom = result.getPom();
@@ -344,17 +280,6 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                 relevantProperties = filterPropertiesWithOverlapInDependencies(relevantProperties, groupId, artifactId, requestedPom, resolvedPom, true);
                 relevantProperties = filterPropertiesWithOverlapInChildren(relevantProperties, groupId, artifactId, result, true);
                 return filterPropertiesWithOverlapInParents(relevantProperties, groupId, artifactId, result, true, ctx);
-            }
-
-            private boolean compareVersions(@Nullable String targetVersion, @Nullable String foundVersion) {
-                if (targetVersion == null) {
-                    return true;
-                }
-                if ((versionComparator != null) && (foundVersion != null)) {
-                    return versionComparator.isValid(foundVersion, foundVersion);
-                } else {
-                    return targetVersion.equals(foundVersion);
-                }
             }
 
             @SuppressWarnings("ConstantConditions")
@@ -379,5 +304,163 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                 return availableVersions.isEmpty() ? newVersion : max(availableVersions, versionComparator);
             }
         };
+    }
+
+    /// The requested pom as this recipe leaves it, for a pom whose document it has not visited yet. Each defined entry
+    /// managing a key of `resolvedVersions` changes the way the visitor changes its tag, taking that key's resolved new
+    /// version, or keeping its own when the value is `null`.
+    Pom withChangedManagement(ResolvedPom pom, Map<GroupArtifact, @Nullable String> resolvedVersions) {
+        Pom requested = pom.getRequested();
+        return requested
+                .withDependencyManagement(changedManagement(pom, requested.getDependencyManagement(), resolvedVersions))
+                .withProfiles(ListUtils.map(requested.getProfiles(), profile -> profile.withDependencyManagement(
+                        changedManagement(pom, profile.getDependencyManagement(), resolvedVersions))));
+    }
+
+    private List<ManagedDependency> changedManagement(ResolvedPom pom, List<ManagedDependency> block,
+                                                      Map<GroupArtifact, @Nullable String> resolvedVersions) {
+        Map<ManagedDependency, @Nullable String> changedVersions = new IdentityHashMap<>();
+        Set<ManagedDependency> renamed = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<ManagedDependency> changed = ListUtils.map(block, md -> {
+            if (!(md instanceof ManagedDependency.Defined) ||
+                newVersion != null && MavenVisitor.IMPLICITLY_DEFINED_VERSION_PROPERTIES.contains(md.getVersion())) {
+                return md;
+            }
+            GroupArtifact ga = new GroupArtifact(pom.getValue(md.getGroupId()), requireNonNull(pom.getValue(md.getArtifactId())));
+            if (!resolvedVersions.containsKey(ga)) {
+                return md;
+            }
+            String changedVersion = md.getVersion() == null ? null : resolvedVersions.get(ga);
+            ManagedDependency c = ((ManagedDependency.Defined) md).withGav(new GroupArtifactVersion(
+                    newGroupId != null ? newGroupId : md.getGroupId(),
+                    newArtifactId != null ? newArtifactId : md.getArtifactId(),
+                    changedVersion != null ? changedVersion : md.getVersion()));
+            changedVersions.put(c, changedVersion);
+            if (!managementKey(pom, c).equals(managementKey(pom, md))) {
+                renamed.add(c);
+            }
+            return c;
+        });
+        if (changedVersions.isEmpty()) {
+            return block;
+        }
+        Set<ManagedDependency> superseded = Collections.newSetFromMap(new IdentityHashMap<>());
+        superseded.addAll(supersededEntries(changed,
+                md -> managementKey(pom, md),
+                changedVersions::containsKey,
+                renamed::contains,
+                md -> changedVersions.containsKey(md) ? changedVersions.get(md) : pom.getValue(md.getVersion()),
+                md -> md instanceof ManagedDependency.Defined && isReplacedByManagedElsewhere(pom, (ManagedDependency.Defined) md)));
+        return ListUtils.filter(changed, md -> !superseded.contains(md));
+    }
+
+    private static GroupArtifactClassifierType managementKey(ResolvedPom pom, ManagedDependency md) {
+        if (!(md instanceof ManagedDependency.Defined)) {
+            return new GroupArtifactClassifierType(pom.getValue(md.getGroupId()), pom.getValue(md.getArtifactId()), null, "pom");
+        }
+        ManagedDependency.Defined defined = (ManagedDependency.Defined) md;
+        return new GroupArtifactClassifierType(
+                pom.getValue(defined.getGroupId()),
+                pom.getValue(defined.getArtifactId()),
+                pom.getValue(defined.getClassifier()),
+                pom.getValue(defined.getType() == null ? "jar" : defined.getType()));
+    }
+
+    private boolean isReplacedByManagedElsewhere(ResolvedPom pom, ManagedDependency.Defined md) {
+        return isReplacedByManagedElsewhere(pom, pom.getValue(md.getGroupId()), pom.getValue(md.getArtifactId()),
+                pom.getValue(md.getType()), pom.getValue(md.getClassifier()), pom.getValue(md.getScope()),
+                md.getExclusions() == null || md.getExclusions().isEmpty());
+    }
+
+    /// The entries of one dependencyManagement block to remove so that each management key this pass changed has one
+    /// entry, or none when an entry managed elsewhere replaces them all. The one kept is the entry already at those
+    /// coordinates, or else the first, unless another one replaces it by version.
+    ///
+    /// @param version the resolved new version of an entry this pass changed, or else the entry's own version.
+    ///                Null when that version is unknown, as for a renamed entry when the recipe has no new version.
+    private static <E> List<E> supersededEntries(List<E> block, Function<E, GroupArtifactClassifierType> managementKey,
+                                                 Predicate<E> changed, Predicate<E> renamed,
+                                                 Function<E, @Nullable String> version, Predicate<E> replacedByManagedElsewhere) {
+        List<E> superseded = new ArrayList<>();
+        if (block.stream().noneMatch(changed)) {
+            return superseded;
+        }
+        Map<GroupArtifactClassifierType, List<E>> byKey = new LinkedHashMap<>();
+        for (E entry : block) {
+            byKey.computeIfAbsent(managementKey.apply(entry), k -> new ArrayList<>()).add(entry);
+        }
+        for (List<E> entries : byKey.values()) {
+            if (entries.stream().noneMatch(changed)) {
+                continue;
+            }
+            E kept = entries.stream().filter(renamed.negate()).findFirst().orElse(null);
+            if (kept == null) {
+                // Any entry left in this block overrides the one managed elsewhere, so that entry replaces
+                // the renamed ones only if it can replace each of them. Otherwise one it cannot replace is kept.
+                kept = entries.stream().filter(replacedByManagedElsewhere.negate()).findFirst().orElse(null);
+                if (kept == null) {
+                    superseded.addAll(entries);
+                    continue;
+                }
+            }
+            for (E entry : entries) {
+                if (entry != kept && replacesKept(version.apply(entry), version.apply(kept))) {
+                    kept = entry;
+                }
+            }
+            for (E entry : entries) {
+                if (entry != kept) {
+                    superseded.add(entry);
+                }
+            }
+        }
+        return superseded;
+    }
+
+    /// An entry replaces the kept one only when its version is exact and the kept one has no version or a lower
+    /// exact one. An exact new version counts even when it is not published. A selector that matched nothing
+    /// published keeps the kept entry, as does a kept version that is a range or placeholder.
+    private static boolean replacesKept(@Nullable String version, @Nullable String keptVersion) {
+        if (!isExact(version)) {
+            return false;
+        }
+        return keptVersion == null ||
+               isExact(keptVersion) &&
+               new Version(version).compareTo(new Version(keptVersion)) > 0;
+    }
+
+    private static boolean isExact(@Nullable String version) {
+        if (version == null || version.contains("${")) {
+            return false;
+        }
+        Validated<VersionComparator> comparator = Semver.validate(version, null);
+        return comparator.isValid() && comparator.getValue() instanceof ExactVersion;
+    }
+
+    private boolean isReplacedByManagedElsewhere(ResolvedPom pom, @Nullable String groupId, @Nullable String artifactId,
+                                                 @Nullable String type, @Nullable String classifier, @Nullable String scope,
+                                                 boolean declaresOnlyCoordinatesVersionAndScope) {
+        if (groupId == null || artifactId == null) {
+            return false;
+        }
+        ResolvedManagedDependency existing = pom.getManagedDependency(groupId, artifactId, type, classifier);
+        if (existing == null) {
+            return false;
+        }
+        // Subject to the version check below, an entry in this pom's top-level dependencyManagement replaces
+        // the renamed one whatever else the renamed one declares, since a pom must not manage the same
+        // coordinates twice. Any other existing entry replaces it only if both declare the same scope and
+        // the renamed one declares no tags beyond groupId, artifactId, version, type, classifier and scope.
+        if (!pom.getRequested().getDependencyManagement().contains(existing.getRequested()) &&
+            (!declaresOnlyCoordinatesVersionAndScope || (scope == null ? null : Scope.fromName(scope)) != existing.getScope())) {
+            return false;
+        }
+        if (newVersion == null) {
+            return true;
+        }
+        VersionComparator versionComparator = Semver.validate(newVersion, versionPattern).getValue();
+        return versionComparator != null && existing.getVersion() != null ?
+                versionComparator.isValid(existing.getVersion(), existing.getVersion()) :
+                newVersion.equals(existing.getVersion());
     }
 }
