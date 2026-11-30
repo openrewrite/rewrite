@@ -152,6 +152,19 @@ function factsOf(source: string, fileName: string, feature: string): RelationFac
         throw new Error("no source file for " + fileName);
     }
 
+    // A source that does not compile produces answers about errors rather than about types. An
+    // unresolvable name is reported by a compiler as an error type that still has a kind and an
+    // arity, and by the model as Unknown, and that divergence says nothing about either. A missing
+    // import in the C# corpus was read as the model failing to represent a nested generic before
+    // its generator asserted this.
+    const errors = ts.getPreEmitDiagnostics(program, file)
+        .filter(d => d.category === ts.DiagnosticCategory.Error)
+        .map(d => ts.flattenDiagnosticMessageText(d.messageText, " "));
+    if (errors.length > 0) {
+        throw new Error(`${feature} must compile, so the questions asked of it are about types `
+            + `and not about errors: ${errors.join("; ")}`);
+    }
+
     const declared = new Map<string, ts.Type>();
     const members = new Set<string>([ABSENT_MEMBER]);
     file.forEachChild(node => {

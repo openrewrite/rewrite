@@ -82,6 +82,7 @@ class RelationConformanceTest:
         val entries = new ArrayList[SourceEntry]()
         entries.add(SourceEntry(caseName + ".scala", text))
         val results = bridge.compileAll(entries, compilerClasspath, outDir.resolve(caseName).toString)
+        results.asScala.values.foreach(assertCompiles(_, caseName))
         val result = results.get(caseName + ".scala")
         assertNotNull(result, s"$caseName compiled")
         assertTrue(result.typedTree.isDefined, s"$caseName type-checked")
@@ -107,6 +108,17 @@ class RelationConformanceTest:
     finally bridge.release()
 
   /** Every answer the compiler gives about one source, as the canonical JSON the Java side reads. */
+  // A source that does not compile produces answers about errors rather than about types. An
+  // unresolvable name is reported by a compiler as an error type that still has a kind and an
+  // arity, and by the model as Unknown, and that divergence says nothing about either. A missing
+  // using directive in the C# corpus was read as the model failing to represent a nested generic
+  // before its generator asserted this.
+  private def assertCompiles(result: ScalaParseResult, feature: String): Unit =
+    val errors = result.syntaxErrors.asScala.map(_.toString).toList
+    assertTrue(errors.isEmpty,
+      s"$feature must compile, so the questions asked of it are about types and not about " +
+        s"errors: ${errors.mkString("; ")}")
+
   private def factsOf(result: ScalaParseResult, feature: String)(using Context): String =
     val declared = scala.collection.mutable.LinkedHashMap.empty[String, Type]
     val members = scala.collection.mutable.TreeSet(AbsentMember)

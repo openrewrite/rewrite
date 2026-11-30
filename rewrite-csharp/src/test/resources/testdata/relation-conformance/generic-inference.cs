@@ -1,6 +1,7 @@
 // cells: Generic method inference
 // cells: Variadic generics
 using System;
+using System.Collections.Generic;
 
 class Probe
 {

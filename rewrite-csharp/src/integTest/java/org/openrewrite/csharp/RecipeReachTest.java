@@ -28,9 +28,15 @@ import static org.openrewrite.csharp.Assertions.csharp;
  * <p>
  * The conformance column reports that a nested generic is stored as {@code JavaType.Unknown}:
  * {@code List<List<int>>} has the right kind and arity to roslyn and nothing at all to the model.
- * A declaration stored as {@code Unknown} carries no name, so there should be nothing for a pattern
- * to match. There is: the search reaches both levels. The variable's type and the type expression's
- * own nodes are attributed separately, and only one of them is {@code Unknown}.
+ * The conformance column reported a nested generic stored as {@code JavaType.Unknown}, and this
+ * search reaching it is what showed that report to be wrong. Reading the LST settled it: the
+ * variable is attributed {@code Parameterized List<List<int>>}. The {@code Unknown} came from the
+ * corpus source, which carried {@code using System;} and not the collections import, so
+ * {@code List} was genuinely unresolvable.
+ * <p>
+ * The corpus is fixed and its generator now asserts that every source compiles, which is what was
+ * missing. This test stays as the thing that caught it: a recipe reaching a type the column calls
+ * absent is a contradiction worth chasing, and chasing it found my own source and not a defect.
  */
 class RecipeReachTest implements RewriteTest {
 
@@ -73,16 +79,8 @@ class RecipeReachTest implements RewriteTest {
     }
 
     /**
-     * The same generic nested, which the parse stores as {@code Unknown} on the variable — and the
-     * search reaches it anyway, marking both levels.
-     * <p>
-     * That makes the finding narrower and more exact than the conformance column could state it.
-     * The model holds two attributions for this one piece of source: the variable's declared type
-     * is {@code Unknown}, and the nodes of the type expression naming {@code List} are attributed
-     * correctly. A recipe walking the tree reads the second and works; a question asked of the
-     * variable reads the first and gets nothing. Two attributions of the same text that disagree is
-     * a different defect from a type that is simply absent, and only running the recipe
-     * distinguished them.
+     * The same generic nested, which is attributed correctly and reached at both levels. The
+     * column's {@code Unknown} was a missing import in its own source.
      */
     @Test
     void searchingForANestedGeneric() {

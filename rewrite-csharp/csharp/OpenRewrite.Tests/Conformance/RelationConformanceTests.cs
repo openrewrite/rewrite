@@ -180,6 +180,19 @@ public class RelationConformanceTests
             }
         }
 
+        // A source that does not compile produces answers about errors rather than about types,
+        // and an unresolvable name is reported by roslyn as an error type with an arity and by the
+        // model as Unknown — a divergence that says nothing about either. A missing using directive
+        // in this corpus was read as the model failing to represent a nested generic before this
+        // assertion existed.
+        var errors = compilation.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Select(d => d.GetMessage() + " at " + d.Location.GetLineSpan().StartLinePosition)
+            .ToList();
+        Assert.True(errors.Count == 0,
+            $"{feature} must compile, so the questions asked of it are about types and not about " +
+            $"errors:{Environment.NewLine}  {string.Join(Environment.NewLine + "  ", errors)}");
+
         var facts = new RelationFacts
         {
             Feature = feature,
