@@ -669,12 +669,50 @@ every element of a subscript, so `Annotated[str, "note"]` was read as holding tw
 generic container's subscript is read now.
 
 
+## What a recipe does with the answer
+
+Every measurement above compares an answer the relation gives. A recipe is what consumes those
+answers, and whether a wrong answer reaches the user depends on which path the recipe takes. Two
+findings were put to that test, and they came out opposite ways — which is the reason to run it
+rather than reason about it.
+
+**The matcher's own defect reaches no recipe tried.** `TypeMatcher.matches(JavaType)` is wrong about
+an unqualified name `java.lang` also uses, and that is a real behaviour of a public API. But
+`ChangeType` compares qualified names itself and renames both an unpackaged `Readable` and every
+reference to it; `FindTypes`, which does construct a `TypeMatcher`, does not rely on it for a
+reference whose type it can compare directly, and marks the same type. So that defect is the
+matcher's and not yet any recipe's. It is recorded here because a finding whose consequence could
+not be produced should say so: a wrong answer from an API the corpus asks directly is a fair
+measurement, and it is still not evidence that a migration breaks.
+
+**The `Primitive` node's defect reaches the user.** A search for a Kotlin value type finds nothing,
+and finds nothing by either name — not by `kotlin.Byte`, which is what the language calls it, and
+not by `byte`, which is what the parse stored:
+
+| recipe | source | result |
+|---|---|---|
+| `FindTypes("kotlin.Byte")` | `val aByte: Byte = 1` | nothing found |
+| `FindTypes("byte")` | the same | nothing found |
+| `FindTypes("kotlin.String")` | `val aString: String = ""` | found |
+
+The cause is the node and not the name: `JavaType.Primitive` is an enum constant with no qualified
+name for a search to compare, so no spelling reaches it. A reference type in the same source is
+found, which is what makes the emptiness about the kind of type rather than about the recipe or the
+parse. A recipe searching Kotlin for `Byte`, `Int` or `Long` reports no results, and a reader cannot
+tell that from a codebase which genuinely uses none — the failure is not a wrong answer but an empty
+one.
+
+That is the whole of the edit phase measured so far: two recipes, two findings, one consequence.
+Printing is left alone, since `RewriteTest` asserts that every source in the project parses and
+prints back unchanged, which makes it the most heavily tested phase of the three.
+
 ## Not yet measured
 
-**Editing and printing.** Every fact above is about what the model *answers*, which is what a recipe
-consults before deciding. Nothing yet checks that the tree a recipe produces prints as source the
-compiler accepts, which is where a wrong answer becomes a broken file rather than a missed edit. The
-exposure is larger than measured, not smaller.
+**Editing, past two recipes.** Two recipes have been run against two findings, which is enough to
+show that a wrong answer does not always reach the user and that sometimes it does. It is not enough
+to say how often. Nothing yet checks the other direction either — that a tree a recipe produces
+prints as source the compiler accepts, which is where a wrong answer becomes a broken file rather
+than an empty result.
 
 **What a faithful shape still hides.** The correspondence between each language's kinds and the
 model's nodes is a documented judgement rather than a measurement, and more corpus is the work that
