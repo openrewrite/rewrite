@@ -127,9 +127,7 @@ class XmlParserReader {
         } else {
             throw this.error("Expected the root element");
         }
-        if (this.htmlMode) {
-            this.requireNothingAfterRoot();
-        }
+        this.requireNothingAfterRoot();
         return {
             kind: Xml.Kind.Document,
             id: randomId(),

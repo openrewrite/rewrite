@@ -103,9 +103,7 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
         if (unbalancedTag != null && (unclosedElement || !htmlMode)) {
             throw unbalancedTag;
         }
-        if (htmlMode) {
-            requireNothingAfterRoot(document.getEof());
-        }
+        requireNothingAfterRoot(document.getEof(), document.getRoot() != null);
         return document;
     }
 
@@ -115,7 +113,7 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
     /// The grammar stops at the end of the root element and leaves the rest of the source to `eof`, which a
     /// recipe never sees. Markup there is a second top-level element or end tags left over from misnesting, and
     /// would be silently invisible.
-    private void requireNothingAfterRoot(String eof) {
+    private void requireNothingAfterRoot(String eof, boolean hasRoot) {
         int i = 0;
         while (i < eof.length()) {
             int end;
@@ -137,10 +135,13 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                 String before = source.substring(0, offset);
                 int line = (int) before.chars().filter(c -> c == '\n').count() + 1;
                 int column = offset - before.lastIndexOf('\n');
-                throw new IllegalStateException(String.format(
+                throw new IllegalStateException(hasRoot ? String.format(
                         "Content after the root element in %s at line %d, column %d. A document has a single " +
                         "root element; this is likely an end tag that closes no open element, or a second " +
                         "top-level element as in an HTML fragment or a page that leaves out <html>.",
+                        path, line, column) : String.format(
+                        "Expected the root element in %s at line %d, column %d, where there is text instead, " +
+                        "such as a template directive or stray characters before the markup.",
                         path, line, column));
             }
             i = end;

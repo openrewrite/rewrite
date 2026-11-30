@@ -228,12 +228,31 @@ class XmlParserTest implements RewriteTest {
     }
 
     @Test
-    void contentAfterTheRootOfStrictXmlIsKeptAsItWas() {
+    void contentAfterTheRootIsReported() {
+        SourceFile parsed = XmlParser.builder().build()
+          .parseInputs(List.of(Input.fromString(Path.of("a.xml"), "<root/>\ntrailing\n")), null,
+            new InMemoryExecutionContext(t -> {
+            }))
+          .findFirst().orElseThrow();
+        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class))
+          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Content after the root element in a.xml at line 2, column 1"));
+    }
+
+    @Test
+    void textBeforeTheRootIsReported() {
+        SourceFile parsed = XmlParser.builder().build()
+          .parseInputs(List.of(Input.fromString(Path.of("pom.xml"), "{#let x = 1}\n<project/>\n")), null,
+            new InMemoryExecutionContext(t -> {
+            }))
+          .findFirst().orElseThrow();
+        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class))
+          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Expected the root element in pom.xml at line 1, column 1"));
+    }
+
+    @Test
+    void trailingControlZIsAllowed() {
         rewriteRun(
-          xml(
-            "<root/>\ntrailing\n",
-            spec -> spec.afterRecipe(doc -> assertThat(doc.getEof()).isEqualTo("\ntrailing"))
-          )
+          xml("<root/>\n\u001A")
         );
     }
 

@@ -294,12 +294,20 @@ describe("XML parsing", () => {
         expect(sourceFile.kind).toEqual(ParseErrorKind);
     });
 
-    test("content after the root element of strict XML is kept as it was", async () => {
+    test("content after the root element of strict XML is a parse error", async () => {
         // when
-        const document = await parseDocument(`<a/>\ntrailing\n`);
+        const sourceFile = await parse(`<a/>\ntrailing\n`);
 
         // then
-        expect(document.eof).toEqual(`\ntrailing\n`);
+        expect(sourceFile.kind).toEqual(ParseErrorKind);
+    });
+
+    test("a trailing Ctrl-Z is allowed", async () => {
+        // when
+        const document = await parseDocument(`<a/>\n\u001A`);
+
+        // then
+        expect(document.eof).toEqual(`\n\u001A`);
     });
 
     test("comments after the root element are allowed", async () => {
