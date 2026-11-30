@@ -194,7 +194,7 @@ class Pnpm10Test {
         for (String version : pnpm10Releases().collect(Collectors.toList())) {
             assertThat(PnpmReleases.runs(version)).hasToString(version);
         }
-        for (String version : new String[]{"10.15.0", "10.29.1", "10.31.0", "10.34.2", "^10.0.0"}) {
+        for (String version : new String[]{"10.29.1", "10.31.0", "10.34.2", "^10.0.0"}) {
             assertThatThrownBy(() -> PnpmReleases.installs(version))
               .isInstanceOf(org.openrewrite.javascript.internal.lock.CannotKnow.class);
         }

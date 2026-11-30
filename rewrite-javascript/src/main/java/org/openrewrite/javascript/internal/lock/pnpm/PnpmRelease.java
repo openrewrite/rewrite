@@ -355,6 +355,14 @@ public final class PnpmRelease {
     }
 
     /**
+     * hoistPeers takes the workspace root's dependency of a missing peer's alias, else of its package's name, by the
+     * specifier it is saved with from 10.15.1 (pnpm/pnpm#9919); before, the one of its alias, by its version.
+     */
+    boolean hoistsTheRootSpecifierByAliasOrName() {
+        return atLeast(10, 15, 1);
+    }
+
+    /**
      * satisfiesPackageManifest takes an importer whose locked version its unchanged range does not admit for one out
      * of date from 10.15.0 (pnpm/pnpm#9832); before, it is up to date.
      */
