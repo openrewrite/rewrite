@@ -7,6 +7,27 @@ indent_style = space
 indent_size = 4
 end_of_line = lf
 charset = utf-8
+ij_formatter_tags_enabled = true
+
+[*.java]
+ij_java_else_on_new_line = false
+ij_java_catch_on_new_line = false
+ij_java_finally_on_new_line = false
+ij_java_space_after_comma = true
+ij_java_space_after_comma_in_type_arguments = true
+ij_java_space_before_if_parentheses = true
+ij_java_space_before_for_parentheses = true
+ij_java_space_before_while_parentheses = true
+ij_java_space_before_switch_parentheses = true
+ij_java_space_before_catch_parentheses = true
+ij_java_space_before_synchronized_parentheses = true
+ij_java_space_before_try_parentheses = true
+ij_java_class_brace_style = end_of_line
+ij_java_method_brace_style = end_of_line
+ij_java_block_brace_style = end_of_line
+ij_java_blank_lines_after_package = 1
+ij_java_blank_lines_after_imports = 1
+ij_java_keep_indents_on_empty_lines = false
 
 # Matches the eol=crlf rules in .gitattributes.
 [*.{bat,cmd}]
