@@ -168,6 +168,11 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
                 }
             }
 
+            if (member == null && !explicitOnly && !typeReference.isPresent() &&
+                    (importStatus == ImportStatus.IMPORT_AMBIGUITY || importWouldRebindOtherReferences(cu))) {
+                return cu;
+            }
+
             if (member == null && !explicitOnly && typeReference.isPresent() && typeReference.get() instanceof JavaType.FullyQualified) {
                 JavaType.FullyQualified referencedType = (JavaType.FullyQualified) typeReference.get();
                 // no import reaches a reference where a type parameter or class of the same name is in scope
@@ -249,7 +254,18 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
         String simpleName = simpleName();
         for (J.Import imp : imports) {
             String ending = imp.getQualid().getSimpleName();
-            if (imp.isStatic() ^ member != null) {
+            if (imp.isStatic() && member == null) {
+                // a single-static-import may bring in a member type, which clashes with a type import of its name
+                if (ending.equals(simpleName)) {
+                    JavaType.FullyQualified owner = TypeUtils.asFullyQualified(imp.getQualid().getTarget().getType());
+                    if (owner == null || !hasFieldOrMethodNamed(owner, ending)) {
+                        return owner != null && dottedName.equals(TypeUtils.toFullyQualifiedName(owner.getFullyQualifiedName()) + "." + ending) ?
+                                ImportStatus.EXPLICITLY_IMPORTED : ImportStatus.IMPORT_AMBIGUITY;
+                    }
+                }
+                continue;
+            }
+            if (!imp.isStatic() && member != null) {
                 continue;
             }
             if (imp.isStatic()) {
@@ -279,6 +295,28 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
             }
         }
         return ImportStatus.NOT_IMPORTED;
+    }
+
+    private static boolean hasFieldOrMethodNamed(JavaType.@Nullable FullyQualified type, String name) {
+        if (type == null) {
+            return false;
+        }
+        for (JavaType.Variable field : type.getMembers()) {
+            if (field.getName().equals(name)) {
+                return true;
+            }
+        }
+        for (JavaType.Method method : type.getMethods()) {
+            if (method.getName().equals(name)) {
+                return true;
+            }
+        }
+        for (JavaType.FullyQualified anInterface : type.getInterfaces()) {
+            if (hasFieldOrMethodNamed(anInterface, name)) {
+                return true;
+            }
+        }
+        return hasFieldOrMethodNamed(type.getSupertype(), name);
     }
 
     private List<JRightPadded<J.Import>> checkCRLF(JavaSourceFile cu, List<JRightPadded<J.Import>> newImports) {
