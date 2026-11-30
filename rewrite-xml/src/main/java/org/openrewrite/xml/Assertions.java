@@ -78,25 +78,25 @@ public class Assertions {
         });
     }
 
-    public static SourceSpecs jsp(@Language("html") @Nullable String before) {
+    public static SourceSpecs jsp(@Language("jsp") @Nullable String before) {
         return jsp(before, s -> {
         });
     }
 
-    public static SourceSpecs jsp(@Language("html") @Nullable String before, Consumer<SourceSpec<Xml.Document>> spec) {
+    public static SourceSpecs jsp(@Language("jsp") @Nullable String before, Consumer<SourceSpec<Xml.Document>> spec) {
         return xml(before, s -> {
             s.path("index.jsp");
             spec.accept(s);
         });
     }
 
-    public static SourceSpecs jsp(@Language("html") @Nullable String before,
-                                  @Language("html") @Nullable String after) {
+    public static SourceSpecs jsp(@Language("jsp") @Nullable String before,
+                                  @Language("jsp") @Nullable String after) {
         return jsp(before, after, s -> {
         });
     }
 
-    public static SourceSpecs jsp(@Language("html") @Nullable String before, @Language("html") @Nullable String after,
+    public static SourceSpecs jsp(@Language("jsp") @Nullable String before, @Language("jsp") @Nullable String after,
                                   Consumer<SourceSpec<Xml.Document>> spec) {
         return xml(before, after, s -> {
             s.path("index.jsp");
