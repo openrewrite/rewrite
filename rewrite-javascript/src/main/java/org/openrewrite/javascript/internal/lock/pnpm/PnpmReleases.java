@@ -47,7 +47,7 @@ public final class PnpmReleases {
      * 10.30.1 by 10.29.3's, 10.30.2 by 10.30.3's, 10.33.1 to 10.33.3 by 10.33.0's, 10.34.3 by 10.34.4's, 10.34.5 to
      * 10.34.8 by 10.34.9's.
      */
-    public static final String PROVEN = "10.0.0 - 10.14.0 || 10.15.1 - 10.28.2 || 10.29.2 - 10.30.3 || " +
+    public static final String PROVEN = "10.0.0 - 10.28.2 || 10.29.2 - 10.30.3 || " +
                                         "10.32.0 - 10.33.4 || 10.34.1 || 10.34.3 - 10.34.9 || 11.0.3 - 11.16.0";
 
     private static final List<String> ALL = load();
