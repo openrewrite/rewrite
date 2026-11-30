@@ -36,6 +36,7 @@ import org.openrewrite.xml.internal.WithPrefix;
 import org.openrewrite.xml.internal.XmlPrinter;
 import org.openrewrite.xml.internal.XmlTreeShapeValidationService;
 import org.openrewrite.xml.internal.XmlWhitespaceValidationService;
+import org.openrewrite.xml.marker.HtmlImpliedClose;
 import org.openrewrite.xml.service.XmlCommentService;
 
 import java.lang.ref.SoftReference;
@@ -470,7 +471,7 @@ public interface Xml extends Tree {
             Tag tag = new Tag(id, prefixUnsafe, markers, name, attributes, content, closing,
                     beforeTagDelimiterPrefix);
 
-            if (closing == null) {
+            if (closing == null && !markers.findFirst(HtmlImpliedClose.class).isPresent()) {
                 if (content != null && !content.isEmpty()) {
                     // TODO test this
                     String indentedClosingTagPrefix = prefixUnsafe.substring(Math.max(0, prefixUnsafe.lastIndexOf('\n')));

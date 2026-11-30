@@ -79,7 +79,7 @@ public class XmlPrinter<P> extends XmlVisitor<PrintOutputCapture<P>> {
         if (tag.getMarkers().findFirst(HtmlVoidElement.class).isPresent()) {
             // HTML void element such as <br> printed with a bare '>' (no slash, no closing tag).
             p.append('>');
-        } else if (tag.getMarkers().findFirst(HtmlImpliedClose.class).isPresent()) {
+        } else if (tag.getClosing() == null && tag.getMarkers().findFirst(HtmlImpliedClose.class).isPresent()) {
             // HTML element whose end tag was left off, such as <li>one<li>two.
             p.append('>');
             visit(tag.getContent(), p);

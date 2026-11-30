@@ -19,10 +19,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ParseExceptionResult;
 import org.openrewrite.Parser.Input;
 import org.openrewrite.SourceFile;
+import org.openrewrite.Tree;
+import org.openrewrite.marker.Markers;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.tree.ParseError;
 import org.openrewrite.xml.marker.HtmlImpliedClose;
@@ -33,6 +36,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.test.RewriteTest.toRecipe;
 import static org.openrewrite.xml.Assertions.html;
 import static org.openrewrite.xml.Assertions.xml;
 
@@ -339,6 +343,26 @@ class HtmlParserTest implements RewriteTest {
               <html></html>
               <!-- trailing -->
               """
+          )
+        );
+    }
+
+    @Test
+    void endTagAddedToElementWhoseEndTagWasLeftOffIsPrinted() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
+              @Override
+              public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
+                  Xml.Tag t = super.visitTag(tag, ctx);
+                  if ("li".equals(t.getName()) && t.getClosing() == null) {
+                      return t.withClosing(new Xml.Tag.Closing(Tree.randomId(), "", Markers.EMPTY, "li", ""));
+                  }
+                  return t;
+              }
+          })),
+          html(
+            "<ul><li>one<li>two</ul>",
+            "<ul><li>one</li><li>two</li></ul>"
           )
         );
     }
