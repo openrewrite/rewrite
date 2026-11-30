@@ -1092,4 +1092,62 @@ class InlineMethodCallsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void varargsIntoArrayParameterIsSkipped() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(java.lang.String...)",
+              "Arrays.stream(rest)",
+              Set.of("java.util.Arrays"),
+              null,
+              null)),
+          java(
+            """
+              import java.util.Arrays;
+              import java.util.stream.Stream;
+
+              class Lib {
+                  @Deprecated
+                  Stream<String> old(String... rest) {
+                      return Arrays.stream(rest);
+                  }
+
+                  void usage() {
+                      old("x", "y");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void noVarargsIntoArrayParameterIsSkipped() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(java.lang.String...)",
+              "Arrays.stream(rest)",
+              Set.of("java.util.Arrays"),
+              null,
+              null)),
+          java(
+            """
+              import java.util.Arrays;
+              import java.util.stream.Stream;
+
+              class Lib {
+                  @Deprecated
+                  Stream<String> old(String... rest) {
+                      return Arrays.stream(rest);
+                  }
+
+                  void usage() {
+                      old();
+                  }
+              }
+              """
+          )
+        );
+    }
 }

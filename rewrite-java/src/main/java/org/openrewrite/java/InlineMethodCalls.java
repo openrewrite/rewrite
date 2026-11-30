@@ -113,7 +113,7 @@ public class InlineMethodCalls extends Recipe {
 
             private @Nullable J replaceMethodCall(MethodCall methodCall, ExecutionContext ctx) {
                 JavaType.Method methodType = requireNonNull(methodCall.getMethodType());
-                List<Expression> arguments = ListUtils.map(methodCall.getArguments(), a -> a instanceof J.Empty ? null : a);
+                List<Expression> arguments = withoutEmpty(methodCall.getArguments());
                 int spreadVarargs = spreadVarargsCount(methodType, arguments);
                 if (spreadVarargs < 0 && arguments.size() != methodType.getParameterNames().size()) {
                     return null;
@@ -124,10 +124,57 @@ public class InlineMethodCalls extends Recipe {
                 }
                 Set<String> importsSet = imports != null ? imports : emptySet();
                 Set<String> staticImportsSet = staticImports != null ? staticImports : emptySet();
-                removeAndAddImports(methodCall, importsSet, staticImportsSet);
                 Object[] parameters = createParameters(templateString, methodCall, methodType, arguments, spreadVarargs);
                 J applied = applyJavaTemplate(templateString, parameters, methodCall, getCursor(), importsSet, staticImportsSet, ctx);
+                if (spreadVarargs >= 0 &&
+                        !spreadsIntoVarargs(applied, methodType, arguments.subList(arguments.size() - spreadVarargs, arguments.size()))) {
+                    return null;
+                }
+                removeAndAddImports(methodCall, importsSet, staticImportsSet);
                 return avoidMethodSelfReferences(methodCall, keepAttributedClazz(methodCall, applied));
+            }
+
+            /// The original body passed the varargs array along, so each call now receiving its elements has to collect
+            /// them as its own varargs. With no elements there is nothing to trace, so every varargs call left without
+            /// varargs arguments is taken for one of them and their number has to match.
+            private boolean spreadsIntoVarargs(J applied, JavaType.Method methodType, List<Expression> spread) {
+                List<String> parameterNames = methodType.getParameterNames();
+                int references = countReferences(replacement, parameterNames.get(parameterNames.size() - 1));
+                int receivers = 0;
+                for (MethodCall call : collectMethodCalls(applied)) {
+                    List<Expression> callArguments = withoutEmpty(call.getArguments());
+                    boolean receives = spread.isEmpty() ?
+                            collectsAsVarargs(call.getMethodType(), callArguments, spread) :
+                            callArguments.stream().anyMatch(a -> a.getId().equals(spread.get(0).getId()));
+                    if (receives) {
+                        if (!collectsAsVarargs(call.getMethodType(), callArguments, spread)) {
+                            return false;
+                        }
+                        receivers++;
+                    }
+                }
+                return receivers == references;
+            }
+
+            private boolean collectsAsVarargs(JavaType.@Nullable Method callType, List<Expression> callArguments, List<Expression> spread) {
+                if (callType == null || !callType.hasFlags(Flag.Varargs)) {
+                    return false;
+                }
+                int varargsIndex = callType.getParameterTypes().size() - 1;
+                return callArguments.size() - spread.size() == varargsIndex &&
+                       (spread.isEmpty() || callArguments.get(varargsIndex).getId().equals(spread.get(0).getId()));
+            }
+
+            private List<MethodCall> collectMethodCalls(J tree) {
+                return new JavaVisitor<List<MethodCall>>() {
+                    @Override
+                    public J preVisit(J tree, List<MethodCall> calls) {
+                        if (tree instanceof MethodCall) {
+                            calls.add((MethodCall) tree);
+                        }
+                        return tree;
+                    }
+                }.reduce(tree, new ArrayList<>());
             }
 
             private int spreadVarargsCount(JavaType.Method methodType, List<Expression> arguments) {
@@ -373,6 +420,21 @@ public class InlineMethodCalls extends Recipe {
             }
         }
         return result.append(template, copied, template.length()).toString();
+    }
+
+    private static List<Expression> withoutEmpty(List<Expression> arguments) {
+        return ListUtils.map(arguments, a -> a instanceof J.Empty ? null : a);
+    }
+
+    private static int countReferences(String template, String name) {
+        int count = 0;
+        Matcher matcher = TEMPLATE_TOKEN.matcher(template);
+        while (matcher.find()) {
+            if (name.equals(matcher.group("reference"))) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private static String placeholder(String name, Set<String> declared) {
