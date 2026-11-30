@@ -135,19 +135,21 @@ public class InlineMethodCalls extends Recipe {
             }
 
             /// The original body passed the varargs array along, so each call now receiving its elements has to collect
-            /// them as its own varargs. With no elements there is nothing to trace, so every varargs call left without
+            /// them as its own varargs, of a type that array would have been accepted as, or it is another overload. With no elements there is nothing to trace, so every varargs call left without
             /// varargs arguments is taken for one of them and their number has to match.
             private boolean spreadsIntoVarargs(J applied, JavaType.Method methodType, List<Expression> spread) {
                 List<String> parameterNames = methodType.getParameterNames();
                 int references = countReferences(replacement, parameterNames.get(parameterNames.size() - 1));
+                List<JavaType> parameterTypes = methodType.getParameterTypes();
+                JavaType varargsType = parameterTypes.get(parameterTypes.size() - 1);
                 int receivers = 0;
                 for (MethodCall call : collectMethodCalls(applied)) {
                     List<Expression> callArguments = withoutEmpty(call.getArguments());
                     boolean receives = spread.isEmpty() ?
-                            collectsAsVarargs(call.getMethodType(), callArguments, spread) :
+                            collectsAsVarargs(call.getMethodType(), callArguments, spread, varargsType) :
                             callArguments.stream().anyMatch(a -> a.getId().equals(spread.get(0).getId()));
                     if (receives) {
-                        if (!collectsAsVarargs(call.getMethodType(), callArguments, spread)) {
+                        if (!collectsAsVarargs(call.getMethodType(), callArguments, spread, varargsType)) {
                             return false;
                         }
                         receivers++;
@@ -156,12 +158,14 @@ public class InlineMethodCalls extends Recipe {
                 return receivers == references;
             }
 
-            private boolean collectsAsVarargs(JavaType.@Nullable Method callType, List<Expression> callArguments, List<Expression> spread) {
+            private boolean collectsAsVarargs(JavaType.@Nullable Method callType, List<Expression> callArguments,
+                                              List<Expression> spread, JavaType varargsType) {
                 if (callType == null || !callType.hasFlags(Flag.Varargs)) {
                     return false;
                 }
                 int varargsIndex = callType.getParameterTypes().size() - 1;
                 return callArguments.size() - spread.size() == varargsIndex &&
+                       TypeUtils.isAssignableTo(callType.getParameterTypes().get(varargsIndex), varargsType) &&
                        (spread.isEmpty() || callArguments.get(varargsIndex).getId().equals(spread.get(0).getId()));
             }
 

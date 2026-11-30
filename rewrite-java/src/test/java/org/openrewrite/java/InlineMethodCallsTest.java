@@ -1150,4 +1150,118 @@ class InlineMethodCallsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void varargsResolvingToOtherVarargsOverloadIsSkipped() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(java.lang.Object...)",
+              "replacement(rest)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  void replacement(Object... values) {
+                  }
+
+                  void replacement(String... values) {
+                  }
+
+                  @Deprecated
+                  void old(Object... rest) {
+                      replacement(rest);
+                  }
+
+                  void usage() {
+                      old("x", "y");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void varargsResolvingToFixedArityOverloadIsSkipped() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(java.lang.String...)",
+              "replacement(rest)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  void replacement(String value) {
+                  }
+
+                  void replacement(String... values) {
+                  }
+
+                  @Deprecated
+                  void old(String... rest) {
+                      replacement(rest);
+                  }
+
+                  void usage() {
+                      old("x");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void varargsResolvingToSameOverloadIsInlined() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(java.lang.Object...)",
+              "replacement(rest)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  void replacement(Object... values) {
+                  }
+
+                  void replacement(String... values) {
+                  }
+
+                  @Deprecated
+                  void old(Object... rest) {
+                      replacement(rest);
+                  }
+
+                  void usage() {
+                      old(1, 2);
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  void replacement(Object... values) {
+                  }
+
+                  void replacement(String... values) {
+                  }
+
+                  @Deprecated
+                  void old(Object... rest) {
+                      replacement(rest);
+                  }
+
+                  void usage() {
+                      replacement(1, 2);
+                  }
+              }
+              """
+          )
+        );
+    }
 }
