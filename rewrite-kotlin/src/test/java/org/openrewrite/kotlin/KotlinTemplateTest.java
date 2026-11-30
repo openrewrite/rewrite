@@ -27,6 +27,7 @@ import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaTemplate;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Statement;
 import org.openrewrite.kotlin.marker.SingleExpressionBlock;
 import org.openrewrite.kotlin.tree.K;
@@ -1109,6 +1110,45 @@ class KotlinTemplateTest implements RewriteTest {
               """
           ));
         assertThat(stubs).anyMatch(stub -> stub.contains("__P__./*__p0__*/p<kotlin.Unit>()"));
+    }
+
+    @Test
+    void untypedPrimitiveParameter() {
+        List<String> stubs = new ArrayList<>();
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new KotlinVisitor<>() {
+              @Override
+              public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                  if (!"old".equals(method.getSimpleName())) {
+                      return super.visitMethodInvocation(method, ctx);
+                  }
+                  Expression arg = method.getArguments().getFirst();
+                  if (!(arg instanceof J.Literal)) {
+                      return method;
+                  }
+                  return KotlinTemplate.builder("#{any()}.toString()")
+                    .doBeforeParseTemplate(stubs::add)
+                    .build()
+                    .apply(getCursor(), method.getCoordinates().replace(), ((J.Literal) arg).withType(JavaType.Primitive.None));
+              }
+          })),
+          kotlin(
+            """
+              fun old(a: Int) {}
+              fun test() {
+                  old(1)
+              }
+              """,
+            """
+              fun old(a: Int) {}
+              fun test() {
+                  1.toString()
+              }
+              """
+          ));
+        assertThat(stubs)
+          .anyMatch(stub -> stub.contains("__P__./*__p0__*/p<kotlin.Any>()"))
+          .noneMatch(stub -> stub.contains("p<>()"));
     }
 
     @Test
