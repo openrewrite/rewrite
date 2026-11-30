@@ -281,15 +281,11 @@ public class GitRemote {
                         String origin = normalizedUri.getHost() + maybePort(normalizedUri.getPort(), normalizedUri.getScheme());
                         // GitLab nests repositories in subgroups of any depth, so a self-hosted
                         // instance with gitlab in its host name is more likely to hold subgroups than a context path
-                        if (segments.length > 2 && !isLikelyGitLabHost(normalizedUri.getHost())) {
+                        if (segments.length > 2 && !normalizedUri.getHost().toLowerCase(Locale.ENGLISH).contains("gitlab")) {
                             origin += Arrays.stream(segments, 0, segments.length - 2).collect(joining("/"));
                         }
                         return new RemoteServerMatch(Service.Unknown, origin, URI.create(normalizedUri.getScheme() + "://" + origin));
                     });
-        }
-
-        private static boolean isLikelyGitLabHost(String host) {
-            return host.toLowerCase(Locale.ENGLISH).contains("gitlab");
         }
 
         private String repositoryPath(RemoteServerMatch match, URI normalizedUri) {
