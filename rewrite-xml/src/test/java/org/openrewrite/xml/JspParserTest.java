@@ -447,11 +447,31 @@ class JspParserTest implements RewriteTest {
               </html>
               """,
             spec -> spec.afterRecipe(doc -> {
-                Xml.Tag head = doc.getRoot().getChildren().get(0);
-                assertThat(head.getChildren().get(0).getChildren()).extracting(Xml.Tag::getName).containsExactly("fmt:message");
+                Xml.Tag title = doc.getRoot().getChildren().get(0).getChildren().get(0);
+                assertThat(title.getContent()).singleElement()
+                  .isInstanceOfSatisfying(Xml.Tag.class, message -> {
+                      assertThat(message.getName()).isEqualTo("fmt:message");
+                      assertThat(message.getAttributes()).singleElement()
+                        .extracting(Xml.Attribute::getKeyAsString, Xml.Attribute::getValueAsString)
+                        .containsExactly("key", "title");
+                  });
+
                 Xml.Tag script = doc.getRoot().getChildren().get(1).getChildren().get(0);
-                assertThat(script.getContent()).hasExactlyElementsOfTypes(
-                  Xml.CharData.class, Xml.Tag.class, Xml.CharData.class, Xml.JspExpression.class, Xml.CharData.class);
+                assertThat(script.getContent()).satisfiesExactly(
+                  text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
+                    c -> assertThat(c.getText()).isEqualTo("var x = '")),
+                  out -> assertThat(out).isInstanceOfSatisfying(Xml.Tag.class, tag -> {
+                      assertThat(tag.getName()).isEqualTo("c:out");
+                      assertThat(tag.getAttributes()).singleElement()
+                        .extracting(Xml.Attribute::getKeyAsString, Xml.Attribute::getValueAsString)
+                        .containsExactly("value", "${foo}");
+                  }),
+                  text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
+                    c -> assertThat(c.getText()).isEqualTo("'; if (a < b) { go(")),
+                  expression -> assertThat(expression).isInstanceOfSatisfying(Xml.JspExpression.class,
+                    e -> assertThat(e.getContent()).isEqualTo(" n ")),
+                  text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
+                    c -> assertThat(c.getText()).isEqualTo("); }")));
             })
           )
         );
