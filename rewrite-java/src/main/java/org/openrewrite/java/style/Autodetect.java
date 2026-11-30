@@ -1090,20 +1090,28 @@ public class Autodetect extends NamedStyles {
         }
 
         // The most common count rather than the minimum, so one file that star imports a package for a couple of
-        // its classes doesn't set the threshold for everyone. Files folding fewer get unfolded, which leaves this
-        // count the most common among the remaining files, so detecting again after `RemoveUnusedImports` gives
-        // the same threshold instead of creeping upwards.
-        static int mostCommonFoldedCount(Map<Integer, Long> filesByCount) {
-            return filesByCount.entrySet().stream()
+        // its classes doesn't set the threshold for everyone. Capped at the median, so a common count near the top
+        // can't unfold most of the star imports in the repository.
+        static int foldThreshold(TreeMap<Integer, Long> filesByCount) {
+            int mostCommon = filesByCount.entrySet().stream()
                     .max(MOST_FREQUENT_THEN_SMALLEST)
                     .map(Map.Entry::getKey)
                     .orElse(Integer.MAX_VALUE);
+            long files = filesByCount.values().stream().mapToLong(Long::longValue).sum();
+            long seen = 0;
+            for (Map.Entry<Integer, Long> entry : filesByCount.entrySet()) {
+                seen += entry.getValue();
+                if (2 * seen >= files) {
+                    return Math.min(mostCommon, entry.getKey());
+                }
+            }
+            return mostCommon;
         }
 
         ImportLayoutStatistics aggregate() {
             ImportLayoutStatistics importLayoutStatistics = new ImportLayoutStatistics();
-            importLayoutStatistics.classCountToUseStarImport = mostCommonFoldedCount(filesByFoldedImports);
-            importLayoutStatistics.nameCountToUseStarImport = mostCommonFoldedCount(filesByFoldedStaticImports);
+            importLayoutStatistics.classCountToUseStarImport = foldThreshold(filesByFoldedImports);
+            importLayoutStatistics.nameCountToUseStarImport = foldThreshold(filesByFoldedStaticImports);
 
             String[] packageKeys = new String[packages.size()];
             for (int i = 0; i < packageKeys.length; i++) {
