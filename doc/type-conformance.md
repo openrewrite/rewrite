@@ -685,6 +685,23 @@ matcher's and not yet any recipe's. It is recorded here because a finding whose 
 not be produced should say so: a wrong answer from an API the corpus asks directly is a fair
 measurement, and it is still not evidence that a migration breaks.
 
+That `ChangeType` passed there says nothing about its robustness, and it would be easy to read it
+that way. The source was attributed correctly — the Java column has no shape or member divergence
+at all — so the only defect in play was the pattern parser, which `ChangeType` does not use. Asked
+where the attribution itself is wrong, it fails exactly as a search does:
+
+| recipe | attribution | result |
+|---|---|---|
+| `ChangeType("kotlin.Byte", "kotlin.Short")` | a value type stored as `Primitive` | **no change** |
+| `ChangeType("kotlin.String", "kotlin.CharSequence")` | faithful | renamed |
+| `ChangeType("Bounded", "Carrier")` | the class faithful, its members dropped | renamed |
+
+So **"incorrect attribution" is not one thing**, and a recipe breaks on the part of a type it
+consumes rather than on the rest. A rename needs a type's identity, so a value type recorded as a
+primitive defeats it; the same rename succeeds on a class whose members were dropped, because a
+rename never asks for members. Which of the 1,258 facts a user feels therefore depends on which
+recipe they run, and no fact can be read as a consequence on its own.
+
 **The `Primitive` node's defect reaches the user.** A search for a Kotlin value type finds nothing,
 and finds nothing by either name — not by `kotlin.Byte`, which is what the language calls it, and
 not by `byte`, which is what the parse stored:
@@ -702,7 +719,9 @@ parse. A recipe searching Kotlin for `Byte`, `Int` or `Long` reports no results,
 tell that from a codebase which genuinely uses none — the failure is not a wrong answer but an empty
 one.
 
-That is the whole of the edit phase measured so far: two recipes, two findings, one consequence.
+That is the whole of the edit phase measured so far: two recipes against three attribution states,
+and the lesson is the pairing rather than any count — a defect matters when a recipe consumes the
+part of the type that holds it.
 Printing is left alone, since `RewriteTest` asserts that every source in the project parses and
 prints back unchanged, which makes it the most heavily tested phase of the three.
 
