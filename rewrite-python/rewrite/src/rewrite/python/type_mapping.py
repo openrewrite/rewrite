@@ -1265,11 +1265,8 @@ class PythonTypeMapping:
 
     def _binding_owner(self, node: ast.expr) -> Optional[Tuple[str, str]]:
         """The ``(module, symbol)`` ty binds a reference to, following re-export chains to
-        where the symbol is declared. ty reports a scope's first declaration, so a name
-        the file binds a second time is not read from one.
+        where the symbol is declared.
         """
-        if self._writes_a_rebound_name(node):
-            return None
         binding = self._lookup_binding(node)
         if binding is None:
             return None
@@ -1281,12 +1278,6 @@ class PythonTypeMapping:
         # that class rather than the module — `"".join` binds `builtins.str.join` — or is
         # under a scope `qualifiedName` spells as ty does (`<locals of function 'f'>`).
         return (module, symbol) if '.' not in symbol else None
-
-    def _writes_a_rebound_name(self, node: ast.expr) -> bool:
-        """Whether the name ``node`` is written under is bound a second time in reach of it."""
-        while isinstance(node, ast.Attribute):
-            node = node.value
-        return isinstance(node, ast.Name) and self._shadowed(node)
 
     def _lookup_binding(self, node: ast.expr) -> Optional[Dict[str, str]]:
         """The BindingInfo ty attached to ``node``, by byte range."""

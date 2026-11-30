@@ -30,37 +30,58 @@ class PnpmReleaseTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
-      9.5.0                | 9
-      9.15.9               | 9
-      10.32.1              | 10
-      10.34.6              | 10
-      11.0.6               | 11
-      11.2.2               | 11
-      11.3.0               | 11
-      11.0.5               | 11
-      11.16.0              | 11
-      >=10.32.1 <=10.34.6  | 10
-      11.0.6 - 11.2.2      | 11
-      ^11.0.6              | -1
-      ~9.15.0              | -1
-      ^10.32.1             | -1
-      >=9                  | -1
-      9.4.0                | 9
-      10.31.0              | 10
-      10.0.0               | 10
-      10.34.9              | 10
-      11.0.2               | 11
-      11.28.5              | 11
-      12.0.0               | 12
+      9.5.0                | 9  | true  | false
+      9.15.9               | 9  | true  | false
+      10.0.0               | 10 | true  | false
+      10.4.1               | 10 | true  | false
+      10.5.1               | 10 | true  | true
+      10.6.5               | 10 | true  | true
+      10.7.0               | 10 | true  | true
+      10.7.1               | 10 | true  | true
+      10.8.0               | 10 | true  | true
+      10.9.0               | 10 | true  | true
+      10.10.0              | 10 | true  | true
+      10.11.1              | 10 | true  | true
+      10.12.0              | 10 | true  | true
+      10.12.4              | 10 | true  | true
+      10.13.0              | 10 | true  | true
+      10.14.0              | 10 | true  | true
+      10.15.0              | 10 | true  | true
+      10.15.1              | 10 | true  | true
+      10.17.1              | 10 | true  | true
+      10.18.0              | 10 | true  | true
+      10.30.3              | 10 | true  | true
+      10.32.0              | 10 | true  | true
+      10.32.1              | 10 | true  | true
+      10.34.6              | 10 | true  | true
+      10.34.7              | 10 | true  | true
+      10.34.9              | 10 | true  | true
+      11.0.6               | 11 | true  | true
+      11.2.2               | 11 | true  | true
+      11.3.0               | 11 | true  | true
+      11.0.5               | 11 | true  | true
+      11.16.0              | 11 | true  | true
+      >=10.32.1 <=10.34.6  | 10 | true  | true
+      10.13.0 - 10.14.0    | 10 | true  | true
+      11.0.6 - 11.2.2      | 11 | true  | true
+      ^11.0.6              | -1 | false | false
+      ~9.15.0              | -1 | false | false
+      ^10.32.1             | -1 | false | false
+      ^10.13.0             | -1 | false | false
+      >=9                  | -1 | false | false
+      9.4.0                | 9  | false | false
+      10.5.0               | 10 | false | false
+      10.31.0              | 10 | false | false
+      11.0.2               | 11 | false | false
+      11.28.5              | 11 | false | false
+      12.0.0               | 12 | false | false
       """)
-    void aReleaseIsWrittenForWhenEveryOneItCanBeIsRecorded(String version, int major) {
+    void aReleaseIsWrittenForWhenEveryOneItCanBeIsRecorded(String version, int major, boolean recorded,
+                                                         boolean writesTheWorkspaceManifest) {
         PnpmRelease release = PnpmRelease.named(version);
         assertThat(release.getMajor()).isEqualTo(major);
-        // pnpm 11's writes are recorded for the releases the engine reproduces (PnpmReleases.PROVEN)
-        boolean recorded = !version.matches("9\\.4\\.0|10\\.31\\.0|10\\.0\\.0|11\\.0\\.2|11\\.28\\.5|12\\.0\\.0") &&
-                           major > 0;
         assertThat(release.declined() == null).as(version).isEqualTo(recorded);
-        assertThat(release.writer() == null).isEqualTo(!recorded || major == 9);
+        assertThat(release.writer() != null).as(version).isEqualTo(writesTheWorkspaceManifest);
     }
 
     @Test
@@ -82,5 +103,28 @@ class PnpmReleaseTest {
         assertThat(pnpm10.cleansUpUnusedCatalogs()).isTrue();
         assertThat(pnpm10.cleanupKeepsOverrideReferences()).isFalse();
         assertThat(pnpm11.cleanupKeepsOverrideReferences()).isTrue();
+    }
+
+    // pnpm 10 reads overrides from pnpm-workspace.yaml from 10.5.0, writes catalog entries from 10.12.0 (addCatalogs)
+    // and cleans up unused catalogs from 10.15.0
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+      9.15.9  | 9  | false | false
+      10.4.1  | 9  | false | false
+      10.8.0  | 10 | false | false
+      10.11.1 | 10 | false | false
+      10.12.0 | 10 | true  | false
+      10.14.0 | 10 | true  | false
+      10.15.0 | 10 | true  | true
+      10.15.1 | 10 | true  | true
+      10.34.6 | 10 | true  | true
+      11.2.2  | 11 | true  | true
+      """)
+    void eachReleaseWritesWhatItsRecordingsShow(String version, int overrideRules, boolean writesCatalogEntries,
+                                                boolean cleansUpUnusedCatalogs) {
+        PnpmRelease release = PnpmRelease.named(version);
+        assertThat(release.overrideRules()).isEqualTo(overrideRules);
+        assertThat(release.writesCatalogEntries()).isEqualTo(writesCatalogEntries);
+        assertThat(release.cleansUpUnusedCatalogs()).isEqualTo(cleansUpUnusedCatalogs);
     }
 }
