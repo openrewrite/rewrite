@@ -1966,6 +1966,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
         );
     }
 
+    @Issue("https://github.com/openrewrite/rewrite/issues/8463")
     @Test
     void changeVersionlessDependencyManagedByLocalParent() {
         rewriteRun(
@@ -2056,6 +2057,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
         );
     }
 
+    @Issue("https://github.com/openrewrite/rewrite/issues/8463")
     @Test
     void changeVersionlessDependencyManagedByLocalParentVisitedAfterChild() {
         rewriteRun(
@@ -2146,6 +2148,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
         );
     }
 
+    @Issue("https://github.com/openrewrite/rewrite/issues/8463")
     @Test
     void chainedChangesOfVersionlessDependencyManagedByLocalParent() {
         rewriteRun(
