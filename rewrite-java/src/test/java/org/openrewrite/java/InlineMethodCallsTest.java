@@ -829,4 +829,280 @@ class InlineMethodCallsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void varargsWithSeveralArguments() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(java.lang.String...)",
+              "replacement(rest)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  void replacement(String... values) {
+                  }
+
+                  @Deprecated
+                  void old(String... rest) {
+                      replacement(rest);
+                  }
+
+                  void usage() {
+                      old("x", "y", "z");
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  void replacement(String... values) {
+                  }
+
+                  @Deprecated
+                  void old(String... rest) {
+                      replacement(rest);
+                  }
+
+                  void usage() {
+                      replacement("x", "y", "z");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void varargsWithoutVarargsArguments() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(java.lang.String, java.lang.String...)",
+              "replacement(a, rest)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  void replacement(String a, String... values) {
+                  }
+
+                  @Deprecated
+                  void old(String a, String... rest) {
+                      replacement(a, rest);
+                  }
+
+                  void usage() {
+                      old("x");
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  void replacement(String a, String... values) {
+                  }
+
+                  @Deprecated
+                  void old(String a, String... rest) {
+                      replacement(a, rest);
+                  }
+
+                  void usage() {
+                      replacement("x");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void varargsWithoutAnyArguments() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(java.lang.String...)",
+              "replacement(rest)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  void replacement(String... values) {
+                  }
+
+                  @Deprecated
+                  void old(String... rest) {
+                      replacement(rest);
+                  }
+
+                  void usage() {
+                      old();
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  void replacement(String... values) {
+                  }
+
+                  @Deprecated
+                  void old(String... rest) {
+                      replacement(rest);
+                  }
+
+                  void usage() {
+                      replacement();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void varargsWithoutArgumentsBeforeOtherArgument() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(java.lang.String...)",
+              "replacement(rest, \"end\")",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  void replacement(String... values) {
+                  }
+
+                  @Deprecated
+                  void old(String... rest) {
+                  }
+
+                  void usage() {
+                      old();
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  void replacement(String... values) {
+                  }
+
+                  @Deprecated
+                  void old(String... rest) {
+                  }
+
+                  void usage() {
+                      replacement("end");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void varargsWithArrayPassedDirectly() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(java.lang.String...)",
+              "replacement(rest)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  void replacement(String... values) {
+                  }
+
+                  @Deprecated
+                  void old(String... rest) {
+                      replacement(rest);
+                  }
+
+                  void usage() {
+                      old(new String[]{"x"});
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  void replacement(String... values) {
+                  }
+
+                  @Deprecated
+                  void old(String... rest) {
+                      replacement(rest);
+                  }
+
+                  void usage() {
+                      replacement(new String[]{"x"});
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void varargsUsedOutsideArgumentListIsSkipped() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(java.lang.String...)",
+              "replacement(rest.length)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  void replacement(int count) {
+                  }
+
+                  @Deprecated
+                  void old(String... rest) {
+                      replacement(rest.length);
+                  }
+
+                  void usage() {
+                      old("x", "y");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void varargsInParenthesesIsSkipped() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(java.lang.String...)",
+              "replacement((rest))",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  void replacement(String... values) {
+                  }
+
+                  @Deprecated
+                  void old(String... rest) {
+                      replacement((rest));
+                  }
+
+                  void usage() {
+                      old("x", "y");
+                  }
+              }
+              """
+          )
+        );
+    }
 }
