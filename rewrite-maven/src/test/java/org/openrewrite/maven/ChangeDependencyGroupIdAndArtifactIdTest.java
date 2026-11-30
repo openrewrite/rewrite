@@ -2244,6 +2244,115 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
         );
     }
 
+    @Issue("https://github.com/openrewrite/rewrite/issues/8463")
+    @Test
+    void changeVersionlessDependencyManagedByLocalGrandparent() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+            "io.swagger.core.v3", "swagger-annotations",
+            null, "swagger-annotations-jakarta",
+            null, null)),
+          mavenProject("root",
+            pomXml(
+              """
+                <project>
+                    <groupId>com.example</groupId>
+                    <artifactId>root</artifactId>
+                    <version>1.0-SNAPSHOT</version>
+                    <packaging>pom</packaging>
+                    <modules>
+                        <module>parent</module>
+                    </modules>
+                    <dependencyManagement>
+                        <dependencies>
+                            <dependency>
+                                <groupId>io.swagger.core.v3</groupId>
+                                <artifactId>swagger-annotations</artifactId>
+                                <version>2.2.0</version>
+                            </dependency>
+                        </dependencies>
+                    </dependencyManagement>
+                </project>
+                """,
+              """
+                <project>
+                    <groupId>com.example</groupId>
+                    <artifactId>root</artifactId>
+                    <version>1.0-SNAPSHOT</version>
+                    <packaging>pom</packaging>
+                    <modules>
+                        <module>parent</module>
+                    </modules>
+                    <dependencyManagement>
+                        <dependencies>
+                            <dependency>
+                                <groupId>io.swagger.core.v3</groupId>
+                                <artifactId>swagger-annotations-jakarta</artifactId>
+                                <version>2.2.0</version>
+                            </dependency>
+                        </dependencies>
+                    </dependencyManagement>
+                </project>
+                """
+            ),
+            mavenProject("parent",
+              pomXml(
+                """
+                  <project>
+                      <parent>
+                          <groupId>com.example</groupId>
+                          <artifactId>root</artifactId>
+                          <version>1.0-SNAPSHOT</version>
+                      </parent>
+                      <artifactId>parent</artifactId>
+                      <packaging>pom</packaging>
+                      <modules>
+                          <module>child</module>
+                      </modules>
+                  </project>
+                  """
+              ),
+              mavenProject("child",
+                pomXml(
+                  """
+                    <project>
+                        <parent>
+                            <groupId>com.example</groupId>
+                            <artifactId>parent</artifactId>
+                            <version>1.0-SNAPSHOT</version>
+                        </parent>
+                        <artifactId>child</artifactId>
+                        <dependencies>
+                            <dependency>
+                                <groupId>io.swagger.core.v3</groupId>
+                                <artifactId>swagger-annotations</artifactId>
+                            </dependency>
+                        </dependencies>
+                    </project>
+                    """,
+                  """
+                    <project>
+                        <parent>
+                            <groupId>com.example</groupId>
+                            <artifactId>parent</artifactId>
+                            <version>1.0-SNAPSHOT</version>
+                        </parent>
+                        <artifactId>child</artifactId>
+                        <dependencies>
+                            <dependency>
+                                <groupId>io.swagger.core.v3</groupId>
+                                <artifactId>swagger-annotations-jakarta</artifactId>
+                            </dependency>
+                        </dependencies>
+                    </project>
+                    """
+                )
+              )
+            )
+          )
+        );
+    }
+
     @Test
     void latestPatch() {
         rewriteRun(
