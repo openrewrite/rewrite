@@ -165,4 +165,34 @@ class RemoveRepositoryTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void removeTrailingCommentWithRepository() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveRepository(null, "https://myrepo.maven.com/repo")),
+          pomXml(
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <repositories>
+                  <repository><id>myRepo</id><url>https://myrepo.maven.com/repo</url></repository> <!-- going away -->
+                  <repository><id>other</id><url>https://other.maven.com/repo</url></repository>
+                </repositories>
+              </project>
+              """,
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <repositories>
+                  <repository><id>other</id><url>https://other.maven.com/repo</url></repository>
+                </repositories>
+              </project>
+              """
+          )
+        );
+    }
 }

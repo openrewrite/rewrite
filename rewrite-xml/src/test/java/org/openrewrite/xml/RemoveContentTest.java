@@ -192,4 +192,32 @@ class RemoveContentTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void trailingCommentIsRemovedWithItsTag() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
+              @Override
+              public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
+                  doAfterVisit(new RemoveContentVisitor<>(requireNonNull(x.getRoot().getContent()).get(1), false, true));
+                  return super.visitDocument(x, ctx);
+              }
+          }).withMaxCycles(1)),
+          xml(
+            """
+              <dependency>
+                  <groupId>group</groupId>
+                  <version/> <!-- why version -->
+                  <scope>test</scope>
+              </dependency>
+              """,
+            """
+              <dependency>
+                  <groupId>group</groupId>
+                  <scope>test</scope>
+              </dependency>
+              """
+          )
+        );
+    }
 }
