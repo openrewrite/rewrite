@@ -317,7 +317,9 @@ public class InlineMethodCalls extends Recipe {
                     templateString = "#{this:any()}." + replacement;
                 } else {
                     templateString = replacement;
-                    placeholders = ListUtils.concat(placeholders, "this");
+                    if (original instanceof J.MethodInvocation && ((J.MethodInvocation) original).getSelect() != null) {
+                        placeholders = ListUtils.concat(placeholders, "this");
+                    }
                 }
                 List<String> parameterNames = methodType.getParameterNames();
                 String varargsName = spreadVarargs < 0 ? null : parameterNames.get(parameterNames.size() - 1);
@@ -345,7 +347,12 @@ public class InlineMethodCalls extends Recipe {
                 Matcher matcher = TEMPLATE_TOKEN.matcher(templateString);
                 while (matcher.find()) {
                     String declared = matcher.group("declared");
-                    if (declared != null && lookup.containsKey(declared)) {
+                    if (declared != null) {
+                        if (!lookup.containsKey(declared)) {
+                            throw new IllegalArgumentException(format(
+                                    "Placeholder `%s` in replacement `%s` matches no argument of `%s`.",
+                                    declared, replacement, original));
+                        }
                         parameters.add(lookup.get(declared));
                     }
                 }

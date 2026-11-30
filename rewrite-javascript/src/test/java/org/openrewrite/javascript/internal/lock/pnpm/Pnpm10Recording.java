@@ -39,9 +39,11 @@ import java.util.stream.Stream;
  * A project real pnpm installed with {@code install --lockfile-only} against a stub registry, in
  * {@code src/test/resources/pnpm/pnpm10/<name>/}: the files it ran over, the packuments the registry served in full
  * ({@code packuments-full.json}) and abbreviated ({@code packuments-abbreviated.json}), and in {@code outcomes/}
- * what each release wrote ({@code <release>.yaml}) or failed with ({@code <release>.err}).
+ * what each release wrote ({@code <release>.yaml}) or failed with ({@code <release>.err}). Each {@code package.json}
+ * is stored as {@code package.json.fixture}, so that tools building the repository don't install the recordings.
  */
 final class Pnpm10Recording {
+    private static final String MANIFEST = "package.json.fixture";
     private static final Pattern PNPM_ERROR = Pattern.compile("ERR_PNPM_[A-Z0-9_]+");
     private static final Pattern PNPM_MESSAGE = Pattern.compile("ERROR\\W+(.+)");
 
@@ -76,9 +78,9 @@ final class Pnpm10Recording {
                     "pnpm-lock.yaml".equals(relative)) {
                     continue;
                 }
-                if (relative.equals("package.json") || relative.endsWith("/package.json")) {
-                    manifests.put(relative.equals("package.json") ? "" :
-                            relative.substring(0, relative.length() - "/package.json".length()), read(path));
+                if (relative.equals(MANIFEST) || relative.endsWith("/" + MANIFEST)) {
+                    manifests.put(relative.equals(MANIFEST) ? "" :
+                            relative.substring(0, relative.length() - MANIFEST.length() - 1), read(path));
                 } else {
                     files.put(relative, read(path));
                 }
