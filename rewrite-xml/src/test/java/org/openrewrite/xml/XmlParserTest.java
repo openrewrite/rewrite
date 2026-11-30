@@ -228,6 +228,16 @@ class XmlParserTest implements RewriteTest {
     }
 
     @Test
+    void contentAfterTheRootOfStrictXmlIsKeptAsItWas() {
+        rewriteRun(
+          xml(
+            "<root/>\ntrailing\n",
+            spec -> spec.afterRecipe(doc -> assertThat(doc.getEof()).isEqualTo("\ntrailing"))
+          )
+        );
+    }
+
+    @Test
     void attributeValueWithUnescapedQuotes() {
         SourceFile parsed = XmlParser.builder().build()
           .parse(new InMemoryExecutionContext(t -> {

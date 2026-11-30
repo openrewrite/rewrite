@@ -103,9 +103,14 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
         if (unbalancedTag != null && (unclosedElement || !htmlMode)) {
             throw unbalancedTag;
         }
-        requireNothingAfterRoot(document.getEof());
+        if (htmlMode) {
+            requireNothingAfterRoot(document.getEof());
+        }
         return document;
     }
+
+    // Ctrl-Z, which old Windows editors leave at the end of a file
+    private static final char END_OF_FILE = '\u001A';
 
     /// The grammar stops at the end of the root element and leaves the rest of the source to `eof`, which a
     /// recipe never sees. Markup there is a second top-level element or end tags left over from misnesting, and
@@ -114,7 +119,7 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
         int i = 0;
         while (i < eof.length()) {
             int end;
-            if (Character.isWhitespace(eof.charAt(i))) {
+            if (Character.isWhitespace(eof.charAt(i)) || eof.charAt(i) == END_OF_FILE) {
                 end = i + 1;
             } else if (eof.startsWith("<!--", i)) {
                 end = endOf(eof, i, "-->");

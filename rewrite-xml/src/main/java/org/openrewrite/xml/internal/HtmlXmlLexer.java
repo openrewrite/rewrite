@@ -31,7 +31,7 @@ import java.util.regex.Pattern;
 /// everything else. It differs from it in that it:
 ///
 /// - reads the content of `<script>`, `<style>`, `<textarea>` and `<title>` as text, since a `<` or `&` in it
-///   does not begin markup;
+///   does not begin markup, except in JSP for JSP tags and scriptlets, which a JSP engine processes there too;
 /// - reads `<` and `&` that cannot begin a tag or an entity as text;
 /// - reads `<` in a quoted attribute value, and unquoted attribute values;
 /// - reads any name that does not contain whitespace or one of `"'>/=` as an attribute name, which covers
@@ -74,6 +74,9 @@ public class HtmlXmlLexer extends XMLLexer {
         CLOSED_BY_START_TAG.put("head", set("body"));
     }
 
+    /// A JSP standard or custom action, such as `<jsp:include` or `</c:if`, which always has a prefix.
+    private static final Pattern JSP_TAG = Pattern.compile("</?[A-Za-z_][-\\w.]*:[A-Za-z_][-\\w.]*");
+
     private static final Pattern ENTITY_OR_CHAR_REF = Pattern.compile(
             "&(?:#[0-9]+|#x[0-9a-fA-F]+|[_:a-zA-Z\\u00C0-\\uFFFD][-_.:a-zA-Z0-9\\u00B7\\u00C0-\\uFFFD]*);");
 
@@ -87,6 +90,8 @@ public class HtmlXmlLexer extends XMLLexer {
     private boolean inStartTag;
     private @Nullable String pendingStartName;
     private @Nullable String rawTextElement;
+    private @Nullable String openRawTextElement;
+    private final boolean jsp;
     private int lastStop = -1;
     private int lastStopLine = 1;
     private int lastStopColumn;
@@ -101,7 +106,14 @@ public class HtmlXmlLexer extends XMLLexer {
     private boolean misnested;
 
     public HtmlXmlLexer(CharStream input) {
+        this(input, false);
+    }
+
+    /// @param jsp whether JSP tags, which a JSP engine processes wherever they appear, are read as markup even in
+    /// the content of elements such as `<script>` that is otherwise read as text
+    public HtmlXmlLexer(CharStream input, boolean jsp) {
         super(input);
+        this.jsp = jsp;
     }
 
     @Override
@@ -163,14 +175,31 @@ public class HtmlXmlLexer extends XMLLexer {
 
     private void closeForStartTag(String name, int end) {
         String lower = name.toLowerCase();
-        while (!misnested && !openElements.isEmpty()) {
-            Set<String> closers = CLOSED_BY_START_TAG.get(openElements.peek().toLowerCase());
-            if (closers == null || !closers.contains(lower)) {
-                break;
+        int closing;
+        while (!misnested && (closing = closedByStartTag(lower)) > 0) {
+            for (int i = 0; i < closing; i++) {
+                virtualEndTag(openElements.pop(), end);
             }
-            virtualEndTag(openElements.pop(), end);
         }
         startTagName = name;
+    }
+
+    /// How many open elements a start tag ends: the nearest one it implicitly closes, and those above it, as long
+    /// as every one of them may have its end tag left off. So `<li>` ends an `<li>` holding an open `<p>`, but not
+    /// one holding a `<ul>`, whose `<li>` it belongs to.
+    private int closedByStartTag(String lowerName) {
+        int depth = 0;
+        for (String element : openElements) {
+            if (!isOptionalEndTag(element)) {
+                return 0;
+            }
+            depth++;
+            Set<String> closers = CLOSED_BY_START_TAG.get(element.toLowerCase());
+            if (closers != null && closers.contains(lowerName)) {
+                return depth;
+            }
+        }
+        return 0;
     }
 
     private void closeForEndTag(String name, int end) {
@@ -274,6 +303,11 @@ public class HtmlXmlLexer extends XMLLexer {
                 if (rawText != null) {
                     return rawText;
                 }
+            } else if (openRawTextElement != null) {
+                Token rawText = rawTextUpToJsp(openRawTextElement);
+                if (rawText != null) {
+                    return rawText;
+                }
             }
             return strayMarkup();
         } else if (_mode == INSIDE && inStartTag) {
@@ -293,7 +327,39 @@ public class HtmlXmlLexer extends XMLLexer {
             return null;
         }
         String content = _input.getText(Interval.of(_input.index(), _input.index() + length - 1));
-        return hasStrayMarkup(content) ? textToken(length) : null;
+        if (!hasStrayMarkup(content)) {
+            return null;
+        }
+        if (jsp) {
+            openRawTextElement = element;
+            return rawTextUpToJsp(element);
+        }
+        return textToken(length);
+    }
+
+    /// In JSP, the text of an element such as `<script>` up to its end tag or the next JSP tag, scriptlet or the
+    /// like, which the XML lexer reads as markup before the text resumes.
+    private @Nullable Token rawTextUpToJsp(String element) {
+        int length = 0;
+        while (_input.LA(length + 1) != Token.EOF && !isEndTagAt(element, length + 1) && !isJspAt(length + 1)) {
+            length++;
+        }
+        if (_input.LA(length + 1) == Token.EOF || isEndTagAt(element, length + 1)) {
+            openRawTextElement = null;
+        }
+        return length == 0 ? null : textToken(length);
+    }
+
+    private boolean isJspAt(int offset) {
+        if (_input.LA(offset) != '<') {
+            return false;
+        }
+        if (_input.LA(offset + 1) == '%') {
+            return true;
+        }
+        int start = _input.index() + offset - 1;
+        String ahead = _input.getText(Interval.of(start, Math.min(_input.size() - 1, start + 81)));
+        return JSP_TAG.matcher(ahead).lookingAt();
     }
 
     private boolean isEndTagAt(String element, int offset) {
@@ -309,10 +375,11 @@ public class HtmlXmlLexer extends XMLLexer {
         return after == Token.EOF || after == '>' || after == '/' || isWhitespace(after);
     }
 
-    private static boolean hasStrayMarkup(String content) {
+    private boolean hasStrayMarkup(String content) {
         for (int i = 0; i < content.length(); i++) {
             char c = content.charAt(i);
-            if (c == '<' && !content.startsWith("<%", i)) {
+            if (c == '<' && !content.startsWith("<%", i) &&
+                !(jsp && JSP_TAG.matcher(content).region(i, content.length()).lookingAt())) {
                 return true;
             } else if (c == '&' && !ENTITY_OR_CHAR_REF.matcher(content).region(i, content.length()).lookingAt()) {
                 return true;

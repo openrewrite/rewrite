@@ -18,6 +18,7 @@ import {getAttributeValue, getChildren, getValue, isTag, unescapeXml, withValue,
 import {ParseErrorKind} from "../../src/parse-error";
 import {TreePrinters} from "../../src/print";
 import {SourceFile} from "../../src/tree";
+import {randomId} from "../../src/uuid";
 
 async function parse(text: string, sourcePath: string = "file.xml"): Promise<SourceFile> {
     return new XmlParser().parseOne({text, sourcePath});
@@ -248,12 +249,57 @@ describe("XML parsing", () => {
         expect(await TreePrinters.print(jsp)).toEqual(`<p><%-- note --%><%-offset; %></p>`);
     });
 
-    test("content after the root element is a parse error", async () => {
+    test("the markers of an HTML tree the Java parser built print the way the source was written", async () => {
+        // given
+        const document = await parseDocument(`<ul><li class="main">one</li><li>two</li><input disabled="" name="a b"/></ul>`);
+        const marked = (x: Xml.Tag | Xml.Attribute | Xml.AttributeValue, kind: string) =>
+            ({...x, markers: {...x.markers, markers: [...x.markers.markers, {kind, id: randomId()}]}});
+        const [first, second, input] = getChildren(document.root!);
+        const items = [first, second].map(li => ({...marked(li, Xml.MarkersKind.HtmlImpliedClose), closing: undefined}) as Xml.Tag);
+        items[0] = {...items[0], attributes: [{...items[0].attributes[0],
+            value: marked(items[0].attributes[0].value, Xml.MarkersKind.HtmlUnquotedAttributeValue) as Xml.AttributeValue}]};
+        const unquotedButSpaced = {...input.attributes[1],
+            value: marked(input.attributes[1].value, Xml.MarkersKind.HtmlUnquotedAttributeValue) as Xml.AttributeValue};
+        const boolean = marked(input.attributes[0], Xml.MarkersKind.HtmlBooleanAttribute) as Xml.Attribute;
+
         // when
-        const sourceFile = await parse(`<a/>\n<b/>`);
+        const printed = await TreePrinters.print({...document, root: {...document.root!,
+            content: [...items, {...input, attributes: [boolean, unquotedButSpaced]}]}} as Xml.Document);
+
+        // then
+        expect(printed).toEqual(`<ul><li class=main>one<li>two<input disabled name="a b"/></ul>`);
+    });
+
+    test("a value given to an element whose end tag was left off keeps it left off", () => {
+        // given
+        const li: Xml.Tag = {
+            kind: Xml.Kind.Tag, id: randomId(), prefix: "", name: "li", attributes: [], content: [],
+            beforeTagDelimiterPrefix: "",
+            markers: {kind: "org.openrewrite.marker.Markers", id: randomId(),
+                markers: [{kind: Xml.MarkersKind.HtmlImpliedClose, id: randomId()}]}
+        } as unknown as Xml.Tag;
+
+        // when
+        const changed = withValue(li, "one");
+
+        // then
+        expect(changed.closing).toBeUndefined();
+    });
+
+    test("content after the root element of an HTML page is a parse error", async () => {
+        // when
+        const sourceFile = await parse(`<a/>\n<b/>`, "index.html");
 
         // then
         expect(sourceFile.kind).toEqual(ParseErrorKind);
+    });
+
+    test("content after the root element of strict XML is kept as it was", async () => {
+        // when
+        const document = await parseDocument(`<a/>\ntrailing\n`);
+
+        // then
+        expect(document.eof).toEqual(`\ntrailing\n`);
     });
 
     test("comments after the root element are allowed", async () => {

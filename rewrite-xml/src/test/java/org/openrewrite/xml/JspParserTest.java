@@ -18,10 +18,12 @@ package org.openrewrite.xml;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ParseExceptionResult;
 import org.openrewrite.Parser.Input;
 import org.openrewrite.SourceFile;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.xml.tree.Xml;
 
@@ -29,6 +31,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.test.RewriteTest.toRecipe;
 import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 
@@ -395,6 +398,60 @@ class JspParserTest implements RewriteTest {
                 });
                 assertThat(doc.getRoot().getName()).isEqualTo("nav");
                 assertThat(doc.getRoot().getPrefix()).isEqualTo("\n");
+            })
+          )
+        );
+    }
+
+    @Test
+    void jspDirectivesAreReplacedWhereTheyStand() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
+              @Override
+              public Xml.Prolog visitProlog(Xml.Prolog prolog, ExecutionContext ctx) {
+                  Xml.Prolog p = super.visitProlog(prolog, ctx);
+                  return p.withJspDirectives(ListUtils.map(p.getJspDirectives(), d -> "taglib".equals(d.getType()) ?
+                    d.withAttributes(ListUtils.map(d.getAttributes(), a -> "uri".equals(a.getKeyAsString()) ?
+                      a.withValue(a.getValue().withValue("jakarta.tags.core")) : a)) : d));
+              }
+          })),
+          jsp(
+            """
+              <%-- header --%>
+              <%@ page contentType="text/html" %>
+              <!DOCTYPE html>
+              <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
+              <html></html>
+              """,
+            """
+              <%-- header --%>
+              <%@ page contentType="text/html" %>
+              <!DOCTYPE html>
+              <%@ taglib prefix="c" uri="jakarta.tags.core" %>
+              <html></html>
+              """,
+            spec -> spec.afterRecipe(doc -> assertThat(doc.getProlog().getJspDirectives())
+              .extracting(Xml.JspDirective::getType).containsExactly("page", "taglib"))
+          )
+        );
+    }
+
+    @Test
+    void jspTagsInScriptAndTitleStayTags() {
+        rewriteRun(
+          jsp(
+            """
+              <html>
+              <head><title><fmt:message key="title"/></title></head>
+              <body><script>var x = '<c:out value="${foo}"/>'; if (a < b) { go(<%= n %>); }</script></body>
+              </html>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                Xml.Tag head = doc.getRoot().getChildren().get(0);
+                assertThat(head.getChildren().get(0).getChildren()).extracting(Xml.Tag::getName).containsExactly("fmt:message");
+                Xml.Tag script = doc.getRoot().getChildren().get(1).getChildren().get(0);
+                assertThat(script.getContent()).hasExactlyElementsOfTypes(
+                  Xml.CharData.class, Xml.Tag.class, Xml.CharData.class, Xml.JspExpression.class, Xml.CharData.class);
             })
           )
         );

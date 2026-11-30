@@ -127,7 +127,9 @@ class XmlParserReader {
         } else {
             throw this.error("Expected the root element");
         }
-        this.requireNothingAfterRoot();
+        if (this.htmlMode) {
+            this.requireNothingAfterRoot();
+        }
         return {
             kind: Xml.Kind.Document,
             id: randomId(),
@@ -691,7 +693,7 @@ class XmlParserReader {
         let i = this.cursor;
         while (i < this.source.length) {
             let end = -1;
-            if (isJavaWhitespace(this.source.charCodeAt(i))) {
+            if (isJavaWhitespace(this.source.charCodeAt(i)) || this.source.charCodeAt(i) === 0x1A) {
                 end = i + 1;
             } else {
                 for (const [open, close] of [["<!--", "-->"], ["<%--", "--%>"], ["<%", "%>"], ["<?", "?>"]]) {

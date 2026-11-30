@@ -16,6 +16,7 @@
 package org.openrewrite.xml.tree;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 import lombok.experimental.NonFinal;
@@ -43,6 +44,7 @@ import java.lang.ref.SoftReference;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -50,7 +52,6 @@ import java.util.UUID;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
-import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toList;
 import static org.openrewrite.Tree.randomId;
@@ -221,6 +222,8 @@ public interface Xml extends Tree {
 
         /// Always empty. JSP directives are kept in order with the rest of [#misc], and directives in an LST
         /// serialized before that are appended to [#misc] on construction, which is where they printed.
+        @Getter(AccessLevel.NONE)
+        @With(AccessLevel.NONE)
         @Deprecated
         @ToBeRemoved(after = "2027-05-29", reason = "JSP directives are kept in `misc`; the CLI's LST codecs " +
                                                     "must retire the field's id when it goes")
@@ -233,9 +236,53 @@ public interface Xml extends Tree {
             this.prefixUnsafe = prefixUnsafe;
             this.markers = markers;
             this.xmlDecl = xmlDecl;
-            this.misc = jspDirectives == null || jspDirectives.isEmpty() ? misc :
-                    requireNonNull(ListUtils.concatAll(misc, jspDirectives));
+            this.misc = misc == null || jspDirectives == null || jspDirectives.isEmpty() ? misc :
+                    withLegacyJspDirectives(misc, jspDirectives);
             this.jspDirectives = emptyList();
+        }
+
+        private static List<Misc> withLegacyJspDirectives(List<Misc> misc, List<JspDirective> jspDirectives) {
+            List<Misc> folded = new ArrayList<>(misc);
+            for (JspDirective directive : jspDirectives) {
+                if (misc.stream().noneMatch(m -> m.getId().equals(directive.getId()))) {
+                    folded.add(directive);
+                }
+            }
+            return folded.size() == misc.size() ? misc : folded;
+        }
+
+        /// The JSP directives among [#misc].
+        @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+        public List<JspDirective> getJspDirectives() {
+            return misc.stream()
+                    .filter(JspDirective.class::isInstance)
+                    .map(JspDirective.class::cast)
+                    .collect(toList());
+        }
+
+        /// Replaces the JSP directives among [#misc] where they stand. Any more than there were follow the last
+        /// of them, or the rest of [#misc] if there were none.
+        public Prolog withJspDirectives(List<JspDirective> jspDirectives) {
+            List<Misc> replaced = new ArrayList<>(misc.size() + jspDirectives.size());
+            int next = 0;
+            int afterLastDirective = -1;
+            for (Misc m : misc) {
+                if (m instanceof JspDirective) {
+                    if (next < jspDirectives.size()) {
+                        replaced.add(jspDirectives.get(next++));
+                        afterLastDirective = replaced.size();
+                    }
+                } else {
+                    replaced.add(m);
+                }
+            }
+            replaced.addAll(afterLastDirective < 0 ? replaced.size() : afterLastDirective,
+                    jspDirectives.subList(next, jspDirectives.size()));
+            boolean unchanged = replaced.size() == misc.size();
+            for (int i = 0; unchanged && i < misc.size(); i++) {
+                unchanged = replaced.get(i) == misc.get(i);
+            }
+            return unchanged ? this : withMisc(replaced);
         }
 
         @Override

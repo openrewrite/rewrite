@@ -325,6 +325,42 @@ class HtmlParserTest implements RewriteTest {
     }
 
     @Test
+    void startTagEndsAnOpenElementBelowOthersWithoutEndTags() {
+        rewriteRun(
+          html(
+            "<div><ul><li><p>one<li>two</ul><table><tr><td><p>x<td>y</table></div>",
+            spec -> spec.afterRecipe(doc -> {
+                Xml.Tag div = doc.getRoot();
+                assertThat(div.getChildren().get(0).getChildren()).extracting(Xml.Tag::getName).containsExactly("li", "li");
+                Xml.Tag tr = div.getChildren().get(1).getChildren().get(0);
+                assertThat(tr.getChildren()).extracting(Xml.Tag::getName).containsExactly("td", "td");
+            })
+          )
+        );
+    }
+
+    @Test
+    void nestedListStaysInsideItsListItem() {
+        rewriteRun(
+          html(
+            "<ul><li>a<ul><li>b</ul><li>c</ul>",
+            spec -> spec.afterRecipe(doc -> {
+                Xml.Tag outer = doc.getRoot();
+                assertThat(outer.getChildren()).extracting(Xml.Tag::getName).containsExactly("li", "li");
+                assertThat(outer.getChildren().get(0).getChildren()).extracting(Xml.Tag::getName).containsExactly("ul");
+            })
+          )
+        );
+    }
+
+    @Test
+    void trailingControlZIsAllowed() {
+        rewriteRun(
+          html("<html></html>\n\u001A")
+        );
+    }
+
+    @Test
     void secondTopLevelElementIsReported() {
         assertThat(parse("a.html", "<ul><li>one</ul>\n<p>hidden").getMarkers().findFirst(ParseExceptionResult.class))
           .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Content after the root element in a.html at line 2, column 1"));

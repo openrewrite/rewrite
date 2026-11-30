@@ -65,12 +65,13 @@ public class XmlReceiver extends XmlVisitor<RpcReceiveQueue> {
     }
 
     @Override
-    @SuppressWarnings("deprecation") // still on the wire, for peers that send it
     public Xml visitProlog(Xml.Prolog prolog, RpcReceiveQueue q) {
-        return prolog
+        Xml.Prolog p = prolog
                 .withXmlDecl(q.receive(prolog.getXmlDecl(), d -> (Xml.XmlDecl) visitNonNull(d, q)))
-                .withMisc(q.receiveList(prolog.getMisc(), m -> (Misc) visitNonNull(m, q)))
-                .withJspDirectives(q.receiveList(prolog.getJspDirectives(), j -> (Xml.JspDirective) visitNonNull(j, q)));
+                .withMisc(q.receiveList(prolog.getMisc(), m -> (Misc) visitNonNull(m, q)));
+        List<Xml.JspDirective> legacy = q.receiveList(emptyList(), j -> (Xml.JspDirective) visitNonNull(j, q));
+        return legacy == null || legacy.isEmpty() ? p :
+                new Xml.Prolog(p.getId(), p.getPrefix(), p.getMarkers(), p.getXmlDecl(), p.getMisc(), legacy);
     }
 
     @Override

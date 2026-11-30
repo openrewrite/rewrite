@@ -53,6 +53,19 @@ export namespace Xml {
          * An HTML void element such as `<br>`, which prints with a bare `>` and has neither content nor a closing tag.
          */
         HtmlVoidElement: "org.openrewrite.xml.marker.HtmlVoidElement",
+        /**
+         * An HTML element whose end tag was left off, such as the first `<li>` in `<li>one<li>two`, which prints
+         * its content but no closing tag.
+         */
+        HtmlImpliedClose: "org.openrewrite.xml.marker.HtmlImpliedClose",
+        /**
+         * An HTML attribute written without a value, such as `disabled`, which prints neither `=` nor its empty value.
+         */
+        HtmlBooleanAttribute: "org.openrewrite.xml.marker.HtmlBooleanAttribute",
+        /**
+         * An HTML attribute value written without quotes, such as the `main` in `class=main`.
+         */
+        HtmlUnquotedAttributeValue: "org.openrewrite.xml.marker.HtmlUnquotedAttributeValue",
     } as const;
 
     /**
@@ -406,14 +419,14 @@ export function withValue(tag: Xml.Tag, value: string): Xml.Tag {
             markers: tag.markers.markers.filter(m => m.kind !== Xml.MarkersKind.HtmlVoidElement)
         } : tag.markers,
         content: [charData],
-        closing: tag.closing ?? {
+        closing: tag.closing ?? (tag.markers.markers.some(m => m.kind === Xml.MarkersKind.HtmlImpliedClose) ? undefined : {
             kind: Xml.Kind.TagClosing,
             id: randomId(),
             prefix: "",
             markers: emptyMarkers,
             name: tag.name,
             beforeTagDelimiterPrefix: ""
-        }
+        })
     };
 }
 
