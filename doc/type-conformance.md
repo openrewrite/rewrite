@@ -4,7 +4,8 @@ Every language OpenRewrite parses is attributed with the type model written for 
 where that model's answers differ from the answers the language's own compiler gives, what each
 difference would take to close, and how to measure the next language.
 
-Seven languages are measured: the six peers, and Java itself as a control.
+Seven languages are measured: the six peers, and Java itself as a control. What was found is listed
+first; the method follows it.
 
 ## The syntax model stretches; the semantic model does not
 
@@ -62,6 +63,60 @@ Every difference measured so far is one of four consequences:
   embedding, channel direction, a defined type's relation to its underlying type.
 - **Scope not modelled.** Package-scoped access has no representation, so members are reachable
   that the language forbids.
+
+## What was found
+
+Each of these is a place the parse had the compiler's answer and did not keep it, or kept it on a
+node whose rules are not the language's. They are listed before the method because they are the
+point; the columns below give each one its measurement, and `doc/type-conformance-cells.tsv` ties
+them to the capability they belong to.
+
+**Nullability is dropped at the boundary into the type system.** `val nonNull: String` and
+`val nullable: String?` are given the *same* `JavaType`. The distinction is parsed and kept — as a
+`J.NullableType` in the tree, which is why the `?` prints back exactly — and the type system never
+sees it, so `isAssignableTo` answers about `kotlin.String` for both. 134 facts in the Kotlin column.
+`moderneinc/rewrite-nullability` exists partly because of this: a path-sensitive null-flow analysis
+that re-derives from `?.`, `!!` and `?:` what the Kotlin type already said.
+
+**`JavaType.Primitive` is an enum, so `int` is one object shared by every language parsed.** Java's
+`int` is not a type with members; Scala's `Int` is a class below `Any` with `toString`; C#'s `int`
+is a struct implementing `INumberBase<int>`. All three are the same constant, and there is nowhere
+to write the difference or to write it per language. A pattern for `kotlin.Byte` or `scala.Int`
+reaches nothing at all, by the language's name or the stored one.
+
+**Scala's top type is stored as Java's.** `scala.Any` is recorded as `java.lang.Object`, so the
+language's own name for it reaches nothing and Java's name reaches it.
+
+**Go's nil is not Java's null.** Java's null type sits below every reference type; Go admits nil for
+a pointer, slice, map, channel, function and interface and refuses it everywhere else. 200 facts,
+and the predicate quantifies over a different set rather than being wrong case by case.
+
+**Go's interface satisfaction is structural and the model's is declared.** A Go type satisfies an
+interface by having its methods. Promotion through embedding is the harder half: members must flow
+along an edge that assignability must not follow, which no arrangement of Java's nodes expresses.
+
+**Go's pointer-ness is lost.** `*Store` and `Store` are one stored type, and a pointer's component
+is dropped because there is no pointer node.
+
+**Kotlin drops the properties a primary constructor declares.** `class Bounded<T>(val held: T)` is
+stored with an empty member list; the same property written in the class body is recorded. 21 facts.
+
+**Java's own erasure rule is not implemented.** A raw `List` converts to `List<String>` for javac,
+by the unchecked conversion the JLS admits because erasure leaves nothing to check. The model
+refuses it — two of the three facts in the control column — and the same rule is meaningless in C#,
+where `List<int>` and `List<string>` are distinct at run time.
+
+**A type in no package named as a `java.lang` type cannot be addressed.** `TypeMatcher` rewrites an
+unqualified pattern to `java.lang.<name>` whenever one exists, so a source-declared `Readable`,
+`Number`, `Iterable` or `Record` is unreachable, and which names are affected is not predictable
+from the JDK because the list consulted is partial.
+
+**Kinds with nowhere to live.** A Go pointer, map and channel; a C# tuple, pointer, `dynamic` and
+any nullable annotation; a TypeScript union, tuple, literal type, `any`, `unknown` and `never`; a
+Scala value class, union, literal type and singleton; a Kotlin nullable type and a flexible platform
+type. Python is the exception that shows the constraint is representational: its parser reuses
+`JavaType.MultiCatch`, Java's node for a multicatch parameter, to hold a union — so a union is
+storable there and in no other column.
 
 ## Which capabilities are covered
 
@@ -469,13 +524,14 @@ Go's 19 are listed with the first group but belong with neither: they are member
 embedding, which is the case that needs members to flow along an edge assignability must not follow,
 and is treated under Go's own column.
 
-## The separation: which phase owns each fact
+## The separation: which defects a consumer can recover from
 
-A predicate's answer cannot say by itself whether the relation applied a rule the language does not
-have, or whether it was asked about a type the parse never recorded properly. So every declaration's
-shape — its kind, its arity, and its nullability where the language has one — is now compared
-without a predicate, in each language's own vocabulary against an explicit correspondence to the
-model's nodes. Every predicate divergence then carries whether its operands were stored faithfully.
+A divergence cannot say by itself whether the parse stored the wrong type or stored a faithful one
+whose node carries the wrong rules. Both are the parse's: choosing a node is choosing its rules. But
+they differ in what it would take to close them, so every declaration's shape — its kind, its arity,
+and its nullability where the language has one — is compared without a predicate, in each language's
+own vocabulary against an explicit correspondence to the model's nodes, and every predicate
+divergence then carries whether its operands were stored faithfully.
 
 | | Wrong kind stored | Rested on an unfaithful type | **Rested on a faithful type** | Member dropped or invented | Total |
 |---|---|---|---|---|---|
@@ -506,10 +562,10 @@ it. As a count of the irreducible itself it is a lower bound, because the corpus
 only reach so far. The number to expect from more work is larger, not smaller.
 
 **673 facts rest on a type the parse recorded faithfully and are still answered wrongly.** No fix to
-a mapper reaches them: the parse did its job, and the rule attached to the node it correctly chose is
-Java's. That is the number the argument rests on, and the control column is what makes it readable —
-Java's own three facts are in the same bucket, which is correct, because for Java the rule is Java's
-and the three are ordinary defects in applying it.
+a mapper reaches them: the type is right and the rules attached to the node holding it are Java's.
+That is the number the argument rests on, and the control column is what makes it readable — Java's
+own three facts are in the same bucket, which is correct, because for Java the rule is Java's and
+the three are ordinary defects in applying it.
 
 **The columns divide into two kinds, which the totals had hidden.** Go's divergences are
 overwhelmingly rules applied to faithfully stored types: 329 of 399. Scala's are overwhelmingly types
@@ -680,196 +736,57 @@ type. A Go pointer's pointee-ness is recorded and its pointer-ness is not. A pro
 Kotlin primary constructor is left out of its class's member table. Each of those is a finding about
 the parse, complete without reference to anything downstream.
 
-**Who pays for it, and how?** That is what the recipe probes answer, and the answer is not whether
-the finding is real. Where a consumer can re-derive the information from the syntax, the cost is a
-duplicated analysis; where it cannot, the cost is a missing or wrong edit. Both are costs.
+**Who pays for it, and how?** A separate question, and not one that decides whether the finding is
+real. Where a consumer can re-derive the information from the syntax the cost is a duplicated
+analysis; where it cannot, the cost is an answer nothing can correct. Both are costs, and the first
+is easy to mistake for an absence of one.
 
-The earlier sections slid from the second answer to the first — treating a defect a recipe routed
-around as a defect that did not matter. It does matter, and the cost is often the larger one.
-`rewrite-nullability` is the clearest case: a path-sensitive null-flow analysis, a per-symbol
-nullability boundary model, and a recipe that reads `?.`, `!!`, `?:` and null comparisons to infer
-what a Kotlin type already said and the model did not keep. That library exists because the parse
-dropped nullability at the boundary into the type system. Nothing in it is a wrong edit, and all of
-it is work the type model could have made unnecessary.
+`rewrite-nullability` is the case that makes it concrete. It is a library of path-sensitive
+null-flow analysis, a per-symbol nullability boundary model, and a recipe that reads `?.`, `!!`,
+`?:` and comparisons to null in order to infer what a Kotlin type already said and the model did
+not keep. It exists because the parse dropped nullability at the boundary into the type system.
+Nothing in it is a wrong edit, and all of it is work the type model could have made unnecessary.
 
-So the parse findings stand on their own, and the recipe probes bound one specific claim — that a
-user's migration breaks today — rather than the findings themselves. The two should be read in that
-order, and the summary tables above should not be read as a count of wrong edits, which they never
-were.
+So recoverability tells a reader what a finding costs, not whether to count it. Nothing in this
+document is a count of wrong edits, and the tables should not be read as one.
 
-## What a recipe does with the answer, and what that calibrates
+### Where Kotlin's nullability actually lives
 
-Every measurement above compares an answer the relation gives. A recipe is what consumes those
-answers, and whether a wrong answer reaches a user depends on which path the recipe takes.
+The thesis of this document is visible in one measurement. Two Kotlin declarations, parsed:
 
-**This section is thin on purpose and should be read as a bound rather than a survey.** Six findings
-were probed with four recipes, against the fourteen hundred facts above. Its value is not the
-findings it produced but the one claim it bounds: that a user's migration breaks today. It bounds
-nothing else, and in particular it does not bound the parse findings, which stand whether or not a
-consumer can route around them.
+    val nonNull: String = ""     JavaType = kotlin.String   type tree node = Identifier
+    val nullable: String? = null JavaType = kotlin.String   type tree node = NullableType
 
-What it establishes is worth having anyway. Four of the six probes contradicted what the facts had
-led me to expect, one of them retracting a finding already committed, and the pattern in those
-contradictions is the taxonomy the rest of this section describes. It also settles a question the
-whole document rests on — whether the attribution is the compiler's answer or a plausible guess —
-which no amount of further fact-collection could have settled.
+**The same `JavaType` for both. The distinction lives entirely in the syntax node.** It is not lost
+in the parse — it is parsed, kept in the tree as a `J.NullableType`, and then dropped at the
+boundary into the type system, which is where the rules are. That is a sharper statement than the
+model being unable to represent nullability, and a better one: the information is present and the
+relation cannot see it, so `isAssignableTo` answers about `kotlin.String` in both cases. The 134
+null facts in the Kotlin column are that, counted.
 
-**What it does not cover is the largest group.** Every probe here took the identity path, which
-holds 391 facts. The subtyping relation holds 903, and forty files in `rewrite-java` and
-`rewrite-static-analysis` decide with `isAssignableTo` or `isOfType`, so consumers exist. One
-attempt to probe that path was inconclusive for a reason unrelated to types, and nothing has
-reached it since. A recipe on that path, firing on a peer language, is the single measurement that
-would most change this section — in either direction.
+It also explains why print fidelity is unaffected. `J.NullableType` is what the printer emits the
+`?` from, so the source round-trips exactly while the type system is none the wiser. The syntax
+model stretches; the semantic model does not; and here they are holding two different answers about
+the same declaration.
 
-**The matcher's own defect reaches no recipe tried.** `TypeMatcher.matches(JavaType)` is wrong about
-an unqualified name `java.lang` also uses, and that is a real behaviour of a public API. But
-`ChangeType` compares qualified names itself and renames both an unpackaged `Readable` and every
-reference to it; `FindTypes`, which does construct a `TypeMatcher`, does not rely on it for a
-reference whose type it can compare directly, and marks the same type. So that defect is the
-matcher's and not yet any recipe's. It is recorded here because a finding whose consequence could
-not be produced should say so: a wrong answer from an API the corpus asks directly is a fair
-measurement, and it is still not evidence that a migration breaks.
+The marker that might have carried it into the semantic model, `org.openrewrite.kotlin.marker.IsNullable`,
+is deprecated and applied nowhere — its only remaining mention in the module is inside a test
+method's name.
 
-That `ChangeType` passed there says nothing about its robustness, and it would be easy to read it
-that way. The source was attributed correctly — the Java column has no shape or member divergence
-at all — so the only defect in play was the pattern parser, which `ChangeType` does not use. Asked
-where the attribution itself is wrong, it fails exactly as a search does:
+**A production recipe library already routes around this.** `moderneinc/rewrite-nullability` makes
+Java codebases null-safe, depends on `rewrite-kotlin`, and infers Java return nullability from how
+Kotlin code uses those returns. It needs exactly what the type model does not carry, and it reads
+the syntax instead: the `IsNullSafe` marker for `?.`, `K.Binary.Type.Elvis` for `?:`, the non-null
+assertion `!!`, and comparisons to null. Its own doc comment states the reason — a Java method
+returning a reference type "appears to Kotlin as a platform type (`String!`) of unknown
+nullability", so the call site is the only evidence available.
 
-| recipe | attribution | result |
-|---|---|---|
-| `ChangeType("kotlin.Byte", "kotlin.Short")` | a value type stored as `Primitive` | **no change** |
-| `ChangeType("kotlin.String", "kotlin.CharSequence")` | faithful | renamed |
-| `ChangeType("Bounded", "Carrier")` | the class faithful, its members dropped | renamed |
-
-So **"incorrect attribution" is not one thing**, and a recipe breaks on the part of a type it
-consumes rather than on the rest. A rename needs a type's identity, so a value type recorded as a
-primitive defeats it; the same rename succeeds on a class whose members were dropped, because a
-rename never asks for members. Which of the 1,258 facts a user feels therefore depends on which
-recipe they run, and no fact can be read as a consequence on its own.
-
-**The `Primitive` node's defect reaches the user.** A search for a Kotlin value type finds nothing,
-and finds nothing by either name — not by `kotlin.Byte`, which is what the language calls it, and
-not by `byte`, which is what the parse stored:
-
-| recipe | source | result |
-|---|---|---|
-| `FindTypes("kotlin.Byte")` | `val aByte: Byte = 1` | nothing found |
-| `FindTypes("byte")` | the same | nothing found |
-| `FindTypes("kotlin.String")` | `val aString: String = ""` | found |
-
-The cause is the node and not the name: `JavaType.Primitive` is an enum constant with no qualified
-name for a search to compare, so no spelling reaches it. A reference type in the same source is
-found, which is what makes the emptiness about the kind of type rather than about the recipe or the
-parse. A recipe searching Kotlin for `Byte`, `Int` or `Long` reports no results, and a reader cannot
-tell that from a codebase which genuinely uses none — the failure is not a wrong answer but an empty
-one.
-
-### Two kinds of defect, by how far they travel
-
-Pairing a third finding with a recipe that should consume it produced the generalisation the first
-two only hinted at. Kotlin drops the properties a primary constructor declares, so
-`class Bounded<T>(val held: T)` is stored with an empty member list — confirmed by reading the table
-directly. A field search over that class **finds the property anyway**:
-
-| recipe | source | member table | result |
-|---|---|---|---|
-| `FindFields("Bounded", "held")` | `class Bounded<T>(val held: T)` | empty | found |
-| `FindFields("Holder", "held")` | `class Holder { val held: String }` | holds `held` | found |
-
-The recipe walks the syntax and asks each node for its own type. It never reads
-`JavaType.FullyQualified.getMembers()`, which is the table the defect emptied, so the two cases are
-indistinguishable to it.
-
-That sorts the measurements by reach, and the sort is not even:
-
-- **A wrong type on a node travels.** A Kotlin value type recorded as a `JavaType.Primitive` defeats
-  every recipe that matches on it — `FindTypes` finds nothing by either name, and `ChangeType`
-  renames nothing. The node is what a recipe matches against, so there is nowhere for it to recover
-  the right answer from.
-- **A wrong table reaches only what cannot re-derive it.** Members and components can be read off
-  the tree, and a recipe that reads them off the tree is unaffected. One that cannot is affected,
-  and an inherited member is the case that cannot: the subclass's own body holds no node for it, so
-  `FindInheritedFields` walks the supertype chain and reads each ancestor's member table.
-
-| recipe | what it consults | inherited from a primary constructor | from a class body |
-|---|---|---|---|
-| `FindFields` | the tree | found | found |
-| `FindInheritedFields` | the member table | **nothing** | found |
-
-So every group of facts here can reach a user, and which group reaches which recipe is the thing to
-know. The shape and predicate facts are about the type on a node, so any recipe matching on that
-node feels them. The member and component facts are about tables, so a recipe feels them exactly
-when it asks a question syntax cannot answer — inheritance, resolution through a hierarchy, anything
-that needs the model to have remembered something the file does not repeat. That is a reason to
-report the groups separately rather than to sum them, and a reason not to read any single fact as a
-consequence without naming the recipe.
-
-### The two remaining findings, probed
-
-**Scala's top type answers to Java's name, which is the only false positive here.**
-
-| recipe | result |
-|---|---|
-| `FindTypes("scala.Any")` | nothing |
-| `FindTypes("java.lang.Object")` | marks `val anAny: Any = 1` |
-| `FindTypes("scala.Int")` | nothing |
-| `FindTypes("java.lang.String")` | marks the string |
-
-Every other finding in this document costs an edit that does not happen. This one can cost an edit
-that should not: a migration written for `java.lang.Object` and run over a Scala file reaches
-declarations whose author wrote `Any`, and whose recipe's author never meant to touch Scala at all.
-A value class behaves as Kotlin's does and is unreachable by any name.
-
-**C# turned out to have no finding here at all, and the probe is what established that.** The
-conformance column reported a nested generic stored as `Unknown`, and a search for the type reached
-it anyway and marked both levels. Two readings disagreeing about one piece of source is not a
-plausible model defect, so the LST was read directly:
-
-    VARIABLE nested type=Parameterized System.Collections.Generic.List<...List<int>>
-
-The variable is attributed correctly. The `Unknown` came from the corpus: that source carried
-`using System;` and not `using System.Collections.Generic;`, so `List` was genuinely unresolvable
-and `Unknown` was the right answer. Roslyn reported an error type that still has an arity, the model
-reported nothing, and the divergence said something about my source rather than about either side.
-
-So that finding was false, and it had been committed before the recipe probe contradicted it.
-Correcting it removes two shape facts and two component facts from the C# column.
-
-Only the Java generator asserted that its sources compile, which is the hole this went through. The
-C#, TypeScript and Scala generators now assert it too, and their corpora are clean — so no other
-finding here rests on a source that does not compile. Go's generator type-checks already, and
-Python has no compiler to ask.
-
-**A Go pointer and its pointee are one thing to a recipe.** The
-column reports that a pointer holds no component, since the model stores the pointee's class
-directly. A search for the value's name marks both declarations, and marks the pointer twice:
-
-    var aValue   /*~~>*/Store
-    var aPointer /*~~>*/*/*~~>*/Store
-
-That costs more in Go than losing a component sounds. A `*Store` and a `Store` have different method
-sets — only the pointer carries pointer-receiver methods — and only the pointer admits nil. A
-migration written for one reaches the other, and a recipe counting occurrences counts the pointer
-twice.
-
-Whether that costs anything depends on the recipe. A rename is unaffected and correct:
-`ChangeType` on `Store` rewrites `*Store` to `*Vault` too, which is what a rename must do. The cost
-falls only on a recipe whose correctness turns on the distinction, and none has been run here. The
-one probed finding that does cost an unwanted edit is Scala's top type answering to
-`java.lang.Object`.
-
-That is the edit phase as measured: four recipes against six findings, in fourteen paired cases.
-The lesson is the pairing rather than any count. A defect matters when a recipe consumes the part of
-the type that holds it; the same defect is invisible to one that does not; in two cases the defect
-hands a recipe an edit it should not make; and in one case running the recipe showed there was no
-defect to begin with.
-**Printing is left alone deliberately, and that is a result rather than a gap.** `RewriteTest`
-asserts of every source in the project that parsing and printing it returns the original text, with
-a failure message naming it a parser bug. That makes printing the most heavily tested of the three
-phases, by thousands of tests none of which are mine, and it is positive evidence for the half of
-the thesis this document claims holds: the syntax model carries what the peers write. Kotlin's
-`String?` is the case in point — the `?` round-trips exactly, through a `J.NullableType` the type
-system cannot see.
+That qualifies this document's claim that almost nothing asks the subtyping predicate. Something
+does need the answer, and rather than ask the relation it re-derives the answer from the tree. The
+pattern is the same one the member facts showed, now at the scale of a product: where the semantic
+model cannot answer, consumers read the syntax. Which means the cost of the largest group of facts
+here is not borne as wrong edits — it is borne as every consumer that needs those semantics having
+to rebuild them.
 
 ### Whether the attribution is real
 
@@ -913,130 +830,20 @@ Kotlin value type recorded as a primitive, a Scala top type recorded as `java.la
 pointer recorded as its pointee. Each of those is a definite answer the model holds and recipes act
 on — not an absence that a recipe papers over with a name.
 
-### Which code shapes a user would actually feel
-
-A wrong answer is not the same as a cost, and the probes separate them. Three shapes have a
-demonstrated cost, one was argued down, and the ordering is not the one the fact counts suggest.
-
-**A Kotlin declaration of a numeric or `Unit` type, with any type-targeted recipe.** `val n: Int`,
-`Byte`, `Long`, `Unit` — the most ordinary thing in a Kotlin file. `FindTypes("kotlin.Int")` reaches
-nothing and `ChangeType("kotlin.Byte", "kotlin.Short")` changes nothing, by either the language's
-name or the stored one. A migration over such a codebase reports success and silently skips every
-one of them, and a reader cannot tell that from a codebase which needed no change. This is the
-clearest cost here: ubiquitous shape, silent failure.
-
-**A Kotlin property declared in a primary constructor, inherited, with a recipe that resolves
-members through a hierarchy.** `class Base(val held: X)` with a subclass is a common idiom.
-`FindInheritedFields` returns nothing for it and returns the property when the same declaration sits
-in the class body. A recipe reading members off the tree is unaffected, so the cost depends on the
-recipe asking something syntax cannot answer.
-
-**A Scala `Any` in a repository that also holds Java, with a recipe targeting
-`java.lang.Object`.** The precondition is narrower than the other two, and the failure is the worse
-kind: `FindTypes("java.lang.Object")` marks declarations whose author wrote `Any`, in a language the
-recipe's author may never have considered. Every other cost here is an edit that does not happen;
-this is an edit that should not.
-
-**A Go pointer beside its pointee was argued down.** A search reaches both, and that reads as a
-false positive until the rename is tried: `ChangeType` on `Store` correctly rewrites `*Store` too,
-because renaming a type must rewrite pointer uses of it. The collapse costs a user only where a
-recipe's correctness turns on the distinction — a nil check that is valid only for the pointer, a
-migration valid only by value — and no such recipe has been run here. The defect in what the model
-can say is real; the cost is not demonstrated.
-
-The ordering is worth noticing. Null is the largest group of facts in three columns — Go 200,
-Kotlin 134, Python 52 — and none of it produced a demonstrated cost. The three that did come from
-small groups: how a type is named, and whether a member was recorded. Counting facts does not rank
-them, and nothing short of running a recipe did.
-
-### Which facts could reach a recipe at all
-
-A total is the wrong summary of this work, and the reason is structural rather than a matter of
-luck. A fact is a wrong answer from some API, and whether a user ever feels it depends on whether
-recipes ask that API. Sorting the facts by which one they are about:
-
-| what the fact is about | facts | which recipes could feel it |
-|---|---|---|
-| identity and name | 391 | any type-matched recipe — `FindTypes`, `ChangeType`, the matchers |
-| the subtyping predicate | 903 | only a recipe that reasons about assignability |
-| member tables | 109 | only a recipe resolving through a hierarchy |
-
-| | identity and name | subtyping predicate | member tables |
-|---|---|---|---|
-| Java (control) | 1 | 2 | 0 |
-| Go | 43 | 322 | 37 |
-| Kotlin | 91 | 236 | 28 |
-| Scala | 82 | 43 | 13 |
-| TypeScript | 66 | 117 | 21 |
-| Python | 63 | 125 | 4 |
-| C# | 45 | 58 | 6 |
-
-**All three demonstrated costs come from the first row.** How a type is named is what `TypeMatcher`,
-`MethodMatcher`, `ChangeType` and `FindTypes` all consult, so a wrong name there is felt by the
-most ordinary recipes there are.
-
-**The largest row is the one almost nothing asks of the relation** — though not the one nothing
-needs. `TypeUtils.isAssignableTo` and `isOfType` are public and a recipe may call them, but few do,
-and that is why Go's 200 nil facts and Kotlin's 134 produced no demonstrated wrong edit. What a
-consumer that needs those semantics does instead is rebuild them from the syntax, which
-`rewrite-nullability` does at the scale of a product. So this row's cost is not a wrong edit but a
-duplicated analysis, and it is the strongest evidence for the argument about the model while being
-the weakest about what a migration would do today.
-
-**The smallest row is felt exactly when syntax cannot answer**, which is what the inherited-member
-case showed.
-
-So the reading to avoid is that there are a thousand-odd problems of equal weight. There is one
-mechanism, measured many times over, and a partition of its consequences by which API carries them.
-The first row is where a user is reached, the second is where the argument is strongest, and they
-are not the same facts.
-
-### Where Kotlin's nullability actually lives
-
-The thesis of this document is visible in one measurement. Two Kotlin declarations, parsed:
-
-    val nonNull: String = ""     JavaType = kotlin.String   type tree node = Identifier
-    val nullable: String? = null JavaType = kotlin.String   type tree node = NullableType
-
-**The same `JavaType` for both. The distinction lives entirely in the syntax node.** It is not lost
-in the parse — it is parsed, kept in the tree as a `J.NullableType`, and then dropped at the
-boundary into the type system, which is where the rules are. That is a sharper statement than the
-model being unable to represent nullability, and a better one: the information is present and the
-relation cannot see it, so `isAssignableTo` answers about `kotlin.String` in both cases. The 134
-null facts in the Kotlin column are that, counted.
-
-It also explains why print fidelity is unaffected. `J.NullableType` is what the printer emits the
-`?` from, so the source round-trips exactly while the type system is none the wiser. The syntax
-model stretches; the semantic model does not; and here they are holding two different answers about
-the same declaration.
-
-The marker that might have carried it into the semantic model, `org.openrewrite.kotlin.marker.IsNullable`,
-is deprecated and applied nowhere — its only remaining mention in the module is inside a test
-method's name.
-
-**A production recipe library already routes around this.** `moderneinc/rewrite-nullability` makes
-Java codebases null-safe, depends on `rewrite-kotlin`, and infers Java return nullability from how
-Kotlin code uses those returns. It needs exactly what the type model does not carry, and it reads
-the syntax instead: the `IsNullSafe` marker for `?.`, `K.Binary.Type.Elvis` for `?:`, the non-null
-assertion `!!`, and comparisons to null. Its own doc comment states the reason — a Java method
-returning a reference type "appears to Kotlin as a platform type (`String!`) of unknown
-nullability", so the call site is the only evidence available.
-
-That qualifies this document's claim that almost nothing asks the subtyping predicate. Something
-does need the answer, and rather than ask the relation it re-derives the answer from the tree. The
-pattern is the same one the member facts showed, now at the scale of a product: where the semantic
-model cannot answer, consumers read the syntax. Which means the cost of the largest group of facts
-here is not borne as wrong edits — it is borne as every consumer that needs those semantics having
-to rebuild them.
-
 ## Not yet measured
 
-**The subtyping path, through a recipe.** Four recipes have been run against six findings, all of
-them on the identity path. The subtyping relation holds the larger share of the facts and has forty
-consumer files, and one attempt to probe it was inconclusive for a reason unrelated to types. That
-measurement is the one most likely to change the picture. Nothing checks the other direction either
-— that a tree a recipe produces still prints as source the compiler accepts, which is where a wrong
-answer would become a broken file rather than an empty result.
+**What any of it costs a running migration.** Everything here is measured against a compiler: what
+the parse recorded, and what the relation answers about it. Nothing is measured against a recipe.
+Forty files in `rewrite-java` and `rewrite-static-analysis` decide with `TypeUtils.isAssignableTo`
+or `isOfType`, and more reach a type through `TypeMatcher`, `MethodMatcher` or `ChangeType`, so the
+consumers exist — but which findings a given migration would feel, and whether the cost falls as a
+missed edit or a duplicated analysis, is not established here. That is the work this document stops
+short of, and the one measurement most likely to change how it reads.
+
+Printing is the exception, and it is left alone because it is already covered: `RewriteTest` asserts
+of every source in the project that parsing and printing it returns the original text, with a
+failure message naming it a parser bug. That is thousands of tests, none of them here, and it is
+positive evidence for the half of the thesis this document claims holds.
 
 **What a faithful shape still hides.** The correspondence between each language's kinds and the
 model's nodes is a documented judgement rather than a measurement, and more corpus is the work that
