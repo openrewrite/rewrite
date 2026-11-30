@@ -153,7 +153,6 @@ class NodeCatalogsTest {
       {"packageManager":"pnpm@12.0.0"}                                      | pnpm 12.0.0 is not
       {"packageManager":"pnpm@11.0.2"}                                      | pnpm 11.0.2 is not
       {"packageManager":"pnpm@10.31.0"}                                     | pnpm 10.31.0 is not
-      {"packageManager":"pnpm@10.7.1"}                                      | pnpm 10.7.1 is not
       {"packageManager":"pnpm@10.5.0"}                                      | pnpm 10.5.0 is not
       {"packageManager":"pnpm@9.4.0"}                                       | pnpm 9.4.0 is not
       {"packageManager":"pnpm@8.15.9"}                                      | pnpm 8.15.9 is not

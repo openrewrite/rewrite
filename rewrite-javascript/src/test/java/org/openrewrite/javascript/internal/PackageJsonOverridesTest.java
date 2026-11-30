@@ -241,11 +241,9 @@ class PackageJsonOverridesTest {
         assertThat(declined(Pnpm, plain, twoParents)).contains("ERR_PNPM_INVALID_SELECTOR");
         assertThat(declined(Pnpm, manifest("{\"packageManager\":\"pnpm@8.15.9\"}"), null))
           .contains("pnpm 8.15.9 is not a release whose writes are recorded");
-        // pnpm 10.5.0's writer of pnpm-workspace.yaml fails, and 10.7.1's dumps it under js-yaml's default options
+        // pnpm 10.5.0's writer of pnpm-workspace.yaml fails
         assertThat(declined(Pnpm, manifest("{\"packageManager\":\"pnpm@10.5.0\"}"), null))
           .contains("pnpm 10.5.0 is not a release whose writes are recorded");
-        assertThat(declined(Pnpm, manifest("{\"packageManager\":\"pnpm@10.7.1\"}"), null))
-          .contains("pnpm 10.7.1 is not a release whose writes are recorded");
         assertThat(declined(YarnBerry, plain, oneParent)).isNull();
         assertThat(declined(YarnBerry, plain, twoParents)).contains("YN0057");
         assertThat(declined(YarnBerry, plain, PackageJsonOverrides.parsePath("is-odd@3.0.1"))).isNull();

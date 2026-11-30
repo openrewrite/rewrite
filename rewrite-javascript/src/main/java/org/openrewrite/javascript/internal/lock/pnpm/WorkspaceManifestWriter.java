@@ -32,11 +32,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Port of @pnpm/workspace.workspace-manifest-writer src/index.ts (pnpm 11.2.2, the release's writer otherwise): where
- * it puts a new key and its blank line; and of @pnpm/workspace.manifest-writer's writeManifestFile before 10.31.0,
- * which writes the whole manifest anew with write-yaml-file.
+ * it puts a new key and its blank line; and of @pnpm/workspace.manifest-writer's updateWorkspaceManifest from 10.5.1
+ * to 10.30.x, which writes the whole manifest anew with write-yaml-file.
  */
 public final class WorkspaceManifestWriter {
 
@@ -67,8 +68,8 @@ public final class WorkspaceManifestWriter {
     }
 
     /**
-     * Whether the release writes the file anew from the manifest it read (pnpm 10 before 10.31.0), its comments and
-     * formatting not kept; {@link #read} and {@link #dump} then stand for {@link #write}.
+     * Whether the release writes the file anew from the manifest it read (pnpm 10 from 10.5.1 to 10.30.x), its comments
+     * and formatting not kept; {@link #read} and {@link #dump} then stand for {@link #write}.
      */
     public boolean rewritesTheFile() {
         return installs != null && !patchesTheWorkspaceManifestDocument(installs);
@@ -98,8 +99,11 @@ public final class WorkspaceManifestWriter {
             Map<String, @Nullable Object> sorted = sortsTheWorkspaceManifest(release) ?
                     KeySorting.sortKeysByPriority(Collections.singletonMap("packages", 0),
                             sortsEveryLevelOfTheWorkspaceManifest(release), manifest) : manifest;
-            return JsYamlDumper.dump(sorted, separatesTheWorkspaceManifestPairsByBlankLines(release),
-                    bundlesJsYaml007(release) ? JsYamlDumper.Release.V0_0_7 : JsYamlDumper.Release.V0_0_9);
+            Supplier<JsYamlDumper.Release> jsYaml = () -> bundlesJsYaml007(release) ? JsYamlDumper.Release.V0_0_7 :
+                    JsYamlDumper.Release.V0_0_9;
+            return dumpsUnderOptions(release) ?
+                    JsYamlDumper.dump(sorted, separatesTheWorkspaceManifestPairsByBlankLines(release), jsYaml) :
+                    JsYamlDumper.dumpWithTheDefaultOptions(sorted, jsYaml);
         } catch (CannotKnow e) {
             throw new IllegalArgumentException(e.getMessage(), e);
         }
@@ -136,7 +140,7 @@ public final class WorkspaceManifestWriter {
      * release's yaml.
      */
     public void write(YamlDocument document, @Nullable Object original, Map<String, @Nullable Object> manifest) {
-        document.writtenBy(this::yaml);
+        document.writtenBy(this::writes);
         if (release < 11) {
             document.patch(sorted(manifest));
             return;
@@ -146,16 +150,22 @@ public final class WorkspaceManifestWriter {
                 Collections.emptyList());
     }
 
-    // the yaml that writes the document, asked of a release only where the releases write otherwise, which where its
-    // releases differ is no document written as pnpm writes it; without a release, pnpm 11.2.2's 2.9.0, and for pnpm
-    // 10's writer 2.8.3 (10.33.4 and later bundle 2.8.4, not told apart here)
-    private YamlDocument.Release yaml() {
+    // whether the yaml that writes the document is {@code yaml}, asked of a release only where the releases write
+    // otherwise, which where its releases differ is no document written as pnpm writes it; without a release, pnpm
+    // 11.2.2's 2.9.0, and for pnpm 10's writer 2.8.3 (10.33.4 and later bundle 2.8.4, not told apart here)
+    private boolean writes(YamlDocument.Release yaml) {
         if (installs == null) {
-            return release < 11 ? YamlDocument.Release.V2_8_3 : YamlDocument.Release.V2_9_0;
+            return yaml == (release < 11 ? YamlDocument.Release.V2_8_3 : YamlDocument.Release.V2_9_0);
         }
         try {
-            return installs.padsTheFractionDigitsOfANegativeNumber() ? YamlDocument.Release.V2_9_0 :
-                    installs.writesNegativeZero() ? YamlDocument.Release.V2_8_3 : YamlDocument.Release.V2_8_1;
+            switch (yaml) {
+                case V2_8_1:
+                    return !installs.writesNegativeZero();
+                case V2_9_0:
+                    return installs.padsTheFractionDigitsOfANegativeNumber();
+                default:
+                    return installs.writesNegativeZero() && !installs.padsTheFractionDigitsOfANegativeNumber();
+            }
         } catch (CannotKnow e) {
             throw new IllegalArgumentException(e.getMessage(), e);
         }
@@ -241,6 +251,15 @@ public final class WorkspaceManifestWriter {
      */
     private static boolean patchesTheWorkspaceManifestDocument(PnpmRelease release) {
         return release.atLeast(10, 31, 0);
+    }
+
+    /**
+     * Before 10.31.0, write-yaml-file dumps pnpm-workspace.yaml without wrapping a line, in no compat mode and without
+     * anchors ({@code lineWidth: -1}, {@code noCompatMode}, {@code noRefs}) from 10.8.0; before, under js-yaml's
+     * defaults.
+     */
+    private static boolean dumpsUnderOptions(PnpmRelease release) {
+        return release.atLeast(10, 8, 0);
     }
 
     /**

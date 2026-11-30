@@ -106,13 +106,13 @@ class ChangeDependencyCatalogTest implements RewriteTest {
         String manifest = """
           {
             "name": "consumer",
-            "packageManager": "pnpm@10.7.1",
+            "packageManager": "pnpm@10.5.0",
             "dependencies": {
               "acme-logger": "catalog:"
             }
           }
           """;
-        String why = "acme-logger was not renamed: pnpm 10.7.1 is not a release whose writes are recorded (" +
+        String why = "acme-logger was not renamed: pnpm 10.5.0 is not a release whose writes are recorded (" +
           org.openrewrite.javascript.internal.PnpmRelease.recorded() + ")";
         rewriteRun(
           spec -> spec.recipe(new ChangeDependency("acme-logger", "acme-log", null, null))
