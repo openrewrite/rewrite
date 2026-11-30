@@ -1,122 +1,177 @@
 # Type conformance against a language's own compiler
 
-Every language OpenRewrite parses is attributed with the type model written for Java. This records
-where that model's answers differ from the answers the language's own compiler gives, what each
-difference would take to close, and how to measure the next language.
+Every language OpenRewrite parses gets attributed with the type model written for Java. This
+document records where that model's answers differ from the answers the language's own compiler
+gives, what closing each difference would take, and how to measure the next language.
 
-Seven languages are measured: the six peers, and Java itself as a control. What was found is listed
-first; the method follows it.
+Seven languages are measured: the six peers, and Java itself as a control. The findings come first
+and the method follows.
 
 ## The syntax model stretches; the semantic model does not
 
-The two halves of the model are not in the same position, and the measurements separate them.
+The two halves of the model are in very different shape, and the measurements separate them.
 
-**The syntax model absorbs the peer grammars.** A grammar is a flexible thing to map, and `J` plus a
-language's own `S`, `K` or `Py` nodes have proved able to hold what the peers write. The measurements
-say so positively rather than by assumption: C# declares `Holder<T>` and `Holder<T, U>` as two types
-under one name and instantiates one of them at `int`, both of which Java forbids outright, and the
-model stores them as distinct parameterized types that Roslyn agrees are distinct. Nothing about
-representing peer syntax is the problem, and that is the unsurprising half.
+The syntax model absorbs the peer grammars. `J`, plus a language's own `S`, `K` or `Py` nodes, has
+turned out able to hold what the peers write, and the corpus shows this rather than assuming it. C#
+declares `Holder<T>` and `Holder<T, U>` as two types under one name, and instantiates one of them at
+`int`. Java forbids both outright. The model stores them as distinct parameterized types, and Roslyn
+agrees they are distinct. Representing peer syntax is not the problem here.
 
-**The semantic model cannot be shared.** `JavaType` has thirteen kinds, none of which carries the
-language a type came from, and the relation over them — `TypeUtils.isAssignableTo`, `isOfType`,
-`MethodMatcher` — applies the rules of the Java Language Specification. A type records no origin, so
-the node is the only thing a rule can key on, and **choosing a node is choosing its rules.** The
-rules are not a layer over the model that could be swapped; they are what the model means.
+The semantic model is another matter. `JavaType` has thirteen kinds and none of them carries the
+language a type came from. The relation over those kinds, `TypeUtils.isAssignableTo` and `isOfType`
+and `MethodMatcher`, applies the rules of the Java Language Specification. Since a type records no
+origin, the node is the only thing a rule can key on, so **choosing a node is choosing its rules**.
+The rules are not a layer sitting over the model that could be swapped out. They are what the model
+means.
 
 ### Erasure, as the worked example
 
-Java erases generics and C# does not, and the consequence is visible from both directions in the
-corpora.
+Java erases generics and C# does not, and both directions of that show up in the corpora.
 
 Erasure is why Java has a raw type at all. `List` with no type argument is a type in Java, and the
 JLS admits an unchecked conversion from it to `List<String>`, because at run time there is nothing
-left to check. The Java control column measures exactly that and finds the model refusing it:
+left to check. The Java control column measures exactly that, and finds the model refusing it:
 
     raw->ofString — javac accepts it, the model rejects it
         from raw      Class java.util.List
         to   ofString Parameterized java.util.List<java.lang.String>
 
-C# has no such type and no such conversion. A `List` with no type argument is an error, not a raw
-type, because `List<int>` and `List<string>` are distinct at run time and no conversion between them
-exists to admit. So the model carries a rule — unchecked conversion between a raw type and a
-parameterized one — that is not merely wrong for C# but meaningless in it, keyed on a node a C# type
-occupies. In the other direction, C# permits what Java's rules forbid: arity overloading under one
-name, and a value type as a type argument. The model *stores* both faithfully. What it cannot do is
-hold Java's erasure rules and C#'s reification rules at once, because a single relation over an
-origin-less type has only one answer to give.
+C# has no such type and no such conversion. `List` without a type argument is an error rather than a
+raw type, because `List<int>` and `List<string>` stay distinct at run time, so there is no
+conversion between them to admit. The model therefore carries a rule, unchecked conversion from a
+raw type to a parameterized one, which is not wrong for C# so much as meaningless in it, and it is
+keyed on a node that C# types occupy.
 
-That is the shape of the whole finding. The representation stretches. The rules cannot.
+The other direction is the same problem mirrored. C# permits what Java's rules forbid: arity
+overloading under one name, and a value type as a type argument. The model stores both faithfully.
+What it cannot do is hold Java's erasure rules and C#'s reification rules at the same time, because
+one relation over an origin-less type has only one answer available.
 
 ### The four consequences
 
 Every difference measured so far is one of four consequences of sharing the semantic model:
 
-Every difference measured so far is one of four consequences:
-
 - **Identity collapse.** Two of the language's distinct types land on one `JavaType`. No rule
-  applied afterwards can separate them, so the relation answers about them trivially rather than
-  wrongly — which is harder to notice and harder to test for.
+  applied afterwards can separate them, so the relation answers trivially instead of wrongly, which
+  is both harder to notice and harder to test for.
 - **A Java rule firing where the language rejects it.** Array covariance, the null type below every
-  reference type, numeric widening: all keyed on a node a peer type now occupies.
+  reference type, numeric widening. All of them keyed on a node a peer type now occupies.
 - **A peer relation with no Java edge to carry it.** Structural satisfaction, promotion through
   embedding, channel direction, a defined type's relation to its underlying type.
-- **Scope not modelled.** Package-scoped access has no representation, so members are reachable
-  that the language forbids.
+- **Scope not modelled.** Package-scoped access has no representation at all, so members are
+  reachable that the language forbids.
+
+## Running it, and what to expect
+
+**Every conformance suite fails, and the failures are the findings.** Each test asks the model a
+question, asks the language's own compiler the same question, and reports every answer that differs.
+A green suite would mean the model agreed with the compiler about everything. These are not broken
+tests to fix before reading further; the assertion messages are the data, and each one names the two
+answers and the stored type that produced them.
+
+The exception is the Java column, which is the control and nearly green: three facts across
+twenty-three sources. The other columns are readable because of it.
+
+```
+./gradlew :rewrite-java:test   --tests 'org.openrewrite.java.JavaRelationConformanceTest'
+./gradlew :rewrite-go:test     --tests 'org.openrewrite.golang.GoRelationConformanceTest'
+./gradlew :rewrite-kotlin:test --tests 'org.openrewrite.kotlin.KotlinRelationConformanceTest'
+./gradlew :rewrite-scala:test  --tests 'org.openrewrite.scala.ScalaRelationConformanceTest'
+./gradlew :rewrite-csharp:integTest     --tests 'org.openrewrite.csharp.CSharpRelationConformanceTest'
+./gradlew :rewrite-javascript:integTest --tests 'org.openrewrite.javascript.TypeScriptRelationConformanceTest'
+./gradlew :rewrite-python:integTest     --tests 'org.openrewrite.python.PythonRelationConformanceTest'
+```
+
+Each corpus lives beside its column, under
+`rewrite-<language>/src/test/resources/testdata/relation-conformance/`. A source names the
+capabilities it exercises in a `// cells:` header, and a per-language test holds those claims against
+`doc/type-conformance-cells.tsv` so a capability that is neither exercised nor declared fails the
+build rather than going unasked.
+
+Five of the seven keep the compiler's answers in a golden beside each source, regenerated by the
+language's own side and read by the Java side — a cache of what the compiler said, not an
+expectation anyone wrote down. Kotlin and Scala need none, because their compiler and the model run
+in the same process and can be asked directly. The generators that produce goldens also assert that
+every source compiles, after a missing import in one C# source was read as a model defect and had
+to be retracted.
+
+This branch is not proposed for merging. The suites are red by construction, and nothing here is
+intended to land as-is.
 
 ## What was found
 
-Each of these is a place the parse had the compiler's answer and did not keep it, or kept it on a
-node whose rules are not the language's. They are listed before the method because they are the
-point; the columns below give each one its measurement, and `doc/type-conformance-cells.tsv` ties
-them to the capability they belong to.
+Each of these is a place where the parse had the compiler's answer and did not keep it, or kept it
+on a node whose rules belong to Java. They come before the method because they are the point. The
+per-language columns below give each one its measurement, and `doc/type-conformance-cells.tsv` ties
+them back to the capability they belong to.
 
-**Nullability is dropped at the boundary into the type system.** `val nonNull: String` and
-`val nullable: String?` are given the *same* `JavaType`. The distinction is parsed and kept — as a
-`J.NullableType` in the tree, which is why the `?` prints back exactly — and the type system never
-sees it, so `isAssignableTo` answers about `kotlin.String` for both. 134 facts in the Kotlin column.
-`moderneinc/rewrite-nullability` exists partly because of this: a path-sensitive null-flow analysis
-that re-derives from `?.`, `!!` and `?:` what the Kotlin type already said.
+### Nullability is dropped at the boundary into the type system
 
-**`JavaType.Primitive` is an enum, so `int` is one object shared by every language parsed.** Java's
-`int` is not a type with members; Scala's `Int` is a class below `Any` with `toString`; C#'s `int`
-is a struct implementing `INumberBase<int>`. All three are the same constant, and there is nowhere
-to write the difference or to write it per language. A pattern for `kotlin.Byte` or `scala.Int`
-reaches nothing at all, by the language's name or the stored one.
+`val nonNull: String` and `val nullable: String?` get the *same* `JavaType`. The distinction is
+parsed and it is kept, as a `J.NullableType` in the tree, which is why the `?` prints back exactly.
+The type system never sees it, so `isAssignableTo` answers about `kotlin.String` in both cases. That
+accounts for 134 facts in the Kotlin column.
 
-**Scala's top type is stored as Java's.** `scala.Any` is recorded as `java.lang.Object`, so the
-language's own name for it reaches nothing and Java's name reaches it.
+`moderneinc/rewrite-nullability` exists partly because of this. It is a path-sensitive null-flow
+analysis that re-derives from `?.`, `!!` and `?:` what the Kotlin type already said.
 
-**Go's nil is not Java's null.** Java's null type sits below every reference type; Go admits nil for
-a pointer, slice, map, channel, function and interface and refuses it everywhere else. 200 facts,
-and the predicate quantifies over a different set rather than being wrong case by case.
+### `JavaType.Primitive` is an enum, so `int` is one object shared by every language parsed
 
-**Go's interface satisfaction is structural and the model's is declared.** A Go type satisfies an
-interface by having its methods. Promotion through embedding is the harder half: members must flow
-along an edge that assignability must not follow, which no arrangement of Java's nodes expresses.
+Java's `int` is not a type with members. Scala's `Int` is a class below `Any`, and has `toString`.
+C#'s `int` is a struct implementing `INumberBase<int>`. All three are the same enum constant. There
+is nowhere to write the difference, and nowhere to write it per language. A pattern for
+`kotlin.Byte` or `scala.Int` reaches nothing at all, whether it uses the language's name or the one
+the parse stored.
 
-**Go's pointer-ness is lost.** `*Store` and `Store` are one stored type, and a pointer's component
-is dropped because there is no pointer node.
+### Scala's top type is stored as Java's
 
-**Kotlin drops the properties a primary constructor declares.** `class Bounded<T>(val held: T)` is
-stored with an empty member list; the same property written in the class body is recorded. 21 facts.
+`scala.Any` is recorded as `java.lang.Object`. The language's own name for it reaches nothing, and
+Java's name reaches it.
 
-**Java's own erasure rule is not implemented.** A raw `List` converts to `List<String>` for javac,
-by the unchecked conversion the JLS admits because erasure leaves nothing to check. The model
-refuses it — two of the three facts in the control column — and the same rule is meaningless in C#,
-where `List<int>` and `List<string>` are distinct at run time.
+### Go's nil is not Java's null
 
-**A type in no package named as a `java.lang` type cannot be addressed.** `TypeMatcher` rewrites an
-unqualified pattern to `java.lang.<name>` whenever one exists, so a source-declared `Readable`,
-`Number`, `Iterable` or `Record` is unreachable, and which names are affected is not predictable
-from the JDK because the list consulted is partial.
+Java's null type sits below every reference type. Go admits nil for a pointer, slice, map, channel,
+function and interface, and refuses it everywhere else. 200 facts come from that, and the
+predicate quantifies over a different set rather than getting individual cases wrong.
 
-**Kinds with nowhere to live.** A Go pointer, map and channel; a C# tuple, pointer, `dynamic` and
-any nullable annotation; a TypeScript union, tuple, literal type, `any`, `unknown` and `never`; a
-Scala value class, union, literal type and singleton; a Kotlin nullable type and a flexible platform
-type. Python is the exception that shows the constraint is representational: its parser reuses
-`JavaType.MultiCatch`, Java's node for a multicatch parameter, to hold a union — so a union is
-storable there and in no other column.
+### Go's interface satisfaction is structural and the model's is declared
+
+A Go type satisfies an interface by having its methods. Promotion through embedding is the harder
+half: members have to flow along an edge that assignability must not follow, and no arrangement of
+Java's nodes expresses that.
+
+### Go's pointer-ness is lost
+
+`*Store` and `Store` are one stored type, and a pointer's component gets dropped because there is no
+pointer node to hold it.
+
+### Kotlin drops the properties a primary constructor declares
+
+`class Bounded<T>(val held: T)` is stored with an empty member list. Write the same property in the
+class body and it is recorded. 21 facts.
+
+### Java's own erasure rule is not implemented
+
+A raw `List` converts to `List<String>` for javac, by the unchecked conversion the JLS admits
+because erasure leaves nothing to check. The model refuses it, which is two of the three facts in
+the control column. The same rule is meaningless in C#, where `List<int>` and `List<string>` stay
+distinct at run time.
+
+### A type in no package, named as a `java.lang` type, cannot be addressed
+
+`TypeMatcher` rewrites an unqualified pattern to `java.lang.<name>` whenever such a type exists. So
+a source-declared `Readable`, `Number`, `Iterable` or `Record` is unreachable. Which names this
+affects is not predictable from the JDK, because the list it consults is partial.
+
+### Kinds with nowhere to live
+
+A Go pointer, map and channel. A C# tuple, pointer, `dynamic`, and any nullable annotation. A
+TypeScript union, tuple, literal type, `any`, `unknown` and `never`. A Scala value class, union,
+literal type and singleton. A Kotlin nullable type and a flexible platform type.
+
+Python is the exception, and it shows the constraint is representational rather than linguistic. Its
+parser reuses `JavaType.MultiCatch`, which is Java's node for a multicatch parameter, to hold a
+union. A union is storable there and in no other column.
 
 ## Which capabilities are covered
 
@@ -402,8 +457,8 @@ checker and to nothing for the model.
 the model is the mapping onto `JavaType` and not two checkers disagreeing — which is why mypy was
 not used. It exposes no predicate, only diagnostics, so each question is asked by writing the code
 that would answer it and reading what the checker reports: an annotated assignment for
-assignability, an annotated `None` for nullability, an attribute access for resolution. That is the
-question the language itself asks.
+assignability, an annotated `None` for nullability, an attribute access for resolution. Those
+are the questions the language itself asks.
 
 Each probe line annotates a fresh variable with a declaration's own annotation text rather than
 assigning to the declaration, since assigning to it would narrow its type for every line that
@@ -563,9 +618,9 @@ only reach so far. The number to expect from more work is larger, not smaller.
 
 **673 facts rest on a type the parse recorded faithfully and are still answered wrongly.** No fix to
 a mapper reaches them: the type is right and the rules attached to the node holding it are Java's.
-That is the number the argument rests on, and the control column is what makes it readable — Java's
-own three facts are in the same bucket, which is correct, because for Java the rule is Java's and
-the three are ordinary defects in applying it.
+The argument rests on that number, and the control column is what makes it readable. Java's own
+three facts land in the same bucket, which is right: for Java the rule is Java's, and the three
+are ordinary defects in applying it.
 
 **The columns divide into two kinds, which the totals had hidden.** Go's divergences are
 overwhelmingly rules applied to faithfully stored types: 329 of 399. Scala's are overwhelmingly types
@@ -583,12 +638,13 @@ hold a union — so a union is storable there and nowhere else.
 
 ## What a recipe can address
 
-`TypeUtils` answers questions, but a recipe reaches a type or a method through a pattern — a
-`TypeMatcher`, which is what `FindTypes` and `ChangeType` are built on, or a `MethodMatcher`. The
-pattern is a fully qualified name, and the author writes it after reading the language, not after
-reading the model. So the question is whether a pattern built from the compiler's own name reaches
-what the parse stored. This is the one question with no compiler to disagree with: the oracle is the
-compiler's names, and the claim under test is that a pattern written from them arrives.
+`TypeUtils` answers questions, but a recipe reaches a type or a method through a pattern. That
+means a `TypeMatcher`, which `FindTypes` and `ChangeType` are built on, or a `MethodMatcher`. The
+pattern is a fully qualified name, and whoever writes it has been reading the language, not the
+model. So: does a pattern built from the compiler's own name reach what the parse stored?
+
+No compiler disagrees with anything here. The oracle is the compiler's names, and the claim under
+test is that a pattern written from them arrives.
 
 | | `TypeMatcher` reaches nothing | `MethodMatcher` reaches nothing |
 |---|---|---|
@@ -645,8 +701,8 @@ if (TypeUtils.findQualifiedJavaLangTypeName(baseType) != null) {
 }
 ```
 
-That is a convenience for Java — a pattern can say `String` rather than `java.lang.String` — applied
-unconditionally. A type that genuinely has no package and is named `Readable`, `Iterable`,
+The rewrite is a convenience for Java, letting a pattern say `String` instead of
+`java.lang.String`, and it is applied unconditionally. A type that genuinely has no package and is named `Readable`, `Iterable`,
 `Comparable`, `Number`, `Record`, `Runnable`, `Character`, `Thread` or `Exception` is therefore
 unreachable: the pattern resolves to the JDK's type, matches nothing, and reports no error. The
 parser is the one `MethodMatcher` shares, so both are affected, which is why Scala's
@@ -727,28 +783,27 @@ generic container's subscript is read now.
 
 ### Recoverable is not the same as not a finding
 
-Two questions run through this document and it is easy to let the second answer the first.
+Two questions run through this document, and it is easy to let the second one answer the first.
 
-**Did the parse record what the compiler said?** That is a question about the parse, and it is
-answered by the parse. Kotlin's `String?` and `String` are given the same `JavaType`; the
-information was available — it is in the tree as a `J.NullableType` — and it was not put in the
-type. A Go pointer's pointee-ness is recorded and its pointer-ness is not. A property declared in a
-Kotlin primary constructor is left out of its class's member table. Each of those is a finding about
-the parse, complete without reference to anything downstream.
+The first is whether the parse recorded what the compiler said. That gets answered by the parse and
+nothing else. Kotlin's `String?` and `String` get the same `JavaType`, and the information was
+available: it sits in the tree as a `J.NullableType`. It just did not go into the type. A Go
+pointer's pointee-ness is recorded and its pointer-ness is not. A property declared in a Kotlin
+primary constructor is left out of its class's member table. Each of those is a finding about the
+parse, and complete without reference to anything downstream.
 
-**Who pays for it, and how?** A separate question, and not one that decides whether the finding is
-real. Where a consumer can re-derive the information from the syntax the cost is a duplicated
-analysis; where it cannot, the cost is an answer nothing can correct. Both are costs, and the first
-is easy to mistake for an absence of one.
+The second question is who pays, and how. Where a consumer can re-derive the information from the
+syntax, the cost is a duplicated analysis. Where it cannot, the cost is an answer nothing can
+correct. Both are costs, and the first kind is easy to mistake for no cost at all.
 
-`rewrite-nullability` is the case that makes it concrete. It is a library of path-sensitive
-null-flow analysis, a per-symbol nullability boundary model, and a recipe that reads `?.`, `!!`,
-`?:` and comparisons to null in order to infer what a Kotlin type already said and the model did
-not keep. It exists because the parse dropped nullability at the boundary into the type system.
-Nothing in it is a wrong edit, and all of it is work the type model could have made unnecessary.
+`rewrite-nullability` makes that concrete. It is a path-sensitive null-flow analysis with a
+per-symbol nullability boundary model, plus a recipe that reads `?.`, `!!`, `?:` and comparisons to
+null, all to infer what a Kotlin type already said and the model did not keep. It exists because
+the parse dropped nullability at the boundary into the type system. None of it is a wrong edit, and
+all of it is work the type model could have made unnecessary.
 
-So recoverability tells a reader what a finding costs, not whether to count it. Nothing in this
-document is a count of wrong edits, and the tables should not be read as one.
+Recoverability tells you what a finding costs. It does not tell you whether to count it. Nothing
+here is a count of wrong edits, and the tables should not be read as one.
 
 ### Where Kotlin's nullability actually lives
 
@@ -759,8 +814,8 @@ The thesis of this document is visible in one measurement. Two Kotlin declaratio
 
 **The same `JavaType` for both. The distinction lives entirely in the syntax node.** It is not lost
 in the parse — it is parsed, kept in the tree as a `J.NullableType`, and then dropped at the
-boundary into the type system, which is where the rules are. That is a sharper statement than the
-model being unable to represent nullability, and a better one: the information is present and the
+boundary into the type system, where the rules are. That puts it more precisely than saying the
+model cannot represent nullability, and more usefully: the information is present and the
 relation cannot see it, so `isAssignableTo` answers about `kotlin.String` in both cases. The 134
 null facts in the Kotlin column are that, counted.
 
@@ -790,13 +845,12 @@ to rebuild them.
 
 ### Whether the attribution is real
 
-Everything above rests on the model having recorded a type — the conformance facts because they ask
-it, and the recipe results because recipes act on it. If a mapper resolved a reference by matching
-its simple name against something in scope, instead of taking what the compiler resolved, then the
-attribution would be a plausible guess and both sets of results would be measuring the guess.
+Everything above rests on the model having recorded a type. The conformance facts ask it directly,
+and a recipe acts on it. Suppose a mapper resolved a reference by matching its simple name against
+whatever was in scope, instead of taking what the compiler resolved. The attribution would then be a
+plausible guess, and every result here would be measuring the guess.
 
-Two distinct types sharing a simple name separates the two, because a name lookup cannot tell them
-apart:
+Two distinct types that share a simple name tell the two apart, since a name lookup cannot:
 
 ```csharp
 namespace A { class Thing { } }
@@ -837,13 +891,13 @@ the parse recorded, and what the relation answers about it. Nothing is measured 
 Forty files in `rewrite-java` and `rewrite-static-analysis` decide with `TypeUtils.isAssignableTo`
 or `isOfType`, and more reach a type through `TypeMatcher`, `MethodMatcher` or `ChangeType`, so the
 consumers exist — but which findings a given migration would feel, and whether the cost falls as a
-missed edit or a duplicated analysis, is not established here. That is the work this document stops
-short of, and the one measurement most likely to change how it reads.
+missed edit or a duplicated analysis, is not established here. This document stops short of that
+work, and it is the one measurement most likely to change how the rest reads.
 
 Printing is the exception, and it is left alone because it is already covered: `RewriteTest` asserts
 of every source in the project that parsing and printing it returns the original text, with a
-failure message naming it a parser bug. That is thousands of tests, none of them here, and it is
-positive evidence for the half of the thesis this document claims holds.
+failure message naming it a parser bug. Thousands of tests, none of them mine, and positive
+evidence for the half of the thesis this document claims holds.
 
 **What a faithful shape still hides.** The correspondence between each language's kinds and the
 model's nodes is a documented judgement rather than a measurement, and more corpus is the work that
@@ -922,8 +976,8 @@ source, produces more facts — but three things hold across all of them.
 
 **Every column shows the same four consequences, and no column shows a fifth.** Identity collapse,
 a Java rule firing where the language rejects it, a peer relation with no Java edge, and scope
-unmodelled. That is what makes this one mechanism rather than a list of defects: six peers, four
-shapes, no remainder.
+unmodelled. Six peers, four shapes, no remainder, which is what makes this one mechanism rather
+than a list of defects.
 
 **Null is the largest single group in three of the six peers** — Go 200, Kotlin 134, Python 52 — and small in the other three for a reason worth separating. Scala keeps `Null` below `AnyRef` exactly as Java does, so Java's rule is Scala's. C# and TypeScript parse a loose source with their null strictness off, where the language itself admits null into a reference type, so there is little for the model to get wrong. Where a language's rule is Java's, or where the configuration in force makes it Java's, the model is right; where it differs, the model is wrong by the whole of the difference.
 
