@@ -1021,8 +1021,23 @@ public class Autodetect extends NamedStyles {
         List<String> packages = new ArrayList<>();
         List<int[]> importsBySourceFile = new ArrayList<>();
         // How many files have each count as the fewest classes (or static members) folded by one of their star imports
-        Map<Integer, Integer> filesByFoldedImports = new TreeMap<>();
-        Map<Integer, Integer> filesByFoldedStaticImports = new TreeMap<>();
+        TreeMap<Integer, Long> filesByFoldedImports = new TreeMap<>();
+        TreeMap<Integer, Long> filesByFoldedStaticImports = new TreeMap<>();
+
+        // Detectors serialized before the per-file counts only kept the minimum, so count it as one file
+        @JsonProperty("minimumFoldedImports")
+        private void setMinimumFoldedImports(int minimum) {
+            if (minimum != Integer.MAX_VALUE) {
+                filesByFoldedImports.merge(minimum, 1L, Long::sum);
+            }
+        }
+
+        @JsonProperty("minimumFoldedStaticImports")
+        private void setMinimumFoldedStaticImports(int minimum) {
+            if (minimum != Integer.MAX_VALUE) {
+                filesByFoldedStaticImports.merge(minimum, 1L, Long::sum);
+            }
+        }
 
         @JsonIgnore
         private @Nullable Map<String, Integer> packageIndices;
@@ -1068,24 +1083,21 @@ public class Autodetect extends NamedStyles {
                 }
                 importsBySourceFile.add(merged);
             }
-            other.filesByFoldedImports.forEach((count, files) -> filesByFoldedImports.merge(count, files, Integer::sum));
-            other.filesByFoldedStaticImports.forEach((count, files) -> filesByFoldedStaticImports.merge(count, files, Integer::sum));
+            other.filesByFoldedImports.forEach((count, files) ->
+                    filesByFoldedImports.merge(count, files, Long::sum));
+            other.filesByFoldedStaticImports.forEach((count, files) ->
+                    filesByFoldedStaticImports.merge(count, files, Long::sum));
         }
 
-        /// The count most files fold at, the lowest of those that tie. Unlike the minimum, one file that star imports
-        /// a package for a couple of its classes doesn't set the threshold for everyone. Files folding fewer get
-        /// unfolded, which leaves this count the most common among the remaining files, so detecting again after
-        /// `RemoveUnusedImports` gives the same threshold instead of creeping upwards.
-        static int mostCommonFoldedCount(Map<Integer, Integer> filesByCount) {
-            int mostCommon = Integer.MAX_VALUE;
-            int mostFiles = 0;
-            for (Map.Entry<Integer, Integer> entry : filesByCount.entrySet()) {
-                if (entry.getValue() > mostFiles || entry.getValue() == mostFiles && entry.getKey() < mostCommon) {
-                    mostCommon = entry.getKey();
-                    mostFiles = entry.getValue();
-                }
-            }
-            return mostCommon;
+        // The most common count rather than the minimum, so one file that star imports a package for a couple of
+        // its classes doesn't set the threshold for everyone. Files folding fewer get unfolded, which leaves this
+        // count the most common among the remaining files, so detecting again after `RemoveUnusedImports` gives
+        // the same threshold instead of creeping upwards.
+        static int mostCommonFoldedCount(Map<Integer, Long> filesByCount) {
+            return filesByCount.entrySet().stream()
+                    .max(MOST_FREQUENT_THEN_SMALLEST)
+                    .map(Map.Entry::getKey)
+                    .orElse(Integer.MAX_VALUE);
         }
 
         ImportLayoutStatistics aggregate() {
@@ -1223,10 +1235,10 @@ public class Autodetect extends NamedStyles {
                 }
             }
             if (fewestFoldedImports != Integer.MAX_VALUE) {
-                samples.filesByFoldedImports.merge(fewestFoldedImports, 1, Integer::sum);
+                samples.filesByFoldedImports.merge(fewestFoldedImports, 1L, Long::sum);
             }
             if (fewestFoldedStaticImports != Integer.MAX_VALUE) {
-                samples.filesByFoldedStaticImports.merge(fewestFoldedStaticImports, 1, Integer::sum);
+                samples.filesByFoldedStaticImports.merge(fewestFoldedStaticImports, 1L, Long::sum);
             }
 
             List<J.Import> imports = cu.getImports();
