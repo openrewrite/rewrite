@@ -1355,4 +1355,101 @@ class InlineMethodCallsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void noVarargsWithVarargsCallAsOtherArgumentResolvingToFixedArityOverloadIsSkipped() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(java.util.List, java.lang.Object...)",
+              "replacement(l, rest)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              import java.util.Arrays;
+              import java.util.List;
+
+              class Lib {
+                  void replacement(List<?> l) {
+                  }
+
+                  void replacement(List<?> l, Object... values) {
+                  }
+
+                  @Deprecated
+                  void old(List<?> l, Object... rest) {
+                      replacement(l, rest);
+                  }
+
+                  void usage() {
+                      old(Arrays.asList());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void singleVarargsElementPassedAsArrayIsSkipped() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(java.io.Serializable...)",
+              "replacement(rest)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              import java.io.Serializable;
+
+              class Lib {
+                  void replacement(Object... values) {
+                  }
+
+                  @Deprecated
+                  void old(Serializable... rest) {
+                      replacement(rest);
+                  }
+
+                  void usage() {
+                      old(new Object[]{"x"});
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void varargsAsParenthesizedLambdaBodyIsSkipped() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(java.lang.Object...)",
+              "replacement(() -> (rest))",
+              null,
+              null,
+              null)),
+          java(
+            """
+              import java.util.function.Supplier;
+
+              class Lib {
+                  void replacement(Supplier<Object[]> values) {
+                  }
+
+                  @Deprecated
+                  void old(Object... rest) {
+                      replacement(() -> (rest));
+                  }
+
+                  void usage() {
+                      old(1, 2);
+                  }
+              }
+              """
+          )
+        );
+    }
 }

@@ -124,10 +124,12 @@ public class InlineMethodCalls extends Recipe {
                 }
                 Set<String> importsSet = imports != null ? imports : emptySet();
                 Set<String> staticImportsSet = staticImports != null ? staticImports : emptySet();
-                Object[] parameters = createParameters(templateString, methodCall, methodType, arguments, spreadVarargs);
-                J applied = applyJavaTemplate(templateString, parameters, methodCall, getCursor(), importsSet, staticImportsSet, ctx);
-                if (spreadVarargs >= 0 &&
-                        !spreadsIntoVarargs(applied, methodType, arguments.subList(arguments.size() - spreadVarargs, arguments.size()))) {
+                Object[] parameters =
+                        createParameters(templateString, methodCall, methodType, arguments, spreadVarargs);
+                J applied = applyJavaTemplate(templateString, parameters, methodCall, getCursor(), importsSet,
+                        staticImportsSet, ctx);
+                if (spreadVarargs >= 0 && !spreadsIntoVarargs(applied, methodCall, methodType, arguments,
+                        arguments.subList(arguments.size() - spreadVarargs, arguments.size()))) {
                     return null;
                 }
                 removeAndAddImports(methodCall, importsSet, staticImportsSet);
@@ -135,15 +137,24 @@ public class InlineMethodCalls extends Recipe {
             }
 
             /// The original body passed the varargs array along, so each call now receiving its elements has to collect
-            /// them as its own varargs, of a type that array would have been accepted as, or it is another overload. With no elements there is nothing to trace, so every varargs call left without
-            /// varargs arguments is taken for one of them and their number has to match.
-            private boolean spreadsIntoVarargs(J applied, JavaType.Method methodType, List<Expression> spread) {
+            /// them as its own varargs, of a type that array would have been accepted as, or it is another overload.
+            /// With no elements there is nothing to trace, so every varargs call of the template left without varargs
+            /// arguments is taken for one of them and their number has to match.
+            private boolean spreadsIntoVarargs(J applied, MethodCall original, JavaType.Method methodType,
+                                               List<Expression> arguments, List<Expression> spread) {
                 List<String> parameterNames = methodType.getParameterNames();
                 int references = countReferences(replacement, parameterNames.get(parameterNames.size() - 1));
                 List<JavaType> parameterTypes = methodType.getParameterTypes();
                 JavaType varargsType = parameterTypes.get(parameterTypes.size() - 1);
                 int receivers = 0;
-                for (MethodCall call : collectMethodCalls(applied)) {
+                Set<UUID> substituted = new HashSet<>();
+                for (Expression argument : arguments) {
+                    substituted.add(argument.getId());
+                }
+                if (original instanceof J.MethodInvocation && ((J.MethodInvocation) original).getSelect() != null) {
+                    substituted.add(requireNonNull(((J.MethodInvocation) original).getSelect()).getId());
+                }
+                for (MethodCall call : collectTemplateMethodCalls(applied, substituted)) {
                     List<Expression> callArguments = withoutEmpty(call.getArguments());
                     boolean receives = spread.isEmpty() ?
                             collectsAsVarargs(call.getMethodType(), callArguments, spread, varargsType) :
@@ -164,16 +175,20 @@ public class InlineMethodCalls extends Recipe {
                     return false;
                 }
                 int varargsIndex = callType.getParameterTypes().size() - 1;
+                JavaType callVarargsType = callType.getParameterTypes().get(varargsIndex);
                 return callArguments.size() - spread.size() == varargsIndex &&
-                       TypeUtils.isAssignableTo(callType.getParameterTypes().get(varargsIndex), varargsType) &&
-                       (spread.isEmpty() || callArguments.get(varargsIndex).getId().equals(spread.get(0).getId()));
+                       TypeUtils.isAssignableTo(callVarargsType, varargsType) &&
+                       (spread.isEmpty() || callArguments.get(varargsIndex).getId().equals(spread.get(0).getId())) &&
+                       (spread.size() != 1 || !TypeUtils.isAssignableTo(callVarargsType, spread.get(0).getType()));
             }
 
-            private List<MethodCall> collectMethodCalls(J tree) {
+            private List<MethodCall> collectTemplateMethodCalls(J tree, Set<UUID> substituted) {
                 return new JavaVisitor<List<MethodCall>>() {
                     @Override
                     public J preVisit(J tree, List<MethodCall> calls) {
-                        if (tree instanceof MethodCall) {
+                        if (substituted.contains(tree.getId())) {
+                            stopAfterPreVisit();
+                        } else if (tree instanceof MethodCall) {
                             calls.add((MethodCall) tree);
                         }
                         return tree;
@@ -298,7 +313,8 @@ public class InlineMethodCalls extends Recipe {
                         .apply(cursor, methodCall.getCoordinates().replace(), parameters);
             }
 
-            private @Nullable String createTemplateString(MethodCall original, JavaType.Method methodType, int spreadVarargs) {
+            private @Nullable String createTemplateString(MethodCall original, JavaType.Method methodType,
+                                                          int spreadVarargs) {
                 String templateString;
                 List<String> placeholders = methodType.getParameterNames();
                 if (isConstructorToConstructor(original)) {
@@ -341,7 +357,8 @@ public class InlineMethodCalls extends Recipe {
                     lookup.put(originalParameterNames.get(i), arguments.get(i));
                 }
                 for (int i = 0; i < spreadVarargs; i++) {
-                    lookup.put(varargsPlaceholder(originalParameterNames.get(spreadFrom), i), arguments.get(spreadFrom + i));
+                    lookup.put(varargsPlaceholder(originalParameterNames.get(spreadFrom), i),
+                            arguments.get(spreadFrom + i));
                 }
                 List<Object> parameters = new ArrayList<>();
                 Matcher matcher = TEMPLATE_TOKEN.matcher(templateString);
@@ -423,7 +440,8 @@ public class InlineMethodCalls extends Recipe {
                         removePrecedingComma(result);
                     }
                     for (int i = 0; i < varargsCount; i++) {
-                        result.append(i == 0 ? "" : ", ").append(placeholder(varargsPlaceholder(reference, i), declared));
+                        result.append(i == 0 ? "" : ", ")
+                                .append(placeholder(varargsPlaceholder(reference, i), declared));
                     }
                 } else {
                     result.append(placeholder(reference, declared));
@@ -494,7 +512,7 @@ public class InlineMethodCalls extends Recipe {
             return false;
         }
         if (template.charAt(nameEnd) == '>') {
-            return true;
+            return nameEnd == 0 || template.charAt(nameEnd - 1) != '-';
         }
         if (!Character.isJavaIdentifierPart(template.charAt(nameEnd))) {
             return false;
