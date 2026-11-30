@@ -106,6 +106,12 @@ public class KotlinSubstitutions extends Substitutions {
 
     @Override
     protected String newPrimitiveParameter(String fqn, int index) {
+        if (JavaType.Primitive.Null.getKeyword().equals(fqn)) {
+            return "__P__./*__p" + index + "__*/p<kotlin.Nothing?>()";
+        }
+        if (JavaType.Primitive.Void.getKeyword().equals(fqn)) {
+            return newObjectParameter("kotlin.Unit", index);
+        }
         return newObjectParameter(fqn, index);
     }
 

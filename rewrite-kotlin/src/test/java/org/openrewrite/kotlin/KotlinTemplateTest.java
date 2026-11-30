@@ -1044,6 +1044,74 @@ class KotlinTemplateTest implements RewriteTest {
     }
 
     @Test
+    void nullLiteralParameter() {
+        List<String> stubs = new ArrayList<>();
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new KotlinVisitor<>() {
+              @Override
+              public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                  if (!"old".equals(method.getSimpleName())) {
+                      return super.visitMethodInvocation(method, ctx);
+                  }
+                  return KotlinTemplate.builder("java.util.Objects.equals(#{any()}, 0)")
+                    .doBeforeParseTemplate(stubs::add)
+                    .build()
+                    .apply(getCursor(), method.getCoordinates().replace(), method.getArguments().getFirst());
+              }
+          })),
+          kotlin(
+            """
+              fun old(s: String?) {}
+              fun test() {
+                  old(null)
+              }
+              """,
+            """
+              fun old(s: String?) {}
+              fun test() {
+                  java.util.Objects.equals(null, 0)
+              }
+              """
+          ));
+        assertThat(stubs).anyMatch(stub -> stub.contains("__P__./*__p0__*/p<kotlin.Nothing?>()"));
+    }
+
+    @Test
+    void unitParameter() {
+        List<String> stubs = new ArrayList<>();
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new KotlinVisitor<>() {
+              @Override
+              public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                  if (!"old".equals(method.getSimpleName())) {
+                      return super.visitMethodInvocation(method, ctx);
+                  }
+                  return KotlinTemplate.builder("#{any()}.hashCode()")
+                    .doBeforeParseTemplate(stubs::add)
+                    .build()
+                    .apply(getCursor(), method.getCoordinates().replace(), method.getArguments().getFirst());
+              }
+          })),
+          kotlin(
+            """
+              fun u() {}
+              fun old(a: Any) {}
+              fun test() {
+                  old(u())
+              }
+              """,
+            """
+              fun u() {}
+              fun old(a: Any) {}
+              fun test() {
+                  u().hashCode()
+              }
+              """
+          ));
+        assertThat(stubs).anyMatch(stub -> stub.contains("__P__./*__p0__*/p<kotlin.Unit>()"));
+    }
+
+    @Test
     void attributesAnyArrayPlaceholder() {
         List<String> stubs = new ArrayList<>();
         rewriteRun(
