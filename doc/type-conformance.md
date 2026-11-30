@@ -795,9 +795,25 @@ C#, TypeScript and Scala generators now assert it too, and their corpora are cle
 finding here rests on a source that does not compile. Go's generator type-checks already, and
 Python has no compiler to ask.
 
-That is the edit phase as measured: four recipes against five findings, in thirteen paired cases.
+**A Go pointer and its pointee are one thing to a recipe, which is the second false positive.** The
+column reports that a pointer holds no component, since the model stores the pointee's class
+directly. A search for the value's name marks both declarations, and marks the pointer twice:
+
+    var aValue   /*~~>*/Store
+    var aPointer /*~~>*/*/*~~>*/Store
+
+That costs more in Go than losing a component sounds. A `*Store` and a `Store` have different method
+sets — only the pointer carries pointer-receiver methods — and only the pointer admits nil. A
+migration written for one reaches the other, and a recipe counting occurrences counts the pointer
+twice.
+
+So two of the five probed findings cost an edit that should not happen rather than one that should,
+and both are in the same shape: the model collapsed a distinction the language makes, so a pattern
+naming one side reaches both. Scala's top type answering to `java.lang.Object` is the other.
+
+That is the edit phase as measured: four recipes against six findings, in fourteen paired cases.
 The lesson is the pairing rather than any count. A defect matters when a recipe consumes the part of
-the type that holds it; the same defect is invisible to one that does not; in one case the defect
+the type that holds it; the same defect is invisible to one that does not; in two cases the defect
 hands a recipe an edit it should not make; and in one case running the recipe showed there was no
 defect to begin with.
 Printing is left alone, since `RewriteTest` asserts that every source in the project parses and
