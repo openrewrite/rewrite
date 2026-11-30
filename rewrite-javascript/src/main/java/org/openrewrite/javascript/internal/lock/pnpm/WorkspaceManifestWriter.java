@@ -19,6 +19,8 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.internal.lock.EcmaScript;
 import org.openrewrite.javascript.internal.lock.JsError;
+import org.openrewrite.javascript.internal.lock.JsYaml;
+import org.openrewrite.javascript.internal.lock.JsYamlDumper;
 import org.openrewrite.javascript.internal.lock.YamlDocument;
 
 import java.util.ArrayList;
@@ -33,7 +35,8 @@ import java.util.Set;
 
 /**
  * Port of @pnpm/workspace.workspace-manifest-writer src/index.ts (pnpm 11.2.2, the release's writer otherwise): where
- * it puts a new key and its blank line.
+ * it puts a new key and its blank line; and of @pnpm/workspace.manifest-writer's writeManifestFile before 10.31.0,
+ * which writes the whole manifest anew with write-yaml-file.
  */
 public final class WorkspaceManifestWriter {
 
@@ -61,6 +64,52 @@ public final class WorkspaceManifestWriter {
     public WorkspaceManifestWriter(int release, @Nullable PnpmRelease installs) {
         this.release = release;
         this.installs = installs;
+    }
+
+    /**
+     * Whether the release writes the file anew from the manifest it read (pnpm 10 before 10.31.0), its comments and
+     * formatting not kept; {@link #read} and {@link #dump} then stand for {@link #write}.
+     */
+    public boolean rewritesTheFile() {
+        return installs != null && !patchesTheWorkspaceManifestDocument(installs);
+    }
+
+    /**
+     * {@code readWorkspaceManifest} as the release reads {@code text}, empty for an empty file; an
+     * {@link IllegalArgumentException} where pnpm rejects it.
+     */
+    public Map<String, @Nullable Object> read(String text) {
+        try {
+            Map<String, @Nullable Object> manifest = WorkspaceManifest.readWorkspaceManifest(text,
+                    requireInstalls());
+            return manifest == null ? new LinkedHashMap<>() : manifest;
+        } catch (PnpmError | JsYaml.YamlException e) {
+            throw new IllegalArgumentException("pnpm-workspace.yaml is not YAML pnpm reads: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * writeManifestFile: the manifest sorted where the release sorts it ({@code sortKeysByPriority}, packages first),
+     * dumped by write-yaml-file under the release's options.
+     */
+    public String dump(Map<String, @Nullable Object> manifest) {
+        PnpmRelease release = requireInstalls();
+        try {
+            Map<String, @Nullable Object> sorted = sortsTheWorkspaceManifest(release) ?
+                    KeySorting.sortKeysByPriority(Collections.singletonMap("packages", 0),
+                            sortsEveryLevelOfTheWorkspaceManifest(release), manifest) : manifest;
+            return JsYamlDumper.dump(sorted, separatesTheWorkspaceManifestPairsByBlankLines(release),
+                    bundlesJsYaml007(release) ? JsYamlDumper.Release.V0_0_7 : JsYamlDumper.Release.V0_0_9);
+        } catch (CannotKnow e) {
+            throw new IllegalArgumentException(e.getMessage(), e);
+        }
+    }
+
+    private PnpmRelease requireInstalls() {
+        if (installs == null) {
+            throw new IllegalStateException("pnpm 10's writer before 10.31.0 is asked of the release");
+        }
+        return installs;
     }
 
     /**
@@ -97,16 +146,16 @@ public final class WorkspaceManifestWriter {
                 Collections.emptyList());
     }
 
-    // the yaml that writes the numbers, asked of a release only for a number the releases write otherwise, which
-    // where its releases differ is no number written as pnpm writes it; without a release, pnpm 11.2.2's 2.9.0, and
-    // for pnpm 10's writer 2.8.3 (10.33.4 and later bundle 2.8.4, not told apart here)
+    // the yaml that writes the document, asked of a release only where the releases write otherwise, which where its
+    // releases differ is no document written as pnpm writes it; without a release, pnpm 11.2.2's 2.9.0, and for pnpm
+    // 10's writer 2.8.3 (10.33.4 and later bundle 2.8.4, not told apart here)
     private YamlDocument.Release yaml() {
         if (installs == null) {
             return release < 11 ? YamlDocument.Release.V2_8_3 : YamlDocument.Release.V2_9_0;
         }
         try {
             return installs.padsTheFractionDigitsOfANegativeNumber() ? YamlDocument.Release.V2_9_0 :
-                    YamlDocument.Release.V2_8_3;
+                    installs.writesNegativeZero() ? YamlDocument.Release.V2_8_3 : YamlDocument.Release.V2_8_1;
         } catch (CannotKnow e) {
             throw new IllegalArgumentException(e.getMessage(), e);
         }
@@ -185,6 +234,71 @@ public final class WorkspaceManifestWriter {
         }
     }
 
+    /**
+     * {@code updateWorkspaceManifest} patches the manifest into pnpm-workspace.yaml's document, its comments and
+     * formatting kept, from 10.31.0 (pnpm/pnpm#10402); before, write-yaml-file writes the whole manifest anew with
+     * js-yaml's dump.
+     */
+    private static boolean patchesTheWorkspaceManifestDocument(PnpmRelease release) {
+        return release.atLeast(10, 31, 0);
+    }
+
+    /**
+     * Before 10.31.0, write-yaml-file's dump of pnpm-workspace.yaml puts a blank line before each top-level pair
+     * ({@code blankLines}) in 10.8.0 to 10.9.x and from 10.12.0; 10.10.0 dropped it, and the writer
+     * {@code pnpm add} gained for catalogs took it again.
+     */
+    private static boolean separatesTheWorkspaceManifestPairsByBlankLines(PnpmRelease release) {
+        return release.atLeast(10, 12, 0) || release.atLeast(10, 8, 0) && !release.atLeast(10, 10, 0);
+    }
+
+    /**
+     * Before 10.31.0, the manifest is sorted before it is dumped ({@code sortKeysByPriority}, packages first) from
+     * 10.10.0 (pnpm/pnpm#9453); before, it is dumped in the order it was read in, a new key last.
+     */
+    private static boolean sortsTheWorkspaceManifest(PnpmRelease release) {
+        return release.atLeast(10, 10, 0);
+    }
+
+    /**
+     * That sort is {@code deep}, every level of the manifest, from 10.13.0 (pnpm/pnpm#9701); before, its top level
+     * alone.
+     */
+    private static boolean sortsEveryLevelOfTheWorkspaceManifest(PnpmRelease release) {
+        return release.atLeast(10, 13, 0);
+    }
+
+    /**
+     * pnpm bundles @zkochan/js-yaml 0.0.7 below 10.14.0, whose dump writes every {@code resolution} value on one
+     * line; from 10.14.0, 0.0.9 all but a {@code variations} or {@code binary} one.
+     */
+    private static boolean bundlesJsYaml007(PnpmRelease release) {
+        return !release.atLeast(10, 14, 0);
+    }
+
+    /**
+     * {@code pnpm add} and {@code pnpm update} write the catalog entries they add or update into
+     * pnpm-workspace.yaml from 10.12.0 (pnpm/pnpm#9484, addCatalogs); before, pnpm writes no catalog.
+     */
+    public static boolean writesCatalogEntries(PnpmRelease release) {
+        return release.atLeast(10, 12, 0);
+    }
+
+    /**
+     * An install applies {@code cleanupUnusedCatalogs} from 10.15.0 (pnpm/pnpm#9793); before, the setting is not
+     * read.
+     */
+    public static boolean cleansUpUnusedCatalogs(PnpmRelease release) {
+        return release.atLeast(10, 15, 0);
+    }
+
+    /**
+     * That cleanup over no projects removes nothing from 10.18.0 (pnpm/pnpm#10005); before, it removes every entry.
+     */
+    private static boolean keepsTheCatalogsOfNoProjects(PnpmRelease release) {
+        return release.atLeast(10, 18, 0);
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, @Nullable Object> asMap(Object value) {
         return (Map<String, @Nullable Object>) value;
@@ -194,8 +308,8 @@ public final class WorkspaceManifestWriter {
      * updateWorkspaceManifest's {@code cleanupUnusedCatalogs} over installDeps' allProjects, those of {@code projects}
      * (by directory, null unread) the manifest's packages match; true when it removed anything from {@code manifest}.
      */
-    public static boolean cleanupUnusedCatalogs(Map<String, @Nullable Object> manifest,
-                                                Map<String, @Nullable Map<String, @Nullable Object>> projects) {
+    public boolean cleanupUnusedCatalogs(Map<String, @Nullable Object> manifest,
+                                         Map<String, @Nullable Map<String, @Nullable Object>> projects) {
         List<Map<String, @Nullable Object>> allProjects = new ArrayList<>();
         for (String dir : FindPackages.workspaceProjects(manifest, projects.keySet())) {
             Map<String, @Nullable Object> project = projects.get(dir);
@@ -204,14 +318,17 @@ public final class WorkspaceManifestWriter {
             }
             allProjects.add(project);
         }
-        return removePackagesFromWorkspaceCatalog(manifest, allProjects);
+        return removePackagesFromWorkspaceCatalog(manifest, allProjects,
+                installs == null || keepsTheCatalogsOfNoProjects(installs));
     }
 
     @SuppressWarnings("unchecked")
     static boolean removePackagesFromWorkspaceCatalog(Map<String, @Nullable Object> manifest,
-                                                      List<Map<String, @Nullable Object>> packagesJson) {
+                                                      List<Map<String, @Nullable Object>> packagesJson,
+                                                      boolean keepsTheCatalogsOfNoProjects) {
         boolean shouldBeUpdated = false;
-        if (packagesJson.isEmpty() || manifest.get("catalog") == null && manifest.get("catalogs") == null) {
+        if (packagesJson.isEmpty() && keepsTheCatalogsOfNoProjects ||
+            manifest.get("catalog") == null && manifest.get("catalogs") == null) {
             return shouldBeUpdated;
         }
         Map<String, Set<Object>> packageReferences = new HashMap<>();

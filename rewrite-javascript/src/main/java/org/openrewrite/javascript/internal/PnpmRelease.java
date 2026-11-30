@@ -36,9 +36,11 @@ import static java.util.Objects.requireNonNull;
 public final class PnpmRelease {
 
     // each range's first and last release recorded with the same writes, and the pnpm 11 releases the engine
-    // reproduces, whose writes are the port's
-    private static final List<String> RECORDED = Arrays.asList("9.5.0 - 9.15.9", "10.32.1 - 10.34.6",
-            "10.34.9",
+    // reproduces, whose writes are the port's; pnpm 10 between them is 10.5.0, whose writer fails, and 10.5.1 to
+    // 10.7.1, whose js-yaml dump takes its default options
+    private static final List<String> RECORDED = Arrays.asList("9.5.0 - 9.15.9", "10.0.0 - 10.4.1",
+            "10.8.0 - 10.9.0", "10.10.0 - 10.11.1", "10.12.0 - 10.12.4", "10.13.0 - 10.14.0", "10.15.1 - 10.17.1",
+            "10.18.0 - 10.30.3", "10.32.0", "10.32.1 - 10.34.9",
             pnpm11Proven());
 
     private static String pnpm11Proven() {
@@ -58,9 +60,13 @@ public final class PnpmRelease {
     // the major whose pnpm-workspace.yaml writer the release runs
     private final int writes;
 
-    // the pnpm 11 release or range the engine reproduces, which its writer asks which yaml writes a number; null for
-    // a release before pnpm 11
+    // the pnpm 10 release or range, or the pnpm 11 one the engine reproduces, which its writer asks how it writes;
+    // null for pnpm 9
     private final org.openrewrite.javascript.internal.lock.pnpm.@Nullable PnpmRelease installs;
+
+    private final boolean readsWorkspaceSettings;
+    private final boolean writesCatalogEntries;
+    private final boolean cleansUpUnusedCatalogs;
 
     private PnpmRelease(String version, int major, @Nullable String declined) {
         this(version, major, declined, major, null);
@@ -73,6 +79,9 @@ public final class PnpmRelease {
         this.declined = declined;
         this.writes = writes;
         this.installs = installs;
+        this.readsWorkspaceSettings = installs != null && installs.readsSettingsFromWorkspaceManifest();
+        this.writesCatalogEntries = installs != null && WorkspaceManifestWriter.writesCatalogEntries(installs);
+        this.cleansUpUnusedCatalogs = installs != null && WorkspaceManifestWriter.cleansUpUnusedCatalogs(installs);
     }
 
     /**
@@ -110,11 +119,11 @@ public final class PnpmRelease {
                     NodeSemver.validRange(version, NodeSemver.Options.DEFAULT) != null &&
                     NodeSemver.subset(version, recorded, NodeSemver.Options.DEFAULT)) {
                 int major = Integer.parseInt(recorded.substring(0, recorded.indexOf('.')));
-                if (major == 11) {
+                if (major >= 10) {
                     // a pnpm 11 release before 11.0.6 writes pnpm-workspace.yaml as pnpm 10 does
                     try {
-                        org.openrewrite.javascript.internal.lock.pnpm.PnpmRelease installs =
-                                PnpmReleases.installs(version);
+                        org.openrewrite.javascript.internal.lock.pnpm.PnpmRelease installs = major == 10 ?
+                                PnpmReleases.writes(version) : PnpmReleases.installs(version);
                         return new PnpmRelease(version, major, null, installs.keepsTheWorkspaceManifestKeyOrder() ?
                                 11 : 10, installs);
                     } catch (CannotKnow e) {
@@ -161,17 +170,34 @@ public final class PnpmRelease {
     }
 
     /**
-     * The release's writer of pnpm-workspace.yaml; null when it is declined, or pnpm 9, which never writes the file.
+     * The release's writer of pnpm-workspace.yaml; null when it is declined, or one that reads no setting from the
+     * file and so never writes it (pnpm 9, pnpm 10 before 10.5.0).
      */
     public @Nullable WorkspaceManifestWriter writer() {
-        return declined != null || major == 9 ? null : new WorkspaceManifestWriter(writes, installs);
+        return declined != null || !readsWorkspaceSettings ? null : new WorkspaceManifestWriter(writes, installs);
     }
 
     /**
-     * Whether the release's installs apply {@code cleanupUnusedCatalogs}, which pnpm 9 does not have.
+     * The major whose rules say where the release reads an override: 9 for a release that reads none from
+     * pnpm-workspace.yaml (pnpm 10 before 10.5.0), as pnpm 9; -1 for one declined.
+     */
+    public int overrideRules() {
+        return major == 10 && declined == null && !readsWorkspaceSettings ? 9 : major;
+    }
+
+    /**
+     * Whether {@code pnpm add} and {@code pnpm update} write the catalog entries they add or update (pnpm 10 from
+     * 10.12.0); before, an updated entry is the recipe's own edit, and none is added.
+     */
+    public boolean writesCatalogEntries() {
+        return declined == null && writesCatalogEntries;
+    }
+
+    /**
+     * Whether the release's installs apply {@code cleanupUnusedCatalogs} (pnpm 10 from 10.15.0).
      */
     public boolean cleansUpUnusedCatalogs() {
-        return major >= 10 && declined == null;
+        return declined == null && cleansUpUnusedCatalogs;
     }
 
     /**

@@ -119,6 +119,31 @@ class NodeCatalogsTest {
           .isEqualTo(file("pnpm/catalog-cleanup-pnpm9/workspace").replace("wrappy: 1.0.2", "wrappy: 1.0.1"));
     }
 
+    // pnpm 10 before 10.12.0 writes no catalog: an updated entry is the recipe's own edit, of a file pnpm 10.11.1
+    // would dump anew, and none is added
+    @Test
+    void pnpm10BeforeAddCatalogsUpdatesAnEntryInPlaceAndAddsNone() {
+        NodeCatalogs.Pnpm catalogs = (NodeCatalogs.Pnpm) requireNonNull(NodeCatalogs.read(PackageManager.Pnpm,
+          yaml("packages:\n  - '*'\n# pinned\ncatalog:\n  wrappy: 1.0.1\n"), "{\"packageManager\":\"pnpm@10.11.1\"}"));
+        assertThat(catalogs.withEntry("default", "ms", "2.1.3")).isNull();
+        assertThat(edited(catalogs.withSpecifier("default", "wrappy", "1.0.2")))
+          .isEqualTo("packages:\n  - '*'\n# pinned\ncatalog:\n  wrappy: 1.0.2\n");
+    }
+
+    // cleanupUnusedCatalogs is read from 10.15.0; before 10.18.0 a cleanup over no projects removes every entry
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+      10.14.0 | packages:\\n  - .\\ncleanupUnusedCatalogs: true\\ncatalog:\\n  wrappy: 1.0.1\\n
+      10.17.1 | packages:\\n  - .\\n\\ncleanupUnusedCatalogs: true\\n
+      10.18.0 | packages:\\n  - .\\ncleanupUnusedCatalogs: true\\ncatalog:\\n  wrappy: 1.0.1\\n
+      """)
+    void pnpm10CleansUpAsItsReleaseDoes(String release, String expected) {
+        NodeCatalogs.Pnpm catalogs = (NodeCatalogs.Pnpm) requireNonNull(NodeCatalogs.read(PackageManager.Pnpm,
+          yaml("packages:\n  - .\ncleanupUnusedCatalogs: true\ncatalog:\n  wrappy: 1.0.1\n"),
+          "{\"packageManager\":\"pnpm@" + release + "\"}"));
+        assertThat(edited(catalogs.withoutUnused(projects(emptyList())))).isEqualTo(expected.replace("\\n", "\n"));
+    }
+
     // each range's first release and the one below it recorded (probes pnpm-releases, pnpm-writes-below); corepack
     // 0.35.0 refuses a range, recorded
     @ParameterizedTest
@@ -128,7 +153,8 @@ class NodeCatalogsTest {
       {"packageManager":"pnpm@12.0.0"}                                      | pnpm 12.0.0 is not
       {"packageManager":"pnpm@11.0.2"}                                      | pnpm 11.0.2 is not
       {"packageManager":"pnpm@10.31.0"}                                     | pnpm 10.31.0 is not
-      {"packageManager":"pnpm@10.0.0"}                                      | pnpm 10.0.0 is not
+      {"packageManager":"pnpm@10.7.1"}                                      | pnpm 10.7.1 is not
+      {"packageManager":"pnpm@10.5.0"}                                      | pnpm 10.5.0 is not
       {"packageManager":"pnpm@9.4.0"}                                       | pnpm 9.4.0 is not
       {"packageManager":"pnpm@8.15.9"}                                      | pnpm 8.15.9 is not
       """)

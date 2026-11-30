@@ -141,7 +141,7 @@ class RemoveDependencyCatalogTest implements RewriteTest {
             }
           }
           """;
-        String why = "cleanupUnusedCatalogs makes pnpm rewrite pnpm-workspace.yaml, and pnpm 10.0.0 is not a release " +
+        String why = "cleanupUnusedCatalogs makes pnpm rewrite pnpm-workspace.yaml, and pnpm 10.7.1 is not a release " +
           "whose writes are recorded (" + org.openrewrite.javascript.internal.PnpmRelease.recorded() +
           "), so this edit was not made";
         rewriteRun(
@@ -151,7 +151,7 @@ class RemoveDependencyCatalogTest implements RewriteTest {
           packageJson("""
             {
               "name": "root",
-              "packageManager": "pnpm@10.0.0"
+              "packageManager": "pnpm@10.7.1"
             }
             """, null, nodeResolutionResult(PackageManager.Pnpm)),
           packageJson(member, null, nodeResolutionResult(PackageManager.Pnpm), s -> s.path("packages/a/package.json")

@@ -26,7 +26,8 @@ import java.util.Set;
 
 /**
  * Port of @zkochan/js-yaml 0.0.11 lib/dumper.js {@code dump} under the options of pnpm 11.2.2's
- * {@code lockfileYamlDump}.
+ * {@code lockfileYamlDump}, and of 0.0.7 and 0.0.9 under those of pnpm 10's write-yaml-file writes of
+ * pnpm-workspace.yaml, which differ in {@code blankLines} alone.
  */
 public final class JsYamlDumper {
 
@@ -68,17 +69,38 @@ public final class JsYamlDumper {
                 "toString", "valueOf", "__proto__", "toLocaleString"));
     }
 
+    /**
+     * The @zkochan/js-yaml release, by what its dumper writes: 0.0.7 writes every {@code resolution} on one line,
+     * 0.0.9 and 0.0.11 all but a {@code variations} or {@code binary} one.
+     */
+    public enum Release {
+        V0_0_7, V0_0_9
+    }
+
+    private final boolean blankLines;
+    private final Release release;
     private @Nullable String tag;
     private @Nullable Object dump;
 
-    private JsYamlDumper() {
+    private JsYamlDumper(boolean blankLines, Release release) {
+        this.blankLines = blankLines;
+        this.release = release;
     }
 
     /**
      * {@code dump}: the YAML text of a value, or the empty string for one js-yaml skips ({@code undefined}).
      */
     public static String dump(@Nullable Object input) {
-        JsYamlDumper state = new JsYamlDumper();
+        return dump(input, true, Release.V0_0_9);
+    }
+
+    /**
+     * {@code dump} under {@code lineWidth: -1}, {@code noCompatMode}, {@code noRefs} and unsorted keys, a blank line
+     * before each pair of the top level (and of a mapping keyed packages, importers or snapshots) where
+     * {@code blankLines}, as {@code release} writes.
+     */
+    public static String dump(@Nullable Object input, boolean blankLines, Release release) {
+        JsYamlDumper state = new JsYamlDumper(blankLines, release);
         if (state.writeNode(0, input, true, true, false, false, null, false)) {
             return state.dump + "\n";
         }
@@ -485,17 +507,19 @@ public final class JsYamlDumper {
         if (dump instanceof Map) {
             Map<String, @Nullable Object> map = (Map<String, @Nullable Object>) dump;
             singleLineOnly = objectKey != null && (SINGLE_LINE_KEYS.contains(objectKey) ||
-                                                   "resolution".equals(objectKey) && !isVariationsOrBinary(map));
+                                                   "resolution".equals(objectKey) &&
+                                                   (release == Release.V0_0_7 || !isVariationsOrBinary(map)));
             if (block && !map.isEmpty() && !singleLineOnly) {
-                boolean doubleLine = "packages".equals(objectKey) || "importers".equals(objectKey) ||
-                                     "snapshots".equals(objectKey) || level == 0;
+                boolean doubleLine = blankLines && ("packages".equals(objectKey) || "importers".equals(objectKey) ||
+                                                    "snapshots".equals(objectKey) || level == 0);
                 writeBlockMapping(level, map, compact, doubleLine);
             } else {
                 writeFlowMapping(level, map, singleLineOnly);
             }
         } else if (dump instanceof List) {
             List<@Nullable Object> list = (List<@Nullable Object>) dump;
-            singleLineOnly = objectKey != null && SINGLE_LINE_KEYS.contains(objectKey);
+            singleLineOnly = objectKey != null && (SINGLE_LINE_KEYS.contains(objectKey) ||
+                                                   release == Release.V0_0_7 && "resolution".equals(objectKey));
             if (block && !list.isEmpty() && !singleLineOnly) {
                 writeBlockSequence(level, list, compact);
             } else {

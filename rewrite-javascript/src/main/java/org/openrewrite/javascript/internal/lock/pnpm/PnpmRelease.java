@@ -155,7 +155,7 @@ public final class PnpmRelease {
     /**
      * General settings in pnpm-workspace.yaml are read from 10.5.0; before, only packages and catalogs.
      */
-    boolean readsSettingsFromWorkspaceManifest() {
+    public boolean readsSettingsFromWorkspaceManifest() {
         return atLeast(10, 5, 0);
     }
 
@@ -1629,6 +1629,15 @@ public final class PnpmRelease {
      */
     boolean padsTheFractionDigitsOfANegativeNumber() {
         return atLeast(11, 0, 7);
+    }
+
+    /**
+     * updateWorkspaceManifest's yaml writes {@code -0} as it is, and no blank line after the key of an empty value
+     * that has no comment after it, from 10.32.1 (yaml 2.8.2); 10.31.0 and 10.32.0 bundle yaml 2.8.1, which writes
+     * {@code 0} and that blank line.
+     */
+    boolean writesNegativeZero() {
+        return atLeast(10, 32, 1);
     }
 
     // semver

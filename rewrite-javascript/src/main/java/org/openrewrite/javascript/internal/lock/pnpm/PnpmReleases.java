@@ -106,6 +106,14 @@ public final class PnpmReleases {
             throw new CannotKnow("what pnpm " + version + " writes, since the engine reproduces pnpm " +
                                  ranges(proven()));
         }
+        return writes(version);
+    }
+
+    /**
+     * The release {@code version} names, or the releases a range names, whether the engine reproduces them or not;
+     * asked only what they write beside the lock, which the recipes' recordings of those writes vouch for.
+     */
+    public static PnpmRelease writes(String version) {
         String exact = NodeSemver.valid(version, NodeSemver.Options.DEFAULT);
         if (exact != null) {
             return PnpmRelease.of(exact);
