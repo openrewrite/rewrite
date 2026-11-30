@@ -759,9 +759,41 @@ that needs the model to have remembered something the file does not repeat. That
 report the groups separately rather than to sum them, and a reason not to read any single fact as a
 consequence without naming the recipe.
 
-That is the edit phase as measured: four recipes against three findings, in seven paired cases. The
-lesson is the pairing rather than any count — a defect matters when a recipe consumes the part of the
-type that holds it, and the same defect is invisible to one that does not.
+### The two remaining findings, probed
+
+**Scala's top type answers to Java's name, which is the only false positive here.**
+
+| recipe | result |
+|---|---|
+| `FindTypes("scala.Any")` | nothing |
+| `FindTypes("java.lang.Object")` | marks `val anAny: Any = 1` |
+| `FindTypes("scala.Int")` | nothing |
+| `FindTypes("java.lang.String")` | marks the string |
+
+Every other finding in this document costs an edit that does not happen. This one can cost an edit
+that should not: a migration written for `java.lang.Object` and run over a Scala file reaches
+declarations whose author wrote `Any`, and whose recipe's author never meant to touch Scala at all.
+A value class behaves as Kotlin's does and is unreachable by any name.
+
+**C# holds two attributions of one piece of source, and they disagree.** A nested generic is stored
+as `Unknown` on the variable, so the conformance column reports it as having no type. A search for
+the type reaches it anyway and marks both levels:
+
+    /*~~>*/List</*~~>*/List<int>> nested;
+
+The variable's declared type and the nodes of the type expression naming `List` are attributed
+separately, and only the first is `Unknown`. A recipe walking the tree reads the second and works;
+a question asked of the variable reads the first and gets nothing. That is a different defect from a
+type that is simply absent — and a narrower, more exact statement than the column could make, since
+the column only ever asks the variable.
+
+It also qualifies every member and component fact in this document. Those are collected by asking a
+declaration for its type, which is the attribution a recipe may not be reading.
+
+That is the edit phase as measured: four recipes against five findings, in thirteen paired cases.
+The lesson is the pairing rather than any count. A defect matters when a recipe consumes the part of
+the type that holds it; the same defect is invisible to one that does not; and in one case the
+defect hands a recipe an edit it should not make.
 Printing is left alone, since `RewriteTest` asserts that every source in the project parses and
 prints back unchanged, which makes it the most heavily tested phase of the three.
 
