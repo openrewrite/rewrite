@@ -963,7 +963,7 @@ class InlineMethodCallsTest implements RewriteTest {
     }
 
     @Test
-    void varargsWithoutArgumentsBeforeOtherArgument() {
+    void varargsFollowedByAnotherArgumentIsSkipped() {
         rewriteRun(
           spec -> spec.recipe(new InlineMethodCalls(
               "Lib old(java.lang.String...)",
@@ -974,29 +974,16 @@ class InlineMethodCallsTest implements RewriteTest {
           java(
             """
               class Lib {
-                  void replacement(String... values) {
+                  void replacement(Object... values) {
                   }
 
                   @Deprecated
                   void old(String... rest) {
+                      replacement(rest, "end");
                   }
 
                   void usage() {
-                      old();
-                  }
-              }
-              """,
-            """
-              class Lib {
-                  void replacement(String... values) {
-                  }
-
-                  @Deprecated
-                  void old(String... rest) {
-                  }
-
-                  void usage() {
-                      replacement("end");
+                      old("x", "y");
                   }
               }
               """

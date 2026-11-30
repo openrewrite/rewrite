@@ -362,7 +362,7 @@ public class InlineMethodCalls extends Recipe {
                         return null;
                     }
                     if (varargsCount == 0) {
-                        copied = removeAdjacentComma(result, template, copied);
+                        removePrecedingComma(result);
                     }
                     for (int i = 0; i < varargsCount; i++) {
                         result.append(i == 0 ? "" : ", ").append(placeholder(varargsPlaceholder(reference, i), declared));
@@ -387,7 +387,7 @@ public class InlineMethodCalls extends Recipe {
         int before = skipWhitespaceBackwards(template, start - 1);
         int after = skipWhitespace(template, end);
         return before >= 0 && (template.charAt(before) == '(' || template.charAt(before) == ',') &&
-               after < template.length() && (template.charAt(after) == ')' || template.charAt(after) == ',') &&
+               after < template.length() && template.charAt(after) == ')' &&
                opensArgumentList(template, enclosingOpener(template, before));
     }
 
@@ -442,17 +442,14 @@ public class InlineMethodCalls extends Recipe {
         return i;
     }
 
-    private static int removeAdjacentComma(StringBuilder result, String template, int copied) {
+    private static void removePrecedingComma(StringBuilder result) {
         int end = result.length();
         while (end > 0 && Character.isWhitespace(result.charAt(end - 1))) {
             end--;
         }
         if (end > 0 && result.charAt(end - 1) == ',') {
             result.setLength(end - 1);
-            return copied;
         }
-        int next = skipWhitespace(template, copied);
-        return next < template.length() && template.charAt(next) == ',' ? skipWhitespace(template, next + 1) : copied;
     }
 
     private static int skipWhitespace(String s, int from) {
