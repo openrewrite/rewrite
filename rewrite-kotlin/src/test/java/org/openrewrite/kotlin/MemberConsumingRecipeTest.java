@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.SourceFile;
 import org.openrewrite.java.search.FindFields;
+import org.openrewrite.java.search.FindInheritedFields;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.test.RewriteTest;
@@ -123,6 +124,53 @@ class MemberConsumingRecipeTest implements RewriteTest {
         assertThat(members.get("Holder"))
                 .as("the same property declared in a class body is present")
                 .containsExactly("held");
+    }
+
+    /**
+     * An inherited member, which no syntax walk can recover: the subclass's own body holds no node
+     * for it, so {@code FindInheritedFields} walks the supertype chain and reads each ancestor's
+     * member table. That is the table the defect empties, and this is where it should be felt.
+     */
+    @Test
+    void findingAnInheritedPropertyDeclaredInAPrimaryConstructor() {
+        assertThat(inheritedFieldNames(
+                """
+                  open class Base(val held: String)
+
+                  class Derived : Base("")
+                  """))
+                .as("an inherited property the superclass declared in its primary constructor")
+                .isEmpty();
+    }
+
+    /**
+     * The same hierarchy with the property in the superclass body, where the table is populated.
+     * The difference between the two is the defect, and here a recipe does feel it.
+     */
+    @Test
+    void findingAnInheritedPropertyDeclaredInAClassBody() {
+        assertThat(inheritedFieldNames(
+                """
+                  open class Base {
+                      val held: String = ""
+                  }
+
+                  class Derived : Base()
+                  """))
+                .as("an inherited property the superclass declared in its body")
+                .containsExactly("held");
+    }
+
+    private static List<String> inheritedFieldNames(String source) {
+        SourceFile parsed = KotlinParser.builder().build()
+                .parse(new InMemoryExecutionContext(Throwable::printStackTrace), source)
+                .findFirst().orElseThrow();
+        List<String> names = new ArrayList<>();
+        for (JavaType.Variable field : FindInheritedFields.find((J) parsed, "kotlin.String")) {
+            names.add(field.getName());
+        }
+        names.sort(null);
+        return names;
     }
 
     private static Map<String, List<String>> membersOf(String source) {

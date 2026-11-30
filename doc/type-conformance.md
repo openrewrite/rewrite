@@ -741,18 +741,27 @@ That sorts the measurements by reach, and the sort is not even:
   every recipe that matches on it — `FindTypes` finds nothing by either name, and `ChangeType`
   renames nothing. The node is what a recipe matches against, so there is nowhere for it to recover
   the right answer from.
-- **A wrong table hanging off a type often does not.** Members and components are re-derivable from
-  the tree, and a recipe that re-derives them is unaffected. Something that reads the table —
-  resolving an inherited member, where syntax cannot answer — would be affected, and that has not
-  been measured.
+- **A wrong table reaches only what cannot re-derive it.** Members and components can be read off
+  the tree, and a recipe that reads them off the tree is unaffected. One that cannot is affected,
+  and an inherited member is the case that cannot: the subclass's own body holds no node for it, so
+  `FindInheritedFields` walks the supertype chain and reads each ancestor's member table.
 
-So the columns divide by likely consequence as well as by cause. The shape facts and the predicate
-facts are about the type on a node, which is the reaching kind. The member and component facts are
-about tables, which may not reach a user at all. That is a reason to report the groups separately
-rather than to sum them, and a reason not to read any single fact as a consequence.
+| recipe | what it consults | inherited from a primary constructor | from a class body |
+|---|---|---|---|
+| `FindFields` | the tree | found | found |
+| `FindInheritedFields` | the member table | **nothing** | found |
 
-That is the edit phase as measured: three recipes against three findings. The lesson is the pairing
-rather than any count — a defect matters when a recipe consumes the part of the type that holds it.
+So every group of facts here can reach a user, and which group reaches which recipe is the thing to
+know. The shape and predicate facts are about the type on a node, so any recipe matching on that
+node feels them. The member and component facts are about tables, so a recipe feels them exactly
+when it asks a question syntax cannot answer — inheritance, resolution through a hierarchy, anything
+that needs the model to have remembered something the file does not repeat. That is a reason to
+report the groups separately rather than to sum them, and a reason not to read any single fact as a
+consequence without naming the recipe.
+
+That is the edit phase as measured: four recipes against three findings, in seven paired cases. The
+lesson is the pairing rather than any count — a defect matters when a recipe consumes the part of the
+type that holds it, and the same defect is invisible to one that does not.
 Printing is left alone, since `RewriteTest` asserts that every source in the project parses and
 prints back unchanged, which makes it the most heavily tested phase of the three.
 
