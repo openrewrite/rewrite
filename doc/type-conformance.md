@@ -899,6 +899,46 @@ Kotlin 134, Python 52 — and none of it produced a demonstrated cost. The three
 small groups: how a type is named, and whether a member was recorded. Counting facts does not rank
 them, and nothing short of running a recipe did.
 
+### Which facts could reach a recipe at all
+
+A total is the wrong summary of this work, and the reason is structural rather than a matter of
+luck. A fact is a wrong answer from some API, and whether a user ever feels it depends on whether
+recipes ask that API. Sorting the facts by which one they are about:
+
+| what the fact is about | facts | which recipes could feel it |
+|---|---|---|
+| identity and name | 391 | any type-matched recipe — `FindTypes`, `ChangeType`, the matchers |
+| the subtyping predicate | 903 | only a recipe that reasons about assignability |
+| member tables | 109 | only a recipe resolving through a hierarchy |
+
+| | identity and name | subtyping predicate | member tables |
+|---|---|---|---|
+| Java (control) | 1 | 2 | 0 |
+| Go | 43 | 322 | 37 |
+| Kotlin | 91 | 236 | 28 |
+| Scala | 82 | 43 | 13 |
+| TypeScript | 66 | 117 | 21 |
+| Python | 63 | 125 | 4 |
+| C# | 45 | 58 | 6 |
+
+**All three demonstrated costs come from the first row.** How a type is named is what `TypeMatcher`,
+`MethodMatcher`, `ChangeType` and `FindTypes` all consult, so a wrong name there is felt by the
+most ordinary recipes there are.
+
+**The largest row is the one almost nothing asks.** `TypeUtils.isAssignableTo` and `isOfType` are
+public and a recipe may call them, but few do, and that is why Go's 200 nil facts and Kotlin's 134
+produced no demonstrated cost. Not luck: the question is rarely asked. Those facts are the strongest
+evidence for the argument about the model — a single relation cannot hold two languages' rules — and
+the weakest evidence about what a migration would do today.
+
+**The smallest row is felt exactly when syntax cannot answer**, which is what the inherited-member
+case showed.
+
+So the reading to avoid is that there are a thousand-odd problems of equal weight. There is one
+mechanism, measured many times over, and a partition of its consequences by which API carries them.
+The first row is where a user is reached, the second is where the argument is strongest, and they
+are not the same facts.
+
 ## Not yet measured
 
 **Editing, past two recipes.** Two recipes have been run against two findings, which is enough to
