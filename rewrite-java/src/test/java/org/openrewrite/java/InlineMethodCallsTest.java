@@ -22,6 +22,7 @@ import org.openrewrite.test.TypeValidation;
 
 import java.util.Set;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.openrewrite.java.Assertions.java;
 
 class InlineMethodCallsTest implements RewriteTest {
@@ -828,5 +829,95 @@ class InlineMethodCallsTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void constructorDelegationViaThis() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new InlineMethodCalls(
+              "com.lib.Visitor <constructor>(java.lang.String, java.lang.Object)",
+              "this(style, null, null, stopAfter)",
+              Set.of("com.lib.Visitor"),
+              null,
+              null),
+            new InlineMethodCalls(
+              "com.lib.Visitor <constructor>(java.lang.String, java.lang.Integer, java.lang.Integer, java.lang.Object)",
+              "this(style, initPad, iterPad, Locale.getDefault(), stopAfter)",
+              Set.of("com.lib.Visitor", "java.util.Locale"),
+              null,
+              null)),
+          java(
+            """
+              package com.lib;
+
+              import java.util.Locale;
+
+              public class Visitor {
+                  @Deprecated
+                  public Visitor(String style, Object stopAfter) {
+                      this(style, null, null, stopAfter);
+                  }
+
+                  @Deprecated
+                  public Visitor(String style, Integer initPad, Integer iterPad, Object stopAfter) {
+                      this(style, initPad, iterPad, Locale.getDefault(), stopAfter);
+                  }
+
+                  public Visitor(String style, Integer initPad, Integer iterPad, Locale locale, Object stopAfter) {
+                  }
+              }
+              """,
+            """
+              package com.lib;
+
+              import java.util.Locale;
+
+              public class Visitor {
+                  @Deprecated
+                  public Visitor(String style, Object stopAfter) {
+                      this(style, null, null, Locale.getDefault(), stopAfter);
+                  }
+
+                  @Deprecated
+                  public Visitor(String style, Integer initPad, Integer iterPad, Object stopAfter) {
+                      this(style, initPad, iterPad, Locale.getDefault(), stopAfter);
+                  }
+
+                  public Visitor(String style, Integer initPad, Integer iterPad, Locale locale, Object stopAfter) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void placeholderWithoutArgumentFailsWithItsName() {
+        assertThatThrownBy(() -> rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(java.lang.String)",
+              "replacement(#{label:any(java.lang.String)}, name)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  void replacement(String value, String label) {
+                  }
+
+                  @Deprecated
+                  void old(String name) {
+                      replacement(name, name);
+                  }
+
+                  void usage() {
+                      old("x");
+                  }
+              }
+              """
+          )
+        )).hasStackTraceContaining("Placeholder `label` in replacement");
     }
 }
