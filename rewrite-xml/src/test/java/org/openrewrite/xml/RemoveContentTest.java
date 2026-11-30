@@ -199,10 +199,10 @@ class RemoveContentTest implements RewriteTest {
           spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
               @Override
               public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
-                  doAfterVisit(new RemoveContentVisitor<>(requireNonNull(x.getRoot().getContent()).get(1), false, true));
+                  x.getRoot().getChild("version").ifPresent(version -> doAfterVisit(new RemoveContentVisitor<>(version, false, true)));
                   return super.visitDocument(x, ctx);
               }
-          }).withMaxCycles(1)),
+          })),
           xml(
             """
               <dependency>
@@ -227,10 +227,10 @@ class RemoveContentTest implements RewriteTest {
           spec -> spec.recipe(toRecipe(() -> new XmlVisitor<>() {
               @Override
               public Xml visitDocument(Xml.Document x, ExecutionContext ctx) {
-                  doAfterVisit(new RemoveContentVisitor<>(requireNonNull(x.getRoot().getContent()).get(1), false, true));
+                  x.getRoot().getChild("version").ifPresent(version -> doAfterVisit(new RemoveContentVisitor<>(version, false, true)));
                   return super.visitDocument(x, ctx);
               }
-          }).withMaxCycles(1)),
+          })),
           xml(
             """
               <dependency>
