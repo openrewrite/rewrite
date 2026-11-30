@@ -650,13 +650,7 @@ public class Autodetect extends NamedStyles {
             List<Integer> sequence = new ArrayList<>(imports.length);
             int previous = -1;
             for (int anImport : imports) {
-                String pattern = pkgToBlockPattern.getOrDefault(packageKeys[ImportLayoutSamples.packageIndex(anImport)], "");
-                Integer patternId = blockPatternIds.get(pattern);
-                if (patternId == null) {
-                    patternId = blockPatterns.size();
-                    blockPatternIds.put(pattern, patternId);
-                    blockPatterns.add(pattern);
-                }
+                int patternId = blockPatternId(pkgToBlockPattern.getOrDefault(packageKeys[ImportLayoutSamples.packageIndex(anImport)], ""));
                 boolean blankLineBefore = ImportLayoutSamples.isBlankLineBefore(anImport);
                 int element = patternId << 2 | (ImportLayoutSamples.isStatic(anImport) ? 2 : 0) | (blankLineBefore ? 1 : 0);
                 if (previous < 0 || blankLineBefore || element >>> 1 != previous >>> 1) {
@@ -665,6 +659,13 @@ public class Autodetect extends NamedStyles {
                 }
             }
             filesByImportSequence.merge(sequence, 1, Integer::sum);
+        }
+
+        private int blockPatternId(String pattern) {
+            return blockPatternIds.computeIfAbsent(pattern, p -> {
+                blockPatterns.add(p);
+                return blockPatterns.size() - 1;
+            });
         }
 
         public boolean isStaticImportsAtBot() {
@@ -701,7 +702,9 @@ public class Autodetect extends NamedStyles {
         }
 
         /// The number of files whose imports already sit in the layout's block order, with a blank line exactly where
-        /// the layout separates two blocks. Sorting within a block is the same under every layout, so it is ignored.
+        /// the layout separates two blocks. Within a block, patterns must come in sorted order, since a layout that
+        /// merges two patterns into one block sorts them together. Sorting within a pattern is the same under every
+        /// layout, so it is ignored.
         private int filesFollowing(ImportLayoutStyle style) {
             List<ImportLayoutStyle.Block> layout = style.getLayout();
             int[] section = new int[layout.size()];
@@ -718,20 +721,23 @@ public class Autodetect extends NamedStyles {
             nextFile:
             for (Map.Entry<List<Integer>, Integer> file : filesByImportSequence.entrySet()) {
                 int previous = -1;
+                int previousPattern = -1;
                 for (int anImport : file.getKey()) {
                     int patternAndStatic = anImport >>> 1;
+                    int pattern = patternAndStatic >>> 1;
                     if (blockIndices[patternAndStatic] == Integer.MIN_VALUE) {
                         blockIndices[patternAndStatic] = blockIndex(layout,
-                                blockPatterns.get(patternAndStatic >>> 1), (patternAndStatic & 1) != 0);
+                                blockPatterns.get(pattern), (patternAndStatic & 1) != 0);
                     }
                     int block = blockIndices[patternAndStatic];
-                    if (block < 0 || block < previous) {
+                    if (block < 0 || block < previous || block == previous && pattern < previousPattern) {
                         continue nextFile;
                     }
                     if (previous >= 0 && ((anImport & 1) != 0) != (section[block] != section[previous])) {
                         continue nextFile;
                     }
                     previous = block;
+                    previousPattern = pattern;
                 }
                 following += file.getValue();
             }
@@ -1108,6 +1114,9 @@ public class Autodetect extends NamedStyles {
             for (String prev : prevPackages) {
                 this.pkgToBlockPattern.put(prev, prevLCP + "*");
             }
+
+            // patterns cover runs of sorted packages, so numbering them in this order makes ids sort like their imports
+            pkgToBlockPattern.values().forEach(this::blockPatternId);
         }
 
         private String longestCommonPrefix(String pkg, @Nullable String lcp) {
