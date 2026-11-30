@@ -672,6 +672,50 @@ class AutodetectTest implements RewriteTest {
     }
 
     @Test
+    void oneFileFoldingFewClassesDoesNotSetStarImportThreshold() {
+        var cus = jp().parse(
+          """
+            import java.util.*;
+
+            class A {
+                List<Integer> l;
+                Set<Integer> s;
+                Map<Integer, Integer> m;
+                Collection<Integer> c;
+                LinkedHashMap<Integer, Integer> lhm;
+                HashSet<Integer> hs;
+            }
+            """,
+          """
+            import java.util.*;
+
+            class B {
+                List<Integer> l;
+                Set<Integer> s;
+                Map<Integer, Integer> m;
+                Collection<Integer> c;
+                LinkedHashMap<Integer, Integer> lhm;
+                HashSet<Integer> hs;
+            }
+            """,
+          """
+            import java.util.*;
+
+            class C {
+                List<Integer> l;
+                Map<Integer, Integer> m;
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
+
+        assertThat(importLayout.getClassCountToUseStarImport()).isEqualTo(6);
+    }
+
+    @Test
     void detectImportCounts() {
         var cus = jp().parse(
           """
@@ -2347,6 +2391,69 @@ class AutodetectTest implements RewriteTest {
                 var first = mapper.readValue(mapper.writeValueAsBytes(detector(sources.subList(0, 3))), Autodetect.Detector.class);
                 var second = mapper.readValue(mapper.writeValueAsBytes(detector(sources.subList(3, 5))), Autodetect.Detector.class);
                 assertSameStyles(first.merge(second), all);
+            }
+        }
+
+        @Test
+        void starImportThresholdsDoNotDependOnMergeOrderOrSerialization() throws Exception {
+            var starImports = jp().parse(
+              """
+                import java.util.*;
+
+                import static java.util.Collections.*;
+
+                class X {
+                    List<Integer> l = emptyList();
+                    Set<Integer> s = emptySet();
+                    Map<Integer, Integer> m = emptyMap();
+                    Collection<Integer> c = unmodifiableList(l);
+                    LinkedHashMap<Integer, Integer> lhm;
+                    HashSet<Integer> hs;
+                }
+                """,
+              """
+                import java.util.*;
+
+                import static java.util.Collections.*;
+
+                class Y {
+                    List<Integer> l = emptyList();
+                    Set<Integer> s = emptySet();
+                    Map<Integer, Integer> m = emptyMap();
+                    Collection<Integer> c = unmodifiableList(l);
+                    LinkedHashMap<Integer, Integer> lhm;
+                    HashSet<Integer> hs;
+                }
+                """,
+              """
+                import java.util.*;
+
+                import static java.util.Collections.*;
+
+                class Z {
+                    List<Integer> l = emptyList();
+                    Map<Integer, Integer> m;
+                }
+                """
+            ).toList();
+            for (ObjectMapper mapper : List.of(new ObjectMapper().findAndRegisterModules(), ObjectMappers.propertyBasedMapper(null))) {
+                var x = mapper.writeValueAsBytes(detector(starImports.subList(0, 1)));
+                var y = mapper.writeValueAsBytes(detector(starImports.subList(1, 2)));
+                var z = mapper.writeValueAsBytes(detector(starImports.subList(2, 3)));
+
+                var zFirst = mapper.readValue(z, Autodetect.Detector.class)
+                  .merge(mapper.readValue(x, Autodetect.Detector.class))
+                  .merge(mapper.readValue(y, Autodetect.Detector.class));
+                var zLast = mapper.readValue(x, Autodetect.Detector.class)
+                  .merge(mapper.readValue(y, Autodetect.Detector.class))
+                  .merge(mapper.readValue(z, Autodetect.Detector.class));
+
+                for (var merged : List.of(zFirst, zLast)) {
+                    var importLayout = merged.build().getStyle(ImportLayoutStyle.class);
+                    assertThat(importLayout.getClassCountToUseStarImport()).isEqualTo(6);
+                    assertThat(importLayout.getNameCountToUseStarImport()).isEqualTo(4);
+                    assertSameStyles(merged, detector(starImports));
+                }
             }
         }
 
