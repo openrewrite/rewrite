@@ -366,7 +366,11 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         if (decision != null && !decision.withdrawn && (decision.manifestEdit != null || holdsCatalogEdits(p))) {
             Regeneration r = regeneration(ctx, p);
             Json.Document edited = sf instanceof Json.Document ? editOf(p).apply((Json.Document) sf) : null;
-            if (edited != null && edited != sf) {
+            if (edited != null && edited != sf && leftStale(p)) {
+                // the marker keeps recording what the lock holds, so a later cycle sees the manifest changed
+                Json.Document kept = edited.withMarkers(sf.getMarkers());
+                out = print(kept).equals(print(sf)) ? sf : kept;
+            } else if (edited != null && edited != sf) {
                 out = PackageJsonHelper.withResolvedDeps(PackageJsonHelper.refreshMarker(edited), r.result,
                         r.installs);
             }
@@ -384,6 +388,11 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         }
         left.put(p, print(out));
         return out;
+    }
+
+    private boolean leftStale(Path packageJson) {
+        Path lock = NodeDependencyScan.lockFor(scan, packageJson);
+        return lock != null && warnedStale.contains(lock);
     }
 
     private SourceFile visitLock(ExecutionContext ctx, SourceFile sf) {
@@ -527,7 +536,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         Deferrals deferrals = ctx.computeMessageIfAbsent(DEFERRED, k -> new Deferrals());
         deferrals.stale.put(lock, new Stale(new Deferral(rows, new LockFileRegeneration.Failure(
                 LockFileRegeneration.Kind.CANNOT_KNOW, LockFileRegeneration.Reason.RESOLUTION_REQUIRED, null, why)),
-                path, visiting == null ? null : visiting.getSourcePath(), why));
+                path, visiting == null ? null : visiting.getSourcePath(), why, ctx.getCycle()));
         // put, as a cycle's context keeps only the messages put in it for the run
         ctx.putMessage(DEFERRED, deferrals);
     }
@@ -630,6 +639,23 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     }
 
     /**
+     * Whether this cycle warned a lock stale that no recipe has regenerated since.
+     */
+    public static boolean staleThisCycle() {
+        ExecutionContext ctx = RecipeScheduler.currentContext();
+        Deferrals deferrals = ctx == null ? null : ctx.getMessage(DEFERRED);
+        if (deferrals == null) {
+            return false;
+        }
+        for (Stale stale : deferrals.stale.values()) {
+            if (!stale.regenerated && stale.cycle == ctx.getCycle()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Report the manifests left to a next cycle that the run ended before.
      */
     public static void reportUnresolvedDeferrals(ExecutionContext ctx) {
@@ -666,13 +692,15 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         final Path path;
         @Nullable Path warned;
         final String why;
+        final int cycle;
         boolean regenerated;
 
-        Stale(Deferral deferral, Path path, @Nullable Path warned, String why) {
+        Stale(Deferral deferral, Path path, @Nullable Path warned, String why, int cycle) {
             this.deferral = deferral;
             this.path = path;
             this.warned = warned;
             this.why = why;
+            this.cycle = cycle;
         }
     }
 
