@@ -925,11 +925,13 @@ recipes ask that API. Sorting the facts by which one they are about:
 `MethodMatcher`, `ChangeType` and `FindTypes` all consult, so a wrong name there is felt by the
 most ordinary recipes there are.
 
-**The largest row is the one almost nothing asks.** `TypeUtils.isAssignableTo` and `isOfType` are
-public and a recipe may call them, but few do, and that is why Go's 200 nil facts and Kotlin's 134
-produced no demonstrated cost. Not luck: the question is rarely asked. Those facts are the strongest
-evidence for the argument about the model — a single relation cannot hold two languages' rules — and
-the weakest evidence about what a migration would do today.
+**The largest row is the one almost nothing asks of the relation** — though not the one nothing
+needs. `TypeUtils.isAssignableTo` and `isOfType` are public and a recipe may call them, but few do,
+and that is why Go's 200 nil facts and Kotlin's 134 produced no demonstrated wrong edit. What a
+consumer that needs those semantics does instead is rebuild them from the syntax, which
+`rewrite-nullability` does at the scale of a product. So this row's cost is not a wrong edit but a
+duplicated analysis, and it is the strongest evidence for the argument about the model while being
+the weakest about what a migration would do today.
 
 **The smallest row is felt exactly when syntax cannot answer**, which is what the inherited-member
 case showed.
@@ -938,6 +940,44 @@ So the reading to avoid is that there are a thousand-odd problems of equal weigh
 mechanism, measured many times over, and a partition of its consequences by which API carries them.
 The first row is where a user is reached, the second is where the argument is strongest, and they
 are not the same facts.
+
+### Where Kotlin's nullability actually lives
+
+The thesis of this document is visible in one measurement. Two Kotlin declarations, parsed:
+
+    val nonNull: String = ""     JavaType = kotlin.String   type tree node = Identifier
+    val nullable: String? = null JavaType = kotlin.String   type tree node = NullableType
+
+**The same `JavaType` for both. The distinction lives entirely in the syntax node.** It is not lost
+in the parse — it is parsed, kept in the tree as a `J.NullableType`, and then dropped at the
+boundary into the type system, which is where the rules are. That is a sharper statement than the
+model being unable to represent nullability, and a better one: the information is present and the
+relation cannot see it, so `isAssignableTo` answers about `kotlin.String` in both cases. The 134
+null facts in the Kotlin column are that, counted.
+
+It also explains why print fidelity is unaffected. `J.NullableType` is what the printer emits the
+`?` from, so the source round-trips exactly while the type system is none the wiser. The syntax
+model stretches; the semantic model does not; and here they are holding two different answers about
+the same declaration.
+
+The marker that might have carried it into the semantic model, `org.openrewrite.kotlin.marker.IsNullable`,
+is deprecated and applied nowhere — its only remaining mention in the module is inside a test
+method's name.
+
+**A production recipe library already routes around this.** `moderneinc/rewrite-nullability` makes
+Java codebases null-safe, depends on `rewrite-kotlin`, and infers Java return nullability from how
+Kotlin code uses those returns. It needs exactly what the type model does not carry, and it reads
+the syntax instead: the `IsNullSafe` marker for `?.`, `K.Binary.Type.Elvis` for `?:`, the non-null
+assertion `!!`, and comparisons to null. Its own doc comment states the reason — a Java method
+returning a reference type "appears to Kotlin as a platform type (`String!`) of unknown
+nullability", so the call site is the only evidence available.
+
+That qualifies this document's claim that almost nothing asks the subtyping predicate. Something
+does need the answer, and rather than ask the relation it re-derives the answer from the tree. The
+pattern is the same one the member facts showed, now at the scale of a product: where the semantic
+model cannot answer, consumers read the syntax. Which means the cost of the largest group of facts
+here is not borne as wrong edits — it is borne as every consumer that needs those semantics having
+to rebuild them.
 
 ## Not yet measured
 
