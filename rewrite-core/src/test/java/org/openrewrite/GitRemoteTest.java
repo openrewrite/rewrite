@@ -72,6 +72,10 @@ class GitRemoteTest {
 
       https://scm.company.com:1234/very/long/context/path/org/repo.git, scm.company.com:1234/very/long/context/path, org/repo, org, repo
       git@scm.company.com:very/long/context/path/org/repo.git, scm.company.com/very/long/context/path, org/repo, org, repo
+
+      https://gitlab.company.com/group/subgroup/subergroup/repo.git, gitlab.company.com, group/subgroup/subergroup/repo, group/subgroup/subergroup, repo
+      git@gitlab.company.com:group/subgroup/subergroup/repo.git, gitlab.company.com, group/subgroup/subergroup/repo, group/subgroup/subergroup, repo
+      ssh://git@GitLab.company.com:2222/group/subgroup/repo.git, GitLab.company.com:2222, group/subgroup/repo, group/subgroup, repo
       """)
     void parseUnknownRemote(String cloneUrl, String expectedOrigin, String expectedPath, String expectedOrganization, String expectedRepositoryName) {
         GitRemote.Parser parser = new GitRemote.Parser();
