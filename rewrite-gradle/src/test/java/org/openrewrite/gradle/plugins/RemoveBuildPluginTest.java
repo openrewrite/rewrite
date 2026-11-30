@@ -434,6 +434,26 @@ class RemoveBuildPluginTest implements RewriteTest {
     }
 
     @Test
+    void keepPluginsBlockHoldingOnlyComments() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+          buildGradle(
+            """
+              plugins {
+                  id "com.jfrog.bintray" version "1.0"
+                  // id "maven-publish"
+              }
+              """,
+            """
+              plugins {
+                  // id "maven-publish"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void keepAlreadyEmptyPluginsBlock() {
         rewriteRun(
           spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),

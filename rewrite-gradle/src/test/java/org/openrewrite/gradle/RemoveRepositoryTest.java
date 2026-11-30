@@ -148,6 +148,25 @@ class RemoveRepositoryTest implements RewriteTest {
     }
 
     @Test
+    void keepRepositoriesHoldingOnlyComments() {
+        rewriteRun(
+          buildGradle(
+            """
+              repositories {
+                  jcenter()
+                  // mavenLocal()
+              }
+              """,
+            """
+              repositories {
+                  // mavenLocal()
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void keepAlreadyEmptyRepositories() {
         rewriteRun(
           buildGradle(

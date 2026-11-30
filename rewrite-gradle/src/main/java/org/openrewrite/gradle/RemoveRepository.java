@@ -44,7 +44,7 @@ public class RemoveRepository extends Recipe {
                 if (repository.equals(m.getSimpleName()) &&
                         isRepositoriesBlock(getCursor().getParentTreeCursor().firstEnclosing(J.MethodInvocation.class))) {
                     remove(m);
-                } else if (isRepositoriesBlock(m) && !isEmpty(method) && isEmpty(m)) {
+                } else if (!isEmptyRepositoriesBlock(method) && isEmptyRepositoriesBlock(m)) {
                     remove(m);
                 }
                 return m;
@@ -59,7 +59,11 @@ public class RemoveRepository extends Recipe {
                 ((J.Lambda) method.getArguments().get(0)).getBody() instanceof J.Block;
     }
 
-    private static boolean isEmpty(J.MethodInvocation repositories) {
-        return ((J.Block) ((J.Lambda) repositories.getArguments().get(0)).getBody()).getStatements().isEmpty();
+    private static boolean isEmptyRepositoriesBlock(J.MethodInvocation method) {
+        if (!isRepositoriesBlock(method)) {
+            return false;
+        }
+        J.Block body = (J.Block) ((J.Lambda) method.getArguments().get(0)).getBody();
+        return body.getStatements().isEmpty() && body.getEnd().getComments().isEmpty();
     }
 }
