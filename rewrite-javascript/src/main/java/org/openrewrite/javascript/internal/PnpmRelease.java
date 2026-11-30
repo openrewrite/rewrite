@@ -40,7 +40,7 @@ public final class PnpmRelease {
     // write the file through approve-builds alone, which writes as 10.7.1 does
     private static final List<String> RECORDED = Arrays.asList("9.5.0 - 9.15.9", "10.0.0 - 10.4.1",
             "10.5.1 - 10.7.1", "10.8.0 - 10.9.0", "10.10.0 - 10.11.1", "10.12.0 - 10.12.4", "10.13.0 - 10.14.0",
-            "10.15.1 - 10.17.1", "10.18.0 - 10.30.3", "10.32.0", "10.32.1 - 10.34.9",
+            "10.15.0 - 10.17.1", "10.18.0 - 10.30.3", "10.32.0", "10.32.1 - 10.34.9",
             pnpm11Proven());
 
     private static String pnpm11Proven() {

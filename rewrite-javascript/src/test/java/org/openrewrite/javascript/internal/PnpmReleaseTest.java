@@ -24,8 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Which pnpm releases the recipes write for: each range's first and last release recorded with the same writes
- * (pnpm-writes, the pnpm-releases probes), the release below each range recorded writing otherwise; a pnpm 10
- * release the engine does not reproduce (10.15.0) is declined.
+ * (pnpm-writes, the pnpm-releases probes), the release below each range recorded writing otherwise.
  */
 class PnpmReleaseTest {
 
@@ -47,6 +46,7 @@ class PnpmReleaseTest {
       10.12.4              | 10 | true  | true
       10.13.0              | 10 | true  | true
       10.14.0              | 10 | true  | true
+      10.15.0              | 10 | true  | true
       10.15.1              | 10 | true  | true
       10.17.1              | 10 | true  | true
       10.18.0              | 10 | true  | true
@@ -71,7 +71,6 @@ class PnpmReleaseTest {
       >=9                  | -1 | false | false
       9.4.0                | 9  | false | false
       10.5.0               | 10 | false | false
-      10.15.0              | 10 | false | false
       10.31.0              | 10 | false | false
       11.0.2               | 11 | false | false
       11.28.5              | 11 | false | false
@@ -116,6 +115,7 @@ class PnpmReleaseTest {
       10.11.1 | 10 | false | false
       10.12.0 | 10 | true  | false
       10.14.0 | 10 | true  | false
+      10.15.0 | 10 | true  | true
       10.15.1 | 10 | true  | true
       10.34.6 | 10 | true  | true
       11.2.2  | 11 | true  | true
