@@ -669,12 +669,57 @@ every element of a subscript, so `Annotated[str, "note"]` was read as holding tw
 generic container's subscript is read now.
 
 
-## What a recipe does with the answer
+### Recoverable is not the same as not a finding
+
+Two questions run through this document and it is easy to let the second answer the first.
+
+**Did the parse record what the compiler said?** That is a question about the parse, and it is
+answered by the parse. Kotlin's `String?` and `String` are given the same `JavaType`; the
+information was available — it is in the tree as a `J.NullableType` — and it was not put in the
+type. A Go pointer's pointee-ness is recorded and its pointer-ness is not. A property declared in a
+Kotlin primary constructor is left out of its class's member table. Each of those is a finding about
+the parse, complete without reference to anything downstream.
+
+**Who pays for it, and how?** That is what the recipe probes answer, and the answer is not whether
+the finding is real. Where a consumer can re-derive the information from the syntax, the cost is a
+duplicated analysis; where it cannot, the cost is a missing or wrong edit. Both are costs.
+
+The earlier sections slid from the second answer to the first — treating a defect a recipe routed
+around as a defect that did not matter. It does matter, and the cost is often the larger one.
+`rewrite-nullability` is the clearest case: a path-sensitive null-flow analysis, a per-symbol
+nullability boundary model, and a recipe that reads `?.`, `!!`, `?:` and null comparisons to infer
+what a Kotlin type already said and the model did not keep. That library exists because the parse
+dropped nullability at the boundary into the type system. Nothing in it is a wrong edit, and all of
+it is work the type model could have made unnecessary.
+
+So the parse findings stand on their own, and the recipe probes bound one specific claim — that a
+user's migration breaks today — rather than the findings themselves. The two should be read in that
+order, and the summary tables above should not be read as a count of wrong edits, which they never
+were.
+
+## What a recipe does with the answer, and what that calibrates
 
 Every measurement above compares an answer the relation gives. A recipe is what consumes those
-answers, and whether a wrong answer reaches the user depends on which path the recipe takes. Two
-findings were put to that test, and they came out opposite ways — which is the reason to run it
-rather than reason about it.
+answers, and whether a wrong answer reaches a user depends on which path the recipe takes.
+
+**This section is thin on purpose and should be read as a bound rather than a survey.** Six findings
+were probed with four recipes, against the fourteen hundred facts above. Its value is not the
+findings it produced but the one claim it bounds: that a user's migration breaks today. It bounds
+nothing else, and in particular it does not bound the parse findings, which stand whether or not a
+consumer can route around them.
+
+What it establishes is worth having anyway. Four of the six probes contradicted what the facts had
+led me to expect, one of them retracting a finding already committed, and the pattern in those
+contradictions is the taxonomy the rest of this section describes. It also settles a question the
+whole document rests on — whether the attribution is the compiler's answer or a plausible guess —
+which no amount of further fact-collection could have settled.
+
+**What it does not cover is the largest group.** Every probe here took the identity path, which
+holds 391 facts. The subtyping relation holds 903, and forty files in `rewrite-java` and
+`rewrite-static-analysis` decide with `isAssignableTo` or `isOfType`, so consumers exist. One
+attempt to probe that path was inconclusive for a reason unrelated to types, and nothing has
+reached it since. A recipe on that path, firing on a peer language, is the single measurement that
+would most change this section — in either direction.
 
 **The matcher's own defect reaches no recipe tried.** `TypeMatcher.matches(JavaType)` is wrong about
 an unqualified name `java.lang` also uses, and that is a real behaviour of a public API. But
@@ -818,8 +863,13 @@ The lesson is the pairing rather than any count. A defect matters when a recipe 
 the type that holds it; the same defect is invisible to one that does not; in two cases the defect
 hands a recipe an edit it should not make; and in one case running the recipe showed there was no
 defect to begin with.
-Printing is left alone, since `RewriteTest` asserts that every source in the project parses and
-prints back unchanged, which makes it the most heavily tested phase of the three.
+**Printing is left alone deliberately, and that is a result rather than a gap.** `RewriteTest`
+asserts of every source in the project that parsing and printing it returns the original text, with
+a failure message naming it a parser bug. That makes printing the most heavily tested of the three
+phases, by thousands of tests none of which are mine, and it is positive evidence for the half of
+the thesis this document claims holds: the syntax model carries what the peers write. Kotlin's
+`String?` is the case in point — the `?` round-trips exactly, through a `J.NullableType` the type
+system cannot see.
 
 ### Whether the attribution is real
 
@@ -981,11 +1031,12 @@ to rebuild them.
 
 ## Not yet measured
 
-**Editing, past two recipes.** Two recipes have been run against two findings, which is enough to
-show that a wrong answer does not always reach the user and that sometimes it does. It is not enough
-to say how often. Nothing yet checks the other direction either — that a tree a recipe produces
-prints as source the compiler accepts, which is where a wrong answer becomes a broken file rather
-than an empty result.
+**The subtyping path, through a recipe.** Four recipes have been run against six findings, all of
+them on the identity path. The subtyping relation holds the larger share of the facts and has forty
+consumer files, and one attempt to probe it was inconclusive for a reason unrelated to types. That
+measurement is the one most likely to change the picture. Nothing checks the other direction either
+— that a tree a recipe produces still prints as source the compiler accepts, which is where a wrong
+answer would become a broken file rather than an empty result.
 
 **What a faithful shape still hides.** The correspondence between each language's kinds and the
 model's nodes is a documented judgement rather than a measurement, and more corpus is the work that
