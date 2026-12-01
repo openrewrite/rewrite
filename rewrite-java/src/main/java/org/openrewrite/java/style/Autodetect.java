@@ -1072,17 +1072,11 @@ public class Autodetect extends NamedStyles {
         }
 
         /// A file's block sequence, and where it puts static imports and `javax.*`, or `null` where it doesn't say.
-        @EqualsAndHashCode
+        @Value
         static class Candidate {
-            private final List<Block> blocks;
-            private final @Nullable Boolean staticAtBot;
-            private final @Nullable Boolean javaxBeforeJava;
-
-            Candidate(List<Block> blocks, @Nullable Boolean staticAtBot, @Nullable Boolean javaxBeforeJava) {
-                this.blocks = blocks;
-                this.staticAtBot = staticAtBot;
-                this.javaxBeforeJava = javaxBeforeJava;
-            }
+            List<Block> blocks;
+            @Nullable Boolean staticAtBot;
+            @Nullable Boolean javaxBeforeJava;
 
             Candidate resolve(boolean defaultStaticAtBot, boolean defaultJavaxBeforeJava) {
                 return new Candidate(blocks,
