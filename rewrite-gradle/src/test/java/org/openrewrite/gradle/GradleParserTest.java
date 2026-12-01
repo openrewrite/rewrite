@@ -220,6 +220,8 @@ class GradleParserTest implements RewriteTest {
       task copyDocs(type: Copy) { from 'docs' }                      | org.gradle.api.tasks.AbstractCopyTask from(..)
       task report { dependsOn 'check' }                              | org.gradle.api.Task dependsOn(..)
       java { toolchain { } }                                         | org.gradle.api.plugins.JavaPluginExtension toolchain(..)
+      test { useTestNG() }                                           | org.gradle.api.tasks.testing.Test useTestNG(..)
+      test { testLogging { events 'failed' } }                       | org.gradle.api.tasks.testing.logging.TestLogging events(..)
       sourceSets { main { java { srcDirs 'src' } } }                 | org.gradle.api.file.SourceDirectorySet srcDirs(..)
       publishing { publications { maven(MavenPublication) { pom { } } } } | org.gradle.api.publish.maven.MavenPublication pom(..)
       dependencies { errorProne('a:b:1') { exclude group: 'c' } }    | org.gradle.api.artifacts.ModuleDependency exclude(..)

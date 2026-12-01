@@ -25,20 +25,9 @@ import org.gradle.api.artifacts.ExternalDependency
 import org.gradle.api.artifacts.ProjectDependency
 import org.gradle.api.artifacts.dsl.DependencyConstraintHandler
 import org.gradle.api.artifacts.dsl.DependencyHandler
-import org.gradle.api.file.FileCollection
-import org.gradle.api.file.FileTree
-import org.gradle.api.file.FileTreeElement
 import org.gradle.api.initialization.dsl.ScriptHandler
-import org.gradle.api.specs.Spec
 import org.gradle.api.tasks.TaskContainer
 import org.gradle.api.tasks.TaskProvider
-import org.gradle.api.tasks.testing.TestFilter
-import org.gradle.api.tasks.testing.TestFrameworkOptions
-import org.gradle.api.tasks.testing.junit.JUnitOptions
-import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
-import org.gradle.api.tasks.testing.testng.TestNGOptions
-import org.gradle.process.JavaForkOptions
-import org.gradle.process.ProcessForkOptions
 
 interface DependencyHandlerSpec extends DependencyHandler {
     @Override
@@ -85,86 +74,6 @@ interface DependencyHandlerSpec extends DependencyHandler {
     void constraints(Action<? super DependencyConstraintHandler> configureAction)
 }
 
-interface RewriteTestSpec {
-    File getWorkingDir()
-    void setWorkingDir(File dir)
-    void setWorkingDir(Object dir)
-    RewriteTestSpec workingDir(Object dir)
-    JavaVersion getJavaVersion()
-    String getExecutable()
-    RewriteTestSpec executable(Object executable)
-    void setExecutable(String executable)
-    void setExecutable(Object executable)
-    Map<String, Object> getSystemProperties()
-    void setSystemProperties(Map<String, ?> properties)
-    RewriteTestSpec systemProperties(Map<String, ?> properties)
-    RewriteTestSpec systemProperty(String name, Object value)
-    FileCollection getBootstrapClasspath()
-    void setBootstrapClasspath(FileCollection classpath)
-    RewriteTestSpec bootstrapClasspath(Object... classpath)
-    String getMinHeapSize()
-    String getDefaultCharacterEncoding()
-    void setDefaultCharacterEncoding(String defaultCharacterEncoding)
-    void setMinHeapSize(String heapSize)
-    String getMaxHeapSize()
-    void setMaxHeapSize(String heapSize)
-    List<String> getJvmArgs()
-    void setJvmArgs(List<String> arguments)
-    void setJvmArgs(Iterable<?> arguments)
-    RewriteTestSpec jvmArgs(Iterable<?> arguments)
-    RewriteTestSpec jvmArgs(Object... arguments)
-    boolean getEnableAssertions()
-    void setEnableAssertions(boolean enabled)
-    boolean getDebug()
-    void setDebug(boolean enabled)
-    void setFailFast(boolean failFast)
-    boolean getFailFast()
-    List<String> getAllJvmArgs()
-    void setAllJvmArgs(List<String> arguments)
-    void setAllJvmArgs(Iterable<?> arguments)
-    Map<String, Object> getEnvironment()
-    RewriteTestSpec environment(Map<String, ?> environmentVariables)
-    RewriteTestSpec environment(String name, Object value)
-    void setEnvironment(Map<String, ?> environmentVariables)
-    RewriteTestSpec copyTo(ProcessForkOptions target)
-    RewriteTestSpec copyTo(JavaForkOptions target)
-    RewriteTestSpec include(String... includes)
-    RewriteTestSpec include(Iterable<String> includes)
-    RewriteTestSpec include(Spec<FileTreeElement> includeSpec)
-    RewriteTestSpec include(@DelegatesTo(strategy=Closure.DELEGATE_ONLY, value=FileTreeElement) Closure includeSpec)
-    RewriteTestSpec exclude(String... excludes)
-    RewriteTestSpec exclude(Iterable<String> excludes)
-    RewriteTestSpec exclude(Spec<FileTreeElement> excludeSpec)
-    RewriteTestSpec exclude(@DelegatesTo(strategy=Closure.DELEGATE_ONLY, value=FileTreeElement) Closure excludeSpec)
-    RewriteTestSpec setTestNameIncludePatterns(List<String> testNamePattern)
-    FileCollection getTestClassesDirs()
-    void setTestClassesDirs(FileCollection testClassesDirs)
-    Set<String> getIncludes()
-    RewriteTestSpec setIncludes(Iterable<String> includes)
-    Set<String> getExcludes()
-    RewriteTestSpec setExcludes(Iterable<String> excludes)
-    TestFrameworkOptions options(@DelegatesTo(strategy=Closure.DELEGATE_ONLY, value=TestFrameworkOptions) Closure testFrameworkConfigure)
-    TestFrameworkOptions options(Action<? super TestFrameworkOptions> testFrameworkConfigure)
-    void useJUnit()
-    void useJUnit(@DelegatesTo(strategy=Closure.DELEGATE_ONLY, value=JUnitOptions) Closure testFrameworkConfigure) // delegate
-    void useJUnit(Action<? super JUnitOptions> testFrameworkConfigure)
-    void useJUnitPlatform()
-    void useJUnitPlatform(Action<? super JUnitPlatformOptions> testFrameworkConfigure)
-    void useTestNG()
-    void useTestNG(@DelegatesTo(strategy=Closure.DELEGATE_ONLY, value=TestNGOptions) Closure testFrameworkConfigure)
-    void useTestNG(Action<? super TestNGOptions> testFrameworkConfigure)
-    FileCollection getClasspath()
-    void setClasspath(FileCollection classpath)
-    boolean isScanForTestClasses()
-    void setScanForTestClasses(boolean scanForTestClasses)
-    long getForkEvery()
-    void setForkEvery(Long forkEvery)
-    int getMaxParallelForks()
-    void setMaxParallelForks(int maxParallelForks)
-    FileTree getCandidateClassFiles()
-    void filter(Action<TestFilter> action)
-}
-
 interface ScriptHandlerSpec extends ScriptHandler {
     void repositories(@DelegatesTo(strategy=Closure.DELEGATE_ONLY, value=RepositoryHandlerSpec) Closure cl)
     void dependencies(@DelegatesTo(strategy=Closure.DELEGATE_ONLY, value=DependencyHandlerSpec) Closure cl)
@@ -193,7 +102,6 @@ abstract class RewriteGradleProject extends groovy.lang.Script implements Projec
     abstract void subprojects(@DelegatesTo(strategy=Closure.DELEGATE_ONLY, value=RewriteGradleProject) Closure cl)
     abstract void allprojects(@DelegatesTo(strategy=Closure.DELEGATE_ONLY, value=RewriteGradleProject) Closure cl)
     abstract void android(@DelegatesTo(strategy=Closure.DELEGATE_FIRST, value=AndroidSpec) Closure cl)
-    abstract void test(@DelegatesTo(strategy=Closure.DELEGATE_ONLY, value=RewriteTestSpec) Closure cl)
 
     // Extensions and tasks of Gradle's core plugins, named as a type so that one missing from a Gradle version leaves
     // the block untyped
@@ -211,6 +119,7 @@ abstract class RewriteGradleProject extends groovy.lang.Script implements Projec
     abstract void javadoc(@DelegatesTo(strategy=Closure.DELEGATE_FIRST, type="org.gradle.api.tasks.javadoc.Javadoc") Closure cl)
     abstract void compileJava(@DelegatesTo(strategy=Closure.DELEGATE_FIRST, type="org.gradle.api.tasks.compile.JavaCompile") Closure cl)
     abstract void compileTestJava(@DelegatesTo(strategy=Closure.DELEGATE_FIRST, type="org.gradle.api.tasks.compile.JavaCompile") Closure cl)
+    abstract void test(@DelegatesTo(strategy=Closure.DELEGATE_FIRST, type="org.gradle.api.tasks.testing.Test") Closure cl)
     abstract void processResources(@DelegatesTo(strategy=Closure.DELEGATE_FIRST, type="org.gradle.language.jvm.tasks.ProcessResources") Closure cl)
     abstract void wrapper(@DelegatesTo(strategy=Closure.DELEGATE_FIRST, type="org.gradle.api.tasks.wrapper.Wrapper") Closure cl)
     abstract void clean(@DelegatesTo(strategy=Closure.DELEGATE_FIRST, type="org.gradle.api.tasks.Delete") Closure cl)
