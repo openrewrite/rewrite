@@ -29,6 +29,7 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.groovy.GroovyParser;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.internal.JavaTypeCache;
+import org.openrewrite.java.search.FindFields;
 import org.openrewrite.java.search.FindMethods;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
@@ -260,6 +261,62 @@ class GradleParserTest implements RewriteTest {
                 assertThat(FindMethods.find(cu, "DependencyHandlerSpec implementation(..)")).isNotEmpty();
                 assertThat(FindMethods.find(cu, "org.gradle.api.tasks.testing.Test useJUnitPlatform(..)")).isNotEmpty();
             })
+          )
+        );
+    }
+
+    @ParameterizedTest(name = "Gradle {0}: {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+      6.9  | import org.gradle.kotlin.dsl.support.zipTo; zipTo(file("out.zip"), file("out"))         | zipTo
+      7.6  | import org.gradle.kotlin.dsl.support.zipTo; zipTo(file("out.zip"), file("out"))         | zipTo
+      8.14 | import org.gradle.kotlin.dsl.support.zipTo; zipTo(file("out.zip"), file("out"))         | zipTo
+      9.9  | import org.gradle.kotlin.dsl.support.zipTo; zipTo(file("out.zip"), file("out"))         | zipTo
+      9.9  | import org.gradle.kotlin.dsl.support.unzipTo; unzipTo(file("out"), file("out.zip"))     | unzipTo
+      9.9  | import org.gradle.kotlin.dsl.support.*; zipTo(file("out.zip"), file("out"))             | zipTo
+      9.9  | org.gradle.kotlin.dsl.support.unzipTo(file("out"), file("out.zip"))                     | unzipTo
+      9.9  | import org.gradle.kotlin.dsl.support.zipTo as zip; zip(file("out.zip"), file("out"))    | zip
+      """)
+    void kotlinDslZipFunctionsAreTypeAttributed(String gradleVersion, String script, String methodName) {
+        // A call through an aliased import has a method type named after the alias, as J.MethodInvocation#withName names it
+        String method = "org.gradle.kotlin.dsl.support.ZipKt " + methodName + "(java.io.File, java.io.File)";
+        rewriteRun(
+          spec -> spec.parser(GradleParser.builder().gradleVersion(gradleVersion)),
+          buildGradleKts(script, spec -> spec.afterRecipe(cu ->
+            assertThat(FindMethods.find(cu, method)).isNotEmpty())),
+          settingsGradleKts(script.replace("file(", "rootDir.resolve("), spec -> spec.afterRecipe(cu ->
+            assertThat(FindMethods.find(cu, method)).isNotEmpty()))
+        );
+    }
+
+    @Test
+    void kotlinDslSupportFunctionsAreTypeAttributed() {
+        rewriteRun(
+          buildGradleKts(
+            """
+              import org.gradle.kotlin.dsl.support.expectedKotlinDslPluginsVersion
+              import org.gradle.kotlin.dsl.support.listFilesOrdered
+              import org.gradle.kotlin.dsl.support.serviceOf
+              import org.gradle.process.ExecOperations
+              val projectOps = project.serviceOf<ExecOperations>()
+              val gradleOps = gradle.serviceOf<ExecOperations>()
+              val scripts = rootDir.listFilesOrdered { it.isFile }
+              val version = expectedKotlinDslPluginsVersion
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(FindMethods.find(cu, "org.gradle.kotlin.dsl.support.ProjectExtensionsKt serviceOf(org.gradle.api.Project)")).isNotEmpty();
+                assertThat(FindMethods.find(cu, "org.gradle.kotlin.dsl.support.GradleExtensionsKt serviceOf(org.gradle.api.invocation.Gradle)")).isNotEmpty();
+                assertThat(FindMethods.find(cu, "org.gradle.kotlin.dsl.support.IOKt listFilesOrdered(java.io.File, ..)")).isNotEmpty();
+                assertThat(FindFields.find(cu, "org.gradle.kotlin.dsl.support.KotlinDslPluginsKt", "expectedKotlinDslPluginsVersion")).isNotEmpty();
+            })
+          ),
+          settingsGradleKts(
+            """
+              import org.gradle.kotlin.dsl.support.serviceOf
+              import org.gradle.process.ExecOperations
+              val ops = settings.serviceOf<ExecOperations>()
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(FindMethods.find(cu,
+              "org.gradle.kotlin.dsl.support.SettingsExtensionsKt serviceOf(org.gradle.api.initialization.Settings)")).isNotEmpty())
           )
         );
     }

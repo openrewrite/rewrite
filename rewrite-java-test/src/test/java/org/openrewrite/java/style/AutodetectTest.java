@@ -562,6 +562,43 @@ class AutodetectTest implements RewriteTest {
     }
 
     @Test
+    void oneBlankLineBetweenImportBlocks() {
+        var cus = jp().parse(
+          """
+            import java.util.List;
+            import javax.inject.Named;
+
+            import org.apache.maven.Foo;
+
+            class A {
+            }
+            """,
+          """
+            import javax.inject.Named;
+
+            import org.apache.maven.Foo;
+            import org.codehaus.Bar;
+
+            class B {
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
+
+        assertThat(importLayout.getLayout()).extracting(Object::toString).containsExactly(
+          "import java\\..+",
+          "import javax\\..+",
+          "<blank line>",
+          "import all other imports",
+          "<blank line>",
+          "import static all other imports"
+        );
+    }
+
+    @Test
     void staticImports() {
         var cus = jp().parse(
           """

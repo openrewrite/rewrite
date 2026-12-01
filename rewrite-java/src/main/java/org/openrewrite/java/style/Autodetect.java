@@ -737,6 +737,9 @@ public class Autodetect extends NamedStyles {
                                 // Insert the static all others block.
                                 if (insertStaticAllOthers) {
                                     if (i == insertStaticAllOtherAtIndex) {
+                                        if (addNewLine) {
+                                            builder = builder.blankLine();
+                                        }
                                         builder = builder.importStaticAllOthers();
                                         addNewLine = true;
                                         continue;
@@ -757,7 +760,7 @@ public class Autodetect extends NamedStyles {
                                 Block block = staticBlocks.get(i);
                                 builder.staticImportPackage(block.pattern);
                                 if (block.addBlankLine && i != staticBlocks.size() - 1) {
-                                    builder = builder.blankLine();
+                                    addNewLine = true;
                                 }
                             }
                         }
@@ -866,7 +869,7 @@ public class Autodetect extends NamedStyles {
                                 builder = builder.importPackage(block.pattern);
                             }
                             if (block.addBlankLine && i != nonStaticBlocks.size() - 1) {
-                                builder = builder.blankLine();
+                                addNewLine = true;
                             }
                         }
 

@@ -48,4 +48,13 @@ public abstract class XMLParserBase extends Parser {
     public static boolean isHtmlVoidElement(@Nullable String name) {
         return name != null && VOID_ELEMENTS.contains(name.toLowerCase());
     }
+
+    /**
+     * Whether the start tag just read is that of an HTML void element and its own end tag does not follow it
+     * directly, as it does in {@code <br></br>}.
+     */
+    public boolean isUnclosedVoidElement(@Nullable String name) {
+        return isVoidElement(name) && !(_input.LA(1) == XMLParser.OPEN && _input.LA(2) == XMLParser.SLASH &&
+                                        _input.LT(3).getText().equalsIgnoreCase(name));
+    }
 }

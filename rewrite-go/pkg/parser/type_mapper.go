@@ -187,13 +187,13 @@ func literalPrimitive(b *types.Basic) *java.JavaTypePrimitive {
 	switch b.Kind() {
 	case types.Bool, types.UntypedBool:
 		return &java.JavaTypePrimitive{Keyword: "boolean"}
-	case types.Int8:
+	case types.Int8, types.Uint8:
 		return &java.JavaTypePrimitive{Keyword: "byte"}
-	case types.Int16:
+	case types.Int16, types.Uint16:
 		return &java.JavaTypePrimitive{Keyword: "short"}
-	case types.Int64:
+	case types.Int64, types.Uint64, types.Uint, types.Uintptr:
 		return &java.JavaTypePrimitive{Keyword: "long"}
-	case types.Int, types.Int32, types.UntypedInt:
+	case types.Int, types.Int32, types.Uint32, types.UntypedInt:
 		return &java.JavaTypePrimitive{Keyword: "int"}
 	case types.Float32:
 		return &java.JavaTypePrimitive{Keyword: "float"}
@@ -204,8 +204,8 @@ func literalPrimitive(b *types.Basic) *java.JavaTypePrimitive {
 	case types.UntypedRune:
 		return &java.JavaTypePrimitive{Keyword: "char"}
 	}
-	// The unsigned widths and the complex types have no Java primitive, and a
-	// complex literal's value crosses as its source text (`3i`) besides.
+	// The complex types have no Java primitive, and a complex literal's value
+	// crosses as its source text (`3i`) besides.
 	return nil
 }
 

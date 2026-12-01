@@ -16,6 +16,7 @@
 package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.javascript.internal.LockFileRegeneration.Kind;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
 
 import java.io.IOException;
@@ -35,33 +36,61 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 /**
  * A project real pnpm installed with {@code install --lockfile-only} against a stub registry, in
- * {@code src/test/resources/pnpm/pnpm10/<name>/}: the files it ran over, the packuments the registry served in full
- * ({@code packuments-full.json}) and abbreviated ({@code packuments-abbreviated.json}), and in {@code outcomes/}
+ * {@code src/test/resources/pnpm/pnpm<major>/<name>/}: the files it ran over, the packuments the registry served in
+ * full ({@code packuments-full.json}) and abbreviated ({@code packuments-abbreviated.json}), and in {@code outcomes/}
  * what each release wrote ({@code <release>.yaml}) or failed with ({@code <release>.err}). Each {@code package.json}
  * is stored as {@code package.json.fixture}, so that tools building the repository don't install the recordings.
  */
-final class Pnpm10Recording {
+final class PnpmRecording {
     private static final String MANIFEST = "package.json.fixture";
     private static final Pattern PNPM_ERROR = Pattern.compile("ERR_PNPM_[A-Z0-9_]+");
     private static final Pattern PNPM_MESSAGE = Pattern.compile("ERROR\\W+(.+)");
 
     private final Path dir;
 
-    private Pnpm10Recording(Path dir) {
+    private PnpmRecording(Path dir) {
         this.dir = dir;
     }
 
-    static Pnpm10Recording of(String name) {
-        URL url = Pnpm10Recording.class.getResource("/pnpm/pnpm10/" + name);
+    /**
+     * The recording at {@code path} under {@code src/test/resources/pnpm/}, such as {@code pnpm10/libc-manifest}.
+     */
+    static PnpmRecording of(String path) {
+        URL url = PnpmRecording.class.getResource("/pnpm/" + path);
         if (url == null) {
-            throw new IllegalArgumentException(name);
+            throw new IllegalArgumentException(path);
         }
         try {
-            return new Pnpm10Recording(Paths.get(url.toURI()));
+            return new PnpmRecording(Paths.get(url.toURI()));
         } catch (URISyntaxException e) {
-            throw new IllegalArgumentException(name, e);
+            throw new IllegalArgumentException(path, e);
+        }
+    }
+
+    /**
+     * The recording at {@code path} regenerated as {@code version}: the lock it wrote, or a failure of pnpm's own
+     * where it failed, its error code or message where it printed one.
+     */
+    static void assertRecorded(String path, String version) {
+        PnpmRecording recording = of(path);
+        Result result = recording.regenerate(version);
+        String lock = recording.lock(version);
+        if (lock != null) {
+            assertThat(result.isSuccess()).as(result.getErrorMessage()).isTrue();
+            assertThat(result.getLockFileContent()).isEqualTo(lock);
+            return;
+        }
+        assertThat(result.getFailure()).as(result.getLockFileContent()).isNotNull();
+        String error = recording.error(version);
+        if (error == null) {
+            assertThat(result.getFailure().getKind()).as(result.getFailure().getDetail()).isEqualTo(Kind.PM_FAILS);
+        } else {
+            assertThat(result.getFailure().getKind()).isNotEqualTo(Kind.CANNOT_KNOW);
+            assertThat(result.getFailure().getDetail()).contains(error);
         }
     }
 

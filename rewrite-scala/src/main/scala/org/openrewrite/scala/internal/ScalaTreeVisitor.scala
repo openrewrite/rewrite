@@ -422,15 +422,12 @@ class ScalaTreeVisitor(
 
     // Parse the number to determine its type and value
     val (value: Any, javaType: JavaType.Primitive) = parseSource match {
-      case s if s.startsWith("0x") || s.startsWith("0X") =>
-        // Hexadecimal literal
-        val hexStr = s.substring(2)
-        val longVal = java.lang.Long.parseLong(hexStr, 16)
-        if (longVal <= Integer.MAX_VALUE) {
-          (java.lang.Integer.valueOf(longVal.toInt), JavaType.Primitive.Int)
-        } else {
-          (java.lang.Long.valueOf(longVal), JavaType.Primitive.Long)
-        }
+      case s if s.matches("-?0[xX].*") =>
+        val negative = s.startsWith("-")
+        val magnitude = java.lang.Long.parseUnsignedLong(s.substring(if (negative) 3 else 2), 16)
+        val bits = if (negative) -magnitude else magnitude
+        // A hex Int literal names its 32 bits, so 0xFF000000 is -16777216.
+        (java.lang.Integer.valueOf(bits.toInt), JavaType.Primitive.Int)
       case s if s.endsWith("L") || s.endsWith("l") =>
         (java.lang.Long.valueOf(s.dropRight(1)), JavaType.Primitive.Long)
       case s if s.endsWith("F") || s.endsWith("f") =>

@@ -2182,8 +2182,15 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
         Object value;
         if (elementType == KtNodeTypes.INTEGER_CONSTANT || elementType == KtNodeTypes.FLOAT_CONSTANT) {
             value = ParseUtilsKt.parseNumericLiteral(expression.getText(), elementType);
-            if (type == JavaType.Primitive.Int && value instanceof Long) {
-                value = ((Long) value).intValue();
+            if (value instanceof Long) {
+                long l = (Long) value;
+                if (type == JavaType.Primitive.Byte) {
+                    value = (byte) l;
+                } else if (type == JavaType.Primitive.Short) {
+                    value = (short) l;
+                } else if (type == JavaType.Primitive.Int) {
+                    value = (int) l;
+                }
             }
         } else if (elementType == KtNodeTypes.BOOLEAN_CONSTANT) {
             value = ParseUtilsKt.parseBoolean(expression.getText());

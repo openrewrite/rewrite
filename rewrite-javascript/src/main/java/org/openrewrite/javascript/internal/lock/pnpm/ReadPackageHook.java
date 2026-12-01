@@ -30,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,7 +46,7 @@ final class ReadPackageHook {
 
     private static final String COMPAT_DB = "compat-db.json.gz";
     private static @Nullable Map<String, @Nullable Object> compatPackageExtensions;
-    private static @Nullable Map<String, @Nullable Object> compat203PackageExtensions;
+    private static final Map<String, Map<String, @Nullable Object>> olderCompatPackageExtensions = new HashMap<>();
     private static @Nullable List<Map.Entry<String, @Nullable Object>> compatPackageExtensionEntries;
 
     private final List<Hook> hooks;
@@ -284,16 +285,16 @@ final class ReadPackageHook {
         if (release.usesCompatibilityDatabase206()) {
             return compatPackageExtensions();
         }
-        if (compat203PackageExtensions == null) {
+        String resource = release.usesCompatibilityDatabase203() ? "compat-db-2.0.3.json.gz" :
+                "compat-db-2.0.1.json.gz";
+        return olderCompatPackageExtensions.computeIfAbsent(resource, name -> {
             Map<String, @Nullable Object> extensions = new LinkedHashMap<>();
-            String resource = "compat-db-2.0.3.json.gz";
-            for (Object entry : (List<Object>) Manifests.parseValue(readResource(resource), resource)) {
+            for (Object entry : (List<Object>) Manifests.parseValue(readResource(name), name)) {
                 List<Object> pair = (List<Object>) entry;
                 extensions.put((String) pair.get(0), pair.get(1));
             }
-            compat203PackageExtensions = extensions;
-        }
-        return compat203PackageExtensions;
+            return extensions;
+        });
     }
 
     @SuppressWarnings("unchecked")
