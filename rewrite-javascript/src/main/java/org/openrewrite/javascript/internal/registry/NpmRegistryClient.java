@@ -56,12 +56,12 @@ public class NpmRegistryClient {
     }
 
     /**
-     * Whether the injected sender is the host's own client rather than the default URL sender. Such a sender
-     * already applies the host's network: its proxy and certificate variables. A manager-configured route it must
-     * still bind explicitly, through {@link RegistryTransport}.
+     * Whether the injected sender declares that it already applies the host's proxy and certificate variables
+     * ({@link HttpSender#appliesEnvironmentProxy()}). A manager-configured route it must still bind explicitly,
+     * through {@link RegistryTransport}.
      */
     public boolean sendsThroughHostNetwork() {
-        return RegistryTransport.isHostSender(httpSender);
+        return httpSender.appliesEnvironmentProxy();
     }
 
     /**

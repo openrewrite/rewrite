@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.ipc.http.HttpUrlConnectionSender;
 import org.openrewrite.javascript.NodeRegistry;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Request;
@@ -136,13 +137,45 @@ class RegistryProxyTest {
 
     /**
      * As a sandboxed Moderne recipe worker starts the CLI: its only route out is a local forward proxy, which every
-     * tool is pointed at through the standard proxy variables, with that proxy's CA bundle. The host's own sender
-     * already sends through it, so neither the route nor the CA is a policy the lock regeneration must refuse.
+     * tool is pointed at through the standard proxy variables, with that proxy's CA bundle. A sender that declares
+     * it already sends through that proxy is used, so neither the route nor the CA is a policy the lock
+     * regeneration must refuse.
      */
     @ParameterizedTest
     @ValueSource(strings = {"npm", "pnpm", "yarn1", "yarn4", "bun"})
-    void theHostsOwnProxyVariablesReachTheHostsOwnSender(String manager) {
+    void aSenderThatAppliesTheEnvironmentProxyIsSentThrough(String manager) {
         AtomicInteger sent = new AtomicInteger();
+        Result result = regenerateBehindTheWorkersProxy(manager, new HttpSender() {
+            @Override
+            public boolean appliesEnvironmentProxy() {
+                return true;
+            }
+
+            @Override
+            public Response send(HttpSender.Request request) {
+                sent.incrementAndGet();
+                throw new IllegalStateException("synthetic sender boundary");
+            }
+        });
+        assertThat(result.getErrorMessage()).doesNotContain("network policy", "withProxy");
+        assertThat(sent).hasPositiveValue();
+    }
+
+    /** Being custom is not a declaration: without one, the same environment is refused before any request. */
+    @ParameterizedTest
+    @ValueSource(strings = {"npm", "yarn1", "yarn4", "bun"})
+    void aSenderThatDoesNotDeclareTheEnvironmentProxyIsNotSentThrough(String manager) {
+        AtomicInteger sent = new AtomicInteger();
+        Result result = regenerateBehindTheWorkersProxy(manager, r -> {
+            sent.incrementAndGet();
+            throw new IllegalStateException("a direct request escaped the host's proxy");
+        });
+        assertThat(sent).hasValue(0);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getErrorMessage()).containsAnyOf("network policy", "withProxy");
+    }
+
+    private static Result regenerateBehindTheWorkersProxy(String manager, HttpSender sender) {
         Map<String, String> worker = new HashMap<>();
         for (String name : List.of("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")) {
             worker.put(name, "http://127.0.0.1:3128");
@@ -194,17 +227,11 @@ class RegistryProxyTest {
                 host.packageManager(PackageManager.Bun).packageManagerVersion("1.3.14");
                 port = BunInputs.PORT;
         }
-        Result result;
         try {
-            result = port.regenerate(LockDirectory.of(request.build()), host.build(), new NpmRegistryClient(r -> {
-                sent.incrementAndGet();
-                throw new IllegalStateException("synthetic sender boundary");
-            }));
+            return port.regenerate(LockDirectory.of(request.build()), host.build(), new NpmRegistryClient(sender));
         } catch (NodeRegistryException e) {
-            result = Result.failure(LockOnlyInstall.failure(e));
+            return Result.failure(LockOnlyInstall.failure(e));
         }
-        assertThat(result.getErrorMessage()).doesNotContain("network policy", "withProxy");
-        assertThat(sent).hasPositiveValue();
     }
 
     @ParameterizedTest
@@ -235,15 +262,11 @@ class RegistryProxyTest {
         HostInputs host = HostInputs.builder().now(Instant.EPOCH).system(environment)
                 .packageManager("yarn4".equals(manager) ? PackageManager.YarnBerry : "yarn1".equals(manager) ? PackageManager.YarnClassic : PackageManager.Bun)
                 .packageManagerVersion("yarn4".equals(manager) ? "4.17.0" : "yarn1".equals(manager) ? "1.22.22" : "1.3.14").build();
-        // Bun's is the host's HTTP_PROXY, which only the host's own sender applies: the default URL sender would
-        // send around it, so it must refuse before any request.
-        NpmRegistryClient client = "bun".equals(manager) ? new NpmRegistryClient(new HttpUrlConnectionSender()) :
-                new NpmRegistryClient(r -> {
+        Result result = ("yarn1".equals(manager) ? YarnClassicInputs.PORT : "yarn4".equals(manager) ? YarnBerryInputs.PORT : BunInputs.PORT).regenerate(
+                LockDirectory.of(request.build()), host, new NpmRegistryClient(r -> {
                     sent.incrementAndGet();
                     throw new IllegalStateException("a direct request escaped the configured proxy policy");
-                });
-        Result result = ("yarn1".equals(manager) ? YarnClassicInputs.PORT : "yarn4".equals(manager) ? YarnBerryInputs.PORT : BunInputs.PORT).regenerate(
-                LockDirectory.of(request.build()), host, client);
+                }));
         assertThat(sent).hasValue(0);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getFailure().getDetail()).contains("network policy").doesNotContain("synthetic-password");

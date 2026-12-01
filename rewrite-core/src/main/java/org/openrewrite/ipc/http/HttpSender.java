@@ -53,6 +53,20 @@ public interface HttpSender {
         throw new UnsupportedOperationException("This HttpSender cannot bind an explicit proxy route");
     }
 
+    /**
+     * Whether this sender already sends requests the way the host's standard network variables describe: through
+     * the proxy that {@code HTTP_PROXY} and {@code HTTPS_PROXY} name, around the hosts {@code NO_PROXY} lists, and
+     * trusting the certificates that {@code SSL_CERT_FILE}, {@code SSL_CERT_DIR} and {@code NODE_EXTRA_CA_CERTS}
+     * name. A caller that would otherwise have to bind those settings to the sender, or refuse to send, may use a
+     * sender that returns {@code true} as it is.
+     * <p>
+     * This is never inferred. The default is {@code false}, and a sender that wraps or extends another must
+     * declare it for itself.
+     */
+    default boolean appliesEnvironmentProxy() {
+        return false;
+    }
+
     default Request.Builder post(String uri) {
         return newRequest(uri).withMethod(Method.POST);
     }

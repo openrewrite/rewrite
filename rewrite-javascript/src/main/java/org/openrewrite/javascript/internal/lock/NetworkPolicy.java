@@ -51,8 +51,9 @@ public final class NetworkPolicy {
             "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"));
 
     /**
-     * {@link #requireDirect}, for the host settings a live request is sent under. A host's own client applies the
-     * host's network itself, as it does TLS; only the default URL sender, which applies neither, must refuse them.
+     * {@link #requireDirect}, for the host settings a live request is sent under. A sender that declares it
+     * already applies the host's proxy and certificate variables is not refused for them. Every other sender is,
+     * and so is every setting that comes from a manager's or project's configuration.
      */
     public static void requireDirect(String manager, Map<String, ?> hostNetwork, boolean sendsThroughHostNetwork) {
         if (!sendsThroughHostNetwork) {

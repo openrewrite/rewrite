@@ -238,7 +238,7 @@ public final class RegistryTransport {
 
     public HttpSender sender(HttpSender sender, String url) {
         // Preserve the existing host contract: a custom injected sender supplies TLS configuration itself.
-        if (requiresCustomTls && !isHostSender(sender)) {
+        if (requiresCustomTls && sender.getClass() == HttpUrlConnectionSender.class) {
             throw new CannotKnow("the configured registry transport requires custom TLS (cafile/strict-ssl), " +
                                  "but no TLS-capable HttpSender was injected");
         }
@@ -253,15 +253,9 @@ public final class RegistryTransport {
         if (configured == null) {
             return sender;
         }
-        if ((https ? httpsFromHost : httpFromHost) && isHostSender(sender)) {
-            // As with TLS above: a custom injected sender is the host's own client, and the host's proxy variables
-            // describe the host's network, which that sender already routes. It takes the route when it can bind
-            // one; only a route that a manager's configuration sets must be bound or refused.
-            try {
-                return sender.withProxy(route(target, configured));
-            } catch (CannotKnow | UnsupportedOperationException e) {
-                return sender;
-            }
+        if ((https ? httpsFromHost : httpFromHost) && sender.appliesEnvironmentProxy()) {
+            // Only a route from the host's own proxy variables: a manager-configured one is still bound below.
+            return sender;
         }
         Proxy route = route(target, configured);
         try {
@@ -270,11 +264,6 @@ public final class RegistryTransport {
             throw new CannotKnow("the injected HttpSender cannot honor the configured registry proxy route; " +
                                  "it must implement withProxy");
         }
-    }
-
-    /** Whether {@code sender} is a host's own client rather than the default URL sender. */
-    public static boolean isHostSender(HttpSender sender) {
-        return sender.getClass() != HttpUrlConnectionSender.class;
     }
 
     private Proxy route(URI target, String configured) {

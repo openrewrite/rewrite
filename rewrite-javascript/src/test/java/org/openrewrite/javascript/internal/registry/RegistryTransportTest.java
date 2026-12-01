@@ -149,17 +149,24 @@ class RegistryTransportTest {
     }
 
     @Test
-    void theHostsProxyVariablesAreTheHostSendersWhileConfiguredRoutesMustStillBeBound() {
+    void aSenderThatAppliesTheEnvironmentProxyIsUsedAsItIsWhileEveryOtherRouteMustStillBeBound() {
         Map<String, String> host = Map.of("HTTPS_PROXY", "http://127.0.0.1:3128", "HTTP_PROXY", "http://127.0.0.1:3128",
                 "NO_PROXY", "localhost,127.0.0.1");
+        HttpSender declared = new EnvironmentProxySender();
         HttpSender custom = request -> { throw new AssertionError("selection only"); };
         for (RegistryTransport transport : java.util.List.of(RegistryTransport.npm(Map.of(), host),
                 RegistryTransport.pnpm(Map.of(), host), RegistryTransport.pnpmBootstrap(Map.of(), host),
                 RegistryTransport.npm(Map.of(), Map.of("HTTPS_PROXY", "http://user:synthetic-secret@proxy.invalid:3128")))) {
-            assertThat(transport.sender(custom, "https://registry.npmjs.org/")).isSameAs(custom);
-            assertThat(transport.sender(custom, "http://registry.npmjs.org/")).isSameAs(custom);
+            assertThat(transport.sender(declared, "https://registry.npmjs.org/")).isSameAs(declared);
+            assertThat(transport.sender(declared, "http://registry.npmjs.org/")).isSameAs(declared);
         }
-        // A host sender that can bind a route is still given the host's.
+        // Neither being custom nor extending the default URL sender is a declaration.
+        for (HttpSender undeclared : java.util.List.of(custom, new HttpUrlConnectionSender() {
+        })) {
+            assertThatThrownBy(() -> RegistryTransport.npm(Map.of(), host).sender(undeclared, "https://registry.npmjs.org/"))
+                    .isInstanceOf(CannotKnow.class).hasMessageContaining("withProxy");
+        }
+        // A sender that has not declared it but can bind a route is given the host's.
         ProxyRecorder recorder = new ProxyRecorder();
         RegistryTransport.npm(Map.of(), host).sender(recorder, "https://registry.npmjs.org/");
         assertThat(((InetSocketAddress) recorder.route.address()).getPort()).isEqualTo(3128);
@@ -175,7 +182,7 @@ class RegistryTransportTest {
                 RegistryTransport.pnpm(Map.of("proxy", "http://127.0.0.1:3128"), host),
                 RegistryTransport.pnpm(Map.of("noProxy", "example.test"), host),
                 RegistryTransport.pnpmBootstrap(Map.of("https-proxy", "http://127.0.0.1:3128"), host))) {
-            assertThatThrownBy(() -> configured.sender(custom, "https://registry.npmjs.org/"))
+            assertThatThrownBy(() -> configured.sender(declared, "https://registry.npmjs.org/"))
                     .isInstanceOf(CannotKnow.class).hasMessageContaining("withProxy");
         }
     }
@@ -215,6 +222,18 @@ class RegistryTransportTest {
             assertThat(target).hasValue(0);
         } finally {
             server.stop(0);
+        }
+    }
+
+    static class EnvironmentProxySender implements HttpSender {
+        @Override
+        public boolean appliesEnvironmentProxy() {
+            return true;
+        }
+
+        @Override
+        public Response send(Request request) {
+            throw new AssertionError("selection only");
         }
     }
 
