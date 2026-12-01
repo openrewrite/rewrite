@@ -24,6 +24,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -43,6 +44,44 @@ final class ObjectHasher {
             return null;
         }
         return "sha256-" + Base64.getEncoder().encodeToString(sha256(serialize(object)));
+    }
+
+    /**
+     * pnpm 9's {@code createObjectChecksum} (pkg-manager/core src/install/index.ts): the md5 hex of the JSON of
+     * sort-keys 4.2.0's deep sort, or null for no object or an empty one.
+     */
+    static @Nullable String createObjectChecksum(@Nullable Object object) {
+        if (!Js.truthy(object) || LockfileFormatConverters.isEmpty(object)) {
+            return null;
+        }
+        String json = Js.jsonStringify(sortKeysDeep(object));
+        StringBuilder hex = new StringBuilder();
+        for (byte b : digest("MD5", json == null ? "" : json)) {
+            hex.append(String.format("%02x", b & 0xFF));
+        }
+        return hex.toString();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static @Nullable Object sortKeysDeep(@Nullable Object value) {
+        if (value instanceof List) {
+            List<@Nullable Object> sorted = new ArrayList<>();
+            for (Object item : (List<@Nullable Object>) value) {
+                sorted.add(sortKeysDeep(item));
+            }
+            return sorted;
+        }
+        if (value instanceof Map) {
+            Map<String, @Nullable Object> map = (Map<String, @Nullable Object>) value;
+            List<String> keys = new ArrayList<>(Js.keys(map));
+            Collections.sort(keys);
+            Map<String, @Nullable Object> sorted = new LinkedHashMap<>();
+            for (String key : keys) {
+                sorted.put(key, sortKeysDeep(map.get(key)));
+            }
+            return sorted;
+        }
+        return value;
     }
 
     /**
@@ -149,8 +188,12 @@ final class ObjectHasher {
     }
 
     static byte[] sha256(String input) {
+        return digest("SHA-256", input);
+    }
+
+    static byte[] digest(String algorithm, String input) {
         try {
-            return MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8));
+            return MessageDigest.getInstance(algorithm).digest(input.getBytes(StandardCharsets.UTF_8));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

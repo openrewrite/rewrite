@@ -194,6 +194,9 @@ final class ResolveDependencyTree {
      */
     static void validatePeerDependencies(String rootDir, Map<String, @Nullable Object> manifest,
                                          PnpmRelease release) {
+        if (!release.validatesProjectPeerSpecifiers()) {
+            return;
+        }
         Map<String, @Nullable Object> peerDependencies = ResolveDependencies.asMap(manifest.get("peerDependencies"));
         Object name = manifest.get("name");
         String projectId = name != null ? Js.string(name) : rootDir;

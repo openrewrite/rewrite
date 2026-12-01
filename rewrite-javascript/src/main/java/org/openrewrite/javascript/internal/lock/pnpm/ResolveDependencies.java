@@ -2336,7 +2336,8 @@ final class ResolveDependencies {
                 ctx.getSkipped().add(pkgResponse.getId());
             }
             ctx.getResolvedPkgsById().put(pkgResponse.getId(), getResolvedPackage(pkgIdWithPatchHash, hasBin, patch,
-                    pkg, pkgResponse, prepare, wantedDependency, parentImporterId, currentIsOptional));
+                    pkg, pkgResponse, prepare, wantedDependency, parentImporterId, currentIsOptional,
+                    ctx.getRelease()));
         } else {
             ResolvedPackage existing = ctx.getResolvedPkgsById().get(pkgResponse.getId());
             existing.setProd(existing.isProd() || !wantedDependency.isDev() && !wantedDependency.isOptional());
@@ -2458,7 +2459,7 @@ final class ResolveDependencies {
                                                       Map<String, @Nullable Object> pkg,
                                                       PackageRequester.PackageResponse pkgResponse, boolean prepare,
                                                       WantedDependency wantedDependency, String parentImporterId,
-                                                      boolean optional) {
+                                                      boolean optional, PnpmRelease release) {
         ResolvedPackage resolved = new ResolvedPackage(pkgResponse.getId(), Js.string(pkg.get("name")),
                 Js.string(pkg.get("version")));
         Map<String, @Nullable Object> additionalInfo = new LinkedHashMap<>();
@@ -2479,21 +2480,24 @@ final class ResolveDependencies {
         resolved.setOptional(optional);
         resolved.setOptionalDependencies(new LinkedHashSet<>(Js.ownKeys(pkg.get("optionalDependencies"))));
         resolved.setPatch(patch);
-        resolved.setPeerDependencies(peerDependenciesWithoutOwn(pkg));
+        resolved.setPeerDependencies(peerDependenciesWithoutOwn(pkg, release));
         resolved.setPrepare(prepare);
         resolved.setProd(!wantedDependency.isDev() && !wantedDependency.isOptional());
         resolved.setResolution(pkgResponse.getResolution());
         return resolved;
     }
 
-    private static Map<String, PeerDependency> peerDependenciesWithoutOwn(Map<String, @Nullable Object> pkg) {
+    private static Map<String, PeerDependency> peerDependenciesWithoutOwn(Map<String, @Nullable Object> pkg,
+                                                                          PnpmRelease release) {
         Object peers = pkg.get("peerDependencies");
         Object peersMeta = pkg.get("peerDependenciesMeta");
         if (peers == null && peersMeta == null) {
             return new LinkedHashMap<>();
         }
         Set<String> ownDeps = new LinkedHashSet<>();
-        ownDeps.add(Js.string(pkg.get("name")));
+        if (release.leavesOutAPackageAsItsOwnPeer()) {
+            ownDeps.add(Js.string(pkg.get("name")));
+        }
         ownDeps.addAll(Js.ownKeys(pkg.get("dependencies")));
         ownDeps.addAll(Js.ownKeys(pkg.get("optionalDependencies")));
         Map<String, PeerDependency> result = new LinkedHashMap<>();

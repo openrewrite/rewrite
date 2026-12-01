@@ -147,12 +147,13 @@ class DepPathTest {
     @Test
     void createPeerDepGraphHash() {
         assertThat(DepPath.createPeerDepGraphHash(Collections.singletonList(
-          DepPath.PeerId.of("@isaacs/testing-peer-deps-b@2.0.1(@isaacs/testing-peer-deps-c@2.0.0)")), 1000))
+          DepPath.PeerId.of("@isaacs/testing-peer-deps-b@2.0.1(@isaacs/testing-peer-deps-c@2.0.0)")), 1000,
+          PnpmRelease.PORTED))
           .isEqualTo("(@isaacs/testing-peer-deps-b@2.0.1(@isaacs/testing-peer-deps-c@2.0.0))");
         assertThat(DepPath.createPeerDepGraphHash(Arrays.asList(DepPath.PeerId.of("b", "2.0.0"),
-          DepPath.PeerId.of("/a@1.0.0")), 1000)).isEqualTo("(a@1.0.0)(b@2.0.0)");
+          DepPath.PeerId.of("/a@1.0.0")), 1000, PnpmRelease.PORTED)).isEqualTo("(a@1.0.0)(b@2.0.0)");
         assertThat(DepPath.createPeerDepGraphHash(Collections.singletonList(
-          DepPath.PeerId.of("@isaacs/testing-peer-deps-c@2.0.0")), 10))
+          DepPath.PeerId.of("@isaacs/testing-peer-deps-c@2.0.0")), 10, PnpmRelease.PORTED))
           .isEqualTo("(873e29c1c507d11af6a47e60489c9da2)");
     }
 }
