@@ -15,6 +15,12 @@
  */
 package org.openrewrite.xml;
 
+import org.antlr.v4.runtime.BaseErrorListener;
+import org.antlr.v4.runtime.CharStreams;
+import org.antlr.v4.runtime.CommonTokenStream;
+import org.antlr.v4.runtime.Parser;
+import org.antlr.v4.runtime.atn.ATNConfigSet;
+import org.antlr.v4.runtime.dfa.DFA;
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
@@ -34,10 +40,14 @@ import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.trait.Reference;
 import org.openrewrite.tree.ParseError;
+import org.openrewrite.xml.internal.grammar.XMLLexer;
+import org.openrewrite.xml.internal.grammar.XMLParser;
 import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
+import java.util.BitSet;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
@@ -401,6 +411,34 @@ class XmlParserTest implements RewriteTest {
                 <source>generated</source>
               </root>
               """
+          )
+        );
+    }
+
+    @Test
+    void voidElementsNeedNoFullContextPrediction() {
+        XMLParser parser = new XMLParser(new CommonTokenStream(new XMLLexer(CharStreams.fromString(
+          "<html><body><p>a<br>b</p><img src=\"logo.png\"><input name=\"q\"></body></html>"))));
+        parser.htmlMode = true;
+        AtomicInteger fullContextPredictions = new AtomicInteger();
+        parser.addErrorListener(new BaseErrorListener() {
+            @Override
+            public void reportAttemptingFullContext(Parser recognizer, DFA dfa, int startIndex, int stopIndex,
+                                                    BitSet conflictingAlts, ATNConfigSet configs) {
+                fullContextPredictions.incrementAndGet();
+            }
+        });
+        parser.document();
+        assertThat(fullContextPredictions.get()).isZero();
+    }
+
+    @Test
+    void voidElementKeepsItsOwnEndTag() {
+        rewriteRun(
+          xml(
+            "<div><br></br></div>",
+            spec -> spec.path("page.jsp").afterRecipe(doc ->
+              assertThat(((Xml.Tag) doc.getRoot().getContent().get(0)).getClosing()).isNotNull())
           )
         );
     }
