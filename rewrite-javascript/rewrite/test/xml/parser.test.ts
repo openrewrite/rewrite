@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import {RecipeSpec} from "../../src/test";
-import {getAttributeValue, getChildren, getValue, isTag, unescapeXml, withValue, xml, Xml, XmlParser} from "../../src/xml";
+import {getAttributeValue, getChildren, getValue, isTag, unescapeXml, withName, withValue, xml, Xml, XmlParser} from "../../src/xml";
 import {ParseErrorKind} from "../../src/parse-error";
 import {TreePrinters} from "../../src/print";
 import {SourceFile} from "../../src/tree";
@@ -284,6 +284,21 @@ describe("XML parsing", () => {
 
         // then
         expect(changed.closing).toBeUndefined();
+    });
+
+    test("renaming an element whose end tag was left off writes the end tag out", async () => {
+        // given
+        const document = await parseDocument(`<div><p>one</p></div>`);
+        const p = getChildren(document.root!)[0];
+        const implied = {...p, closing: undefined, markers: {...p.markers,
+            markers: [{kind: Xml.MarkersKind.HtmlImpliedClose, id: randomId()}]}} as Xml.Tag;
+
+        // when
+        const renamed = withName(implied, "section");
+
+        // then
+        expect(await TreePrinters.print({...document, root: {...document.root!, content: [renamed]}} as Xml.Document))
+            .toEqual(`<div><section>one</section></div>`);
     });
 
     test("content after the root element of an HTML page is a parse error", async () => {

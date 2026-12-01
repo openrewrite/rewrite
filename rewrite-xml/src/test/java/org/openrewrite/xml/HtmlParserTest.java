@@ -361,6 +361,59 @@ class HtmlParserTest implements RewriteTest {
     }
 
     @Test
+    void tablePartsWhoseEndTagsAreLeftOffAreSiblings() {
+        rewriteRun(
+          html(
+            "<table><caption>Report<colgroup><col><tbody><tr><td>Data</table>",
+            spec -> spec.afterRecipe(doc -> {
+                Xml.Tag table = doc.getRoot();
+                assertThat(table.getChildren()).extracting(Xml.Tag::getName).containsExactly("caption", "colgroup", "tbody");
+                assertThat(table.getChildren().get(1).getChildren()).extracting(Xml.Tag::getName).containsExactly("col");
+                assertThat(table.getChildren().get(2).getChildren().get(0).getChildren())
+                  .extracting(Xml.Tag::getName).containsExactly("td");
+            })
+          )
+        );
+    }
+
+    @Test
+    void scriptAndStyleContentIsTextWhateverItHolds() {
+        rewriteRun(
+          html(
+            """
+              <html><head>
+                <script>const s = '&amp;';</script>
+                <script>const s = '&amp;'; a && b;</script>
+                <style>a::after { content: "&lt;"; }</style>
+              </head></html>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                List<Xml.Tag> elements = doc.getRoot().getChildren().get(0).getChildren();
+                assertThat(elements).extracting(t -> t.getValue().orElseThrow()).containsExactly(
+                  "const s = '&amp;';", "const s = '&amp;'; a && b;", "a::after { content: \"&lt;\"; }");
+            })
+          )
+        );
+    }
+
+    @Test
+    void referencesInTitleAndTextareaStayReferences() {
+        rewriteRun(
+          html(
+            "<html><head><title>a < b &amp; c</title></head><body><textarea>x &lt; y & z</textarea></body></html>",
+            spec -> spec.afterRecipe(doc -> {
+                Xml.Tag title = doc.getRoot().getChildren().get(0).getChildren().get(0);
+                Xml.Tag textarea = doc.getRoot().getChildren().get(1).getChildren().get(0);
+                assertThat(title.getContent()).extracting(c -> ((Xml.CharData) c).getText())
+                  .containsExactly("a < b", "&amp;", "c");
+                assertThat(textarea.getContent()).extracting(c -> ((Xml.CharData) c).getText())
+                  .containsExactly("x", "&lt;", "y & z");
+            })
+          )
+        );
+    }
+
+    @Test
     void secondTopLevelElementIsReported() {
         assertThat(parse("a.html", "<ul><li>one</ul>\n<p>hidden").getMarkers().findFirst(ParseExceptionResult.class))
           .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Content after the root element in a.html at line 2, column 1"));

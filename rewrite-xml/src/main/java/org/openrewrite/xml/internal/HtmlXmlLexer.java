@@ -30,8 +30,9 @@ import java.util.regex.Pattern;
 /// [XmlParserVisitor] can parse HTML without a second grammar. The strict [XMLLexer] remains in use for
 /// everything else. It differs from it in that it:
 ///
-/// - reads the content of `<script>`, `<style>`, `<textarea>` and `<title>` as text, since a `<` or `&` in it
-///   does not begin markup, except in JSP for JSP tags and scriptlets, which a JSP engine processes there too;
+/// - reads the content of `<script>` and `<style>` as text, since a `<` or `&` in it does not begin markup, and
+///   that of `<textarea>` and `<title>` likewise apart from character references; in JSP, JSP tags and scriptlets
+///   there are markup still, since a JSP engine processes them wherever they appear;
 /// - reads `<` and `&` that cannot begin a tag or an entity as text;
 /// - reads `<` in a quoted attribute value, and unquoted attribute values;
 /// - reads any name that does not contain whitespace or one of `"'>/=` as an attribute name, which covers
@@ -43,8 +44,10 @@ import java.util.regex.Pattern;
 /// Attributes without a value are admitted by the parser grammar itself.
 public class HtmlXmlLexer extends XMLLexer {
 
-    private static final Set<String> RAW_TEXT_ELEMENTS = new HashSet<>(Arrays.asList(
-            "script", "style", "textarea", "title"));
+    private static final Set<String> RAW_TEXT_ELEMENTS = new HashSet<>(Arrays.asList("script", "style"));
+
+    /// Elements whose content is text like that of [#RAW_TEXT_ELEMENTS], except for character references.
+    private static final Set<String> ESCAPABLE_RAW_TEXT_ELEMENTS = new HashSet<>(Arrays.asList("textarea", "title"));
 
     /// Elements whose end tag HTML lets an author leave off, when what follows makes it clear where they end.
     private static final Set<String> OPTIONAL_END_TAG = new HashSet<>(Arrays.asList(
@@ -69,6 +72,9 @@ public class HtmlXmlLexer extends XMLLexer {
         CLOSED_BY_START_TAG.put("th", set("td", "th", "tr", "tbody", "thead", "tfoot"));
         CLOSED_BY_START_TAG.put("thead", set("tbody", "tfoot"));
         CLOSED_BY_START_TAG.put("tbody", set("tbody", "tfoot"));
+        CLOSED_BY_START_TAG.put("tfoot", set("tbody"));
+        CLOSED_BY_START_TAG.put("caption", set("caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr", "td", "th"));
+        CLOSED_BY_START_TAG.put("colgroup", set("caption", "colgroup", "thead", "tbody", "tfoot", "tr", "td", "th"));
         CLOSED_BY_START_TAG.put("option", set("option", "optgroup"));
         CLOSED_BY_START_TAG.put("optgroup", set("optgroup"));
         CLOSED_BY_START_TAG.put("head", set("body"));
@@ -90,7 +96,7 @@ public class HtmlXmlLexer extends XMLLexer {
     private boolean inStartTag;
     private @Nullable String pendingStartName;
     private @Nullable String rawTextElement;
-    private @Nullable String openRawTextElement;
+    private boolean escapableRawText;
     private final boolean jsp;
     private int lastStop = -1;
     private int lastStopLine = 1;
@@ -283,8 +289,11 @@ public class HtmlXmlLexer extends XMLLexer {
             inStartTag = true;
             pendingStartName = token.getText();
         } else if (type == CLOSE && inStartTag) {
-            if (RAW_TEXT_ELEMENTS.contains(pendingStartName.toLowerCase())) {
+            String lower = pendingStartName.toLowerCase();
+            if (rawTextElement == null &&
+                (RAW_TEXT_ELEMENTS.contains(lower) || ESCAPABLE_RAW_TEXT_ELEMENTS.contains(lower))) {
                 rawTextElement = pendingStartName;
+                escapableRawText = ESCAPABLE_RAW_TEXT_ELEMENTS.contains(lower);
             }
             inStartTag = false;
         } else if (type == SLASH_CLOSE || type == SLASH || type == OPEN) {
@@ -297,14 +306,7 @@ public class HtmlXmlLexer extends XMLLexer {
     private @Nullable Token scanHtml() {
         if (_mode == DEFAULT_MODE) {
             if (rawTextElement != null) {
-                String element = rawTextElement;
-                rawTextElement = null;
-                Token rawText = rawText(element);
-                if (rawText != null) {
-                    return rawText;
-                }
-            } else if (openRawTextElement != null) {
-                Token rawText = rawTextUpToJsp(openRawTextElement);
+                Token rawText = rawText(rawTextElement);
                 if (rawText != null) {
                     return rawText;
                 }
@@ -316,38 +318,29 @@ public class HtmlXmlLexer extends XMLLexer {
         return null;
     }
 
-    /// The content of an element such as `<script>`, up to its end tag, if what is in it would trip up the XML
-    /// lexer. Content that the XML lexer reads just as well, such as a JSP scriptlet, is left to it.
+    /// Text of an element such as `<script>` up to its end tag, which is read by the XML lexer, as is a character
+    /// reference in an element such as `<title>`, or in JSP a JSP tag, scriptlet or the like, since a JSP engine
+    /// processes those there too. The text resumes after them.
     private @Nullable Token rawText(String element) {
         int length = 0;
-        while (_input.LA(length + 1) != Token.EOF && !isEndTagAt(element, length + 1)) {
-            length++;
-        }
-        if (length == 0) {
-            return null;
-        }
-        String content = _input.getText(Interval.of(_input.index(), _input.index() + length - 1));
-        if (!hasStrayMarkup(content)) {
-            return null;
-        }
-        if (jsp) {
-            openRawTextElement = element;
-            return rawTextUpToJsp(element);
-        }
-        return textToken(length);
-    }
-
-    /// In JSP, the text of an element such as `<script>` up to its end tag or the next JSP tag, scriptlet or the
-    /// like, which the XML lexer reads as markup before the text resumes.
-    private @Nullable Token rawTextUpToJsp(String element) {
-        int length = 0;
-        while (_input.LA(length + 1) != Token.EOF && !isEndTagAt(element, length + 1) && !isJspAt(length + 1)) {
+        while (_input.LA(length + 1) != Token.EOF && !endsRawText(element, length + 1)) {
             length++;
         }
         if (_input.LA(length + 1) == Token.EOF || isEndTagAt(element, length + 1)) {
-            openRawTextElement = null;
+            rawTextElement = null;
         }
         return length == 0 ? null : textToken(length);
+    }
+
+    private boolean endsRawText(String element, int offset) {
+        return isEndTagAt(element, offset) || (jsp && isJspAt(offset)) ||
+               (escapableRawText && _input.LA(offset) == '&' && isReferenceAt(offset));
+    }
+
+    private boolean isReferenceAt(int offset) {
+        int start = _input.index() + offset - 1;
+        String ahead = _input.getText(Interval.of(start, Math.min(_input.size() - 1, start + 81)));
+        return ENTITY_OR_CHAR_REF.matcher(ahead).lookingAt();
     }
 
     private boolean isJspAt(int offset) {
@@ -373,19 +366,6 @@ public class HtmlXmlLexer extends XMLLexer {
         }
         int after = _input.LA(offset + 2 + element.length());
         return after == Token.EOF || after == '>' || after == '/' || isWhitespace(after);
-    }
-
-    private boolean hasStrayMarkup(String content) {
-        for (int i = 0; i < content.length(); i++) {
-            char c = content.charAt(i);
-            if (c == '<' && !content.startsWith("<%", i) &&
-                !(jsp && JSP_TAG.matcher(content).region(i, content.length()).lookingAt())) {
-                return true;
-            } else if (c == '&' && !ENTITY_OR_CHAR_REF.matcher(content).region(i, content.length()).lookingAt()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /// A `<` that does not begin a tag, comment, or the like, or an `&` that does not begin an entity,

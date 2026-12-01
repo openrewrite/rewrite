@@ -409,6 +409,12 @@ public interface Xml extends Tree {
             if (this.name.equals(name)) {
                 return this;
             }
+            if (closing == null && content != null && !this.name.equalsIgnoreCase(name) &&
+                markers.findFirst(HtmlImpliedClose.class).isPresent()) {
+                // HTML lets the end tag be left off for the old element, which need not hold for the new one
+                return new Tag(id, prefixUnsafe, markers.removeByType(HtmlImpliedClose.class), name, attributes, content,
+                        new Closing(randomId(), "", Markers.EMPTY, name, ""), beforeTagDelimiterPrefix);
+            }
             return new Tag(id, prefixUnsafe, markers, name, attributes, content,
                     closing == null ? null : closing.withName(name),
                     beforeTagDelimiterPrefix);

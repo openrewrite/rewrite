@@ -332,6 +332,23 @@ export function withName(tag: Xml.Tag, name: string): Xml.Tag {
     if (tag.name === name) {
         return tag;
     }
+    if (!tag.closing && tag.content && tag.name.toLowerCase() !== name.toLowerCase() &&
+        tag.markers.markers.some(m => m.kind === Xml.MarkersKind.HtmlImpliedClose)) {
+        // HTML lets the end tag be left off for the old element, which need not hold for the new one
+        return {
+            ...tag,
+            name,
+            markers: {...tag.markers, markers: tag.markers.markers.filter(m => m.kind !== Xml.MarkersKind.HtmlImpliedClose)},
+            closing: {
+                kind: Xml.Kind.TagClosing,
+                id: randomId(),
+                prefix: "",
+                markers: emptyMarkers,
+                name,
+                beforeTagDelimiterPrefix: ""
+            }
+        };
+    }
     return {
         ...tag,
         name,
