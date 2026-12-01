@@ -2394,6 +2394,7 @@ class AutodetectTest implements RewriteTest {
 
         @Test
         void starImportThresholdsDoNotDependOnMergeOrderOrSerialization() throws Exception {
+            // Above the 5 and 3 floors and IntelliJ's defaults, so only the merged minimum gives 6 and 4
             var starImports = jp().parse(
               """
                 import java.util.*;
@@ -2407,6 +2408,8 @@ class AutodetectTest implements RewriteTest {
                     Collection<Integer> c = unmodifiableList(l);
                     LinkedHashMap<Integer, Integer> lhm;
                     HashSet<Integer> hs;
+                    ArrayList<Integer> al;
+                    HashMap<Integer, Integer> hm = new HashMap<>(singletonMap(1, 1));
                 }
                 """,
               """
@@ -2421,6 +2424,8 @@ class AutodetectTest implements RewriteTest {
                     Collection<Integer> c = unmodifiableList(l);
                     LinkedHashMap<Integer, Integer> lhm;
                     HashSet<Integer> hs;
+                    ArrayList<Integer> al;
+                    HashMap<Integer, Integer> hm = new HashMap<>(singletonMap(1, 1));
                 }
                 """,
               """
@@ -2430,7 +2435,11 @@ class AutodetectTest implements RewriteTest {
 
                 class Z {
                     List<Integer> l = emptyList();
-                    Map<Integer, Integer> m;
+                    Set<Integer> s = emptySet();
+                    Map<Integer, Integer> m = emptyMap();
+                    Collection<Integer> c = unmodifiableList(l);
+                    LinkedHashMap<Integer, Integer> lhm;
+                    HashSet<Integer> hs;
                 }
                 """
             ).toList();
@@ -2448,8 +2457,8 @@ class AutodetectTest implements RewriteTest {
 
                 for (var merged : List.of(zFirst, zLast)) {
                     var importLayout = merged.build().getStyle(ImportLayoutStyle.class);
-                    assertThat(importLayout.getClassCountToUseStarImport()).isEqualTo(5);
-                    assertThat(importLayout.getNameCountToUseStarImport()).isEqualTo(3);
+                    assertThat(importLayout.getClassCountToUseStarImport()).isEqualTo(6);
+                    assertThat(importLayout.getNameCountToUseStarImport()).isEqualTo(4);
                     assertSameStyles(merged, detector(starImports));
                 }
             }
