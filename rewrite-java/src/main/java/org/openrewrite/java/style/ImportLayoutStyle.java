@@ -894,7 +894,9 @@ public class ImportLayoutStyle implements JavaStyle {
 
             @Override
             public boolean accept(JRightPadded<J.Import> anImport) {
-                return accepts(anImport.getElement().isStatic(), anImport.getElement().getQualid().printTrimmed());
+                return accepts(
+                        anImport.getElement().isStatic(),
+                        anImport.getElement().getQualid().printTrimmed());
             }
 
             boolean accepts(boolean isStatic, String qualifiedName) {
