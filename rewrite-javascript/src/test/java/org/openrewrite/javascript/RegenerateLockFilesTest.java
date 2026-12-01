@@ -391,6 +391,76 @@ class RegenerateLockFilesTest implements RewriteTest {
         );
     }
 
+    @Test
+    void otherDependencyRecipeLeavingLockStaleKeepsMarkerInLineWithPackageJsonWithoutThisRecipe() {
+        // given
+        String manifest = """
+                {
+                  "name": "app",
+                  "version": "1.0.0",
+                  "dependencies": {
+                    "left-pad": "^1.3.0",
+                    "is-number": "^7.0.0"
+                  }
+                }
+                """;
+        String lock = """
+                {
+                  "name": "app",
+                  "version": "1.0.0",
+                  "lockfileVersion": 3,
+                  "requires": true,
+                  "packages": {
+                    "": {
+                      "name": "app",
+                      "version": "1.0.0",
+                      "dependencies": {
+                        "is-number": "^7.0.0",
+                        "left-pad": "^1.3.0"
+                      }
+                    },
+                    "node_modules/is-number": {
+                      "version": "7.0.0",
+                      "resolved": "https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz",
+                      "integrity": "sha512-41Cifkg6e8TylSpdtTpeLVMqvSBEVzTttHvERD741+pnZ8ANv0004MRL43QKPDlK9cGvNp6NZWZUBlbGXYxxng==",
+                      "license": "MIT",
+                      "engines": {
+                        "node": ">=0.12.0"
+                      }
+                    },
+                    "node_modules/left-pad": {
+                      "version": "1.3.0",
+                      "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz",
+                      "integrity": "sha512-XI5MPzVNApjAyhQzphX8BkmKsKUxD4LdyK24iZeQEU5Q1iQ9Ge4q7QkEvDdQjpGEXVT/cDgiFSjW2NTFKxnIr8oA==",
+                      "deprecated": "use String.prototype.padStart()",
+                      "license": "WTFPL"
+                    }
+                  }
+                }
+                """;
+        Json.Document doc = (Json.Document) JsonParser.builder().build().parse(ctx, manifest).findFirst()
+                .orElseThrow();
+        doc = doc.withSourcePath(Paths.get("package.json"))
+                .withMarkers(doc.getMarkers().add(markerOf(PackageManager.Npm, doc)));
+        SourceFile parsedLock = JsonParser.builder().build().parse(ctx, lock).findFirst().orElseThrow()
+                .withSourcePath(Paths.get("package-lock.json"));
+
+        // when
+        RecipeRun run = new CompositeRecipe(Arrays.asList(new DeleteKey("$.dependencies.left-pad"),
+                new RemoveDependency("is-number", null, null)))
+                .run(new InMemoryLargeSourceSet(Arrays.asList(parsedLock, doc)), ctx);
+
+        // then
+        SourceFile manifestAfter = run.getChangeset().getAllResults().stream()
+                .map(Result::getAfter)
+                .filter(after -> after != null && "package.json".equals(after.getSourcePath().toString()))
+                .findFirst().orElseThrow();
+        assertThat(PackageJsonHelper.declaredDependencies(manifestAfter).getOrDefault("dependencies", Map.of()))
+                .isEmpty();
+        assertThat(PackageJsonHelper.lockedFields(manifestAfter.getMarkers().findFirst(NodeResolutionResult.class)
+                .orElseThrow())).isEqualTo(PackageJsonHelper.lockedFields(manifestAfter));
+    }
+
     @ParameterizedTest(name = "{0} {1}, lock first: {3}")
     @CsvSource(delimiter = '|', textBlock = """
             Npm         | npm/engines-change   | $.dependencies.has-flag=4.0.0 | false | pkg-after

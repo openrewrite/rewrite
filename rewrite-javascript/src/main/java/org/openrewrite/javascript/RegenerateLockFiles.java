@@ -86,6 +86,7 @@ public class RegenerateLockFiles extends ScanningRecipe<RegenerateLockFiles.Accu
             @Override
             public Tree preVisit(Tree tree, ExecutionContext ctx) {
                 stopAfterPreVisit();
+                NodeDependencyEdits.keepMarkersOfStaleLocks(getCursor());
                 if (tree instanceof SourceFile) {
                     SourceFile sf = (SourceFile) tree;
                     acc.edits.scan(sf);

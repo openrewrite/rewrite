@@ -19,6 +19,7 @@ import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.DataTable;
 import org.openrewrite.DataTableExecutionContextView;
+import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.RecipeScheduler;
 import org.openrewrite.SourceFile;
@@ -301,7 +302,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                     if (managed.get(p) != null && captured(p) == null) {
                         out = visitManaged(ctx, requireNonNull(managed.get(p)), sf);
                     } else if (captured(p) != null) {
-                        out = visitManifest(ctx, sf);
+                        out = visitManifest(ctx, sf,
+                                getCursor().getRoot().getMessage(KEEP_MARKERS_OF_STALE_LOCKS, false));
                     } else if (scan.lockToPackage.containsKey(p)) {
                         out = visitLock(ctx, sf);
                     } else {
@@ -354,7 +356,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         return leftAs.equals(text) ? sf : out;
     }
 
-    private SourceFile visitManifest(ExecutionContext ctx, SourceFile sf) {
+    private SourceFile visitManifest(ExecutionContext ctx, SourceFile sf, boolean keepMarkersOfStaleLocks) {
         Path p = sf.getSourcePath();
         NodeDependencyScan.Manifest at = NodeDependencyScan.Manifest.of(sf, resolved);
         visited.put(p, at.getText());
@@ -366,7 +368,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         if (decision != null && !decision.withdrawn && (decision.manifestEdit != null || holdsCatalogEdits(p))) {
             Regeneration r = regeneration(ctx, p);
             Json.Document edited = sf instanceof Json.Document ? editOf(p).apply((Json.Document) sf) : null;
-            if (edited != null && edited != sf && leftStale(p)) {
+            if (edited != null && edited != sf && keepMarkersOfStaleLocks && leftStale(p)) {
                 // the marker keeps recording what the lock holds, so a later cycle sees the manifest changed
                 Json.Document kept = edited.withMarkers(sf.getMarkers());
                 out = print(kept).equals(print(sf)) ? sf : kept;
@@ -388,6 +390,14 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         }
         left.put(p, print(out));
         return out;
+    }
+
+    /**
+     * Keep, in the cycle of the given cursor, the marker of a manifest whose lock is left stale, so that the next
+     * cycle sees the manifest changed from what its lock holds. Only for a run that regenerates such locks then.
+     */
+    public static void keepMarkersOfStaleLocks(Cursor cursor) {
+        cursor.getRoot().putMessage(KEEP_MARKERS_OF_STALE_LOCKS, true);
     }
 
     private boolean leftStale(Path packageJson) {
@@ -676,6 +686,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     }
 
     private static final String DEFERRED = "org.openrewrite.javascript.dependencyEditsDeferred";
+    private static final String KEEP_MARKERS_OF_STALE_LOCKS = "org.openrewrite.javascript.keepMarkersOfStaleLocks";
 
     private static final class Deferrals {
         int cycle;
