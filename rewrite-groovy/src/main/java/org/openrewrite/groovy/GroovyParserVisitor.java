@@ -57,6 +57,7 @@ import org.openrewrite.marker.Markers;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.util.*;
@@ -2318,6 +2319,15 @@ public class GroovyParserVisitor {
                     // TODO: Proper support for BigDecimal literals
                     jType = JavaType.Primitive.Double;
                     value = ((BigDecimal) value).doubleValue();
+                } else if (type == ClassHelper.BigInteger_TYPE) {
+                    // A long holds a BigInteger within 64 bits, and no primitive holds a wider one.
+                    BigInteger bigInteger = (BigInteger) value;
+                    if (bigInteger.bitLength() < 64) {
+                        jType = JavaType.Primitive.Long;
+                        value = bigInteger.longValue();
+                    } else {
+                        jType = JavaType.Primitive.None;
+                    }
                 } else if (type == ClassHelper.boolean_TYPE) {
                     jType = JavaType.Primitive.Boolean;
                 } else if (type == ClassHelper.byte_TYPE) {
@@ -2353,7 +2363,8 @@ public class GroovyParserVisitor {
                 }
 
                 // Get the string literal from the source, as numeric literals may have a unary operator, underscores, dots and can be followed by "L", "f", or "d"
-                if (jType == JavaType.Primitive.Int || jType == JavaType.Primitive.Long || jType == JavaType.Primitive.Float || jType == JavaType.Primitive.Double) {
+                if (jType == JavaType.Primitive.Int || jType == JavaType.Primitive.Long || jType == JavaType.Primitive.Float || jType == JavaType.Primitive.Double ||
+                    type == ClassHelper.BigInteger_TYPE) {
                     int i = cursor;
                     if (source.charAt(cursor) == '-' || source.charAt(cursor) == '+') {
                         i = indexOfNextNonWhitespace(cursor + 1, source);
