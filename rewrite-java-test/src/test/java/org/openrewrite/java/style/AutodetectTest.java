@@ -641,6 +641,93 @@ class AutodetectTest implements RewriteTest {
     }
 
     @Test
+    void javaxThenJavaAsLastBlocks() {
+        var cus = jp().parse(
+          """
+            import com.fasterxml.jackson.annotation.JsonCreator;
+            import org.openrewrite.internal.StringUtils;
+
+            import javax.inject.Named;
+            import java.util.List;
+
+            class A {
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
+
+        assertThat(importLayout.getLayout()).extracting(Object::toString).containsExactly(
+          "import all other imports",
+          "<blank line>",
+          "import javax\\..+",
+          "import java\\..+",
+          "<blank line>",
+          "import static all other imports"
+        );
+    }
+
+    @Test
+    void filesWithoutImports() {
+        var cus = jp().parse(
+          """
+            class A {
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
+
+        assertThat(importLayout.getLayout()).extracting(Object::toString).containsExactly(
+          "import all other imports",
+          "<blank line>",
+          "import javax\\..+",
+          "import java\\..+",
+          "<blank line>",
+          "import static all other imports"
+        );
+    }
+
+    @Test
+    void javaBeforeJavaxCountsWhereJavaFirstAppears() {
+        var cus = jp().parse(
+          """
+            import com.fasterxml.jackson.annotation.JsonCreator;
+
+            import lombok.Value;
+
+            import org.openrewrite.internal.StringUtils;
+
+            import java.util.List;
+
+            class A {
+            }
+            """,
+          """
+            import java.util.List;
+
+            import javax.inject.Named;
+
+            import java.io.File;
+
+            class B {
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
+
+        assertThat(importLayout.getLayout()).extracting(Object::toString)
+          .containsSubsequence("import java\\..+", "import javax\\..+");
+    }
+
+    @Test
     void staticImports() {
         var cus = jp().parse(
           """
