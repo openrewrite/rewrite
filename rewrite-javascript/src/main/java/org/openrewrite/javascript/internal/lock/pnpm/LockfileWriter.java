@@ -32,16 +32,16 @@ final class LockfileWriter {
     /**
      * The text {@code writeWantedLockfile} writes over {@code existing} (the file as it was, null for none).
      */
-    static String writeWantedLockfile(LockfileObject wantedLockfile, @Nullable String existing) {
-        String yamlDoc = yamlStringify(LockfileFormatConverters.convertToLockfileFile(wantedLockfile));
+    static String writeWantedLockfile(LockfileObject wantedLockfile, @Nullable String existing, PnpmRelease release) {
+        String yamlDoc = yamlStringify(LockfileFormatConverters.convertToLockfileFile(wantedLockfile), release);
         String envDoc = LockfileReader.readFirstYamlDocument(existing);
         String envPrefix = envDoc != null ?
                 LockfileReader.YAML_DOCUMENT_START + envDoc + LockfileReader.YAML_DOCUMENT_SEPARATOR : "";
         return envPrefix + yamlDoc;
     }
 
-    static String yamlStringify(Map<String, @Nullable Object> lockfile) {
-        return lockfileYamlDump(SortLockfileKeys.sortLockfileKeys(lockfile));
+    static String yamlStringify(Map<String, @Nullable Object> lockfile, PnpmRelease release) {
+        return lockfileYamlDump(SortLockfileKeys.sortLockfileKeys(lockfile, release));
     }
 
     static String lockfileYamlDump(Object obj) {

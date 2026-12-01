@@ -122,7 +122,7 @@ class Pnpm10Test {
     }
 
     // the questions of PnpmRelease that releases answer differently, asked of them as one release they may be
-    private static List<String> questionsTellingApart(String... versions) {
+    static List<String> questionsTellingApart(String... versions) {
         List<String> releases = new ArrayList<>(PnpmReleases.all());
         releases.retainAll(Arrays.asList(versions));
         PnpmRelease either = PnpmRelease.oneOf(String.join(" || ", versions), releases);
@@ -1251,26 +1251,11 @@ class Pnpm10Test {
     }
 
     private static void assertRecorded(String name, String version) {
-        Pnpm10Recording recording = Pnpm10Recording.of(name);
-        Result result = recording.regenerate(version);
-        String lock = recording.lock(version);
-        if (lock != null) {
-            assertThat(result.isSuccess()).as(result.getErrorMessage()).isTrue();
-            assertThat(result.getLockFileContent()).isEqualTo(lock);
-        } else {
-            assertThat(result.getFailure()).as(result.getLockFileContent()).isNotNull();
-            String error = recording.error(version);
-            if (error == null) {
-                assertThat(result.getFailure().getKind()).as(result.getFailure().getDetail()).isEqualTo(Kind.PM_FAILS);
-            } else {
-                assertThat(result.getFailure().getKind()).isNotEqualTo(Kind.CANNOT_KNOW);
-                assertThat(result.getFailure().getDetail()).contains(error);
-            }
-        }
+        PnpmRecording.assertRecorded("pnpm10/" + name, version);
     }
 
     private static void assertCannotKnow(String name, String version, String detail) {
-        Result result = Pnpm10Recording.of(name).regenerate(version);
+        Result result = PnpmRecording.of("pnpm10/" + name).regenerate(version);
         assertThat(result.getFailure()).as(result.getLockFileContent()).isNotNull();
         assertThat(result.getFailure().getKind()).as(result.getFailure().getDetail()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(result.getFailure().getDetail()).contains(detail);
