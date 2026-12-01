@@ -229,6 +229,13 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                         }
                     }
 
+                    if (managesNewCoordinatesAlready(t)) {
+                        // The entry already at the new coordinates stays as it is, with its version or property
+                        doAfterVisit(new RemoveContentVisitor<>(t, true, true));
+                        maybeUpdateModel();
+                        return t;
+                    }
+
                     if (newGroupId != null) {
                         t = (Xml.Tag) new ChangeTagValueVisitor<>(t.getChild("groupId").orElse(null), newGroupId).visitNonNull(t, ctx);
                     }
@@ -271,6 +278,42 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                     }
                 }
                 return t;
+            }
+
+            /**
+             * Whether the same dependencyManagement block already manages the new coordinates, with the same type and
+             * classifier, at a version that satisfies the new version, if there is one.
+             */
+            private boolean managesNewCoordinatesAlready(Xml.Tag oldEntry) {
+                Object parent = getCursor().getParentTreeCursor().getValue();
+                if (!(parent instanceof Xml.Tag)) {
+                    return false;
+                }
+                ResolvedPom pom = getResolutionResult().getPom();
+                GroupArtifactClassifierType oldKey = managementKey(pom, oldEntry);
+                GroupArtifactClassifierType newKey = new GroupArtifactClassifierType(
+                        newGroupId != null ? newGroupId : oldKey.getGroupId(),
+                        newArtifactId != null ? newArtifactId : oldKey.getArtifactId(),
+                        oldKey.getClassifier(), oldKey.getType());
+                if (newKey.equals(oldKey)) {
+                    return false;
+                }
+                for (Xml.Tag sibling : ((Xml.Tag) parent).getChildren("dependency")) {
+                    if (sibling != oldEntry && managementKey(pom, sibling).equals(newKey) &&
+                        Objects.equals(pom.getValue(sibling.getChildValue("scope").orElse(null)),
+                                pom.getValue(oldEntry.getChildValue("scope").orElse(null)))) {
+                        String version = pom.getValue(sibling.getChildValue("version").orElse(null));
+                        if (newVersion == null) {
+                            return true;
+                        }
+                        // A latest.* selector asks for the newest, which an existing version is not taken to be
+                        if (version == null || version.contains("${") || newVersion.startsWith("latest.")) {
+                            return false;
+                        }
+                        return versionComparator != null ? versionComparator.isValid(version, version) : newVersion.equals(version);
+                    }
+                }
+                return false;
             }
 
             private GroupArtifactClassifierType managementKey(ResolvedPom pom, Xml.Tag dependency) {

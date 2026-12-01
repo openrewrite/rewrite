@@ -31,6 +31,7 @@ import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.Function;
 
 import static java.util.Collections.max;
 import static java.util.Objects.requireNonNull;
@@ -72,7 +73,9 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
     String newArtifactId;
 
     @Option(displayName = "New version",
-            description = "An exact version number or node-style semver selector used to select the version number.",
+            description = "An exact version number or node-style semver selector used to select the version number. " +
+                    "A property placeholder such as `${guava.version}` takes the version that property resolves to in each POM, " +
+                    "and leaves a POM where it does not resolve unchanged.",
             example = "29.X",
             required = false)
     @Nullable
@@ -145,7 +148,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
     @Override
     public Validated<Object> validate() {
         Validated<Object> validated = super.validate();
-        if (newVersion != null) {
+        if (newVersion != null && !newVersionIsProperty()) {
             validated = validated.and(Semver.validate(newVersion, versionPattern));
         }
         validated = validated.and(required("newGroupId", newGroupId).or(required("newArtifactId", newArtifactId)));
@@ -166,8 +169,45 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
         return new Accumulator();
     }
 
+    private boolean newVersionIsProperty() {
+        return newVersion != null && newVersion.startsWith("${") && newVersion.endsWith("}");
+    }
+
+    /**
+     * Where the new version is a property placeholder, visits each POM with the version that placeholder resolves to
+     * there, and leaves a POM where it does not resolve unchanged.
+     */
+    private TreeVisitor<?, ExecutionContext> withNewVersionResolved(Function<ChangeDependencyGroupIdAndArtifactId, TreeVisitor<?, ExecutionContext>> visitorFor) {
+        return new TreeVisitor<Tree, ExecutionContext>() {
+            @Override
+            public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
+                return sourceFile instanceof Xml.Document;
+            }
+
+            @Override
+            public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+                if (!(tree instanceof Xml.Document)) {
+                    return tree;
+                }
+                MavenResolutionResult result = tree.getMarkers().findFirst(MavenResolutionResult.class).orElse(null);
+                if (result == null) {
+                    return tree;
+                }
+                String resolved = result.getPom().getValue(newVersion);
+                if (resolved == null || resolved.contains("${")) {
+                    return tree;
+                }
+                return visitorFor.apply(new ChangeDependencyGroupIdAndArtifactId(oldGroupId, oldArtifactId, newGroupId, newArtifactId,
+                        resolved, versionPattern, overrideManagedVersion, changeManagedDependency, changePluginDependencies)).visit(tree, ctx);
+            }
+        };
+    }
+
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+        if (newVersionIsProperty()) {
+            return withNewVersionResolved(recipe -> recipe.getScanner(acc));
+        }
         if (newVersion == null) {
             return TreeVisitor.noop();
         }
@@ -272,6 +312,9 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
+        if (newVersionIsProperty()) {
+            return withNewVersionResolved(recipe -> recipe.getVisitor(acc));
+        }
         return new MavenVisitor<ExecutionContext>() {
             @Nullable
             final VersionComparator versionComparator = newVersion != null ? Semver.validate(newVersion, versionPattern).getValue() : null;
@@ -370,7 +413,8 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                     return t;
                 }
                 Scope survivingScope = isNewDependencyTag ? scopeOfSurvivorOfRemovedOldDependency(t) : null;
-                boolean isSurvivingNewDependencyTag = survivingScope != null && newVersion != null;
+                // An existing declaration that already satisfies the new version keeps its version or property
+                boolean isSurvivingNewDependencyTag = survivingScope != null && newVersion != null && !satisfiesNewVersion(t);
                 if (survivingScope != null && survivingScope != scopeOf(t)) {
                     Xml.Tag scopeTag = t.getChild("scope").orElseThrow(NoSuchElementException::new);
                     t = (Xml.Tag) (survivingScope == Scope.Compile ?
@@ -450,6 +494,15 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
 
                 //noinspection ConstantConditions
                 return t;
+            }
+
+            private boolean satisfiesNewVersion(Xml.Tag tag) {
+                String version = getResolutionResult().getPom().getValue(tag.getChildValue("version").orElse(null));
+                // A latest.* selector asks for the newest, which an existing version is not taken to be
+                if (version == null || version.contains("${") || newVersion == null || newVersion.startsWith("latest.")) {
+                    return false;
+                }
+                return versionComparator != null ? versionComparator.isValid(version, version) : version.equals(newVersion);
             }
 
             private List<ResolvedDependency> directDependencies(String groupId, String artifactId) {
