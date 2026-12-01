@@ -302,15 +302,8 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                     if (sibling != oldEntry && managementKey(pom, sibling).equals(newKey) &&
                         Objects.equals(pom.getValue(sibling.getChildValue("scope").orElse(null)),
                                 pom.getValue(oldEntry.getChildValue("scope").orElse(null)))) {
-                        String version = pom.getValue(sibling.getChildValue("version").orElse(null));
-                        if (newVersion == null) {
-                            return true;
-                        }
-                        // A latest.* selector asks for the newest, which an existing version is not taken to be
-                        if (version == null || version.contains("${") || newVersion.startsWith("latest.")) {
-                            return false;
-                        }
-                        return versionComparator != null ? versionComparator.isValid(version, version) : newVersion.equals(version);
+                        return newVersion == null || keepsExistingVersion(
+                                pom.getValue(sibling.getChildValue("version").orElse(null)), newVersion, versionComparator);
                     }
                 }
                 return false;
@@ -422,5 +415,17 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                 return availableVersions.isEmpty() ? newVersion : max(availableVersions, versionComparator);
             }
         };
+    }
+
+    /**
+     * Whether the new version or selector accepts the version an existing declaration already has, so that it keeps
+     * its version or property. A {@code latest.*} selector asks for the newest, which an existing version is not taken
+     * to be.
+     */
+    static boolean keepsExistingVersion(@Nullable String existingVersion, String newVersion, @Nullable VersionComparator versionComparator) {
+        if (existingVersion == null || existingVersion.contains("${") || newVersion.startsWith("latest.")) {
+            return false;
+        }
+        return versionComparator != null ? versionComparator.isValid(existingVersion, existingVersion) : newVersion.equals(existingVersion);
     }
 }

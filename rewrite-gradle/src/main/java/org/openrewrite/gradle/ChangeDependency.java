@@ -433,7 +433,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     // BOM-managed: don't add a version tag unless the caller opted in via overrideManagedVersion
                     return m;
                 }
-                if (PlatformManagement.selects(declaredVersion, newVersion, versionPattern)) {
+                if (PlatformManagement.keeps(declaredVersion, newVersion, versionPattern)) {
                     // The version already declared is one the new version selects
                     return m;
                 }
@@ -544,7 +544,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                                     new GroupArtifact(
                                             !StringUtils.isBlank(newGroupId) ? newGroupId : dep.getGroupId(),
                                             !StringUtils.isBlank(newArtifactId) ? newArtifactId : dep.getArtifactId()),
-                                    StringUtils.isBlank(newVersion) ? null : newVersion, versionPattern, ctx)) {
+                                    StringUtils.isBlank(newVersion) ? null : newVersion, versionPattern, true, ctx)) {
                         // A platform supplies the new coordinates at a version the new version selects
                         return updated.withDeclaredVersion(null).getTree();
                     }

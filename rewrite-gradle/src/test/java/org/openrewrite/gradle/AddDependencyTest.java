@@ -3329,4 +3329,36 @@ class AddDependencyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void leavesOutVersionWherePlatformManagesItAndLatestReleaseIsRequested() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("org.apache.commons:commons-lang3:latest.release")),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.2.0')
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.2.0')
+                  implementation "org.apache.commons:commons-lang3"
+              }
+              """
+          )
+        );
+    }
 }
