@@ -634,8 +634,8 @@ public class Autodetect extends NamedStyles {
         int staticAtBotCount = 0;
         int javaBeforeJavaxCount = 0;
         int javaxBeforeJavaCount = 0;
-        int classCountToUseStarImport = Integer.MAX_VALUE;
-        int nameCountToUseStarImport = Integer.MAX_VALUE;
+        int minimumFoldedImports = Integer.MAX_VALUE;
+        int minimumFoldedStaticImports = Integer.MAX_VALUE;
 
         public boolean isStaticImportsAtBot() {
             return staticAtBotCount >= staticAtTopCount;
@@ -925,8 +925,8 @@ public class Autodetect extends NamedStyles {
 
                         // set lower limits in case type attribution is really messed up on the project
                         // and we can't effectively count star imports
-                        builder.classCountToUseStarImport(Math.max(classCountToUseStarImport, 5));
-                        builder.nameCountToUseStarImport(Math.max(nameCountToUseStarImport, 3));
+                        builder.classCountToUseStarImport(Math.max(minimumFoldedImports, 5));
+                        builder.nameCountToUseStarImport(Math.max(minimumFoldedStaticImports, 3));
 
                         return builder.build();
                     })
@@ -1020,24 +1020,8 @@ public class Autodetect extends NamedStyles {
         // that refers to a package in this dictionary
         List<String> packages = new ArrayList<>();
         List<int[]> importsBySourceFile = new ArrayList<>();
-        // How many files have each count as the fewest classes (or static members) folded by one of their star imports
-        TreeMap<Integer, Long> filesByFoldedImports = new TreeMap<>();
-        TreeMap<Integer, Long> filesByFoldedStaticImports = new TreeMap<>();
-
-        // Detectors serialized before the per-file counts only kept the minimum, so count it as one file
-        @JsonProperty("minimumFoldedImports")
-        private void setMinimumFoldedImports(int minimum) {
-            if (minimum != Integer.MAX_VALUE) {
-                filesByFoldedImports.merge(minimum, 1L, Long::sum);
-            }
-        }
-
-        @JsonProperty("minimumFoldedStaticImports")
-        private void setMinimumFoldedStaticImports(int minimum) {
-            if (minimum != Integer.MAX_VALUE) {
-                filesByFoldedStaticImports.merge(minimum, 1L, Long::sum);
-            }
-        }
+        int minimumFoldedImports = Integer.MAX_VALUE;
+        int minimumFoldedStaticImports = Integer.MAX_VALUE;
 
         @JsonIgnore
         private @Nullable Map<String, Integer> packageIndices;
@@ -1083,35 +1067,14 @@ public class Autodetect extends NamedStyles {
                 }
                 importsBySourceFile.add(merged);
             }
-            other.filesByFoldedImports.forEach((count, files) ->
-                    filesByFoldedImports.merge(count, files, Long::sum));
-            other.filesByFoldedStaticImports.forEach((count, files) ->
-                    filesByFoldedStaticImports.merge(count, files, Long::sum));
-        }
-
-        // The most common count rather than the minimum, so one file that star imports a package for a couple of
-        // its classes doesn't set the threshold for everyone. Capped at the median, so a common count near the top
-        // can't unfold most of the star imports in the repository.
-        static int foldThreshold(TreeMap<Integer, Long> filesByCount) {
-            int mostCommon = filesByCount.entrySet().stream()
-                    .max(MOST_FREQUENT_THEN_SMALLEST)
-                    .map(Map.Entry::getKey)
-                    .orElse(Integer.MAX_VALUE);
-            long files = filesByCount.values().stream().mapToLong(Long::longValue).sum();
-            long seen = 0;
-            for (Map.Entry<Integer, Long> entry : filesByCount.entrySet()) {
-                seen += entry.getValue();
-                if (2 * seen >= files) {
-                    return Math.min(mostCommon, entry.getKey());
-                }
-            }
-            return mostCommon;
+            minimumFoldedImports = Math.min(minimumFoldedImports, other.minimumFoldedImports);
+            minimumFoldedStaticImports = Math.min(minimumFoldedStaticImports, other.minimumFoldedStaticImports);
         }
 
         ImportLayoutStatistics aggregate() {
             ImportLayoutStatistics importLayoutStatistics = new ImportLayoutStatistics();
-            importLayoutStatistics.classCountToUseStarImport = foldThreshold(filesByFoldedImports);
-            importLayoutStatistics.nameCountToUseStarImport = foldThreshold(filesByFoldedStaticImports);
+            importLayoutStatistics.minimumFoldedImports = minimumFoldedImports;
+            importLayoutStatistics.minimumFoldedStaticImports = minimumFoldedStaticImports;
 
             String[] packageKeys = new String[packages.size()];
             for (int i = 0; i < packageKeys.length; i++) {
@@ -1203,8 +1166,6 @@ public class Autodetect extends NamedStyles {
     private static class FindImportLayout extends JavaIsoVisitor<ImportLayoutSamples> {
         @Override
         public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ImportLayoutSamples samples) {
-            int fewestFoldedImports = Integer.MAX_VALUE;
-            int fewestFoldedStaticImports = Integer.MAX_VALUE;
             for (J.Import anImport : cu.getImports()) {
                 if ("*".equals(anImport.getQualid().getSimpleName())) {
                     if (anImport.isStatic()) {
@@ -1224,7 +1185,10 @@ public class Autodetect extends NamedStyles {
                             }
                         }
 
-                        fewestFoldedStaticImports = Math.min(fewestFoldedStaticImports, staticMembers.size());
+                        samples.minimumFoldedStaticImports = Math.min(
+                                samples.minimumFoldedStaticImports,
+                                staticMembers.size()
+                        );
                     } else {
                         Set<String> fqns = new HashSet<>();
                         for (JavaType type : cu.getTypesInUse().getTypesInUse()) {
@@ -1238,15 +1202,12 @@ public class Autodetect extends NamedStyles {
                             }
                         }
 
-                        fewestFoldedImports = Math.min(fewestFoldedImports, fqns.size());
+                        samples.minimumFoldedImports = Math.min(
+                                samples.minimumFoldedImports,
+                                fqns.size()
+                        );
                     }
                 }
-            }
-            if (fewestFoldedImports != Integer.MAX_VALUE) {
-                samples.filesByFoldedImports.merge(fewestFoldedImports, 1L, Long::sum);
-            }
-            if (fewestFoldedStaticImports != Integer.MAX_VALUE) {
-                samples.filesByFoldedStaticImports.merge(fewestFoldedStaticImports, 1L, Long::sum);
             }
 
             List<J.Import> imports = cu.getImports();

@@ -30,9 +30,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.regex.Pattern;
-import java.util.stream.IntStream;
 
-import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.style.LineWrapSetting.DoNotWrap;
 import static org.openrewrite.style.LineWrapSetting.WrapAlways;
@@ -609,8 +607,7 @@ class AutodetectTest implements RewriteTest {
             import static com.example.Assertions.java;
 
             import static java.util.Collections.singletonList;
-            import static java.util.stream.Collectors.joining;
-import static org.assertj.core.api.Assertions.assertThat;
+            import static org.assertj.core.api.Assertions.assertThat;
             import static org.junit.jupiter.api.Assertions.assertEquals;
 
             import java.util.List;
@@ -621,8 +618,7 @@ import static org.assertj.core.api.Assertions.assertThat;
             import static com.example.Assertions.java;
 
             import static java.util.Collections.singletonList;
-            import static java.util.stream.Collectors.joining;
-import static org.assertj.core.api.Assertions.assertThat;
+            import static org.assertj.core.api.Assertions.assertThat;
             import static org.junit.jupiter.api.Assertions.assertEquals;
 
             import java.util.List;
@@ -673,70 +669,6 @@ import static org.assertj.core.api.Assertions.assertThat;
         var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
 
         assertThat(importLayout.getClassCountToUseStarImport()).isEqualTo(6);
-    }
-
-    @Test
-    void oneFileFoldingFewClassesDoesNotSetStarImportThreshold() {
-        var cus = jp().parse(
-          """
-            import java.util.*;
-
-            class A {
-                List<Integer> l;
-                Set<Integer> s;
-                Map<Integer, Integer> m;
-                Collection<Integer> c;
-                LinkedHashMap<Integer, Integer> lhm;
-                HashSet<Integer> hs;
-            }
-            """,
-          """
-            import java.util.*;
-
-            class B {
-                List<Integer> l;
-                Set<Integer> s;
-                Map<Integer, Integer> m;
-                Collection<Integer> c;
-                LinkedHashMap<Integer, Integer> lhm;
-                HashSet<Integer> hs;
-            }
-            """,
-          """
-            import java.util.*;
-
-            class C {
-                List<Integer> l;
-                Map<Integer, Integer> m;
-            }
-            """
-        );
-
-        var detector = Autodetect.detector();
-        cus.forEach(detector::sample);
-        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
-
-        assertThat(importLayout.getClassCountToUseStarImport()).isEqualTo(6);
-    }
-
-    @Test
-    void starImportThresholdIsCappedAtTheMedian() {
-        var types = List.of("List", "Set", "Map", "Collection", "LinkedHashMap", "HashSet",
-          "ArrayList", "HashMap", "TreeMap", "TreeSet", "LinkedList", "Deque");
-        var folded = List.of(5, 6, 7, 8, 9, 12, 12);
-        var cus = jp().parse(IntStream.range(0, folded.size())
-          .mapToObj(i -> "import java.util.*;\n\nclass Folds" + i + " {\n" +
-                         types.subList(0, folded.get(i)).stream()
-                           .map(type -> "    " + type + " " + type.toLowerCase() + ";\n")
-                           .collect(joining()) +
-                         "}\n")
-          .toArray(String[]::new));
-
-        var detector = Autodetect.detector();
-        cus.forEach(detector::sample);
-        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
-
-        assertThat(importLayout.getClassCountToUseStarImport()).isEqualTo(8);
     }
 
     @Test
@@ -2474,8 +2406,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
                 for (var merged : List.of(zFirst, zLast)) {
                     var importLayout = merged.build().getStyle(ImportLayoutStyle.class);
-                    assertThat(importLayout.getClassCountToUseStarImport()).isEqualTo(6);
-                    assertThat(importLayout.getNameCountToUseStarImport()).isEqualTo(4);
+                    assertThat(importLayout.getClassCountToUseStarImport()).isEqualTo(5);
+                    assertThat(importLayout.getNameCountToUseStarImport()).isEqualTo(3);
                     assertSameStyles(merged, detector(starImports));
                 }
             }
