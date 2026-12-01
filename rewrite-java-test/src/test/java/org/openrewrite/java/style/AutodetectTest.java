@@ -363,6 +363,49 @@ class AutodetectTest implements RewriteTest {
     }
 
     @Test
+    void spaceIndentedFileDoesNotSetTabSizeOfTabIndentedRepository() {
+        var cus = jp().parse(
+          """
+            class Orders {
+            \tprivate final List<Order> orders = new ArrayList<>();
+
+            \tvoid add(Order order) {
+            \t\tif (order.isValid()
+            \t\t\t\t&& !orders.contains(order)) {
+            \t\t\torders.add(order);
+            \t\t\tlog(order);
+            \t\t}
+            \t}
+
+            \tint count() {
+            \t\tint count = 0;
+            \t\tfor (Order order : orders) {
+            \t\t\tif (order.isValid()) {
+            \t\t\t\tcount++;
+            \t\t\t}
+            \t\t}
+            \t\treturn count;
+            \t}
+            }
+            """,
+          """
+            class Generated {
+              int value;
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var tabsAndIndents = detector.build().getStyle(TabsAndIndentsStyle.class);
+
+        assertThat(tabsAndIndents.getUseTabCharacter()).isTrue();
+        assertThat(tabsAndIndents.getTabSize()).isEqualTo(4);
+        assertThat(tabsAndIndents.getIndentSize()).isEqualTo(4);
+        assertThat(tabsAndIndents.getContinuationIndent()).isEqualTo(8);
+    }
+
+    @Test
     void mixedTabAndWhiteSpacesIndentsWithTabSize4() {
         var cus = jp().parse(
           """
@@ -392,9 +435,8 @@ class AutodetectTest implements RewriteTest {
         assertThat(tabsAndIndents.getIndentSize()).isEqualTo(4);
     }
 
-    // TabSize 3 is atypical but not unheard of
     @Test
-    void mixedTabAndWhiteSpacesIndentsWithTabSize3() {
+    void spacesAfterTabsDoNotSetTabSize() {
         var cus = jp().parse(
           """
             /**
@@ -419,8 +461,8 @@ class AutodetectTest implements RewriteTest {
         cus.forEach(detector::sample);
         var tabsAndIndents = detector.build().getStyle(TabsAndIndentsStyle.class);
         assertThat(tabsAndIndents.getUseTabCharacter()).isTrue();
-        assertThat(tabsAndIndents.getTabSize()).isEqualTo(3);
-        assertThat(tabsAndIndents.getIndentSize()).isEqualTo(3);
+        assertThat(tabsAndIndents.getTabSize()).isEqualTo(4);
+        assertThat(tabsAndIndents.getIndentSize()).isEqualTo(4);
     }
 
     @Test
