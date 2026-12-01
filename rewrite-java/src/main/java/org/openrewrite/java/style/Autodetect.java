@@ -858,7 +858,7 @@ public class Autodetect extends NamedStyles {
                     }
 
                     if (!(i >= 1 && "java.*".equals(nonStaticBlocks.get(i - 1).pattern) ||
-                          i + 1 < nonStaticBlocks.size() - 1 && "java.*".equals(nonStaticBlocks.get(i + 1).pattern))) {
+                          i + 1 < nonStaticBlocks.size() && "java.*".equals(nonStaticBlocks.get(i + 1).pattern))) {
                         if (javaxBeforeJava) {
                             builder = builder.importPackage("javax.*");
                             builder = builder.importPackage("java.*");
@@ -918,20 +918,6 @@ public class Autodetect extends NamedStyles {
 
                     builder = builder.staticImportPackage(block.pattern);
                 }
-            }
-
-            if (blocks.isEmpty()) {
-                builder.importAllOthers();
-                builder.blankLine();
-                if (javaxBeforeJava) {
-                    builder = builder.importPackage("javax.*");
-                    builder = builder.importPackage("java.*");
-                } else {
-                    builder = builder.importPackage("java.*");
-                    builder = builder.importPackage("javax.*");
-                }
-                builder.blankLine();
-                builder.importStaticAllOthers();
             }
 
             // set lower limits in case type attribution is really messed up on the project
@@ -1155,8 +1141,8 @@ public class Autodetect extends NamedStyles {
                         blocks.remove(block);
                     }
 
-                    javaPos = "java.*".equals(block.pattern) ? blockStart : javaPos;
-                    javaxPos = "javax.*".equals(block.pattern) ? blockStart : javaxPos;
+                    javaPos = "java.*".equals(block.pattern) && javaPos > blockStart ? blockStart : javaPos;
+                    javaxPos = "javax.*".equals(block.pattern) && javaxPos > blockStart ? blockStart : javaxPos;
                     blocks.add(block);
                 }
 
