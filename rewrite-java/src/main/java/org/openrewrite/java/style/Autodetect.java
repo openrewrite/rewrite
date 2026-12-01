@@ -689,6 +689,7 @@ public class Autodetect extends NamedStyles {
             List<Block> nonStaticBlocks = new ArrayList<>(); // Isolate static imports to add at top or bottom of layout.
             List<Block> staticBlocks = new ArrayList<>(); // Isolate static imports to add at top or bottom of layout.
             List<Integer> countOfBlocksInNonStaticGroups = new ArrayList<>();
+            List<Boolean> nonStaticGroupStarts = new ArrayList<>();
             List<Integer> countOfBlocksInStaticGroups = new ArrayList<>();
 
             for (Block block : blocks) {
@@ -717,11 +718,15 @@ public class Autodetect extends NamedStyles {
 
                     nonStaticBlocks.add(block);
                     countOfBlocksInNonStaticGroups.add(0);
-                    countOfBlocksInNonStaticGroups.set(nonStaticCountPos, countOfBlocksInNonStaticGroups.get(nonStaticCountPos) + 1);
-                    if (nonStaticMaxCount < countOfBlocksInNonStaticGroups.get(nonStaticCountPos)) {
-                        nonStaticMaxCount = countOfBlocksInNonStaticGroups.get(nonStaticCountPos);
-                        insertAllOtherAtIndex = nonStaticCountPos;
-                        insertAllOthers = true;
+                    nonStaticGroupStarts.add(nonStaticPos == nonStaticCountPos);
+                    // java.* and javax.* keep blocks of their own, so they don't make a group the one for all other imports
+                    if (!"java.*".equals(block.pattern) && !"javax.*".equals(block.pattern)) {
+                        countOfBlocksInNonStaticGroups.set(nonStaticCountPos, countOfBlocksInNonStaticGroups.get(nonStaticCountPos) + 1);
+                        if (nonStaticMaxCount < countOfBlocksInNonStaticGroups.get(nonStaticCountPos)) {
+                            nonStaticMaxCount = countOfBlocksInNonStaticGroups.get(nonStaticCountPos);
+                            insertAllOtherAtIndex = nonStaticCountPos;
+                            insertAllOthers = true;
+                        }
                     }
 
                     if (block.addBlankLine) {
@@ -816,7 +821,7 @@ public class Autodetect extends NamedStyles {
                         }
                         continue;
                     } else if (i > insertAllOtherAtIndex) {
-                        if (countOfBlocksInNonStaticGroups.get(i) == 0) {
+                        if (!nonStaticGroupStarts.get(i)) {
                             continue;
                         } else {
                             insertAllOthers = false;

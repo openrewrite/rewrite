@@ -728,6 +728,46 @@ class AutodetectTest implements RewriteTest {
     }
 
     @Test
+    void blankLineBetweenJavaAndJavax() {
+        var cus = jp().parse(
+          """
+            import java.util.List;
+
+            import javax.inject.Named;
+
+            import org.openrewrite.internal.StringUtils;
+
+            class A {
+            }
+            """,
+          """
+            import java.util.Map;
+
+            import javax.inject.Inject;
+
+            import org.openrewrite.internal.ListUtils;
+
+            class B {
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
+
+        assertThat(importLayout.getLayout()).extracting(Object::toString).containsExactly(
+          "import java\\..+",
+          "<blank line>",
+          "import javax\\..+",
+          "<blank line>",
+          "import all other imports",
+          "<blank line>",
+          "import static all other imports"
+        );
+    }
+
+    @Test
     void staticImports() {
         var cus = jp().parse(
           """
