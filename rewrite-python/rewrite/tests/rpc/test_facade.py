@@ -1104,3 +1104,88 @@ def test_a_single_visit_deletion_reaches_the_host_until_its_evict(monkeypatch, t
     fetched.clear()
     server.handle_request("GetObject", {"id": tree_id, "sourceFileType": sft})
     assert fetched == [tree_id]
+
+
+class _GeneratingChildren(_FakeChildren):
+    """A child whose scanning recipe generates one new source file."""
+
+    def request(self, bundle, method, params):
+        self.calls.append(("request", bundle, method))
+        if method == "Generate":
+            return {"ids": ["G1"], "sourceFileTypes": ["rewrite.python.tree.CompilationUnit"]}
+        return {"ok": method}
+
+
+def test_generated_files_are_pulled_into_the_hub_from_the_child_that_generated_them():
+    children = _GeneratingChildren()
+    pulls = []
+    f = Facade(children, hub_pull=lambda ch, b, tid, sft, **kw: pulls.append((b, tid, sft)))
+    f._bundle_by_recipe_id["prep-1"] = "pkg"
+
+    assert f.generate({"id": "prep-1"}) == {"ids": ["G1"], "sourceFileTypes": ["rewrite.python.tree.CompilationUnit"]}
+
+    # Java fetches each generated file from the facade next. Only the child holds it, and Java
+    # has no copy for the facade to acquire, so the facade has to pull it from the child first.
+    assert pulls == [("pkg", "G1", "rewrite.python.tree.CompilationUnit")]
+
+
+def test_a_generate_that_makes_nothing_pulls_nothing():
+    pulls = []
+    f = Facade(_FakeChildren(), hub_pull=lambda *a, **kw: pulls.append(a))
+    f._bundle_by_recipe_id["prep-1"] = "pkg"
+
+    f.generate({"id": "prep-1"})
+
+    assert pulls == []
+
+
+def test_java_gets_the_file_a_childs_scanning_recipe_generated(monkeypatch, tmp_path):
+    import rewrite.rpc.server as server
+    from rewrite.rpc.receive_queue import RpcReceiveQueue
+    from rewrite.rpc.reference import ReferenceMap
+    from rewrite.rpc.send_queue import RpcSendQueue
+
+    sft, bundle = "org.openrewrite.python.tree.Py$CompilationUnit", "pkg"
+    generated = _parse_python("import requests\n\nSESSION = requests.Session()\n")
+    gen_id = str(generated.id)
+
+    class _ChildThatGenerates(_FakeChildren):
+        def __init__(self):
+            super().__init__()
+            self.refs = ReferenceMap()
+
+        def request(self, bundle, method, params):
+            self.calls.append(("request", bundle, method))
+            if method == "Generate":
+                return {"ids": [gen_id], "sourceFileTypes": [sft]}
+            if method == "GetObject":
+                # The child sends what it generated whole, as nothing of it was ever served to it.
+                return RpcSendQueue(params["sourceFileType"], self.refs).generate(generated, None)
+            return {"ok": method}
+
+    children = _ChildThatGenerates()
+    facade = Facade(children, hub_pull=server._hub_pull_child_edit, hub_drop=server._hub_forget)
+    facade._bundle_by_recipe_id["prep-1"] = bundle
+
+    monkeypatch.setattr(server, "_recipe_install_dir", tmp_path)  # facade mode on
+    monkeypatch.setattr(server, "_child_bundle", None)
+    monkeypatch.setattr(server, "_facade", facade)
+    _isolated_hub(monkeypatch, server)
+    monkeypatch.setattr(server, "remote_objects", {})
+    monkeypatch.setattr(server, "local_refs", ReferenceMap())
+    monkeypatch.setattr(server, "remote_refs", {})
+    monkeypatch.setattr(server, "_last_sent", [])
+
+    def _java_has_no_such_file(obj_id, source_file_type=None):
+        raise AssertionError(f"asked Java for {obj_id}, which only the child holds")
+
+    monkeypatch.setattr(server, "get_object_from_java", _java_has_no_such_file)
+
+    assert server.handle_request("Generate", {"id": "prep-1"}) == {"ids": [gen_id], "sourceFileTypes": [sft]}
+    data = server.handle_request("GetObject", {"id": gen_id, "sourceFileType": sft})
+
+    # Java receives the whole file, not a DELETE.
+    batches = [[d for d in data if d.get("state") != "END_OF_OBJECT"]]
+    received = RpcReceiveQueue({}, sft, lambda: batches.pop(0) if batches else []).receive(None, None)
+    assert received is not None
+    assert _print_python(received) == "import requests\n\nSESSION = requests.Session()\n"
