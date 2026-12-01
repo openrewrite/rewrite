@@ -37,7 +37,9 @@ import org.openrewrite.xml.internal.WithPrefix;
 import org.openrewrite.xml.internal.XmlPrinter;
 import org.openrewrite.xml.internal.XmlTreeShapeValidationService;
 import org.openrewrite.xml.internal.XmlWhitespaceValidationService;
+import org.openrewrite.xml.marker.HtmlBooleanAttribute;
 import org.openrewrite.xml.marker.HtmlImpliedClose;
+import org.openrewrite.xml.marker.HtmlUnquotedAttributeValue;
 import org.openrewrite.xml.service.XmlCommentService;
 
 import java.lang.ref.SoftReference;
@@ -227,7 +229,7 @@ public interface Xml extends Tree {
         @Getter(AccessLevel.NONE)
         @With(AccessLevel.NONE)
         @Deprecated
-        @ToBeRemoved(after = "2027-05-29", reason = "JSP directives are kept in `misc`; the CLI's LST codecs " +
+        @ToBeRemoved(after = "2027-05-29", reason = "JSP directives are kept in `misc`; LST serialization formats " +
                                                     "must retire the field's id when it goes")
         List<JspDirective> jspDirectives;
 
@@ -653,6 +655,16 @@ public interface Xml extends Tree {
         String beforeEquals;
         Value value;
 
+        public Attribute withValue(Value value) {
+            if (this.value == value) {
+                return this;
+            }
+            Markers m = markers != null && value != null && value.getValue() != null && !value.getValue().isEmpty() &&
+                        markers.findFirst(HtmlBooleanAttribute.class).isPresent() ?
+                    markers.removeByType(HtmlBooleanAttribute.class) : markers;
+            return new Attribute(id, prefixUnsafe, m, key, beforeEquals, value);
+        }
+
         @Override
         public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
             return v.visitAttribute(this, p);
@@ -684,6 +696,17 @@ public interface Xml extends Tree {
             Markers markers;
             Quote quote;
             String value;
+
+            public Value withValue(String value) {
+                if (Objects.equals(this.value, value)) {
+                    return this;
+                }
+                Markers m = markers != null && value != null &&
+                            markers.findFirst(HtmlUnquotedAttributeValue.class).isPresent() &&
+                            !HtmlUnquotedAttributeValue.canHold(value) ?
+                        markers.removeByType(HtmlUnquotedAttributeValue.class) : markers;
+                return new Value(id, prefixUnsafe, m, quote, value);
+            }
 
             @Override
             public <P> Xml acceptXml(XmlVisitor<P> v, P p) {

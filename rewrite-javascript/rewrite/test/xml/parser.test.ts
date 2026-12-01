@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import {RecipeSpec} from "../../src/test";
-import {getAttributeValue, getChildren, getValue, isTag, unescapeXml, withName, withValue, xml, Xml, XmlParser} from "../../src/xml";
+import {getAttributeValue, getChildren, getValue, isTag, unescapeXml, withAttributeValue, withName, withValue, xml, Xml, XmlParser} from "../../src/xml";
 import {ParseErrorKind} from "../../src/parse-error";
 import {TreePrinters} from "../../src/print";
 import {SourceFile} from "../../src/tree";
@@ -251,23 +251,42 @@ describe("XML parsing", () => {
 
     test("the markers of an HTML tree the Java parser built print the way the source was written", async () => {
         // given
-        const document = await parseDocument(`<ul><li class="main">one</li><li>two</li><input disabled="" name="a b"/></ul>`);
+        const document = await parseDocument(`<ul><li class="main">one</li><li>two</li><input disabled="" name="a"/></ul>`);
         const marked = (x: Xml.Tag | Xml.Attribute | Xml.AttributeValue, kind: string) =>
             ({...x, markers: {...x.markers, markers: [...x.markers.markers, {kind, id: randomId()}]}});
         const [first, second, input] = getChildren(document.root!);
         const items = [first, second].map(li => ({...marked(li, Xml.MarkersKind.HtmlImpliedClose), closing: undefined}) as Xml.Tag);
         items[0] = {...items[0], attributes: [{...items[0].attributes[0],
             value: marked(items[0].attributes[0].value, Xml.MarkersKind.HtmlUnquotedAttributeValue) as Xml.AttributeValue}]};
-        const unquotedButSpaced = {...input.attributes[1],
+        const unquoted = {...input.attributes[1],
             value: marked(input.attributes[1].value, Xml.MarkersKind.HtmlUnquotedAttributeValue) as Xml.AttributeValue};
         const boolean = marked(input.attributes[0], Xml.MarkersKind.HtmlBooleanAttribute) as Xml.Attribute;
 
         // when
         const printed = await TreePrinters.print({...document, root: {...document.root!,
-            content: [...items, {...input, attributes: [boolean, unquotedButSpaced]}]}} as Xml.Document);
+            content: [...items, {...input, attributes: [boolean, unquoted]}]}} as Xml.Document);
 
         // then
-        expect(printed).toEqual(`<ul><li class=main>one<li>two<input disabled name="a b"/></ul>`);
+        expect(printed).toEqual(`<ul><li class=main>one<li>two<input disabled name=a/></ul>`);
+    });
+
+    test("a value that no longer fits the HTML way it was written is written the XML way", async () => {
+        // given
+        const document = await parseDocument(`<input disabled="" class="main"/>`);
+        const marked = (x: Xml.Attribute | Xml.AttributeValue, kind: string) =>
+            ({...x, markers: {...x.markers, markers: [...x.markers.markers, {kind, id: randomId()}]}});
+        const [disabled, cls] = document.root!.attributes;
+        const input = {...document.root!, attributes: [
+            marked(disabled, Xml.MarkersKind.HtmlBooleanAttribute) as Xml.Attribute,
+            {...cls, value: marked(cls.value, Xml.MarkersKind.HtmlUnquotedAttributeValue) as Xml.AttributeValue}
+        ]};
+
+        // when
+        const changed = withAttributeValue(withAttributeValue(input, "disabled", "disabled"), "class", "main wide");
+
+        // then
+        expect(await TreePrinters.print({...document, root: changed} as Xml.Document))
+            .toEqual(`<input disabled="disabled" class="main wide"/>`);
     });
 
     test("a value given to an element whose end tag was left off keeps it left off", () => {
@@ -301,12 +320,12 @@ describe("XML parsing", () => {
             .toEqual(`<div><section>one</section></div>`);
     });
 
-    test("content after the root element of an HTML page is a parse error", async () => {
+    test("a JSP fragment with several top-level elements is plain text", async () => {
         // when
-        const sourceFile = await parse(`<a/>\n<b/>`, "index.html");
+        const sourceFile = await parse(`<div>a</div>\n<div>b</div>`, "fragment.jsp");
 
         // then
-        expect(sourceFile.kind).toEqual(ParseErrorKind);
+        expect(sourceFile.kind).toEqual("org.openrewrite.text.PlainText");
     });
 
     test("content after the root element of strict XML is a parse error", async () => {

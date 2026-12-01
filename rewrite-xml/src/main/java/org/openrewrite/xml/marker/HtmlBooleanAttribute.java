@@ -24,6 +24,7 @@ import java.util.UUID;
 /// Marks an [org.openrewrite.xml.tree.Xml.Attribute] written the HTML way without a value, such as the
 /// `disabled` in `<input disabled>`. The attribute's `Value` is an empty placeholder that is
 /// not printed, and neither is the `=` that would precede it.
+/// [org.openrewrite.xml.tree.Xml.Attribute#withValue] drops the marker for a value that is not empty.
 @Value
 @With
 public class HtmlBooleanAttribute implements Marker {

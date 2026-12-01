@@ -404,6 +404,28 @@ class JspParserTest implements RewriteTest {
     }
 
     @Test
+    void prefixedNameInScriptThatNoTaglibDeclaresIsText() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ taglib prefix="c" uri="jakarta.tags.core" %>
+              <html><body><script>var m = ok?x<y:z; var n = a<c:out value="${v}"/>;</script></body></html>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                Xml.Tag script = doc.getRoot().getChildren().get(0).getChildren().get(0);
+                assertThat(script.getContent()).satisfiesExactly(
+                  text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
+                    c -> assertThat(c.getText()).isEqualTo("var m = ok?x<y:z; var n = a")),
+                  out -> assertThat(out).isInstanceOfSatisfying(Xml.Tag.class,
+                    t -> assertThat(t.getName()).isEqualTo("c:out")),
+                  text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
+                    c -> assertThat(c.getText()).isEqualTo(";")));
+            })
+          )
+        );
+    }
+
+    @Test
     void jspDirectivesAreReplacedWhereTheyStand() {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
@@ -441,6 +463,8 @@ class JspParserTest implements RewriteTest {
         rewriteRun(
           jsp(
             """
+              <%@ taglib prefix="c" uri="jakarta.tags.core" %>
+              <%@ taglib prefix="fmt" uri="jakarta.tags.fmt" %>
               <html>
               <head><title><fmt:message key="title"/></title></head>
               <body><script>var x = '<c:out value="${foo}"/>'; if (a < b) { go(<%= n %>); }</script></body>

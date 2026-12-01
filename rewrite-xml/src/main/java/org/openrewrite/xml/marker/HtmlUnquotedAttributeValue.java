@@ -20,11 +20,20 @@ import lombok.With;
 import org.openrewrite.marker.Marker;
 
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /// Marks an [org.openrewrite.xml.tree.Xml.Attribute.Value] written the HTML way without quotes, such as the
-/// `main` in `<div class=main>`. It is printed as is, between no delimiters.
+/// `main` in `<div class=main>`. It is printed as is, between no delimiters, and
+/// [org.openrewrite.xml.tree.Xml.Attribute.Value#withValue(String)] drops it for a value that [#canHold] rejects.
 @Value
 @With
 public class HtmlUnquotedAttributeValue implements Marker {
+    private static final Pattern UNQUOTED = Pattern.compile("[^\"'=< \t\n\r\f>][^ \t\n\r\f>]*");
+
     UUID id;
+
+    /// Whether the value reads back the same when written without quotes.
+    public static boolean canHold(String value) {
+        return UNQUOTED.matcher(value).matches();
+    }
 }

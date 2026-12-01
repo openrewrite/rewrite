@@ -18,6 +18,13 @@ import {Parser, ParserInput, parserInputRead, Parsers} from "../parser";
 import {SourceFile} from "../tree";
 import {randomId} from "../uuid";
 import {Xml} from "./tree";
+import {PlainText} from "../text";
+
+/**
+ * Markup outside a document's single root element, mirroring `XmlParserVisitor.ContentOutsideRootException`.
+ */
+class ContentOutsideRootError extends Error {
+}
 
 const ACCEPTED_FILE_EXTENSIONS = new Set([
     "xml", "wsdl", "xhtml", "xsd", "xsl", "xslt", "xmi", "tld", "jxb", "xjb", "jsp", "jspx", "tagx",
@@ -68,6 +75,19 @@ export class XmlParser extends Parser {
                 };
                 yield await this.requirePrintEqualsInput(document, input, text);
             } catch (e: any) {
+                if (e instanceof ContentOutsideRootError && isHtmlLike(sourcePath)) {
+                    // An HTML fragment or a page whose markup a document's single root cannot hold stays editable as text
+                    const plainText: PlainText = {
+                        kind: PlainText.Kind.PlainText,
+                        id: randomId(),
+                        markers: emptyMarkers,
+                        sourcePath,
+                        text: parserInputRead(input),
+                        snippets: []
+                    };
+                    yield plainText;
+                    continue;
+                }
                 yield this.error(input, e instanceof Error ? e : new Error(String(e)));
             }
         }
@@ -125,7 +145,7 @@ class XmlParserReader {
         } else if (this.cursor === this.source.length) {
             this.cursor = beforeRoot;
         } else {
-            throw this.error("Expected the root element");
+            throw new ContentOutsideRootError(this.error("Expected the root element").message);
         }
         this.requireNothingAfterRoot();
         return {
@@ -703,7 +723,7 @@ class XmlParserReader {
                 }
             }
             if (end < 0) {
-                throw this.error("Content after the root element", i);
+                throw new ContentOutsideRootError(this.error("Content after the root element", i).message);
             }
             i = end;
         }

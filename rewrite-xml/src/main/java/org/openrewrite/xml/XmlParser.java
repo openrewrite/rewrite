@@ -23,6 +23,7 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Parser;
 import org.openrewrite.SourceFile;
 import org.openrewrite.internal.EncodingDetectingInputStream;
+import org.openrewrite.text.PlainText;
 import org.openrewrite.tree.ParseError;
 import org.openrewrite.tree.ParsingEventListener;
 import org.openrewrite.tree.ParsingExecutionContextView;
@@ -123,14 +124,31 @@ public class XmlParser implements Parser {
                 parser.removeErrorListeners();
                 parser.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
 
-                Xml.Document document = new XmlParserVisitor(
-                        path,
-                        input.getFileAttributes(),
-                        sourceStr,
-                        is.getCharset(),
-                        is.isCharsetBomMarked(),
-                        parser.htmlMode
-                ).visitDocument(parser.document());
+                Xml.Document document;
+                try {
+                    document = new XmlParserVisitor(
+                            path,
+                            input.getFileAttributes(),
+                            sourceStr,
+                            is.getCharset(),
+                            is.isCharsetBomMarked(),
+                            parser.htmlMode
+                    ).visitDocument(parser.document());
+                } catch (XmlParserVisitor.ContentOutsideRootException e) {
+                    if (!htmlMode) {
+                        throw e;
+                    }
+                    // An HTML fragment or a page whose markup a document's single root cannot hold stays editable as text
+                    PlainText text = PlainText.builder()
+                            .sourcePath(path)
+                            .charsetName(is.getCharset().name())
+                            .charsetBomMarked(is.isCharsetBomMarked())
+                            .fileAttributes(input.getFileAttributes())
+                            .text(sourceStr)
+                            .build();
+                    parsingListener.parsed(input, text);
+                    return text;
+                }
                 parsingListener.parsed(input, document);
                 return requirePrintEqualsInput(document, input, relativeTo, ctx);
             } catch (Throwable t) {

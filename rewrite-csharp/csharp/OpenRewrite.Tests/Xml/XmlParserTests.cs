@@ -55,6 +55,18 @@ public class XmlParserTests
         Assert.Equal("<ul><li class=main>one<li>two<input disabled name=\"a b\"/><br></ul>", printed);
     }
 
+    [Fact]
+    public void UnquotedValueEndingInALineBreakIsQuoted()
+    {
+        var document = _parser.Parse("<div class=\"main\"/>");
+        var attribute = document.Root.Attributes[0];
+        var value = Marked(attribute.Val, "HtmlUnquotedAttributeValue").WithVal("main\n");
+
+        var printed = XmlParser.Print(document.WithRoot(document.Root.WithAttributes([attribute.WithVal(value)])));
+
+        Assert.Equal("<div class=\"main\n\"/>", printed);
+    }
+
     private static Tag Marked(Tag tag, string marker) => tag.WithMarkers(tag.Markers.Add(Unknown(marker)));
     private static OpenRewrite.Xml.Attribute Marked(OpenRewrite.Xml.Attribute attribute, string marker) => attribute.WithMarkers(attribute.Markers.Add(Unknown(marker)));
     private static OpenRewrite.Xml.Attribute.Value Marked(OpenRewrite.Xml.Attribute.Value value, string marker) => value.WithMarkers(value.Markers.Add(Unknown(marker)));

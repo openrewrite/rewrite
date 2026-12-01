@@ -31,7 +31,7 @@ public class XmlPrinter<P> : XmlVisitor<PrintOutputCapture<P>>
     private const string HtmlUnquotedAttributeValue = "org.openrewrite.xml.marker.HtmlUnquotedAttributeValue";
 
     // What the Java HTML lexer reads back as an unquoted attribute value
-    private static readonly Regex UnquotedAttributeValue = new("^[^\"'=< \t\n\r\f>][^ \t\n\r\f>]*$");
+    private static readonly Regex UnquotedAttributeValue = new("\\A[^\"'=< \t\n\r\f>][^ \t\n\r\f>]*\\z");
 
     private static bool HasMarker(Markers markers, string javaType) =>
         markers.MarkerList.Any(m => m is UnknownMarker u && u.JavaType == javaType);

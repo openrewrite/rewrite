@@ -24,6 +24,11 @@ import java.util.UUID;
 /// Marks an [org.openrewrite.xml.tree.Xml.Tag] whose end tag HTML allows to be left off, such as the
 /// `<li>` in `<ul><li>one<li>two</ul>`, which the next `<li>` or the enclosing `</ul>`
 /// ends. The tag has content and no closing tag, and is printed that way instead of as self-closing.
+///
+/// Whether HTML lets the end tag be left off depends on what follows the element, so an edit there can make the
+/// printed page mean something else. Renaming the `<div>` in `<div><p>text<div>x</div></div>` to `<span>`, for
+/// example, prints a page where the `<span>` reparses inside the `<p>`, since a `<span>` does not end it. The same
+/// goes for adding a child that would end the element, such as a `<div>` in a `<p>`: no HTML holds that tree.
 @Value
 @With
 public class HtmlImpliedClose implements Marker {

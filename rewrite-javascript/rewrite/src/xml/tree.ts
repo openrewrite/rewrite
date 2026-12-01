@@ -371,8 +371,32 @@ export function withAttributeValue(tag: Xml.Tag, key: string, value: string): Xm
         return tag;
     }
     const attributes = [...tag.attributes];
-    attributes[index] = {...attribute, value: {...attribute.value, value: escaped}};
+    const unquoted = hasMarker(attribute.value, Xml.MarkersKind.HtmlUnquotedAttributeValue);
+    attributes[index] = {
+        ...attribute,
+        markers: escaped !== "" && hasMarker(attribute, Xml.MarkersKind.HtmlBooleanAttribute) ?
+            withoutMarker(attribute.markers, Xml.MarkersKind.HtmlBooleanAttribute) : attribute.markers,
+        value: {
+            ...attribute.value,
+            markers: unquoted && !UNQUOTED_ATTRIBUTE_VALUE.test(escaped) ?
+                withoutMarker(attribute.value.markers, Xml.MarkersKind.HtmlUnquotedAttributeValue) : attribute.value.markers,
+            value: escaped
+        }
+    };
     return {...tag, attributes};
+}
+
+/**
+ * What the Java HTML lexer reads back as an unquoted attribute value, mirroring `HtmlUnquotedAttributeValue.canHold`.
+ */
+const UNQUOTED_ATTRIBUTE_VALUE = /^[^"'=< \t\n\r\f>][^ \t\n\r\f>]*$/;
+
+function hasMarker(x: Xml, kind: string): boolean {
+    return x.markers.markers.some(m => m.kind === kind);
+}
+
+function withoutMarker(markers: Markers, kind: string): Markers {
+    return {...markers, markers: markers.markers.filter(m => m.kind !== kind)};
 }
 
 /**

@@ -27,6 +27,7 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.text.PlainText;
 import org.openrewrite.tree.ParseError;
 import org.openrewrite.xml.marker.HtmlImpliedClose;
 import org.openrewrite.xml.tree.Xml;
@@ -414,14 +415,23 @@ class HtmlParserTest implements RewriteTest {
     }
 
     @Test
-    void secondTopLevelElementIsReported() {
-        assertThat(parse("a.html", "<ul><li>one</ul>\n<p>hidden").getMarkers().findFirst(ParseExceptionResult.class))
-          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Content after the root element in a.html at line 2, column 1"));
+    void fragmentWithSeveralTopLevelElementsIsPlainText() {
+        assertThat(parse("a.html", "<ul><li>one</ul>\n<p>hidden"))
+          .isInstanceOfSatisfying(PlainText.class, text -> assertThat(text.getText()).isEqualTo("<ul><li>one</ul>\n<p>hidden"));
     }
 
     @Test
-    void endTagLeftOverFromMisnestingIsReported() {
-        assertThat(parse("a.html", "<html><body><a href=x /></a></body></html>")).isInstanceOf(ParseError.class);
+    void jspPageEndingInTheEndTagsOfAnIncludedHeaderIsPlainText() {
+        assertThat(parse("page.jsp", """
+          <%@ include file="header.jsp" %>
+          <div>content</div>
+          </body></html>
+          """)).isInstanceOf(PlainText.class);
+    }
+
+    @Test
+    void endTagLeftOverFromMisnestingIsPlainText() {
+        assertThat(parse("a.html", "<html><body><a href=x /></a></body></html>")).isInstanceOf(PlainText.class);
     }
 
     @Test

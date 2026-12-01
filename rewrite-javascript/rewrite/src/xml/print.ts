@@ -82,7 +82,7 @@ class XmlPrinter extends XmlVisitor<PrintOutputCapture> {
     protected async visitAttribute(attribute: Xml.Attribute, p: PrintOutputCapture): Promise<Xml | undefined> {
         this.beforeSyntax(attribute, p);
         p.append(attribute.key.prefix).append(attribute.key.name);
-        if (!hasMarker(attribute, Xml.MarkersKind.HtmlBooleanAttribute) || attribute.value.value !== "") {
+        if (!hasMarker(attribute, Xml.MarkersKind.HtmlBooleanAttribute)) {
             p.append(attribute.beforeEquals).append("=");
             await this.visit(attribute.value, p);
         }
@@ -92,7 +92,7 @@ class XmlPrinter extends XmlVisitor<PrintOutputCapture> {
 
     protected async visitAttributeValue(value: Xml.AttributeValue, p: PrintOutputCapture): Promise<Xml | undefined> {
         this.beforeSyntax(value, p);
-        if (hasMarker(value, Xml.MarkersKind.HtmlUnquotedAttributeValue) && UNQUOTED_ATTRIBUTE_VALUE.test(value.value)) {
+        if (hasMarker(value, Xml.MarkersKind.HtmlUnquotedAttributeValue)) {
             p.append(value.value);
             this.afterSyntax(value, p);
             return value;
@@ -231,11 +231,6 @@ class XmlPrinter extends XmlVisitor<PrintOutputCapture> {
 }
 
 TreePrinters.register(Xml.Kind.Document, () => new XmlPrinter());
-
-/**
- * What the Java HTML lexer reads back as an unquoted attribute value, mirroring `XmlPrinter` there.
- */
-const UNQUOTED_ATTRIBUTE_VALUE = /^[^"'=< \t\n\r\f>][^ \t\n\r\f>]*$/;
 
 function hasMarker(x: Xml, kind: string): boolean {
     return x.markers.markers.some(m => m.kind === kind);

@@ -135,7 +135,7 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                 String before = source.substring(0, offset);
                 int line = (int) before.chars().filter(c -> c == '\n').count() + 1;
                 int column = offset - before.lastIndexOf('\n');
-                throw new IllegalStateException(hasRoot ? String.format(
+                throw new ContentOutsideRootException(hasRoot ? String.format(
                         "Content after the root element in %s at line %d, column %d. A document has a single " +
                         "root element; this is likely an end tag that closes no open element, or a second " +
                         "top-level element as in an HTML fragment or a page that leaves out <html>.",
@@ -145,6 +145,14 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                         path, line, column));
             }
             i = end;
+        }
+    }
+
+    /// Markup outside a document's single root element, which [org.openrewrite.xml.XmlParser] reads as plain text
+    /// in HTML, where fragments with several top-level elements are common.
+    public static class ContentOutsideRootException extends IllegalStateException {
+        ContentOutsideRootException(String message) {
+            super(message);
         }
     }
 
