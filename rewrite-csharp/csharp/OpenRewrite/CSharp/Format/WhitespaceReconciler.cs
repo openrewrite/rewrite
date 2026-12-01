@@ -262,7 +262,7 @@ public class WhitespaceReconciler
 
                 var visited = VisitProperty(origVal, fmtVal);
                 PopPath();
-        
+
 
                 if (!ReferenceEquals(visited, origVal))
                 {
@@ -446,7 +446,7 @@ public class WhitespaceReconciler
             PushPath($"[{i}]");
             var visited = VisitProperty(original[i], formatted[i]);
             PopPath();
-    
+
             newList.Add(visited);
             if (!ReferenceEquals(visited, original[i]))
                 changed = true;
