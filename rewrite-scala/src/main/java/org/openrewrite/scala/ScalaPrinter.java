@@ -1390,7 +1390,7 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
 
         // In Scala, variable declarations don't have a type at the declaration level
         // Each variable has its own type annotation
-        
+
         // Visit each variable (the variable's prefix already contains the space)
         visitRightPadded(multiVariable.getPadding().getVariables(), JRightPadded.Location.NAMED_VARIABLE, ",", p);
 

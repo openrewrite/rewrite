@@ -80,14 +80,15 @@ class AddDependencyCatalogTest implements RewriteTest {
         recording.assertEveryVisitOrder(new AddDependency(name, version, null));
     }
 
-    // recorded with pnpm 9.15.9, whose add writes the version, and whose lock the engine does not reproduce
+    // recorded with pnpm 9.15.9, whose add writes the version
     @Test
     void addedAsPnpm9AddsIt() {
         CatalogRecording recording = new CatalogRecording("pnpm", "catalog-add-pnpm9");
         rewriteRun(
           spec -> spec.recipe(new AddDependency("is-number", "6.0.0", null)).executionContext(recording.ctx()),
-          recording.sourcesWhoseInstallFails("the lock pnpm 9.15.9 writes")
+          recording.sources()
         );
+        recording.assertEveryVisitOrder(new AddDependency("is-number", "6.0.0", null));
     }
 
     // recorded with pnpm 10.34.6, which follows the default catalog as 11 and writes pnpm-workspace.yaml sorted at

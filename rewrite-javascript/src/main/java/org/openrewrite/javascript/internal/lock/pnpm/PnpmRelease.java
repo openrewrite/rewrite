@@ -143,6 +143,73 @@ public final class PnpmRelease {
     }
 
     /**
+     * pnpm hashes the lock's packageExtensionsChecksum (pnpm/pnpm#8533) and a peer suffix longer than
+     * peersSuffixMaxLength (pnpm/pnpm dcd2917ec) with sha256 from 10.0.0; before, with md5: the checksum as
+     * {@code createObjectChecksum}'s hex of the deep-sorted JSON, the suffix as {@code createBase32Hash}'s base32.
+     */
+    boolean hashesWithSha256() {
+        return atLeast(10, 0, 0);
+    }
+
+    /**
+     * sortLockfileKeys sorts an importer's dependency fields as any other key from 10.0.0, which dropped the lockfile
+     * v6 root's dependencies, optionalDependencies, devDependencies and dependenciesMeta from its root keys
+     * (pnpm/pnpm#8866); before, they sort first, in that order, by those root keys.
+     */
+    boolean sortsImporterDependencyFieldsAsOtherKeys() {
+        return atLeast(10, 0, 0);
+    }
+
+    /**
+     * manage-package-manager-versions is on by default from 10.0.0 (pnpm/pnpm dfcf0347c), so that pnpm switches to the
+     * release a {@code packageManager} pnpm pin names; before, it is off and pnpm run directly checks only that the
+     * pin names pnpm, and the release only under package-manager-strict-version.
+     */
+    boolean managesPackageManagerVersionsByDefault() {
+        return atLeast(10, 0, 0);
+    }
+
+    /**
+     * A package's own name is no peer of it from 9.15.1 (pnpm/pnpm#8892); before, a package that names itself among
+     * its peerDependencies keeps that peer, which its lock entry lists and its snapshot resolves to itself.
+     */
+    boolean leavesOutAPackageAsItsOwnPeer() {
+        return atLeast(9, 15, 1);
+    }
+
+    /**
+     * A project's peerDependencies are validated from 10.0.0 (pnpm/pnpm#8942), and one that is no range, nor a
+     * {@code workspace:} or {@code catalog:} spec, fails; before, they are not, and such a peer installs as given.
+     */
+    boolean validatesProjectPeerSpecifiers() {
+        return atLeast(10, 0, 0);
+    }
+
+    /**
+     * {@code pnpm add} saves a dependency the default catalog holds as {@code catalog:} from 10.0.0 (pnpm/pnpm#8870);
+     * before, it saves the specifier as given.
+     */
+    boolean savesAnAddedDependencyAsTheDefaultCatalogs() {
+        return atLeast(10, 0, 0);
+    }
+
+    /**
+     * pnpm reads a lockfile v6, and a lock without importers, converting either to the lockfile v9 form, until 10.0.0
+     * (pnpm/pnpm#8866); from then it ignores a v6 lock.
+     */
+    boolean convertsALockfileV6() {
+        return !atLeast(10, 0, 0);
+    }
+
+    /**
+     * The lock's settings.injectWorkspacePackages is written and checked against the setting from 10.0.0
+     * (pnpm/pnpm#8836); before, pnpm has no such setting and leaves the lock's settings to the three it has.
+     */
+    boolean checksTheLockInjectWorkspacePackagesSetting() {
+        return atLeast(10, 0, 0);
+    }
+
+    /**
      * npm-conf takes {@code userconfig}, {@code globalconfig} and {@code prefix}, which name the files it loads as the
      * user's and the global config, from the command line, the environment, the builtin and the default config alone
      * from pnpm 10.34.3 (pnpm/pnpm#12328, @pnpm/npm-conf 3.0.3); before, a project's or workspace's .npmrc names them
@@ -425,6 +492,14 @@ public final class PnpmRelease {
      */
     boolean usesCompatibilityDatabase206() {
         return atLeast(11, 0, 0);
+    }
+
+    /**
+     * pnpm 10.0.0 bundles @yarnpkg/extensions 2.0.3 (pnpm/pnpm 7fb437186), which adds eslint-import-resolver-vite's
+     * dependencies; pnpm 9 bundles 2.0.1.
+     */
+    boolean usesCompatibilityDatabase203() {
+        return atLeast(10, 0, 0);
     }
 
     // @pnpm/lockfile.utils src/toLockfileResolution.ts and pkgSnapshotToResolution.ts, @pnpm/lockfile.fs

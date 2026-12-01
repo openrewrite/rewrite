@@ -3,6 +3,18 @@ root = true
 [*]
 insert_final_newline = true
 trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+end_of_line = lf
+charset = utf-8
+ij_formatter_tags_enabled = true
+
+# Matches the eol=crlf rules in .gitattributes.
+[*.{bat,cmd}]
+end_of_line = crlf
+
+[**/src/main/**.java]
+ij_continuation_indent_size = 8
 
 [**/src/{test,integTest}/**.java]
 indent_size = 4
@@ -12,7 +24,68 @@ trim_trailing_whitespace = false
 [*/rewrite/{test,tests,fixtures}/**]
 trim_trailing_whitespace = false
 
-# Golden files are compared byte for byte.
+[*.err]
+indent_size = 2
+
+[*.iml]
+indent_size = 2
+
+[*.json]
+indent_size = 2
+
+[*.lock]
+indent_size = 2
+
+[*.scala]
+indent_size = 2
+
+[*.{yaml,yml}]
+indent_size = 2
+
+[{*.go,go.mod}]
+indent_style = tab
+indent_size = unset
+
+[*.js]
+indent_size = 2
+ij_continuation_indent_size = 2
+
+[*.{kt,kts}]
+ij_continuation_indent_size = 4
+
+[*.py]
+ij_continuation_indent_size = 4
+
+[*.ts]
+ij_continuation_indent_size = 4
+
+[*.md]
+indent_size = unset
+
+[rewrite-benchmarks/**.java]
+ij_continuation_indent_size = 8
+
+[doc/**.md]
+indent_size = 2
+
+[*.cs]
+ij_continuation_indent_size = 4
+max_line_length = 150
+
+[*.{csproj,props,targets}]
+indent_size = 2
+
+[*.sln]
+indent_style = tab
+indent_size = unset
+
+# Golden files are compared byte for byte, so editors leave their whitespace
+# alone. `unset` rather than `false`, which would mean "remove the final newline".
+# Last, so that it wins over the file type sections above.
 [**/resources/**]
-insert_final_newline = false
-trim_trailing_whitespace = false
+indent_style = unset
+indent_size = unset
+ij_continuation_indent_size = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+

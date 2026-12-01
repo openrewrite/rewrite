@@ -346,8 +346,10 @@ public class Autodetect extends NamedStyles {
 
             // Calculate tabSize based on the frequency, pick up the biggest frequency group.
             // Using frequency are less susceptible to outliers than means.
-            int moreFrequentTabSize = getBiggestGroupOfTabSize(deltaSpaceIndentFrequencies);
-            int tabSize = (moreFrequentTabSize == 0) ? 4 : moreFrequentTabSize;
+            // Space-indented lines in a tab-indented repository (often generated or vendored files)
+            // say nothing about how wide its tabs are.
+            int moreFrequentTabSize = useTabs ? 0 : getBiggestGroupOfTabSize(deltaSpaceIndentFrequencies);
+            int tabSize = moreFrequentTabSize == 0 ? IntelliJ.tabsAndIndents().getTabSize() : moreFrequentTabSize;
 
             IndentStatistic continuationFrequencies = useTabs ? tabContinuationIndentFrequencies : spaceContinuationIndentFrequencies;
             int continuationIndent = continuationFrequencies.continuationIndent(useTabs ? 1 : tabSize) * (useTabs ? tabSize : 1);

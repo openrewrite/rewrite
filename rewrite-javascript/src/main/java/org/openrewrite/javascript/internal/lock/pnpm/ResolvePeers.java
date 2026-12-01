@@ -1038,7 +1038,8 @@ final class ResolvePeers {
             }
             if (pendingPeers.isEmpty()) {
                 addDepPathToGraph.accept(pkgIdWithPatchHash +
-                                         DepPath.createPeerDepGraphHash(peerIds, ctx.peersSuffixMaxLength));
+                                         DepPath.createPeerDepGraphHash(peerIds, ctx.peersSuffixMaxLength,
+                                                 ctx.release));
             } else {
                 calculateDepPathIfNeeded = cycles -> calculateDepPath(ctx, nodeId, currentAlias, pkgIdWithPatchHash,
                         peerIds, pendingPeers, cycles, addDepPathToGraph);
@@ -1096,7 +1097,7 @@ final class ResolvePeers {
             List<DepPath.PeerId> all = new ArrayList<>(peerIds);
             Collections.addAll(all, ids);
             addDepPathToGraph.accept(pkgIdWithPatchHash + DepPath.createPeerDepGraphHash(all,
-                    ctx.peersSuffixMaxLength));
+                    ctx.peersSuffixMaxLength, ctx.release));
             ctx.pending[0]--;
         };
         if (awaited.isEmpty()) {

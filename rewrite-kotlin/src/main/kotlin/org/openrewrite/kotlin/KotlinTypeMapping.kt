@@ -1866,18 +1866,20 @@ class KotlinTypeMapping(
     fun primitive(type: FirElement): Primitive {
         return when (type) {
             is FirLiteralExpression -> {
+                // An unsigned kind takes the next wider signed primitive, which holds its whole
+                // range. A ULong above Long.MAX_VALUE keeps its bits, as Java's 0xFFFFFFFFFFFFFFFFL is -1.
                 when (type.kind) {
                     ConstantValueKind.Boolean -> Primitive.Boolean
-                    ConstantValueKind.Byte, ConstantValueKind.UnsignedByte -> Primitive.Byte
+                    ConstantValueKind.Byte -> Primitive.Byte
                     ConstantValueKind.Char -> Primitive.Char
                     ConstantValueKind.Double -> Primitive.Double
                     ConstantValueKind.Float -> Primitive.Float
-                    ConstantValueKind.Int, ConstantValueKind.IntegerLiteral,
-                    ConstantValueKind.UnsignedInt, ConstantValueKind.UnsignedIntegerLiteral -> Primitive.Int
+                    ConstantValueKind.Int, ConstantValueKind.IntegerLiteral, ConstantValueKind.UnsignedShort -> Primitive.Int
 
-                    ConstantValueKind.Long, ConstantValueKind.UnsignedLong -> Primitive.Long
+                    ConstantValueKind.Long, ConstantValueKind.UnsignedInt, ConstantValueKind.UnsignedIntegerLiteral,
+                    ConstantValueKind.UnsignedLong -> Primitive.Long
                     ConstantValueKind.Null -> Primitive.Null
-                    ConstantValueKind.Short, ConstantValueKind.UnsignedShort -> Primitive.Short
+                    ConstantValueKind.Short, ConstantValueKind.UnsignedByte -> Primitive.Short
                     ConstantValueKind.String -> Primitive.String
                     ConstantValueKind.Error -> Primitive.None
                 }
