@@ -2393,6 +2393,81 @@ class AutodetectTest implements RewriteTest {
         }
 
         @Test
+        void starImportThresholdsDoNotDependOnMergeOrderOrSerialization() throws Exception {
+            // Above the 5 and 3 floors and IntelliJ's defaults, so only the merged minimum gives 6 and 4
+            var starImports = jp().parse(
+              // folds 8 classes and 5 static members
+              """
+                import java.util.*;
+
+                import static java.util.Collections.*;
+
+                class X {
+                    List<Integer> l = emptyList();
+                    Set<Integer> s = emptySet();
+                    Map<Integer, Integer> m = emptyMap();
+                    Collection<Integer> c = unmodifiableList(l);
+                    LinkedHashMap<Integer, Integer> lhm;
+                    HashSet<Integer> hs;
+                    ArrayList<Integer> al;
+                    HashMap<Integer, Integer> hm = new HashMap<>(singletonMap(1, 1));
+                }
+                """,
+              // folds 8 classes and 5 static members
+              """
+                import java.util.*;
+
+                import static java.util.Collections.*;
+
+                class Y {
+                    List<Integer> l = emptyList();
+                    Set<Integer> s = emptySet();
+                    Map<Integer, Integer> m = emptyMap();
+                    Collection<Integer> c = unmodifiableList(l);
+                    LinkedHashMap<Integer, Integer> lhm;
+                    HashSet<Integer> hs;
+                    ArrayList<Integer> al;
+                    HashMap<Integer, Integer> hm = new HashMap<>(singletonMap(1, 1));
+                }
+                """,
+              // folds 6 classes and 4 static members
+              """
+                import java.util.*;
+
+                import static java.util.Collections.*;
+
+                class Z {
+                    List<Integer> l = emptyList();
+                    Set<Integer> s = emptySet();
+                    Map<Integer, Integer> m = emptyMap();
+                    Collection<Integer> c = unmodifiableList(l);
+                    LinkedHashMap<Integer, Integer> lhm;
+                    HashSet<Integer> hs;
+                }
+                """
+            ).toList();
+            for (ObjectMapper mapper : List.of(new ObjectMapper().findAndRegisterModules(), ObjectMappers.propertyBasedMapper(null))) {
+                var x = mapper.writeValueAsBytes(detector(starImports.subList(0, 1)));
+                var y = mapper.writeValueAsBytes(detector(starImports.subList(1, 2)));
+                var z = mapper.writeValueAsBytes(detector(starImports.subList(2, 3)));
+
+                var zFirst = mapper.readValue(z, Autodetect.Detector.class)
+                  .merge(mapper.readValue(x, Autodetect.Detector.class))
+                  .merge(mapper.readValue(y, Autodetect.Detector.class));
+                var zLast = mapper.readValue(x, Autodetect.Detector.class)
+                  .merge(mapper.readValue(y, Autodetect.Detector.class))
+                  .merge(mapper.readValue(z, Autodetect.Detector.class));
+
+                for (var merged : List.of(zFirst, zLast)) {
+                    var importLayout = merged.build().getStyle(ImportLayoutStyle.class);
+                    assertThat(importLayout.getClassCountToUseStarImport()).isEqualTo(6);
+                    assertThat(importLayout.getNameCountToUseStarImport()).isEqualTo(4);
+                    assertSameStyles(merged, detector(starImports));
+                }
+            }
+        }
+
+        @Test
         void packageNamesAreSerializedOncePerDetector() throws Exception {
             // java.util is imported by three of the files
             var json = new ObjectMapper().findAndRegisterModules().writeValueAsString(detector(sources));
