@@ -476,4 +476,66 @@ class JspParserTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void removingAJspDirectiveLeavesTheOthersInPlace() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
+              @Override
+              public Xml.Prolog visitProlog(Xml.Prolog prolog, ExecutionContext ctx) {
+                  Xml.Prolog p = super.visitProlog(prolog, ctx);
+                  return p.withJspDirectives(ListUtils.map(p.getJspDirectives(), d -> "page".equals(d.getType()) ? null : d));
+              }
+          })),
+          jsp(
+            """
+              <%@ page language="java" %>
+              <!-- c -->
+              <%@ taglib prefix="c" uri="x" %>
+              <html></html>
+              """,
+            """
+              <!-- c -->
+              <%@ taglib prefix="c" uri="x" %>
+              <html></html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void addedJspDirectiveFollowsTheLastOneKept() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
+              @Override
+              public Xml.Prolog visitProlog(Xml.Prolog prolog, ExecutionContext ctx) {
+                  Xml.Prolog p = super.visitProlog(prolog, ctx);
+                  List<Xml.JspDirective> directives = p.getJspDirectives();
+                  if (directives.stream().anyMatch(d -> "include".equals(d.getType()))) {
+                      return p;
+                  }
+                  Xml.JspDirective include = (Xml.JspDirective) ((Xml.Document) XmlParser.builder().build()
+                    .parseInputs(List.of(Input.fromString(Path.of("snippet.jsp"), "<%@ include file=\"x.jspf\" %><x/>")),
+                      null, new InMemoryExecutionContext()).findFirst().orElseThrow())
+                    .getProlog().getMisc().get(0);
+                  return p.withJspDirectives(ListUtils.concat(directives, include.withPrefix("\n")));
+              }
+          })),
+          jsp(
+            """
+              <%@ page language="java" %>
+              <%@ taglib prefix="c" uri="x" %>
+              <!-- c -->
+              <html></html>
+              """,
+            """
+              <%@ page language="java" %>
+              <%@ taglib prefix="c" uri="x" %>
+              <%@ include file="x.jspf" %>
+              <!-- c -->
+              <html></html>
+              """
+          )
+        );
+    }
 }

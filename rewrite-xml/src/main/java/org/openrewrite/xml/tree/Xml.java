@@ -45,7 +45,9 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -260,24 +262,45 @@ public interface Xml extends Tree {
                     .collect(toList());
         }
 
-        /// Replaces the JSP directives among [#misc] where they stand. Any more than there were follow the last
-        /// of them, or the rest of [#misc] if there were none.
+        /// Sets the JSP directives among [#misc], matching them to the ones there by id. A directive whose id is
+        /// still in the list keeps its place, and one whose id is not is removed. New directives follow the last of
+        /// those kept, or take the place of the first directive if none is kept, or else follow the rest of [#misc].
         public Prolog withJspDirectives(List<JspDirective> jspDirectives) {
+            Map<UUID, JspDirective> remaining = new LinkedHashMap<>();
+            for (JspDirective directive : jspDirectives) {
+                remaining.put(directive.getId(), directive);
+            }
             List<Misc> replaced = new ArrayList<>(misc.size() + jspDirectives.size());
-            int next = 0;
-            int afterLastDirective = -1;
+            int insertAt = -1;
+            String removedLeadingPrefix = null;
             for (Misc m : misc) {
+                Misc kept = m;
                 if (m instanceof JspDirective) {
-                    if (next < jspDirectives.size()) {
-                        replaced.add(jspDirectives.get(next++));
-                        afterLastDirective = replaced.size();
+                    if (insertAt < 0) {
+                        insertAt = replaced.size();
                     }
-                } else {
-                    replaced.add(m);
+                    kept = remaining.remove(m.getId());
+                    if (kept == null) {
+                        if (replaced.isEmpty() && removedLeadingPrefix == null) {
+                            removedLeadingPrefix = m.getPrefix();
+                        }
+                        continue;
+                    }
+                }
+                if (removedLeadingPrefix != null) {
+                    kept = (Misc) kept.withPrefix(removedLeadingPrefix);
+                    removedLeadingPrefix = null;
+                }
+                replaced.add(kept);
+                if (kept instanceof JspDirective) {
+                    insertAt = replaced.size();
                 }
             }
-            replaced.addAll(afterLastDirective < 0 ? replaced.size() : afterLastDirective,
-                    jspDirectives.subList(next, jspDirectives.size()));
+            List<Misc> added = new ArrayList<>(remaining.values());
+            if (removedLeadingPrefix != null && !added.isEmpty()) {
+                added.set(0, (Misc) added.get(0).withPrefix(removedLeadingPrefix));
+            }
+            replaced.addAll(insertAt < 0 ? replaced.size() : insertAt, added);
             boolean unchanged = replaced.size() == misc.size();
             for (int i = 0; unchanged && i < misc.size(); i++) {
                 unchanged = replaced.get(i) == misc.get(i);
