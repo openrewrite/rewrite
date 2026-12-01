@@ -225,6 +225,7 @@ class GradleParserTest implements RewriteTest {
       tasks.test { useTestNG() }                                     | org.gradle.api.tasks.testing.Test useTestNG(..)
       tasks.named('test') { useTestNG() }                            | org.gradle.api.tasks.testing.Test useTestNG(..)
       tasks.getByName('test') { useTestNG() }                        | org.gradle.api.tasks.testing.Test useTestNG(..)
+      tasks.named('test').configure { useTestNG() }                  | org.gradle.api.tasks.testing.Test useTestNG(..)
       tasks.named('jar') { manifest { attributes('a': 'b') } }       | org.gradle.api.java.archives.Manifest attributes(..)
       sourceSets { main { java { srcDirs 'src' } } }                 | org.gradle.api.file.SourceDirectorySet srcDirs(..)
       publishing { publications { maven(MavenPublication) { pom { } } } } | org.gradle.api.publish.maven.MavenPublication pom(..)

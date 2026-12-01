@@ -220,12 +220,31 @@ public class GradleDelegateTypeCheckingExtension extends TypeCheckingExtension {
                 }
             }
         }
-        if (arguments.size() == 2 && arguments.get(0) instanceof ConstantExpression &&
-            arguments.get(1) instanceof ClosureExpression &&
-            ("named".equals(target.getName()) || "getByName".equals(target.getName())) &&
-            !call.isImplicitThis() && supertype(getType(call.getObjectExpression()), TASK_CONTAINER) != null) {
-            delegateTo((ClosureExpression) arguments.get(1), coreTaskType(arguments.get(0).getText()));
+        Expression last = arguments.isEmpty() ? null : arguments.get(arguments.size() - 1);
+        if (last instanceof ClosureExpression) {
+            ClassNode task = arguments.size() == 2 ? coreTaskLookedUpBy(call) :
+                    arguments.size() == 1 && "configure".equals(target.getName()) &&
+                    call.getObjectExpression() instanceof MethodCallExpression ?
+                            coreTaskLookedUpBy((MethodCallExpression) call.getObjectExpression()) : null;
+            delegateTo((ClosureExpression) last, task);
         }
+    }
+
+    /**
+     * The core plugin task that {@code tasks.named('test')} or {@code tasks.getByName('test')} looks up, whether the
+     * closure configuring it is passed to the lookup or to the {@code configure} of what the lookup returns.
+     */
+    private @Nullable ClassNode coreTaskLookedUpBy(MethodCallExpression lookup) {
+        if (lookup.isImplicitThis() || !(lookup.getArguments() instanceof ArgumentListExpression) ||
+            !("named".equals(lookup.getMethodAsString()) || "getByName".equals(lookup.getMethodAsString()))) {
+            return null;
+        }
+        List<Expression> arguments = ((ArgumentListExpression) lookup.getArguments()).getExpressions();
+        if (arguments.isEmpty() || !(arguments.get(0) instanceof ConstantExpression) ||
+            supertype(getType(lookup.getObjectExpression()), TASK_CONTAINER) == null) {
+            return null;
+        }
+        return coreTaskType(arguments.get(0).getText());
     }
 
     /**
