@@ -3812,6 +3812,55 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
+    void selectsFromManagedVersionForDeclarationWithoutVersion() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "*", "latest.patch", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              def nettyVersion = '4.0.36.Final'
+
+              dependencies {
+                  implementation 'io.netty:netty-codec-http'
+              }
+
+              dependencyManagement {
+                  dependencies {
+                      dependency "io.netty:netty-codec-http:${nettyVersion}"
+                      dependency "io.netty:netty-handler:${nettyVersion}"
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              def nettyVersion = '4.0.56.Final'
+
+              dependencies {
+                  implementation 'io.netty:netty-codec-http'
+              }
+
+              dependencyManagement {
+                  dependencies {
+                      dependency "io.netty:netty-codec-http:${nettyVersion}"
+                      dependency "io.netty:netty-handler:${nettyVersion}"
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void upgradesStrictlyVersionConstraintInClosure() {
         rewriteRun(
           buildGradle(

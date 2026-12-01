@@ -467,8 +467,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         return;
                     }
                     try {
-                        String selectedVersion = new DependencyVersionSelector(metadataFailures, gradleProject, null)
-                                .select(ga, configName, UpgradeDependencyVersion.this.newVersion, versionPattern, ctx);
+                        DependencyVersionSelector selector = new DependencyVersionSelector(metadataFailures, gradleProject, null);
+                        // A declaration without a version gets one from dependency management, so the selection starts
+                        // from the version Gradle resolved, not from none at all, where latest.patch means latest.release.
+                        // Other declarations of the artifact, such as an entry naming a version variable, reuse it.
+                        String resolvedVersion = gradleDependency.getDeclaredVersion() == null && !gradleDependency.isPlatform() ?
+                                gradleDependency.getVersion() : null;
+                        String selectedVersion = StringUtils.isBlank(resolvedVersion) ?
+                                selector.select(ga, configName, UpgradeDependencyVersion.this.newVersion, versionPattern, ctx) :
+                                selector.select(new GroupArtifactVersion(declaredGroupId, declaredArtifactId, resolvedVersion),
+                                        configName, UpgradeDependencyVersion.this.newVersion, versionPattern, ctx);
 
                         if (versionVar != null) {
                             recordVersionProperty(versionVar, ga, configName);
