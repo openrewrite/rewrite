@@ -38,6 +38,7 @@ import org.openrewrite.style.Style;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BinaryOperator;
 
 import static com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.ANY;
 import static com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.NONE;
@@ -652,7 +653,7 @@ public class Autodetect extends NamedStyles {
             for (int anImport : imports) {
                 int patternId = blockPatternId(pkgToBlockPattern.getOrDefault(packageKeys[ImportLayoutSamples.packageIndex(anImport)], ""));
                 boolean blankLineBefore = ImportLayoutSamples.isBlankLineBefore(anImport);
-                int element = patternId << 2 | (ImportLayoutSamples.isStatic(anImport) ? 2 : 0) | (blankLineBefore ? 1 : 0);
+                int element = ImportLayoutSamples.encode(patternId, ImportLayoutSamples.isStatic(anImport), blankLineBefore);
                 if (previous < 0 || blankLineBefore || element >>> 1 != previous >>> 1) {
                     sequence.add(element);
                     previous = element;
@@ -685,27 +686,45 @@ public class Autodetect extends NamedStyles {
             if (candidates.isEmpty()) {
                 return IntelliJ.importLayout();
             }
-            Map<Candidate, ImportLayoutStyle> layouts = new HashMap<>();
+            boolean staticAtBot = isStaticImportsAtBot();
+            boolean javaxBeforeJava = isJavaxBeforeJava();
+            // candidates that build the same layout score the same, so each layout is scored once, for its best candidate
+            Map<String, Candidate> candidateByLayout = new HashMap<>();
+            Map<String, ImportLayoutStyle> layouts = new HashMap<>();
             for (Candidate candidate : candidates) {
                 for (Candidate resolved : Arrays.asList(
-                        candidate.resolve(isStaticImportsAtBot(), isJavaxBeforeJava()),
-                        new Candidate(candidate.blocks, isStaticImportsAtBot(), isJavaxBeforeJava()))) {
-                    layouts.computeIfAbsent(resolved, c -> layoutFrom(c.blocks,
-                            Boolean.TRUE.equals(c.staticAtBot), Boolean.TRUE.equals(c.javaxBeforeJava)));
+                        candidate.resolve(staticAtBot, javaxBeforeJava),
+                        new Candidate(candidate.blocks, staticAtBot, javaxBeforeJava))) {
+                    ImportLayoutStyle layout = layoutFrom(resolved.blocks,
+                            Boolean.TRUE.equals(resolved.staticAtBot), Boolean.TRUE.equals(resolved.javaxBeforeJava));
+                    String key = layout.getLayout().toString();
+                    layouts.putIfAbsent(key, layout);
+                    candidateByLayout.merge(key, resolved, BinaryOperator.maxBy(CANDIDATE_ORDER));
                 }
             }
-            Map<Candidate, Integer> following = new HashMap<>();
-            layouts.forEach((candidate, layout) -> following.put(candidate, filesFollowing(layout)));
-            return layouts.get(Collections.max(layouts.keySet(), Comparator
-                    .<Candidate>comparingInt(following::get)
-                    .thenComparing(CANDIDATE_ORDER)));
+
+            int[][] sequences = new int[filesByImportSequence.size()][];
+            int[] fileCounts = new int[sequences.length];
+            int i = 0;
+            for (Map.Entry<List<Integer>, Integer> file : filesByImportSequence.entrySet()) {
+                sequences[i] = file.getKey().stream().mapToInt(Integer::intValue).toArray();
+                fileCounts[i++] = file.getValue();
+            }
+
+            String best = null;
+            int bestFollowing = -1;
+            for (Map.Entry<String, ImportLayoutStyle> layout : layouts.entrySet()) {
+                int following = filesFollowing(layout.getValue(), sequences, fileCounts);
+                if (best == null || following > bestFollowing || following == bestFollowing &&
+                        CANDIDATE_ORDER.compare(candidateByLayout.get(layout.getKey()), candidateByLayout.get(best)) > 0) {
+                    best = layout.getKey();
+                    bestFollowing = following;
+                }
+            }
+            return layouts.get(best);
         }
 
-        /// The number of files whose imports already sit in the layout's block order, with a blank line exactly where
-        /// the layout separates two blocks. Within a block, patterns must come in sorted order, since a layout that
-        /// merges two patterns into one block sorts them together. Sorting within a pattern is the same under every
-        /// layout, so it is ignored.
-        private int filesFollowing(ImportLayoutStyle style) {
+        private int filesFollowing(ImportLayoutStyle style, int[][] sequences, int[] fileCounts) {
             List<ImportLayoutStyle.Block> layout = style.getLayout();
             int[] section = new int[layout.size()];
             for (int i = 0, blankLines = 0; i < layout.size(); i++) {
@@ -714,34 +733,41 @@ public class Autodetect extends NamedStyles {
                 }
                 section[i] = blankLines;
             }
-
             int[] blockIndices = new int[blockPatterns.size() * 2];
             Arrays.fill(blockIndices, Integer.MIN_VALUE);
+
             int following = 0;
-            nextFile:
-            for (Map.Entry<List<Integer>, Integer> file : filesByImportSequence.entrySet()) {
-                int previous = -1;
-                int previousPattern = -1;
-                for (int anImport : file.getKey()) {
-                    int patternAndStatic = anImport >>> 1;
-                    int pattern = patternAndStatic >>> 1;
-                    if (blockIndices[patternAndStatic] == Integer.MIN_VALUE) {
-                        blockIndices[patternAndStatic] = blockIndex(layout,
-                                blockPatterns.get(pattern), (patternAndStatic & 1) != 0);
-                    }
-                    int block = blockIndices[patternAndStatic];
-                    if (block < 0 || block < previous || block == previous && pattern < previousPattern) {
-                        continue nextFile;
-                    }
-                    if (previous >= 0 && ((anImport & 1) != 0) != (section[block] != section[previous])) {
-                        continue nextFile;
-                    }
-                    previous = block;
-                    previousPattern = pattern;
+            for (int i = 0; i < sequences.length; i++) {
+                if (follows(sequences[i], layout, section, blockIndices)) {
+                    following += fileCounts[i];
                 }
-                following += file.getValue();
             }
             return following;
+        }
+
+        /// Whether a file's imports already sit in the layout's block order, with a blank line exactly where the
+        /// layout separates two blocks. Within a block, patterns must come in sorted order, since a layout that
+        /// merges two patterns into one block sorts them together. Sorting within a pattern is the same under every
+        /// layout, so it is ignored.
+        private boolean follows(int[] sequence, List<ImportLayoutStyle.Block> layout, int[] section, int[] blockIndices) {
+            int previousBlock = -1;
+            int previousPattern = -1;
+            for (int anImport : sequence) {
+                int pattern = ImportLayoutSamples.packageIndex(anImport);
+                boolean statik = ImportLayoutSamples.isStatic(anImport);
+                int key = pattern << 1 | (statik ? 1 : 0);
+                if (blockIndices[key] == Integer.MIN_VALUE) {
+                    blockIndices[key] = blockIndex(layout, blockPatterns.get(pattern), statik);
+                }
+                int block = blockIndices[key];
+                if (block < 0 || block < previousBlock || block == previousBlock && pattern < previousPattern ||
+                    previousBlock >= 0 && ImportLayoutSamples.isBlankLineBefore(anImport) != (section[block] != section[previousBlock])) {
+                    return false;
+                }
+                previousBlock = block;
+                previousPattern = pattern;
+            }
+            return true;
         }
 
         /// Imports that share a block pattern land in the same layout block, since every layout is built from
@@ -750,17 +776,8 @@ public class Autodetect extends NamedStyles {
             String typeName = (blockPattern.endsWith("*") ? blockPattern.substring(0, blockPattern.length() - 1) : blockPattern) + "T";
             for (int i = 0; i < layout.size(); i++) {
                 ImportLayoutStyle.Block block = layout.get(i);
-                if (block instanceof ImportLayoutStyle.Block.ImportPackage && !(block instanceof ImportLayoutStyle.Block.AllOthers)) {
-                    ImportLayoutStyle.Block.ImportPackage importPackage = (ImportLayoutStyle.Block.ImportPackage) block;
-                    if (importPackage.isStatic() == statik && importPackage.getPackageWildcard().matcher(typeName).matches()) {
-                        return i;
-                    }
-                }
-            }
-            for (int i = 0; i < layout.size(); i++) {
-                ImportLayoutStyle.Block block = layout.get(i);
-                if (block instanceof ImportLayoutStyle.Block.AllOthers &&
-                    (((ImportLayoutStyle.Block.AllOthers) block).isInflow() || ((ImportLayoutStyle.Block.AllOthers) block).isStatic() == statik)) {
+                if (block instanceof ImportLayoutStyle.Block.ImportPackage &&
+                    ((ImportLayoutStyle.Block.ImportPackage) block).accepts(statik, typeName)) {
                     return i;
                 }
             }
@@ -1077,7 +1094,6 @@ public class Autodetect extends NamedStyles {
         // a total order, so the choice doesn't depend on the order files were sampled in
         private static final Comparator<Candidate> CANDIDATE_ORDER = Comparator
                 .<Candidate, Integer>comparing(c -> c.blocks.size())
-                .thenComparing(c -> c.blocks.stream().filter(b -> "all other imports".equals(b.pattern)).count())
                 .thenComparing((a, b) -> compareBlockSequences(a.blocks, b.blocks))
                 .thenComparing(c -> Boolean.TRUE.equals(c.staticAtBot))
                 .thenComparing(c -> Boolean.TRUE.equals(c.javaxBeforeJava));

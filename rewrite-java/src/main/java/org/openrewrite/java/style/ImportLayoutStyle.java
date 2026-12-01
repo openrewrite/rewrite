@@ -894,8 +894,11 @@ public class ImportLayoutStyle implements JavaStyle {
 
             @Override
             public boolean accept(JRightPadded<J.Import> anImport) {
-                return anImport.getElement().isStatic() == statik &&
-                        packageWildcard.matcher(anImport.getElement().getQualid().printTrimmed()).matches();
+                return accepts(anImport.getElement().isStatic(), anImport.getElement().getQualid().printTrimmed());
+            }
+
+            boolean accepts(boolean isStatic, String qualifiedName) {
+                return isStatic == statik && packageWildcard.matcher(qualifiedName).matches();
             }
 
             @Override
@@ -989,13 +992,13 @@ public class ImportLayoutStyle implements JavaStyle {
             }
 
             @Override
-            public boolean accept(JRightPadded<J.Import> anImport) {
+            boolean accepts(boolean isStatic, String qualifiedName) {
                 for (ImportPackage pi : packageImports) {
-                    if (pi.accept(anImport)) {
+                    if (pi.accepts(isStatic, qualifiedName)) {
                         return false;
                     }
                 }
-                return inflow || anImport.getElement().isStatic() == statik;
+                return inflow || isStatic == statik;
             }
 
             @Override
