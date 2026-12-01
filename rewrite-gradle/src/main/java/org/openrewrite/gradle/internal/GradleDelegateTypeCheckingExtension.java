@@ -17,6 +17,7 @@ package org.openrewrite.gradle.internal;
 
 import groovy.lang.Closure;
 import groovy.lang.DelegatesTo;
+import org.codehaus.groovy.ast.AnnotationNode;
 import org.codehaus.groovy.ast.ClassHelper;
 import org.codehaus.groovy.ast.ClassNode;
 import org.codehaus.groovy.ast.GenericsType;
@@ -49,6 +50,7 @@ public class GradleDelegateTypeCheckingExtension extends TypeCheckingExtension {
     private static final @Nullable Method DELEGATION_METADATA_TYPE = delegationMetadata("getType");
 
     private static final String ACTION = "org.gradle.api.Action";
+    private static final String TASK_CONTAINER = "org.gradle.api.tasks.TaskContainer";
     private static final ClassNode DELEGATES_TO = ClassHelper.make(DelegatesTo.class);
 
     public GradleDelegateTypeCheckingExtension(StaticTypeCheckingVisitor typeCheckingVisitor) {
@@ -91,17 +93,27 @@ public class GradleDelegateTypeCheckingExtension extends TypeCheckingExtension {
     }
 
     /**
-     * In a block configuring a container, Gradle treats {@code main { }} as configuring the element named {@code main},
+     * {@code tasks.test { }} configures the task named {@code test}, which no method declares. The closure delegates
+     * to the task's type when it is one of the core plugin tasks the base script declares a block for.
+     *
+     * <p>In a block configuring a container, Gradle treats {@code main { }} as configuring the element named {@code main},
      * and {@code maven(MavenPublication) { }} as creating one of the given type. No method declares either name, so
      * the call stays untyped, but the closure delegates to the element.
      */
     @Override
     public List<MethodNode> handleMissingMethod(ClassNode receiver, String name, @Nullable ArgumentListExpression argumentList,
                                                 ClassNode @Nullable [] argumentTypes, @Nullable MethodCall call) {
-        if (!(call instanceof MethodCallExpression) || !((MethodCallExpression) call).isImplicitThis() || argumentList == null) {
+        if (!(call instanceof MethodCallExpression) || argumentList == null) {
             return Collections.emptyList();
         }
         List<Expression> arguments = argumentList.getExpressions();
+        if (!((MethodCallExpression) call).isImplicitThis()) {
+            if (arguments.size() == 1 && arguments.get(0) instanceof ClosureExpression &&
+                supertype(receiver, TASK_CONTAINER) != null) {
+                delegateTo((ClosureExpression) arguments.get(0), coreTaskType(name));
+            }
+            return Collections.emptyList();
+        }
         ClassNode container = arguments.isEmpty() ? null : enclosingDelegate();
         if (container == null) {
             return Collections.emptyList();
@@ -207,6 +219,47 @@ public class GradleDelegateTypeCheckingExtension extends TypeCheckingExtension {
                     delegateTo((ClosureExpression) arguments.get(i), delegate);
                 }
             }
+        }
+        if (arguments.size() == 2 && arguments.get(0) instanceof ConstantExpression &&
+            arguments.get(1) instanceof ClosureExpression &&
+            ("named".equals(target.getName()) || "getByName".equals(target.getName())) &&
+            !call.isImplicitThis() && supertype(getType(call.getObjectExpression()), TASK_CONTAINER) != null) {
+            delegateTo((ClosureExpression) arguments.get(1), coreTaskType(arguments.get(0).getText()));
+        }
+    }
+
+    /**
+     * The type of a task a core plugin adds, as {@code Test} for {@code test}, taken from the base script's block for
+     * that task so that the two agree.
+     */
+    private @Nullable ClassNode coreTaskType(String name) {
+        for (ClassNode type = typeCheckingVisitor.getTypeCheckingContext().getEnclosingClassNode();
+             type != null; type = type.getSuperClass()) {
+            for (MethodNode block : type.getDeclaredMethods(name)) {
+                Parameter[] parameters = block.getParameters();
+                if (parameters.length != 1) {
+                    continue;
+                }
+                for (AnnotationNode delegatesTo : parameters[0].getAnnotations(DELEGATES_TO)) {
+                    Expression typeName = delegatesTo.getMember("type");
+                    ClassNode task = typeName instanceof ConstantExpression ? typeNamed(typeName.getText(), block) : null;
+                    if (task != null && supertype(task, "org.gradle.api.Task") != null) {
+                        return task;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private @Nullable ClassNode typeNamed(String name, MethodNode declaration) {
+        TypeCheckingContext context = typeCheckingVisitor.getTypeCheckingContext();
+        try {
+            ClassNode[] types = GenericsUtils.parseClassNodesFromString(name, context.getSource(),
+                    context.getCompilationUnit(), declaration, declaration);
+            return types.length == 1 ? types[0] : null;
+        } catch (RuntimeException e) {
+            return null;
         }
     }
 

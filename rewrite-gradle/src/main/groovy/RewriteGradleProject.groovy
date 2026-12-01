@@ -86,7 +86,6 @@ interface AndroidSpec {
 
 interface TaskContainerSpec extends TaskContainer {
     TaskProvider<Task> register(String name, @DelegatesTo(strategy=Closure.DELEGATE_ONLY, value=Task) Closure cl)
-    TaskProvider<Task> named(String name, @DelegatesTo(strategy=Closure.DELEGATE_ONLY, value=Task) Closure cl)
     Task create(String name, @DelegatesTo(strategy=Closure.DELEGATE_ONLY, value=Task) Closure cl)
 }
 
