@@ -178,6 +178,6 @@ class Facade:
             # child holds these files and Java has none to hand over, so pull each one into the hub
             # now. The child was served nothing for them, so each arrives whole.
             for tree_id, source_file_type in zip(response.get("ids") or [],
-                                                 response.get("sourceFileTypes") or []):
+                                                 response.get("sourceFileTypes") or [], strict=True):
                 self._hub_pull(self._children, bundle, tree_id, source_file_type)
         return response

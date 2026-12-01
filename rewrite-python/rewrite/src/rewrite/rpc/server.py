@@ -2625,6 +2625,9 @@ def handle_generate(params: dict) -> dict:
         source_file_types = []
         for sf in generated:
             sf_id = str(sf.id)
+            # Nothing of a generated file has moved yet. Checkpoint it now, so its Evict rolls back
+            # the refs sending it introduces, as the receiving side rolls back its own.
+            _checkpoint_refs(sf_id)
             local_objects[sf_id] = sf
             ids.append(sf_id)
             # The host builds each file from this name, so it is the Java type the file is
