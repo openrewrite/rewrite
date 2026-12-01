@@ -659,8 +659,7 @@ public interface Xml extends Tree {
             if (this.value == value) {
                 return this;
             }
-            Markers m = markers != null && value != null && value.getValue() != null && !value.getValue().isEmpty() &&
-                        markers.findFirst(HtmlBooleanAttribute.class).isPresent() ?
+            Markers m = markers != null && value != null && value.getValue() != null && !value.getValue().isEmpty() ?
                     markers.removeByType(HtmlBooleanAttribute.class) : markers;
             return new Attribute(id, prefixUnsafe, m, key, beforeEquals, value);
         }
@@ -701,9 +700,7 @@ public interface Xml extends Tree {
                 if (Objects.equals(this.value, value)) {
                     return this;
                 }
-                Markers m = markers != null && value != null &&
-                            markers.findFirst(HtmlUnquotedAttributeValue.class).isPresent() &&
-                            !HtmlUnquotedAttributeValue.canHold(value) ?
+                Markers m = markers != null && value != null && !HtmlUnquotedAttributeValue.canHold(value) ?
                         markers.removeByType(HtmlUnquotedAttributeValue.class) : markers;
                 return new Value(id, prefixUnsafe, m, quote, value);
             }
