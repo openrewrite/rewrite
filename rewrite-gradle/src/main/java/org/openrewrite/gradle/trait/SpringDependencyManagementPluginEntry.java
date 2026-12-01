@@ -63,7 +63,9 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
 
     public SpringDependencyManagementPluginEntry withGroupArtifactVersion(DependencyMatcher matcher, @Nullable String newGroup, @Nullable String newArtifact, @Nullable String newVersion, @Nullable String versionPattern, MavenMetadataFailures metadataFailures, ExecutionContext ctx) {
         GradleProject gradleProject = getGradleProject();
-        if (gradleProject == null) {
+        // A version variable is changed where it is declared, and changing the coordinates alone would leave them
+        // at a version the variable holds for the old ones
+        if (gradleProject == null || getVersionVariable() != null) {
             return this;
         }
         ChangeDependencyManagementVisitor changeDependencyManagementVisitor = new ChangeDependencyManagementVisitor(gradleProject, matcher, metadataFailures, this, newGroup, newArtifact, newVersion, versionPattern);
@@ -83,7 +85,7 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
 
     /**
      * Gets the version variable name if the dependency's version is specified via a variable reference
-     * in a GString or Kotlin StringTemplate.
+     * in a GString, a Kotlin StringTemplate, or the version of a Groovy map notation.
      *
      * @return The variable name used for the version, or null if the version is a literal or cannot be determined
      */
@@ -92,33 +94,23 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
         if (m.getArguments().isEmpty()) {
             return null;
         }
-        return extractVersionVariable(m.getArguments().get(0));
+        return extractVersionVariable(m.getArguments());
     }
 
-    private static @Nullable String extractVersionVariable(Expression arg) {
+    private static @Nullable String extractVersionVariable(List<Expression> arguments) {
+        Expression arg = arguments.get(0);
         // Handle Groovy GString: "group:artifact:$version" or "group:artifact:${...}"
         if (arg instanceof G.GString) {
             List<J> strings = ((G.GString) arg).getStrings();
-            if (strings.size() == 2 && strings.get(0) instanceof J.Literal && strings.get(1) instanceof G.GString.Value) {
-                Object versionTree = ((G.GString.Value) strings.get(1)).getTree();
-                if (versionTree instanceof J.Identifier) {
-                    return ((J.Identifier) versionTree).getSimpleName();
-                } else if (versionTree instanceof J.FieldAccess) {
-                    return ((J.FieldAccess) versionTree).getSimpleName();
-                } else if (versionTree instanceof J.MethodInvocation) {
-                    // Handle property('version') or findProperty('version')
-                    return extractPropertyNameFromMethodInvocation((J.MethodInvocation) versionTree);
-                } else if (versionTree instanceof G.Binary) {
-                    // Handle project.properties['version']
-                    return extractPropertyNameFromGBinary((G.Binary) versionTree);
-                }
+            if (strings.size() == 2 && precedesVersion(strings.get(0)) && strings.get(1) instanceof G.GString.Value) {
+                return variableName(((G.GString.Value) strings.get(1)).getTree());
             }
         }
 
         // Handle Kotlin StringTemplate: "group:artifact:$version"
         if (arg instanceof K.StringTemplate) {
             List<J> strings = ((K.StringTemplate) arg).getStrings();
-            if (strings.size() == 2 && strings.get(0) instanceof J.Literal && strings.get(1) instanceof K.StringTemplate.Expression) {
+            if (strings.size() == 2 && precedesVersion(strings.get(0)) && strings.get(1) instanceof K.StringTemplate.Expression) {
                 Object versionTree = ((K.StringTemplate.Expression) strings.get(1)).getTree();
                 if (versionTree instanceof J.Identifier) {
                     return ((J.Identifier) versionTree).getSimpleName();
@@ -126,6 +118,45 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
             }
         }
 
+        // Handle Groovy map notation: group: 'group', name: 'artifact', version: version
+        List<? extends Expression> mapEntries = arg instanceof G.MapLiteral ?
+                ((G.MapLiteral) arg).getElements() : arguments;
+        for (Expression mapEntry : mapEntries) {
+            if (mapEntry instanceof G.MapEntry && J.Literal.isLiteralValue(((G.MapEntry) mapEntry).getKey(), VERSION)) {
+                Expression version = ((G.MapEntry) mapEntry).getValue();
+                if (version instanceof G.GString) {
+                    List<J> strings = ((G.GString) version).getStrings();
+                    return strings.size() == 1 && strings.get(0) instanceof G.GString.Value ?
+                            variableName(((G.GString.Value) strings.get(0)).getTree()) : null;
+                }
+                return variableName(version);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether the literal leading an interpolated notation spells everything up to the version, so that the
+     * interpolation following it is the whole version.
+     */
+    private static boolean precedesVersion(J leading) {
+        return leading instanceof J.Literal && ((J.Literal) leading).getValue() instanceof String &&
+               ((String) ((J.Literal) leading).getValue()).endsWith(":");
+    }
+
+    private static @Nullable String variableName(J versionTree) {
+        if (versionTree instanceof J.Identifier) {
+            return ((J.Identifier) versionTree).getSimpleName();
+        } else if (versionTree instanceof J.FieldAccess) {
+            return ((J.FieldAccess) versionTree).getSimpleName();
+        } else if (versionTree instanceof J.MethodInvocation) {
+            // Handle property('version') or findProperty('version')
+            return extractPropertyNameFromMethodInvocation((J.MethodInvocation) versionTree);
+        } else if (versionTree instanceof G.Binary) {
+            // Handle project.properties['version']
+            return extractPropertyNameFromGBinary((G.Binary) versionTree);
+        }
         return null;
     }
 
@@ -198,7 +229,7 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
                 Set<GroupArtifactVersion> dependencies = new HashSet<>();
                 if (DEPENDENCY_DSL_MATCHER.matches(methodInvocation, true) || DEPENDENCY_SET_MATCHER.matches(methodInvocation, true)) {
                     Expression argument = methodInvocation.getArguments().get(0);
-                    if (argument instanceof J.Literal || argument instanceof G.MapEntry || argument instanceof G.MapLiteral || argument instanceof J.Assignment || (argument instanceof J.MethodInvocation && "mapOf".equals(((J.MethodInvocation) argument).getSimpleName()))) {
+                    if (argument instanceof J.Literal || argument instanceof G.GString || argument instanceof K.StringTemplate || argument instanceof G.MapEntry || argument instanceof G.MapLiteral || argument instanceof J.Assignment || (argument instanceof J.MethodInvocation && "mapOf".equals(((J.MethodInvocation) argument).getSimpleName()))) {
                         if (DEPENDENCY_SET_MATCHER.matches(methodInvocation, true)) {
                             dependencies.addAll(parseDependencySet(methodInvocation));
                         } else if (DEPENDENCY_DSL_MATCHER.matches(methodInvocation, true)) {
@@ -244,8 +275,7 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
                 // If version is blank, check if there's a version variable in the method invocation
                 if (StringUtils.isBlank(version)) {
                     if (!methodInvocation.getArguments().isEmpty()) {
-                        // Handle Groovy GString: "group:artifact:$version" or "group:artifact:${...}"
-                        String versionVar = extractVersionVariable(methodInvocation.getArguments().get(0));
+                        String versionVar = extractVersionVariable(methodInvocation.getArguments());
                         if (versionVar != null) {
                             // Use the variable name as a placeholder for the version
                             return new SpringDependencyManagementPluginEntry(cursor, group, artifacts, "${" + versionVar + "}");
@@ -294,8 +324,8 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
             Expression argument = arguments.get(0);
             entries.forEach(entry -> {
                 GavMap gavMap = null;
-                if (argument instanceof J.Literal) {
-                    String notation = (String) ((J.Literal) argument).getValue();
+                if (argument instanceof J.Literal || argument instanceof G.GString || argument instanceof K.StringTemplate) {
+                    String notation = leadingLiteral(argument);
                     int versionIdx = notation == null ? -1 : notation.lastIndexOf(':');
                     if (versionIdx != -1) {
                         dependencies.add(new GroupArtifactVersion(notation.substring(0, versionIdx), entry, notation.substring(versionIdx + 1)));
@@ -319,6 +349,22 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
             });
             return dependencies;
 
+        }
+
+        /**
+         * The string a literal spells, or the literal part of an interpolated string up to its first interpolation.
+         */
+        private static @Nullable String leadingLiteral(Expression argument) {
+            @Nullable J leading = argument;
+            if (argument instanceof G.GString) {
+                List<J> strings = ((G.GString) argument).getStrings();
+                leading = strings.isEmpty() ? null : strings.get(0);
+            } else if (argument instanceof K.StringTemplate) {
+                List<J> strings = ((K.StringTemplate) argument).getStrings();
+                leading = strings.isEmpty() ? null : strings.get(0);
+            }
+            return leading instanceof J.Literal && ((J.Literal) leading).getValue() instanceof String ?
+                    (String) ((J.Literal) leading).getValue() : null;
         }
 
         private @Nullable GroupArtifactVersion parseDependency(List<Expression> arguments) {

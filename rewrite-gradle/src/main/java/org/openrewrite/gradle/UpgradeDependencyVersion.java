@@ -25,6 +25,7 @@ import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.SpringBomProperty;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
+import org.openrewrite.gradle.marker.SpringDependencyManagementPlugin;
 import org.openrewrite.gradle.trait.*;
 import org.openrewrite.groovy.tree.G;
 import org.openrewrite.internal.ListUtils;
@@ -323,9 +324,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                             });
                         });
 
+                // Unfiltered, so that entries the upgrade does not target are recorded as users of a version
+                // variable too, and the shared-variable guard vets them before the variable is bumped.
                 new SpringDependencyManagementPluginEntry.Matcher()
-                        .groupId(groupId)
-                        .artifactId(artifactId)
                         .get(getCursor())
                         .ifPresent(entry -> scanSpringDependencyManagementEntry(entry, ctx));
 
@@ -373,34 +374,41 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
             private void scanSpringDependencyManagementEntry(SpringDependencyManagementPluginEntry entry, ExecutionContext ctx) {
                 String entryGroup = entry.getGroup();
+                String versionVar = entry.getVersionVariable();
+                // A literal version is shared by every artifact of a dependencySet, so it only changes when all of
+                // them are targeted
+                if (versionVar == null &&
+                        !entry.getArtifacts().stream().allMatch(artifact -> shouldResolveVersion(entryGroup, artifact))) {
+                    return;
+                }
                 for (String entryArtifact : entry.getArtifacts()) {
-                    if (!shouldResolveVersion(entryGroup, entryArtifact)) {
-                        continue;
-                    }
-
                     GroupArtifact ga = new GroupArtifact(entryGroup, entryArtifact);
-
-                    // Track version variable if present
-                    String versionVar = entry.getVersionVariable();
                     if (versionVar != null) {
-                        acc.versionPropNameToGA
-                                .computeIfAbsent(versionVar, k -> new HashMap<>())
-                                .computeIfAbsent(ga, k -> new HashSet<>())
-                                .add("dependencyManagement");
-
                         acc.variableNames
                                 .computeIfAbsent(versionVar, k -> new HashMap<>())
                                 .computeIfAbsent(ga, k -> new HashSet<>())
                                 .add("dependencyManagement");
                     }
 
+                    if (!shouldResolveVersion(entryGroup, entryArtifact)) {
+                        continue;
+                    }
+
+                    if (versionVar != null) {
+                        acc.versionPropNameToGA
+                                .computeIfAbsent(versionVar, k -> new HashMap<>())
+                                .computeIfAbsent(ga, k -> new HashSet<>())
+                                .add("dependencyManagement");
+                    }
+
                     // Resolve the new version if needed
+                    String currentVersion = versionVar == null ? entry.getVersion() : variableVersion(ga, entry.getVersion());
                     if (!acc.gaToNewVersion.containsKey(ga) &&
-                            !deferToProjectsBlock(ga, entry.getVersion(), "dependencyManagement")) {
+                            !deferToProjectsBlock(ga, currentVersion, "dependencyManagement")) {
                         try {
                             String selectedVersion;
-                            if (entry.getVersion() != null) {
-                                GroupArtifactVersion gav = new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), entry.getVersion());
+                            if (currentVersion != null) {
+                                GroupArtifactVersion gav = new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), currentVersion);
                                 selectedVersion = new DependencyVersionSelector(metadataFailures, gradleProject, null)
                                         .select(gav, "dependencyManagement", UpgradeDependencyVersion.this.newVersion, versionPattern, ctx);
                             } else {
@@ -413,6 +421,19 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         }
                     }
                 }
+            }
+
+            /**
+             * The version an entry naming a variable manages, as the plugin recorded it, so that a version selected
+             * relative to it like {@code latest.patch} starts from the variable's value. The entry's
+             * {@code ${variable}} placeholder when the plugin's state wasn't captured.
+             */
+            private @Nullable String variableVersion(GroupArtifact ga, @Nullable String placeholder) {
+                SpringDependencyManagementPlugin plugin = gradleProject == null ? null :
+                        gradleProject.getSpringDependencyManagementPlugin();
+                String managedVersion = plugin == null ? null :
+                        plugin.getManagedVersions().get(ga.getGroupId() + ":" + ga.getArtifactId());
+                return managedVersion == null ? placeholder : managedVersion;
             }
 
             /**
@@ -1201,8 +1222,14 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     .artifactId(artifactId)
                     .get(getCursor())
                     .orElse(null);
-            if (bomEntry != null && bomEntry.getVersionVariable() == null) {
-                m = updateBomEntry(bomEntry, ctx);
+            if (bomEntry != null) {
+                String versionVariable = bomEntry.getVersionVariable();
+                if (versionVariable == null) {
+                    m = updateBomEntry(bomEntry, ctx);
+                } else if ("dependency".equals(m.getSimpleName()) &&
+                        safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject, ctx) == null) {
+                    m = detachBomEntry(m, bomEntry);
+                }
             }
 
 
@@ -1423,6 +1450,35 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             return bomEntry.getTree();
+        }
+
+        /**
+         * Gives a {@code dependency} entry its selected version in place of a variable that can't be bumped for all
+         * its users, as {@link #updateDependency} does for a declaration, so the others stay on a version that exists.
+         */
+        private J.MethodInvocation detachBomEntry(J.MethodInvocation m, SpringDependencyManagementPluginEntry bomEntry) {
+            String artifact = bomEntry.getArtifacts().iterator().next();
+            Object scanResult = acc.gaToNewVersion.get(new GroupArtifact(bomEntry.getGroup(), artifact));
+            if (!(scanResult instanceof String)) {
+                return m;
+            }
+            String notation = bomEntry.getGroup() + ":" + artifact + ":" + scanResult;
+            return m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> {
+                if (arg instanceof G.GString && ((G.GString) arg).getStrings().get(0) instanceof J.Literal) {
+                    // Collapsed to a single-element GString, as GradleDependency does, to keep the formatting
+                    // of a command expression
+                    G.GString gString = (G.GString) arg;
+                    J.Literal literal = (J.Literal) gString.getStrings().get(0);
+                    return gString.withStrings(singletonList(literal.withValue(notation).withValueSource(notation)));
+                } else if (arg instanceof K.StringTemplate && ((K.StringTemplate) arg).getStrings().get(0) instanceof J.Literal) {
+                    K.StringTemplate template = (K.StringTemplate) arg;
+                    J.Literal literal = (J.Literal) template.getStrings().get(0);
+                    return literal.withValue(notation)
+                            .withValueSource(template.getDelimiter() + notation + template.getDelimiter())
+                            .withPrefix(template.getPrefix());
+                }
+                return arg;
+            }));
         }
     }
 
