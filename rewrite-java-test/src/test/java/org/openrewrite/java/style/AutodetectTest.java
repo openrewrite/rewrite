@@ -2396,6 +2396,7 @@ class AutodetectTest implements RewriteTest {
         void starImportThresholdsDoNotDependOnMergeOrderOrSerialization() throws Exception {
             // Above the 5 and 3 floors and IntelliJ's defaults, so only the merged minimum gives 6 and 4
             var starImports = jp().parse(
+              // folds 8 classes and 5 static members
               """
                 import java.util.*;
 
@@ -2412,6 +2413,7 @@ class AutodetectTest implements RewriteTest {
                     HashMap<Integer, Integer> hm = new HashMap<>(singletonMap(1, 1));
                 }
                 """,
+              // folds 8 classes and 5 static members
               """
                 import java.util.*;
 
@@ -2428,6 +2430,7 @@ class AutodetectTest implements RewriteTest {
                     HashMap<Integer, Integer> hm = new HashMap<>(singletonMap(1, 1));
                 }
                 """,
+              // folds 6 classes and 4 static members
               """
                 import java.util.*;
 
