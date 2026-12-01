@@ -783,6 +783,11 @@ public class TypeUtils {
             @Override
             public JavaType visitGenericTypeVariable(JavaType.GenericTypeVariable generic, Map<JavaType.GenericTypeVariable, JavaType> replacements) {
                 if (!replacements.containsKey(generic)) {
+                    if (!isWildcard(generic)) {
+                        // A type variable from an enclosing scope can't mention the class's own type variables in its
+                        // bounds, so only an instance shared with a same-named shadowing variable would match here
+                        return generic;
+                    }
                     replacements.put(generic, generic);
                     JavaType.GenericTypeVariable resolved = generic.withBounds(
                             ListUtils.map(generic.getBounds(), bound -> visit(bound, replacements)));

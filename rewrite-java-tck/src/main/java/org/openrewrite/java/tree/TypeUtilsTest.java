@@ -1713,12 +1713,41 @@ class TypeUtilsTest implements RewriteTest {
               }
               """,
             spec -> spec.afterRecipe(cu -> {
-                  try (TypeUtilsAssertions assertions = new TypeUtilsAssertions(cu)) {
-                      assertions.isAssignableTo("Comparable<Map<List<String>, List<String>>>", "NestedBox<String>").isTrue();
-                      assertions.isAssignableTo("Comparable<Map<String, String>>", "FlatBox<String>").isTrue();
+                try (TypeUtilsAssertions assertions = new TypeUtilsAssertions(cu)) {
+                    assertions.isAssignableTo("Comparable<Map<List<String>, List<String>>>", "NestedBox<String>").isTrue();
+                    assertions.isAssignableTo("Comparable<Map<String, String>>", "FlatBox<String>").isTrue();
+                }
+            })
+          )
+        );
+    }
+
+    @Test
+    void isAssignableToSupertypeUsingEnclosingTypeVariable() {
+        rewriteRun(
+          java(
+            """
+              import java.util.List;
+              import java.util.function.Supplier;
+
+              class Outer<T, V extends Comparable<V> & List<T>> {
+                  Inner<String> inner;
+                  Supplier<V> supplier = inner;
+
+                  class Inner<T> implements Supplier<V> {
+                      public V get() {
+                          return null;
+                      }
                   }
               }
-            )
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.ClassDeclaration outer = cu.getClasses().get(0);
+                J.VariableDeclarations supplier = (J.VariableDeclarations) outer.getBody().getStatements().get(1);
+                JavaType inner = supplier.getVariables().get(0).getInitializer().getType();
+
+                assertThat(TypeUtils.isAssignableTo(supplier.getType(), inner)).isTrue();
+            })
           )
         );
     }
