@@ -20,9 +20,11 @@ import org.intellij.lang.annotations.Language;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.ParseExceptionResult;
 import org.openrewrite.Parser;
 import org.openrewrite.SourceFile;
 import org.openrewrite.internal.EncodingDetectingInputStream;
+import org.openrewrite.marker.Markers;
 import org.openrewrite.text.PlainText;
 import org.openrewrite.tree.ParseError;
 import org.openrewrite.tree.ParsingEventListener;
@@ -38,6 +40,8 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.Stream;
+
+import static java.util.Collections.singletonList;
 
 public class XmlParser implements Parser {
     private static final Set<String> ACCEPTED_FILE_EXTENSIONS = new HashSet<>(Arrays.asList(
@@ -138,12 +142,14 @@ public class XmlParser implements Parser {
                     if (!htmlMode) {
                         throw e;
                     }
-                    // An HTML fragment or a page whose markup a document's single root cannot hold stays editable as text
+                    // An HTML fragment or a page whose markup a document's single root cannot hold stays editable as
+                    // text, marked so that it is still reported as not parsed as markup
                     PlainText text = PlainText.builder()
                             .sourcePath(path)
                             .charsetName(is.getCharset().name())
                             .charsetBomMarked(is.isCharsetBomMarked())
                             .fileAttributes(input.getFileAttributes())
+                            .markers(Markers.build(singletonList(ParseExceptionResult.build(this, e))))
                             .text(sourceStr)
                             .build();
                     parsingListener.parsed(input, text);

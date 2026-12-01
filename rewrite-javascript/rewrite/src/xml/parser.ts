@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import {emptyMarkers, markers, Markers} from "../markers";
+import {emptyMarkers, markers, Markers, MarkersKind, ParseExceptionResult} from "../markers";
 import {Parser, ParserInput, parserInputRead, Parsers} from "../parser";
 import {SourceFile} from "../tree";
 import {randomId} from "../uuid";
@@ -24,6 +24,7 @@ import {PlainText} from "../text";
  * Markup outside a document's single root element, mirroring `XmlParserVisitor.ContentOutsideRootException`.
  */
 class ContentOutsideRootError extends Error {
+    override name = "ContentOutsideRootException";
 }
 
 const ACCEPTED_FILE_EXTENSIONS = new Set([
@@ -76,11 +77,18 @@ export class XmlParser extends Parser {
                 yield await this.requirePrintEqualsInput(document, input, text);
             } catch (e: any) {
                 if (e instanceof ContentOutsideRootError && isHtmlLike(sourcePath)) {
-                    // An HTML fragment or a page whose markup a document's single root cannot hold stays editable as text
+                    // An HTML fragment or a page whose markup a document's single root cannot hold stays editable as
+                    // text, marked so that it is still reported as not parsed as markup
                     const plainText: PlainText = {
                         kind: PlainText.Kind.PlainText,
                         id: randomId(),
-                        markers: emptyMarkers,
+                        markers: markers({
+                            kind: MarkersKind.ParseExceptionResult,
+                            id: randomId(),
+                            parserType: this.constructor.name,
+                            exceptionType: e.name,
+                            message: e.stack ?? e.message
+                        } satisfies ParseExceptionResult as ParseExceptionResult),
                         sourcePath,
                         text: parserInputRead(input),
                         snippets: []

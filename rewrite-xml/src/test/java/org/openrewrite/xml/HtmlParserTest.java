@@ -417,7 +417,13 @@ class HtmlParserTest implements RewriteTest {
     @Test
     void fragmentWithSeveralTopLevelElementsIsPlainText() {
         assertThat(parse("a.html", "<ul><li>one</ul>\n<p>hidden"))
-          .isInstanceOfSatisfying(PlainText.class, text -> assertThat(text.getText()).isEqualTo("<ul><li>one</ul>\n<p>hidden"));
+          .isInstanceOfSatisfying(PlainText.class, text -> {
+              assertThat(text.getText()).isEqualTo("<ul><li>one</ul>\n<p>hidden");
+              assertThat(text.getMarkers().findFirst(ParseExceptionResult.class)).hasValueSatisfying(e -> {
+                  assertThat(e.getParserType()).isEqualTo("XmlParser");
+                  assertThat(e.getMessage()).contains("Content after the root element in a.html at line 2, column 1");
+              });
+          });
     }
 
     @Test

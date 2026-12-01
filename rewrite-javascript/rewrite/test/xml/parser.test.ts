@@ -326,6 +326,9 @@ describe("XML parsing", () => {
 
         // then
         expect(sourceFile.kind).toEqual("org.openrewrite.text.PlainText");
+        const failure = sourceFile.markers.markers.find(m => m.kind === "org.openrewrite.ParseExceptionResult") as any;
+        expect(failure?.parserType).toEqual("XmlParser");
+        expect(failure?.message).toContain("Content after the root element at line 2, column 1");
     });
 
     test("content after the root element of strict XML is a parse error", async () => {
