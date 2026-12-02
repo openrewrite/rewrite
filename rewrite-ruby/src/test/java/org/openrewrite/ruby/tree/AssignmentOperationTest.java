@@ -25,6 +25,16 @@ import static org.openrewrite.ruby.Assertions.ruby;
 public class AssignmentOperationTest implements RewriteTest {
 
     @ParameterizedTest
+    @ValueSource(strings = {"+=", "-=", "*=", "/=", "%=", "**=", "&&=", "||="})
+    void assignToConstantPath(String operator) {
+        rewriteRun(ruby("""
+          Namespace::VALUE %s other
+          ::VALUE %s other
+          (side_effect; Namespace)::VALUE %s other
+          """.formatted(operator, operator, operator)));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"+=", "-=", "*=", "/=", "%=", "**="})
     void assignmentOperatorsWithJavaEquivalents(String op) {
         rewriteRun(
