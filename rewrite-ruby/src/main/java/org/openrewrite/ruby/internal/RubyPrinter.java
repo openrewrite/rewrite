@@ -1342,7 +1342,9 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
         public J visitMethodInvocation(J.MethodInvocation method, PrintOutputCapture<P> p) {
             beforeSyntax(method, Space.Location.METHOD_INVOCATION_PREFIX, p);
             boolean bracketed = method.getSelect() != null && "[]".equals(method.getSimpleName()) &&
-                    method.getMarkers().findFirst(BracketCall.class).isPresent();
+                    method.getMarkers().findFirst(BracketCall.class).isPresent() &&
+                    method.getMarkers().findFirst(SafeNavigation.class).isEmpty() &&
+                    method.getMarkers().findFirst(Colon2.class).isEmpty();
             String suffix = bracketed ? "" : (method.getMarkers().findFirst(SafeNavigation.class).isPresent() ? "&" : "") +
                             (method.getMarkers().findFirst(Colon2.class).isPresent() ? "::" : ".");
             visitRightPadded(method.getPadding().getSelect(),

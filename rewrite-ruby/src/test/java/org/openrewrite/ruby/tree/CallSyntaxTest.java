@@ -19,11 +19,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.ruby.marker.SafeNavigation;
+import org.openrewrite.ruby.marker.Colon2;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.ruby.RubyIsoVisitor;
 import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.ruby.Assertions.ruby;
+import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
 class CallSyntaxTest implements RewriteTest {
@@ -92,6 +95,29 @@ class CallSyntaxTest implements RewriteTest {
               box.[]=(new_api(), 1) { new_api() }
               """
           )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"&.", "::"})
+    void explicitSelectorAddedByRecipeIsNotHidden(String selector) {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+                  if (!m.getSimpleName().equals("[]")) {
+                      return m;
+                  }
+                  if (selector.equals("&.")) {
+                      return m.getMarkers().findFirst(SafeNavigation.class).isPresent() ? m :
+                        m.withMarkers(m.getMarkers().add(new SafeNavigation(randomId())));
+                  }
+                  return m.getMarkers().findFirst(Colon2.class).isPresent() ? m :
+                    m.withMarkers(m.getMarkers().add(new Colon2(randomId())));
+              }
+          })),
+          ruby("box[1] { |item| item }", "box" + selector + "[](1) { |item| item }")
         );
     }
 
