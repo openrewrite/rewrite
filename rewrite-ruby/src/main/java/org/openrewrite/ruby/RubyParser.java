@@ -39,6 +39,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.stream.Stream;
 
@@ -101,7 +102,35 @@ public class RubyParser implements Parser {
     }
 
     static ParseResult parse(Path path, PrismSource source) {
-        int nesting = NestingDepth.of(source.getText());
+        return parse(path, source.getBytes(), source.getCharset(), false).result;
+    }
+
+    private record ParsedSource(PrismSource source, ParseResult result) {
+    }
+
+    /** Prism already implements Ruby's magic-comment rules and serializes the selected encoding. */
+    private static final class SourceLoader extends Loader {
+        private SourceLoader(byte[] serialized) {
+            super(serialized);
+        }
+
+        private ParsedSource loadSource(byte[] bytes, boolean bom) {
+            ParseResult result = load();
+            // Ruby's binary encoding maps each byte to one character; Java calls that ISO-8859-1.
+            Charset charset = "ASCII-8BIT".equalsIgnoreCase(encodingName) ?
+                    StandardCharsets.ISO_8859_1 : Charset.forName(encodingName);
+            PrismSource source = new PrismSource(bytes, charset, bom);
+            if (result.errors.length > 0) {
+                throw new RubySyntaxException(result, source);
+            }
+            return new ParsedSource(source, result);
+        }
+    }
+
+    private static ParsedSource parse(Path path, byte[] bytes, Charset defaultCharset, boolean bom) {
+        // This estimate only guards the WASM stack. The LST text is decoded with Prism's chosen
+        // encoding below, never from this preliminary string.
+        int nesting = NestingDepth.of(new String(bytes, defaultCharset));
         if (nesting > MAX_NESTING) {
             throw new StackExhaustedException("Ruby source nests about " + nesting + " levels deep. " +
                                               "Prism's 64 KiB WASM stack has room for about " + MAX_NESTING + ".");
@@ -109,7 +138,7 @@ public class RubyParser implements Parser {
         byte[] options = ParsingOptions.serialize(
                 path.toString().getBytes(StandardCharsets.UTF_8),
                 1,
-                source.getCharset().name().getBytes(StandardCharsets.UTF_8),
+                defaultCharset.name().getBytes(StandardCharsets.UTF_8),
                 false,
                 EnumSet.noneOf(ParsingOptions.CommandLine.class),
                 ParsingOptions.SyntaxVersion.LATEST,
@@ -136,7 +165,12 @@ public class RubyParser implements Parser {
             }
             StackGuardedPrism instance = prism;
             try {
-                serialized = instance.parse(source.getParseBytes(), options);
+                byte[] terminated = bytes;
+                if (bytes.length == 0 || bytes[bytes.length - 1] != '\n') {
+                    terminated = Arrays.copyOf(bytes, bytes.length + 1);
+                    terminated[bytes.length] = '\n';
+                }
+                serialized = instance.parse(terminated, options);
             } catch (Throwable t) {
                 // A trap or a stack overrun leaves the module's memory in a state no later parse can trust.
                 prism = null;
@@ -148,11 +182,7 @@ public class RubyParser implements Parser {
                 throw t;
             }
         }
-        ParseResult result = Loader.load(serialized);
-        if (result.errors.length > 0) {
-            throw new RubySyntaxException(result, source);
-        }
-        return result;
+        return new SourceLoader(serialized).loadSource(bytes, bom);
     }
 
     /**
@@ -185,14 +215,34 @@ public class RubyParser implements Parser {
             parsingListener.startedParsing(input);
             Path path = input.getRelativePath(relativeTo);
             try {
-                EncodingDetectingInputStream is = input.getSource(ctx);
-                String text = is.readFully();
-                Charset charset = is.getCharset();
-                PrismSource source = new PrismSource(text, charset);
-
-                ParseResult parseResult = parse(path, source);
+                byte[] bytes;
+                Charset defaultCharset;
+                boolean bom;
+                try (EncodingDetectingInputStream is = input.getSource(ctx)) {
+                    bytes = is.readAllBytes();
+                    defaultCharset = is.getCharset();
+                    bom = is.isCharsetBomMarked();
+                }
+                if (bom) {
+                    byte[] marked = new byte[bytes.length + 3];
+                    marked[0] = (byte) 0xef;
+                    marked[1] = (byte) 0xbb;
+                    marked[2] = (byte) 0xbf;
+                    System.arraycopy(bytes, 0, marked, 3, bytes.length);
+                    bytes = marked;
+                } else if (bytes.length >= 3 && bytes[0] == (byte) 0xef &&
+                           bytes[1] == (byte) 0xbb && bytes[2] == (byte) 0xbf) {
+                    // A non-UTF-8 context charset prevents the generic stream from detecting a
+                    // UTF-8 BOM. Ruby still recognizes it and selects UTF-8 for this source.
+                    bom = true;
+                    defaultCharset = StandardCharsets.UTF_8;
+                }
+                ParsedSource parsed = parse(path, bytes, defaultCharset, bom);
                 Rb.CompilationUnit cu = new RubyParserVisitor(path, input.getFileAttributes(),
-                        source, is.isCharsetBomMarked()).visitProgram(parseResult);
+                        parsed.source, bom).visitProgram(parsed.result);
+                if (!Arrays.equals(bytes, cu.printAllAsBytes())) {
+                    throw new IllegalStateException("Ruby source is not byte-for-byte print idempotent: " + path);
+                }
                 parsingListener.parsed(input, cu);
                 return requirePrintEqualsInput(cu, input, relativeTo, ctx);
             } catch (Throwable t) {

@@ -83,6 +83,10 @@ public class RubyCorpusTest {
             }
             if (!(source instanceof ParseError)) {
                 if (source != null) {
+                    // A decoded-string comparison misses replacement characters introduced while
+                    // reading the input. Every successful tree must preserve the original bytes.
+                    assertThat(source.printAllAsBytes()).as("Source bytes of %s", path)
+                            .isEqualTo(Files.readAllBytes(path));
                     parsed++;
                     continue;
                 }
