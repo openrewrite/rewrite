@@ -26,9 +26,11 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.style.NamedStyles;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.test.SourceSpec;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import static java.util.Collections.emptySet;
 import static java.util.Collections.singletonList;
@@ -71,20 +73,11 @@ class ShiftFormatTest implements RewriteTest {
 
     @Test
     void shiftTextBlockRight() {
-        String before = """
-          class Test {
-              String s() {
-                  return \"""
-                      first \\
-                      continued
-
-                      second
-                      \""";
-              }
-          }
-          """;
-        String after = """
-          class Test {
+        rewriteRun(
+          spec -> shiftMethods(spec, 1),
+          java(
+            """
+              class Test {
                   String s() {
                       return \"""
                           first \\
@@ -93,47 +86,74 @@ class ShiftFormatTest implements RewriteTest {
                           second
                           \""";
                   }
-          }
-          """;
-        rewriteRun(
-          spec -> shiftMethods(spec, 1),
-          java(before, after)
+              }
+              """,
+            """
+              class Test {
+                      String s() {
+                          return \"""
+                              first \\
+                              continued
+
+                              second
+                              \""";
+                      }
+              }
+              """,
+            keepsTextBlockValues()
+          )
         );
-        assertSameTextBlockValues(before, after);
     }
 
     @Test
     void shiftTextBlockClosedOnLastContentLineRightTwice() {
-        String before = """
-          class Test {
-              String s() {
-                  return \"""
-                      first
-                        second\""";
-              }
-          }
-          """;
-        String after = """
-          class Test {
-                      String s() {
-                          return \"""
-                              first
-                                second\""";
-                      }
-          }
-          """;
         rewriteRun(
           spec -> shiftMethods(spec, 2),
-          java(before, after)
+          java(
+            """
+              class Test {
+                  String s() {
+                      return \"""
+                          first
+                            second\""";
+                  }
+              }
+              """,
+            """
+              class Test {
+                          String s() {
+                              return \"""
+                                  first
+                                    second\""";
+                          }
+              }
+              """,
+            keepsTextBlockValues()
+          )
         );
-        assertSameTextBlockValues(before, after);
     }
 
     @Test
     void shiftTextBlockLeft() {
-        String before = """
-          class Test {
-              class Inner {
+        rewriteRun(
+          spec -> shiftMethods(spec, -1),
+          java(
+            """
+              class Test {
+                  class Inner {
+                      String s() {
+                          return \"""
+                              first
+
+                                second
+                              \""";
+                      }
+                  }
+              }
+              """,
+            """
+              class Test {
+                  class Inner {
                   String s() {
                       return \"""
                           first
@@ -141,27 +161,12 @@ class ShiftFormatTest implements RewriteTest {
                             second
                           \""";
                   }
+                  }
               }
-          }
-          """;
-        String after = """
-          class Test {
-              class Inner {
-              String s() {
-                  return \"""
-                      first
-
-                        second
-                      \""";
-              }
-              }
-          }
-          """;
-        rewriteRun(
-          spec -> shiftMethods(spec, -1),
-          java(before, after)
+              """,
+            keepsTextBlockValues()
+          )
         );
-        assertSameTextBlockValues(before, after);
     }
 
     @Test
@@ -307,15 +312,14 @@ class ShiftFormatTest implements RewriteTest {
           spec -> shiftMethods(spec, 1).parser(JavaParser.fromJavaVersion().styles(singletonList(
             new NamedStyles(randomId(), "test", "test", "test", emptySet(),
               singletonList(IntelliJ.tabsAndIndents().withUseTabCharacter(true)))))),
-          java(before, after)
+          java(before, after, keepsTextBlockValues())
         );
         rewriteRun(
           spec -> shiftMethods(spec, -1).parser(JavaParser.fromJavaVersion().styles(singletonList(
             new NamedStyles(randomId(), "test", "test", "test", emptySet(),
               singletonList(IntelliJ.tabsAndIndents().withUseTabCharacter(true)))))),
-          java(after, before)
+          java(after, before, keepsTextBlockValues())
         );
-        assertSameTextBlockValues(before, after);
     }
 
     @Test
@@ -341,7 +345,7 @@ class ShiftFormatTest implements RewriteTest {
         J.CompilationUnit cu = parse(before);
         J.CompilationUnit shifted = (J.CompilationUnit) shiftMethods(1).visitNonNull(cu, new InMemoryExecutionContext());
         assertThat(shifted.printAll()).isEqualTo(after);
-        assertSameTextBlockValues(before, after);
+        assertThat(textBlockValues(parse(after))).isEqualTo(textBlockValues(cu));
     }
 
     private static RecipeSpec shiftMethods(RecipeSpec spec, int shift) {
@@ -360,13 +364,17 @@ class ShiftFormatTest implements RewriteTest {
         };
     }
 
-    private static void assertSameTextBlockValues(String before, String after) {
-        List<Object> values = textBlockValues(before);
-        assertThat(values).isNotEmpty();
-        assertThat(textBlockValues(after)).isEqualTo(values);
+    // The literal's value is carried over into the after tree, so only reparsing the printed source shows a change
+    private static Consumer<SourceSpec<J.CompilationUnit>> keepsTextBlockValues() {
+        List<Object> before = new ArrayList<>();
+        return spec -> spec
+          .beforeRecipe(cu -> before.addAll(textBlockValues(cu)))
+          .afterRecipe(cu -> assertThat(textBlockValues(parse(cu.printAll())))
+            .isNotEmpty()
+            .isEqualTo(before));
     }
 
-    private static List<Object> textBlockValues(String source) {
+    private static List<Object> textBlockValues(J.CompilationUnit cu) {
         List<Object> values = new ArrayList<>();
         new JavaIsoVisitor<List<Object>>() {
             @Override
@@ -376,7 +384,7 @@ class ShiftFormatTest implements RewriteTest {
                 }
                 return literal;
             }
-        }.visit(parse(source), values);
+        }.visit(cu, values);
         return values;
     }
 
