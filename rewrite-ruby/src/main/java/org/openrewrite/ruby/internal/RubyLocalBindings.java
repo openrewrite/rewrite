@@ -24,6 +24,7 @@ import org.ruby_lang.prism.Nodes;
 
 import java.nio.charset.Charset;
 import java.util.*;
+import java.util.function.Supplier;
 
 import static org.openrewrite.Tree.randomId;
 
@@ -88,6 +89,31 @@ public final class RubyLocalBindings {
         Frame frame = frames.pop();
         return tree.withMarkers(tree.getMarkers().add(new LocalScope(randomId(), frame.id,
                 frame.parent == null ? null : frame.parent.id, frame.kind, frame.startOffset, frame.unresolved.size())));
+    }
+
+    /** A heredoc body can be parsed after its opener's lexical frame has already closed. */
+    public Context capture() {
+        return new Context(new ArrayList<>(frames));
+    }
+
+    public <T> T inContext(Context context, Supplier<T> parse) {
+        List<Frame> previous = new ArrayList<>(frames);
+        frames.clear();
+        frames.addAll(context.frames);
+        try {
+            return parse.get();
+        } finally {
+            frames.clear();
+            frames.addAll(previous);
+        }
+    }
+
+    public static final class Context {
+        private final List<Frame> frames;
+
+        private Context(List<Frame> frames) {
+            this.frames = frames;
+        }
     }
 
     public void abort() {

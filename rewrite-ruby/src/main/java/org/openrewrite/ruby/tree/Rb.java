@@ -15,6 +15,7 @@
  */
 package org.openrewrite.ruby.tree;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 import lombok.experimental.NonFinal;
@@ -1354,6 +1355,7 @@ public interface Rb extends J {
     @Value
     @With
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @AllArgsConstructor(onConstructor_ = @JsonCreator)
     class Heredoc implements Rb, Expression, TypedTree {
         @EqualsAndHashCode.Include
         UUID id;
@@ -1384,6 +1386,24 @@ public interface Rb extends J {
          */
         Space end;
 
+        /**
+         * Traversable literal segments and interpolations, or {@code null} for a literal body or
+         * an older serialized tree. When present, these parts are the printed body; {@link #value}
+         * remains the original whole-body literal for callers of the existing API.
+         */
+        @Nullable
+        List<J> parts;
+
+        public Heredoc(UUID id, Space prefix, Markers markers, String opener, String delimiter,
+                       J.Literal value, Space end) {
+            this(id, prefix, markers, opener, delimiter, value, end, null);
+        }
+
+        /** Replacing the whole body explicitly replaces any parsed interpolations too. */
+        public Heredoc withValue(J.Literal value) {
+            return this.value == value ? this : new Heredoc(id, prefix, markers, opener, delimiter, value, end, null);
+        }
+
         @Override
         public @Nullable JavaType getType() {
             return value.getType();
@@ -1392,7 +1412,8 @@ public interface Rb extends J {
         @SuppressWarnings("unchecked")
         @Override
         public Heredoc withType(@Nullable JavaType type) {
-            return type == getType() ? this : withValue(value.withType(type));
+            return type == getType() ? this :
+                    new Heredoc(id, prefix, markers, opener, delimiter, value.withType(type), end, parts);
         }
 
         @Override

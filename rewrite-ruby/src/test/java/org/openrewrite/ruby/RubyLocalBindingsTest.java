@@ -194,7 +194,7 @@ class RubyLocalBindingsTest {
     }
 
     @Test
-    void opaqueHeredocCallsAreIncludedInCoverage() {
+    void heredocCallsAreVisibleAndComplete() {
         View v = inspect("""
           items.each do |arg|
             value = <<~DOC
@@ -202,7 +202,8 @@ class RubyLocalBindingsTest {
             DOC
           end
           """);
-        assertThat(v.root().getUnresolvedReferences()).isPositive();
+        assertThat(v.root().getUnresolvedReferences()).isZero();
+        assertThat(v.methodNames).anyMatch(i -> i.getSimpleName().equals("eval"));
     }
 
     @Test

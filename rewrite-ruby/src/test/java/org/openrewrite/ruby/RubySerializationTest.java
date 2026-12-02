@@ -56,7 +56,8 @@ class RubySerializationTest {
       "def strict(&nil)\nend\n",
       "def visit(node)\n  yield node\nend\n",
       "def pairs\n  yield [1, 2], :a, \"#{x}\", *rest, k: 1\nend\n",
-      "def chained\n  yield(a + b)\nend\n"
+      "def chained\n  yield(a + b)\nend\n",
+      "items.each { |arg| puts(<<~A, <<~B) }\n  #{arg}\nA\n  #{call(arg)}\nB\n"
     })
     void survivesSerialization(String source) throws Exception {
         SourceFile parsed = RubyParser.builder().build().parse(source).findFirst().orElseThrow();
@@ -74,6 +75,22 @@ class RubySerializationTest {
         SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
         assertThat(read.printAll()).isEqualTo(source);
         assertThat(localMarkers(read)).isEqualTo(localMarkers(parsed));
+    }
+
+    @Test
+    void heredocBindingsAndEditableExpressionsSurviveSerialization() throws Exception {
+        String source = "items.each { |arg| puts <<~TEXT }\n  #{old_api(arg)}\nTEXT\n";
+        Rb.CompilationUnit parsed = (Rb.CompilationUnit) RubyParser.builder().build().parse(source).findFirst().orElseThrow();
+        SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
+        assertThat(read.printAll()).isEqualTo(source);
+        assertThat(localMarkers(read)).isEqualTo(localMarkers(parsed));
+        SourceFile edited = (SourceFile) new RubyIsoVisitor<Integer>() {
+            @Override public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, Integer p) {
+                J.MethodInvocation m = super.visitMethodInvocation(call, p);
+                return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+            }
+        }.visitNonNull(read, 0);
+        assertThat(edited.printAll()).isEqualTo(source.replace("old_api", "new_api"));
     }
 
     private static Map<UUID, Marker> localMarkers(SourceFile source) {
