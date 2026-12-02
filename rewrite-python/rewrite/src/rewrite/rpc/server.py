@@ -1039,6 +1039,16 @@ def _write_stdlib_ty_config(stdlib: Path, python_version: Optional[str]) -> str:
     return ty_config_dir
 
 
+def _write_site_packages_ty_config(site_packages: str) -> str:
+    """Throwaway ty.toml dir making ``site_packages`` ty's first-party root. Rooted at the dir
+    itself, ty takes a ``pyproject.toml`` or ``ty.toml`` above it (``proj/.venv/lib/...``) as
+    the project and types none of the distribution's classes."""
+    ty_config_dir = tempfile.mkdtemp(prefix='ty-site-packages-')
+    with open(os.path.join(ty_config_dir, 'ty.toml'), 'w') as f:
+        f.write('[environment]\nroot = [%s]\n' % json.dumps(site_packages))
+    return ty_config_dir
+
+
 def _dist_info_dir(site_packages: Path, name: str, version: str) -> Path:
     """The coordinate's dist-info dir: the exact ``<name>-<version>.dist-info``, else
     any whose dist name part normalizes to the requested name."""
@@ -1104,9 +1114,10 @@ def _build_exported_types_data(own_artifacts: List[str], root: str, virtual_env:
     ty_config_dir = None
     if stdlib is not None:
         ty_config_dir = _write_stdlib_ty_config(stdlib, python_version)
-        ty_project_root = ty_config_dir
-    else:
-        ty_project_root = root
+    elif virtual_env is None:
+        # With no environment, root is a search path only as ty's first-party root.
+        ty_config_dir = _write_site_packages_ty_config(root)
+    ty_project_root = ty_config_dir or root
 
     by_fqn: Dict[str, Any] = {}
     if root and os.path.isdir(root):
@@ -1155,6 +1166,9 @@ def handle_dependency_types(params: dict) -> List[dict]:
     name = params.get('name')
     version = params.get('version')
     path = params.get('path')
+    if path:
+        # A symlinked root yields no types, as _typeshed_stdlib_dir notes for its own root.
+        path = str(Path(path).resolve())
     # Stdlib stubs are version-conditioned; a malformed value falls back to the interpreter minor.
     python_version = requested_python_version(params.get('pythonVersion'))
     if not name:
