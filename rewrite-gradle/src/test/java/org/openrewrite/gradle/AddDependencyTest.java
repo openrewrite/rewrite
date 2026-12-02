@@ -3227,4 +3227,138 @@ class AddDependencyTest implements RewriteTest {
           (gavParts.length < 4) ? null : gavParts[3], null, null, null
         );
     }
+
+    @Test
+    void leavesOutVersionWherePlatformManagesItAtASelectedVersion() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("org.apache.commons:commons-lang3:3.x")),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.2.0')
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.2.0')
+                  implementation "org.apache.commons:commons-lang3"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void writesVersionWherePlatformManagesItAtAVersionNotSelected() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("org.apache.commons:commons-lang3:3.14.0")),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.2.0')
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.2.0')
+                  implementation "org.apache.commons:commons-lang3:3.14.0"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void addsToImplementationWhereOnlyTestImplementationDeclaresIt() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", "com.google.common.math.IntMath")),
+          mavenProject("project",
+            srcMainJava(
+              java(usingGuavaIntMath)
+            ),
+            buildGradle(
+              """
+                plugins {
+                    id 'java-library'
+                }
+                repositories {
+                    mavenCentral()
+                }
+                dependencies {
+                    testImplementation 'com.google.guava:guava:28.0-jre'
+                }
+                """,
+              """
+                plugins {
+                    id 'java-library'
+                }
+                repositories {
+                    mavenCentral()
+                }
+                dependencies {
+                    implementation "com.google.guava:guava:29.0-jre"
+
+                    testImplementation 'com.google.guava:guava:28.0-jre'
+                }
+                """
+            )
+          )
+        );
+    }
+
+    @Test
+    void leavesOutVersionWherePlatformManagesItAndLatestReleaseIsRequested() {
+        rewriteRun(
+          spec -> spec.recipe(addDependency("org.apache.commons:commons-lang3:latest.release")),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.2.0')
+              }
+              """,
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.2.0')
+                  implementation "org.apache.commons:commons-lang3"
+              }
+              """
+          )
+        );
+    }
 }

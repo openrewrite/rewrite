@@ -222,7 +222,8 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 Set<String> relevantProperties = requestedPom.getDependencies().stream()
                         .filter(d -> isProperty(d.getVersion()) &&
                                 matchesGlob(resolvedPom.getValue(d.getGroupId()), groupId) &&
-                                matchesGlob(resolvedPom.getValue(d.getArtifactId()), artifactId))
+                                matchesGlob(resolvedPom.getValue(d.getArtifactId()), artifactId) &&
+                                ChangeManagedDependencyGroupIdAndArtifactId.isDefinedInProject(result, d.getVersion()))
                         .map(Dependency::getVersion)
                         .collect(toSet());
                 relevantProperties = filterPropertiesWithOverlapInDependencies(relevantProperties, groupId, artifactId, requestedPom, resolvedPom, configuredToChangeManagedDependency);
@@ -370,7 +371,8 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                     return t;
                 }
                 Scope survivingScope = isNewDependencyTag ? scopeOfSurvivorOfRemovedOldDependency(t) : null;
-                boolean isSurvivingNewDependencyTag = survivingScope != null && newVersion != null;
+                // An existing declaration that already satisfies the new version keeps its version or property
+                boolean isSurvivingNewDependencyTag = survivingScope != null && newVersion != null && !satisfiesNewVersion(t);
                 if (survivingScope != null && survivingScope != scopeOf(t)) {
                     Xml.Tag scopeTag = t.getChild("scope").orElseThrow(NoSuchElementException::new);
                     t = (Xml.Tag) (survivingScope == Scope.Compile ?
@@ -450,6 +452,11 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
 
                 //noinspection ConstantConditions
                 return t;
+            }
+
+            private boolean satisfiesNewVersion(Xml.Tag tag) {
+                return newVersion != null && ChangeManagedDependencyGroupIdAndArtifactId.keepsExistingVersion(
+                        getResolutionResult().getPom().getValue(tag.getChildValue("version").orElse(null)), newVersion, versionComparator);
             }
 
             private List<ResolvedDependency> directDependencies(String groupId, String artifactId) {
@@ -575,7 +582,8 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 Set<String> relevantProperties = requestedPom.getDependencies().stream()
                         .filter(d -> isProperty(d.getVersion()) &&
                                 matchesGlob(resolvedPom.getValue(d.getGroupId()), groupId) &&
-                                matchesGlob(resolvedPom.getValue(d.getArtifactId()), artifactId))
+                                matchesGlob(resolvedPom.getValue(d.getArtifactId()), artifactId) &&
+                                ChangeManagedDependencyGroupIdAndArtifactId.isDefinedInProject(result, d.getVersion()))
                         .map(Dependency::getVersion)
                         .collect(toSet());
                 relevantProperties = filterPropertiesWithOverlapInDependencies(relevantProperties, groupId, artifactId, requestedPom, resolvedPom, configuredToChangeManagedDependency);

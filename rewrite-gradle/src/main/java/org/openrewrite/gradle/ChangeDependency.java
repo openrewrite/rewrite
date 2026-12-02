@@ -433,6 +433,10 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     // BOM-managed: don't add a version tag unless the caller opted in via overrideManagedVersion
                     return m;
                 }
+                if (PlatformManagement.keeps(declaredVersion, newVersion, versionPattern)) {
+                    // The version already declared is one the new version selects
+                    return m;
+                }
                 try {
                     String resolvedVersion = versionSelector(dep.getCursor())
                             .select(new GroupArtifact(dep.getGroupId(), dep.getArtifactId()),
@@ -535,6 +539,15 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     }
                 } else if (varName == null) {
                     String declaredVersion = dep.getDeclaredVersion();
+                    if (!StringUtils.isBlank(declaredVersion) && !Boolean.TRUE.equals(overrideManagedVersion) && !dep.isPlatform() &&
+                            PlatformManagement.managesAtSelectedVersion(gradleProject, dep.getConfigurationName(),
+                                    new GroupArtifact(
+                                            !StringUtils.isBlank(newGroupId) ? newGroupId : dep.getGroupId(),
+                                            !StringUtils.isBlank(newArtifactId) ? newArtifactId : dep.getArtifactId()),
+                                    StringUtils.isBlank(newVersion) ? null : newVersion, versionPattern, ctx)) {
+                        // A platform supplies the new coordinates at a version the new version selects
+                        return updated.withDeclaredVersion(null).getTree();
+                    }
                     if (!StringUtils.isBlank(newVersion) && (!StringUtils.isBlank(declaredVersion) || Boolean.TRUE.equals(overrideManagedVersion))) {
                         String resolvedVersion;
                         try {

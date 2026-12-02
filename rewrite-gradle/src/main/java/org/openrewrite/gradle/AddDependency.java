@@ -161,6 +161,9 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
 
         Map<String, Set<String>> classpathsByConfiguration;
 
+        // The names of the configurations each configuration extends from, directly or not
+        Map<String, Set<String>> extendsFromByConfiguration;
+
         // Configurations requesting the dependency, including through a catalog reference no Declaration captures
         Set<String> requestingConfigurations;
     }
@@ -307,12 +310,15 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
 
                         Set<JvmTestSuite> jvmTestSuites = FindJVMTestSuites.jvmTestSuites(s);
                         for (String resolvedConfiguration : resolvedConfigurations) {
+                            // A platform that manages the dependency at a version the requested one selects supplies it
+                            String versionToAdd = PlatformManagement.managesAtSelectedVersion(gp, resolvedConfiguration,
+                                    new GroupArtifact(groupId, artifactId), version, versionPattern, ctx) ? null : version;
                             JvmTestSuite jvmTestSuite = maybeJvmTestSuite(resolvedConfiguration, jvmTestSuites);
                             if (jvmTestSuite != null) {
-                                s = (JavaSourceFile) jvmTestSuite.addDependency(resolvedConfiguration, groupId, artifactId, version, versionPattern, classifier, extension, metadataFailures, null, ctx)
+                                s = (JavaSourceFile) jvmTestSuite.addDependency(resolvedConfiguration, groupId, artifactId, versionToAdd, versionPattern, classifier, extension, metadataFailures, null, ctx)
                                         .visitNonNull(s, ctx);
                             } else {
-                                s = (JavaSourceFile) new AddDependencyVisitor(groupId, artifactId, version, versionPattern, resolvedConfiguration,
+                                s = (JavaSourceFile) new AddDependencyVisitor(groupId, artifactId, versionToAdd, versionPattern, resolvedConfiguration,
                                         classifier, extension, metadataFailures, this::isTopLevel, null).visitNonNull(s, ctx);
                             }
                         }
@@ -411,6 +417,21 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
             }
 
             @Override
+            public boolean includes(GradleDependency declaration, ExecutionContext ctx) {
+                if (!includes(declaration)) {
+                    return false;
+                }
+                // A declaration without a version whose platform supplies one the requested version selects stays
+                // without one, as a dependency added beside it would be
+                if (declaration.getDeclaredVersion() == null && !declaration.isPlatform()) {
+                    SourceFile buildFile = declaration.getCursor().firstEnclosingOrThrow(SourceFile.class);
+                    return !PlatformManagement.managesAtSelectedVersion(buildFile.getMarkers().findFirst(GradleProject.class).orElse(null),
+                            declaration.getConfigurationName(), new GroupArtifact(groupId, artifactId), version, versionPattern, ctx);
+                }
+                return true;
+            }
+
+            @Override
             public boolean includesConfiguration(SourceFile buildFile, GradleDependencyConfiguration configuration) {
                 String projectPath = projectPath(buildFile);
                 if (inScope(projectPath, configuration.getName(), false, acc, cache)) {
@@ -466,7 +487,15 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
             return true;
         }
         Set<String> declaredClasspaths = project.getClasspathsByConfiguration().getOrDefault(declaredConfiguration, emptySet());
+        Set<String> declaredExtendsFrom = project.getExtendsFromByConfiguration().getOrDefault(declaredConfiguration, emptySet());
         for (String target : targets) {
+            // A declaration on a configuration extending from the target that reaches only some of its classpaths,
+            // like testImplementation from implementation, is left alone: the dependency added to the target reaches
+            // that configuration's classpaths as well
+            if (declaredExtendsFrom.contains(target) && !declaredClasspaths.containsAll(
+                    project.getClasspathsByConfiguration().getOrDefault(target, emptySet()))) {
+                continue;
+            }
             if (!Collections.disjoint(declaredClasspaths, project.getClasspathsByConfiguration().getOrDefault(target, emptySet()))) {
                 return true;
             }
@@ -499,8 +528,16 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
         if (gp != null && (!acc.buildProjects.containsKey(gp.getPath()) ||
                 path.endsWith("build.gradle") || path.endsWith("build.gradle.kts"))) {
             Map<String, Set<String>> classpathsByConfiguration = new HashMap<>();
+            Map<String, Set<String>> extendsFromByConfiguration = new HashMap<>();
             Set<String> requestingConfigurations = new HashSet<>();
             for (GradleDependencyConfiguration c : gp.getConfigurations()) {
+                Set<String> extendsFrom = new HashSet<>();
+                for (GradleDependencyConfiguration parent : c.allExtendsFrom()) {
+                    extendsFrom.add(parent.getName());
+                }
+                if (!extendsFrom.isEmpty()) {
+                    extendsFromByConfiguration.put(c.getName(), extendsFrom);
+                }
                 if (!c.isCanBeResolved() && c.findRequestedDependency(groupId, artifactId) != null) {
                     requestingConfigurations.add(c.getName());
                 }
@@ -518,7 +555,8 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                 }
             }
             acc.buildProjects.put(gp.getPath(), new BuildProject(
-                    sourceFile.getMarkers().findFirst(JavaProject.class).orElse(null), classpathsByConfiguration, requestingConfigurations));
+                    sourceFile.getMarkers().findFirst(JavaProject.class).orElse(null), classpathsByConfiguration,
+                    extendsFromByConfiguration, requestingConfigurations));
         }
         String projectPath = gp == null ? null : gp.getPath();
         // Matched on resolved coordinates, since a catalog reference like `libs.guava` declares none
@@ -535,13 +573,35 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                 .visit(sourceFile, ctx);
     }
 
+    private static Set<String> resolvableExtending(GradleProject gp, GradleDependencyConfiguration configuration) {
+        Set<String> resolvable = new HashSet<>();
+        for (GradleDependencyConfiguration c : gp.configurationsExtendingFrom(configuration, true)) {
+            if (c.isCanBeResolved()) {
+                resolvable.add(c.getName());
+            }
+        }
+        return resolvable;
+    }
+
+    private static boolean extendsFrom(GradleDependencyConfiguration configuration, GradleDependencyConfiguration parent) {
+        for (GradleDependencyConfiguration c : configuration.allExtendsFrom()) {
+            if (c.getName().equals(parent.getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean declaredOnSibling(GradleProject gp, GradleDependencyConfiguration gdc) {
         for (GradleDependencyConfiguration resolvable : gp.configurationsExtendingFrom(gdc, true)) {
             if (!resolvable.isCanBeResolved()) {
                 continue;
             }
             for (GradleDependencyConfiguration sibling : gp.getNameToConfiguration().values()) {
+                // A configuration extending from this one that reaches only some of its classpaths, like
+                // testImplementation from implementation, does not supply the dependency to the others
                 if (sibling != gdc && !sibling.isCanBeResolved() &&
+                        !(extendsFrom(sibling, gdc) && !resolvableExtending(gp, sibling).containsAll(resolvableExtending(gp, gdc))) &&
                         sibling.findRequestedDependency(groupId, artifactId) != null &&
                         gp.configurationsExtendingFrom(sibling, true).contains(resolvable)) {
                     return true;
