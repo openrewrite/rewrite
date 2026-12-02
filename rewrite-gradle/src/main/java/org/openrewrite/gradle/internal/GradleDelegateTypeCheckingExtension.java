@@ -41,14 +41,10 @@ import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.List;
 
-/**
- * Makes a closure passed where Gradle expects an {@code Action<T>} delegate to the {@code T}, as Gradle does when it
- * runs the closure.
- */
+/// Makes a closure passed where Gradle expects an `Action<T>` delegate to the `T`, as Gradle does when it
+/// runs the closure.
 public class GradleDelegateTypeCheckingExtension extends TypeCheckingExtension {
-    /**
-     * The type checker keeps a closure's delegate in a {@code DelegationMetadata}, which is package-private.
-     */
+    /// The type checker keeps a closure's delegate in a `DelegationMetadata`, which is package-private.
     private static final @Nullable Constructor<?> DELEGATION_METADATA = delegationMetadata("constructor");
     private static final @Nullable Method DELEGATION_METADATA_TYPE = delegationMetadata("getType");
 
@@ -107,7 +103,8 @@ public class GradleDelegateTypeCheckingExtension extends TypeCheckingExtension {
     /// method `name`, the closure configures its property `name` when that is a container, as `suites` in
     /// `testing { suites { } }`, or else its element `name` when it is a container itself, as `test` in
     /// `suites { test { } }`. That holds even where an enclosing scope declares a method of that name, as the base
-    /// script does `test { }`. No method declares the call, so it stays untyped, but the closure delegates to what it
+    /// script does `test { }`. An element of the task container is typed as the core plugin task of that name, as
+    /// `tasks.test { }` is. No method declares the call, so it stays untyped, but the closure delegates to what it
     /// configures.
     private boolean configuresMemberOfDelegate(String name, ClosureExpression closure) {
         ClassNode delegate = enclosingDelegate();
@@ -115,6 +112,9 @@ public class GradleDelegateTypeCheckingExtension extends TypeCheckingExtension {
             return false;
         }
         ClassNode configured = containerProperty(delegate, name);
+        if (configured == null && supertype(delegate, TASK_CONTAINER) != null) {
+            configured = coreTaskType(name);
+        }
         if (configured == null) {
             configured = namedElementType(delegate);
         }
@@ -171,7 +171,8 @@ public class GradleDelegateTypeCheckingExtension extends TypeCheckingExtension {
     private static @Nullable ClassNode typeArgument(GenericsType argument) {
         if (argument.isWildcard()) {
             ClassNode[] upperBounds = argument.getUpperBounds();
-            return upperBounds != null && upperBounds.length == 1 ? upperBounds[0] : null;
+            return upperBounds != null && upperBounds.length == 1 && !upperBounds[0].isGenericsPlaceHolder() ?
+                    upperBounds[0] : null;
         }
         return argument.getType().isGenericsPlaceHolder() ? null : argument.getType();
     }
@@ -210,11 +211,9 @@ public class GradleDelegateTypeCheckingExtension extends TypeCheckingExtension {
         return Collections.emptyList();
     }
 
-    /**
-     * Gradle adds {@code optional 'g:a:v'} in a {@code dependencies} block to the configuration named
-     * {@code optional}. The method has the shape of the base script's {@code implementation}, so that a configuration
-     * the base script does not name is a dependency declaration all the same.
-     */
+    /// Gradle adds `optional 'g:a:v'` in a `dependencies` block to the configuration named
+    /// `optional`. The method has the shape of the base script's `implementation`, so that a configuration
+    /// the base script does not name is a dependency declaration all the same.
     private static List<MethodNode> configurationMethod(ClassNode dependencyHandler, String name, List<Expression> arguments) {
         boolean configured = arguments.get(arguments.size() - 1) instanceof ClosureExpression;
         for (MethodNode implementation : dependencyHandler.getMethods("implementation")) {
@@ -230,10 +229,8 @@ public class GradleDelegateTypeCheckingExtension extends TypeCheckingExtension {
         return Collections.emptyList();
     }
 
-    /**
-     * Inside a block of a plugin the classpath lacks, such as {@code dependencyManagement { dependencies { } }}, the
-     * type checker resolves {@code dependencies} on the script, though Gradle resolves it on the plugin's extension.
-     */
+    /// Inside a block of a plugin the classpath lacks, such as `dependencyManagement { dependencies { } }`, the
+    /// type checker resolves `dependencies` on the script, though Gradle resolves it on the plugin's extension.
     private boolean everyEnclosingClosureHasADelegate() {
         for (TypeCheckingContext.EnclosingClosure closure : typeCheckingVisitor.getTypeCheckingContext().getEnclosingClosureStack()) {
             if (closure.getClosureExpression().getNodeMetaData(StaticTypesMarker.DELEGATION_METADATA) == null) {
@@ -298,10 +295,8 @@ public class GradleDelegateTypeCheckingExtension extends TypeCheckingExtension {
         }
     }
 
-    /**
-     * The core plugin task that {@code tasks.named('test')} or {@code tasks.getByName('test')} looks up, whether the
-     * closure configuring it is passed to the lookup or to the {@code configure} of what the lookup returns.
-     */
+    /// The core plugin task that `tasks.named('test')` or `tasks.getByName('test')` looks up, whether the
+    /// closure configuring it is passed to the lookup or to the `configure` of what the lookup returns.
     private @Nullable ClassNode coreTaskLookedUpBy(MethodCallExpression lookup) {
         if (lookup.isImplicitThis() || !(lookup.getArguments() instanceof ArgumentListExpression) ||
             !("named".equals(lookup.getMethodAsString()) || "getByName".equals(lookup.getMethodAsString()))) {
@@ -315,10 +310,8 @@ public class GradleDelegateTypeCheckingExtension extends TypeCheckingExtension {
         return coreTaskType(arguments.get(0).getText());
     }
 
-    /**
-     * The type of a task a core plugin adds, as {@code Test} for {@code test}, taken from the base script's block for
-     * that task so that the two agree.
-     */
+    /// The type of a task a core plugin adds, as `Test` for `test`, taken from the base script's block for
+    /// that task so that the two agree.
     private @Nullable ClassNode coreTaskType(String name) {
         for (ClassNode type = typeCheckingVisitor.getTypeCheckingContext().getEnclosingClassNode();
              type != null; type = type.getSuperClass()) {
@@ -356,10 +349,8 @@ public class GradleDelegateTypeCheckingExtension extends TypeCheckingExtension {
         }
     }
 
-    /**
-     * The {@code Action} type of a parameter. For a {@code Closure} parameter it comes from the overload that takes an
-     * {@code Action} in its place, since Gradle runs the closure with the same delegate.
-     */
+    /// The `Action` type of a parameter. For a `Closure` parameter it comes from the overload that takes an
+    /// `Action` in its place, since Gradle runs the closure with the same delegate.
     private static @Nullable ClassNode actionType(MethodNode target, int index) {
         ClassNode type = target.getParameters()[index].getType();
         if (ACTION.equals(type.getName())) {
@@ -403,9 +394,7 @@ public class GradleDelegateTypeCheckingExtension extends TypeCheckingExtension {
         return bound == null || bound.isGenericsPlaceHolder() ? null : bound;
     }
 
-    /**
-     * The class passed for a method type variable, as {@code Copy} in {@code register('copyDocs', Copy) { }}.
-     */
+    /// The class passed for a method type variable, as `Copy` in `register('copyDocs', Copy) { }`.
     private @Nullable ClassNode classArgumentFor(String placeholder, MethodNode target, List<Expression> arguments) {
         Parameter[] parameters = target.getParameters();
         for (int i = 0; i < arguments.size() && i < parameters.length; i++) {
@@ -446,9 +435,7 @@ public class GradleDelegateTypeCheckingExtension extends TypeCheckingExtension {
         return null;
     }
 
-    /**
-     * {@code Task} as the base script's {@code task(String)} returns it, already resolved against the classpath.
-     */
+    /// `Task` as the base script's `task(String)` returns it, already resolved against the classpath.
     private @Nullable ClassNode scriptTaskType() {
         for (MethodNode task : typeCheckingVisitor.getTypeCheckingContext().getEnclosingClassNode().getMethods("task")) {
             if (task.getParameters().length == 1 && "java.lang.String".equals(task.getParameters()[0].getType().getName())) {

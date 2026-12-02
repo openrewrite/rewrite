@@ -238,6 +238,7 @@ class GradleParserTest implements RewriteTest {
       testing { suites { test { targets { all { testTask.configure { useTestNG() } } } } } } | org.gradle.api.tasks.testing.Test useTestNG(..)
       testing { suites { withType(JvmTestSuite).configureEach { useJUnitJupiter() } } } | org.gradle.api.plugins.jvm.JvmTestSuite useJUnitJupiter(..)
       sourceSets { test { java { srcDirs 'src' } } }                 | org.gradle.api.file.SourceDirectorySet srcDirs(..)
+      subprojects { tasks { test { useTestNG() } } }                 | org.gradle.api.tasks.testing.Test useTestNG(..)
       """)
     void closureDelegatesToTheObjectGradleConfiguresWithIt(String script, String method) {
         rewriteRun(
