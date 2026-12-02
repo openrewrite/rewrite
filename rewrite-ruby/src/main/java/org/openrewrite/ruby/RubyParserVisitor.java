@@ -2285,11 +2285,17 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         skip("for");
         JRightPadded<Statement> variable = padRight(forVariables(node.index), sourceBefore("in"));
         JRightPadded<Expression> iterable = padRight(convertExpression(node.collection), whitespace());
+        boolean explicitDo = peekKeywordAt("do", cursor);
+        if (explicitDo) {
+            skip("do");
+        }
         return new J.ForEachLoop(
                 randomId(),
                 prefix,
                 Markers.EMPTY,
-                new J.ForEachLoop.Control(randomId(), EMPTY, Markers.EMPTY, variable, iterable),
+                new J.ForEachLoop.Control(randomId(), EMPTY,
+                        explicitDo ? Markers.EMPTY.add(new ExplicitDo(randomId())) : Markers.EMPTY,
+                        variable, iterable),
                 padRight(bodyStatement(node.statements), sourceBefore("end"))
         );
     }

@@ -23,6 +23,57 @@ import static org.openrewrite.ruby.Assertions.ruby;
 public class ForEachTest implements RewriteTest {
 
     @Test
+    void explicitDo() {
+        rewriteRun(
+          ruby(
+            """
+              for issue in issues do
+                  comment += "#{issue}"
+              end
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedExplicitDoAndComments() {
+        rewriteRun(
+          ruby(
+            """
+              for group in groups do # retain boundary
+                  for issue in group.fetch(:issues) do
+                      puts issue
+                  end
+              end
+              """
+          )
+        );
+    }
+
+    @Test
+    void explicitDoEmptyBody() {
+        rewriteRun(ruby("for item in items do end"));
+    }
+
+    @Test
+    void explicitDoSameLine() {
+        rewriteRun(ruby("for item in items do puts item end"));
+    }
+
+    @Test
+    void noDoBodyStartsWithDoPrefix() {
+        rewriteRun(
+          ruby(
+            """
+              for item in items
+                  double = item * 2
+              end
+              """
+          )
+        );
+    }
+
+    @Test
     void forIn() {
         rewriteRun(
           ruby(

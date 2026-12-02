@@ -1129,6 +1129,9 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             visitSpace(ctrl.getPrefix(), Space.Location.FOR_EACH_CONTROL_PREFIX, p);
             visitRightPadded(ctrl.getPadding().getVariable(), JRightPadded.Location.FOREACH_VARIABLE, "in", p);
             visitRightPadded(ctrl.getPadding().getIterable(), JRightPadded.Location.FOREACH_ITERABLE, "", p);
+            if (ctrl.getMarkers().findFirst(ExplicitDo.class).isPresent()) {
+                p.append("do");
+            }
             visitStatement(forEachLoop.getPadding().getBody(), JRightPadded.Location.FOR_BODY, p);
             p.append("end");
             afterSyntax(forEachLoop, p);
