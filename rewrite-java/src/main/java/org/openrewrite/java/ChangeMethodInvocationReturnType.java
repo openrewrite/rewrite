@@ -52,6 +52,11 @@ public class ChangeMethodInvocationReturnType extends Recipe {
 
     String displayName = "Change method invocation return type";
 
+    @Override
+    public String getInstanceNameSuffix() {
+        return String.format("`%s` to `%s`", methodPattern, newReturnType);
+    }
+
     String description = "Changes the return type of a method invocation.";
 
     @Override

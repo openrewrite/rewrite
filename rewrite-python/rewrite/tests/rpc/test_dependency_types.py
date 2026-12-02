@@ -678,6 +678,36 @@ class TestExportedTypes:
         # A method name reaches the wire, proving methods are populated.
         assert any(m.get("value") == "greet" for m in batch)
 
+    def test_handler_types_path_dependency_for_requested_python_version(self, tmp_path, monkeypatch):
+        import rewrite.rpc.server as server
+        monkeypatch.setattr(server, "_last_dependency_path", None)
+        monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+        site_packages = tmp_path / "site-packages"
+        (site_packages / "verlib").mkdir(parents=True)
+        (site_packages / "verlib" / "__init__.py").write_text(
+            "import enum\n\n"
+            "class Color(enum.StrEnum):\n"
+            '    RED = "red"\n')
+        dist_info = site_packages / "verlib-1.0.0.dist-info"
+        dist_info.mkdir()
+        (dist_info / "RECORD").write_text("verlib/__init__.py,,\n")
+        monkeypatch.setattr(server, "_DEPENDENCY_TYPES_BATCH_SIZE", 10 ** 9)
+        server._dependency_types_pending.clear()
+
+        def refs(python_version):
+            data = handle_dependency_types({"name": "verlib", "version": "1.0.0",
+                                            "path": str(site_packages),
+                                            "pythonVersion": python_version})
+            assert data[-1]["state"] == "END_OF_OBJECT"
+            return {d.get("value") for d in data if isinstance(d.get("value"), str)}
+
+        # enum.StrEnum exists from Python 3.11 on.
+        assert "enum.StrEnum" not in refs("3.10")
+        assert "enum.StrEnum" in refs("3.12")
+
+        # ty refuses 3.99, which must cost the version, not the package's own types.
+        assert "verlib.Color" in refs("3.99")
+
     def test_handler_pages_response_across_repeated_requests(self, tmp_path, monkeypatch):
         import rewrite.rpc.server as server
 
@@ -706,3 +736,53 @@ class TestExportedTypes:
         assert collected == full                          # (b) same items, same order
         assert collected[-1]["state"] == "END_OF_OBJECT"
         assert key not in server._dependency_types_pending      # (c) evicted after final slice
+
+    @staticmethod
+    def _path_request_fqns(site_packages: Path, monkeypatch) -> set:
+        import rewrite.rpc.server as server
+        monkeypatch.setattr(server, "_last_dependency_path", None)
+        monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+        monkeypatch.setattr(server, "_DEPENDENCY_TYPES_BATCH_SIZE", 10 ** 9)
+        server._dependency_types_pending.clear()
+        data = handle_dependency_types({"name": "greetlib", "version": "1.0.0",
+                                        "path": str(site_packages)})
+        assert data[-1]["state"] == "END_OF_OBJECT"
+        return {d.get("value") for d in data if isinstance(d.get("value"), str)}
+
+    def test_handler_types_path_dependency_reached_through_a_symlink(self, tmp_path, monkeypatch):
+        # tmp_path is already resolved, so the symlink has to be made here.
+        venv = _fake_dependency_env(tmp_path / "real")
+        link = tmp_path / "link"
+        link.symlink_to(tmp_path / "real", target_is_directory=True)
+        site_packages = link / venv.relative_to(tmp_path / "real") / "lib" / \
+            f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+
+        assert "greetlib.Greeter" in self._path_request_fqns(site_packages, monkeypatch)
+
+    def test_handler_types_path_dependency_under_a_non_bmp_directory_name(self, tmp_path, monkeypatch):
+        venv = _fake_dependency_env(tmp_path / "\N{GRINNING FACE}")
+        site_packages = venv / "lib" / \
+            f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+
+        assert "greetlib.Greeter" in self._path_request_fqns(site_packages, monkeypatch)
+
+    def test_handler_types_dependency_env_reached_through_a_symlink(self, tmp_path, monkeypatch):
+        import rewrite.rpc.server as server
+        venv = _fake_dependency_env(tmp_path / "real")
+        link = tmp_path / "link"
+        link.symlink_to(tmp_path / "real", target_is_directory=True)
+        monkeypatch.setattr(server, "_last_dependency_path", str(link / venv.relative_to(tmp_path / "real")))
+        monkeypatch.setattr(server, "_DEPENDENCY_TYPES_BATCH_SIZE", 10 ** 9)
+        server._dependency_types_pending.clear()
+
+        data = handle_dependency_types({"name": "greetlib", "version": "1.0.0"})
+
+        assert "greetlib.Greeter" in {d.get("value") for d in data if isinstance(d.get("value"), str)}
+
+    def test_handler_types_path_dependency_inside_a_project(self, tmp_path, monkeypatch):
+        venv = _fake_dependency_env(tmp_path)
+        (tmp_path / "pyproject.toml").write_text('[project]\nname = "app"\nversion = "0.1"\n')
+        site_packages = venv / "lib" / \
+            f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+
+        assert "greetlib.Greeter" in self._path_request_fqns(site_packages, monkeypatch)

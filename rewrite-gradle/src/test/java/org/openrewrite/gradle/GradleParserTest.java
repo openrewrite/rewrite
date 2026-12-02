@@ -231,6 +231,14 @@ class GradleParserTest implements RewriteTest {
       sourceSets { main { java { srcDirs 'src' } } }                 | org.gradle.api.file.SourceDirectorySet srcDirs(..)
       publishing { publications { maven(MavenPublication) { pom { } } } } | org.gradle.api.publish.maven.MavenPublication pom(..)
       dependencies { errorProne('a:b:1') { exclude group: 'c' } }    | org.gradle.api.artifacts.ModuleDependency exclude(..)
+      testing { suites { test { useJUnitJupiter() } } }              | org.gradle.api.plugins.jvm.JvmTestSuite useJUnitJupiter(..)
+      testing { suites { integrationTest(JvmTestSuite) { useJUnitJupiter() } } } | org.gradle.api.plugins.jvm.JvmTestSuite useJUnitJupiter(..)
+      testing { suites { register('integrationTest', JvmTestSuite) { useJUnitJupiter() } } } | org.gradle.api.plugins.jvm.JvmTestSuite useJUnitJupiter(..)
+      testing { suites { test { dependencies { implementation project() } } } } | org.gradle.api.plugins.jvm.JvmTestSuite dependencies(..)
+      testing { suites { test { targets { all { testTask.configure { useTestNG() } } } } } } | org.gradle.api.tasks.testing.Test useTestNG(..)
+      testing { suites { withType(JvmTestSuite).configureEach { useJUnitJupiter() } } } | org.gradle.api.plugins.jvm.JvmTestSuite useJUnitJupiter(..)
+      sourceSets { test { java { srcDirs 'src' } } }                 | org.gradle.api.file.SourceDirectorySet srcDirs(..)
+      subprojects { tasks { test { useTestNG() } } }                 | org.gradle.api.tasks.testing.Test useTestNG(..)
       """)
     void closureDelegatesToTheObjectGradleConfiguresWithIt(String script, String method) {
         rewriteRun(

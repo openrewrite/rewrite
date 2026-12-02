@@ -111,6 +111,7 @@ abstract class RewriteGradleProject extends groovy.lang.Script implements Projec
     abstract void base(@DelegatesTo(strategy=Closure.DELEGATE_FIRST, type="org.gradle.api.plugins.BasePluginExtension") Closure cl)
     abstract void signing(@DelegatesTo(strategy=Closure.DELEGATE_FIRST, type="org.gradle.plugins.signing.SigningExtension") Closure cl)
     abstract void jacoco(@DelegatesTo(strategy=Closure.DELEGATE_FIRST, type="org.gradle.testing.jacoco.plugins.JacocoPluginExtension") Closure cl)
+    abstract void testing(@DelegatesTo(strategy=Closure.DELEGATE_FIRST, type="org.gradle.testing.base.TestingExtension") Closure cl)
     abstract void checkstyle(@DelegatesTo(strategy=Closure.DELEGATE_FIRST, type="org.gradle.api.plugins.quality.CheckstyleExtension") Closure cl)
     abstract void eclipse(@DelegatesTo(strategy=Closure.DELEGATE_FIRST, type="org.gradle.plugins.ide.eclipse.model.EclipseModel") Closure cl)
     abstract void idea(@DelegatesTo(strategy=Closure.DELEGATE_FIRST, type="org.gradle.plugins.ide.idea.model.IdeaModel") Closure cl)

@@ -85,6 +85,12 @@ public class ChangeMethodTargetToStatic extends Recipe {
 
     String displayName = "Change method target to static";
 
+    @Override
+    public String getInstanceNameSuffix() {
+        String targetType = fullyQualifiedTargetTypeName.substring(fullyQualifiedTargetTypeName.lastIndexOf('.') + 1);
+        return String.format("`%s` to `%s`", methodPattern, targetType);
+    }
+
     String description = "Change method invocations to static method calls.";
 
     @Override

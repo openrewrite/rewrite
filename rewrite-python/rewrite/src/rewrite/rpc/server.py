@@ -1039,6 +1039,17 @@ def _write_stdlib_ty_config(stdlib: Path, python_version: Optional[str]) -> str:
     return ty_config_dir
 
 
+def _write_site_packages_ty_config(site_packages: str) -> str:
+    """Throwaway ty.toml dir making ``site_packages`` ty's first-party root. Rooted at the dir
+    itself, ty takes a ``pyproject.toml`` or ``ty.toml`` above it (``proj/.venv/lib/...``) as
+    the project and types none of the distribution's classes."""
+    ty_config_dir = tempfile.mkdtemp(prefix='ty-site-packages-')
+    # TOML forbids the surrogate-pair escapes ensure_ascii writes for characters outside the BMP.
+    with open(os.path.join(ty_config_dir, 'ty.toml'), 'w', encoding='utf-8') as f:
+        f.write('[environment]\nroot = [%s]\n' % json.dumps(site_packages, ensure_ascii=False))
+    return ty_config_dir
+
+
 def _dist_info_dir(site_packages: Path, name: str, version: str) -> Path:
     """The coordinate's dist-info dir: the exact ``<name>-<version>.dist-info``, else
     any whose dist name part normalizes to the requested name."""
@@ -1094,7 +1105,8 @@ def _build_exported_types_data(own_artifacts: List[str], root: str, virtual_env:
     """Enumerate the public types ``own_artifacts`` define into the full ref-deduplicated
     RpcObjectData list terminated by END_OF_OBJECT (see ``handle_dependency_types``).
     ``root`` anchors module names: the typeshed stdlib dir, or the venv's site-packages
-    so dotted paths resolve fully (e.g. google.cloud.storage for a namespace package)."""
+    so dotted paths resolve fully (e.g. google.cloud.storage for a namespace package).
+    ``python_version`` picks the stdlib surface ty types against."""
     import shutil
     from rewrite.python.ty_client import TyTypesClient
     from rewrite.rpc.send_queue import RpcSendQueue, RpcObjectState
@@ -1103,16 +1115,20 @@ def _build_exported_types_data(own_artifacts: List[str], root: str, virtual_env:
     ty_config_dir = None
     if stdlib is not None:
         ty_config_dir = _write_stdlib_ty_config(stdlib, python_version)
-        ty_project_root = ty_config_dir
-    else:
-        ty_project_root = root
+    elif virtual_env is None:
+        # With no environment, root is a search path only as ty's first-party root.
+        ty_config_dir = _write_site_packages_ty_config(root)
+    ty_project_root = ty_config_dir or root
 
     by_fqn: Dict[str, Any] = {}
     if root and os.path.isdir(root):
         client = None
         try:
             try:
-                client = TyTypesClient(virtual_env=virtual_env)
+                # The stdlib ty.toml already pins the version, and a project config outranks the
+                # client's user-level one, so passing it there only adds a retry that cannot help.
+                client = TyTypesClient(virtual_env=virtual_env,
+                                       python_version=python_version if stdlib is None else None)
                 client.initialize(ty_project_root)
             except (ImportError, RuntimeError):
                 client = None
@@ -1143,13 +1159,17 @@ def handle_dependency_types(params: dict) -> List[dict]:
     """Handle a DependencyTypes request: enumerate the public types of one dependency, named by
     its pip coordinate (a null version names a standard-library module), streamed back terminated
     by END_OF_OBJECT. Built once, returned in ``_DEPENDENCY_TYPES_BATCH_SIZE`` slices across the
-    client's repeated pulls. An optional ``pythonVersion`` ("3.12") picks the stdlib stub surface.
-    An optional ``path`` is a site-packages-shaped directory holding the distribution, used in
-    place of the last parse's dependency environment.
+    client's repeated pulls. An optional ``pythonVersion`` ("3.12") picks the stdlib stub surface
+    for a stdlib module or a ``path`` request. An optional ``path`` is a site-packages-shaped
+    directory holding the distribution. Without one, the last parse's dependency environment
+    supplies the distribution and, through its interpreter, the version.
     """
     name = params.get('name')
     version = params.get('version')
     path = params.get('path')
+    if path:
+        # A symlinked root yields no types, as _typeshed_stdlib_dir notes for its own root.
+        path = str(Path(path).resolve())
     # Stdlib stubs are version-conditioned; a malformed value falls back to the interpreter minor.
     python_version = requested_python_version(params.get('pythonVersion'))
     if not name:
@@ -1169,11 +1189,13 @@ def handle_dependency_types(params: dict) -> List[dict]:
                                               python_version=python_version)
         elif path:
             own_artifacts = _resolve_dist_artifacts(name, version, Path(path))
-            data = _build_exported_types_data(own_artifacts, path, None, None)
+            data = _build_exported_types_data(own_artifacts, path, None, None,
+                                              python_version=python_version)
         else:
             dependency_path = _last_dependency_path or os.environ.get('VIRTUAL_ENV')
             if not dependency_path:
                 raise ValueError("no dependency environment: parse with dependencyPath or set VIRTUAL_ENV")
+            dependency_path = str(Path(dependency_path).resolve())
             site_packages = _site_packages(dependency_path)
             if site_packages is None:
                 raise ValueError(f"no site-packages under {dependency_path}")
