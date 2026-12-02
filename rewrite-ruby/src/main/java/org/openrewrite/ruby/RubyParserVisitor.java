@@ -1456,11 +1456,12 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
 
     private Expression targetGroup(Space prefix, List<Nodes.Node> targets) {
         Nodes.Node[] elements = targets.toArray(new Nodes.Node[0]);
-        if (!skip("(")) {
-            return array(EMPTY, elements).withPrefix(prefix);
+        // Parentheses starting at the first target belong to that child, not this group.
+        if (targets.isEmpty() || cursor >= charStart(targets.get(0)) || !skip("(")) {
+            return array(EMPTY, elements, false).withPrefix(prefix);
         }
         return new J.Parentheses<>(randomId(), prefix, Markers.EMPTY,
-                padRight((Expression) array(EMPTY, elements), sourceBefore(")")));
+                padRight((Expression) array(EMPTY, elements, false), sourceBefore(")")));
     }
 
     private List<Nodes.Node> multiTargets(Nodes.Node[] lefts, Nodes.@Nullable Node rest,
@@ -2432,15 +2433,20 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
 
     /**
      * `for a, b in pairs` declares one variable per target, so the multiple targets become the
-     * comma-separated names of a single declaration.
+     * comma-separated names of a single declaration. Destructuring, rest targets and trailing
+     * commas retain the same structured target tree used by multiple assignment.
      */
-    private J.VariableDeclarations forVariables(Nodes.Node index) {
+    private Statement forVariables(Nodes.Node index) {
         if (!(index instanceof Nodes.MultiTargetNode)) {
-            return variableDeclaration(convertExpression(index));
+            return simpleForTarget(index) ? variableDeclaration(convertExpression(index)) : convertStatement(index);
         }
         Nodes.MultiTargetNode multi = (Nodes.MultiTargetNode) index;
-        Space prefix = prefix(multi);
         List<Nodes.Node> targets = multiTargets(multi.lefts, multi.rest, multi.rights);
+        if (multi.rest != null || targets.isEmpty() || charStart(multi) < charStart(targets.get(0)) ||
+                targets.stream().anyMatch(target -> !simpleForTarget(target))) {
+            return convertStatement(multi);
+        }
+        Space prefix = prefix(multi);
         List<JRightPadded<J.VariableDeclarations.NamedVariable>> names = new ArrayList<>(targets.size());
         for (int i = 0; i < targets.size(); i++) {
             J target = convert(targets.get(i));
@@ -2455,6 +2461,14 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         }
         return new J.VariableDeclarations(randomId(), prefix, Markers.EMPTY, emptyList(), emptyList(),
                 null, null, names);
+    }
+
+    private boolean simpleForTarget(Nodes.Node target) {
+        return target instanceof Nodes.LocalVariableTargetNode ||
+                target instanceof Nodes.InstanceVariableTargetNode ||
+                target instanceof Nodes.ClassVariableTargetNode ||
+                target instanceof Nodes.GlobalVariableTargetNode ||
+                target instanceof Nodes.ConstantTargetNode;
     }
 
     private J.VariableDeclarations variableDeclaration(Expression name) {

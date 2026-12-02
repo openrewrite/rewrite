@@ -53,6 +53,8 @@ class RubySerializationTest {
     @ParameterizedTest
     @ValueSource(strings = {
       "class Box < Base\n  def initialize(x, y = 1, *rest, k:, **opts)\n    @x = x.call(y)\n  end\nend\n",
+      "for head, (item, *rest), last in rows\n  puts rest\nend\n",
+      "for item, in rows; puts item; end\n",
       "def each(&block)\n  @items.each(&block)\nend\n",
       "def self::echo(value); value; end\n",
       "def self :: echo(value) = value\n",
@@ -77,6 +79,16 @@ class RubySerializationTest {
     void lexicalBindingIdentitySurvivesSerialization() throws Exception {
         String source = "value = 1\nitems.each { |arg; local| local = value; consume(arg:); proc { local } }\n";
         Rb.CompilationUnit parsed = (Rb.CompilationUnit) RubyParser.builder().build().parse(source).findFirst().orElseThrow();
+        SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
+        assertThat(read.printAll()).isEqualTo(source);
+        assertThat(localMarkers(read)).isEqualTo(localMarkers(parsed));
+    }
+
+    @Test
+    void forDestructuringBindingsSurviveSerialization() throws Exception {
+        String source = "for head, (item, *rest), last in rows\n  puts rest\nend\nputs rest\n";
+        SourceFile parsed = RubyParser.builder().build().parse(source).findFirst().orElseThrow();
+        assertThat(parsed).isInstanceOf(Rb.CompilationUnit.class);
         SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
         assertThat(read.printAll()).isEqualTo(source);
         assertThat(localMarkers(read)).isEqualTo(localMarkers(parsed));
