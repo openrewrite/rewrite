@@ -2749,17 +2749,24 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         skip("def");
 
         Expression receiver = null;
-        Space receiverDot = null;
+        Space receiverSeparator = null;
+        Markers receiverMarkers = Markers.EMPTY;
         if (node.receiver != null) {
             receiver = convertExpression(node.receiver);
-            receiverDot = sourceBefore(".");
+            receiverSeparator = whitespace();
+            if (skip("::")) {
+                receiverMarkers = receiverMarkers.add(new Colon2(randomId()));
+            } else {
+                skip(".");
+            }
         }
 
         J.MethodDeclaration.IdentifierWithAnnotations name =
                 new J.MethodDeclaration.IdentifierWithAnnotations(identifier(str(node.name)), emptyList());
 
         Expression methodReceiver = receiver;
-        Space methodReceiverDot = receiverDot;
+        Space methodReceiverSeparator = receiverSeparator;
+        Markers methodReceiverMarkers = receiverMarkers;
         return inLocalScope(node.locals, LocalScope.Kind.Method, charStart(node), node.parameters, () -> {
             JContainer<Statement> parameters = methodParameters(node.parameters);
 
@@ -2788,8 +2795,8 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
             );
 
             if (methodReceiver != null) {
-                return new Rb.ClassMethod(randomId(), method.getPrefix(), Markers.EMPTY, methodReceiver,
-                        padLeft(methodReceiverDot, method.withPrefix(EMPTY)));
+                return new Rb.ClassMethod(randomId(), method.getPrefix(), methodReceiverMarkers, methodReceiver,
+                        padLeft(methodReceiverSeparator, method.withPrefix(EMPTY)));
             }
             return method;
         });

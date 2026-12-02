@@ -261,7 +261,7 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
         visit(method.getReceiver(), p);
         visitSpace(method.getPadding().getMethod().getBefore(), RubySpace.Location.CLASS_METHOD_NAME_PREFIX, p);
         visitMarkers(method.getPadding().getMethod().getMarkers(), p);
-        p.append(".");
+        p.append(method.getMarkers().findFirst(Colon2.class).isPresent() ? "::" : ".");
         visit(method.getMethod().getName(), p);
         boolean omitParentheses = method.getMethod().getPadding().getParameters()
                 .getMarkers().findFirst(OmitParentheses.class).isPresent();

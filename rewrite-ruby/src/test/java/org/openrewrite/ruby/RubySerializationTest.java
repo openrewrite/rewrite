@@ -54,6 +54,8 @@ class RubySerializationTest {
     @ValueSource(strings = {
       "class Box < Base\n  def initialize(x, y = 1, *rest, k:, **opts)\n    @x = x.call(y)\n  end\nend\n",
       "def each(&block)\n  @items.each(&block)\nend\n",
+      "def self::echo(value); value; end\n",
+      "def self :: echo(value) = value\n",
       "def strict(&nil)\nend\n",
       "def visit(node)\n  yield node\nend\n",
       "def pairs\n  yield [1, 2], :a, \"#{x}\", *rest, k: 1\nend\n",
