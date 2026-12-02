@@ -170,6 +170,40 @@ class ShiftFormatTest implements RewriteTest {
     }
 
     @Test
+    void whitespaceOnlyTextBlockLinesDoNotSetTheLeftColumn() {
+        rewriteRun(
+          spec -> shiftMethods(spec, 1),
+          java(
+            """
+              class Test {
+                  String s() {
+                      return \"""
+                          first
+               \s
+                                 \s
+                          second
+                          \""";
+                  }
+              }
+              """,
+            """
+              class Test {
+                      String s() {
+                          return \"""
+                              first
+               \s
+                                 \s
+                              second
+                              \""";
+                      }
+              }
+              """,
+            keepsTextBlockValues()
+          )
+        );
+    }
+
+    @Test
     void shiftCommentsRight() {
         rewriteRun(
           spec -> shiftMethods(spec, 1),
