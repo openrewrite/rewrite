@@ -19,9 +19,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.ruby.RubyVisitor;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
+import static org.openrewrite.ruby.tree.Rb.ComplexString.RegexpOptions.*;
 
 public class StringTest implements RewriteTest {
 
@@ -112,6 +118,74 @@ public class StringTest implements RewriteTest {
             """
               /^[yY]/%s
               """.formatted(options)
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "i", "imox", "imoximox", "ensuensuens", "ii", "nn", "uu"})
+    void regexpOptionSpelling(String options) {
+        rewriteRun(
+          ruby(
+            """
+              /foo/%1$s
+              /#{part}/%1$s
+              if /foo/%1$s
+                :matched
+              end
+              if /#{part}/%1$s
+                :matched
+              end
+              %%r{foo}%1$s
+              %%r!#{part}!%1$s
+              """.formatted(options),
+            spec -> spec.afterRecipe(cu -> {
+                AtomicInteger regexps = new AtomicInteger();
+                new RubyVisitor<Void>() {
+                    @Override
+                    public J visitComplexString(Rb.ComplexString regexp, Void unused) {
+                        assertThat(regexp.getRegexpOptions()).hasSize(options.length());
+                        regexps.incrementAndGet();
+                        return super.visitComplexString(regexp, unused);
+                    }
+                }.visit(cu, null);
+                assertThat(regexps).hasValue(6);
+            })
+          )
+        );
+    }
+
+    @Test
+    void repeatedOptionsStaySeparateFromThePattern() {
+        rewriteRun(
+          ruby(
+            "/foo/imoximox",
+            spec -> spec.afterRecipe(cu -> {
+                Rb.ComplexString regexp = (Rb.ComplexString) ((Rb.ExpressionStatement) cu.getStatements().getFirst()).getExpression();
+                assertThat(regexp.getRegexpOptions()).containsExactly(
+                  IgnoreCase, Multiline, Once, Extended, IgnoreCase, Multiline, Once, Extended);
+                J.Literal pattern = (J.Literal) regexp.getStrings().getFirst();
+                assertThat(pattern.getValue()).isEqualTo("foo");
+                assertThat(pattern.getValueSource()).isEqualTo("foo");
+            })
+          )
+        );
+    }
+
+    @Test
+    void overriddenEncodingOptionsRetainTheirOrder() {
+        rewriteRun(
+          ruby(
+            "/foo/ensuensuens",
+            spec -> spec.afterRecipe(cu -> {
+                Rb.ComplexString regexp = (Rb.ComplexString) ((Rb.ExpressionStatement) cu.getStatements().getFirst()).getExpression();
+                assertThat(regexp.getRegexpOptions()).containsExactly(
+                  EUCJPEncoding, None, SJISEncoding, UTF8Encoding,
+                  EUCJPEncoding, None, SJISEncoding, UTF8Encoding,
+                  EUCJPEncoding, None, SJISEncoding);
+                J.Literal pattern = (J.Literal) regexp.getStrings().getFirst();
+                assertThat(pattern.getValueSource()).isEqualTo("foo");
+            })
           )
         );
     }
