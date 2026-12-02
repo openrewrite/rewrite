@@ -18,7 +18,7 @@ import {Parser, ParserInput, parserInputRead, Parsers} from "../parser";
 import {SourceFile} from "../tree";
 import {randomId} from "../uuid";
 import {Xml} from "./tree";
-import {PlainText} from "../text";
+import {PlainText} from "../text/tree";
 
 /**
  * Markup outside a document's single root element, mirroring `XmlParserVisitor.ContentOutsideRootException`.
