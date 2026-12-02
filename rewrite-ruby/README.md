@@ -66,8 +66,8 @@ Any Ruby syntax the visitor has not been taught reaches `defaultVisit`, which th
 | `until` | `J.WhileLoop` + `Until` | `until done? ... end` | A `while` printed with the opposite keyword. |
 | `and` / `or` / `not` | `J.Binary`, `J.Unary` + `EnglishOperator` | `a and b`, `not x` | Spelled-out forms of `&&`, `\|\|` and `!`. |
 | Safe navigation | `J.MethodInvocation`, `J.FieldAccess` + `SafeNavigation` | `obj&.m`, `user&.profile = p`, `config&.timeout \|\|= 30` | A `.` printed as `&.`. |
-| `::` as a call separator | `J.MethodInvocation` + `Colon2` | `Nokogiri::XML(body)` | The same call as `Nokogiri.XML(body)`, spelled differently. |
-| Optional `then` / `do` | `J.ControlParentheses`, `JContainer` + `ExplicitThen`, `ExplicitDo` | `if c then a end`, `while c do a end` | Keywords Ruby allows but does not require. |
+| `::` as a call separator | `J.MethodInvocation`, `J.FieldAccess` + `Colon2` | `Nokogiri::XML(body)`, `box::value = 1` | The same call as `Nokogiri.XML(body)`, spelled differently. |
+| Optional `then` / `do` | `J.ControlParentheses`, `JContainer`, rescue `J.Block` + `ExplicitThen`, `ExplicitDo` | `if c then a end`, `rescue Error then recover`, `while c do a end` | Keywords Ruby allows but does not require. |
 | `case ... in` | `J.Case` + `PatternCase` | `case x in Integer then ... end` | A `J.Case` printed with `in` instead of `when`. |
 | Explicit `begin` around a rescue | `Rb.Rescue` + `ExplicitBegin` | `begin ... rescue ... end` | Distinguishes a rescue with its own `begin` from one borrowing a `def`/block/class `end`. |
 | `rescue` modifier | `Rb.Rescue` + `RescueModifier` | `value = Integer(s) rescue nil` | A postfix rescue on a single expression. |

@@ -1413,9 +1413,13 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         }
         Expression target = convertExpression(receiver);
         Space beforeDot = whitespace();
-        skip(safeNavigation ? "&." : ".");
-        J.FieldAccess field = new J.FieldAccess(randomId(), EMPTY,
-                safeNavigation ? Markers.EMPTY.add(new SafeNavigation(randomId())) : Markers.EMPTY,
+        Markers markers = safeNavigation ? Markers.EMPTY.add(new SafeNavigation(randomId())) : Markers.EMPTY;
+        if (!safeNavigation && skip("::")) {
+            markers = markers.add(new Colon2(randomId()));
+        } else {
+            skip(safeNavigation ? "&." : ".");
+        }
+        J.FieldAccess field = new J.FieldAccess(randomId(), EMPTY, markers,
                 target, padLeft(beforeDot, identifier(name)), null);
         return operatorAssignment(prefix, field, operator, value);
     }
@@ -1696,7 +1700,11 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         if (skip("&")) {
             markers = markers.add(new SafeNavigation(randomId()));
         }
-        skip(".");
+        if (skip("::")) {
+            markers = markers.add(new Colon2(randomId()));
+        } else {
+            skip(".");
+        }
         J.FieldAccess field = new J.FieldAccess(randomId(), EMPTY, markers, receiver,
                 padLeft(beforeDot, identifier(name.substring(0, name.length() - 1))), null);
         return new J.Assignment(randomId(), prefix, Markers.EMPTY, field,
@@ -1853,10 +1861,10 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     public J visitDefinedNode(Nodes.DefinedNode node) {
         Space prefix = prefix(node);
         skip("defined?");
-        // Prism models no node for the optional parentheses around the operand
+        // Parentheses containing a statement sequence already belong to the operand.
         Space beforeValue = whitespace();
         Expression value;
-        if (skip("(")) {
+        if (cursor < charStart(node.value) && skip("(")) {
             value = new J.Parentheses<>(randomId(), beforeValue, Markers.EMPTY,
                     padRight(convertExpression(node.value), sourceBefore(")")));
         } else {
@@ -2738,8 +2746,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
             bodyPrefix = whitespace();
         }
         return new Rb.RescueClause(randomId(), prefix, Markers.EMPTY, typesPrefix, exceptionTypes,
-                reference, new J.Block(randomId(), bodyPrefix, Markers.EMPTY, JRightPadded.build(false),
-                statements(node.statements), EMPTY));
+                reference, rescueBody(bodyPrefix, node.statements));
     }
 
     private J.Try.Catch rescueClause(Nodes.RescueNode node) {
@@ -2772,9 +2779,15 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
                 new J.ControlParentheses<>(randomId(), EMPTY, Markers.EMPTY, padRight(
                         new J.VariableDeclarations(randomId(), typesPrefix, Markers.EMPTY, emptyList(),
                                 emptyList(), exceptionType, null, names), EMPTY)),
-                new J.Block(randomId(), bodyPrefix, Markers.EMPTY, JRightPadded.build(false),
-                        statements(node.statements), EMPTY)
+                rescueBody(bodyPrefix, node.statements)
         );
+    }
+
+    private J.Block rescueBody(Space prefix, Nodes.@Nullable StatementsNode body) {
+        boolean explicitThen = peekKeyword("then") && skip("then");
+        return new J.Block(randomId(), prefix,
+                explicitThen ? Markers.EMPTY.add(new ExplicitThen(randomId())) : Markers.EMPTY,
+                JRightPadded.build(false), statements(body), EMPTY);
     }
 
     // ------------------------------------------------------------------ declarations

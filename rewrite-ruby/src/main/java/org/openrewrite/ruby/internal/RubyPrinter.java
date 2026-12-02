@@ -1137,6 +1137,9 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             if (isEndlessBody(block)) {
                 p.append("=");
             }
+            if (block.getMarkers().findFirst(ExplicitThen.class).isPresent()) {
+                p.append("then");
+            }
             visitStatements(block.getPadding().getStatements(), JRightPadded.Location.BLOCK_STATEMENT, p);
             visitSpace(block.getEnd(), Space.Location.BLOCK_END, p);
             afterSyntax(block, p);

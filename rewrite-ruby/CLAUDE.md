@@ -55,6 +55,10 @@ case the source is read at a node offset rather than guessed:
 - **The parentheses in `not(value)`** belong to the keyword call, and Prism omits
   their node. Wrap the operand in `J.Parentheses` when its source span leaves an
   opening delimiter before it; `not (value)` already has that node.
+- **The parentheses in `defined?`** may be owned by its operand when that operand is
+  a statement sequence. Only synthesize a wrapper when the operand starts after the
+  opening delimiter. Optional rescue `then` is an `ExplicitThen` marker on its body
+  block, whose prefix is the space before the keyword.
 - **The `=` of an endless method**, found by peeking past the parameter list.
 - **The `begin` keyword.** The implicit begin of a `def`, block or class body spans the
   whole construct, so only a node starting at the cursor has a `begin` of its own.

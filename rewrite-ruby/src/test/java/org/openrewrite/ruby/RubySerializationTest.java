@@ -59,6 +59,10 @@ class RubySerializationTest {
       "box[1] { |item| item }\n",
       "box[1, &block]\n",
       "box.[]=(1, 2) { |item| item }\n",
+      "box::value = nil\n",
+      "defined? (;value)\n",
+      "begin; work; rescue Error => e then handle(e); end\n",
+      "begin; work; rescue Error => box.error then handle; end\n",
       "def each(&block)\n  @items.each(&block)\nend\n",
       "def self::echo(value); value; end\n",
       "def self :: echo(value) = value\n",
@@ -113,6 +117,16 @@ class RubySerializationTest {
             }
         }.visitNonNull(read, 0);
         assertThat(edited.printAll()).isEqualTo(source.replace("old_api", "new_api"));
+    }
+
+    @Test
+    void rescueThenBindingsSurviveSerialization() throws Exception {
+        String source = "begin; work; rescue => e then puts e; ->(e) { e }; end\n";
+        SourceFile parsed = RubyParser.builder().build().parse(source).findFirst().orElseThrow();
+        assertThat(parsed).isInstanceOf(Rb.CompilationUnit.class);
+        SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
+        assertThat(read.printAll()).isEqualTo(source);
+        assertThat(localMarkers(read)).isEqualTo(localMarkers(parsed));
     }
 
     @Test
