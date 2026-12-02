@@ -26,6 +26,7 @@ import org.openrewrite.java.marker.TrailingComma;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.ruby.internal.PrismSource;
+import org.openrewrite.ruby.internal.RubyLocalBindings;
 import org.openrewrite.ruby.internal.StringUtils;
 import org.openrewrite.ruby.marker.*;
 import org.openrewrite.ruby.tree.Rb;
@@ -38,6 +39,7 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 
 import static java.util.Collections.*;
 import static java.util.Objects.requireNonNull;
@@ -60,6 +62,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     private final boolean charsetBomMarked;
 
     private int cursor = 0;
+    private final RubyLocalBindings localBindings;
 
     /**
      * Heredoc markers seen on the current line whose bodies have not been reached yet. The bodies
@@ -83,6 +86,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         this.src = src;
         this.source = src.getText();
         this.charsetBomMarked = charsetBomMarked;
+        this.localBindings = new RubyLocalBindings(src.getCharset());
     }
 
     private static final class PendingHeredoc {
@@ -112,6 +116,28 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     }
 
     public Rb.CompilationUnit visitProgram(ParseResult result) {
+        Nodes.ProgramNode program = (Nodes.ProgramNode) result.value;
+        localBindings.expect(program);
+        Rb.CompilationUnit cu = (Rb.CompilationUnit) inLocalScope(
+                program == null ? new byte[0][] : program.locals, LocalScope.Kind.Program, 0, null,
+                () -> program(result));
+        return localBindings.finish(cu);
+    }
+
+    private J inLocalScope(byte[][] locals, LocalScope.Kind kind, int start, Nodes.@Nullable Node parameters,
+                           Supplier<J> parse) {
+        localBindings.enter(locals, kind, start, parameters);
+        J result;
+        try {
+            result = parse.get();
+        } catch (Throwable t) {
+            localBindings.abort();
+            throw t;
+        }
+        return localBindings.leave(result);
+    }
+
+    private Rb.CompilationUnit program(ParseResult result) {
         Nodes.ProgramNode program = (Nodes.ProgramNode) result.value;
         Space prefix = whitespace();
         List<JRightPadded<Statement>> statements = program == null ?
@@ -543,7 +569,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         Space prefix = prefix(node);
         String name = text(node);
         cursor = charEnd(node);
-        return new J.Identifier(randomId(), prefix, Markers.EMPTY, emptyList(), name, null, null);
+        return localBindings.bind(new J.Identifier(randomId(), prefix, Markers.EMPTY, emptyList(), name, null, null), node);
     }
 
     // ------------------------------------------------------------------ literals
@@ -1146,7 +1172,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
 
     private J assignment(Nodes.Node node, String name, Nodes.Node value) {
         Space prefix = prefix(node);
-        J.Identifier variable = identifier(name);
+        J.Identifier variable = localBindings.bind(identifier(name), node);
         return new J.Assignment(randomId(), prefix, Markers.EMPTY, variable,
                 padLeft(sourceBefore("="), convertExpression(value)), null);
     }
@@ -1236,7 +1262,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
 
     private J operatorWrite(Nodes.Node node, String name, String operator, Nodes.Node value) {
         Space prefix = prefix(node);
-        J.Identifier variable = identifier(name);
+        J.Identifier variable = localBindings.bind(identifier(name), node);
         return operatorAssignment(prefix, variable, operator, value);
     }
 
@@ -1418,6 +1444,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
 
     @Override
     public J visitCallNode(Nodes.CallNode node) {
+        localBindings.observeCall(node);
         String name = str(node.name);
 
         // `x[i]` is an index, but `x&.[](i)` is an ordinary call to the same method
@@ -1512,7 +1539,12 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
 
     @Override
     public J visitMatchWriteNode(Nodes.MatchWriteNode node) {
-        return convert(node.call);
+        J expression = convert(node.call);
+        // Named regexp groups write locals without printing separate variable names.
+        for (Nodes.LocalVariableTargetNode target : node.targets) {
+            expression = localBindings.bind(expression, target);
+        }
+        return expression;
     }
 
     private J.ArrayAccess arrayAccess(Space prefix, Nodes.Node receiverNode, Nodes.Node[] indexNodes) {
@@ -1828,12 +1860,14 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         boolean inline = source.charAt(cursor) == '{';
         skip(inline ? "{" : "do");
 
-        JContainer<J> parameters = writesParameters(node.parameters) ?
-                blockParameters(requireNonNull(node.parameters)) : null;
-        J.Block body = new J.Block(randomId(), whitespace(), Markers.EMPTY, JRightPadded.build(false),
-                bodyStatements(node.body), sourceBefore(inline ? "}" : "end"));
+        return inLocalScope(node.locals, LocalScope.Kind.Block, charStart(node), node.parameters, () -> {
+            JContainer<J> parameters = writesParameters(node.parameters) ?
+                    blockParameters(requireNonNull(node.parameters)) : null;
+            J.Block body = new J.Block(randomId(), whitespace(), Markers.EMPTY, JRightPadded.build(false),
+                    bodyStatements(node.body), sourceBefore(inline ? "}" : "end"));
 
-        return new Rb.Block(randomId(), prefix, Markers.EMPTY, inline, parameters, body);
+            return new Rb.Block(randomId(), prefix, Markers.EMPTY, inline, parameters, body);
+        });
     }
 
     /**
@@ -1896,30 +1930,32 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     public J visitLambdaNode(Nodes.LambdaNode node) {
         Space prefix = prefix(node);
         skip("->");
-        boolean writesParameters = writesParameters(node.parameters);
-        // with no parameters there is nothing to hold the space before the body, so the body keeps it
-        Space parametersPrefix = writesParameters ? whitespace() : EMPTY;
-        boolean parenthesized = writesParameters && source.startsWith("(", cursor);
-        List<JRightPadded<J>> params = writesParameters ?
-                blockParameters(requireNonNull(node.parameters)).getPadding().getElements() : emptyList();
+        return inLocalScope(node.locals, LocalScope.Kind.Lambda, charStart(node), node.parameters, () -> {
+            boolean writesParameters = writesParameters(node.parameters);
+            // with no parameters there is nothing to hold the space before the body, so the body keeps it
+            Space parametersPrefix = writesParameters ? whitespace() : EMPTY;
+            boolean parenthesized = writesParameters && source.startsWith("(", cursor);
+            List<JRightPadded<J>> params = writesParameters ?
+                    blockParameters(requireNonNull(node.parameters)).getPadding().getElements() : emptyList();
 
-        Space bodyPrefix = whitespace();
-        boolean braces = source.startsWith("{", cursor);
-        skip(braces ? "{" : "do");
-        J.Block body = new J.Block(randomId(), bodyPrefix,
-                braces ? Markers.EMPTY : Markers.EMPTY.add(new ExplicitDo(randomId())),
-                JRightPadded.build(false), bodyStatements(node.body),
-                sourceBefore(braces ? "}" : "end"));
+            Space bodyPrefix = whitespace();
+            boolean braces = source.startsWith("{", cursor);
+            skip(braces ? "{" : "do");
+            J.Block body = new J.Block(randomId(), bodyPrefix,
+                    braces ? Markers.EMPTY : Markers.EMPTY.add(new ExplicitDo(randomId())),
+                    JRightPadded.build(false), bodyStatements(node.body),
+                    sourceBefore(braces ? "}" : "end"));
 
-        return new J.Lambda(
-                randomId(),
-                prefix,
-                Markers.EMPTY,
-                new J.Lambda.Parameters(randomId(), parametersPrefix, Markers.EMPTY, parenthesized, params),
-                EMPTY,
-                body,
-                null
-        );
+            return new J.Lambda(
+                    randomId(),
+                    prefix,
+                    Markers.EMPTY,
+                    new J.Lambda.Parameters(randomId(), parametersPrefix, Markers.EMPTY, parenthesized, params),
+                    EMPTY,
+                    body,
+                    null
+            );
+        });
     }
 
     // ------------------------------------------------------------------ arrays and hashes
@@ -2040,7 +2076,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     @Override
     public J visitImplicitNode(Nodes.ImplicitNode node) {
         // `{x:}` and `in {x:}` both elide the value; nothing is printed for it
-        return new J.Empty(randomId(), EMPTY, Markers.EMPTY);
+        return localBindings.bind(new J.Empty(randomId(), EMPTY, Markers.EMPTY), node.value);
     }
 
     @Override
@@ -2572,37 +2608,41 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         J.MethodDeclaration.IdentifierWithAnnotations name =
                 new J.MethodDeclaration.IdentifierWithAnnotations(identifier(str(node.name)), emptyList());
 
-        JContainer<Statement> parameters = methodParameters(node.parameters);
+        Expression methodReceiver = receiver;
+        Space methodReceiverDot = receiverDot;
+        return inLocalScope(node.locals, LocalScope.Kind.Method, charStart(node), node.parameters, () -> {
+            JContainer<Statement> parameters = methodParameters(node.parameters);
 
-        J.Block body = endlessBody(node.body);
-        if (body == null) {
-            body = new J.Block(randomId(), EMPTY, Markers.EMPTY, JRightPadded.build(false),
-                    implicitReturn(bodyStatements(node.body)), sourceBefore("end"));
-        }
+            J.Block body = endlessBody(node.body);
+            if (body == null) {
+                body = new J.Block(randomId(), EMPTY, Markers.EMPTY, JRightPadded.build(false),
+                        implicitReturn(bodyStatements(node.body)), sourceBefore("end"));
+            }
 
-        //noinspection unchecked
-        J.MethodDeclaration method = new J.MethodDeclaration(
-                randomId(),
-                prefix,
-                Markers.EMPTY,
-                emptyList(),
-                emptyList(),
-                null,
-                null,
-                name,
-                parameters,
-                emptyList(),
-                null,
-                body,
-                null,
-                null
-        );
+            //noinspection unchecked
+            J.MethodDeclaration method = new J.MethodDeclaration(
+                    randomId(),
+                    prefix,
+                    Markers.EMPTY,
+                    emptyList(),
+                    emptyList(),
+                    null,
+                    null,
+                    name,
+                    parameters,
+                    emptyList(),
+                    null,
+                    body,
+                    null,
+                    null
+            );
 
-        if (receiver != null) {
-            return new Rb.ClassMethod(randomId(), method.getPrefix(), Markers.EMPTY, receiver,
-                    padLeft(receiverDot, method.withPrefix(EMPTY)));
-        }
-        return method;
+            if (methodReceiver != null) {
+                return new Rb.ClassMethod(randomId(), method.getPrefix(), Markers.EMPTY, methodReceiver,
+                        padLeft(methodReceiverDot, method.withPrefix(EMPTY)));
+            }
+            return method;
+        });
     }
 
     /**
@@ -2710,7 +2750,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         if (node instanceof Nodes.OptionalParameterNode) {
             Nodes.OptionalParameterNode optional = (Nodes.OptionalParameterNode) node;
             Space prefix = prefix(node);
-            J.Identifier name = identifier(str(optional.name));
+            J.Identifier name = localBindings.bind(identifier(str(optional.name)), node);
             return namedVariable(prefix, Markers.EMPTY, null, name,
                     padLeft(sourceBefore("="), convertExpression(optional.value)));
         }
@@ -2718,28 +2758,28 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
             Nodes.RestParameterNode rest = (Nodes.RestParameterNode) node;
             Space prefix = prefix(node);
             Space varargs = sourceBefore("*");
-            J.Identifier name = identifier(rest.name == null ? "" : str(rest.name));
+            J.Identifier name = localBindings.bind(identifier(rest.name == null ? "" : str(rest.name)), node);
             return namedVariable(prefix, Markers.EMPTY, varargs, name, null);
         }
         if (node instanceof Nodes.KeywordRestParameterNode) {
             Nodes.KeywordRestParameterNode rest = (Nodes.KeywordRestParameterNode) node;
             Space prefix = prefix(node);
             Space varargs = sourceBefore("**");
-            J.Identifier name = identifier(rest.name == null ? "" : str(rest.name));
+            J.Identifier name = localBindings.bind(identifier(rest.name == null ? "" : str(rest.name)), node);
             return namedVariable(prefix, Markers.EMPTY.add(new KeywordRestArgument(randomId())),
                     varargs, name, null);
         }
         if (node instanceof Nodes.RequiredKeywordParameterNode) {
             Nodes.RequiredKeywordParameterNode kw = (Nodes.RequiredKeywordParameterNode) node;
             Space prefix = prefix(node);
-            J.Identifier name = identifier(str(kw.name));
+            J.Identifier name = localBindings.bind(identifier(str(kw.name)), node);
             return namedVariable(prefix, Markers.EMPTY.add(new KeywordArgument(randomId())), null, name,
                     padLeft(sourceBefore(":"), new J.Empty(randomId(), EMPTY, Markers.EMPTY)));
         }
         if (node instanceof Nodes.OptionalKeywordParameterNode) {
             Nodes.OptionalKeywordParameterNode kw = (Nodes.OptionalKeywordParameterNode) node;
             Space prefix = prefix(node);
-            J.Identifier name = identifier(str(kw.name));
+            J.Identifier name = localBindings.bind(identifier(str(kw.name)), node);
             return namedVariable(prefix, Markers.EMPTY.add(new KeywordArgument(randomId())), null, name,
                     padLeft(sourceBefore(":"), convertExpression(kw.value)));
         }
@@ -2748,7 +2788,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
             Space prefix = prefix(node);
             skip("&");
             return new Rb.BlockArgument(randomId(), prefix, Markers.EMPTY,
-                    identifier(block.name == null ? "" : str(block.name)));
+                    localBindings.bind(identifier(block.name == null ? "" : str(block.name)), node));
         }
         if (node instanceof Nodes.BlockLocalVariableNode) {
             return identifier(node);
@@ -2786,40 +2826,44 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
             extendings = padLeft(sourceBefore("<"), convertTypeTree(node.superclass));
         }
 
-        return new J.ClassDeclaration(
-                randomId(),
-                prefix,
-                Markers.EMPTY,
-                emptyList(),
-                emptyList(),
-                new J.ClassDeclaration.Kind(randomId(), EMPTY, Markers.EMPTY, emptyList(),
-                        J.ClassDeclaration.Kind.Type.Class),
-                name,
-                null,
-                null,
-                extendings,
-                null,
-                null,
-                keywordBlock(node.body, "end"),
-                null
-        );
+        JLeftPadded<TypeTree> classExtends = extendings;
+        return inLocalScope(node.locals, LocalScope.Kind.Class, charStart(node), null, () -> {
+            return new J.ClassDeclaration(
+                    randomId(),
+                    prefix,
+                    Markers.EMPTY,
+                    emptyList(),
+                    emptyList(),
+                    new J.ClassDeclaration.Kind(randomId(), EMPTY, Markers.EMPTY, emptyList(),
+                            J.ClassDeclaration.Kind.Type.Class),
+                    name,
+                    null,
+                    null,
+                    classExtends,
+                    null,
+                    null,
+                    keywordBlock(node.body, "end"),
+                    null
+            );
+        });
     }
 
     @Override
     public J visitModuleNode(Nodes.ModuleNode node) {
         Space prefix = prefix(node);
         skip("module");
-        return new Rb.Module(randomId(), prefix, Markers.EMPTY, convertExpression(node.constant_path),
-                keywordBlock(node.body, "end"));
+        Expression name = convertExpression(node.constant_path);
+        return inLocalScope(node.locals, LocalScope.Kind.Module, charStart(node), null, () ->
+                new Rb.Module(randomId(), prefix, Markers.EMPTY, name, keywordBlock(node.body, "end")));
     }
 
     @Override
     public J visitSingletonClassNode(Nodes.SingletonClassNode node) {
         Space prefix = prefix(node);
         skip("class");
-        return new Rb.OpenEigenclass(randomId(), prefix, Markers.EMPTY,
-                padLeft(sourceBefore("<<"), convertExpression(node.expression)),
-                keywordBlock(node.body, "end"));
+        JLeftPadded<Expression> receiver = padLeft(sourceBefore("<<"), convertExpression(node.expression));
+        return inLocalScope(node.locals, LocalScope.Kind.SingletonClass, charStart(node), null, () ->
+                new Rb.OpenEigenclass(randomId(), prefix, Markers.EMPTY, receiver, keywordBlock(node.body, "end")));
     }
 
     @Override

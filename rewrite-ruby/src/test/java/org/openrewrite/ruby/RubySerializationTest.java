@@ -22,15 +22,23 @@ import com.fasterxml.jackson.databind.introspect.AnnotatedClass;
 import com.fasterxml.jackson.databind.introspect.NopAnnotationIntrospector;
 import com.fasterxml.jackson.databind.introspect.PotentialCreator;
 import com.fasterxml.jackson.databind.module.SimpleModule;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.SourceFile;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.marker.Marker;
+import org.openrewrite.ruby.marker.LocalScope;
+import org.openrewrite.ruby.marker.LocalVariableBinding;
 import org.openrewrite.internal.ObjectMappers;
 import org.openrewrite.ruby.tree.Rb;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Modifier;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -57,6 +65,31 @@ class RubySerializationTest {
         SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
 
         assertThat(read.printAll()).isEqualTo(source);
+    }
+
+    @Test
+    void lexicalBindingIdentitySurvivesSerialization() throws Exception {
+        String source = "value = 1\nitems.each { |arg; local| local = value; consume(arg:); proc { local } }\n";
+        Rb.CompilationUnit parsed = (Rb.CompilationUnit) RubyParser.builder().build().parse(source).findFirst().orElseThrow();
+        SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
+        assertThat(read.printAll()).isEqualTo(source);
+        assertThat(localMarkers(read)).isEqualTo(localMarkers(parsed));
+    }
+
+    private static Map<UUID, Marker> localMarkers(SourceFile source) {
+        Map<UUID, Marker> markers = new LinkedHashMap<>();
+        new RubyVisitor<Integer>() {
+            @Override public J preVisit(J tree, Integer p) {
+                for (Marker marker : tree.getMarkers().getMarkers()) {
+                    if (marker instanceof LocalScope || marker instanceof LocalVariableBinding) {
+                        markers.put(marker.getId(), marker);
+                    }
+                }
+                return tree;
+            }
+        }.visit(source, 0);
+        assertThat(markers).isNotEmpty();
+        return markers;
     }
 
     /**
