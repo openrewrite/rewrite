@@ -493,6 +493,38 @@ class JavaParserTypeMappingTest implements JavaTypeMappingTest, RewriteTest {
         );
     }
 
+    @Test
+    void anonymousClassMethodTypeVariableShadowingStaticMethodTypeVariableIsItsOwnType() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  static <T> void method(T t) {
+                      new Object() {
+                          <T> void inner(T t) {
+                          }
+                      };
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Map<String, JavaType.Method> methods = new HashMap<>();
+                new JavaIsoVisitor<Integer>() {
+                    @Override
+                    public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, Integer p) {
+                        methods.put(method.getSimpleName(), method.getMethodType());
+                        return super.visitMethodDeclaration(method, p);
+                    }
+                }.visit(cu, 0);
+                JavaType methodT = methods.get("method").getParameterTypes().get(0);
+                JavaType innerT = methods.get("inner").getParameterTypes().get(0);
+
+                assertThat(innerT).isNotSameAs(methodT);
+            })
+          )
+        );
+    }
+
     private static Map<String, JavaType.FullyQualified> declaredClassTypes(J.CompilationUnit cu) {
         Map<String, JavaType.FullyQualified> classes = new HashMap<>();
         new JavaIsoVisitor<Integer>() {

@@ -194,7 +194,7 @@ class ReloadableJava8TypeSignatureBuilder implements JavaTypeSignatureBuilder {
      */
     private static String shadowedOwnerSuffix(Symbol typeVariable) {
         Symbol owner = typeVariable.owner;
-        for (Symbol scope = owner; scope != null && (scope.flags_field & Flags.STATIC) == 0; scope = scope.owner) {
+        for (Symbol scope = owner; scope != null && !isStaticScope(scope); scope = scope.owner) {
             Symbol enclosing = scope.owner;
             if (!(enclosing instanceof Symbol.ClassSymbol || enclosing instanceof Symbol.MethodSymbol ||
                   enclosing instanceof Symbol.VarSymbol)) {
@@ -207,6 +207,11 @@ class ReloadableJava8TypeSignatureBuilder implements JavaTypeSignatureBuilder {
             }
         }
         return "";
+    }
+
+    private static boolean isStaticScope(Symbol scope) {
+        // javac 8 flags an anonymous class in a static context STATIC, yet it still sees the enclosing method's type variables
+        return (scope.flags_field & Flags.STATIC) != 0 && !(scope instanceof Symbol.ClassSymbol && scope.name.isEmpty());
     }
 
     private static boolean declaresTypeVariable(Symbol symbol, Name name) {
