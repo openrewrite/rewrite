@@ -429,10 +429,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
              * {@code ${variable}} placeholder when the plugin's state wasn't captured.
              */
             private @Nullable String variableVersion(GroupArtifact ga, @Nullable String placeholder) {
-                SpringDependencyManagementPlugin plugin = gradleProject == null ? null :
-                        gradleProject.getSpringDependencyManagementPlugin();
-                String managedVersion = plugin == null ? null :
-                        plugin.getManagedVersions().get(ga.getGroupId() + ":" + ga.getArtifactId());
+                String managedVersion = managedVersion(gradleProject, ga);
                 return managedVersion == null ? placeholder : managedVersion;
             }
 
@@ -1227,7 +1224,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 if (versionVariable == null) {
                     m = updateBomEntry(bomEntry, ctx);
                 } else if ("dependency".equals(m.getSimpleName()) &&
-                        safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject, ctx) == null) {
+                        safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject,
+                                managedVersion(gradleProject, new GroupArtifact(bomEntry.getGroup(),
+                                        bomEntry.getArtifacts().iterator().next())), ctx) == null) {
                     m = detachBomEntry(m, bomEntry);
                 }
             }
@@ -1309,7 +1308,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             // Handle variable references
             String versionVariable = dependency.getVersionVariable();
             if (versionVariable != null) {
-                if (safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject, ctx) != null) {
+                // What the declaration requests is the variable's value, which a sharer with no version selected
+                // yet is selected from
+                if (safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject,
+                        requestedVersion(declaredGroupId, declaredArtifactId, dependency.getConfigurationName()), ctx) != null) {
                     // Variable is safe to update — leave the call site referencing it; postVisit / UpdateProperties will rewrite the variable.
                     return dependency.getTree();
                 }
@@ -1400,6 +1402,17 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             return dependency.withDeclaredVersion(selectedVersion).getTree();
         }
 
+        private @Nullable String requestedVersion(String groupId, String artifactId, String configName) {
+            if (gradleProject == null) {
+                return null;
+            }
+            GradleDependencyConfiguration configuration = "classpath".equals(configName) ?
+                    gradleProject.getBuildscript().getConfiguration(configName) :
+                    gradleProject.getConfiguration(configName);
+            Dependency requested = configuration == null ? null : configuration.findRequestedDependency(groupId, artifactId);
+            return requested == null ? null : requested.getVersion();
+        }
+
         private @Nullable String platformManagedVersion(GroupArtifact ga, String configName, ExecutionContext ctx) {
             if (gradleProject == null) {
                 return null;
@@ -1482,6 +1495,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         }
     }
 
+
+    /**
+     * The version the {@code io.spring.dependency-management} plugin recorded for an artifact it manages, or null when
+     * the plugin's state wasn't captured for the project, as for a script another one applies.
+     */
+    private static @Nullable String managedVersion(@Nullable GradleProject gradleProject, GroupArtifact ga) {
+        SpringDependencyManagementPlugin plugin = gradleProject == null ? null :
+                gradleProject.getSpringDependencyManagementPlugin();
+        return plugin == null ? null : plugin.getManagedVersions().get(ga.getGroupId() + ":" + ga.getArtifactId());
+    }
 
     static String getGradleProjectKey(GradleProject project) {
         if (StringUtils.isBlank(project.getGroup())) {

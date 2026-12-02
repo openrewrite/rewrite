@@ -3765,6 +3765,53 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
+    void upgradesVariableSharedWithSpringDependencyManagementEntryOfAppliedScript() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.jetbrains.kotlin", "*", "latest.patch", null)),
+          buildGradle(
+            """
+              buildscript {
+                  ext.kotlinVersion = '1.8.21'
+                  repositories { mavenCentral() }
+                  dependencies {
+                      classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion"
+                  }
+              }
+              plugins {
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              apply from: 'dependencies.gradle'
+              """,
+            """
+              buildscript {
+                  ext.kotlinVersion = '1.8.22'
+                  repositories { mavenCentral() }
+                  dependencies {
+                      classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion"
+                  }
+              }
+              plugins {
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              apply from: 'dependencies.gradle'
+              """
+          ),
+          buildGradle(
+            """
+              dependencyManagement {
+                  dependencies {
+                      dependency "org.jetbrains.kotlin:kotlin-stdlib:$kotlinVersion"
+                  }
+              }
+              """,
+            spec -> spec.path("dependencies.gradle")
+          )
+        );
+    }
+
+    @Test
     void upgradesStrictlyVersionConstraintInClosure() {
         rewriteRun(
           buildGradle(
