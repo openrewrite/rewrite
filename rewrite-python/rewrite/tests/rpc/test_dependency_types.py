@@ -705,6 +705,9 @@ class TestExportedTypes:
         assert "enum.StrEnum" not in refs("3.10")
         assert "enum.StrEnum" in refs("3.12")
 
+        # ty refuses 2.7, which must cost the version, not the package's own types.
+        assert "verlib.Color" in refs("2.7")
+
     def test_handler_pages_response_across_repeated_requests(self, tmp_path, monkeypatch):
         import rewrite.rpc.server as server
 
