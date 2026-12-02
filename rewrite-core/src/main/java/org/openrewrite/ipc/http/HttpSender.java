@@ -54,11 +54,13 @@ public interface HttpSender {
     }
 
     /**
-     * Whether this sender already sends requests the way the host's standard network variables describe: through
-     * the proxy that {@code HTTP_PROXY} and {@code HTTPS_PROXY} name, around the hosts {@code NO_PROXY} lists, and
-     * trusting the certificates that {@code SSL_CERT_FILE}, {@code SSL_CERT_DIR} and {@code NODE_EXTRA_CA_CERTS}
-     * name. A caller that would otherwise have to bind those settings to the sender, or refuse to send, may use a
-     * sender that returns {@code true} as it is.
+     * Whether this sender already sends requests the way the host's standard network variables describe: an http
+     * request through the proxy that {@code HTTP_PROXY} names and an https request through the one that
+     * {@code HTTPS_PROXY} names, around the hosts {@code NO_PROXY} lists, and trusting the certificates that
+     * {@code SSL_CERT_FILE}, {@code SSL_CERT_DIR} and {@code NODE_EXTRA_CA_CERTS} name. It says nothing of any
+     * other variable, such as the {@code PROXY} that some package managers fall back to. A caller that would
+     * otherwise have to bind those settings to the sender, or refuse to send, may use a sender that returns
+     * {@code true} as it is.
      * <p>
      * This is never inferred. The default is {@code false}, and a sender that wraps or extends another must
      * declare it for itself.

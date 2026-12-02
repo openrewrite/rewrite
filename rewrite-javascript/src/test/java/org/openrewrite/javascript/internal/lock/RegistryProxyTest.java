@@ -163,7 +163,7 @@ class RegistryProxyTest {
 
     /** Being custom is not a declaration: without one, the same environment is refused before any request. */
     @ParameterizedTest
-    @ValueSource(strings = {"npm", "yarn1", "yarn4", "bun"})
+    @ValueSource(strings = {"npm", "pnpm", "yarn1", "yarn4", "bun"})
     void aSenderThatDoesNotDeclareTheEnvironmentProxyIsNotSentThrough(String manager) {
         AtomicInteger sent = new AtomicInteger();
         Result result = regenerateBehindTheWorkersProxy(manager, r -> {
@@ -173,6 +173,32 @@ class RegistryProxyTest {
         assertThat(sent).hasValue(0);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getErrorMessage()).containsAnyOf("network policy", "withProxy");
+    }
+
+    /**
+     * {@code PROXY} is npm's and pnpm's fallback route for a plain HTTP registry, and not one of the variables a
+     * sender declares it applies. A declaring sender is still bound to that route, and one that cannot bind it is
+     * refused before any request.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"npm", "pnpm"})
+    void aRouteFromTheProxyVariableIsStillBoundToASenderThatAppliesTheEnvironmentProxy(String manager) {
+        AtomicInteger sent = new AtomicInteger();
+        Result result = regenerate(manager, new HttpSender() {
+            @Override
+            public boolean appliesEnvironmentProxy() {
+                return true;
+            }
+
+            @Override
+            public Response send(HttpSender.Request request) {
+                sent.incrementAndGet();
+                throw new IllegalStateException("a direct request escaped the PROXY route");
+            }
+        }, Map.of("PROXY", "http://127.0.0.1:3128"), "http://registry.invalid/");
+        assertThat(sent).hasValue(0);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getErrorMessage()).contains("withProxy");
     }
 
     private static Result regenerateBehindTheWorkersProxy(String manager, HttpSender sender) {
@@ -185,6 +211,10 @@ class RegistryProxyTest {
         for (String name : List.of("SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS")) {
             worker.put(name, "/nonexistent-registry-proxy-test/ca-bundle.pem");
         }
+        return regenerate(manager, sender, worker, "https://registry.invalid/");
+    }
+
+    private static Result regenerate(String manager, HttpSender sender, Map<String, String> worker, String registry) {
         Environment environment = new Environment() {
             public String getenv(String name) { return worker.get(name); }
             public Path userHome() { return Paths.get("/nonexistent-registry-proxy-test"); }
@@ -194,36 +224,39 @@ class RegistryProxyTest {
                 .packageJson("{\"name\":\"proxy-control\",\"version\":\"1.0.0\",\"dependencies\":{\"synthetic\":\"1.0.0\"}}")
                 .packageJsonPath(Paths.get("package.json"));
         Port port;
-        HostInputs.HostInputsBuilder host = HostInputs.builder().now(Instant.EPOCH).system(environment);
+        // One process environment, on each path a port reads it from: pnpm reads its proxy variables from
+        // HostEnvironment#process, the other ports from the system Environment.
+        HostInputs.HostInputsBuilder host = HostInputs.builder().now(Instant.EPOCH).system(environment)
+                .environment(HostEnvironment.of(worker));
         switch (manager) {
             case "npm":
                 request.lock("{\"name\":\"proxy-control\",\"version\":\"1.0.0\",\"lockfileVersion\":3,\"packages\":{\"\":{\"name\":\"proxy-control\",\"version\":\"1.0.0\"}}}")
-                        .packageManagerFile(Paths.get(".npmrc"), "registry=https://registry.invalid/\n");
+                        .packageManagerFile(Paths.get(".npmrc"), "registry=" + registry + "\n");
                 host.packageManager(PackageManager.Npm).packageManagerVersion("11.19.1");
                 port = NpmInputs.PORT;
                 break;
             case "pnpm":
                 request.lock("lockfileVersion: '9.0'\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\nimporters:\n  .: {}\n")
-                        .packageManagerFile(Paths.get(".npmrc"), "registry=https://registry.invalid/\n")
+                        .packageManagerFile(Paths.get(".npmrc"), "registry=" + registry + "\n")
                         .packageManagerFile(Paths.get("pnpm-workspace.yaml"), "packages:\n  - .\nminimumReleaseAge: 0\n");
                 host.packageManager(PackageManager.Pnpm).packageManagerVersion("11.10.0");
                 port = PnpmInputs.PORT;
                 break;
             case "yarn1":
                 request.lock("# yarn lockfile v1\n")
-                        .packageManagerFile(Paths.get(".npmrc"), "registry=https://registry.invalid/\n");
+                        .packageManagerFile(Paths.get(".npmrc"), "registry=" + registry + "\n");
                 host.packageManager(PackageManager.YarnClassic).packageManagerVersion("1.22.22");
                 port = YarnClassicInputs.PORT;
                 break;
             case "yarn4":
                 request.lock("__metadata:\n  version: 8\n  cacheKey: 10c0\n")
-                        .packageManagerFile(Paths.get(".yarnrc.yml"), "npmRegistryServer: https://registry.invalid/\n");
+                        .packageManagerFile(Paths.get(".yarnrc.yml"), "npmRegistryServer: " + registry + "\n");
                 host.packageManager(PackageManager.YarnBerry).packageManagerVersion("4.17.0");
                 port = YarnBerryInputs.PORT;
                 break;
             default:
                 request.lock("{\"lockfileVersion\":1,\"workspaces\":{\"\":{\"name\":\"proxy-control\"}},\"packages\":{}}")
-                        .packageManagerFile(Paths.get(".npmrc"), "registry=https://registry.invalid/\n");
+                        .packageManagerFile(Paths.get(".npmrc"), "registry=" + registry + "\n");
                 host.packageManager(PackageManager.Bun).packageManagerVersion("1.3.14");
                 port = BunInputs.PORT;
         }

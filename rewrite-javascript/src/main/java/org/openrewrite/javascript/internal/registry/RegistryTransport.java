@@ -40,9 +40,12 @@ public final class RegistryTransport {
     private final @Nullable String noProxy;
     private final boolean requiresCustomTls;
     /**
-     * Whether the route for each scheme, and the bypass list it is checked against, came only from the host's own
-     * proxy variables ({@code http_proxy}, {@code https_proxy}, {@code proxy}, {@code no_proxy}) rather than from a
-     * manager's configuration.
+     * Whether the route for each scheme is the one a sender that
+     * {@linkplain HttpSender#appliesEnvironmentProxy() applies the environment proxy} already takes: no manager
+     * configuration set the route or the bypass list it is checked against, and the route is the value of that
+     * scheme's own variable, {@code http_proxy} for http and {@code https_proxy} for https. npm and pnpm also route
+     * plain HTTP through {@code https_proxy} and {@code proxy}, which such a sender does not promise, so those
+     * routes are bound like a configured one.
      */
     private final boolean httpFromHost;
     private final boolean httpsFromHost;
@@ -98,9 +101,10 @@ public final class RegistryTransport {
             bypass = env(env, "no_proxy");
         }
         boolean fromHost = proxy == null && bypassFromHost;
-        return new RegistryTransport(proxy != null ? proxy : first(env(env, "https_proxy"),
-                first(env(env, "http_proxy"), env(env, "proxy"))),
-                proxy != null ? proxy : env(env, "https_proxy"), bypass, customTls, fromHost, fromHost);
+        String http = proxy != null ? proxy : first(env(env, "https_proxy"),
+                first(env(env, "http_proxy"), env(env, "proxy")));
+        return new RegistryTransport(http, proxy != null ? proxy : env(env, "https_proxy"), bypass, customTls,
+                fromHost && isHttpProxyVariable(http, env), fromHost);
     }
 
     /** Do not turn an offline install or an explicit deadline into an ordinary live request. */
@@ -146,7 +150,7 @@ public final class RegistryTransport {
             bypass = config.get("noproxy") != null ? text(config.get("noproxy")) : env(env, "no_proxy");
         }
         return new RegistryTransport(http, https, bypass, customTls,
-                httpFromHost && bypassFromHost, httpsFromHost && bypassFromHost);
+                httpFromHost && bypassFromHost && isHttpProxyVariable(http, env), httpsFromHost && bypassFromHost);
     }
 
     /** pnpm's package-manager download uses trusted npmrc network settings with null/false disabling fallback. */
@@ -168,7 +172,15 @@ public final class RegistryTransport {
         boolean httpFromHost = !trusted.containsKey("http-proxy") && (https == null || httpsFromHost);
         boolean bypassFromHost = bypass == null;
         return new RegistryTransport(http, https, bypass == null ? env(env, "no_proxy") : text(bypass), customTls,
-                httpFromHost && bypassFromHost, httpsFromHost && bypassFromHost);
+                httpFromHost && bypassFromHost && isHttpProxyVariable(http, env), httpsFromHost && bypassFromHost);
+    }
+
+    /**
+     * Whether a plain HTTP route is what {@code http_proxy} names, rather than the {@code https_proxy} or
+     * {@code proxy} that npm and pnpm fall back to for it.
+     */
+    private static boolean isHttpProxyVariable(@Nullable String http, Map<String, String> env) {
+        return http != null && http.equals(env(env, "http_proxy"));
     }
 
     private static @Nullable String bootstrapProxy(@Nullable Object value, @Nullable String fallback, boolean present) {
@@ -254,7 +266,8 @@ public final class RegistryTransport {
             return sender;
         }
         if ((https ? httpsFromHost : httpFromHost) && sender.appliesEnvironmentProxy()) {
-            // Only a route from the host's own proxy variables: a manager-configured one is still bound below.
+            // Only the route this scheme's own variable names. A manager-configured one, and the PROXY or
+            // HTTPS_PROXY that npm and pnpm fall back to for plain HTTP, are still bound below.
             return sender;
         }
         Proxy route = route(target, configured);
