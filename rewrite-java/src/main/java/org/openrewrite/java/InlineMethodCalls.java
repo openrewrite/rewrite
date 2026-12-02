@@ -45,6 +45,8 @@ public class InlineMethodCalls extends Recipe {
             "|#\\{(?:(?<declared>" + IDENTIFIER + "):any\\([^}]*\\))?[^}]*}" +
             "|\\.\\s*" + IDENTIFIER +
             "|(?<reference>" + IDENTIFIER + ")");
+    private static final Pattern PACKAGE_QUALIFIER = Pattern.compile("\\b(?:[a-z_][\\w$]*\\.)+(?=[A-Z])");
+    private static final Pattern METHOD_PATTERN_PARTS = Pattern.compile("(\\S+)\\s+(\\S+?)\\s*\\((.*)\\)");
     private static final Set<String> NON_CALL_KEYWORDS = new HashSet<>(Arrays.asList(
             "assert", "case", "catch", "do", "else", "for", "if", "return", "switch", "synchronized", "throw",
             "try", "while", "yield"));
@@ -81,6 +83,21 @@ public class InlineMethodCalls extends Recipe {
     Set<String> classpathFromResources;
 
     String displayName = "Inline method calls";
+
+    @Override
+    public String getInstanceNameSuffix() {
+        String simplified = PACKAGE_QUALIFIER.matcher(methodPattern).replaceAll("").replace('$', '.');
+        Matcher parts = METHOD_PATTERN_PARTS.matcher(simplified);
+        if (!parts.matches()) {
+            return format("to `%s`", simplified);
+        }
+        String type = parts.group(1);
+        String method = parts.group(2);
+        String parameters = parts.group(3);
+        return "<constructor>".equals(method) ?
+                format("to `new %s(%s)`", type, parameters) :
+                format("to `%s#%s(%s)`", type, method, parameters);
+    }
 
     String description = "Inline method calls using a template replacement pattern. " +
                 "Supports both method invocations and constructor calls, with optional imports.";
