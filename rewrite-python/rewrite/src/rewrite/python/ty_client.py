@@ -430,6 +430,13 @@ class TyTypesClient:
                             descriptor.get('moduleName') or '', []).append(type_id)
         return result
 
+    def get_library_api(self, roots: List[str]) -> Optional[Dict[str, Any]]:
+        """Return public symbols with type IDs scoped to this extraction."""
+        if not self._initialized:
+            return None
+        return self._send_request("getLibraryApi", {"roots": roots, "includeDisplay": False},
+                                  timeout=60)
+
     @property
     def is_available(self) -> bool:
         """Check if the ty-types process is available and initialized."""

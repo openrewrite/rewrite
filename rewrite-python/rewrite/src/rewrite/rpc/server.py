@@ -927,10 +927,8 @@ def _enumerate_artifact(artifact: str, root: str, client, by_fqn: Dict[str, Any]
     plus a synthetic per-module class carrying its module-level functions and
     constants (see ``PythonTypeMapping.module_type``).
 
-    ty has no module enumeration, so walk the package's own .py/.pyi, run the
-    per-file type extraction, and keep the classLiteral descriptors whose module
-    is the package's own — mapping each via the classLiteral branch of
-    PythonTypeMapping, which builds a full class (supertypes, methods, members).
+    Per-file attribution includes referenced classes in its registry. Filter
+    by defining module so the listed definitions reflect the selected sources.
 
     ``processed_ids`` holds ty's session-stable type ids already enumerated. ty
     deduplicates descriptors across a session and back-fills them into later
@@ -1099,6 +1097,50 @@ def _resolve_dist_artifacts(name: str, version: str, site_packages: Path) -> Lis
     return own
 
 
+def _enumerate_library_api(artifacts: List[str], root: str, client) -> Dict[str, Any]:
+    from rewrite.java import JavaType
+    from rewrite.python.type_mapping import PythonTypeMapping
+
+    # Keep RECORD files as individual roots so a shared namespace stays scoped to the wheel.
+    files = []
+    for artifact in artifacts:
+        path = Path(artifact)
+        files.extend(_artifact_files(path) if path.is_dir() else [artifact])
+    roots = []
+    sources = {}
+    for fp in files:
+        if not os.path.isfile(fp) or (fp.endswith('.py') and os.path.isfile(fp + 'i')):
+            continue
+        module = _module_name(fp, root)
+        if 'tests' in module.split('.'):
+            continue
+        roots.append(fp)
+        package, sep, rest = module.partition('.')
+        sources[package.removesuffix('-stubs') + sep + rest] = Path(fp)
+    if not roots:
+        return {}
+
+    api = client.get_library_api(roots)
+    if api is None:
+        raise RuntimeError("ty-types did not return the dependency's library API")
+    mapping = PythonTypeMapping.from_type_registry(api['types'])
+    by_fqn: Dict[str, Any] = {}
+    for tid, descriptor in mapping._type_registry.items():
+        if descriptor.get('kind') != 'classLiteral':
+            continue
+        java_type = mapping._resolve_type(tid)
+        if not isinstance(java_type, JavaType.Class):
+            continue
+        fqn = java_type.fully_qualified_name
+        existing = by_fqn.get(fqn)
+        if fqn and (existing is None or _richness(java_type) > _richness(existing)):
+            by_fqn[fqn] = java_type
+
+    for module_type in mapping.library_module_types(api['modules'], sources):
+        by_fqn.setdefault(module_type.fully_qualified_name, module_type)
+    return by_fqn
+
+
 def _build_exported_types_data(own_artifacts: List[str], root: str, virtual_env: Optional[str],
                                stdlib: Optional[Path],
                                python_version: Optional[str] = None) -> List[dict]:
@@ -1133,9 +1175,12 @@ def _build_exported_types_data(own_artifacts: List[str], root: str, virtual_env:
             except (ImportError, RuntimeError):
                 client = None
             if client is not None and client.is_available:
-                processed_ids: Set[int] = set()  # ty type ids are per-session
-                for artifact in own_artifacts:
-                    _enumerate_artifact(artifact, root, client, by_fqn, processed_ids)
+                if stdlib is None:
+                    by_fqn = _enumerate_library_api(own_artifacts, root, client)
+                else:
+                    processed_ids: Set[int] = set()
+                    for artifact in own_artifacts:
+                        _enumerate_artifact(artifact, root, client, by_fqn, processed_ids)
         finally:
             if client is not None:
                 client.shutdown()
