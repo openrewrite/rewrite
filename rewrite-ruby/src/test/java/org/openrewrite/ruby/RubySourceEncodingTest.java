@@ -102,6 +102,32 @@ class RubySourceEncodingTest {
     }
 
     @Test
+    void preservesAFileContainingOnlyAByteOrderMark() {
+        byte[] bytes = {(byte) 0xef, (byte) 0xbb, (byte) 0xbf};
+        SourceFile cu = parse(bytes, new InMemoryExecutionContext(t -> {}));
+        assertThat(cu).isInstanceOf(Rb.CompilationUnit.class);
+        assertThat(cu.isCharsetBomMarked()).isTrue();
+        assertThat(cu.printAllAsBytes()).isEqualTo(bytes);
+    }
+
+    @Test
+    void magicEncodingCanOverrideUtf8BomWithoutChangingItsBytes() {
+        String source = "# coding: cp932\n名前 = \"日本語\"\nputs 名前\n";
+        byte[] body = source.getBytes(Charset.forName("windows-31j"));
+        byte[] bytes = new byte[body.length + 3];
+        bytes[0] = (byte) 0xef;
+        bytes[1] = (byte) 0xbb;
+        bytes[2] = (byte) 0xbf;
+        System.arraycopy(body, 0, bytes, 3, body.length);
+        SourceFile cu = parse(bytes, new InMemoryExecutionContext(t -> {}));
+        assertThat(cu).isInstanceOf(Rb.CompilationUnit.class);
+        assertThat(cu.getCharset()).isEqualTo(Charset.forName("windows-31j"));
+        assertThat(cu.isCharsetBomMarked()).isTrue();
+        assertThat(cu.printAll()).isEqualTo("\ufeff" + source);
+        assertThat(cu.printAllAsBytes()).isEqualTo(bytes);
+    }
+
+    @Test
     void byteOrderMarkOverridesADifferentContextCharset() {
         String source = "\ufeffputs \"日本語\"\n";
         byte[] bytes = source.getBytes(StandardCharsets.UTF_8);
