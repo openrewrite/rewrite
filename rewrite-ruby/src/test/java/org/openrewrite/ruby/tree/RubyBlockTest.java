@@ -16,7 +16,10 @@
 package org.openrewrite.ruby.tree;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.marker.Semicolon;
 import org.openrewrite.ruby.RubyVisitor;
 import org.openrewrite.test.RewriteTest;
 
@@ -37,6 +40,29 @@ public class RubyBlockTest implements RewriteTest {
      * we simply store the statements in a statement list on {@link org.openrewrite.ruby.tree.Rb.CompilationUnit}.
      * Otherwise, this just doesn't match the syntax we expect of blocks as they can occur elsewhere.
      */
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "items.each { |arg; local| local = arg; puts local }",
+      "items.each { |; local| local = 1; puts local }",
+      "items.each do |arg ; first, second| first = arg; second = first; puts second end",
+      "items.each { |(key, value); local| local = value; puts key, local }",
+      "items.each { |*args; local| local = args; puts local }"
+    })
+    void blockLocalParameters(String source) {
+        rewriteRun(
+          ruby(source, spec -> spec.afterRecipe(cu -> new RubyVisitor<Integer>() {
+              @Override
+              public J visitBlock(Rb.Block block, Integer p) {
+                  assertThat(block.getPadding().getParameters()).isNotNull();
+                  assertThat(block.getPadding().getParameters().getPadding().getElements())
+                    .filteredOn(parameter -> parameter.getMarkers().findFirst(Semicolon.class).isPresent())
+                    .hasSize(1);
+                  return super.visitBlock(block, p);
+              }
+          }.visit(cu, 0)))
+        );
+    }
+
     @Test
     void topLevelBlock() {
         rewriteRun(
