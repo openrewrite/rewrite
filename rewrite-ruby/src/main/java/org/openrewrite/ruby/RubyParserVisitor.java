@@ -1530,10 +1530,17 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         // `x[i]` is an index, but `x&.[](i)` is an ordinary call to the same method
         if ("[]".equals(name) && node.receiver != null && written("[", node.receiver)) {
             Space prefix = prefix(node);
+            if (node.block != null) {
+                Expression receiver = convertExpression(node.receiver);
+                return new J.MethodInvocation(randomId(), prefix, Markers.EMPTY.add(new BracketCall(randomId())),
+                        padRight(receiver, EMPTY), null,
+                        new J.Identifier(randomId(), EMPTY, Markers.EMPTY, emptyList(), name, null, null),
+                        callArguments(node.arguments, node.block, true), null);
+            }
             return arrayAccess(prefix, node.receiver,
                     node.arguments == null ? new Nodes.Node[0] : node.arguments.arguments);
         }
-        if ("[]=".equals(name) && node.receiver != null && node.arguments != null) {
+        if ("[]=".equals(name) && node.receiver != null && node.arguments != null && written("[", node.receiver)) {
             return indexAssignment(node);
         }
         if (node.isAttributeWrite() && node.receiver != null && name.endsWith("=") &&
@@ -1715,9 +1722,19 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
             operator = "not";
             markers = markers.add(new EnglishOperator(randomId()));
         }
+        Space beforeOperator = sourceBefore(operator);
+        Expression operand;
+        // Prism omits a ParenthesesNode for `not(value)` but keeps one for `not (value)`.
+        int next = indexOfNextNonWhitespace(cursor);
+        if ("not".equals(operator) && next < charStart(node.receiver) && source.startsWith("(", next)) {
+            Space beforeParentheses = sourceBefore("(");
+            operand = new J.Parentheses<>(randomId(), beforeParentheses, Markers.EMPTY,
+                    padRight(convertExpression(node.receiver), sourceBefore(")")));
+        } else {
+            operand = convertExpression(node.receiver);
+        }
         return new J.Unary(randomId(), prefix, markers,
-                padLeft(sourceBefore(operator), UNARY_OPERATORS.get(name)),
-                convertExpression(node.receiver), null);
+                padLeft(beforeOperator, UNARY_OPERATORS.get(name)), operand, null);
     }
 
     private boolean isInfixOperator(Nodes.CallNode node, String name) {
@@ -1869,6 +1886,12 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
      */
     private JContainer<Expression> callArguments(Nodes.@Nullable ArgumentsNode arguments,
                                                  Nodes.@Nullable Node block) {
+        return callArguments(arguments, block, false);
+    }
+
+    private JContainer<Expression> callArguments(Nodes.@Nullable ArgumentsNode arguments,
+                                                 Nodes.@Nullable Node block, boolean bracketed) {
+        String closing = bracketed ? "]" : ")";
         List<Nodes.Node> args = new ArrayList<>();
         if (arguments != null) {
             addAll(args, arguments.arguments);
@@ -1886,10 +1909,10 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
             // A `(` that starts exactly where the arguments start belongs to the first argument
             // (`print ("x")`), not to the call. With no arguments at all, only a `(` on the same
             // line is an empty argument list; one on the next line starts its own expression.
-            boolean parens = source.startsWith("(", cursor) &&
+            boolean parens = bracketed || source.startsWith("(", cursor) &&
                              (arguments == null ? sameLineAs(nameEnd) : cursor < charStart(arguments));
             if (parens) {
-                skip("(");
+                skip(bracketed ? "[" : "(");
                 parenthesized.set(Boolean.TRUE);
             } else {
                 markers.set(markers.get().add(new OmitParentheses(randomId())));
@@ -1899,7 +1922,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
             for (int i = 0; i < args.size(); i++) {
                 Expression arg = convertExpression(args.get(i));
                 mapped.add(padRight(arg, i == args.size() - 1 ?
-                        maybeTrailingComma(markers, parens ? ")" : null) : sourceBefore(",")));
+                        maybeTrailingComma(markers, parens ? closing : null) : sourceBefore(",")));
             }
 
             if (mapped.isEmpty()) {
@@ -1909,7 +1932,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
                     }
                 } else {
                     mapped = new ArrayList<>(singletonList(padRight(
-                            (Expression) new J.Empty(randomId(), EMPTY, Markers.EMPTY), sourceBefore(")"))));
+                            (Expression) new J.Empty(randomId(), EMPTY, Markers.EMPTY), sourceBefore(closing))));
                 }
             }
 

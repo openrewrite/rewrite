@@ -55,6 +55,10 @@ class RubySerializationTest {
       "class Box < Base\n  def initialize(x, y = 1, *rest, k:, **opts)\n    @x = x.call(y)\n  end\nend\n",
       "for head, (item, *rest), last in rows\n  puts rest\nend\n",
       "for item, in rows; puts item; end\n",
+      "not( true )\n",
+      "box[1] { |item| item }\n",
+      "box[1, &block]\n",
+      "box.[]=(1, 2) { |item| item }\n",
       "def each(&block)\n  @items.each(&block)\nend\n",
       "def self::echo(value); value; end\n",
       "def self :: echo(value) = value\n",
@@ -92,6 +96,23 @@ class RubySerializationTest {
         SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
         assertThat(read.printAll()).isEqualTo(source);
         assertThat(localMarkers(read)).isEqualTo(localMarkers(parsed));
+    }
+
+    @Test
+    void bracketCallRetainsEditableChildrenAndBindingsAfterSerialization() throws Exception {
+        String source = "box[old_api()] { |item| old_api(item) }\n";
+        SourceFile parsed = RubyParser.builder().build().parse(source).findFirst().orElseThrow();
+        assertThat(parsed).isInstanceOf(Rb.CompilationUnit.class);
+        SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
+        assertThat(read.printAll()).isEqualTo(source);
+        assertThat(localMarkers(read)).isEqualTo(localMarkers(parsed));
+        SourceFile edited = (SourceFile) new RubyIsoVisitor<Integer>() {
+            @Override public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, Integer p) {
+                J.MethodInvocation m = super.visitMethodInvocation(call, p);
+                return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+            }
+        }.visitNonNull(read, 0);
+        assertThat(edited.printAll()).isEqualTo(source.replace("old_api", "new_api"));
     }
 
     @Test

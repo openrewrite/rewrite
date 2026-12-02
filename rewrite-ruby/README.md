@@ -89,6 +89,7 @@ Markers from `org.openrewrite.java.marker` are reused rather than duplicated: `S
 | Unary expression | `J.Unary` | `!flag`, `-x`, `~bits` |
 | Assignment | `J.Assignment` | `x = 1`, `@x = 1` |
 | Compound assignment | `J.AssignmentOperation` | `x += 1` |
+| Bracket call with block | `J.MethodInvocation` + `BracketCall` | `a[0] { ... }`, `a[0, &block]` |
 | Index access | `J.ArrayAccess` | `a[0]`, `h[:k]` |
 | Constant path | `J.MemberReference` | `Foo::Bar`, `::TopLevel` |
 | Attribute access | `J.FieldAccess` | `obj.attr = 1` |

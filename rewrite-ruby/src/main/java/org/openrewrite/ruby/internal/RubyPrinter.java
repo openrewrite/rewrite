@@ -1341,20 +1341,24 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
         @Override
         public J visitMethodInvocation(J.MethodInvocation method, PrintOutputCapture<P> p) {
             beforeSyntax(method, Space.Location.METHOD_INVOCATION_PREFIX, p);
-            String suffix = (method.getMarkers().findFirst(SafeNavigation.class).isPresent() ? "&" : "") +
+            boolean bracketed = method.getSelect() != null && "[]".equals(method.getSimpleName()) &&
+                    method.getMarkers().findFirst(BracketCall.class).isPresent();
+            String suffix = bracketed ? "" : (method.getMarkers().findFirst(SafeNavigation.class).isPresent() ? "&" : "") +
                             (method.getMarkers().findFirst(Colon2.class).isPresent() ? "::" : ".");
             visitRightPadded(method.getPadding().getSelect(),
                     JRightPadded.Location.METHOD_SELECT, suffix, p);
             // `Foo.()` writes no message, but a recipe that renamed it has to write the new one
-            if (!method.getMarkers().findFirst(ImplicitCall.class).isPresent() ||
-                !"call".equals(method.getSimpleName())) {
+            if (!bracketed && (!method.getMarkers().findFirst(ImplicitCall.class).isPresent() ||
+                !"call".equals(method.getSimpleName()))) {
                 visit(method.getName(), p);
             }
 
             JContainer<Expression> args = method.getPadding().getArguments();
             AtomicReference<Rb.Block> blockArg = new AtomicReference<>();
             args = withoutBlock(args, blockArg);
-            if (omitImplicitValue || args.getMarkers().findFirst(OmitParentheses.class).isPresent()) {
+            if (bracketed) {
+                visitContainer("[", args, JContainer.Location.METHOD_INVOCATION_ARGUMENTS, ",", "]", p);
+            } else if (omitImplicitValue || args.getMarkers().findFirst(OmitParentheses.class).isPresent()) {
                 visitContainer("", args, JContainer.Location.METHOD_INVOCATION_ARGUMENTS, ",", "", p);
             } else {
                 visitContainer("(", args, JContainer.Location.METHOD_INVOCATION_ARGUMENTS, ",", ")", p);
