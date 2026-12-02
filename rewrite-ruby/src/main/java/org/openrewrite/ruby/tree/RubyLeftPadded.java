@@ -29,6 +29,7 @@ public class RubyLeftPadded {
         OPEN_EIGENCLASS_IDENTIFIER(RubySpace.Location.OPEN_EIGENCLASS_IDENTIFIER_PREFIX),
         PATTERN_BINDING_NAME(RubySpace.Location.PATTERN_BINDING_NAME_PREFIX),
         PATTERN_GUARD_CONDITION(RubySpace.Location.PATTERN_GUARD_CONDITION_PREFIX),
+        RESCUE_REFERENCE(RubySpace.Location.RESCUE_REFERENCE_PREFIX),
         SUB_ARRAY_LENGTH_PREFIX(RubySpace.Location.SUB_ARRAY_LENGTH_PREFIX);
 
         private final RubySpace.Location beforeLocation;

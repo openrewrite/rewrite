@@ -18,6 +18,10 @@ package org.openrewrite.ruby;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.ruby.marker.ImplicitValue;
+import org.openrewrite.ruby.internal.PrismSource;
+import org.openrewrite.ruby.internal.RubyLocalBindings;
+import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import org.openrewrite.ruby.marker.LocalScope;
 import org.openrewrite.ruby.marker.LocalVariableBinding;
 import org.openrewrite.ruby.tree.Rb;
@@ -179,9 +183,23 @@ class RubyLocalBindingsTest {
     }
 
     @Test
-    void unrepresentedCompilerOccurrencesMakeCoverageIncomplete() {
-        View v = inspect("obj = Object\nclass obj::Inner\nend\n");
-        assertThat(v.root().getUnresolvedReferences()).isEqualTo(1);
+    void qualifiedClassNamespaceCompletesCompilerCoverage() {
+        View v = view("obj = Object\nclass obj::Inner\nend\n");
+        assertThat(v.named("obj")).extracting(LocalVariableBinding::getRole)
+          .containsExactly(LocalVariableBinding.Role.Write, LocalVariableBinding.Role.Read);
+        assertThat(v.ids("obj")).hasSize(1);
+    }
+
+    @Test
+    void unrepresentedCompilerOccurrencesStillMakeCoverageIncomplete() {
+        String source = "value = 1\nvalue\n";
+        RubyLocalBindings omitted = new RubyLocalBindings(StandardCharsets.UTF_8);
+        omitted.expect(RubyParser.parse(Path.of("coverage.rb"), new PrismSource(source, StandardCharsets.UTF_8)).value);
+        Rb.CompilationUnit parsed = (Rb.CompilationUnit) RubyParser.builder().build().parse(source).findFirst().orElseThrow();
+        // A parser path that fails to bind either occurrence must fail closed, even though the
+        // complete parser now represents every occurrence in the former regression fixture.
+        assertThat(omitted.finish(parsed).getMarkers().findFirst(LocalScope.class).orElseThrow().getUnresolvedReferences())
+          .isEqualTo(2);
     }
 
     @Test

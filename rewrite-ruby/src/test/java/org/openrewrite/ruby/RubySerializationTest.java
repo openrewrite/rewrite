@@ -58,7 +58,9 @@ class RubySerializationTest {
       "def visit(node)\n  yield node\nend\n",
       "def pairs\n  yield [1, 2], :a, \"#{x}\", *rest, k: 1\nend\n",
       "def chained\n  yield(a + b)\nend\n",
-      "items.each { |arg| puts(<<~A, <<~B) }\n  #{arg}\nA\n  #{call(arg)}\nB\n"
+      "items.each { |arg| puts(<<~A, <<~B) }\n  #{arg}\nA\n  #{call(arg)}\nB\n",
+      "namespace = Module.new; class namespace::C; end\n",
+      "begin; work; rescue Error, Other => receiver().error; handle; end\n"
     })
     void survivesSerialization(String source) throws Exception {
         SourceFile parsed = RubyParser.builder().build().parse(source).findFirst().orElseThrow();
@@ -110,6 +112,35 @@ class RubySerializationTest {
         assertThat(edited.printAll()).isEqualTo(source.replace("session:", "session: current_session()"));
     }
 
+    @Test
+    void executableHeadersRetainBindingsAndEditableChildrenAfterSerialization() throws Exception {
+        String source = "namespace = Module.new; class namespace::C; end\ntarget = Object.new; begin; work; rescue => target&.error; handle; end\n";
+        SourceFile parsed = RubyParser.builder().build().parse(source).findFirst().orElseThrow();
+        SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
+        assertThat(read.printAll()).isEqualTo(source);
+        assertThat(localMarkers(read)).isEqualTo(localMarkers(parsed));
+        SourceFile edited = (SourceFile) new RubyIsoVisitor<Integer>() {
+            @Override public J.Identifier visitIdentifier(J.Identifier id, Integer p) {
+                J.Identifier i = super.visitIdentifier(id, p);
+                return i.getMarkers().findAll(LocalVariableBinding.class).stream().anyMatch(b -> b.getName().equals("target")) ?
+                  i.withSimpleName("receiver") : i;
+            }
+        }.visitNonNull(read, 0);
+        assertThat(edited.printAll()).isEqualTo(source.replace("target", "receiver"));
+    }
+
+    @Test
+    void oldRescuePayloadWithoutClausesStillDeserializes() throws Exception {
+        String source = "begin; work; rescue Error => e; handle(e); end\n";
+        SourceFile parsed = RubyParser.builder().build().parse(source).findFirst().orElseThrow();
+        byte[] oldPayload = MAPPER.writeValueAsBytes(parsed);
+        String json = new String(oldPayload, java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(json).contains("\"clauses\":null");
+        SourceFile read = MAPPER.readValue(json.replace(",\"clauses\":null", ""), SourceFile.class);
+        assertThat(read.printAll()).isEqualTo(source);
+        assertThat(localMarkers(read)).isEqualTo(localMarkers(parsed));
+    }
+
     private static Map<UUID, Marker> localMarkers(SourceFile source) {
         Map<UUID, Marker> markers = new LinkedHashMap<>();
         new RubyVisitor<Integer>() {
@@ -140,6 +171,14 @@ class RubySerializationTest {
                     public PotentialCreator findDefaultCreator(MapperConfig<?> config, AnnotatedClass valueClass,
                                                                List<PotentialCreator> declaredConstructors,
                                                                List<PotentialCreator> declaredFactories) {
+                        // Explicit creators (including the compatibility constructor for rescue)
+                        // take precedence over the fallback used by LST tree types without one.
+                        for (PotentialCreator creator : declaredConstructors) {
+                            if (((Constructor<?>) creator.creator().getAnnotated())
+                              .isAnnotationPresent(com.fasterxml.jackson.annotation.JsonCreator.class)) {
+                                return null;
+                            }
+                        }
                         PotentialCreator widest = null;
                         int count = 0;
                         for (PotentialCreator creator : declaredConstructors) {

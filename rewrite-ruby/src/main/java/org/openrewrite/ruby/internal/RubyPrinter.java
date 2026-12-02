@@ -247,6 +247,14 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
     }
 
     @Override
+    public J visitQualifiedClass(Rb.QualifiedClass qualifiedClass, PrintOutputCapture<P> p) {
+        beforeSyntax(qualifiedClass, RubySpace.Location.QUALIFIED_CLASS_PREFIX, p);
+        visit(qualifiedClass.getDeclaration(), p);
+        afterSyntax(qualifiedClass, p);
+        return qualifiedClass;
+    }
+
+    @Override
     public J visitClassMethod(Rb.ClassMethod method, PrintOutputCapture<P> p) {
         beforeSyntax(method, RubySpace.Location.CLASS_METHOD_PREFIX, p);
         p.append("def");
@@ -589,11 +597,14 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             p.append("begin");
         }
 
-        J.Try aTry = rescue.getTry();
+        J.Try aTry = rescue.getGuardedTry();
         visitSpace(aTry.getPrefix(), Space.Location.TRY_PREFIX, p);
         visitMarkers(aTry.getMarkers(), p);
         visit(aTry.getBody(), p);
 
+        if (rescue.getClauses() != null) {
+            visit(rescue.getClauses(), p);
+        }
         for (J.Try.Catch aCatch : aTry.getCatches()) {
             visitSpace(aCatch.getPrefix(), Space.Location.CATCH_PREFIX, p);
             visitMarkers(aCatch.getMarkers(), p);
@@ -644,6 +655,18 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
 
         afterSyntax(rescue, p);
         return rescue;
+    }
+
+    @Override
+    public J visitRescueClause(Rb.RescueClause clause, PrintOutputCapture<P> p) {
+        beforeSyntax(clause, RubySpace.Location.RESCUE_CLAUSE_PREFIX, p);
+        p.append("rescue");
+        visitSpace(clause.getTypesPrefix(), RubySpace.Location.RESCUE_TYPES_PREFIX, p);
+        visit(clause.getExceptionTypes(), p);
+        visitLeftPadded("=>", clause.getPadding().getReference(), RubyLeftPadded.Location.RESCUE_REFERENCE, p);
+        visit(clause.getBody(), p);
+        afterSyntax(clause, p);
+        return clause;
     }
 
     @Override
@@ -1150,6 +1173,12 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
         public J visitClassDeclaration(J.ClassDeclaration classDecl, PrintOutputCapture<P> p) {
             beforeSyntax(classDecl, Space.Location.CLASS_DECLARATION_PREFIX, p);
             p.append("class");
+            Rb.QualifiedClass qualified = getCursor().firstEnclosing(Rb.QualifiedClass.class);
+            if (qualified != null && qualified.getDeclaration().getId().equals(classDecl.getId())) {
+                RubyPrinter.this.visit(qualified.getNamespace(), p);
+                RubyPrinter.this.visitSpace(qualified.getBeforeColon2(), RubySpace.Location.QUALIFIED_CLASS_NAMESPACE_SUFFIX, p);
+                p.append("::");
+            }
             visit(classDecl.getName(), p);
             visitLeftPadded("<", classDecl.getPadding().getExtends(), JLeftPadded.Location.EXTENDS, p);
             visit(classDecl.getBody(), p);
@@ -1425,10 +1454,20 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
         }
 
         @Override
+        public J visitMultiCatch(J.MultiCatch multiCatch, PrintOutputCapture<P> p) {
+            beforeSyntax(multiCatch, Space.Location.LANGUAGE_EXTENSION, p);
+            RubyPrinter.this.visitRightPadded(multiCatch.getPadding().getAlternatives(),
+                    RubyRightPadded.Location.RESCUE_TYPE_SUFFIX, ",", p);
+            afterSyntax(multiCatch, p);
+            return multiCatch;
+        }
+
+        @Override
         public J visitFieldAccess(J.FieldAccess fieldAccess, PrintOutputCapture<P> p) {
             beforeSyntax(fieldAccess, Space.Location.FIELD_ACCESS_PREFIX, p);
             visit(fieldAccess.getTarget(), p);
-            visitLeftPadded(fieldAccess.getMarkers().findFirst(SafeNavigation.class).isPresent() ? "&." : ".",
+            visitLeftPadded(fieldAccess.getMarkers().findFirst(SafeNavigation.class).isPresent() ? "&." :
+                    fieldAccess.getMarkers().findFirst(Colon2.class).isPresent() ? "::" : ".",
                     fieldAccess.getPadding().getName(), JLeftPadded.Location.FIELD_ACCESS_NAME, p);
             afterSyntax(fieldAccess, p);
             return fieldAccess;
