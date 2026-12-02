@@ -331,21 +331,26 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
      */
     private int indexOfHeredocTerminator(int from, String id, boolean indentable) {
         for (int lineStart = from; lineStart <= source.length(); ) {
-            int candidate = lineStart;
-            if (indentable) {
-                while (candidate < source.length() &&
-                       (source.charAt(candidate) == ' ' || source.charAt(candidate) == '\t')) {
-                    candidate++;
-                }
+            int newline = source.indexOf('\n', lineStart);
+            int lineEnd = newline < 0 ? source.length() : newline;
+            if (lineEnd > lineStart && source.charAt(lineEnd - 1) == '\r') {
+                lineEnd--;
             }
-            if (source.startsWith(id, candidate)) {
-                int after = candidate + id.length();
-                if (after >= source.length() || source.charAt(after) == '\n' ||
-                    (source.charAt(after) == '\r' && source.startsWith("\r\n", after))) {
+            // Match from the end of the line: quoted identifiers may themselves begin with
+            // whitespace (or be empty), so skipping indentation first would consume the id.
+            int candidate = lineEnd - id.length();
+            if (candidate >= lineStart && source.startsWith(id, candidate)) {
+                int prefixEnd = lineStart;
+                if (indentable) {
+                    while (prefixEnd < candidate &&
+                           (source.charAt(prefixEnd) == ' ' || source.charAt(prefixEnd) == '\t')) {
+                        prefixEnd++;
+                    }
+                }
+                if (prefixEnd == candidate) {
                     return candidate;
                 }
             }
-            int newline = source.indexOf('\n', lineStart);
             if (newline < 0) {
                 break;
             }
@@ -750,9 +755,15 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         if (i < text.length() && (text.charAt(i) == '~' || text.charAt(i) == '-')) {
             i++;
         }
-        char quote = 0;
         if (i < text.length() && (text.charAt(i) == '"' || text.charAt(i) == '\'' || text.charAt(i) == '`')) {
-            quote = text.charAt(i++);
+            char quote = text.charAt(i++);
+            // Prism has already recognized the string node. Quoted heredoc identifiers allow
+            // any characters except the matching quote and a newline, including an empty id.
+            while (i < text.length() && text.charAt(i) != quote &&
+                   text.charAt(i) != '\r' && text.charAt(i) != '\n') {
+                i++;
+            }
+            return i == text.length() - 1 && text.charAt(i) == quote;
         }
         int idStart = i;
         while (i < text.length() && (Character.isLetterOrDigit(text.charAt(i)) || text.charAt(i) == '_')) {
@@ -761,7 +772,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         if (i == idStart) {
             return false;
         }
-        return quote == 0 ? i == text.length() : i == text.length() - 1 && text.charAt(i) == quote;
+        return i == text.length();
     }
 
     private Rb.Heredoc heredoc(Nodes.Node node) {
