@@ -22,6 +22,7 @@ import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
 
 class ReplaceConstantTest implements RewriteTest {
@@ -152,5 +153,12 @@ class ReplaceConstantTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void instanceName() {
+        assertThat(new ReplaceConstant(
+          "org.testcontainers.containers.localstack.LocalStackContainer$Service", "EC2", "\"ec2\"").getInstanceName())
+          .isEqualTo("Replace constant with literal value `LocalStackContainer.Service.EC2`");
     }
 }

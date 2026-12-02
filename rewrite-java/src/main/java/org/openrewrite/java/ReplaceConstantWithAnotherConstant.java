@@ -27,12 +27,14 @@ import org.openrewrite.marker.Markers;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyList;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ReplaceConstantWithAnotherConstant extends Recipe {
+    private static final Pattern PACKAGE_QUALIFIER = Pattern.compile("^(?:[a-z_][\\w$]*\\.)+(?=[A-Z])");
 
     @Option(displayName = "Fully qualified name of the constant to replace",
             example = "org.springframework.http.MediaType.APPLICATION_JSON_VALUE")
@@ -43,6 +45,16 @@ public class ReplaceConstantWithAnotherConstant extends Recipe {
     String fullyQualifiedConstantName;
 
     String displayName = "Replace constant with another constant";
+
+    @Override
+    public String getInstanceNameSuffix() {
+        return String.format("`%s` to `%s`",
+                withoutPackage(existingFullyQualifiedConstantName), withoutPackage(fullyQualifiedConstantName));
+    }
+
+    private static String withoutPackage(String fullyQualifiedName) {
+        return PACKAGE_QUALIFIER.matcher(fullyQualifiedName).replaceFirst("").replace('$', '.');
+    }
 
     String description = "Replace a constant with another constant, adding/removing import on class if needed.";
 

@@ -2431,4 +2431,11 @@ class ChangeManagedDependencyGroupIdAndArtifactIdTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void instanceName() {
+        assertThat(new ChangeManagedDependencyGroupIdAndArtifactId(
+          "javax.activation", "javax.activation-api", "jakarta.activation", null, null).getInstanceName())
+          .isEqualTo("Change Maven managed dependency groupId, artifactId and optionally the version `javax.activation:javax.activation-api`");
+    }
 }

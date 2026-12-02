@@ -60,6 +60,11 @@ public class RemoveMethodThrows extends Recipe {
 
     String displayName = "Remove elements from a method declaration `throws` clause";
 
+    @Override
+    public String getInstanceNameSuffix() {
+        return String.format("`%s` from `%s`", exceptionTypePattern, methodPattern);
+    }
+
     String description = "Remove specific, or all exceptions from a method declaration `throws` clause.";
 
     @Override
