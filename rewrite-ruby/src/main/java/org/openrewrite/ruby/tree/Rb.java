@@ -37,6 +37,7 @@ import java.lang.ref.SoftReference;
 import java.lang.ref.WeakReference;
 import java.nio.charset.Charset;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -824,6 +825,46 @@ public interface Rb extends J {
             return v.visitBreak(this, p);
         }
 
+        @Override
+        public CoordinateBuilder.Statement getCoordinates() {
+            return new CoordinateBuilder.Statement(this);
+        }
+    }
+
+    /**
+     * A class whose namespace is an expression, for example {@code class owner::Child}.
+     * The ordinary class declaration retains the terminal name and body, so class visitors
+     * still see it; the namespace is evaluated outside the class's lexical scope.
+     */
+    @Value
+    @With
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    class QualifiedClass implements Rb, Statement, TypedTree {
+        @EqualsAndHashCode.Include
+        UUID id;
+        Space prefix;
+        Markers markers;
+        Expression namespace;
+        Space beforeColon2;
+        J.ClassDeclaration declaration;
+
+        @Override
+        public @Nullable JavaType getType() {
+            return declaration.getType();
+        }
+
+        @SuppressWarnings("unchecked")
+        @Override
+        public QualifiedClass withType(@Nullable JavaType type) {
+            return withDeclaration(declaration.withType(type));
+        }
+
+        @Override
+        public <P> J acceptRuby(RubyVisitor<P> v, P p) {
+            return v.visitQualifiedClass(this, p);
+        }
+
+        @Transient
         @Override
         public CoordinateBuilder.Statement getCoordinates() {
             return new CoordinateBuilder.Statement(this);
@@ -1990,7 +2031,6 @@ public interface Rb extends J {
 
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
     @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
-    @AllArgsConstructor
     final class Rescue implements Rb, Statement {
         @Getter
         @With
@@ -2007,31 +2047,111 @@ public interface Rb extends J {
 
         J.Try tryBlock;
 
+        J.@Nullable Block elseClause;
+
         /**
-         * A Java try block contains most of the functionality of a Ruby rescue block,
-         * including the guarded statements after begin, rescue clauses (equivalent to
-         * catch and multi-catch), and the ensure clause (equivalent to finally). The else
-         * block in Ruby is the only thing that has no corollary in Java, and is represented
-         * separately here.
-         *
-         * @return The "try" part of the rescue statement.
+         * Native clauses are present when Ruby binds an exception to an expression such as
+         * {@code object.error} or {@code slots[index]}. The guarded try then has no Java catches.
+         * A null value retains the original Java-backed representation of ordinary rescues.
          */
+        @Getter
+        @Nullable
+        List<RescueClause> clauses;
+
+        public Rescue(UUID id, Space prefix, Markers markers, J.Try tryBlock, J.@Nullable Block elseClause) {
+            this(id, prefix, markers, tryBlock, elseClause, null);
+        }
+
+        @JsonCreator
+        public Rescue(UUID id, Space prefix, Markers markers, J.Try tryBlock,
+                      J.@Nullable Block elseClause, @Nullable List<RescueClause> clauses) {
+            this.id = id;
+            this.prefix = prefix;
+            this.markers = markers;
+            this.tryBlock = clauses == null ? tryBlock : tryBlock.withCatches(emptyList());
+            this.elseClause = elseClause;
+            this.clauses = clauses;
+        }
+
+        /**
+         * Compatibility view of the guarded body, handlers and ensure clause. Java's parameter
+         * model cannot represent a Ruby assignment target, so a complex target is opaque in this
+         * view. Visitors use {@link #getClauses()} to reach its actual expression tree.
+         */
+        @Transient
         public Try getTry() {
+            if (clauses == null) {
+                return tryBlock;
+            }
+            List<J.Try.Catch> catches = new ArrayList<>(clauses.size());
+            for (RescueClause clause : clauses) {
+                catches.add(clause.asJavaCatch());
+            }
+            return tryBlock.withCatches(catches);
+        }
+
+        /**
+         * Update the legacy view without discarding an unchanged complex target. A new complex
+         * target must be supplied through {@link RescueClause#withReference(Expression)}.
+         */
+        public Rescue withTry(Try replacement) {
+            if (clauses == null) {
+                return tryBlock == replacement ? this : new Rescue(id, prefix, markers, replacement, elseClause);
+            }
+            List<RescueClause> updated = new ArrayList<>(replacement.getCatches().size());
+            for (J.Try.Catch c : replacement.getCatches()) {
+                RescueClause prior = null;
+                for (RescueClause clause : clauses) {
+                    if (clause.getId().equals(c.getId())) {
+                        prior = clause;
+                        break;
+                    }
+                }
+                updated.add(RescueClause.fromJavaCatch(c, prior));
+            }
+            boolean unchanged = updated.size() == clauses.size();
+            for (int i = 0; unchanged && i < updated.size(); i++) {
+                unchanged = updated.get(i) == clauses.get(i);
+            }
+            J.Try guarded = tryBlock.withId(replacement.getId()).withPrefix(replacement.getPrefix())
+                    .withMarkers(replacement.getMarkers()).withBody(replacement.getBody());
+            guarded = guarded.getPadding().withResources(replacement.getPadding().getResources());
+            guarded = guarded.getPadding().withFinally(replacement.getPadding().getFinally());
+            return withGuardedTry(guarded).withClauses(unchanged ? clauses : updated);
+        }
+
+        @Transient
+        public Try getGuardedTry() {
             return tryBlock;
         }
 
-        public Rescue withTry(Try tryBlock) {
-            return this.tryBlock == tryBlock ? this : new Rescue(id, prefix, markers, tryBlock, elseClause);
+        public Rescue withGuardedTry(Try guarded) {
+            if (clauses == null) {
+                return withTry(guarded);
+            }
+            if (!guarded.getCatches().isEmpty()) {
+                throw new IllegalArgumentException("Use Ruby rescue clauses for expression targets");
+            }
+            return tryBlock == guarded ? this : new Rescue(id, prefix, markers, guarded, elseClause, clauses);
         }
 
-        J.@Nullable Block elseClause;
+        /** Replaces native handlers without reverting expression targets to opaque names. */
+        public Rescue withClauses(@Nullable List<RescueClause> clauses) {
+            if (this.clauses == clauses) {
+                return this;
+            }
+            if (clauses == null && this.clauses != null) {
+                throw new IllegalArgumentException("Expression rescue clauses cannot be discarded through the legacy view");
+            }
+            return new Rescue(id, prefix, markers, tryBlock, elseClause, clauses);
+        }
 
         public J.@Nullable Block getElse() {
             return elseClause;
         }
 
         public Rescue withElse(J.@Nullable Block elseClause) {
-            return this.elseClause == elseClause ? this : new Rescue(id, prefix, markers, tryBlock, elseClause);
+            return this.elseClause == elseClause ? this : new Rescue(id, prefix, markers, tryBlock, elseClause, clauses);
         }
 
         @Override
@@ -2048,6 +2168,122 @@ public interface Rb extends J {
         @Override
         public String toString() {
             return withPrefix(Space.EMPTY).printTrimmed(new JavaPrinter<>());
+        }
+    }
+
+    /** A rescue header with a real assignment target, followed by its handler body. */
+    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @RequiredArgsConstructor
+    @AllArgsConstructor(access = AccessLevel.PRIVATE)
+    final class RescueClause implements Rb {
+        @Nullable
+        @NonFinal
+        transient WeakReference<Padding> padding;
+
+        @Getter
+        @With
+        @EqualsAndHashCode.Include
+        UUID id;
+        @Getter
+        @With
+        Space prefix;
+        @Getter
+        @With
+        Markers markers;
+        @Getter
+        @With
+        Space typesPrefix;
+        @Getter
+        @With
+        TypeTree exceptionTypes;
+        @Nullable
+        JLeftPadded<Expression> reference;
+        @Getter
+        @With
+        J.Block body;
+
+        public @Nullable Expression getReference() {
+            return reference == null ? null : reference.getElement();
+        }
+
+        public RescueClause withReference(@Nullable Expression reference) {
+            return getPadding().withReference(JLeftPadded.withElement(this.reference, reference));
+        }
+
+        private static String legacyName(Expression reference) {
+            return reference.withPrefix(Space.EMPTY).printTrimmed(new RubyPrinter<>());
+        }
+
+        private J.Try.Catch asJavaCatch() {
+            List<JRightPadded<J.VariableDeclarations.NamedVariable>> names = emptyList();
+            if (reference != null) {
+                Expression expr = reference.getElement();
+                J.Identifier name = expr instanceof J.Identifier ? (J.Identifier) expr :
+                        new J.Identifier(Tree.randomId(), expr.getPrefix(), expr.getMarkers(), emptyList(),
+                                legacyName(expr), expr.getType(), null);
+                names = singletonList(JRightPadded.build(new J.VariableDeclarations.NamedVariable(Tree.randomId(),
+                        reference.getBefore(), reference.getMarkers(), name, emptyList(), null, null)));
+            }
+            return new J.Try.Catch(id, prefix, markers, new J.ControlParentheses<>(Tree.randomId(), Space.EMPTY,
+                    Markers.EMPTY, JRightPadded.build(new J.VariableDeclarations(Tree.randomId(), typesPrefix,
+                    Markers.EMPTY, emptyList(), emptyList(), exceptionTypes, null, names))), body);
+        }
+
+        private static RescueClause fromJavaCatch(J.Try.Catch c, @Nullable RescueClause prior) {
+            J.VariableDeclarations param = c.getParameter().getTree();
+            if (param.getVariables().size() > 1) {
+                throw new IllegalArgumentException("Expected at most one variable name in rescue");
+            }
+            JLeftPadded<Expression> reference = null;
+            if (!param.getVariables().isEmpty()) {
+                J.VariableDeclarations.NamedVariable variable = param.getVariables().get(0);
+                J.Identifier name = variable.getName();
+                Expression value = name;
+                if (prior != null && prior.reference != null &&
+                    legacyName(prior.reference.getElement()).equals(name.getSimpleName())) {
+                    value = prior.reference.getElement().withPrefix(name.getPrefix()).withMarkers(name.getMarkers());
+                } else if (name.getSimpleName().codePoints().anyMatch(cp ->
+                        Character.isWhitespace(cp) || ".:()[]&".indexOf(cp) >= 0)) {
+                    throw new IllegalArgumentException("Use withReference for a complex Ruby rescue target");
+                }
+                reference = prior == null || prior.reference == null ?
+                        new JLeftPadded<>(variable.getPrefix(), value, variable.getMarkers()) :
+                        prior.reference.withBefore(variable.getPrefix()).withElement(value).withMarkers(variable.getMarkers());
+            }
+            TypeTree types = param.getTypeExpression() == null ?
+                    new J.MultiCatch(Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList()) : param.getTypeExpression();
+            RescueClause clause = prior == null ? new RescueClause(c.getId(), c.getPrefix(), c.getMarkers(),
+                    param.getPrefix(), types, reference, c.getBody()) : prior.withPrefix(c.getPrefix())
+                    .withMarkers(c.getMarkers()).withTypesPrefix(param.getPrefix()).withExceptionTypes(types)
+                    .withBody(c.getBody()).getPadding().withReference(reference);
+            return clause;
+        }
+
+        @Override
+        public <P> J acceptRuby(RubyVisitor<P> v, P p) {
+            return v.visitRescueClause(this, p);
+        }
+
+        public Padding getPadding() {
+            Padding p = padding == null ? null : padding.get();
+            if (p == null || p.t != this) {
+                p = new Padding(this);
+                padding = new WeakReference<>(p);
+            }
+            return p;
+        }
+
+        @RequiredArgsConstructor
+        public static class Padding {
+            private final RescueClause t;
+            public @Nullable JLeftPadded<Expression> getReference() {
+                return t.reference;
+            }
+            public RescueClause withReference(@Nullable JLeftPadded<Expression> reference) {
+                return t.reference == reference ? t : new RescueClause(t.id, t.prefix, t.markers,
+                        t.typesPrefix, t.exceptionTypes, reference, t.body);
+            }
         }
     }
 

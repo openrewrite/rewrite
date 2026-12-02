@@ -189,9 +189,8 @@ public class ClassDeclarationTest implements RewriteTest {
     }
 
     /**
-     * `J.ClassDeclaration.name` is a single identifier, so a compact name is held whole rather than
-     * split the way {@link Rb.Module} splits it. What matters either way is that no segment is lost:
-     * dropping the namespace is what breaks reconstructing a Rails route from a controller.
+     * A compact name retains its namespace expression and its terminal declaration separately.
+     * Neither segment may be lost when reconstructing a Rails controller route.
      */
     @Test
     void compactName() {
@@ -204,9 +203,12 @@ public class ClassDeclarationTest implements RewriteTest {
               end
               """,
             spec -> spec.afterRecipe(cu -> {
-                J.ClassDeclaration clazz = (J.ClassDeclaration) cu.getStatements().get(0);
-                assertThat(clazz.getName().getSimpleName()).isEqualTo("Api::V1::PhotosController");
-                assertThat(clazz.getExtends()).isNotNull();
+                Rb.QualifiedClass qualified = (Rb.QualifiedClass) cu.getStatements().get(0);
+                J.MemberReference namespace = (J.MemberReference) qualified.getNamespace();
+                assertThat(((J.Identifier) namespace.getContaining()).getSimpleName()).isEqualTo("Api");
+                assertThat(namespace.getReference().getSimpleName()).isEqualTo("V1");
+                assertThat(qualified.getDeclaration().getName().getSimpleName()).isEqualTo("PhotosController");
+                assertThat(qualified.getDeclaration().getExtends()).isNotNull();
             })
           )
         );

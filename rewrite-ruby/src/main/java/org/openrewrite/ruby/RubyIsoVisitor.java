@@ -68,6 +68,11 @@ public class RubyIsoVisitor<P> extends RubyVisitor<P> {
     }
 
     @Override
+    public Rb.QualifiedClass visitQualifiedClass(Rb.QualifiedClass qualifiedClass, P p) {
+        return (Rb.QualifiedClass) super.visitQualifiedClass(qualifiedClass, p);
+    }
+
+    @Override
     public Rb.ClassMethod visitClassMethod(Rb.ClassMethod classMethod, P p) {
         return (Rb.ClassMethod) super.visitClassMethod(classMethod, p);
     }
@@ -170,6 +175,11 @@ public class RubyIsoVisitor<P> extends RubyVisitor<P> {
     @Override
     public Rb.Rescue visitRescue(Rb.Rescue rescue, P p) {
         return (Rb.Rescue) super.visitRescue(rescue, p);
+    }
+
+    @Override
+    public Rb.RescueClause visitRescueClause(Rb.RescueClause clause, P p) {
+        return (Rb.RescueClause) super.visitRescueClause(clause, p);
     }
 
     @Override

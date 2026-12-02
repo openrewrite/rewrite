@@ -1497,7 +1497,11 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         if (skip("&")) {
             markers = markers.add(new SafeNavigation(randomId()));
         }
-        skip(".");
+        if (skip("::")) {
+            markers = markers.add(new Colon2(randomId()));
+        } else {
+            skip(".");
+        }
         String name = str(node.name);
         return new J.FieldAccess(randomId(), prefix, markers, receiver,
                 padLeft(beforeDot, identifier(name.endsWith("=") ?
@@ -2449,9 +2453,23 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         J.Block body = new J.Block(randomId(), EMPTY, Markers.EMPTY, JRightPadded.build(false),
                 statements(node.statements), EMPTY);
 
-        List<J.Try.Catch> catches = new ArrayList<>(2);
+        boolean expressionTarget = false;
         for (Nodes.RescueNode r = node.rescue_clause; r != null; r = r.subsequent) {
-            catches.add(rescueClause(r));
+            expressionTarget |= r.reference != null &&
+                    !(r.reference instanceof Nodes.LocalVariableTargetNode) &&
+                    !(r.reference instanceof Nodes.InstanceVariableTargetNode) &&
+                    !(r.reference instanceof Nodes.ClassVariableTargetNode) &&
+                    !(r.reference instanceof Nodes.GlobalVariableTargetNode) &&
+                    !(r.reference instanceof Nodes.ConstantTargetNode);
+        }
+        List<J.Try.Catch> catches = new ArrayList<>(2);
+        List<Rb.RescueClause> clauses = expressionTarget ? new ArrayList<>() : null;
+        for (Nodes.RescueNode r = node.rescue_clause; r != null; r = r.subsequent) {
+            if (clauses == null) {
+                catches.add(rescueClause(r));
+            } else {
+                clauses.add(expressionRescueClause(r));
+            }
         }
 
         J.Block elseBlock = null;
@@ -2475,6 +2493,8 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         } else {
             if (elseBlock != null) {
                 elseBlock = elseBlock.withEnd(tail);
+            } else if (clauses != null && !clauses.isEmpty()) {
+                clauses = ListUtils.mapLast(clauses, c -> c.withBody(c.getBody().withEnd(tail)));
             } else if (!catches.isEmpty()) {
                 catches = ListUtils.mapLast(catches, c -> c.withBody(c.getBody().withEnd(tail)));
             } else {
@@ -2491,7 +2511,8 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
                 explicitBegin ? Markers.EMPTY.add(new ExplicitBegin(randomId())) : Markers.EMPTY,
                 new J.Try(randomId(), tryPrefix, Markers.EMPTY, JContainer.empty(), body, catches,
                         finallyBlock == null ? null : padLeft(EMPTY, finallyBlock)),
-                elseBlock
+                elseBlock,
+                clauses
         );
     }
 
@@ -2526,6 +2547,28 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
                         singletonList(handler), null),
                 null
         );
+    }
+
+    private Rb.RescueClause expressionRescueClause(Nodes.RescueNode node) {
+        Space prefix = sourceBefore("rescue");
+        Space typesPrefix = whitespace();
+        List<JRightPadded<NameTree>> types = new ArrayList<>(node.exceptions.length);
+        for (int i = 0; i < node.exceptions.length; i++) {
+            types.add(padRight(asTypeTree(convertExpression(node.exceptions[i])),
+                    i == node.exceptions.length - 1 ? EMPTY : sourceBefore(",")));
+        }
+        TypeTree exceptionTypes = types.size() == 1 ? (TypeTree) types.get(0).getElement() :
+                new J.MultiCatch(randomId(), EMPTY, Markers.EMPTY, types);
+        Space beforeReference = whitespace();
+        JLeftPadded<Expression> reference = null;
+        Space bodyPrefix = beforeReference;
+        if (skip("=>")) {
+            reference = padLeft(beforeReference, convertExpression(node.reference));
+            bodyPrefix = whitespace();
+        }
+        return new Rb.RescueClause(randomId(), prefix, Markers.EMPTY, typesPrefix, exceptionTypes,
+                reference, new J.Block(randomId(), bodyPrefix, Markers.EMPTY, JRightPadded.build(false),
+                statements(node.statements), EMPTY));
     }
 
     private J.Try.Catch rescueClause(Nodes.RescueNode node) {
@@ -2788,16 +2831,28 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     public J visitClassNode(Nodes.ClassNode node) {
         Space prefix = prefix(node);
         skip("class");
-        J.Identifier name = identifier(node.constant_path);
+        Expression namespace = null;
+        Space beforeColon2 = EMPTY;
+        J.Identifier name;
+        if (node.constant_path instanceof Nodes.ConstantPathNode) {
+            Nodes.ConstantPathNode path = (Nodes.ConstantPathNode) node.constant_path;
+            Space namePrefix = prefix(path);
+            namespace = (path.parent == null ? new J.Empty(randomId(), EMPTY, Markers.EMPTY) :
+                    convertExpression(path.parent)).withPrefix(namePrefix);
+            beforeColon2 = sourceBefore("::");
+            name = identifier(str(path.name));
+        } else {
+            name = identifier(node.constant_path);
+        }
 
         JLeftPadded<TypeTree> extendings = null;
         if (node.superclass != null) {
             extendings = padLeft(sourceBefore("<"), convertTypeTree(node.superclass));
         }
 
-        return new J.ClassDeclaration(
+        J.ClassDeclaration declaration = new J.ClassDeclaration(
                 randomId(),
-                prefix,
+                namespace == null ? prefix : EMPTY,
                 Markers.EMPTY,
                 emptyList(),
                 emptyList(),
@@ -2812,6 +2867,8 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
                 keywordBlock(node.body, "end"),
                 null
         );
+        return namespace == null ? declaration : new Rb.QualifiedClass(randomId(), prefix, Markers.EMPTY,
+                namespace, beforeColon2, declaration);
     }
 
     @Override

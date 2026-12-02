@@ -229,6 +229,27 @@ public class RubyVisitor<P> extends JavaVisitor<P> {
         return b.withType(visitType(b.getType(), p));
     }
 
+    public J visitQualifiedClass(Rb.QualifiedClass qualifiedClass, P p) {
+        Rb.QualifiedClass c = qualifiedClass;
+        c = c.withPrefix(visitSpace(c.getPrefix(), RubySpace.Location.QUALIFIED_CLASS_PREFIX, p));
+        c = c.withMarkers(visitMarkers(c.getMarkers(), p));
+        Statement temp = (Statement) visitStatement(c, p);
+        if (!(temp instanceof Rb.QualifiedClass)) {
+            return temp;
+        }
+        c = (Rb.QualifiedClass) temp;
+        c = c.withNamespace((Expression) visitNonNull(c.getNamespace(), p));
+        c = c.withBeforeColon2(visitSpace(c.getBeforeColon2(), RubySpace.Location.QUALIFIED_CLASS_NAMESPACE_SUFFIX, p));
+        J declaration = visit(c.getDeclaration(), p);
+        if (declaration == null) {
+            return null;
+        }
+        if (!(declaration instanceof J.ClassDeclaration)) {
+            return declaration.withPrefix(c.getPrefix());
+        }
+        return c.withDeclaration((J.ClassDeclaration) declaration);
+    }
+
     public J visitClassMethod(Rb.ClassMethod classMethod, P p) {
         Rb.ClassMethod c = classMethod;
         c = c.withPrefix(visitSpace(c.getPrefix(), RubySpace.Location.CLASS_METHOD_PREFIX, p));
@@ -505,8 +526,23 @@ public class RubyVisitor<P> extends JavaVisitor<P> {
         } else {
             r = (Rb.Rescue) temp;
         }
-        r = r.withTry((J.Try) visitNonNull(r.getTry(), p));
+        if (r.getClauses() == null) {
+            r = r.withTry((J.Try) visitNonNull(r.getTry(), p));
+        } else {
+            r = r.withGuardedTry((J.Try) visitNonNull(r.getGuardedTry(), p));
+            r = r.withClauses(ListUtils.map(r.getClauses(), c -> (Rb.RescueClause) visit(c, p)));
+        }
         return r.withElse((J.Block) visit(r.getElse(), p));
+    }
+
+    public J visitRescueClause(Rb.RescueClause clause, P p) {
+        Rb.RescueClause c = clause.withPrefix(visitSpace(clause.getPrefix(), RubySpace.Location.RESCUE_CLAUSE_PREFIX, p));
+        c = c.withMarkers(visitMarkers(c.getMarkers(), p));
+        c = c.withTypesPrefix(visitSpace(c.getTypesPrefix(), RubySpace.Location.RESCUE_TYPES_PREFIX, p));
+        c = c.withExceptionTypes((TypeTree) visitNonNull(c.getExceptionTypes(), p));
+        c = c.getPadding().withReference(visitLeftPadded(c.getPadding().getReference(),
+                JLeftPadded.Location.LANGUAGE_EXTENSION, p));
+        return c.withBody((J.Block) visitNonNull(c.getBody(), p));
     }
 
     public J visitRetry(Rb.Retry retry, P p) {
