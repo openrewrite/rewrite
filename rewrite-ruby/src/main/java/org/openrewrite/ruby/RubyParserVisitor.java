@@ -2484,7 +2484,9 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         if (arguments.arguments.length == 1) {
             return convertExpression(arguments.arguments[0]);
         }
-        return array(whitespace(), arguments.arguments);
+        // Multiple control-flow values form an implicit array. A leading `[` belongs
+        // to the first argument, not to the outer collection of returned values.
+        return array(whitespace(), arguments.arguments, false);
     }
 
     @Override
