@@ -226,7 +226,11 @@ public class OpenRewriteModelBuilder {
      * {@code MAVEN_CENTRAL_MIRROR_PASSWORD} are all set, returns a Groovy init-script fragment that
      * points the embedded Gradle build's Maven Central and Sonatype snapshot repositories at that
      * mirror instead, with its credentials. Other repositories stay as the build files declare them.
-     * The Gradle plugin portal contains releases that Maven Central does not, so it must stay separate.
+     * The Gradle plugin portal contains releases that Maven Central does not, so it stays separate, unless
+     * the mirror is a {@code maven-public} repository with the portal's own {@code gradle-plugins} beside it,
+     * as the Code Genome Project's Maven cache has: the portal then goes there, including the portal Gradle
+     * adds on its own when a build names no plugin repository. The portal answers for what Maven Central
+     * holds with a redirect to Central, which a build kept off Central cannot follow.
      * If any var is missing, returns the empty string.
      */
     private static String mirrorScriptSnippet() {
@@ -238,14 +242,23 @@ public class OpenRewriteModelBuilder {
         if (url == null || user == null || pass == null || url.isEmpty() || user.isEmpty() || pass.isEmpty()) {
             return "";
         }
+        String portalUrl = pluginPortalMirror(url);
         return "\n\n" +
                 "def __rewriteMirrorUrl = '" + escapeGroovy(url) + "'\n" +
+                "def __rewritePortalMirrorUrl = " + (portalUrl == null ? "null" : "'" + escapeGroovy(portalUrl) + "'") + "\n" +
                 "def __rewriteMirrorUser = '" + escapeGroovy(user) + "'\n" +
                 "def __rewriteMirrorPass = '" + escapeGroovy(pass) + "'\n" +
                 // configureEach also reaches the repositories the build files add after these hooks run
                 "def __rewriteUseMirror = { repositories ->\n" +
                 "    repositories.withType(MavenArtifactRepository).configureEach { repo ->\n" +
-                "        if (repo.url?.host in ['repo.maven.apache.org', 'repo1.maven.org',\n" +
+                "        def host = repo.url?.host\n" +
+                "        if (host == 'plugins.gradle.org' && __rewritePortalMirrorUrl) {\n" +
+                "            repo.url = __rewritePortalMirrorUrl\n" +
+                "            repo.credentials {\n" +
+                "                it.username = __rewriteMirrorUser\n" +
+                "                it.password = __rewriteMirrorPass\n" +
+                "            }\n" +
+                "        } else if (host in ['repo.maven.apache.org', 'repo1.maven.org',\n" +
                 "                'central.sonatype.com', 'oss.sonatype.org', 's01.oss.sonatype.org']) {\n" +
                 "            repo.url = __rewriteMirrorUrl\n" +
                 "            repo.credentials {\n" +
@@ -261,11 +274,26 @@ public class OpenRewriteModelBuilder {
                 "        try { __rewriteUseMirror(settings.buildscript.repositories) } catch (Throwable ignored) {}\n" +
                 "        try { __rewriteUseMirror(settings.dependencyResolutionManagement.repositories) } catch (Throwable ignored) {}\n" +
                 "    }\n" +
+                // When a build names no plugin repository, Gradle adds the portal itself, where the hook above
+                // can't see it; naming it here lets the hook point it at the portal's mirror
+                "    if (__rewritePortalMirrorUrl) {\n" +
+                "        gradle.settingsEvaluated { settings ->\n" +
+                "            if (settings.pluginManagement.repositories.isEmpty()) {\n" +
+                "                settings.pluginManagement.repositories.gradlePluginPortal()\n" +
+                "            }\n" +
+                "        }\n" +
+                "    }\n" +
                 "} catch (Throwable ignored) {}\n" +
                 "gradle.beforeProject { project ->\n" +
                 "    __rewriteUseMirror(project.buildscript.repositories)\n" +
                 "    __rewriteUseMirror(project.repositories)\n" +
                 "}\n";
+    }
+
+    static @Nullable String pluginPortalMirror(String mirrorUrl) {
+        return mirrorUrl.matches(".*/maven-public/?$") ?
+                mirrorUrl.replaceFirst("/maven-public/?$", "/gradle-plugins/") :
+                null;
     }
 
     private static String escapeGroovy(String s) {
