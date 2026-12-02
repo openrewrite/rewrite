@@ -705,8 +705,8 @@ class TestExportedTypes:
         assert "enum.StrEnum" not in refs("3.10")
         assert "enum.StrEnum" in refs("3.12")
 
-        # ty refuses 2.7, which must cost the version, not the package's own types.
-        assert "verlib.Color" in refs("2.7")
+        # ty refuses 3.99, which must cost the version, not the package's own types.
+        assert "verlib.Color" in refs("3.99")
 
     def test_handler_pages_response_across_repeated_requests(self, tmp_path, monkeypatch):
         import rewrite.rpc.server as server
@@ -755,6 +755,13 @@ class TestExportedTypes:
         link = tmp_path / "link"
         link.symlink_to(tmp_path / "real", target_is_directory=True)
         site_packages = link / venv.relative_to(tmp_path / "real") / "lib" / \
+            f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+
+        assert "greetlib.Greeter" in self._path_request_fqns(site_packages, monkeypatch)
+
+    def test_handler_types_path_dependency_under_a_non_bmp_directory_name(self, tmp_path, monkeypatch):
+        venv = _fake_dependency_env(tmp_path / "\N{GRINNING FACE}")
+        site_packages = venv / "lib" / \
             f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
 
         assert "greetlib.Greeter" in self._path_request_fqns(site_packages, monkeypatch)
