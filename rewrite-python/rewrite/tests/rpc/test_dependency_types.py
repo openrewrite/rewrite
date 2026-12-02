@@ -16,6 +16,7 @@ import pytest
 
 from rewrite.java import JavaType
 from rewrite.python.ty_client import TyTypesClient
+from rewrite.rpc.receive_queue import RpcReceiveQueue
 from rewrite.rpc.server import (
     _artifact_files,
     _dist_info_dir,
@@ -736,6 +737,75 @@ class TestExportedTypes:
         assert collected == full                          # (b) same items, same order
         assert collected[-1]["state"] == "END_OF_OBJECT"
         assert key not in server._dependency_types_pending      # (c) evicted after final slice
+
+    @staticmethod
+    def _read_path_dependency(site_packages: Path, name: str):
+        params = {"name": name, "version": "1.0.0", "path": str(site_packages)}
+        q = RpcReceiveQueue({}, None, lambda: handle_dependency_types(params))
+        fqns = q.receive_list()
+        types = q.receive_list()
+        assert q.take().state == "END_OF_OBJECT"
+        return set(fqns), {t.fully_qualified_name: t for t in types}
+
+    def test_handler_extracts_all_owned_roots_in_one_request(self, tmp_path, monkeypatch):
+        site_packages = tmp_path / "site-packages"
+        namespace = site_packages / "namespace"
+        namespace.mkdir(parents=True)
+        (namespace / "adapter.py").write_text(
+            "from bare import Base\n"
+            "from namespace.neighbor import External\n"
+            "class Adapter(Base, External): ...\n")
+        (namespace / "neighbor.py").write_text("class External: ...\n")
+        (site_packages / "bare.py").write_text(
+            "class Base:\n    def render(self) -> str: ...\n")
+        dist_info = site_packages / "wheel-1.0.0.dist-info"
+        dist_info.mkdir()
+        (dist_info / "RECORD").write_text("namespace/adapter.py,,\nbare.py,,\n")
+
+        calls = []
+        send = TyTypesClient._send_request
+
+        def record(client, method, *args, **kwargs):
+            if method in ("getTypes", "getLibraryApi"):
+                calls.append(method)
+            return send(client, method, *args, **kwargs)
+
+        monkeypatch.setattr(TyTypesClient, "_send_request", record)
+        fqns, types = self._read_path_dependency(site_packages, "wheel")
+
+        assert fqns == {"bare.Base", "namespace.adapter.Adapter"}
+        adapter = types["namespace.adapter.Adapter"]
+        assert adapter._supertype is types["bare.Base"]
+        assert {m._name for m in adapter._supertype._methods} == {"render"}
+        external, = adapter._interfaces
+        assert isinstance(external, JavaType.ShallowClass)
+        assert external.fully_qualified_name == "namespace.neighbor.External"
+        assert calls == ["getLibraryApi"]
+
+    def test_handler_respects_exports_and_keeps_defining_module_names(self, tmp_path):
+        package = tmp_path / "facade"
+        package.mkdir()
+        (package / "__init__.py").write_text(
+            "from ._impl import Widget, speak as announce\n"
+            "__all__ = ['Widget', 'announce', 'COUNT']\n"
+            "COUNT: int = 1\n"
+            "class Hidden: ...\n")
+        (package / "_impl.py").write_text(
+            "__all__ = ['Widget']\n"
+            "class Widget: ...\n"
+            "def speak(text: str) -> str: ...\n")
+        dist_info = tmp_path / "facade-1.0.0.dist-info"
+        dist_info.mkdir()
+        (dist_info / "RECORD").write_text("facade/__init__.py,,\nfacade/_impl.py,,\n")
+
+        fqns, types = self._read_path_dependency(tmp_path, "facade")
+
+        assert fqns == {"facade", "facade._impl", "facade._impl.Widget"}
+        assert not types["facade"]._methods
+        count, = types["facade"]._members
+        assert (count._name, count._type) == ("COUNT", JavaType.Primitive.Int)
+        speak, = types["facade._impl"]._methods
+        assert (speak._name, speak._return_type) == ("speak", JavaType.Primitive.String)
 
     @staticmethod
     def _path_request_fqns(site_packages: Path, monkeypatch) -> set:

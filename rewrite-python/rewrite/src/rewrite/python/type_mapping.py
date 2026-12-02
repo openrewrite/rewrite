@@ -432,6 +432,12 @@ class PythonTypeMapping:
             except RuntimeError:
                 pass
 
+    @classmethod
+    def from_type_registry(cls, descriptors: Dict[str, Dict[str, Any]]) -> PythonTypeMapping:
+        mapping = cls('')
+        mapping._type_registry.update((int(tid), descriptor) for tid, descriptor in descriptors.items())
+        return mapping
+
     def _fetch_types(self, source: str, file_path: Optional[str], client) -> None:
         """Fetch all types for this file from ty-types.
 
@@ -801,6 +807,9 @@ class PythonTypeMapping:
                     return result
             return _UNKNOWN
 
+        elif kind == 'classRef':
+            return self._create_class_type(self._class_fqn(descriptor))
+
         elif kind == 'classLiteral':
             fqn = self._class_fqn(descriptor)
 
@@ -820,7 +829,7 @@ class PythonTypeMapping:
                 if st_desc:
                     st_kind = st_desc.get('kind')
                     st_name = st_desc.get('className', '')
-                    if st_kind == 'classLiteral' and st_name == 'Enum':
+                    if st_kind in ('classLiteral', 'classRef') and st_name == 'Enum':
                         class_type._kind = JavaType.FullyQualified.Kind.Enum
                         break
                     elif st_kind == 'specialForm' and st_desc.get('name', '') == 'typing.Protocol':
@@ -1193,7 +1202,7 @@ class PythonTypeMapping:
     def _is_variable_descriptor(self, descriptor: Dict[str, Any]) -> bool:
         """Check if a type descriptor represents a variable (not a function, class, or module)."""
         kind = descriptor.get('kind')
-        return kind not in _FUNCTION_KINDS and kind not in ('module', 'classLiteral')
+        return kind not in _FUNCTION_KINDS and kind not in ('module', 'classLiteral', 'classRef')
 
     def name_type_info(self, node: ast.Name) -> Tuple[Optional[JavaType], Optional[JavaType.Variable]]:
         """Get expression type and variable type for a name reference.
@@ -1574,6 +1583,52 @@ class PythonTypeMapping:
         module_class = self._create_class_type(module_fqn, shallow=False)
         module_class._methods = list(methods.values()) or None
         module_class._members = list(members.values()) or None
+        return module_class
+
+    def library_module_types(self, modules: List[Dict[str, Any]]) -> Iterator[JavaType.Class]:
+        symbols_by_module: Dict[str, Dict[str, int]] = {module['name']: {} for module in modules}
+        for module in modules:
+            module_fqn = module['name']
+            for symbol in module['symbols']:
+                name, type_id = symbol['name'], symbol['typeId']
+                descriptor = self._type_registry[type_id]
+                if _is_module_function(descriptor):
+                    # Calls to a re-export resolve to the function's defining module and name.
+                    owner = descriptor.get('moduleName') or module_fqn
+                    if owner in symbols_by_module:
+                        declared_name = descriptor.get('name') or name
+                        symbols_by_module[owner].setdefault(declared_name, type_id)
+                else:
+                    symbols_by_module[module_fqn][name] = type_id
+
+        for module_fqn, symbols in symbols_by_module.items():
+            module_type = self._module_type_from_symbols(module_fqn, symbols)
+            if module_type is not None:
+                yield module_type
+
+    def _module_type_from_symbols(self, module_fqn: str,
+                                  symbols: Dict[str, int]) -> Optional[JavaType.Class]:
+        module_class = self._create_class_type(module_fqn)
+        methods: List[JavaType.Method] = []
+        members: List[JavaType.Variable] = []
+        for name, type_id in symbols.items():
+            descriptor = self._type_registry[type_id]
+            if descriptor.get('kind') in _FUNCTION_KINDS:
+                if descriptor.get('moduleName', module_fqn) == module_fqn:
+                    method = self._create_method_from_descriptor(descriptor, module_class, name=name)
+                    if method is not None:
+                        methods.append(method)
+            elif self._is_variable_descriptor(descriptor):
+                member_type = self._resolve_type(type_id)
+                if member_type is not None:
+                    members.append(JavaType.Variable(
+                        _name=name, _type=member_type, _owner=module_class))
+
+        if not methods and not members:
+            return None
+        module_class = self._create_class_type(module_fqn, shallow=False)
+        module_class._methods = methods or None
+        module_class._members = members or None
         return module_class
 
     def method_invocation_type(self, node: ast.Call) -> Optional[JavaType.Method]:
