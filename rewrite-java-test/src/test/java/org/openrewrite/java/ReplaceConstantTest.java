@@ -159,7 +159,7 @@ class ReplaceConstantTest implements RewriteTest {
     void instanceName() {
         assertThat(new ReplaceConstant(
           "org.testcontainers.containers.localstack.LocalStackContainer$Service", "EC2", "\"ec2\"").getInstanceName())
-          .isEqualTo("Replace `LocalStackContainer.Service.EC2` with literal value");
+          .isEqualTo("Replace `LocalStackContainer.Service.EC2` with `\"ec2\"`");
         assertThat(new ReplaceConstant(null, null, null).getInstanceName())
           .isEqualTo("Replace constant with literal value");
     }

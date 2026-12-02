@@ -50,10 +50,10 @@ public class ReplaceConstant extends Recipe {
 
     @Override
     public String getInstanceName() {
-        if (owningType == null || constantName == null) {
+        if (owningType == null || constantName == null || literalValue == null) {
             return getDisplayName();
         }
-        return String.format("Replace `%s.%s` with literal value", withoutPackage(owningType), constantName);
+        return String.format("Replace `%s.%s` with `%s`", withoutPackage(owningType), constantName, literalValue);
     }
 
     private static String withoutPackage(String fullyQualifiedName) {
