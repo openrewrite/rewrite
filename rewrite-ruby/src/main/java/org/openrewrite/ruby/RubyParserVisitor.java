@@ -2313,7 +2313,9 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     @Override
     public J visitIfNode(Nodes.IfNode node) {
         Space prefix = whitespace();
-        if (peekKeyword("if")) {
+        // A modifier's body can itself begin with `if`; use Prism's body location to
+        // distinguish `if ... end if ...` from an ordinary conditional.
+        if ((node.statements == null || charStart(node.statements) != charStart(node)) && peekKeyword("if")) {
             return conditional(node.predicate, node.statements, node.subsequent, "if", Markers.EMPTY)
                     .withPrefix(prefix);
         }
@@ -2327,7 +2329,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     public J visitUnlessNode(Nodes.UnlessNode node) {
         Space prefix = whitespace();
         Markers markers = Markers.EMPTY.add(new Unless(randomId()));
-        if (peekKeyword("unless")) {
+        if ((node.statements == null || charStart(node.statements) != charStart(node)) && peekKeyword("unless")) {
             return conditional(node.predicate, node.statements, node.else_clause, "unless", markers)
                     .withPrefix(prefix);
         }
