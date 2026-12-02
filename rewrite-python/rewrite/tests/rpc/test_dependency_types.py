@@ -766,6 +766,19 @@ class TestExportedTypes:
 
         assert "greetlib.Greeter" in self._path_request_fqns(site_packages, monkeypatch)
 
+    def test_handler_types_dependency_env_reached_through_a_symlink(self, tmp_path, monkeypatch):
+        import rewrite.rpc.server as server
+        venv = _fake_dependency_env(tmp_path / "real")
+        link = tmp_path / "link"
+        link.symlink_to(tmp_path / "real", target_is_directory=True)
+        monkeypatch.setattr(server, "_last_dependency_path", str(link / venv.relative_to(tmp_path / "real")))
+        monkeypatch.setattr(server, "_DEPENDENCY_TYPES_BATCH_SIZE", 10 ** 9)
+        server._dependency_types_pending.clear()
+
+        data = handle_dependency_types({"name": "greetlib", "version": "1.0.0"})
+
+        assert "greetlib.Greeter" in {d.get("value") for d in data if isinstance(d.get("value"), str)}
+
     def test_handler_types_path_dependency_inside_a_project(self, tmp_path, monkeypatch):
         venv = _fake_dependency_env(tmp_path)
         (tmp_path / "pyproject.toml").write_text('[project]\nname = "app"\nversion = "0.1"\n')
