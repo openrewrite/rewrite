@@ -1044,8 +1044,9 @@ def _write_site_packages_ty_config(site_packages: str) -> str:
     itself, ty takes a ``pyproject.toml`` or ``ty.toml`` above it (``proj/.venv/lib/...``) as
     the project and types none of the distribution's classes."""
     ty_config_dir = tempfile.mkdtemp(prefix='ty-site-packages-')
-    with open(os.path.join(ty_config_dir, 'ty.toml'), 'w') as f:
-        f.write('[environment]\nroot = [%s]\n' % json.dumps(site_packages))
+    # TOML forbids the surrogate-pair escapes ensure_ascii writes for characters outside the BMP.
+    with open(os.path.join(ty_config_dir, 'ty.toml'), 'w', encoding='utf-8') as f:
+        f.write('[environment]\nroot = [%s]\n' % json.dumps(site_packages, ensure_ascii=False))
     return ty_config_dir
 
 
@@ -1194,6 +1195,7 @@ def handle_dependency_types(params: dict) -> List[dict]:
             dependency_path = _last_dependency_path or os.environ.get('VIRTUAL_ENV')
             if not dependency_path:
                 raise ValueError("no dependency environment: parse with dependencyPath or set VIRTUAL_ENV")
+            dependency_path = str(Path(dependency_path).resolve())
             site_packages = _site_packages(dependency_path)
             if site_packages is None:
                 raise ValueError(f"no site-packages under {dependency_path}")
