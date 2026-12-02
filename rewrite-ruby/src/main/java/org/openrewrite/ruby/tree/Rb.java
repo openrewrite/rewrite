@@ -144,6 +144,25 @@ public interface Rb extends J {
             return charsetName == null ? Charset.defaultCharset() : Charset.forName(charsetName);
         }
 
+        /**
+         * Ruby accepts a UTF-8 BOM followed by a magic comment selecting a different encoding.
+         * The BOM remains three UTF-8 bytes; it must not be encoded with the rest of the source.
+         */
+        @Override
+        public <P> byte[] printAllAsBytes(P p) {
+            String printed = printAll(p);
+            if (!charsetBomMarked) {
+                return printed.getBytes(getCharset());
+            }
+            byte[] body = (printed.startsWith("\ufeff") ? printed.substring(1) : printed).getBytes(getCharset());
+            byte[] bytes = new byte[body.length + 3];
+            bytes[0] = (byte) 0xef;
+            bytes[1] = (byte) 0xbb;
+            bytes[2] = (byte) 0xbf;
+            System.arraycopy(body, 0, bytes, 3, body.length);
+            return bytes;
+        }
+
         @Override
         public SourceFile withCharset(Charset charset) {
             return withCharsetName(charset.name());
