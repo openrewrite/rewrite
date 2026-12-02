@@ -89,10 +89,11 @@ public class ShiftFormat {
             }
 
             private String shift(String whitespace) {
-                if (!whitespace.contains("\n")) {
+                int lineStart = whitespace.lastIndexOf('\n') + 1;
+                if (lineStart == 0) {
                     return whitespace;
                 }
-                return shiftIndent(whitespace);
+                return whitespace.substring(0, lineStart) + shiftLine(whitespace.substring(lineStart));
             }
 
             // Blank lines stay blank, but the last line holds the closing delimiter and always moves
@@ -100,63 +101,22 @@ public class ShiftFormat {
                 String[] lines = text.split("\n", -1);
                 StringBuilder shifted = new StringBuilder(lines[0]);
                 for (int i = 1; i < lines.length; i++) {
-                    shifted.append('\n');
                     String line = lines[i];
-                    if (i < lines.length - 1 && StringUtils.isBlank(line)) {
-                        shifted.append(line);
-                    } else if (shift < 0) {
-                        shifted.append(shiftLineLeft(tabsAndIndents, line, -1 * shift));
-                    } else {
-                        shifted.append(shiftRight(tabsAndIndents, "", shift)).append(line);
-                    }
+                    shifted.append('\n').append(i < lines.length - 1 && StringUtils.isBlank(line) ? line : shiftLine(line));
                 }
                 return shifted.toString();
             }
 
-            private String shiftIndent(String whitespace) {
+            private String shiftLine(String line) {
                 return shift < 0 ?
-                        shiftLeft(tabsAndIndents, whitespace, -1 * shift) :
-                        shiftRight(tabsAndIndents, whitespace, shift);
+                        shiftLeft(tabsAndIndents, line, -1 * shift) :
+                        shiftRight(tabsAndIndents, line, shift);
             }
         }.visit(j, 0));
     }
 
-    static String shiftLeft(TabsAndIndentsStyle tabsAndIndents, String whitespace, int shift) {
-        char[] chars = whitespace.toCharArray();
-
-        int erase = 0;
-        int shifted = shift * (tabsAndIndents.getUseTabCharacter() ?
-                tabsAndIndents.getTabSize() :
-                tabsAndIndents.getIndentSize());
-
-        shiftLoop:
-        for (int i = chars.length - 1; i >= 0 && shifted > 0; i--) {
-            switch (chars[i]) {
-                case '\n':
-                case '\r':
-                    break shiftLoop;
-                case '\t':
-                    erase += 1;
-                    shifted -= tabsAndIndents.getTabSize();
-                    break;
-                default:
-                    if (Character.isWhitespace(chars[i])) {
-                        erase += 1;
-                        shifted--;
-                    }
-            }
-        }
-
-        String w = whitespace.substring(0, whitespace.length() - erase);
-        for (int i = shifted; i < 0; i++) {
-            //noinspection StringConcatenationInLoop
-            w += ' ';
-        }
-        return w;
-    }
-
-    // Unlike shiftLeft, erases from the start of the line, so alignment like the space before a comment's `*` stays
-    private static String shiftLineLeft(TabsAndIndentsStyle tabsAndIndents, String line, int shift) {
+    // Works from the start of the line, so alignment after the indent, like the space before a comment's `*`, stays
+    static String shiftLeft(TabsAndIndentsStyle tabsAndIndents, String line, int shift) {
         int width = shift * (tabsAndIndents.getUseTabCharacter() ?
                 tabsAndIndents.getTabSize() :
                 tabsAndIndents.getIndentSize());
@@ -165,7 +125,7 @@ public class ShiftFormat {
             char c = line.charAt(erase);
             if (c == '\t') {
                 width -= tabsAndIndents.getTabSize();
-            } else if (c == ' ') {
+            } else if (Character.isWhitespace(c)) {
                 width--;
             } else {
                 break;
@@ -178,18 +138,17 @@ public class ShiftFormat {
         return shifted.append(line, erase, line.length()).toString();
     }
 
-    static String shiftRight(TabsAndIndentsStyle tabsAndIndents, String whitespace, int shift) {
-        StringBuilder w = new StringBuilder(whitespace);
+    static String shiftRight(TabsAndIndentsStyle tabsAndIndents, String line, int shift) {
+        StringBuilder shifted = new StringBuilder();
         for (int i = 0; i < shift; i++) {
             if (tabsAndIndents.getUseTabCharacter()) {
-                w.append('\t');
+                shifted.append('\t');
             } else {
                 for (int j = 0; j < tabsAndIndents.getIndentSize(); j++) {
-                    w.append(' ');
+                    shifted.append(' ');
                 }
             }
         }
-
-        return w.toString();
+        return shifted.append(line).toString();
     }
 }

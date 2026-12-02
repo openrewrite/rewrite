@@ -72,6 +72,18 @@ class ShiftFormatTest implements RewriteTest {
     }
 
     @Test
+    void shiftLeftKeepsAlignmentAfterTheIndent() {
+        assertThat(ShiftFormat.shiftLeft(IntelliJ.tabsAndIndents().withUseTabCharacter(true), "\t\t *", 1))
+            .isEqualTo("\t *");
+    }
+
+    @Test
+    void shiftRightKeepsAlignmentAfterTheIndent() {
+        assertThat(ShiftFormat.shiftRight(IntelliJ.tabsAndIndents().withUseTabCharacter(true), "\t *", 1))
+            .isEqualTo("\t\t *");
+    }
+
+    @Test
     void shiftTextBlockRight() {
         rewriteRun(
           spec -> shiftMethods(spec, 1),
