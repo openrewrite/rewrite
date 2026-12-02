@@ -128,8 +128,15 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
     String displayName = "Change Maven managed dependency groupId, artifactId and optionally the version";
 
     @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s:%s`", oldGroupId, oldArtifactId);
+    public String getInstanceName() {
+        if (oldGroupId == null || oldArtifactId == null) {
+            return getDisplayName();
+        }
+        String newCoordinates = (newGroupId == null ? oldGroupId : newGroupId) + ":" +
+                                (newArtifactId == null ? oldArtifactId : newArtifactId) +
+                                (newVersion == null ? "" : ":" + newVersion);
+        return String.format("Change Maven managed dependency `%s:%s` to `%s`",
+                oldGroupId, oldArtifactId, newCoordinates);
     }
 
     String description = "Change the groupId, artifactId and optionally the version of a specified Maven managed dependency.";
