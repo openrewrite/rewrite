@@ -641,6 +641,115 @@ class AutodetectTest implements RewriteTest {
     }
 
     @Test
+    void importLayoutFollowedByMostFilesWinsOverLongestSequence() {
+        var cus = jp().parse(
+          """
+            import org.openrewrite.internal.StringUtils;
+
+            import java.util.List;
+
+            class A {
+            }
+            """,
+          """
+            import org.openrewrite.internal.StringUtils;
+
+            import java.util.Map;
+
+            class B {
+            }
+            """,
+          """
+            import org.openrewrite.internal.StringUtils;
+
+            import java.util.Set;
+
+            class C {
+            }
+            """,
+          """
+            import java.util.List;
+            import org.junit.jupiter.api.Test;
+            import org.openrewrite.internal.StringUtils;
+
+            import static java.util.Collections.emptyList;
+
+            class D {
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
+
+        assertThat(importLayout.getLayout()).extracting(Object::toString).containsExactly(
+          "import all other imports",
+          "<blank line>",
+          "import javax\\..+",
+          "import java\\..+",
+          "<blank line>",
+          "import static all other imports"
+        );
+    }
+
+    @Test
+    void filesUnsortedWithinABlockDoNotFollowIt() {
+        var cus = jp().parse(
+          """
+            import org.openrewrite.internal.StringUtils;
+            import java.util.List;
+
+            class A {
+            }
+            """,
+          """
+            import org.openrewrite.internal.StringUtils;
+            import java.util.Map;
+
+            class B {
+            }
+            """,
+          """
+            import org.openrewrite.internal.StringUtils;
+            import java.util.Set;
+
+            class C {
+            }
+            """,
+          """
+            import org.openrewrite.internal.ListUtils;
+
+            import java.util.List;
+
+            class D {
+            }
+            """,
+          """
+            import org.openrewrite.internal.ListUtils;
+
+            import java.util.Map;
+
+            class E {
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
+
+        assertThat(importLayout.getLayout()).extracting(Object::toString).containsExactly(
+          "import all other imports",
+          "<blank line>",
+          "import javax\\..+",
+          "import java\\..+",
+          "<blank line>",
+          "import static all other imports"
+        );
+    }
+
+    @Test
     void javaxThenJavaAsLastBlocks() {
         var cus = jp().parse(
           """
