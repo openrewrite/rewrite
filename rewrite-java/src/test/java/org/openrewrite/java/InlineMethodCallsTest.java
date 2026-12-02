@@ -22,6 +22,7 @@ import org.openrewrite.test.TypeValidation;
 
 import java.util.Set;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.openrewrite.java.Assertions.java;
 
@@ -1451,5 +1452,27 @@ class InlineMethodCallsTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void instanceNameOfMethod() {
+        assertThat(instanceName("com.google.common.base.Preconditions checkNotNull(java.lang.Object, java.lang.String[])"))
+          .isEqualTo("Inline method calls to `Preconditions#checkNotNull(Object, String[])`");
+    }
+
+    @Test
+    void instanceNameOfConstructor() {
+        assertThat(instanceName("org.openrewrite.java.tree.J$MethodDeclaration <constructor>(java.util.UUID, org.openrewrite.java.tree.J$Block)"))
+          .isEqualTo("Inline method calls to `new J.MethodDeclaration(UUID, J.Block)`");
+    }
+
+    @Test
+    void instanceNameOfWildcardPattern() {
+        assertThat(instanceName("com.example..* foo(..)"))
+          .isEqualTo("Inline method calls to `com.example..*#foo(..)`");
+    }
+
+    private static String instanceName(String methodPattern) {
+        return new InlineMethodCalls(methodPattern, "bar()", null, null, null).getInstanceName();
     }
 }
