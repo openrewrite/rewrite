@@ -2931,11 +2931,16 @@ public interface Rb extends J {
         }
 
         /**
-         * {@code defined?} is always a boolean; a pin evaluates to whatever it pins.
+         * {@code defined?} returns a descriptive string or {@code nil}, rather than its operand's
+         * type. MultiCatch is the shared type model's union representation. A pin has the
+         * type of the expression it pins.
          */
         @Override
         public @Nullable JavaType getType() {
-            return operator == Type.Defined ? JavaType.Primitive.Boolean : expression.getType();
+            // MultiCatch is mutable through unsafe type visitors; do not share a global instance.
+            return operator == Type.Defined ?
+                    new JavaType.MultiCatch(List.of(JavaType.Primitive.String, JavaType.Primitive.Null)) :
+                    expression.getType();
         }
 
         @SuppressWarnings("unchecked")

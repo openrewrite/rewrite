@@ -130,6 +130,19 @@ class RubySerializationTest {
     }
 
     @Test
+    void definedResultTypeSurvivesSerializationWithoutChangingThePayloadShape() throws Exception {
+        String source = "x = 1; defined?(x); defined?(missing)\n";
+        SourceFile parsed = RubyParser.builder().build().parse(source).findFirst().orElseThrow();
+        assertThat(parsed).isInstanceOf(Rb.CompilationUnit.class);
+        SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
+        assertThat(read.printAll()).isEqualTo(source);
+        assertThat(localMarkers(read)).isEqualTo(localMarkers(parsed));
+        assertThat(RubyDefinedTypeTest.definedNodes(read)).hasSize(2).allSatisfy(node ->
+          RubyDefinedTypeTest.assertDefinedType(node.getType()));
+        assertThat(MAPPER.valueToTree(RubyDefinedTypeTest.definedNodes(parsed).getFirst()).has("type")).isFalse();
+    }
+
+    @Test
     void heredocBindingsAndEditableExpressionsSurviveSerialization() throws Exception {
         String source = "items.each { |arg| puts <<~TEXT }\n  #{old_api(arg)}\nTEXT\n";
         Rb.CompilationUnit parsed = (Rb.CompilationUnit) RubyParser.builder().build().parse(source).findFirst().orElseThrow();
