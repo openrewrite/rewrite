@@ -374,7 +374,8 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                 Set<String> relevantProperties = requestedPom.getDependencyManagement().stream()
                         .filter(md -> isProperty(md.getVersion()) &&
                                 matchesGlob(resolvedPom.getValue(md.getGroupId()), groupId) &&
-                                matchesGlob(resolvedPom.getValue(md.getArtifactId()), artifactId))
+                                matchesGlob(resolvedPom.getValue(md.getArtifactId()), artifactId) &&
+                                isDefinedInProject(result, md.getVersion()))
                         .map(ManagedDependency::getVersion)
                         .collect(toSet());
                 relevantProperties = filterPropertiesWithOverlapInDependencies(relevantProperties, groupId, artifactId, requestedPom, resolvedPom, true);
@@ -415,6 +416,24 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                 return availableVersions.isEmpty() ? newVersion : max(availableVersions, versionComparator);
             }
         };
+    }
+
+    /**
+     * Whether the property a version placeholder names is defined in the {@code <properties>} of this POM or of a parent
+     * in the same project, where it can be changed. One defined only in a profile or a parent outside the project is
+     * not, so the dependency takes the new version itself.
+     */
+    static boolean isDefinedInProject(MavenResolutionResult result, String placeholder) {
+        String propertyName = placeholder.substring(2, placeholder.length() - 1);
+        for (MavenResolutionResult current = result; current != null; current = current.getParent()) {
+            if (current.getPom().getRequested().getProperties().containsKey(propertyName)) {
+                return true;
+            }
+            if (!current.parentPomIsProjectPom()) {
+                return false;
+            }
+        }
+        return false;
     }
 
     /**

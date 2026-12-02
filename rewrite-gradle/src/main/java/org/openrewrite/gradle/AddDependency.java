@@ -312,7 +312,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                         for (String resolvedConfiguration : resolvedConfigurations) {
                             // A platform that manages the dependency at a version the requested one selects supplies it
                             String versionToAdd = PlatformManagement.managesAtSelectedVersion(gp, resolvedConfiguration,
-                                    new GroupArtifact(groupId, artifactId), version, versionPattern, true, ctx) ? null : version;
+                                    new GroupArtifact(groupId, artifactId), version, versionPattern, ctx) ? null : version;
                             JvmTestSuite jvmTestSuite = maybeJvmTestSuite(resolvedConfiguration, jvmTestSuites);
                             if (jvmTestSuite != null) {
                                 s = (JavaSourceFile) jvmTestSuite.addDependency(resolvedConfiguration, groupId, artifactId, versionToAdd, versionPattern, classifier, extension, metadataFailures, null, ctx)
@@ -426,7 +426,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                 if (declaration.getDeclaredVersion() == null && !declaration.isPlatform()) {
                     SourceFile buildFile = declaration.getCursor().firstEnclosingOrThrow(SourceFile.class);
                     return !PlatformManagement.managesAtSelectedVersion(buildFile.getMarkers().findFirst(GradleProject.class).orElse(null),
-                            declaration.getConfigurationName(), new GroupArtifact(groupId, artifactId), version, versionPattern, true, ctx);
+                            declaration.getConfigurationName(), new GroupArtifact(groupId, artifactId), version, versionPattern, ctx);
                 }
                 return true;
             }

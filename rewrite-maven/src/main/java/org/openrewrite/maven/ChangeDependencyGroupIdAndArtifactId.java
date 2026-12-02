@@ -223,7 +223,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                         .filter(d -> isProperty(d.getVersion()) &&
                                 matchesGlob(resolvedPom.getValue(d.getGroupId()), groupId) &&
                                 matchesGlob(resolvedPom.getValue(d.getArtifactId()), artifactId) &&
-                                isDefinedInProject(result, d.getVersion()))
+                                ChangeManagedDependencyGroupIdAndArtifactId.isDefinedInProject(result, d.getVersion()))
                         .map(Dependency::getVersion)
                         .collect(toSet());
                 relevantProperties = filterPropertiesWithOverlapInDependencies(relevantProperties, groupId, artifactId, requestedPom, resolvedPom, configuredToChangeManagedDependency);
@@ -583,7 +583,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                         .filter(d -> isProperty(d.getVersion()) &&
                                 matchesGlob(resolvedPom.getValue(d.getGroupId()), groupId) &&
                                 matchesGlob(resolvedPom.getValue(d.getArtifactId()), artifactId) &&
-                                isDefinedInProject(result, d.getVersion()))
+                                ChangeManagedDependencyGroupIdAndArtifactId.isDefinedInProject(result, d.getVersion()))
                         .map(Dependency::getVersion)
                         .collect(toSet());
                 relevantProperties = filterPropertiesWithOverlapInDependencies(relevantProperties, groupId, artifactId, requestedPom, resolvedPom, configuredToChangeManagedDependency);
@@ -621,24 +621,6 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 return availableVersions.isEmpty() ? newVersion : max(availableVersions, versionComparator);
             }
         };
-    }
-
-    /**
-     * Whether the property a version placeholder names is defined in the {@code <properties>} of this POM or of a parent
-     * in the same project, where it can be changed. One defined only in a profile or a parent outside the project is
-     * not, so the dependency takes the new version itself.
-     */
-    private static boolean isDefinedInProject(MavenResolutionResult result, String placeholder) {
-        String propertyName = placeholder.substring(2, placeholder.length() - 1);
-        for (MavenResolutionResult current = result; current != null; current = current.getParent()) {
-            if (current.getPom().getRequested().getProperties().containsKey(propertyName)) {
-                return true;
-            }
-            if (!current.parentPomIsProjectPom()) {
-                return false;
-            }
-        }
-        return false;
     }
 
     @Value

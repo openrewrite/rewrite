@@ -544,7 +544,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                                     new GroupArtifact(
                                             !StringUtils.isBlank(newGroupId) ? newGroupId : dep.getGroupId(),
                                             !StringUtils.isBlank(newArtifactId) ? newArtifactId : dep.getArtifactId()),
-                                    StringUtils.isBlank(newVersion) ? null : newVersion, versionPattern, true, ctx)) {
+                                    StringUtils.isBlank(newVersion) ? null : newVersion, versionPattern, ctx)) {
                         // A platform supplies the new coordinates at a version the new version selects
                         return updated.withDeclaredVersion(null).getTree();
                     }

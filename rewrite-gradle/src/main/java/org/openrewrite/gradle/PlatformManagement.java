@@ -35,15 +35,13 @@ final class PlatformManagement {
      * Whether a platform declared on the configuration, or on a configuration it extends from, manages the coordinates
      * at a version that the requested version selects, so that a declaration there can leave its version out.
      *
-     * @param version              the requested version or selector. With none, any managed version qualifies.
-     * @param versionPattern       the version pattern that goes with the selector, if any.
-     * @param latestSelectsManaged whether a {@code latest.*} selector takes the managed version, as it does for a
-     *                             dependency being added or moved to new coordinates. Where an existing declaration is being
-     *                             upgraded, it asks for the newest instead.
+     * @param version        the requested version or selector. With none, any managed version qualifies.
+     *                       A {@code latest.*} selector accepts the managed version, as Maven takes it for a dependency without one.
+     * @param versionPattern the version pattern that goes with the selector, if any.
      */
     static boolean managesAtSelectedVersion(@Nullable GradleProject gradleProject, String configuration, GroupArtifact ga,
                                             @Nullable String version, @Nullable String versionPattern,
-                                            boolean latestSelectsManaged, ExecutionContext ctx) {
+                                            ExecutionContext ctx) {
         if (gradleProject == null) {
             return false;
         }
@@ -57,7 +55,7 @@ final class PlatformManagement {
         for (GradleDependencyConfiguration c : configurations) {
             String managed = c.getPlatformManagedVersion(ga, gradleProject.getMavenRepositories(), ctx);
             if (managed != null) {
-                return (latestSelectsManaged || !isLatest(version)) && selects(managed, version, versionPattern);
+                return selects(managed, version, versionPattern);
             }
         }
         return false;
