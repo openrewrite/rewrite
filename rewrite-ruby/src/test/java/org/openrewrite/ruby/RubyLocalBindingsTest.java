@@ -17,6 +17,7 @@ package org.openrewrite.ruby;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.ruby.marker.ImplicitValue;
 import org.openrewrite.ruby.marker.LocalScope;
 import org.openrewrite.ruby.marker.LocalVariableBinding;
 import org.openrewrite.ruby.tree.Rb;
@@ -237,8 +238,8 @@ class RubyLocalBindingsTest {
                         view.scopes.add(scope);
                     }
                 }
-                if (tree instanceof J.Empty) {
-                    view.implicitValueBindings.addAll(tree.getMarkers().findAll(LocalVariableBinding.class));
+                if (tree instanceof Rb.Hash.KeyValue && tree.getMarkers().findFirst(ImplicitValue.class).isPresent()) {
+                    view.implicitValueBindings.addAll(((Rb.Hash.KeyValue) tree).getValue().getMarkers().findAll(LocalVariableBinding.class));
                 }
                 return tree;
             }

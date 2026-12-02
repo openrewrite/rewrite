@@ -50,6 +50,8 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
 
     private final Queue<Rb.Heredoc> openHeredocs = new LinkedList<>();
 
+    private boolean omitImplicitValue;
+
     @Override
     public J visit(@Nullable Tree tree, PrintOutputCapture<P> p) {
         if (!(tree instanceof Rb)) {
@@ -442,9 +444,55 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
         p.append(keyValue.getSeparator() == Rb.Hash.KeyValue.Separator.Rocket ? "=>" : ":");
         afterSyntax(separator.getMarkers(), p);
 
-        visit(keyValue.getValue(), p);
+        Expression value = keyValue.getValue();
+        if (keyValue.getMarkers().findFirst(ImplicitValue.class).isPresent()) {
+            if (canOmitValue(keyValue)) {
+                // Visit the whole semantic subtree, including search markers, without printing
+                // the identifier or latent call parentheses that the source omitted.
+                boolean previous = omitImplicitValue;
+                omitImplicitValue = true;
+                try {
+                    visit(value, p);
+                } finally {
+                    omitImplicitValue = previous;
+                }
+            } else {
+                visit(value.getPrefix().isEmpty() ? value.withPrefix(Space.SINGLE_SPACE) : value, p);
+            }
+        } else {
+            visit(value, p);
+        }
         afterSyntax(keyValue, p);
         return keyValue;
+    }
+
+    private boolean canOmitValue(Rb.Hash.KeyValue pair) {
+        if (pair.getSeparator() != Rb.Hash.KeyValue.Separator.Colon ||
+            !(pair.getKey() instanceof Rb.Symbol) ||
+            !((Rb.Symbol) pair.getKey()).getDelimiter().isEmpty() ||
+            !(((Rb.Symbol) pair.getKey()).getName() instanceof J.Identifier)) {
+            return false;
+        }
+        String key = ((J.Identifier) ((Rb.Symbol) pair.getKey()).getName()).getSimpleName();
+        Expression value = pair.getValue();
+        if (!value.getPrefix().isEmpty()) {
+            return false;
+        }
+        if (value instanceof J.Identifier) {
+            return key.equals(((J.Identifier) value).getSimpleName());
+        }
+        if (!(value instanceof J.MethodInvocation)) {
+            return false;
+        }
+        J.MethodInvocation call = (J.MethodInvocation) value;
+        return call.getSelect() == null && key.equals(call.getSimpleName()) &&
+               pair.getMarkers().findFirst(ImplicitValue.class).get().getName().equals(call.getSimpleName()) &&
+               call.getName().getPrefix().isEmpty() &&
+               (call.getTypeParameters() == null || call.getTypeParameters().isEmpty()) &&
+               call.getPadding().getArguments().getBefore().isEmpty() &&
+               call.getPadding().getArguments().getPadding().getElements().stream()
+                       .allMatch(arg -> arg.getElement() instanceof J.Empty &&
+                                        arg.getElement().getPrefix().isEmpty() && arg.getAfter().isEmpty());
     }
 
     @Override
@@ -1171,7 +1219,9 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             if (ident.getMarkers().findFirst(KeywordRestArgument.class).isPresent()) {
                 p.append("**");
             }
-            p.append(ident.getSimpleName());
+            if (!omitImplicitValue) {
+                p.append(ident.getSimpleName());
+            }
             afterSyntax(ident, p);
             return ident;
         }
@@ -1275,7 +1325,7 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             JContainer<Expression> args = method.getPadding().getArguments();
             AtomicReference<Rb.Block> blockArg = new AtomicReference<>();
             args = withoutBlock(args, blockArg);
-            if (args.getMarkers().findFirst(OmitParentheses.class).isPresent()) {
+            if (omitImplicitValue || args.getMarkers().findFirst(OmitParentheses.class).isPresent()) {
                 visitContainer("", args, JContainer.Location.METHOD_INVOCATION_ARGUMENTS, ",", "", p);
             } else {
                 visitContainer("(", args, JContainer.Location.METHOD_INVOCATION_ARGUMENTS, ",", ")", p);

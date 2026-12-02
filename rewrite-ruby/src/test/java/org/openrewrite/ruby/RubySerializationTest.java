@@ -28,6 +28,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.SourceFile;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.marker.Marker;
+import org.openrewrite.ruby.marker.ImplicitValue;
 import org.openrewrite.ruby.marker.LocalScope;
 import org.openrewrite.ruby.marker.LocalVariableBinding;
 import org.openrewrite.internal.ObjectMappers;
@@ -93,12 +94,28 @@ class RubySerializationTest {
         assertThat(edited.printAll()).isEqualTo(source.replace("old_api", "new_api"));
     }
 
+    @Test
+    void implicitValuesRetainEditableChildrenAndBindingsAfterSerialization() throws Exception {
+        String source = "x = 1; {x:, session:, Object:}; value => {target:}\n";
+        Rb.CompilationUnit parsed = (Rb.CompilationUnit) RubyParser.builder().build().parse(source).findFirst().orElseThrow();
+        SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
+        assertThat(read.printAll()).isEqualTo(source);
+        assertThat(localMarkers(read)).isEqualTo(localMarkers(parsed));
+        SourceFile edited = (SourceFile) new RubyIsoVisitor<Integer>() {
+            @Override public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, Integer p) {
+                J.MethodInvocation m = super.visitMethodInvocation(call, p);
+                return m.getSimpleName().equals("session") ? m.withName(m.getName().withSimpleName("current_session")) : m;
+            }
+        }.visitNonNull(read, 0);
+        assertThat(edited.printAll()).isEqualTo(source.replace("session:", "session: current_session()"));
+    }
+
     private static Map<UUID, Marker> localMarkers(SourceFile source) {
         Map<UUID, Marker> markers = new LinkedHashMap<>();
         new RubyVisitor<Integer>() {
             @Override public J preVisit(J tree, Integer p) {
                 for (Marker marker : tree.getMarkers().getMarkers()) {
-                    if (marker instanceof LocalScope || marker instanceof LocalVariableBinding) {
+                    if (marker instanceof LocalScope || marker instanceof LocalVariableBinding || marker instanceof ImplicitValue) {
                         markers.put(marker.getId(), marker);
                     }
                 }

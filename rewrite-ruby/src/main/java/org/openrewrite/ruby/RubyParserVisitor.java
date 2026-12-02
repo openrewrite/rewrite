@@ -2143,8 +2143,32 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
 
     @Override
     public J visitImplicitNode(Nodes.ImplicitNode node) {
-        // `{x:}` and `in {x:}` both elide the value; nothing is printed for it
-        return localBindings.bind(new J.Empty(randomId(), EMPTY, Markers.EMPTY), node.value);
+        // Prism places the semantic value on the label's source span, which has already been
+        // consumed as the key and colon. Build it without advancing the source cursor again.
+        Nodes.Node value = node.value;
+        byte[] name;
+        if (value instanceof Nodes.CallNode) {
+            Nodes.CallNode call = (Nodes.CallNode) value;
+            if (call.receiver != null || call.arguments != null || call.block != null) {
+                throw new UnsupportedOperationException("Unexpected implicit call shape in " + sourcePath);
+            }
+            localBindings.observeCall(call);
+            // Parentheses are latent while shorthand is omitted, and preserve call semantics if
+            // a rewrite changes its name to one that also names a local in the surrounding scope.
+            return new J.MethodInvocation(randomId(), EMPTY, Markers.EMPTY, null, null,
+                    new J.Identifier(randomId(), EMPTY, Markers.EMPTY, emptyList(), str(call.name), null, null),
+                    JContainer.build(singletonList(padRight(new J.Empty(randomId(), EMPTY, Markers.EMPTY), EMPTY))), null);
+        } else if (value instanceof Nodes.LocalVariableReadNode) {
+            name = ((Nodes.LocalVariableReadNode) value).name;
+        } else if (value instanceof Nodes.LocalVariableTargetNode) {
+            name = ((Nodes.LocalVariableTargetNode) value).name;
+        } else if (value instanceof Nodes.ConstantReadNode) {
+            name = ((Nodes.ConstantReadNode) value).name;
+        } else {
+            throw new UnsupportedOperationException("Unexpected implicit value " + value.getClass().getSimpleName());
+        }
+        return localBindings.bind(new J.Identifier(randomId(), EMPTY, Markers.EMPTY, emptyList(),
+                str(name), null, null), value);
     }
 
     @Override
@@ -2231,7 +2255,9 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
             skip("=>");
             separator = Rb.Hash.KeyValue.Separator.Rocket;
         }
-        return new Rb.Hash.KeyValue(randomId(), prefix, Markers.EMPTY, key,
+        Markers markers = node.value instanceof Nodes.ImplicitNode ?
+                Markers.EMPTY.add(new ImplicitValue(randomId(), str(((Nodes.SymbolNode) node.key).unescaped))) : Markers.EMPTY;
+        return new Rb.Hash.KeyValue(randomId(), prefix, markers, key,
                 padLeft(separatorPrefix, separator), convertExpression(node.value), null);
     }
 
