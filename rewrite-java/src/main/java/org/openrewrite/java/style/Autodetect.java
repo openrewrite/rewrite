@@ -38,6 +38,7 @@ import org.openrewrite.style.Style;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BinaryOperator;
 
 import static com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.ANY;
 import static com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.NONE;
@@ -630,7 +631,10 @@ public class Autodetect extends NamedStyles {
     }
 
     private static class ImportLayoutStatistics {
-        List<List<Block>> blocksPerSourceFile = new ArrayList<>();
+        Set<Candidate> candidates = new HashSet<>();
+        Map<List<Integer>, Integer> filesByImportSequence = new HashMap<>();
+        List<String> blockPatterns = new ArrayList<>();
+        Map<String, Integer> blockPatternIds = new HashMap<>();
         Map<String, String> pkgToBlockPattern = new LinkedHashMap<>();
         int staticAtTopCount = 0;
         int staticAtBotCount = 0;
@@ -638,6 +642,32 @@ public class Autodetect extends NamedStyles {
         int javaxBeforeJavaCount = 0;
         int minimumFoldedImports = Integer.MAX_VALUE;
         int minimumFoldedStaticImports = Integer.MAX_VALUE;
+
+        /// Records a file's imports by block pattern, merging neighbours that no layout could tell apart.
+        void addImportSequence(int[] imports, String[] packageKeys) {
+            if (imports.length == 0) {
+                return;
+            }
+            List<Integer> sequence = new ArrayList<>(imports.length);
+            int previous = -1;
+            for (int anImport : imports) {
+                int patternId = blockPatternId(pkgToBlockPattern.getOrDefault(packageKeys[ImportLayoutSamples.packageIndex(anImport)], ""));
+                boolean blankLineBefore = ImportLayoutSamples.isBlankLineBefore(anImport);
+                int element = ImportLayoutSamples.encode(patternId, ImportLayoutSamples.isStatic(anImport), blankLineBefore);
+                if (previous < 0 || blankLineBefore || element >>> 1 != previous >>> 1) {
+                    sequence.add(element);
+                    previous = element;
+                }
+            }
+            filesByImportSequence.merge(sequence, 1, Integer::sum);
+        }
+
+        private int blockPatternId(String pattern) {
+            return blockPatternIds.computeIfAbsent(pattern, p -> {
+                blockPatterns.add(p);
+                return blockPatterns.size() - 1;
+            });
+        }
 
         public boolean isStaticImportsAtBot() {
             return staticAtBotCount >= staticAtTopCount;
@@ -653,20 +683,105 @@ public class Autodetect extends NamedStyles {
         }
 
         public ImportLayoutStyle getImportLayoutStyle() {
-            // the simplest heuristic is just to take the single longest block sequence and
-            // assume that represents the most variation in the project
-            return blocksPerSourceFile.stream()
-                    .max(Comparator
-                            .<List<Block>, Integer>comparing(List::size)
-                            .thenComparing(blocks -> blocks.stream()
-                                    .filter(b -> "all other imports".equals(b.pattern))
-                                    .count()
-                            )
-                            // a total order, so the choice doesn't depend on the order files were sampled in
-                            .thenComparing(ImportLayoutStatistics::compareBlockSequences)
-                    )
-                    .map(longestBlocks -> layoutFrom(longestBlocks, isStaticImportsAtBot(), isJavaxBeforeJava()))
-                    .orElse(IntelliJ.importLayout());
+            if (candidates.isEmpty()) {
+                return IntelliJ.importLayout();
+            }
+            boolean staticAtBot = isStaticImportsAtBot();
+            boolean javaxBeforeJava = isJavaxBeforeJava();
+            // candidates that build the same layout score the same, so each layout is scored once, for its best candidate
+            Map<String, Candidate> candidateByLayout = new HashMap<>();
+            Map<String, ImportLayoutStyle> layouts = new HashMap<>();
+            for (Candidate candidate : candidates) {
+                for (Candidate resolved : Arrays.asList(
+                        candidate.resolve(staticAtBot, javaxBeforeJava),
+                        new Candidate(candidate.blocks, staticAtBot, javaxBeforeJava))) {
+                    ImportLayoutStyle layout = layoutFrom(resolved.blocks,
+                            Boolean.TRUE.equals(resolved.staticAtBot), Boolean.TRUE.equals(resolved.javaxBeforeJava));
+                    String key = layout.getLayout().toString();
+                    layouts.putIfAbsent(key, layout);
+                    candidateByLayout.merge(key, resolved, BinaryOperator.maxBy(CANDIDATE_ORDER));
+                }
+            }
+
+            int[][] sequences = new int[filesByImportSequence.size()][];
+            int[] fileCounts = new int[sequences.length];
+            int i = 0;
+            for (Map.Entry<List<Integer>, Integer> file : filesByImportSequence.entrySet()) {
+                sequences[i] = file.getKey().stream().mapToInt(Integer::intValue).toArray();
+                fileCounts[i++] = file.getValue();
+            }
+
+            String best = null;
+            int bestFollowing = -1;
+            for (Map.Entry<String, ImportLayoutStyle> layout : layouts.entrySet()) {
+                int following = filesFollowing(layout.getValue(), sequences, fileCounts);
+                if (best == null || following > bestFollowing || following == bestFollowing &&
+                        CANDIDATE_ORDER.compare(candidateByLayout.get(layout.getKey()), candidateByLayout.get(best)) > 0) {
+                    best = layout.getKey();
+                    bestFollowing = following;
+                }
+            }
+            return layouts.get(best);
+        }
+
+        private int filesFollowing(ImportLayoutStyle style, int[][] sequences, int[] fileCounts) {
+            List<ImportLayoutStyle.Block> layout = style.getLayout();
+            int[] section = new int[layout.size()];
+            for (int i = 0, blankLines = 0; i < layout.size(); i++) {
+                if (layout.get(i) instanceof ImportLayoutStyle.Block.BlankLines) {
+                    blankLines++;
+                }
+                section[i] = blankLines;
+            }
+            int[] blockIndices = new int[blockPatterns.size() * 2];
+            Arrays.fill(blockIndices, Integer.MIN_VALUE);
+
+            int following = 0;
+            for (int i = 0; i < sequences.length; i++) {
+                if (follows(sequences[i], layout, section, blockIndices)) {
+                    following += fileCounts[i];
+                }
+            }
+            return following;
+        }
+
+        /// Whether a file's imports already sit in the layout's block order, with a blank line exactly where the
+        /// layout separates two blocks. Within a block, patterns must come in sorted order, since a layout that
+        /// merges two patterns into one block sorts them together. Sorting within a pattern is the same under every
+        /// layout, so it is ignored.
+        private boolean follows(int[] sequence, List<ImportLayoutStyle.Block> layout, int[] section, int[] blockIndices) {
+            int previousBlock = -1;
+            int previousPattern = -1;
+            for (int anImport : sequence) {
+                int pattern = ImportLayoutSamples.packageIndex(anImport);
+                boolean statik = ImportLayoutSamples.isStatic(anImport);
+                int key = pattern << 1 | (statik ? 1 : 0);
+                if (blockIndices[key] == Integer.MIN_VALUE) {
+                    blockIndices[key] = blockIndex(layout, blockPatterns.get(pattern), statik);
+                }
+                int block = blockIndices[key];
+                if (block < 0 || block < previousBlock || block == previousBlock && pattern < previousPattern ||
+                    previousBlock >= 0 && ImportLayoutSamples.isBlankLineBefore(anImport) != (section[block] != section[previousBlock])) {
+                    return false;
+                }
+                previousBlock = block;
+                previousPattern = pattern;
+            }
+            return true;
+        }
+
+        /// Imports that share a block pattern land in the same layout block, since every layout is built from
+        /// those patterns. So a pattern stands in for its packages, as a type name in its package prefix.
+        private static int blockIndex(List<ImportLayoutStyle.Block> layout, String blockPattern, boolean statik) {
+            String typeName = (blockPattern.endsWith("*") ? blockPattern.substring(0, blockPattern.length() - 1) : blockPattern) + "T";
+            for (int i = 0; i < layout.size(); i++) {
+                ImportLayoutStyle.Block block = layout.get(i);
+                if (block instanceof ImportLayoutStyle.Block.ImportPackage &&
+                    ((ImportLayoutStyle.Block.ImportPackage) block).accepts(statik, typeName)) {
+                    return i;
+                }
+            }
+            return -1;
         }
 
         @SuppressWarnings("DuplicatedCode")
@@ -956,6 +1071,27 @@ public class Autodetect extends NamedStyles {
             return Integer.compare(a.size(), b.size());
         }
 
+        /// A file's block sequence, and where it puts static imports and `javax.*`, or `null` where it doesn't say.
+        @Value
+        static class Candidate {
+            List<Block> blocks;
+            @Nullable Boolean staticAtBot;
+            @Nullable Boolean javaxBeforeJava;
+
+            Candidate resolve(boolean defaultStaticAtBot, boolean defaultJavaxBeforeJava) {
+                return new Candidate(blocks,
+                        staticAtBot == null ? defaultStaticAtBot : staticAtBot,
+                        javaxBeforeJava == null ? defaultJavaxBeforeJava : javaxBeforeJava);
+            }
+        }
+
+        // a total order, so the choice doesn't depend on the order files were sampled in
+        private static final Comparator<Candidate> CANDIDATE_ORDER = Comparator
+                .<Candidate, Integer>comparing(c -> c.blocks.size())
+                .thenComparing((a, b) -> compareBlockSequences(a.blocks, b.blocks))
+                .thenComparing(c -> Boolean.TRUE.equals(c.staticAtBot))
+                .thenComparing(c -> Boolean.TRUE.equals(c.javaxBeforeJava));
+
         /**
          * Maps the imported packages to patterns used to create Blocks in the ImportLayout.
          * Patterns are generated early to prevent block patterns that are too specific.
@@ -988,6 +1124,9 @@ public class Autodetect extends NamedStyles {
             for (String prev : prevPackages) {
                 this.pkgToBlockPattern.put(prev, prevLCP + "*");
             }
+
+            // patterns cover runs of sorted packages, so numbering them in this order makes ids sort like their imports
+            pkgToBlockPattern.values().forEach(this::blockPatternId);
         }
 
         private String longestCommonPrefix(String pkg, @Nullable String lcp) {
@@ -1146,12 +1285,17 @@ public class Autodetect extends NamedStyles {
                     blocks.add(block);
                 }
 
+                Boolean javaxBeforeJava = null;
                 if (javaPos != Integer.MAX_VALUE && javaxPos != Integer.MAX_VALUE) {
                     importLayoutStatistics.javaBeforeJavaxCount += javaPos < javaxPos ? 1 : 0;
                     importLayoutStatistics.javaxBeforeJavaCount += javaxPos < javaPos ? 1 : 0;
+                    javaxBeforeJava = javaxPos < javaPos;
                 }
 
-                importLayoutStatistics.blocksPerSourceFile.add(new ArrayList<>(blocks));
+                Boolean staticAtBot = imports.length == 0 || isStatic(imports[0]) == isStatic(imports[imports.length - 1]) ?
+                        null : isStatic(imports[imports.length - 1]);
+                importLayoutStatistics.candidates.add(new ImportLayoutStatistics.Candidate(new ArrayList<>(blocks), staticAtBot, javaxBeforeJava));
+                importLayoutStatistics.addImportSequence(imports, packageKeys);
             }
 
             return importLayoutStatistics;
