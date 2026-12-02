@@ -2586,7 +2586,9 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
     @Override
     public J visitImportDirective(KtImportDirective importDirective, ExecutionContext data) {
         FirResolvedImport resolvedImport = getResolvedImport(importDirective);
-        boolean isStaticImport = resolvedImport != null && resolvedImport.getResolvedParentClassId() != null;
+        // A nested class import (`import a.b.Outer.Nested`) also resolves with a parent class, but it is a type import
+        boolean isStaticImport = resolvedImport != null && resolvedImport.getResolvedParentClassId() != null &&
+                psiElementAssociations.getTypeMapping().nestedClassImportId(resolvedImport) == null;
         JLeftPadded<Boolean> rpStatic = padLeft(Space.EMPTY, isStaticImport);
         KtImportAlias alias = importDirective.getAlias();
 
