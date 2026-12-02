@@ -47,8 +47,11 @@ public class ReplaceConstantWithAnotherConstant extends Recipe {
     String displayName = "Replace constant with another constant";
 
     @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s` to `%s`",
+    public String getInstanceName() {
+        if (existingFullyQualifiedConstantName == null || fullyQualifiedConstantName == null) {
+            return getDisplayName();
+        }
+        return String.format("Replace constant `%s` with `%s`",
                 withoutPackage(existingFullyQualifiedConstantName), withoutPackage(fullyQualifiedConstantName));
     }
 

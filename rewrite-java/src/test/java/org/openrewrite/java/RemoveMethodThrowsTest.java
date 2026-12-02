@@ -328,6 +328,8 @@ class RemoveMethodThrowsTest implements RewriteTest {
     @Test
     void instanceName() {
         assertThat(new RemoveMethodThrows("A foo(..)", true, "java.io.IOException").getInstanceName())
-          .isEqualTo("Remove elements from a method declaration `throws` clause `java.io.IOException` from `A foo(..)`");
+          .isEqualTo("Remove `java.io.IOException` from the `throws` clause of `A foo(..)`");
+        assertThat(new RemoveMethodThrows(null, null, null).getInstanceName())
+          .isEqualTo("Remove elements from a method declaration `throws` clause");
     }
 }

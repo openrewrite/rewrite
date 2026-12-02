@@ -49,8 +49,11 @@ public class ReplaceConstant extends Recipe {
     String displayName = "Replace constant with literal value";
 
     @Override
-    public String getInstanceNameSuffix() {
-        return String.format("`%s.%s`", withoutPackage(owningType), constantName);
+    public String getInstanceName() {
+        if (owningType == null || constantName == null) {
+            return getDisplayName();
+        }
+        return String.format("Replace `%s.%s` with literal value", withoutPackage(owningType), constantName);
     }
 
     private static String withoutPackage(String fullyQualifiedName) {
