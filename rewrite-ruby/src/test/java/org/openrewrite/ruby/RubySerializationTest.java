@@ -84,6 +84,33 @@ class RubySerializationTest {
     }
 
     @Test
+    void quotedPatternKeysAndEditsSurviveSerialization() throws Exception {
+        String source = "value => {\"a\":}\n";
+        SourceFile parsed = RubyParser.builder().build().parse(source).findFirst().orElseThrow();
+        assertThat(parsed).isInstanceOf(Rb.CompilationUnit.class);
+        SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
+        assertThat(read.printAll()).isEqualTo(source);
+        assertThat(localMarkers(read)).isEqualTo(localMarkers(parsed));
+        SourceFile edited = (SourceFile) new RubyIsoVisitor<Integer>() {
+            @Override public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue pair, Integer p) {
+                Rb.Hash.KeyValue value = super.visitKeyValue(pair, p);
+                return value.withValue(((J.Identifier) value.getValue()).withSimpleName("b"));
+            }
+        }.visitNonNull(read, 0);
+        assertThat(edited.printAll()).isEqualTo("value => {\"a\": b}\n");
+    }
+
+    @Test
+    void implicitValueWithoutQuotedKeyMetadataRemainsReadable() throws Exception {
+        ImplicitValue marker = new ImplicitValue(UUID.randomUUID(), "a");
+        com.fasterxml.jackson.databind.node.ObjectNode serialized = MAPPER.valueToTree(marker);
+        assertThat(serialized.has("keySource")).isFalse();
+        ImplicitValue read = (ImplicitValue) MAPPER.treeToValue(serialized, Marker.class);
+        assertThat(read.getName()).isEqualTo("a");
+        assertThat(read.getKeySource()).isNull();
+    }
+
+    @Test
     void lexicalBindingIdentitySurvivesSerialization() throws Exception {
         String source = "value = 1\nitems.each { |arg; local| local = value; consume(arg:); proc { local } }\n";
         Rb.CompilationUnit parsed = (Rb.CompilationUnit) RubyParser.builder().build().parse(source).findFirst().orElseThrow();

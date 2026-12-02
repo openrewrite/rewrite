@@ -93,6 +93,64 @@ class ImplicitValueTest {
         });
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "case value; in \"a\":; a; end\n",
+      "case value; in 'a':; a; end\n",
+      "value => {\"a\":}\n",
+      "value in {\"a\":}\n",
+      "value => {\"café\":}\n"
+    })
+    void quotedPatternKeysKeepTheirShorthand(String source) {
+        parse(source);
+    }
+
+    @Test
+    void quotedPatternKeyRetainsCompilerBinding() {
+        Rb.CompilationUnit cu = parse("case value; in \"a\":; a; end\n");
+        J.Identifier target = (J.Identifier) pairs(cu).getFirst().getValue();
+        assertThat(target.getSimpleName()).isEqualTo("a");
+        LocalVariableBinding binding = target.getMarkers().findFirst(LocalVariableBinding.class).orElseThrow();
+        assertThat(binding.getRole()).isEqualTo(LocalVariableBinding.Role.Write);
+        List<LocalVariableBinding.Role> roles = new ArrayList<>();
+        new RubyIsoVisitor<Integer>() {
+            @Override public J.Identifier visitIdentifier(J.Identifier identifier, Integer p) {
+                identifier.getMarkers().findFirst(LocalVariableBinding.class)
+                  .filter(b -> b.getBindingId().equals(binding.getBindingId()))
+                  .ifPresent(b -> roles.add(b.getRole()));
+                return super.visitIdentifier(identifier, p);
+            }
+        }.visit(cu, 0);
+        assertThat(roles).containsExactly(LocalVariableBinding.Role.Write, LocalVariableBinding.Role.Read);
+        assertThat(cu.getMarkers().findFirst(LocalScope.class).orElseThrow().getUnresolvedReferences()).isZero();
+    }
+
+    @Test
+    void renamedQuotedPatternTargetExpandsWithoutChangingItsKey() {
+        assertEdited("value => {\"a\":}\n", "value => {\"a\": b}\n",
+          pair -> pair.withValue(((J.Identifier) pair.getValue()).withSimpleName("b")));
+    }
+
+    @Test
+    void renamedQuotedKeyExpandsWithoutChangingItsTarget() {
+        assertEdited("value => {\"a\":}\n", "value => {\"b\": a}\n", pair -> {
+            Rb.Symbol key = (Rb.Symbol) pair.getKey();
+            return pair.withKey(key.withName(((J.Identifier) key.getName()).withSimpleName("b")));
+        });
+    }
+
+    @Test
+    void changingQuotedKeyDelimiterDoesNotHideTheTarget() {
+        assertEdited("value => {\"a\":}\n", "value => {'a': a}\n",
+          pair -> pair.withKey(((Rb.Symbol) pair.getKey()).withDelimiter("'")));
+    }
+
+    @Test
+    void quotingOrdinaryHashKeyKeepsItsValueExplicit() {
+        assertEdited("a = 1; {a:}\n", "a = 1; {\"a\": a}\n",
+          pair -> pair.withKey(((Rb.Symbol) pair.getKey()).withDelimiter("\"")));
+    }
+
     @Test
     void localReadsAndPatternTargetsRetainTheirCompilerBinding() {
         List<Rb.Hash.KeyValue> values = pairs(parse("x = 1; {x:}; value => {y:}\n"));

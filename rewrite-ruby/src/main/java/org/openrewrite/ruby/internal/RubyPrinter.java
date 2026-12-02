@@ -477,14 +477,24 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
     private boolean canOmitValue(Rb.Hash.KeyValue pair) {
         if (pair.getSeparator() != Rb.Hash.KeyValue.Separator.Colon ||
             !(pair.getKey() instanceof Rb.Symbol) ||
-            !((Rb.Symbol) pair.getKey()).getDelimiter().isEmpty() ||
             !(((Rb.Symbol) pair.getKey()).getName() instanceof J.Identifier)) {
             return false;
         }
-        String key = ((J.Identifier) ((Rb.Symbol) pair.getKey()).getName()).getSimpleName();
+        Rb.Symbol symbol = (Rb.Symbol) pair.getKey();
+        String key = ((J.Identifier) symbol.getName()).getSimpleName();
         Expression value = pair.getValue();
         if (!value.getPrefix().isEmpty()) {
             return false;
+        }
+        if (!symbol.getDelimiter().isEmpty()) {
+            ImplicitValue implicit = pair.getMarkers().findFirst(ImplicitValue.class).get();
+            // Only the original quoted pattern key can omit its decoded target. A recipe that
+            // quotes an ordinary hash key must still print a value, since {"a":} is invalid Ruby.
+            return ("\"".equals(symbol.getDelimiter()) || "'".equals(symbol.getDelimiter())) &&
+                   implicit.getKeySource() != null &&
+                   implicit.getKeySource().equals(symbol.getDelimiter() + key + StringUtils.endDelimiter(symbol.getDelimiter())) &&
+                   value instanceof J.Identifier &&
+                   implicit.getName().equals(((J.Identifier) value).getSimpleName());
         }
         if (value instanceof J.Identifier) {
             return key.equals(((J.Identifier) value).getSimpleName());

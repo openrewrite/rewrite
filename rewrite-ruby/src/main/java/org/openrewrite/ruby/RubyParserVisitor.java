@@ -2282,8 +2282,14 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
             skip("=>");
             separator = Rb.Hash.KeyValue.Separator.Rocket;
         }
-        Markers markers = node.value instanceof Nodes.ImplicitNode ?
-                Markers.EMPTY.add(new ImplicitValue(randomId(), str(((Nodes.SymbolNode) node.key).unescaped))) : Markers.EMPTY;
+        Markers markers = Markers.EMPTY;
+        if (node.value instanceof Nodes.ImplicitNode) {
+            String spelling = text(node.key);
+            String keySource = label && (spelling.startsWith("\"") || spelling.startsWith("'")) ?
+                    spelling.substring(0, spelling.length() - 1) : null;
+            markers = markers.add(new ImplicitValue(randomId(),
+                    str(((Nodes.SymbolNode) node.key).unescaped), keySource));
+        }
         return new Rb.Hash.KeyValue(randomId(), prefix, markers, key,
                 padLeft(separatorPrefix, separator), convertExpression(node.value), null);
     }
