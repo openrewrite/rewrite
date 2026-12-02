@@ -807,6 +807,34 @@ class TestExportedTypes:
         speak, = types["facade._impl"]._methods
         assert (speak._name, speak._return_type) == ("speak", JavaType.Primitive.String)
 
+    def test_handler_uses_the_defining_module_of_a_decorated_reexport(self, tmp_path):
+        package = tmp_path / "facade"
+        package.mkdir()
+        (package / "__init__.py").write_text(
+            "from .dependency import open_value as open_alias\n"
+            "from external import open_external\n"
+            "__all__ = ['open_alias', 'open_external']\n")
+        (package / "dependency.py").write_text(
+            "from contextlib import contextmanager\n"
+            "__all__ = []\n"
+            "@contextmanager\n"
+            "def open_value():\n"
+            "    yield 1\n")
+        (tmp_path / "external.py").write_text(
+            "from contextlib import contextmanager\n"
+            "@contextmanager\n"
+            "def open_external():\n"
+            "    yield 2\n")
+        dist_info = tmp_path / "facade-1.0.0.dist-info"
+        dist_info.mkdir()
+        (dist_info / "RECORD").write_text("facade/__init__.py,,\nfacade/dependency.py,,\n")
+
+        fqns, types = self._read_path_dependency(tmp_path, "facade")
+
+        assert fqns == {"facade.dependency"}
+        method, = types["facade.dependency"]._methods
+        assert method._name == "open_value"
+
     @staticmethod
     def _path_request_fqns(site_packages: Path, monkeypatch) -> set:
         import rewrite.rpc.server as server
@@ -818,6 +846,17 @@ class TestExportedTypes:
                                         "path": str(site_packages)})
         assert data[-1]["state"] == "END_OF_OBJECT"
         return {d.get("value") for d in data if isinstance(d.get("value"), str)}
+
+    def test_handler_keeps_valid_sources_when_a_recordless_wheel_has_a_dangling_link(self, tmp_path):
+        package = tmp_path / "greetlib"
+        package.mkdir()
+        (package / "__init__.py").write_text("class Greeter: ...\n")
+        (package / "removed.py").symlink_to(tmp_path / "missing.py")
+        (tmp_path / "greetlib-1.0.0.dist-info").mkdir()
+
+        fqns, _ = self._read_path_dependency(tmp_path, "greetlib")
+
+        assert fqns == {"greetlib.Greeter"}
 
     def test_handler_types_path_dependency_reached_through_a_symlink(self, tmp_path, monkeypatch):
         # tmp_path is already resolved, so the symlink has to be made here.

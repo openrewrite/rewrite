@@ -30,6 +30,7 @@ import os
 import re
 import tempfile
 from dataclasses import dataclass, field
+from importlib.util import resolve_name
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple, Union
 
@@ -1310,8 +1311,8 @@ class PythonTypeMapping:
             return None
         return '.'.join([bound, *reversed(suffix)]) if bound else None
 
-    def _import_bindings(self) -> Dict[str, str]:
-        """The FQN each of this file's absolute module-level imports names, keyed by the
+    def _import_bindings(self, package: Optional[str] = None) -> Dict[str, str]:
+        """The FQN each resolvable module-level import names, keyed by the
         name it binds, minus every name another binding reaches the whole file with. A
         binding that reaches only some references is :meth:`_shadowed`'s to report. The same
         scan yields the ``from M import f`` bindings that :meth:`_bound_from_import_member` reads.
@@ -1341,8 +1342,12 @@ class PythonTypeMapping:
 
             for stmt in module_scope:
                 if isinstance(stmt, (ast.Import, ast.ImportFrom)):
-                    # A relative import's written form is not a module path
-                    relative = isinstance(stmt, ast.ImportFrom) and (stmt.level or not stmt.module)
+                    module = stmt.module if isinstance(stmt, ast.ImportFrom) else None
+                    if isinstance(stmt, ast.ImportFrom) and stmt.level:
+                        try:
+                            module = resolve_name('.' * stmt.level + (module or ''), package) if package else None
+                        except ImportError:
+                            module = None
                     for alias in stmt.names:
                         if isinstance(stmt, ast.Import):
                             # A non-aliased `import a.b` binds the root package `a`
@@ -1353,11 +1358,11 @@ class PythonTypeMapping:
                             self._import_binding_index = {}
                             self._from_import_member_index = {}
                             return self._import_binding_index
-                        elif relative:
+                        elif module is None:
                             bind(alias.asname or alias.name, None)
                         else:
-                            bind(alias.asname or alias.name, f"{stmt.module}.{alias.name}")
-                            members[alias.asname or alias.name] = (stmt.module, alias.name)
+                            bind(alias.asname or alias.name, f"{module}.{alias.name}")
+                            members[alias.asname or alias.name] = (module, alias.name)
 
             self._import_binding_index = {name: fqn for name, fqn in bindings.items()
                                           if name not in shadowed}
@@ -1585,8 +1590,10 @@ class PythonTypeMapping:
         module_class._members = list(members.values()) or None
         return module_class
 
-    def library_module_types(self, modules: List[Dict[str, Any]]) -> Iterator[JavaType.Class]:
+    def library_module_types(self, modules: List[Dict[str, Any]],
+                             sources: Dict[str, Path]) -> Iterator[JavaType.Class]:
         symbols_by_module: Dict[str, Dict[str, int]] = {module['name']: {} for module in modules}
+        imports: Dict[str, Dict[str, Tuple[str, str]]] = {}
         for module in modules:
             module_fqn = module['name']
             for symbol in module['symbols']:
@@ -1595,16 +1602,48 @@ class PythonTypeMapping:
                 if _is_module_function(descriptor):
                     # Calls to a re-export resolve to the function's defining module and name.
                     owner = descriptor.get('moduleName') or module_fqn
-                    if owner in symbols_by_module:
-                        declared_name = descriptor.get('name') or name
-                        symbols_by_module[owner].setdefault(declared_name, type_id)
+                    name = descriptor.get('name') or name
+                elif descriptor.get('kind') == 'callable':
+                    # Anonymous signatures carry no owner. Explicit imports supply it.
+                    origin = self._library_callable_origin(module_fqn, name, sources, imports)
+                    if origin is None:
+                        continue
+                    owner, name = origin
                 else:
                     symbols_by_module[module_fqn][name] = type_id
+                    continue
+                if owner in symbols_by_module:
+                    symbols_by_module[owner].setdefault(name, type_id)
 
         for module_fqn, symbols in symbols_by_module.items():
             module_type = self._module_type_from_symbols(module_fqn, symbols)
             if module_type is not None:
                 yield module_type
+
+    @staticmethod
+    def _library_callable_origin(module_fqn: str, name: str, sources: Dict[str, Path],
+                                 imports: Dict[str, Dict[str, Tuple[str, str]]]) -> Optional[Tuple[str, str]]:
+        seen = set()
+        while module_fqn in sources:
+            binding = (module_fqn, name)
+            if binding in seen:
+                return None
+            seen.add(binding)
+            if module_fqn not in imports:
+                source_file = sources[module_fqn]
+                try:
+                    source = source_file.read_text(encoding='utf-8')
+                except (OSError, UnicodeDecodeError):
+                    return None
+                package = module_fqn if source_file.stem == '__init__' else module_fqn.rpartition('.')[0]
+                mapping = PythonTypeMapping(source)
+                mapping._import_bindings(package)
+                imports[module_fqn] = mapping._from_import_member_index or {}
+            target = imports[module_fqn].get(name)
+            if target is None:
+                break
+            module_fqn, name = target
+        return module_fqn, name
 
     def _module_type_from_symbols(self, module_fqn: str,
                                   symbols: Dict[str, int]) -> Optional[JavaType.Class]:

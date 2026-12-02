@@ -1106,9 +1106,17 @@ def _enumerate_library_api(artifacts: List[str], root: str, client) -> Dict[str,
     for artifact in artifacts:
         path = Path(artifact)
         files.extend(_artifact_files(path) if path.is_dir() else [artifact])
-    roots = [fp for fp in files
-             if 'tests' not in _module_name(fp, root).split('.')
-             and (not fp.endswith('.py') or not os.path.isfile(fp + 'i'))]
+    roots = []
+    sources = {}
+    for fp in files:
+        if not os.path.isfile(fp) or (fp.endswith('.py') and os.path.isfile(fp + 'i')):
+            continue
+        module = _module_name(fp, root)
+        if 'tests' in module.split('.'):
+            continue
+        roots.append(fp)
+        package, sep, rest = module.partition('.')
+        sources[package.removesuffix('-stubs') + sep + rest] = Path(fp)
     if not roots:
         return {}
 
@@ -1128,7 +1136,7 @@ def _enumerate_library_api(artifacts: List[str], root: str, client) -> Dict[str,
         if fqn and (existing is None or _richness(java_type) > _richness(existing)):
             by_fqn[fqn] = java_type
 
-    for module_type in mapping.library_module_types(api['modules']):
+    for module_type in mapping.library_module_types(api['modules'], sources):
         by_fqn.setdefault(module_type.fully_qualified_name, module_type)
     return by_fqn
 
