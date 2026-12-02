@@ -375,7 +375,7 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                         .filter(md -> isProperty(md.getVersion()) &&
                                 matchesGlob(resolvedPom.getValue(md.getGroupId()), groupId) &&
                                 matchesGlob(resolvedPom.getValue(md.getArtifactId()), artifactId) &&
-                                isDefinedInProject(result, md.getVersion()))
+                                isDefinedInPom(requestedPom, md.getVersion()))
                         .map(ManagedDependency::getVersion)
                         .collect(toSet());
                 relevantProperties = filterPropertiesWithOverlapInDependencies(relevantProperties, groupId, artifactId, requestedPom, resolvedPom, true);
@@ -416,6 +416,14 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                 return availableVersions.isEmpty() ? newVersion : max(availableVersions, versionComparator);
             }
         };
+    }
+
+    /**
+     * Whether the property a version placeholder names is defined in this POM's own {@code <properties>}, which is the
+     * only place a change to a managed dependency can change it. Any other managed entry takes the new version itself.
+     */
+    private static boolean isDefinedInPom(Pom requested, String placeholder) {
+        return requested.getProperties().containsKey(placeholder.substring(2, placeholder.length() - 1));
     }
 
     /**
