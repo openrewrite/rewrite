@@ -620,6 +620,13 @@ class CSharpPrinterParityTest {
                 String kind = tree.getClass().getSimpleName() + " in " +
                               getCursor().getParentTreeCursor().getValue().getClass().getSimpleName();
 
+                // The reference a cref names is in a documentation comment, whose nodes are no trees on the
+                // native side, which cannot rebuild a cursor through them: it prints the reference on its own
+                if (getCursor().firstEnclosing(CsDocComment.class) != null) {
+                    compare(tree, sourceFileOnly, kind + " in a documentation comment");
+                    return tree;
+                }
+
                 String java = compare(tree, parent, kind);
                 if (!tree.print(sourceFileOnly).equals(java)) {
                     ancestorDependent.add(kind);
@@ -1583,6 +1590,43 @@ class CSharpPrinterParityTest {
 
             [ Custom ( 1 , Name = "n" ) ]
             void Spaced() { }
+        }
+        """,
+
+      "extensionBlocks", """
+        static class Extensions
+        {
+            extension(string text)
+            {
+                public bool IsBlank => text.Trim().Length == 0;
+
+                public string Twice() => text + text;
+            }
+
+            extension<T>( IEnumerable<T> items ) where T : class
+            {
+                public static T? None => null;
+            }
+
+            extension (int) { }
+
+            extension(long value) { } ;
+        }
+        """,
+
+      "memberAttributes", """
+        class Annotated
+        {
+            [IndexerName("Cell")] public int this[int i] => i;
+
+            [Obsolete] ~Annotated() { }
+
+            [Obsolete] public static implicit operator int(Annotated a) => 0;
+
+            void M()
+            {
+                [Obsolete] static T Echo<T>(T value) where T : class => value;
+            }
         }
         """,
 

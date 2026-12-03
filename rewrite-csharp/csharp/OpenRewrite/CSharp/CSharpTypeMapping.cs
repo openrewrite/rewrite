@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using OpenRewrite.Java;
 
@@ -119,6 +120,103 @@ internal class CSharpTypeMapping
     }
 
     /// <summary>
+    /// The user-defined operator that <paramref name="node"/> calls, such as <c>op_Addition</c> for a binary,
+    /// unary or compound assignment, or <c>op_Explicit</c> for a cast. Null for a built-in operator.
+    /// </summary>
+    public JavaType.Method? OperatorMethod(SyntaxNode node) =>
+        _model.GetSymbolInfo(node).Symbol is IMethodSymbol
+        {
+            MethodKind: MethodKind.UserDefinedOperator or MethodKind.Conversion
+        } method
+            ? MapMethod(method)
+            : null;
+
+    /// <summary>
+    /// The user-defined conversion that turns <paramref name="expression"/> into the type its context needs,
+    /// such as <c>op_Implicit</c> in <c>Point p = (1, 2);</c>. Null when no user-defined conversion applies.
+    /// </summary>
+    public JavaType.Method? ConversionMethod(ExpressionSyntax expression)
+    {
+        var conversion = _model.GetConversion(expression);
+        return conversion.IsUserDefined && conversion.MethodSymbol is { } method ? MapMethod(method) : null;
+    }
+
+    /// <summary>
+    /// The accessors an indexer access calls: the getter where <paramref name="access"/> is read, the setter
+    /// where it is assigned, and both where it is updated in place, as in <c>a[i] += 1</c> or <c>a[i]++</c>.
+    /// Empty when <paramref name="access"/> indexes an array or a pointer rather than an indexer.
+    /// </summary>
+    public IReadOnlyList<JavaType.Method> IndexerAccessors(ExpressionSyntax access)
+    {
+        if (_model.GetSymbolInfo(access).Symbol is not IPropertySymbol { IsIndexer: true } indexer)
+            return [];
+
+        var (reads, writes) = AccessKind(access);
+        var accessors = new List<JavaType.Method>(2);
+        if (reads && indexer.GetMethod is { } getter)
+            accessors.Add(MapMethod(getter));
+        if (writes && indexer.SetMethod is { } setter)
+            accessors.Add(MapMethod(setter));
+        // An indexer that returns by reference has only a getter, which an assignment calls too.
+        if (accessors.Count == 0 && (indexer.GetMethod ?? indexer.SetMethod) is { } only)
+            accessors.Add(MapMethod(only));
+        return accessors;
+    }
+
+    /// <summary>
+    /// The methods a query clause calls: <c>Where</c> for a <c>where</c> clause, <c>OrderBy</c> or
+    /// <c>ThenBy</c> for an ordering, <c>Select</c> or <c>GroupBy</c> for the clause that ends a query,
+    /// <c>SelectMany</c> for a <c>from</c> after the first, and <c>Cast</c> for a <c>from</c> or <c>join</c>
+    /// that names its range variable's type.
+    /// </summary>
+    public IReadOnlyList<JavaType.Method> QueryMethods(SyntaxNode clause)
+    {
+        var methods = new List<JavaType.Method>(2);
+        switch (clause)
+        {
+            case QueryClauseSyntax queryClause:
+                var info = _model.GetQueryClauseInfo(queryClause);
+                if (info.CastInfo.Symbol is IMethodSymbol cast)
+                    methods.Add(MapMethod(cast));
+                if (info.OperationInfo.Symbol is IMethodSymbol operation)
+                    methods.Add(MapMethod(operation));
+                break;
+            case SelectOrGroupClauseSyntax selectOrGroup:
+                if (_model.GetSymbolInfo(selectOrGroup).Symbol is IMethodSymbol selector)
+                    methods.Add(MapMethod(selector));
+                break;
+            case OrderingSyntax ordering:
+                if (_model.GetSymbolInfo(ordering).Symbol is IMethodSymbol orderBy)
+                    methods.Add(MapMethod(orderBy));
+                break;
+        }
+        return methods;
+    }
+
+    private static (bool Reads, bool Writes) AccessKind(ExpressionSyntax access)
+    {
+        SyntaxNode node = access;
+        while (node.Parent is ParenthesizedExpressionSyntax)
+            node = node.Parent;
+
+        // A deconstruction such as (a[0], a[1]) = pair assigns each element of the tuple it assigns.
+        var target = node;
+        while (target.Parent is ArgumentSyntax { Parent: TupleExpressionSyntax tuple })
+            target = tuple;
+
+        return target.Parent switch
+        {
+            AssignmentExpressionSyntax assignment when assignment.Left == target =>
+                assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) ? (false, true) : (true, true),
+            PrefixUnaryExpressionSyntax unary when node == target &&
+                unary.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression => (true, true),
+            PostfixUnaryExpressionSyntax unary when node == target &&
+                unary.Kind() is SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression => (true, true),
+            _ => (true, false)
+        };
+    }
+
+    /// <summary>
     /// Gets the variable type for a variable declarator.
     /// </summary>
     public JavaType.Variable? VariableType(SyntaxNode node)
@@ -154,20 +252,45 @@ internal class CSharpTypeMapping
             type = MapType(namedType);
         }
 
+        // A method group, such as Twice in Func<int, int> f = Twice, has no type of its own. It names a
+        // method, as the name of a call does, so it takes the method's type as a call's name does.
+        if (type == null && symbolInfo.Symbol is IMethodSymbol method)
+        {
+            type = MapMethod(method);
+        }
+
         var fieldType = VariableFromSymbol(symbolInfo.Symbol);
         return (type, fieldType);
     }
+
+    /// <summary>The method type of <paramref name="method"/>, as a declaration or a call of it has.</summary>
+    public JavaType.Method Method(IMethodSymbol method) => MapMethod(method);
+
+    /// <summary>
+    /// The variable type of a field, property, event, local or parameter, as a reference to it has. Null for
+    /// any other symbol.
+    /// </summary>
+    public JavaType.Variable? Variable(ISymbol? symbol) => VariableFromSymbol(symbol);
+
+    /// <summary>
+    /// The method a method group such as <c>s.Doubled</c> in <c>Func&lt;int, int&gt; f = s.Doubled</c> names,
+    /// or null when <paramref name="node"/> is not a method group.
+    /// </summary>
+    public JavaType.Method? MethodGroup(SyntaxNode node) =>
+        _model.GetTypeInfo(node).Type == null && _model.GetSymbolInfo(node).Symbol is IMethodSymbol method
+            ? MapMethod(method)
+            : null;
 
     private JavaType.Variable? VariableFromSymbol(ISymbol? symbol)
     {
         return symbol switch
         {
-            IFieldSymbol f => MapVariable(f, f.Name, MapType(f.ContainingType), MapType(f.Type)),
+            IFieldSymbol f => MapVariable(f, f.Name, DeclaringType(f.ContainingType), MapType(f.Type)),
             ILocalSymbol l => MapVariable(l, l.Name, null, MapType(l.Type)),
             IParameterSymbol p => MapVariable(p, p.Name,
                 p.ContainingSymbol is IMethodSymbol method ? MapMethod(method) : null, MapType(p.Type)),
-            IPropertySymbol prop => MapVariable(prop, prop.Name, MapType(prop.ContainingType), MapType(prop.Type)),
-            IEventSymbol evt => MapVariable(evt, evt.Name, MapType(evt.ContainingType), MapType(evt.Type)),
+            IPropertySymbol prop => MapVariable(prop, prop.Name, DeclaringType(prop.ContainingType), MapType(prop.Type)),
+            IEventSymbol evt => MapVariable(evt, evt.Name, DeclaringType(evt.ContainingType), MapType(evt.Type)),
             _ => null
         };
     }
@@ -179,6 +302,11 @@ internal class CSharpTypeMapping
     {
         if (symbol == null) return null;
         if (symbol is IErrorTypeSymbol) return JavaType.Unknown.Instance;
+
+        // A built-in type such as int is a primitive. The cache holds its System type, such as System.Int32,
+        // as the type that declares its members (see DeclaringType).
+        if (symbol is INamedTypeSymbol named && MapPrimitive(named) is { } primitive)
+            return primitive;
 
         // Check cache first
         if (_typeCache.TryGetValue(symbol, out var cached))
@@ -226,6 +354,26 @@ internal class CSharpTypeMapping
             }
         }
 
+        return MapClass(symbol);
+    }
+
+    /// <summary>
+    /// The type that declares a member. A built-in type such as <c>int</c> maps to a primitive, which declares
+    /// nothing, so its members are declared by its System type, such as <c>System.Int32</c>.
+    /// </summary>
+    private JavaType.FullyQualified? DeclaringType(INamedTypeSymbol? symbol)
+    {
+        if (symbol == null) return null;
+        // An extension block declares its members on behalf of the static class that encloses it.
+        if (symbol.IsExtension) return DeclaringType(symbol.ContainingType);
+        if (MapPrimitive(symbol) == null) return MapType(symbol) as JavaType.FullyQualified;
+        return _typeCache.TryGetValue(symbol, out var cached)
+            ? cached as JavaType.FullyQualified
+            : MapClass(symbol);
+    }
+
+    private JavaType.Class MapClass(INamedTypeSymbol symbol)
+    {
         // Shell cache pattern: create empty shell, cache it, then populate
         var cls = new JavaType.Class();
         _typeCache[symbol] = cls;
@@ -365,15 +513,23 @@ internal class CSharpTypeMapping
 
     private JavaType.Method MapMethod(IMethodSymbol symbol)
     {
+        // A call in receiver form, x.M(), binds to the extension method with its receiver parameter
+        // removed. Ext.M(x) and the declaration both take the receiver, so x.M() takes it too.
+        if (symbol.MethodKind == MethodKind.ReducedExtension)
+            symbol = symbol.GetConstructedReducedFrom() ?? symbol;
+        // A member of a C# 14 extension block is implemented by a static method of the enclosing class, which
+        // takes the receiver as its first parameter. Its declaration and its calls name that method, as a
+        // classic extension method's do.
+        if (symbol.ContainingType is { IsExtension: true } && ExtensionImplementation(symbol) is { } implementation)
+            symbol = implementation;
+
         if (_typeCache.TryGetValue(symbol, out var cached) && cached is JavaType.Method m)
             return m;
 
         var method = new JavaType.Method();
         _typeCache[symbol] = method;
 
-        var declaringType = symbol.ContainingType != null
-            ? MapType(symbol.ContainingType) as JavaType.FullyQualified
-            : null;
+        var declaringType = DeclaringType(symbol.ContainingType);
         // In Roslyn, constructor ReturnType is void, but the Java model expects
         // the declaring type as the return type for constructors
         var returnType = symbol.MethodKind == MethodKind.Constructor && symbol.ContainingType != null
@@ -404,6 +560,25 @@ internal class CSharpTypeMapping
         method.Annotations = ListAnnotations(symbol);
 
         return method;
+    }
+
+    /// <summary>
+    /// The static method that implements a member of an extension block. A call binds to the member constructed
+    /// with its receiver's type arguments and its own, and the implementation takes the extension block's type
+    /// parameters first, then the member's.
+    /// </summary>
+    private static IMethodSymbol? ExtensionImplementation(IMethodSymbol member)
+    {
+        var definition = member.OriginalDefinition;
+        if (definition.AssociatedExtensionImplementation is not { } implementation)
+            return null;
+        if (SymbolEqualityComparer.Default.Equals(member, definition))
+            return implementation;
+        var typeArguments = member.ContainingType.TypeArguments.AddRange(member.TypeArguments);
+        var generic = implementation.ConstructedFrom;
+        return generic.Arity == typeArguments.Length && typeArguments.Length > 0
+            ? generic.Construct(typeArguments.ToArray())
+            : implementation;
     }
 
     private JavaType.Variable MapVariable(ISymbol symbol, string name, JavaType? owner, JavaType? type)

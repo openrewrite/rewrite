@@ -81,7 +81,8 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
                 classDecl.getMarkers().findFirst(Semicolon.class).isPresent()) {
                 p.append(';');
             }
-        } else if (statement instanceof Cs.EnumDeclaration) {
+        } else if (statement instanceof Cs.EnumDeclaration || statement instanceof Cs.ExtensionBlockDeclaration) {
+            // `enum E { };` and `extension(int i) { };` have a semicolon after the body
             if (statement.getMarkers().findFirst(Semicolon.class).isPresent()) {
                 p.append(';');
             }
@@ -1994,6 +1995,9 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
             case Operator:
                 p.append("operator");
                 break;
+            case Extension:
+                p.append("extension");
+                break;
         }
         afterSyntax(keyword, p);
         return keyword;
@@ -3020,6 +3024,23 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
 
         afterSyntax(delegateDeclaration, p);
         return delegateDeclaration;
+    }
+
+    @Override
+    public J visitExtensionBlockDeclaration(Cs.ExtensionBlockDeclaration extensionBlockDeclaration, PrintOutputCapture<P> p) {
+        beforeSyntax(extensionBlockDeclaration, p);
+        visit(extensionBlockDeclaration.getAttributeLists(), p);
+        visitModifiers(extensionBlockDeclaration.getModifiers(), p);
+        visit(extensionBlockDeclaration.getExtensionKeyword(), p);
+
+        JContainer<J.TypeParameter> typeParameters = extensionBlockDeclaration.getPadding().getTypeParameters();
+        visitContainer("<", typeParameters, ",", ">", p);
+        printParameterList("(", extensionBlockDeclaration.getPadding().getParameters(), ")", p);
+        printTypeParameterConstraintsInSourceOrder(typeParameters == null ? null : typeParameters.getPadding().getElements(), p);
+        visit(extensionBlockDeclaration.getBody(), p);
+
+        afterSyntax(extensionBlockDeclaration, p);
+        return extensionBlockDeclaration;
     }
 
     @Override

@@ -99,6 +99,11 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
                 p.Append(';');
                 break;
 
+            // ExtensionBlockDeclaration: trailing semicolon after closing brace (extension(int i) { };)
+            case ExtensionBlockDeclaration eb when eb.Markers.FindFirst<Semicolon>() != null:
+                p.Append(';');
+                break;
+
             // PropertyDeclaration ends with ';' when it has expression body or initializer
             case PropertyDeclaration pd when pd.ExpressionBody != null || pd.Initializer != null:
                 p.Append(';');
@@ -2523,6 +2528,7 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
             KeywordKind.Checked => "checked",
             KeywordKind.Unchecked => "unchecked",
             KeywordKind.Operator => "operator",
+            KeywordKind.Extension => "extension",
             _ => throw new InvalidOperationException($"Unknown keyword kind: {kw.Kind}")
         });
         AfterSyntax(kw, p);
@@ -3822,6 +3828,32 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
 
         AfterSyntax(eim, p);
         return eim;
+    }
+
+    public override J VisitExtensionBlockDeclaration(ExtensionBlockDeclaration extensionBlock, PrintOutputCapture<P> p)
+    {
+        BeforeSyntax(extensionBlock, p);
+
+        foreach (var attr in extensionBlock.AttributeLists)
+        {
+            Visit(attr, p);
+        }
+
+        foreach (var mod in extensionBlock.Modifiers)
+        {
+            BeforeSyntax(mod, p);
+            p.Append(GetModifierString(mod));
+            AfterSyntax(mod, p);
+        }
+
+        Visit(extensionBlock.ExtensionKeyword, p);
+        VisitContainer("<", extensionBlock.TypeParameters, ",", ">", p);
+        PrintParameterList("(", extensionBlock.Parameters, ")", p);
+        PrintTypeParameterConstraintsInSourceOrder(extensionBlock.TypeParameters, p);
+        VisitBlock(extensionBlock.Body, p);
+
+        AfterSyntax(extensionBlock, p);
+        return extensionBlock;
     }
 
     public override J VisitDelegateDeclaration(DelegateDeclaration delegateDeclaration, PrintOutputCapture<P> p)

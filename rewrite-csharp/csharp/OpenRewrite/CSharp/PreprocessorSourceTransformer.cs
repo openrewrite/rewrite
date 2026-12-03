@@ -297,6 +297,29 @@ public static class PreprocessorSourceTransformer
     }
 
     /// <summary>
+    /// Puts first the permutation the build compiles: the one its preprocessor symbols select, honoring the
+    /// file's own <c>#define</c> and <c>#undef</c> as the compiler does. It is added when no permutation has its
+    /// source, defining the build's symbols that the file tests. The first permutation is the one a semantic
+    /// model attributes, and the one a reader of the first branch sees.
+    /// </summary>
+    public static void PutBuildPermutationFirst(string source, IEnumerable<string> buildSymbols,
+        HashSet<string> fileSymbols, Dictionary<int, int>? directiveLineToIndex,
+        List<(string CleanSource, HashSet<string> DefinedSymbols)> permutations)
+    {
+        var defined = new HashSet<string>(buildSymbols);
+        var clean = Transform(source, defined, directiveLineToIndex);
+        var index = permutations.FindIndex(p => p.CleanSource == clean);
+        if (index == 0)
+            return;
+        var build = index > 0
+            ? permutations[index]
+            : (clean, new HashSet<string>(defined.Where(fileSymbols.Contains)));
+        if (index > 0)
+            permutations.RemoveAt(index);
+        permutations.Insert(0, build);
+    }
+
+    /// <summary>
     /// For each directive group (#if/#elif/#else/#endif), computes targeted symbol sets
     /// that activate each specific branch. This ensures every branch is covered regardless
     /// of how many total symbols exist.
