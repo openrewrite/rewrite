@@ -29,6 +29,10 @@ import org.openrewrite.marker.Markers;
 import org.openrewrite.ruby.RubyIsoVisitor;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
@@ -312,6 +316,83 @@ public class MethodInvocationTest implements RewriteTest {
               """,
             """
               foo(1, 2) { |x| x }
+              """
+          )
+        );
+    }
+
+    @Test
+    void shorthandKeywordArguments() {
+        rewriteRun(
+          ruby(
+            """
+              café = 1
+              consume(
+                session:, # omitted value
+                Object:,
+                café:,
+              )
+              consume(session: session)
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                List<Expression> values = new ArrayList<>();
+                new RubyIsoVisitor<List<Expression>>() {
+                    @Override
+                    public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue pair, List<Expression> found) {
+                        found.add(pair.getValue());
+                        return super.visitKeyValue(pair, found);
+                    }
+                }.visit(cu, values);
+                assertThat(values).hasSize(4).allSatisfy(value ->
+                  assertThat(value).isInstanceOf(J.Identifier.class));
+                assertThat(((J.Identifier) values.getFirst()).getSimpleName())
+                  .isEqualTo(((J.Identifier) values.getLast()).getSimpleName());
+            })
+          )
+        );
+    }
+
+    @Test
+    void renamedImplicitValueExpands() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
+                  Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
+                  return pair.withValue(((J.Identifier) pair.getValue()).withSimpleName("current_session")
+                    .withPrefix(Space.SINGLE_SPACE));
+              }
+          })),
+          ruby(
+            """
+              consume(session:)
+              """,
+            """
+              consume(session: current_session)
+              """
+          )
+        );
+    }
+
+    @Test
+    void renamingKeyAndValueKeepsShorthand() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
+                  Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
+                  Rb.Symbol key = (Rb.Symbol) pair.getKey();
+                  J.Identifier value = (J.Identifier) pair.getValue();
+                  return pair.withKey(key.withName(((J.Identifier) key.getName()).withSimpleName("current_session")))
+                    .withValue(value.withSimpleName("current_session"));
+              }
+          })),
+          ruby(
+            """
+              consume(session:)
+              """,
+            """
+              consume(current_session:)
               """
           )
         );

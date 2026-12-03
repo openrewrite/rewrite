@@ -61,6 +61,7 @@ Any Ruby syntax the visitor has not been taught reaches `defaultVisit`, which th
 
 | Ruby syntax | LST element + marker | Example(s) | Why a marker? |
 |---|---|---|---|
+| Omitted hash, keyword argument or pattern value | `Rb.Hash.KeyValue` + `ImplicitValue` | `{x:}`, `f(x:)`, `in "x":` | The value remains a traversable identifier, omitted while it still matches its key. |
 | `unless` | `J.If` / `Rb.PatternGuard` + `Unless` | `unless x then a end`, `in [x] unless x.zero?` | Structurally an `if` with the condition inverted in spelling only. |
 | Statement modifiers | `J.If` + `IfModifier`, `J.WhileLoop` + `WhileModifier` | `do_it if cond`, `step while more?` | The same conditional written with the body first. |
 | `until` | `J.WhileLoop` + `Until` | `until done? ... end` | A `while` printed with the opposite keyword. |
@@ -102,7 +103,7 @@ Markers from `org.openrewrite.java.marker` are reused rather than duplicated: `S
 | Return | `J.Return` | `return 42`, and every method's last expression |
 | Block / body | `J.Block` | a `def`, `class` or block body |
 | Variable declaration | `J.VariableDeclarations` | parameters, rescue exception names |
-| Empty | `J.Empty` | an omitted hash value (`{x:}`), a bare `;` |
+| Empty | `J.Empty` | a bare `;` |
 
 ## Printing differences
 
