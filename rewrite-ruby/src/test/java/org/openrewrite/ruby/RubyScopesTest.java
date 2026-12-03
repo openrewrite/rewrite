@@ -514,6 +514,26 @@ class RubyScopesTest implements RewriteTest {
     }
 
     @Test
+    void modifierBodiesResolveBeforeTheirConditions() {
+        analyze(
+          """
+            consume(first) if first = work
+            consume(second) unless second = work
+            consume(third) while third = work
+            consume(fourth) until fourth = work
+            consume(first, second, third, fourth)
+            """,
+          a -> {
+              assertThat(a.getUnsupported()).isEmpty();
+              for (String name : List.of("first", "second", "third", "fourth")) {
+                  assertThat(uses(a, declaration(a, name, DeclarationKind.LOCAL)))
+                    .extracting(Reference::getAccess).containsExactly(Access.WRITE, Access.READ);
+              }
+          }
+        );
+    }
+
+    @Test
     void editedNestedParameterChangesTheCapturedBinding() {
         rewriteRun(
           ruby(

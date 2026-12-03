@@ -23,9 +23,11 @@ import org.openrewrite.Cursor;
 import org.openrewrite.Tree;
 import org.openrewrite.java.marker.Semicolon;
 import org.openrewrite.java.tree.*;
+import org.openrewrite.ruby.marker.IfModifier;
 import org.openrewrite.ruby.marker.KeywordArgument;
 import org.openrewrite.ruby.marker.KeywordRestArgument;
 import org.openrewrite.ruby.marker.PatternCase;
+import org.openrewrite.ruby.marker.WhileModifier;
 import org.openrewrite.ruby.tree.Rb;
 
 import java.util.*;
@@ -356,6 +358,27 @@ public final class RubyScopes {
         public J visitVariableDeclarations(J.VariableDeclarations declarations, Integer p) {
             target(declarations, DeclarationKind.LOCAL, Access.WRITE, false);
             return declarations;
+        }
+
+        @Override
+        public J visitIf(J.If conditional, Integer p) {
+            if (conditional.getMarkers().findFirst(IfModifier.class).isPresent()) {
+                read(conditional.getThenPart());
+                read(conditional.getIfCondition());
+                read(conditional.getElsePart());
+                return conditional;
+            }
+            return super.visitIf(conditional, p);
+        }
+
+        @Override
+        public J visitWhileLoop(J.WhileLoop loop, Integer p) {
+            if (loop.getMarkers().findFirst(WhileModifier.class).isPresent()) {
+                read(loop.getBody());
+                read(loop.getCondition());
+                return loop;
+            }
+            return super.visitWhileLoop(loop, p);
         }
 
         @Override
