@@ -1936,6 +1936,40 @@ class CSharpPrinterParityTest {
                   #endif // CHECKED
             }
         }
+        """,
+
+      "untakenBranches", """
+        static class Untaken
+        {
+        #if NET
+            internal static int TryReadAll(this Stream stream, Span<byte> buffer)
+        #if NET
+                => stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+        #else
+            {
+                return stream.Read(buffer);
+            }
+        #endif
+        #endif
+
+        #if A
+        #if B
+            const int Size = 1;
+        #elif C
+        #if D
+            const int Size = 2;
+        #else
+            const int Size = 3;
+        #endif
+        #elif E
+            const int Size = 4;
+        #elif F
+            const int Size = 5;
+        #elif G
+            const int Size = 6;
+        #endif
+        #endif
+        }
         """
     );
 }
