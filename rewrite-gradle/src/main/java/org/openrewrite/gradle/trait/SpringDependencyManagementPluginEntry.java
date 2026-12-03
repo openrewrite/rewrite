@@ -327,7 +327,8 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
             List<String> entries = new JavaIsoVisitor<List<String>>() {
                 @Override
                 public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, List<String> entries) {
-                    if ("entry".equals(method.getSimpleName()) && method.getArguments().size() == 1) {
+                    // `entry 'name'`, or `entry('name') { exclude … }` with the closure as a second argument
+                    if ("entry".equals(method.getSimpleName()) && !method.getArguments().isEmpty()) {
                         Expression argument = method.getArguments().get(0);
                         if (argument instanceof J.Literal) {
                             Object value = ((J.Literal) argument).getValue();

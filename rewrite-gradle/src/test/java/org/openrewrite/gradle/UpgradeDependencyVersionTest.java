@@ -3708,6 +3708,33 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
+    void doesNotCorruptVariableSharedByConfiguredDependencySetEntry() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              def jacksonVersion = '2.17.3'
+
+              dependencyManagement {
+                  dependencies {
+                      dependencySet("com.fasterxml.jackson.core:${jacksonVersion}") {
+                          entry 'jackson-annotations'
+                          entry('jackson-core') { exclude 'org.example:legacy' }
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void doesNotCorruptVariableSharedByPlainDependencyAndSpringDependencyManagementEntry() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
