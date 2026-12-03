@@ -105,10 +105,7 @@ public class FindDeprecatedFields extends Recipe {
                                 Iterator<Cursor> cursorPath = getCursor().getPathAsCursors();
                                 while (cursorPath.hasNext()) {
                                     Cursor ancestor = cursorPath.next();
-                                    if (ancestor.getValue() instanceof J.MethodDeclaration && isDeprecated(ancestor)) {
-                                        return i;
-                                    }
-                                    if (ancestor.getValue() instanceof J.ClassDeclaration && isDeprecated(ancestor)) {
+                                    if (isDeprecatedScope(ancestor)) {
                                         return i;
                                     }
                                 }
@@ -134,8 +131,19 @@ public class FindDeprecatedFields extends Recipe {
                        parent instanceof J.EnumValue && ((J.EnumValue) parent).getName() == identifier;
             }
 
-            private boolean isDeprecated(Cursor cursor) {
-                return service(AnnotationService.class).matches(cursor, DEPRECATED_MATCHER);
+            private boolean isDeprecatedScope(Cursor cursor) {
+                Object value = cursor.getValue();
+                if (value instanceof J.EnumValue) {
+                    for (J.Annotation annotation : ((J.EnumValue) value).getAnnotations()) {
+                        if (DEPRECATED_MATCHER.matches(annotation)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                return (value instanceof J.ClassDeclaration || value instanceof J.MethodDeclaration ||
+                        value instanceof J.VariableDeclarations) &&
+                       service(AnnotationService.class).matches(cursor, DEPRECATED_MATCHER);
             }
         });
     }

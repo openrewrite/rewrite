@@ -170,4 +170,32 @@ class FindDeprecatedFieldsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void ignoreDeprecationsInDeprecatedFieldAndEnumConstant() {
+        rewriteRun(
+          spec -> spec.recipe(new FindDeprecatedFields("org.old.types..*", null, true)),
+          java(
+            """
+              import org.old.types.D;
+              class Test {
+                  @Deprecated
+                  static final String FIELD = D.FIELD;
+              }
+              """
+          ),
+          java(
+            """
+              import org.old.types.D;
+              enum Color {
+                  @Deprecated
+                  GREY(D.FIELD);
+
+                  Color(String s) {
+                  }
+              }
+              """
+          )
+        );
+    }
 }

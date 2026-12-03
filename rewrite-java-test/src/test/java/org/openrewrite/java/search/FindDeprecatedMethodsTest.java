@@ -342,4 +342,30 @@ class FindDeprecatedMethodsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void ignoreDeprecationsInDeprecatedFieldAndEnumConstant() {
+        rewriteRun(
+          spec -> spec.recipe(new FindDeprecatedMethods(null, true)),
+          java(
+            """
+              class Test {
+                  @Deprecated
+                  static final Integer ONE = new Integer(1);
+              }
+              """
+          ),
+          java(
+            """
+              enum Color {
+                  @Deprecated
+                  GREY(new Integer(1));
+
+                  Color(Integer i) {
+                  }
+              }
+              """
+          )
+        );
+    }
 }

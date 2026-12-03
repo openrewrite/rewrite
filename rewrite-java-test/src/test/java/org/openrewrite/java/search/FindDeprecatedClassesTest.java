@@ -223,4 +223,32 @@ class FindDeprecatedClassesTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void ignoreDeprecationsInDeprecatedFieldAndEnumConstant() {
+        rewriteRun(
+          spec -> spec.recipe(new FindDeprecatedClasses("org.old..*", false, true)),
+          java(
+            """
+              import org.old.types.D;
+              class Test {
+                  @Deprecated
+                  D d;
+              }
+              """
+          ),
+          java(
+            """
+              import org.old.types.D;
+              enum Color {
+                  @Deprecated
+                  GREY(new D());
+
+                  Color(Object o) {
+                  }
+              }
+              """
+          )
+        );
+    }
 }
