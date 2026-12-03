@@ -55,23 +55,27 @@ public class UnaryTest implements RewriteTest {
 
     @Test
     void definedHasStringOrNilResult() {
-        rewriteRun(ruby("""
-          defined?(Object)
-          """, spec -> spec.afterRecipe(cu -> {
-            List<JavaType> types = new ArrayList<>();
-            new RubyIsoVisitor<Integer>() {
-                @Override
-                public Rb.Unary visitUnary(Rb.Unary unary, Integer p) {
-                    if (unary.getOperator() == Rb.Unary.Type.Defined) {
-                        types.add(unary.getType());
+        rewriteRun(
+          ruby(
+            """
+              defined?(Object)
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                List<JavaType> types = new ArrayList<>();
+                new RubyIsoVisitor<Integer>() {
+                    @Override
+                    public Rb.Unary visitUnary(Rb.Unary unary, Integer p) {
+                        if (unary.getOperator() == Rb.Unary.Type.Defined) {
+                            types.add(unary.getType());
+                        }
+                        return super.visitUnary(unary, p);
                     }
-                    return super.visitUnary(unary, p);
-                }
-            }.visit(cu, 0);
-            assertThat(types).singleElement().isInstanceOfSatisfying(JavaType.MultiCatch.class,
-              union -> assertThat(union.getThrowableTypes())
-                .containsExactly(JavaType.Primitive.String, JavaType.Primitive.Null));
-        })));
+                }.visit(cu, 0);
+                assertThat(types).singleElement().isInstanceOfSatisfying(JavaType.MultiCatch.class,
+                  union -> assertThat(union.getThrowableTypes())
+                    .containsExactly(JavaType.Primitive.String, JavaType.Primitive.Null));
+            })
+          )
+        );
     }
-
 }
