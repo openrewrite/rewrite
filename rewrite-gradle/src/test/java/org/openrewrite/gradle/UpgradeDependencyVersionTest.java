@@ -457,6 +457,52 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @CsvSource({"false, false", "true, false", "false, true", "true, true"})
+    void preserveModeRejectsSpringBomUpgradeThatStrandsVersionlessDependency(boolean propertyOwned, boolean alternateManagement) {
+        String before = """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+              imports {
+                  mavenBom 'org.springframework.boot:spring-boot-dependencies:2.7.18'
+              }
+          }
+          dependencies {
+              implementation 'javax.servlet:javax.servlet-api'
+          }
+          """;
+        if (propertyOwned) {
+            before = before.replace("dependencyManagement {", "ext['bootBom'] = '2.7.18'\ndependencyManagement {")
+              .replace("'org.springframework.boot:spring-boot-dependencies:2.7.18'", "\"org.springframework.boot:spring-boot-dependencies:${bootBom}\"");
+        }
+        if (alternateManagement) {
+            before = before.replace("dependencyManagement {", """
+              dependencyManagement {
+                  dependencies {
+                      dependency 'javax.servlet:javax.servlet-api:4.0.1'
+                  }""");
+        }
+        if (alternateManagement) {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "3.0.0", null, true)),
+              buildGradle(before, before.replace("2.7.18", "3.0.0"))
+            );
+            return;
+        }
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "3.0.0", null, true))
+            .dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).anySatisfy(row ->
+              assertThat(row.getOutcome()).isEqualTo("skipped")))
+            .dataTable(DependencyManagementDiagnostics.Row.class, rows -> assertThat(rows).anySatisfy(row ->
+              assertThat(row.getReason()).isEqualTo(DependencyManagementDiagnostics.Reason.VERSIONLESS_DEPENDENCY_NO_LONGER_MANAGED))),
+          buildGradle(before)
+        );
+    }
+
     @Test
     void reportsManagementLostAfterSpringBomUpgrade() {
         String before = """
