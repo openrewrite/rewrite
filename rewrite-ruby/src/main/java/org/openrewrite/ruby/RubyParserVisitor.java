@@ -1712,8 +1712,11 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         skip(exclusive ? "..." : "..");
         Expression rightExpr = right == null ?
                 new J.Empty(randomId(), EMPTY, Markers.EMPTY) : convertExpression(right);
+        // These result types follow from the syntax, independently of endpoint types.
+        JavaType resultType = type == Rb.Binary.Type.RangeInclusive || type == Rb.Binary.Type.RangeExclusive ?
+                JavaType.ShallowClass.build("Range") : JavaType.Primitive.Boolean;
         return new Rb.Binary(randomId(), prefix, Markers.EMPTY, leftExpr,
-                padLeft(beforeOperator, type), rightExpr, null);
+                padLeft(beforeOperator, type), rightExpr, resultType);
     }
 
     @Override
