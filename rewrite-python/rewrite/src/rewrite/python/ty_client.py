@@ -441,8 +441,8 @@ class TyTypesClient:
         """Return public symbols with type IDs scoped to this extraction."""
         if not self._initialized:
             return None
-        # One call analyses the whole wheel, so the budget grows with its size: a fixed 60 s
-        # cut off large wheels (plotly: ~12k files, ~40 s alone, far more under parallel load).
+        # One call analyses the whole wheel, so the budget grows with its size rather than
+        # staying fixed (plotly 5.21: ~12k files, ~16 s on an idle machine).
         return self._send_request("getLibraryApi", {"roots": roots, "includeDisplay": False},
                                   timeout=60 + 0.05 * len(roots))
 
