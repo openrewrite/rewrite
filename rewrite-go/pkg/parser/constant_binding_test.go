@@ -73,7 +73,8 @@ const false = 1 == 1
 func f(len func(string) int) int { if true { return 0 }; return len("x") }
 var _ = false
 `
-	ids := identifiersIn(parseWith(t, nil, src))
+	cu := parseWith(t, nil, src)
+	ids := identifiersIn(cu)
 	for _, name := range []string{"true", "false", "len"} {
 		require.NotEmpty(t, ids[name], name)
 		for _, id := range ids[name] {
@@ -81,16 +82,21 @@ var _ = false
 			require.NotNil(t, id.FieldType, name)
 		}
 	}
+	assert.Equal(t, src, printer.Print(cu))
 }
 
 func TestPackageConstantBindingIsSharedAcrossFiles(t *testing.T) {
 	gp := parser.NewGoParser()
-	cus, err := gp.ParsePackage([]parser.FileInput{
+	inputs := []parser.FileInput{
 		{Path: "defs.go", Content: "package p\nconst Answer = 42\n"},
 		{Path: "use.go", Content: "package p\nfunc f() int { return Answer }\n"},
-	})
+	}
+	cus, err := gp.ParsePackage(inputs)
 	require.NoError(t, err)
 	require.Len(t, cus, 2)
+	for i, cu := range cus {
+		assert.Equal(t, inputs[i].Content, printer.Print(cu))
+	}
 	declared := identifiersIn(cus[0])["Answer"]
 	used := identifiersIn(cus[1])["Answer"]
 	require.Len(t, declared, 1)
@@ -104,12 +110,12 @@ func TestPackageConstantBindingIsSharedAcrossFiles(t *testing.T) {
 func TestParseOnlyDoesNotGuessBuiltinBindings(t *testing.T) {
 	gp := parser.NewGoParser()
 	gp.ParseOnly = true
-	cu, err := gp.Parse("p.go", "package p\nvar _ = true\n")
+	const src = "package p\nvar _ = true\n"
+	cu, err := gp.Parse("p.go", src)
 	require.NoError(t, err)
 	ids := identifiersIn(cu)["true"]
 	require.Len(t, ids, 1)
-	for _, id := range ids {
-		assert.Nil(t, java.FindMarker[golang.Builtin](id.Markers))
-		assert.Nil(t, id.FieldType)
-	}
+	assert.Nil(t, java.FindMarker[golang.Builtin](ids[0].Markers))
+	assert.Nil(t, ids[0].FieldType)
+	assert.Equal(t, src, printer.Print(cu))
 }

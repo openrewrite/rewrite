@@ -51,10 +51,7 @@ func NewGoProject(projectName, modulePath string) GoProject {
 	return GoProject{Ident: uuid.New(), ProjectName: projectName, ModulePath: modulePath}
 }
 
-// Builtin marks a reference resolved to Go's predeclared universe, and calls
-// to predeclared functions. It distinguishes true, false, nil, type names
-// and functions from user declarations with the same spelling. The parser
-// emits it only from go/types binding information, never from the name alone.
+// Builtin marks identifiers and calls resolved to Go's predeclared universe by go/types.
 // Mirrors org.openrewrite.golang.marker.Builtin.
 type Builtin struct {
 	Ident uuid.UUID

@@ -25,9 +25,7 @@ import org.openrewrite.rpc.RpcSendQueue;
 import java.util.UUID;
 
 /**
- * Marks an identifier resolved to Go's predeclared universe, and invocations of predeclared functions.
- * It distinguishes {@code true}, {@code false}, {@code nil}, type names and functions from user declarations
- * with the same spelling. The parser emits it from the type checker's binding, never from the name alone.
+ * Marks identifiers and invocations resolved to Go's predeclared universe by the type checker.
  */
 @Value
 @With
