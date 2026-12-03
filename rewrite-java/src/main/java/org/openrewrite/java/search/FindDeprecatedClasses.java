@@ -19,7 +19,6 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
-import org.openrewrite.java.AnnotationMatcher;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.TypeMatcher;
 import org.openrewrite.java.service.AnnotationService;
@@ -30,13 +29,9 @@ import org.openrewrite.java.tree.NameTree;
 import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.SearchResult;
 
-import java.util.Iterator;
-
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindDeprecatedClasses extends Recipe {
-
-    private static final AnnotationMatcher DEPRECATED_MATCHER = new AnnotationMatcher("@java.lang.Deprecated");
 
     @Option(displayName = "Type pattern",
             description = "A type pattern that is used to find matching classes.",
@@ -137,14 +132,7 @@ public class FindDeprecatedClasses extends Recipe {
             }
 
             private boolean isInDeprecatedScope() {
-                Iterator<Cursor> cursorPath = getCursor().getPathAsCursors();
-                while (cursorPath.hasNext()) {
-                    Cursor ancestor = cursorPath.next();
-                    if (isDeprecatedScope(ancestor)) {
-                        return true;
-                    }
-                }
-                return false;
+                return DeprecatedScopes.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class));
             }
 
             // A type expression is visited both as a `J.FieldAccess` and as a type name
@@ -168,21 +156,6 @@ public class FindDeprecatedClasses extends Recipe {
                 return parent instanceof J.ClassDeclaration && ((J.ClassDeclaration) parent).getName() == identifier ||
                        parent instanceof J.MethodDeclaration && ((J.MethodDeclaration) parent).getName() == identifier ||
                        parent instanceof J.FieldAccess && ((J.FieldAccess) parent).getName() == identifier;
-            }
-
-            private boolean isDeprecatedScope(Cursor cursor) {
-                Object value = cursor.getValue();
-                if (value instanceof J.EnumValue) {
-                    for (J.Annotation annotation : ((J.EnumValue) value).getAnnotations()) {
-                        if (DEPRECATED_MATCHER.matches(annotation)) {
-                            return true;
-                        }
-                    }
-                    return false;
-                }
-                return (value instanceof J.ClassDeclaration || value instanceof J.MethodDeclaration ||
-                        value instanceof J.VariableDeclarations) &&
-                       service(AnnotationService.class).matches(cursor, DEPRECATED_MATCHER);
             }
         });
     }

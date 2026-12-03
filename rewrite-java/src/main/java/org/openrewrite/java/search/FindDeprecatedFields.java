@@ -19,7 +19,6 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
-import org.openrewrite.java.AnnotationMatcher;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.TypeMatcher;
 import org.openrewrite.java.service.AnnotationService;
@@ -29,15 +28,11 @@ import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.SearchResult;
 
-import java.util.Iterator;
-
 import static java.util.Objects.requireNonNull;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindDeprecatedFields extends Recipe {
-
-    private static final AnnotationMatcher DEPRECATED_MATCHER = new AnnotationMatcher("@java.lang.Deprecated");
 
     @Option(displayName = "Type pattern",
             description = "A type pattern that is used to find matching field uses.",
@@ -101,14 +96,9 @@ public class FindDeprecatedFields extends Recipe {
                     (typeMatcher == null || typeMatcher.matches(varType.getOwner()))) {
                     for (JavaType.FullyQualified annotation : varType.getAnnotations()) {
                         if (TypeUtils.isOfClassType(annotation, "java.lang.Deprecated")) {
-                            if (Boolean.TRUE.equals(ignoreDeprecatedScopes)) {
-                                Iterator<Cursor> cursorPath = getCursor().getPathAsCursors();
-                                while (cursorPath.hasNext()) {
-                                    Cursor ancestor = cursorPath.next();
-                                    if (isDeprecatedScope(ancestor)) {
-                                        return i;
-                                    }
-                                }
+                            if (Boolean.TRUE.equals(ignoreDeprecatedScopes) &&
+                                DeprecatedScopes.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class))) {
+                                return i;
                             }
 
                             i = SearchResult.found(i);
@@ -129,21 +119,6 @@ public class FindDeprecatedFields extends Recipe {
                 return parent instanceof J.VariableDeclarations.NamedVariable &&
                        ((J.VariableDeclarations.NamedVariable) parent).getName() == identifier ||
                        parent instanceof J.EnumValue && ((J.EnumValue) parent).getName() == identifier;
-            }
-
-            private boolean isDeprecatedScope(Cursor cursor) {
-                Object value = cursor.getValue();
-                if (value instanceof J.EnumValue) {
-                    for (J.Annotation annotation : ((J.EnumValue) value).getAnnotations()) {
-                        if (DEPRECATED_MATCHER.matches(annotation)) {
-                            return true;
-                        }
-                    }
-                    return false;
-                }
-                return (value instanceof J.ClassDeclaration || value instanceof J.MethodDeclaration ||
-                        value instanceof J.VariableDeclarations) &&
-                       service(AnnotationService.class).matches(cursor, DEPRECATED_MATCHER);
             }
         });
     }

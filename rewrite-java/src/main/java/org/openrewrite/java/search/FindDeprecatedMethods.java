@@ -20,7 +20,6 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.StringUtils;
-import org.openrewrite.java.AnnotationMatcher;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.MethodMatcher;
 import org.openrewrite.java.service.AnnotationService;
@@ -28,16 +27,12 @@ import org.openrewrite.java.table.MethodCalls;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.SearchResult;
 
-import java.util.Iterator;
-
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class FindDeprecatedMethods extends Recipe {
-    private static final AnnotationMatcher DEPRECATED_MATCHER = new AnnotationMatcher("@java.lang.Deprecated");
-
     @Option(displayName = "Method pattern",
             description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
             example = "java.util.List add(..)",
@@ -173,29 +168,7 @@ public class FindDeprecatedMethods extends Recipe {
             }
 
             private boolean isInDeprecatedScope() {
-                Iterator<Cursor> cursorPath = getCursor().getPathAsCursors();
-                while (cursorPath.hasNext()) {
-                    Cursor ancestor = cursorPath.next();
-                    if (isDeprecatedScope(ancestor)) {
-                        return true;
-                    }
-                }
-                return false;
-            }
-
-            private boolean isDeprecatedScope(Cursor cursor) {
-                Object value = cursor.getValue();
-                if (value instanceof J.EnumValue) {
-                    for (J.Annotation annotation : ((J.EnumValue) value).getAnnotations()) {
-                        if (DEPRECATED_MATCHER.matches(annotation)) {
-                            return true;
-                        }
-                    }
-                    return false;
-                }
-                return (value instanceof J.ClassDeclaration || value instanceof J.MethodDeclaration ||
-                        value instanceof J.VariableDeclarations) &&
-                       service(AnnotationService.class).matches(cursor, DEPRECATED_MATCHER);
+                return DeprecatedScopes.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class));
             }
         });
     }
