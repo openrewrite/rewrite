@@ -22,6 +22,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.attributes.Category;
 import org.openrewrite.gradle.internal.AddDependencyVisitor;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.SpringBomProperty;
@@ -56,6 +57,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
 import static java.util.Collections.*;
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toSet;
 
@@ -106,8 +108,23 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     @Nullable
     Boolean preserveVersionDeclarations;
 
+    @Option(displayName = "Override managed version",
+            description = "Set to true to add a version to a targeted versionless direct dependency managed by a " +
+                    "native Gradle platform, subject to Gradle's conflict resolution. Configurations with an enforced " +
+                    "platform are skipped. Set to false to skip this pin and to update only existing Spring BOM " +
+                    "property overrides. If omitted, the recipe retains its historical behavior. " +
+                    "Preserve version declarations takes precedence.",
+            required = false)
+    @Nullable
+    Boolean overrideManagedVersion;
+
     public UpgradeDependencyVersion(String groupId, String artifactId, @Nullable String newVersion, @Nullable String versionPattern) {
-        this(groupId, artifactId, newVersion, versionPattern, null);
+        this(groupId, artifactId, newVersion, versionPattern, null, null);
+    }
+
+    public UpgradeDependencyVersion(String groupId, String artifactId, @Nullable String newVersion, @Nullable String versionPattern,
+                                    @Nullable Boolean preserveVersionDeclarations) {
+        this(groupId, artifactId, newVersion, versionPattern, preserveVersionDeclarations, null);
     }
 
     String displayName = "Upgrade Gradle dependency versions";
@@ -806,7 +823,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             SpringBomProperty.Project project = acc.bomCandidateProjects.get(candidate.getProjectKey());
             GroupArtifact ga = candidate.getGa();
             SpringBomProperty property = SpringBomProperty.find(project, acc.scriptImportedBoms, ga, ctx);
-            if (property == null || Boolean.TRUE.equals(preserveVersionDeclarations) &&
+            if (property == null) {
+                continue;
+            }
+            if ((Boolean.TRUE.equals(preserveVersionDeclarations) || Boolean.FALSE.equals(overrideManagedVersion)) &&
                     !acc.gradlePropertiesKeys.contains(property.getName()) &&
                     !acc.declaredExtProperties.contains(property.getName())) {
                 continue;
@@ -1004,7 +1024,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 boolean preserve = Boolean.TRUE.equals(preserveVersionDeclarations);
                 JavaSourceFile sourceFile = preserve ? original : applyPluginProvidedDependencies(original, ctx);
                 JavaSourceFile result = (JavaSourceFile) super.visit(sourceFile, ctx);
-                if (!preserve) {
+                if (!preserve && !Boolean.FALSE.equals(overrideManagedVersion)) {
                     result = declareBomProperties(result, ctx);
                 }
                 if (result != original && gradleProject != null) {
@@ -1348,14 +1368,18 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     } else {
                         // A version the build never declares is ours to pin only when a platform supplies it.
                         // One supplied by a constraint belongs to UpgradeTransitiveDependencyVersion.
+                        if (Boolean.FALSE.equals(overrideManagedVersion)) {
+                            return dependency.getTree();
+                        }
                         String managedVersion = platformManagedVersion(ga, configName, ctx);
                         if (managedVersion == null) {
                             return dependency.getTree();
                         }
-                        GroupArtifactVersion gav = new GroupArtifactVersion(declaredGroupId, declaredArtifactId, managedVersion);
+                        String current = Boolean.TRUE.equals(overrideManagedVersion) ? dependency.getVersion() : managedVersion;
+                        GroupArtifactVersion gav = new GroupArtifactVersion(declaredGroupId, declaredArtifactId, current);
                         selectedVersion = new DependencyVersionSelector(metadataFailures, resolvingProject, null)
                                 .select(gav, configName, newVersion, versionPattern, ctx);
-                        if (managedVersion.equals(selectedVersion)) {
+                        if (current.equals(selectedVersion) || managedVersion.equals(selectedVersion)) {
                             return dependency.getTree();
                         }
                     }
@@ -1464,7 +1488,27 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             if (configuration == null) {
                 return null;
             }
-            return configuration.getPlatformManagedVersion(ga, gradleProject.getMavenRepositories(), ctx, bomGa -> {
+            if (Boolean.TRUE.equals(overrideManagedVersion)) {
+                List<GradleDependencyConfiguration> configurations = new ArrayList<>(configuration.allExtendsFrom());
+                configurations.add(0, configuration);
+                if (configurations.stream().flatMap(conf -> conf.getRequested().stream())
+                        .anyMatch(dep -> dep.findAttribute(Category.class).orElse(null) == Category.ENFORCED_PLATFORM)) {
+                    return null;
+                }
+                for (GradleDependencyConfiguration inherited : configurations) {
+                    String managed = platformManagedVersion(inherited, ga, ctx);
+                    if (managed != null) {
+                        return managed;
+                    }
+                }
+                return null;
+            }
+            return platformManagedVersion(configuration, ga, ctx);
+        }
+
+        private @Nullable String platformManagedVersion(GradleDependencyConfiguration configuration, GroupArtifact ga,
+                                                         ExecutionContext ctx) {
+            return configuration.getPlatformManagedVersion(ga, requireNonNull(gradleProject).getMavenRepositories(), ctx, bomGa -> {
                 Object upgradedBomVersion = acc.gaToNewVersion.get(bomGa);
                 if (upgradedBomVersion instanceof String) {
                     return (String) upgradedBomVersion;

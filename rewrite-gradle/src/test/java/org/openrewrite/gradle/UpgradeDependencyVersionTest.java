@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
@@ -940,10 +941,12 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
-    @Test
-    void upgradesVersionManagedByPlatform() {
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(booleans = true)
+    void upgradesVersionManagedByPlatform(Boolean overrideManagedVersion) {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null, null, overrideManagedVersion)),
           buildGradle(
             """
               plugins {
@@ -977,10 +980,35 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
-    @Test
-    void preservingDeclarationsLeavesVersionlessPlatformDependency() {
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(booleans = true)
+    void preservingDeclarationsLeavesVersionlessPlatformDependency(Boolean overrideManagedVersion) {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null, true)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null, true, overrideManagedVersion)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.5.7')
+                  implementation 'org.yaml:snakeyaml'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void explicitlyDisablingManagedOverrideLeavesVersionlessPlatformDependency() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null, null, false)),
           buildGradle(
             """
               plugins {
@@ -1099,12 +1127,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
-    @Test
-    void upgradesVersionManagedByEnforcedPlatform() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null)),
-          buildGradle(
-            """
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(booleans = true)
+    void upgradesVersionManagedByEnforcedPlatform(Boolean overrideManagedVersion) {
+        String before = """
               plugins {
                   id 'java'
               }
@@ -1117,8 +1144,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   implementation enforcedPlatform('org.springframework.boot:spring-boot-dependencies:2.5.7')
                   implementation 'org.yaml:snakeyaml'
               }
-              """,
-            """
+              """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null, null, overrideManagedVersion)),
+          Boolean.TRUE.equals(overrideManagedVersion) ? buildGradle(before) : buildGradle(before, """
               plugins {
                   id 'java'
               }
@@ -1131,8 +1160,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   implementation enforcedPlatform('org.springframework.boot:spring-boot-dependencies:2.5.7')
                   implementation 'org.yaml:snakeyaml:1.29'
               }
-              """
-          )
+              """)
         );
     }
 
@@ -3599,11 +3627,35 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @Test
+    void disablingManagedOverrideSkipsCreatingASpringBomProperty() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.33", null, null, false)),
+          buildGradle(
+            """
+              plugins {
+                id 'java'
+                id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                imports {
+                  mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                }
+              }
+              dependencies {
+                implementation 'org.yaml:snakeyaml'
+              }
+              """
+          )
+        );
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void updatesExistingBomPropertyOverride(boolean preserveVersionDeclarations) {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.33", null, preserveVersionDeclarations)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.33", null, preserveVersionDeclarations, false)),
           buildGradle(
             """
               plugins {
