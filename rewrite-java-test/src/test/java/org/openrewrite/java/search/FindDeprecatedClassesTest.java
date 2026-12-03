@@ -31,7 +31,9 @@ class FindDeprecatedClassesTest implements RewriteTest {
         spec.parser(JavaParser.fromJavaVersion().dependsOn(
           """
             package org.old.types;
-            @Deprecated public class D {}
+            @Deprecated public class D {
+                public static final int CONSTANT = 1;
+            }
             """,
           """
             package org.old.types;
@@ -85,44 +87,45 @@ class FindDeprecatedClassesTest implements RewriteTest {
     }
 
     @Test
-    void instanceofAndStaticMemberOfDeprecatedClass() {
+    void instanceofDeprecatedClass() {
         rewriteRun(
           spec -> spec.recipe(new FindDeprecatedClasses(null, null, null)),
           java(
             """
-              package org.old.types;
-              @Deprecated
-              public class Old {
-                  public static final int CONSTANT = 1;
-
-                  public Old() {
-                  }
-              }
-              """
-          ),
-          java(
-            """
-              import org.old.types.Old;
+              import org.old.types.D;
               class Test {
-                  boolean isOld(Object o) {
-                      return o instanceof Old;
-                  }
-
-                  int constant() {
-                      return Old.CONSTANT;
+                  boolean isD(Object o) {
+                      return o instanceof D;
                   }
               }
               """,
             """
-              import org.old.types.Old;
+              import org.old.types.D;
               class Test {
-                  boolean isOld(Object o) {
-                      return o instanceof /*~~>*/Old;
+                  boolean isD(Object o) {
+                      return o instanceof /*~~>*/D;
                   }
+              }
+              """
+          )
+        );
+    }
 
-                  int constant() {
-                      return /*~~>*/Old.CONSTANT;
-                  }
+    @Test
+    void staticMemberOfDeprecatedClass() {
+        rewriteRun(
+          spec -> spec.recipe(new FindDeprecatedClasses(null, null, null)),
+          java(
+            """
+              import org.old.types.D;
+              class Test {
+                  int constant = D.CONSTANT;
+              }
+              """,
+            """
+              import org.old.types.D;
+              class Test {
+                  int constant = /*~~>*/D.CONSTANT;
               }
               """
           )
