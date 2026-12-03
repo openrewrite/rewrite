@@ -161,7 +161,7 @@ public class MavenRecipeBundleReader implements RecipeBundleReader {
             Path resolvedRecipeJar = recipeJar;
             for (ResolvedDependency resolvedDependency : mrr.getDependencies().get(Scope.Runtime)) {
                 if (recipeJar != null && isResolvedBundle(resolvedDependency)) {
-                    // recipeJar may be non-null if the listRecipes() method was previously
+                    // recipeJar may be non-null if the read() method was previously
                     // used and the recipe JAR contains a recipes.csv that didn't necessitate
                     // the whole classpath to be scanned.
                     resolved.add(recipeJar);
