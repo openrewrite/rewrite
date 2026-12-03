@@ -143,6 +143,31 @@ class RubyScopesTest implements RewriteTest {
     }
 
     @Test
+    void scopesInDefaultsFollowLaterParameters() {
+        rewriteRun(
+          ruby(
+            """
+              arg = 1
+              items.each { |first = -> { arg }, arg = 2| first.call }
+              """,
+            spec -> spec.afterRecipe(cu -> new RubyVisitor<Integer>() {
+                @Override
+                public J visitIdentifier(J.Identifier identifier, Integer p) {
+                    if (identifier.getSimpleName().equals("arg") && getCursor().firstEnclosing(J.Lambda.class) != null) {
+                        Tree owner = resolve(getCursor(), identifier);
+                        assertThat(owner).isInstanceOf(Rb.Block.class);
+                        assertThat(scopeOf(getCursor()).declaringScope("arg")).isSameAs(owner);
+                        assertThat(referencesOf(getCursor(), "arg")).hasSize(2)
+                          .anyMatch(reference -> reference.getTree() == identifier);
+                    }
+                    return identifier;
+                }
+            }.visit(cu, 0))
+          )
+        );
+    }
+
+    @Test
     void editedCallNamesInvalidateTheScopeCache() {
         rewriteRun(
           ruby(

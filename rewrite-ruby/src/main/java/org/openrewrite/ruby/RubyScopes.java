@@ -420,6 +420,7 @@ public final class RubyScopes {
                 }
             }
             int firstReference = result.references.size();
+            int firstNestedScope = result.scopes.size();
             boolean local = false;
             for (JRightPadded<? extends J> parameter : parameters) {
                 target(parameter.getElement(), local ? DeclarationKind.BLOCK_LOCAL : DeclarationKind.PARAMETER,
@@ -434,6 +435,12 @@ public final class RubyScopes {
                     if (own != null && outer.contains(reference.declaration)) {
                         result.references.set(i, new Reference(reference.tree, own, reference.scope, reference.access));
                     }
+                }
+                for (int i = firstNestedScope; i < result.scopes.size(); i++) {
+                    result.scopes.get(i).captured.replaceAll((name, declaration) -> {
+                        Declaration own = scope.names.get(name);
+                        return own != null && outer.contains(declaration) ? own : declaration;
+                    });
                 }
             }
         }
