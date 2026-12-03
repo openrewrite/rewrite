@@ -6,7 +6,8 @@ bundle gets a child, and recipe execution routes to the owning child, or to this
 hosted bundle.
 
 ``Print``/``GetObject`` are not routed: the working source file is owned outside the children, so
-a child's edit has to be pulled back into it (``hub_pull``) or it is never seen. That store and the
+a child's edit, or a file a child's scanning recipe generates, has to be pulled back into it
+(``hub_pull``) or it is never seen. That store and the
 per-child ref tables it needs live in ``rewrite.rpc.server`` as the ``_hub_*`` functions.
 """
 from pathlib import Path
@@ -171,4 +172,12 @@ class Facade:
             if self._local_generate is not None:
                 return self._local_generate(params)  # prepared in this process, or nowhere
             raise ValueError(f"No child owns prepared recipe '{recipe_id}'")
-        return self._children.request(bundle, "Generate", params)
+        response = self._children.request(bundle, "Generate", params)
+        if self._hub_pull is not None:
+            # Java fetches each generated file next, and GetObject is answered from the hub. Only the
+            # child holds these files and Java has none to hand over, so pull each one into the hub
+            # now. The child was served nothing for them, so each arrives whole.
+            for tree_id, source_file_type in zip(response.get("ids") or [],
+                                                 response.get("sourceFileTypes") or [], strict=True):
+                self._hub_pull(self._children, bundle, tree_id, source_file_type)
+        return response

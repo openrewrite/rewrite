@@ -1104,3 +1104,170 @@ def test_a_single_visit_deletion_reaches_the_host_until_its_evict(monkeypatch, t
     fetched.clear()
     server.handle_request("GetObject", {"id": tree_id, "sourceFileType": sft})
     assert fetched == [tree_id]
+
+
+class _GeneratingChildren(_FakeChildren):
+    """A child whose scanning recipe generates one new source file."""
+
+    def request(self, bundle, method, params):
+        self.calls.append(("request", bundle, method))
+        if method == "Generate":
+            return {"ids": ["G1"], "sourceFileTypes": ["rewrite.python.tree.CompilationUnit"]}
+        return {"ok": method}
+
+
+def test_generated_files_are_pulled_into_the_hub_from_the_child_that_generated_them():
+    children = _GeneratingChildren()
+    pulls = []
+    f = Facade(children, hub_pull=lambda ch, b, tid, sft, **kw: pulls.append((b, tid, sft)))
+    f._bundle_by_recipe_id["prep-1"] = "pkg"
+
+    assert f.generate({"id": "prep-1"}) == {"ids": ["G1"], "sourceFileTypes": ["rewrite.python.tree.CompilationUnit"]}
+
+    # Java fetches each generated file from the facade next. Only the child holds it, and Java
+    # has no copy for the facade to acquire, so the facade has to pull it from the child first.
+    assert pulls == [("pkg", "G1", "rewrite.python.tree.CompilationUnit")]
+
+
+def test_a_generate_that_makes_nothing_pulls_nothing():
+    pulls = []
+    f = Facade(_FakeChildren(), hub_pull=lambda *a, **kw: pulls.append(a))
+    f._bundle_by_recipe_id["prep-1"] = "pkg"
+
+    f.generate({"id": "prep-1"})
+
+    assert pulls == []
+
+
+def test_java_gets_the_file_a_childs_scanning_recipe_generated(monkeypatch, tmp_path):
+    import rewrite.rpc.server as server
+    from rewrite.rpc.receive_queue import RpcReceiveQueue
+    from rewrite.rpc.reference import ReferenceMap
+    from rewrite.rpc.send_queue import RpcSendQueue
+
+    sft, bundle = "org.openrewrite.python.tree.Py$CompilationUnit", "pkg"
+    generated = _parse_python("import requests\n\nSESSION = requests.Session()\n")
+    gen_id = str(generated.id)
+
+    class _ChildThatGenerates(_FakeChildren):
+        def __init__(self):
+            super().__init__()
+            self.refs = ReferenceMap()
+
+        def request(self, bundle, method, params):
+            self.calls.append(("request", bundle, method))
+            if method == "Generate":
+                return {"ids": [gen_id], "sourceFileTypes": [sft]}
+            if method == "GetObject":
+                # The child sends what it generated whole, as nothing of it was ever served to it.
+                return RpcSendQueue(params["sourceFileType"], self.refs).generate(generated, None)
+            return {"ok": method}
+
+    children = _ChildThatGenerates()
+    facade = Facade(children, hub_pull=server._hub_pull_child_edit, hub_drop=server._hub_forget)
+    facade._bundle_by_recipe_id["prep-1"] = bundle
+
+    monkeypatch.setattr(server, "_recipe_install_dir", tmp_path)  # facade mode on
+    monkeypatch.setattr(server, "_child_bundle", None)
+    monkeypatch.setattr(server, "_facade", facade)
+    _isolated_hub(monkeypatch, server)
+    monkeypatch.setattr(server, "remote_objects", {})
+    monkeypatch.setattr(server, "local_refs", ReferenceMap())
+    monkeypatch.setattr(server, "remote_refs", {})
+    monkeypatch.setattr(server, "_last_sent", [])
+
+    def _java_has_no_such_file(obj_id, source_file_type=None):
+        raise AssertionError(f"asked Java for {obj_id}, which only the child holds")
+
+    monkeypatch.setattr(server, "get_object_from_java", _java_has_no_such_file)
+
+    assert server.handle_request("Generate", {"id": "prep-1"}) == {"ids": [gen_id], "sourceFileTypes": [sft]}
+    data = server.handle_request("GetObject", {"id": gen_id, "sourceFileType": sft})
+
+    # Java receives the whole file, not a DELETE.
+    batches = [[d for d in data if d.get("state") != "END_OF_OBJECT"]]
+    received = RpcReceiveQueue({}, sft, lambda: batches.pop(0) if batches else []).receive(None, None)
+    assert received is not None
+    assert _print_python(received) == "import requests\n\nSESSION = requests.Session()\n"
+
+
+def _child_server(generated_files):
+    """A second, independent copy of the server module standing in for a child bundle process, with
+    its own ref tables, and a prepared scanning recipe 'prep-1' that generates ``generated_files``."""
+    import importlib.util
+    from typing import Any
+    from rewrite.recipe import ScanningRecipe
+    from rewrite.visitor import TreeVisitor
+    import rewrite.rpc.server as server
+
+    spec = importlib.util.spec_from_file_location("_child_rewrite_rpc_server", server.__file__)
+    child = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(child)
+
+    class _Generates(ScanningRecipe[Any]):
+        @property
+        def name(self) -> str:
+            return "test.Generates"
+
+        @property
+        def display_name(self) -> str:
+            return "Generates"
+
+        @property
+        def description(self) -> str:
+            return "Generates files."
+
+        def initial_value(self, ctx):
+            return None
+
+        def scanner(self, acc):
+            return TreeVisitor()
+
+        def generate(self, acc, ctx):
+            return list(generated_files)
+
+    child._prepared_recipes["prep-1"] = _Generates()
+    return child
+
+
+def test_a_child_sends_another_file_after_java_evicts_the_one_it_generated(monkeypatch, tmp_path):
+    """Evicting a generated file rolls back the refs it introduced on the hub's side. The child has to
+    roll back the same refs, or the next file it sends cites a ref the hub no longer holds."""
+    import rewrite.rpc.server as server
+    from rewrite.rpc.reference import ReferenceMap
+
+    sft, bundle = "org.openrewrite.python.tree.Py$CompilationUnit", "pkg"
+    generated = _parse_python("import requests\n\nSESSION = requests.Session()\n")
+    edited = _parse_python("import requests\n\nrequests.get('/')\n")
+    gen_id, edited_id = str(generated.id), str(edited.id)
+    child = _child_server([generated])
+    child.local_objects[edited_id] = edited  # a file this child edits later, served nothing
+
+    class _RealChild(_FakeChildren):
+        def request(self, bundle, method, params):
+            self.calls.append(("request", bundle, method))
+            return child.handle_request(method, params)
+
+        def broadcast_evict(self, params):
+            child.handle_request("Evict", params)
+
+    facade = Facade(_RealChild(), hub_pull=server._hub_pull_child_edit, hub_drop=server._hub_forget)
+    facade._bundle_by_recipe_id["prep-1"] = bundle
+
+    monkeypatch.setattr(server, "_recipe_install_dir", tmp_path)  # facade mode on
+    monkeypatch.setattr(server, "_child_bundle", None)
+    monkeypatch.setattr(server, "_facade", facade)
+    _isolated_hub(monkeypatch, server)
+    monkeypatch.setattr(server, "remote_objects", {})
+    monkeypatch.setattr(server, "local_refs", ReferenceMap())
+    monkeypatch.setattr(server, "remote_refs", {})
+    monkeypatch.setattr(server, "_last_sent", [])
+
+    server.handle_request("Generate", {"id": "prep-1"})
+    assert server._hub_tree[gen_id] is not None
+    server.handle_request("Evict", {"id": gen_id})
+
+    # The child sends another file whole, citing whatever refs it still holds as sent.
+    server._hub_pull_child_edit(facade._children, bundle, edited_id, sft)
+
+    assert _print_python(server._hub_tree[edited_id]) == "import requests\n\nrequests.get('/')\n"
