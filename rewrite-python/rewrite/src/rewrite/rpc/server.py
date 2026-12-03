@@ -1086,9 +1086,11 @@ def _resolve_dist_artifacts(name: str, version: str, site_packages: Path) -> Lis
                 for row in csv.reader(fh):
                     if not row or not row[0].endswith(('.py', '.pyi')):
                         continue
-                    p = (site_packages / _strip_data_scheme(row[0])).resolve()
-                    if p.is_file() and p.is_relative_to(sp):
-                        own.append(p)
+                    for candidate in (_strip_data_scheme(row[0]), row[0]):
+                        p = (site_packages / candidate).resolve()
+                        if p.is_file() and p.is_relative_to(sp):
+                            own.append(p)
+                            break
                 # Stubs ahead of runtime siblings, matching _artifact_files ordering.
                 own.sort(key=lambda f: (str(f.with_suffix('')), f.suffix != '.pyi'))
                 if own:
