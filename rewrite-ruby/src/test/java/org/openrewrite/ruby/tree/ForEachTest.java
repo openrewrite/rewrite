@@ -35,8 +35,11 @@ public class ForEachTest implements RewriteTest {
               end
               """,
             spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements()).singleElement()
-              .isInstanceOfSatisfying(J.ForEachLoop.class, loop ->
-                assertThat(loop.getControl().getMarkers().findFirst(ExplicitDo.class)).isPresent()))
+              .isInstanceOfSatisfying(J.ForEachLoop.class, loop -> {
+                  assertThat(loop.getControl().getMarkers().findFirst(ExplicitDo.class)).isPresent();
+                  assertThat(loop.getControl().getPadding().getIterable().getAfter().getWhitespace()).isEqualTo(" ");
+                  assertThat(loop.getBody().getPrefix().getWhitespace()).isEqualTo("\n    ");
+              }))
           )
         );
     }
@@ -58,12 +61,24 @@ public class ForEachTest implements RewriteTest {
 
     @Test
     void explicitDoEmptyBody() {
-        rewriteRun(ruby("for item in items do end"));
+        rewriteRun(
+          ruby(
+            """
+              for item in items do end
+              """
+          )
+        );
     }
 
     @Test
     void explicitDoSameLine() {
-        rewriteRun(ruby("for item in items do puts item end"));
+        rewriteRun(
+          ruby(
+            """
+              for item in items do puts item end
+              """
+          )
+        );
     }
 
     @Test
@@ -74,7 +89,13 @@ public class ForEachTest implements RewriteTest {
               for item in items
                   double = item * 2
               end
-              """
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements()).singleElement()
+              .isInstanceOfSatisfying(J.ForEachLoop.class, loop -> {
+                  assertThat(loop.getControl().getMarkers().findFirst(ExplicitDo.class)).isEmpty();
+                  assertThat(loop.getControl().getPadding().getIterable().getAfter().isEmpty()).isTrue();
+                  assertThat(loop.getBody().getPrefix().getWhitespace()).isEqualTo("\n    ");
+              }))
           )
         );
     }
