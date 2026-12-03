@@ -21,6 +21,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Parser;
 import org.openrewrite.SourceFile;
+import org.openrewrite.Tree;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.json.format.AutoFormat;
 import org.openrewrite.json.tree.Json;
@@ -90,6 +91,28 @@ class JsonLinesTest implements RewriteTest {
         assertThat(records.get(1).getElement().getPrefix().getWhitespace()).isEqualTo("\r\n");
         assertThat(records.get(1).getAfter().getWhitespace()).isEqualTo("\n");
         assertThat(records.get(2).getAfter()).isSameAs(Space.EMPTY);
+    }
+
+    @Test
+    void loneCarriageReturnEndsARecord() {
+        Json.Document doc = parse("1\r2 // c\r3");
+        List<JsonRightPadded<JsonValue>> records = ((Json.Lines) doc.getValue()).getPadding().getRecords();
+        assertThat(records.get(0).getAfter().getWhitespace()).isEqualTo("\r");
+        assertThat(records.get(1).getAfter().getComments().get(0).getSuffix()).isEqualTo("\r");
+    }
+
+    @Test
+    void addedRecordsGetTheirOwnLine() {
+        Json.Document doc = parse("{\"id\": 1} // one\n{\"id\": 2}");
+        Json.Document after = (Json.Document) new JsonIsoVisitor<Integer>() {
+            @Override
+            public Json.Lines visitLines(Json.Lines lines, Integer p) {
+                JsonValue added = ((Json.Lines) parse("{\"id\": 0}").getValue()).getRecords().get(0);
+                List<JsonValue> records = ListUtils.insert(lines.getRecords(), added, 1);
+                return lines.withRecords(ListUtils.concat(records, (JsonValue) added.withId(Tree.randomId())));
+            }
+        }.visitNonNull(doc, 0);
+        assertThat(after.printAll()).isEqualTo("{\"id\": 1} // one\n{\"id\": 0}\n{\"id\": 2}\n{\"id\": 0}\n");
     }
 
     @Test

@@ -21,6 +21,7 @@ import lombok.experimental.NonFinal;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.CommentService;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.TreeShapeValidationService;
 import org.openrewrite.json.JsonVisitor;
 import org.openrewrite.json.internal.JsonPrinter;
@@ -32,7 +33,10 @@ import java.lang.ref.WeakReference;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public interface Json extends Tree {
@@ -238,8 +242,49 @@ public interface Json extends Tree {
             return JsonRightPadded.getElements(records);
         }
 
+        /**
+         * Kept records keep their {@code after}. An added record gets a line of its own, so the record before it
+         * gains a line break when it had none, as the last record of a file without a final newline does.
+         */
         public Lines withRecords(List<JsonValue> records) {
-            return getPadding().withRecords(JsonRightPadded.withElements(this.records, records));
+            if (records.size() == this.records.size()) {
+                boolean changed = false;
+                for (int i = 0; i < records.size(); i++) {
+                    changed |= records.get(i) != this.records.get(i).getElement();
+                }
+                if (!changed) {
+                    return this;
+                }
+            }
+            Map<UUID, JsonRightPadded<JsonValue>> byId = new HashMap<>();
+            for (JsonRightPadded<JsonValue> record : this.records) {
+                byId.put(record.getElement().getId(), record);
+            }
+            List<JsonRightPadded<JsonValue>> padded = new ArrayList<>(records.size());
+            for (JsonValue record : records) {
+                JsonRightPadded<JsonValue> kept = byId.get(record.getId());
+                if (kept != null) {
+                    padded.add(kept.withElement(record));
+                    continue;
+                }
+                if (!padded.isEmpty()) {
+                    padded.set(padded.size() - 1, endLine(padded.get(padded.size() - 1)));
+                }
+                padded.add(new JsonRightPadded<>(record, Space.format("\n"), Markers.EMPTY));
+            }
+            return getPadding().withRecords(padded);
+        }
+
+        private static JsonRightPadded<JsonValue> endLine(JsonRightPadded<JsonValue> record) {
+            Space after = record.getAfter();
+            List<Comment> comments = after.getComments();
+            String last = comments.isEmpty() ? after.getWhitespace() : comments.get(comments.size() - 1).getSuffix();
+            if (last.endsWith("\n") || last.endsWith("\r")) {
+                return record;
+            }
+            return record.withAfter(comments.isEmpty() ?
+                    after.withWhitespace(last + "\n") :
+                    after.withComments(ListUtils.mapLast(comments, c -> c.withSuffix(last + "\n"))));
         }
 
         @Override

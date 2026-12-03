@@ -139,26 +139,24 @@ public class JsonParserVisitor extends JSON5BaseVisitor<Json> {
     }
 
     /**
-     * The whitespace and comments from the cursor up to and including the next newline, or
+     * The whitespace and comments from the cursor up to and including the next line break (CRLF, LF or a lone CR), or
      * {@link Space#EMPTY} when another value or the end of the file comes first.
      */
     private Space lineTerminator() {
         int i = cursor;
         while (i < source.length()) {
             char c = source.charAt(i);
-            if (c == '\n') {
-                return consumeTo(i + 1);
+            if (c == '\n' || c == '\r') {
+                return consumeTo(endOfLineBreak(i));
             } else if (source.startsWith("//", i)) {
-                // The lexer also ends a line comment at a lone CR or a Unicode line or paragraph separator,
-                // so the next record can start before the next '\n'.
+                // The lexer also ends a line comment at a Unicode line or paragraph separator,
+                // so the next record can start before the next line break.
                 int end = i + 2;
                 while (end < source.length() && "\r\n\u2028\u2029".indexOf(source.charAt(end)) < 0) {
                     end++;
                 }
-                if (source.startsWith("\r\n", end)) {
-                    return consumeTo(end + 2);
-                }
-                return end < source.length() && source.charAt(end) == '\n' ? consumeTo(end + 1) : Space.EMPTY;
+                return end < source.length() && (source.charAt(end) == '\n' || source.charAt(end) == '\r') ?
+                        consumeTo(endOfLineBreak(end)) : Space.EMPTY;
             } else if (source.startsWith("/*", i)) {
                 int end = source.indexOf("*/", i + 2);
                 i = end < 0 ? source.length() : end + 2;
@@ -169,6 +167,10 @@ public class JsonParserVisitor extends JSON5BaseVisitor<Json> {
             }
         }
         return Space.EMPTY;
+    }
+
+    private int endOfLineBreak(int i) {
+        return source.startsWith("\r\n", i) ? i + 2 : i + 1;
     }
 
     private Space consumeTo(int end) {
@@ -403,7 +405,7 @@ public class JsonParserVisitor extends JSON5BaseVisitor<Json> {
             }
 
             if (inSingleLineComment) {
-                if (c == '\n') {
+                if (c == '\n' || c == '\r' || c == '\u2028' || c == '\u2029') {
                     inSingleLineComment = false;
                 }
             } else if (inMultiLineComment) {
