@@ -91,7 +91,7 @@ same token with the operands the other way round), `in a | b` is
 since Prism models no node for those parentheses. A guard is `Rb.PatternGuard` standing in
 the `J.Case` expression container, because `J.Case` has no guard slot; it carries the
 existing `Unless` marker for `in [x] unless c`. `Rb.Unary.getType()` is
-operator-dependent: `defined?` is always boolean, a pin is whatever it pins.
+operator-dependent: `defined?` is String | nil (a `JavaType.MultiCatch`), while a pin is whatever it pins.
 
 **An implicit block parameter writes nothing, so it holds nothing.** A block or lambda
 using `_1`/`_2` or `it` gets a Prism parameters node spanning the whole block; `Rb.Block`

@@ -2659,11 +2659,13 @@ public interface Rb extends J {
         }
 
         /**
-         * {@code defined?} is always a boolean; a pin evaluates to whatever it pins.
+         * {@code defined?} is String | nil (a {@link JavaType.MultiCatch}); a pin retains its operand's type.
          */
         @Override
         public @Nullable JavaType getType() {
-            return operator == Type.Defined ? JavaType.Primitive.Boolean : expression.getType();
+            return operator == Type.Defined ?
+                    new JavaType.MultiCatch(List.of(JavaType.Primitive.String, JavaType.Primitive.Null)) :
+                    expression.getType();
         }
 
         @SuppressWarnings("unchecked")

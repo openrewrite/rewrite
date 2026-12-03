@@ -18,8 +18,14 @@ package org.openrewrite.ruby.tree;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.ruby.RubyIsoVisitor;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
 
 public class UnaryTest implements RewriteTest {
@@ -46,4 +52,26 @@ public class UnaryTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void definedHasStringOrNilResult() {
+        rewriteRun(ruby("""
+          defined?(Object)
+          """, spec -> spec.afterRecipe(cu -> {
+            List<JavaType> types = new ArrayList<>();
+            new RubyIsoVisitor<Integer>() {
+                @Override
+                public Rb.Unary visitUnary(Rb.Unary unary, Integer p) {
+                    if (unary.getOperator() == Rb.Unary.Type.Defined) {
+                        types.add(unary.getType());
+                    }
+                    return super.visitUnary(unary, p);
+                }
+            }.visit(cu, 0);
+            assertThat(types).singleElement().isInstanceOfSatisfying(JavaType.MultiCatch.class,
+              union -> assertThat(union.getThrowableTypes())
+                .containsExactly(JavaType.Primitive.String, JavaType.Primitive.Null));
+        })));
+    }
+
 }
