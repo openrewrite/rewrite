@@ -83,7 +83,7 @@ class JsonLinesTest implements RewriteTest {
     }
 
     @Test
-    void recordAfterEndsWithItsNewline() {
+    void recordAfterEndsWithItsLineBreak() {
         Json.Document doc = parse("{\"a\":1} // c\r\n\r\n[2]\n3");
         assertThat(doc.getValue()).isInstanceOf(Json.Lines.class);
         List<JsonRightPadded<JsonValue>> records = ((Json.Lines) doc.getValue()).getPadding().getRecords();
@@ -91,14 +91,10 @@ class JsonLinesTest implements RewriteTest {
         assertThat(records.get(1).getElement().getPrefix().getWhitespace()).isEqualTo("\r\n");
         assertThat(records.get(1).getAfter().getWhitespace()).isEqualTo("\n");
         assertThat(records.get(2).getAfter()).isSameAs(Space.EMPTY);
-    }
 
-    @Test
-    void loneCarriageReturnEndsARecord() {
-        Json.Document doc = parse("1\r2 // c\r3");
-        List<JsonRightPadded<JsonValue>> records = ((Json.Lines) doc.getValue()).getPadding().getRecords();
-        assertThat(records.get(0).getAfter().getWhitespace()).isEqualTo("\r");
-        assertThat(records.get(1).getAfter().getComments().get(0).getSuffix()).isEqualTo("\r");
+        List<JsonRightPadded<JsonValue>> loneCr = ((Json.Lines) parse("1\r2 // c\r3").getValue()).getPadding().getRecords();
+        assertThat(loneCr.get(0).getAfter().getWhitespace()).isEqualTo("\r");
+        assertThat(loneCr.get(1).getAfter().getComments().get(0).getSuffix()).isEqualTo("\r");
     }
 
     @Test
