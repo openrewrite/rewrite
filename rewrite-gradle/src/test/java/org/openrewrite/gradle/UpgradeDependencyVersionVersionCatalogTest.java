@@ -16,8 +16,17 @@
 package org.openrewrite.gradle;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.HttpSenderExecutionContextView;
+import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.gradle.marker.GradleProject;
+import org.openrewrite.ipc.http.HttpSender;
+import org.openrewrite.maven.table.DependencyVersionDecisions;
+import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
 import static org.openrewrite.gradle.Assertions.settingsGradle;
@@ -26,6 +35,39 @@ import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.properties.Assertions.properties;
 
 class UpgradeDependencyVersionVersionCatalogTest implements RewriteTest {
+
+    @Test
+    void reportsMetadataFailureWithoutEditingCatalogVersion() {
+        String source = """
+          dependencyResolutionManagement {
+              versionCatalogs {
+                  libs {
+                      library('widget', 'com.example.audit', 'widget').version('1.0')
+                  }
+              }
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.example.audit", "widget", "latest.release", null))
+            .executionContext(HttpSenderExecutionContextView.view(new InMemoryExecutionContext())
+              .setHttpSender(request -> new HttpSender.Response(404, null, () -> {})))
+            .dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).singleElement().satisfies(row -> {
+                assertThat(row.getCurrentVersion()).isEqualTo("1.0");
+                assertThat(row.getTargetVersion()).isNull();
+                assertThat(row.getVersionOwner()).isEqualTo("catalog");
+                assertThat(row.getOutcome()).isEqualTo("failed");
+                assertThat(row.getReason()).isEqualTo("metadata lookup failed");
+            })),
+          buildGradle("plugins { id 'java' }", spec -> spec.markers(GradleProject.builder()
+            .mavenRepositories(List.of(MavenRepository.builder().id("test")
+              .uri("https://repository.example.test/maven").knownToExist(true).build()))
+            .build())),
+          settingsGradle(source, spec -> spec.after(actual -> {
+              assertThat(actual).contains("Unable to download metadata").contains(".version('1.0')");
+              return actual;
+          }))
+        );
+    }
 
     @Test
     void sequentialRecipesDetachAllButTheLastReferrer() {
@@ -98,7 +140,14 @@ class UpgradeDependencyVersionVersionCatalogTest implements RewriteTest {
     @Test
     void singleRecipeTargetingOneSharerDetachesInsteadOfUpdatingTheSharedReference() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-a", "2.0", null)).dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).singleElement()
+                .satisfies(row -> {
+                    assertThat(row.getVersionOwner()).isEqualTo("catalog");
+                    assertThat(row.getOutcome()).isEqualTo("changed");
+                    assertThat(row.getArtifactId()).isEqualTo("widget-a");
+                    assertThat(row.getCurrentVersion()).isEqualTo("1.0");
+                    assertThat(row.getTargetVersion()).isEqualTo("2.0");
+                })),
           settingsGradle(
             """
               dependencyResolutionManagement {
@@ -280,6 +329,27 @@ class UpgradeDependencyVersionVersionCatalogTest implements RewriteTest {
               }
               """
           )
+        );
+    }
+
+    @Test
+    void reportsCatalogReferenceWithoutAnEditableOwner() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "acme-tool", "2.0", null)).dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).singleElement()
+                .satisfies(row -> {
+                    assertThat(row.getVersionOwner()).isEqualTo("catalog");
+                    assertThat(row.getOutcome()).isEqualTo("skipped");
+                    assertThat(row.getTargetVersion()).isNull();
+                })),
+          settingsGradle("""
+            dependencyResolutionManagement {
+                versionCatalogs {
+                    libs {
+                        library('acmeToolLib', 'com.acme', 'acme-tool').versionRef('undefined')
+                    }
+                }
+            }
+            """)
         );
     }
 
@@ -781,7 +851,12 @@ class UpgradeDependencyVersionVersionCatalogTest implements RewriteTest {
     @Test
     void libraryAlreadyAtTheNewVersionConstraintIsLeftAlone() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-c", "2.0", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-c", "2.0", null)).dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).singleElement()
+                .satisfies(row -> {
+                    assertThat(row.getVersionOwner()).isEqualTo("catalog");
+                    assertThat(row.getOutcome()).isEqualTo("unchanged");
+                    assertThat(row.getTargetVersion()).isNull();
+                })),
           settingsGradle(
             """
               dependencyResolutionManagement {
