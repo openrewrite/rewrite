@@ -365,6 +365,11 @@ internal class CSharpTypeMapping
 
     private JavaType.Method MapMethod(IMethodSymbol symbol)
     {
+        // A call in receiver form, x.M(), binds to the extension method with its receiver parameter
+        // removed. Ext.M(x) and the declaration both take the receiver, so x.M() takes it too.
+        if (symbol.MethodKind == MethodKind.ReducedExtension)
+            symbol = symbol.GetConstructedReducedFrom() ?? symbol;
+
         if (_typeCache.TryGetValue(symbol, out var cached) && cached is JavaType.Method m)
             return m;
 
