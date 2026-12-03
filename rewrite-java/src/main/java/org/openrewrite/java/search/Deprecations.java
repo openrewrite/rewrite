@@ -21,7 +21,6 @@ import org.openrewrite.java.AnnotationMatcher;
 import org.openrewrite.java.service.AnnotationService;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
-import org.openrewrite.java.tree.Javadoc;
 import org.openrewrite.java.tree.TypeUtils;
 
 import java.util.Iterator;
@@ -46,10 +45,6 @@ final class Deprecations {
         return false;
     }
 
-    static boolean isInJavadoc(Cursor cursor) {
-        return cursor.firstEnclosing(Javadoc.class) != null;
-    }
-
     // javac ignores `@Deprecated` on local variables and parameters
     static boolean isLocalVariableOrParameter(JavaType.@Nullable Variable variable) {
         return variable != null && variable.getOwner() instanceof JavaType.Method;
@@ -67,26 +62,21 @@ final class Deprecations {
 
     private static boolean isDeprecatedScope(Cursor cursor, AnnotationService annotationService) {
         Object value = cursor.getValue();
+        List<J.Annotation> annotations;
         if (value instanceof J.EnumValue) {
-            for (J.Annotation annotation : ((J.EnumValue) value).getAnnotations()) {
-                if (isDeprecatedAnnotation(annotation)) {
-                    return true;
-                }
-            }
+            annotations = ((J.EnumValue) value).getAnnotations();
+        } else if (value instanceof J.ClassDeclaration || value instanceof J.MethodDeclaration ||
+                   value instanceof J.VariableDeclarations && !isLocalVariableOrParameter(
+                           ((J.VariableDeclarations) value).getVariables().get(0).getVariableType())) {
+            annotations = annotationService.getAllAnnotations(cursor);
+        } else {
             return false;
         }
-        return (value instanceof J.ClassDeclaration || value instanceof J.MethodDeclaration ||
-                value instanceof J.VariableDeclarations && !declaresLocals((J.VariableDeclarations) value)) &&
-               (annotationService.matches(cursor, JAVA_DEPRECATED_MATCHER) ||
-                annotationService.matches(cursor, KOTLIN_DEPRECATED_MATCHER));
-    }
-
-    private static boolean declaresLocals(J.VariableDeclarations variableDeclarations) {
-        List<J.VariableDeclarations.NamedVariable> variables = variableDeclarations.getVariables();
-        return !variables.isEmpty() && isLocalVariableOrParameter(variables.get(0).getVariableType());
-    }
-
-    private static boolean isDeprecatedAnnotation(J.Annotation annotation) {
-        return JAVA_DEPRECATED_MATCHER.matches(annotation) || KOTLIN_DEPRECATED_MATCHER.matches(annotation);
+        for (J.Annotation annotation : annotations) {
+            if (JAVA_DEPRECATED_MATCHER.matches(annotation) || KOTLIN_DEPRECATED_MATCHER.matches(annotation)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

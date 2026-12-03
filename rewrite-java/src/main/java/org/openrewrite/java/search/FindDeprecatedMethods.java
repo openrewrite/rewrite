@@ -133,10 +133,11 @@ public class FindDeprecatedMethods extends Recipe {
 
             private boolean isDeprecatedUse(MethodCall call) {
                 JavaType.Method methodType = call.getMethodType();
-                return methodType != null && !Deprecations.isInJavadoc(getCursor()) &&
+                return methodType != null && getCursor().firstEnclosing(Javadoc.class) == null &&
                        (methodMatcher == null || methodMatcher.matches(methodType)) &&
                        Deprecations.isDeprecated(methodType.getAnnotations()) &&
-                       !(Boolean.TRUE.equals(ignoreDeprecatedScopes) && isInDeprecatedScope());
+                       !(Boolean.TRUE.equals(ignoreDeprecatedScopes) &&
+                         Deprecations.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class)));
             }
 
             private void insertRow(MethodCall call, ExecutionContext ctx) {
@@ -154,10 +155,6 @@ public class FindDeprecatedMethods extends Recipe {
                                     .collect(joining(", "))
                     ));
                 }
-            }
-
-            private boolean isInDeprecatedScope() {
-                return Deprecations.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class));
             }
         });
     }

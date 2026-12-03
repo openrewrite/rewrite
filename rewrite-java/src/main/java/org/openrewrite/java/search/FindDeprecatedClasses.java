@@ -25,6 +25,7 @@ import org.openrewrite.java.service.AnnotationService;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.Javadoc;
 import org.openrewrite.java.tree.NameTree;
 import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.SearchResult;
@@ -94,10 +95,12 @@ public class FindDeprecatedClasses extends Recipe {
         }
 
         return Preconditions.check(precondition, new JavaIsoVisitor<ExecutionContext>() {
+            // A type expression is visited both as a `J.FieldAccess` and as a type name
             @Override
             public <N extends NameTree> N visitTypeName(N nameTree, ExecutionContext ctx) {
                 if (nameTree instanceof J.FieldAccess && isTypeName(((J.FieldAccess) nameTree).getName()) &&
-                    !isFound(nameTree) && isDeprecatedTypeUse(nameTree.getType())) {
+                    !nameTree.getMarkers().findFirst(SearchResult.class).isPresent() &&
+                    isDeprecatedTypeUse(nameTree.getType())) {
                     return SearchResult.found(nameTree);
                 }
                 return nameTree;
@@ -114,23 +117,16 @@ public class FindDeprecatedClasses extends Recipe {
             }
 
             private boolean isDeprecatedTypeUse(@Nullable JavaType type) {
-                if (getCursor().firstEnclosing(J.Import.class) != null || Deprecations.isInJavadoc(getCursor())) {
+                if (getCursor().firstEnclosing(J.Import.class) != null ||
+                    getCursor().firstEnclosing(Javadoc.class) != null) {
                     return false;
                 }
                 JavaType.FullyQualified fqn = TypeUtils.asFullyQualified(type);
                 return fqn != null &&
                        (typeMatcher == null || typeMatcher.matches(fqn)) &&
                        Deprecations.isDeprecated(fqn.getAnnotations()) &&
-                       !(Boolean.TRUE.equals(ignoreDeprecatedScopes) && isInDeprecatedScope());
-            }
-
-            private boolean isInDeprecatedScope() {
-                return Deprecations.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class));
-            }
-
-            // A type expression is visited both as a `J.FieldAccess` and as a type name
-            private boolean isFound(Tree tree) {
-                return tree.getMarkers().findFirst(SearchResult.class).isPresent();
+                       !(Boolean.TRUE.equals(ignoreDeprecatedScopes) &&
+                         Deprecations.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class)));
             }
 
             // Comparing names keeps out `var`, `this` and `super`, which carry the type without naming it
