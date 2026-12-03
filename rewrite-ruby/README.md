@@ -69,7 +69,7 @@ Any Ruby syntax the visitor has not been taught reaches `defaultVisit`, which th
 | Bracket call with block | `J.MethodInvocation` + `BracketCall` | `a[0] { ... }`, `a[0, &block]` | Keeps bracket syntax around arguments when a call carries a block. |
 | Safe navigation | `J.MethodInvocation`, `J.FieldAccess` + `SafeNavigation` | `obj&.m`, `user&.profile = p`, `config&.timeout \|\|= 30` | A `.` printed as `&.`. |
 | `::` as a separator | `J.MethodInvocation`, `J.FieldAccess`, `Rb.ClassMethod` + `Colon2` | `Nokogiri::XML(body)`, `object::value, other = values`, `def self::create` | The same call, attribute or singleton method as with `.`, spelled differently. |
-| Optional `then` / `do` | `J.ControlParentheses`, `JContainer`, `J.ForEachLoop.Control` + `ExplicitThen`, `ExplicitDo` | `if c then a end`, `while c do a end`, `for x in xs do a end` | Keywords Ruby allows but does not require. |
+| Optional `then` / `do` | `J.ControlParentheses`, `JContainer`, `J.ForEachLoop.Control`, rescue `J.Block` + `ExplicitThen`, `ExplicitDo` | `if c then a end`, `while c do a end`, `for x in xs do a end`, `rescue Error then recover` | Keywords Ruby allows but does not require. |
 | `case ... in` | `J.Case` + `PatternCase` | `case x in Integer then ... end` | A `J.Case` printed with `in` instead of `when`. |
 | Explicit `begin` around a rescue | `Rb.Rescue` + `ExplicitBegin` | `begin ... rescue ... end` | Distinguishes a rescue with its own `begin` from one borrowing a `def`/block/class `end`. |
 | `rescue` modifier | `Rb.Rescue` + `RescueModifier` | `value = Integer(s) rescue nil` | A postfix rescue on a single expression. |

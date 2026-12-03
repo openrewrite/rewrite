@@ -124,4 +124,14 @@ public class AssignmentOperationTest implements RewriteTest {
           )
         );
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"+", "**", "||"})
+    void compoundAssignments(String operator) {
+        for (String selector : new String[]{".", "::", "&."}) {
+            rewriteRun(
+              ruby("box" + selector + "value " + operator + "= 1\n")
+            );
+        }
+    }
 }

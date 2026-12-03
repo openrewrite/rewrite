@@ -1360,31 +1360,29 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
 
     @Override
     public J visitCallOperatorWriteNode(Nodes.CallOperatorWriteNode node) {
-        return callWrite(node, node.receiver, str(node.read_name), str(node.binary_operator), node.value,
-                node.isSafeNavigation());
+        return callWrite(node, node.receiver, str(node.read_name), str(node.binary_operator), node.value);
     }
 
     @Override
     public J visitCallAndWriteNode(Nodes.CallAndWriteNode node) {
-        return callWrite(node, node.receiver, str(node.read_name), "&&", node.value, node.isSafeNavigation());
+        return callWrite(node, node.receiver, str(node.read_name), "&&", node.value);
     }
 
     @Override
     public J visitCallOrWriteNode(Nodes.CallOrWriteNode node) {
-        return callWrite(node, node.receiver, str(node.read_name), "||", node.value, node.isSafeNavigation());
+        return callWrite(node, node.receiver, str(node.read_name), "||", node.value);
     }
 
     private J callWrite(Nodes.Node node, Nodes.@Nullable Node receiver, String name, String operator,
-                        Nodes.Node value, boolean safeNavigation) {
+                        Nodes.Node value) {
         Space prefix = prefix(node);
         if (receiver == null) {
             return operatorAssignment(prefix, identifier(name), operator, value);
         }
         Expression target = convertExpression(receiver);
         Space beforeDot = whitespace();
-        skip(safeNavigation ? "&." : ".");
-        J.FieldAccess field = new J.FieldAccess(randomId(), EMPTY,
-                safeNavigation ? Markers.EMPTY.add(new SafeNavigation(randomId())) : Markers.EMPTY,
+        Markers markers = callSeparator();
+        J.FieldAccess field = new J.FieldAccess(randomId(), EMPTY, markers,
                 target, padLeft(beforeDot, identifier(name)), null);
         return operatorAssignment(prefix, field, operator, value);
     }
@@ -1535,15 +1533,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
 
         Expression receiver = convertExpression(node.receiver);
         Space beforeDot = whitespace();
-        Markers markers = Markers.EMPTY;
-        if (skip("&")) {
-            markers = markers.add(new SafeNavigation(randomId()));
-        }
-        if (skip("::")) {
-            markers = markers.add(new Colon2(randomId()));
-        } else {
-            skip(".");
-        }
+        Markers markers = callSeparator();
 
         // `Foo.(a)` elides the `call` that Prism still reports as the name
         if (name.equals("call") && !peekKeywordAt("call", indexOfNextNonWhitespace(cursor))) {
@@ -1568,20 +1558,23 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
                 null, methodName, callArguments(node.arguments, node.block), null);
     }
 
+    private Markers callSeparator() {
+        if (skip("&.")) {
+            return Markers.EMPTY.add(new SafeNavigation(randomId()));
+        }
+        if (skip("::")) {
+            return Markers.EMPTY.add(new Colon2(randomId()));
+        }
+        skip(".");
+        return Markers.EMPTY;
+    }
+
     @Override
     public J visitCallTargetNode(Nodes.CallTargetNode node) {
         Space prefix = prefix(node);
         Expression receiver = convertExpression(node.receiver);
         Space beforeDot = whitespace();
-        Markers markers = Markers.EMPTY;
-        if (skip("&")) {
-            markers = markers.add(new SafeNavigation(randomId()));
-        }
-        if (skip("::")) {
-            markers = markers.add(new Colon2(randomId()));
-        } else {
-            skip(".");
-        }
+        Markers markers = callSeparator();
         String name = str(node.name);
         return new J.FieldAccess(randomId(), prefix, markers, receiver,
                 padLeft(beforeDot, identifier(name.endsWith("=") ?
@@ -1654,11 +1647,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         Space prefix = prefix(node);
         Expression receiver = convertExpression(node.receiver);
         Space beforeDot = whitespace();
-        Markers markers = Markers.EMPTY;
-        if (skip("&")) {
-            markers = markers.add(new SafeNavigation(randomId()));
-        }
-        skip(".");
+        Markers markers = callSeparator();
         J.FieldAccess field = new J.FieldAccess(randomId(), EMPTY, markers, receiver,
                 padLeft(beforeDot, identifier(name.substring(0, name.length() - 1))), null);
         return new J.Assignment(randomId(), prefix, Markers.EMPTY, field,
@@ -1818,10 +1807,11 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     public J visitDefinedNode(Nodes.DefinedNode node) {
         Space prefix = prefix(node);
         skip("defined?");
-        // Prism models no node for the optional parentheses around the operand
+        // Prism models no node for the parentheses of defined?(x), but defined? (x; y)
+        // has a ParenthesesNode of its own.
         Space beforeValue = whitespace();
         Expression value;
-        if (skip("(")) {
+        if (cursor < charStart(node.value) && skip("(")) {
             value = new J.Parentheses<>(randomId(), beforeValue, Markers.EMPTY,
                     padRight(convertExpression(node.value), sourceBefore(")")));
         } else {
@@ -2687,9 +2677,15 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
                 new J.ControlParentheses<>(randomId(), EMPTY, Markers.EMPTY, padRight(
                         new J.VariableDeclarations(randomId(), typesPrefix, Markers.EMPTY, emptyList(),
                                 emptyList(), exceptionType, null, names), EMPTY)),
-                new J.Block(randomId(), bodyPrefix, Markers.EMPTY, JRightPadded.build(false),
-                        statements(node.statements), EMPTY)
+                rescueBody(bodyPrefix, node.statements)
         );
+    }
+
+    private J.Block rescueBody(Space prefix, Nodes.@Nullable StatementsNode body) {
+        boolean explicitThen = peekKeyword("then") && skip("then");
+        return new J.Block(randomId(), prefix,
+                explicitThen ? Markers.EMPTY.add(new ExplicitThen(randomId())) : Markers.EMPTY,
+                JRightPadded.build(false), statements(body), EMPTY);
     }
 
     // ------------------------------------------------------------------ declarations

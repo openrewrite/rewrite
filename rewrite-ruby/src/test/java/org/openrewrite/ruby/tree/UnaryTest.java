@@ -110,4 +110,43 @@ public class UnaryTest implements RewriteTest {
           )
         );
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "defined? x",
+      "defined?(x)",
+      "defined? (x)",
+      "defined? (;x)",
+      "defined? (x; y)",
+      "defined? (;x; y;)",
+      "defined? ( )",
+      "defined? ((;x))",
+      "defined? ( # expression\n ; old_api()\n)"
+    })
+    void definedParentheses(String source) {
+        rewriteRun(
+          ruby(source + "\n")
+        );
+    }
+
+    @Test
+    void editDefinedStatementSequence() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+                  return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+              }
+          })),
+          ruby(
+            """
+              defined? (;old_api())
+              """,
+            """
+              defined? (;new_api())
+              """
+          )
+        );
+    }
 }
