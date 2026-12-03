@@ -37,6 +37,7 @@ import org.ruby_lang.prism.wasm.Prism;
 
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.charset.UnsupportedCharsetException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -114,11 +115,16 @@ public class RubyParser implements Parser {
             super(serialized);
         }
 
-        private ParsedSource loadSource(byte[] bytes, boolean bom) {
+        private ParsedSource loadSource(byte[] bytes, boolean bom, Charset defaultCharset) {
             ParseResult result = load();
             // Ruby's binary encoding maps each byte to one character; Java calls that ISO-8859-1.
-            Charset charset = "ASCII-8BIT".equalsIgnoreCase(encodingName) ?
-                    StandardCharsets.ISO_8859_1 : Charset.forName(encodingName);
+            Charset charset;
+            try {
+                charset = "ASCII-8BIT".equalsIgnoreCase(encodingName) ?
+                        StandardCharsets.ISO_8859_1 : Charset.forName(encodingName);
+            } catch (UnsupportedCharsetException e) {
+                charset = defaultCharset;
+            }
             PrismSource source = new PrismSource(bytes, charset, bom);
             if (result.errors.length > 0) {
                 throw new RubySyntaxException(result, source);
@@ -182,7 +188,7 @@ public class RubyParser implements Parser {
                 throw t;
             }
         }
-        return new SourceLoader(serialized).loadSource(bytes, bom);
+        return new SourceLoader(serialized).loadSource(bytes, bom, defaultCharset);
     }
 
     /**
@@ -240,9 +246,6 @@ public class RubyParser implements Parser {
                 ParsedSource parsed = parse(path, bytes, defaultCharset, bom);
                 Rb.CompilationUnit cu = new RubyParserVisitor(path, input.getFileAttributes(),
                         parsed.source, bom).visitProgram(parsed.result);
-                if (!Arrays.equals(bytes, cu.printAllAsBytes())) {
-                    throw new IllegalStateException("Ruby source is not byte-for-byte print idempotent: " + path);
-                }
                 parsingListener.parsed(input, cu);
                 return requirePrintEqualsInput(cu, input, relativeTo, ctx);
             } catch (Throwable t) {

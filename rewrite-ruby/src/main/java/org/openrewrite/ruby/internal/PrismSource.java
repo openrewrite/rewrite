@@ -43,9 +43,8 @@ public class PrismSource {
     }
 
     /**
-     * Decodes only after Prism has selected the source encoding. Keep the original bytes (including
-     * a UTF-8 BOM) for Prism offsets, but leave the BOM out of the text: the compilation unit's
-     * charset marker restores it when printing.
+     * Decodes the original bytes with the selected charset, retaining them for Prism offsets.
+     * The compilation unit restores a UTF-8 BOM when printing.
      */
     public PrismSource(byte[] bytes, Charset charset, boolean bom) {
         this.bytes = bytes;
@@ -82,21 +81,6 @@ public class PrismSource {
 
     public byte[] getBytes() {
         return bytes;
-    }
-
-    /**
-     * Prism refuses to close a heredoc whose terminator is the last line of a file with no trailing
-     * newline, so it is always handed a newline-terminated copy. Appending at the very end leaves
-     * every offset into the original text unchanged.
-     */
-    public byte[] getParseBytes() {
-        if (bytes.length > 0 && bytes[bytes.length - 1] == '\n') {
-            return bytes;
-        }
-        byte[] terminated = new byte[bytes.length + 1];
-        System.arraycopy(bytes, 0, terminated, 0, bytes.length);
-        terminated[bytes.length] = '\n';
-        return terminated;
     }
 
     public String getText() {
