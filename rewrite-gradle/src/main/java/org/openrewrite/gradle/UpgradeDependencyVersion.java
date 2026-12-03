@@ -235,6 +235,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
          * block import on behalf of a project whose own script says nothing.
          */
         List<GroupArtifactVersion> scriptImportedBoms = new ArrayList<>();
+        Set<String> springImportVariables = new HashSet<>();
 
         /**
          * Extra properties any script declares, so an override is not written twice when the existing declaration
@@ -452,6 +453,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             private void scanSpringDependencyManagementEntry(SpringDependencyManagementPluginEntry entry, ExecutionContext ctx) {
+                if (Boolean.TRUE.equals(preserveVersionDeclarations) && "mavenBom".equals(entry.getTree().getSimpleName()) &&
+                    entry.getVersionVariable() != null) {
+                    acc.springImportVariables.add(entry.getVersionVariable());
+                }
                 String entryGroup = entry.getGroup();
                 for (String entryArtifact : entry.getArtifacts()) {
                     if (!shouldResolveVersion(entryGroup, entryArtifact)) {
@@ -833,6 +838,12 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 if (agreedVersion == null) {
                     return entry;
                 }
+                if (Boolean.TRUE.equals(preserveVersionDeclarations) &&
+                    !preservesExternalSpringProperty(entry.getKey(), entry.getValue().getText(), agreedVersion, ctx)) {
+                    reportSkippedSpringProperty(ctx, getCursor(), acc, entry.getKey(), entry.getValue().getText(), agreedVersion);
+                    reportUnverifiedSpringManagement(ctx, sourcePath(getCursor()));
+                    return entry;
+                }
                 VersionComparator versionComparator = getVersionComparator();
                 if (versionComparator == null) {
                     return entry;
@@ -849,6 +860,24 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
             return entry;
         }
+
+        private boolean preservesExternalSpringProperty(String property, String current, String selected, ExecutionContext ctx) {
+            if (acc.springImportVariables.contains(property)) {
+                return false;
+            }
+            SpringBomDiagnostics diagnostics = new SpringBomDiagnostics(managementDiagnostics, dependencyMatcher, scope);
+            for (Map.Entry<String, Set<String>> module : acc.bomPropertiesPerModule.entrySet()) {
+                if (module.getValue().contains(property)) {
+                    SpringBomProperty.Project project = acc.bomCandidateProjects.get(module.getKey());
+                    if (project == null || !diagnostics.preservesExternalProperty(project, sourcePath(getCursor()),
+                            property, current, selected, ctx)) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
     }
 
     private void resolveProjectsBlockDependencies(DependencyVersionState acc, ExecutionContext ctx) {
@@ -1083,6 +1112,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
     @RequiredArgsConstructor
     private class UpdateGradle extends JavaVisitor<ExecutionContext> {
+        private final Map<GroupArtifact, GroupArtifactVersion> acceptedSpringImports = new LinkedHashMap<>();
+        private final Map<String, String> acceptedSpringProperties = new LinkedHashMap<>();
+
         final DependencyVersionState acc;
         final UpgradeScope scope;
 
@@ -1112,6 +1144,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 noLongerManaged = null;
                 newlyManaged = null;
                 requestedVersions.clear();
+                acceptedSpringImports.clear();
+                acceptedSpringProperties.clear();
                 gradleProject = original.getMarkers().findFirst(GradleProject.class)
                         .orElse(null);
                 boolean preserve = Boolean.TRUE.equals(preserveVersionDeclarations) || Boolean.TRUE.equals(raisePinsToBom);
@@ -1285,6 +1319,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 JavaSourceFile cu = (JavaSourceFile) tree;
                 if (!acc.variableNames.isEmpty()) {
                     // Update properties using the ExtraProperty trait
+                    JavaSourceFile cuForProperties = cu;
                     cu = (JavaSourceFile) new ExtraProperty.Matcher()
                             .matchVariableDeclarations(true)
                             .<ExecutionContext>asVisitor((prop, execCtx) -> {
@@ -1303,6 +1338,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                             .orElse(null);
                                 }
                                 if (selectedVersion == null) {
+                                    return prop.getTree();
+                                }
+                                if (Boolean.TRUE.equals(preserveVersionDeclarations) &&
+                                    !preservesSpringProperty(cuForProperties, variableName, selectedVersion, execCtx)) {
+                                    reportSkippedSpringProperty(execCtx, prop.getCursor(), acc, variableName, prop.getValue(), selectedVersion);
                                     return prop.getTree();
                                 }
                                 J result = prop.withValue(selectedVersion).getTree();
@@ -1394,6 +1434,12 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         if (versionComparator != null &&
                                 !versionComparator.upgrade(currentVersion, singletonList(selectedVersion)).isPresent()) {
                             // Would be a downgrade, don't change
+                            return a;
+                        }
+
+                        if (Boolean.TRUE.equals(preserveVersionDeclarations) && acc.springImportVariables.contains(varName)) {
+                            reportSkippedSpringProperty(executionContext, getCursor(), acc, varName, currentVersion, selectedVersion);
+                            reportUnverifiedSpringManagement(executionContext, sourcePath(getCursor()));
                             return a;
                         }
 
@@ -1808,6 +1854,49 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             });
         }
 
+        private boolean preservesSpringProperty(JavaSourceFile source, String property, String selected, ExecutionContext ctx) {
+            boolean override = gradleProject != null && acc.bomPropertiesPerModule
+                    .getOrDefault(getGradleProjectKey(gradleProject), emptySet()).contains(property);
+            if (!override && !acc.springImportVariables.contains(property)) {
+                return true;
+            }
+            Map<GroupArtifact, GroupArtifactVersion> replacements = new LinkedHashMap<>();
+            boolean[] sharedImport = {false};
+            new SpringDependencyManagementPluginEntry.Matcher().<ExecutionContext>asVisitor((entry, unused) -> {
+                if ("mavenBom".equals(entry.getTree().getSimpleName()) && property.equals(entry.getVersionVariable())) {
+                    sharedImport[0] |= enclosingProjectsBlock(entry.getCursor()) != null;
+                    for (String artifact : entry.getArtifacts()) {
+                        replacements.put(new GroupArtifact(entry.getGroup(), artifact), new GroupArtifactVersion(entry.getGroup(), artifact, selected));
+                    }
+                }
+                return entry.getTree();
+            }).visit(source, ctx);
+            if (gradleProject == null || sharedImport[0] || replacements.isEmpty() && !override) {
+                reportUnverifiedSpringManagement(ctx, source.getSourcePath().toString());
+                return false;
+            }
+            return preservesSpringEdits(source, replacements,
+                    override ? singletonMap(property, selected) : emptyMap(), ctx);
+        }
+
+        private boolean preservesSpringEdits(JavaSourceFile source, Map<GroupArtifact, GroupArtifactVersion> imports,
+                                             Map<String, String> properties, ExecutionContext ctx) {
+            if (gradleProject == null) {
+                return false;
+            }
+            Map<GroupArtifact, GroupArtifactVersion> proposedImports = new LinkedHashMap<>(acceptedSpringImports);
+            proposedImports.putAll(imports);
+            Map<String, String> proposedProperties = new LinkedHashMap<>(acceptedSpringProperties);
+            proposedProperties.putAll(properties);
+            if (!new SpringBomDiagnostics(managementDiagnostics, dependencyMatcher, scope).preservesManagement(
+                    source, gradleProject, proposedImports, proposedProperties, ctx)) {
+                return false;
+            }
+            acceptedSpringImports.putAll(imports);
+            acceptedSpringProperties.putAll(properties);
+            return true;
+        }
+
         /**
          * Updates a BOM entry with a literal version and returns the transformed method invocation.
          */
@@ -1830,6 +1919,19 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
                 if (scanResult instanceof String) {
                     String selectedVersion = (String) scanResult;
+                    if (Boolean.TRUE.equals(preserveVersionDeclarations) && "BOM".equals(owner) &&
+                        !Objects.equals(bomEntry.getVersion(), selectedVersion)) {
+                        boolean shared = gradleProject == null || enclosingProjectsBlock(bomEntry.getCursor()) != null;
+                        if (shared) {
+                            reportUnverifiedSpringManagement(ctx, sourcePath);
+                        }
+                        if (shared || !preservesSpringEdits(bomEntry.getCursor().firstEnclosingOrThrow(JavaSourceFile.class),
+                                singletonMap(ga, new GroupArtifactVersion(entryGroup, entryArtifact, selectedVersion)), emptyMap(), ctx)) {
+                            report(ctx, sourcePath, ga, bomEntry.getVersion(), selectedVersion, owner, "skipped",
+                                    "could not preserve management of versionless dependencies");
+                            return bomEntry.getTree();
+                        }
+                    }
                     SpringDependencyManagementPluginEntry updated = bomEntry.withGroupArtifactVersion(
                             dependencyMatcher,
                             null,  // don't change group
@@ -1863,6 +1965,22 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
     private static String sourcePath(Cursor cursor) {
         return cursor.firstEnclosingOrThrow(SourceFile.class).getSourcePath().toString();
+    }
+
+    private void reportUnverifiedSpringManagement(ExecutionContext ctx, String path) {
+        managementDiagnostics.insertRow(ctx, new DependencyManagementDiagnostics.Row(path, null,
+                DependencyManagementDiagnostics.Reason.SPRING_BOM_MANAGEMENT_UNKNOWN, null, null, null, null,
+                "Spring BOM upgrade skipped because management could not be verified in all consuming projects."));
+    }
+
+    private void reportSkippedSpringProperty(ExecutionContext ctx, Cursor cursor, DependencyVersionState acc, String property,
+                                             String current, String selected) {
+        for (GroupArtifact ga : acc.variableNames.getOrDefault(property, emptyMap()).keySet()) {
+            if (new DependencyMatcher(groupId, artifactId, null).matches(ga.getGroupId(), ga.getArtifactId())) {
+                report(ctx, sourcePath(cursor), ga, current, selected, "BOM", "skipped",
+                        "could not preserve management of versionless dependencies");
+            }
+        }
     }
 
     private void reportOwnerEdit(ExecutionContext ctx, Cursor cursor, DependencyMatcher matcher,

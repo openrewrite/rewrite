@@ -354,6 +354,114 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"false, false", "true, false", "false, true", "true, true"})
+    void preserveModeRejectsBomUpgradeThatStrandsVersionlessDependency(boolean propertyOwned, boolean alternateManagement) {
+        String before = """
+          <project>
+              <groupId>example</groupId><artifactId>app</artifactId><version>1.0.0</version>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.springframework.boot</groupId>
+                          <artifactId>spring-boot-dependencies</artifactId>
+                          <version>2.7.18</version>
+                          <type>pom</type><scope>import</scope>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.servlet</groupId>
+                      <artifactId>javax.servlet-api</artifactId>
+                  </dependency>
+              </dependencies>
+          </project>
+          """;
+        if (propertyOwned) {
+            before = before.replace("<dependencyManagement>", "<properties><boot.version>2.7.18</boot.version></properties>\n    <dependencyManagement>")
+              .replace("<version>2.7.18</version>", "<version>${boot.version}</version>");
+        }
+        if (alternateManagement) {
+            before = before.replace("<dependencies>\n            <dependency>", """
+              <dependencies>
+                          <dependency>
+                              <groupId>javax.servlet</groupId>
+                              <artifactId>javax.servlet-api</artifactId>
+                              <version>4.0.1</version>
+                          </dependency>
+                          <dependency>""");
+        }
+        if (alternateManagement) {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "3.0.0", null, null, null, true)),
+              pomXml(before, before.replace("2.7.18", "3.0.0"))
+            );
+            return;
+        }
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "3.0.0", null, null, null, true))
+            .dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).anySatisfy(row ->
+              assertThat(row.getOutcome()).isEqualTo("skipped")))
+            .dataTable(DependencyManagementDiagnostics.Row.class, rows -> assertThat(rows).anySatisfy(row ->
+              assertThat(row.getReason()).isEqualTo(DependencyManagementDiagnostics.Reason.VERSIONLESS_DEPENDENCY_NO_LONGER_MANAGED))),
+          pomXml(before)
+        );
+    }
+
+    @Test
+    void preserveModeProtectsVersionlessDependencyInInheritingModule() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "3.0.0", null, null, null, true))
+            .dataTable(DependencyManagementDiagnostics.Row.class, rows -> assertThat(rows).anySatisfy(row -> {
+                assertThat(row.getSourcePath()).endsWith("child/pom.xml");
+                assertThat(row.getReason()).isEqualTo(DependencyManagementDiagnostics.Reason.VERSIONLESS_DEPENDENCY_NO_LONGER_MANAGED);
+            })),
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1</version>
+                  <packaging>pom</packaging>
+                  <modules><module>child</module></modules>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.springframework.boot</groupId>
+                              <artifactId>spring-boot-dependencies</artifactId>
+                              <version>2.7.18</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+              </project>
+              """
+          ),
+          mavenProject("child", pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                      <groupId>example</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1</version>
+                  </parent>
+                  <artifactId>child</artifactId>
+                  <dependencies>
+                      <dependency>
+                          <groupId>javax.servlet</groupId>
+                          <artifactId>javax.servlet-api</artifactId>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """
+          ))
+        );
+    }
+
     @Test
     void reportsVersionlessDependencyDroppedByBomUpgrade() {
         String before = """

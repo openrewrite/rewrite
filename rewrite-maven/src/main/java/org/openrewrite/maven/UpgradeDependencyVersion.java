@@ -36,6 +36,7 @@ import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.UnaryOperator;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.emptyMap;
@@ -325,8 +326,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         return new MavenIsoVisitor<ExecutionContext>() {
             private final VersionComparator versionComparator = requireNonNull(Semver.validate(newVersion, versionPattern).getValue());
 
+            private UnaryOperator<Pom> acceptedBomEdits = UnaryOperator.identity();
+
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+                acceptedBomEdits = UnaryOperator.identity();
                 try {
                     if (!Boolean.TRUE.equals(raisePinsToBom)) {
                         retainImportedBomVersions(ctx);
@@ -430,6 +434,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                             // what an earlier recipe in the same run already set.
                             if (propertyValue != null && (!value.isPresent() || isProperty(value.get()) ||
                                     LATEST_RELEASE.compare(null, value.get(), propertyValue) < 0)) {
+                                if (Boolean.TRUE.equals(preserveVersionDeclarations) &&
+                                    !preservesBomProperty(tag.getName(), propertyValue, ctx)) {
+                                    return t;
+                                }
                                 doAfterVisit(new ChangeTagValueVisitor<>(tag, propertyValue));
                                 maybeUpdateModel();
                             }
@@ -698,7 +706,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         // handle the property change, and an override here would only shadow it
                         if ((!Boolean.TRUE.equals(preserveVersionDeclarations) || declaresVersionProperty(propertyKey)) &&
                             !isDeclaredByLocalParent(d.getGroupId(), d.getArtifactId()) &&
-                            !isPropertyDeclaredByLocalParent(propertyKey)) {
+                            !isPropertyDeclaredByLocalParent(propertyKey) &&
+                            (!Boolean.TRUE.equals(preserveVersionDeclarations) || preservesBomProperty(propertyKey, newerVersion, ctx))) {
                             doAfterVisit(new ChangePropertyValue(propertyKey,
                                     newerVersion, addPropertyOverride(), false).getVisitor());
                         }
@@ -798,7 +807,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 String version = tag.getChildValue("version").orElse(null);
                 if (Boolean.TRUE.equals(preserveVersionDeclarations) && isProperty(version)) {
                     String propertyKey = version.substring(2, version.length() - 1);
-                    if (declaresVersionProperty(propertyKey)) {
+                    if (declaresVersionProperty(propertyKey) && preservesBomProperty(propertyKey, newerVersion, ctx)) {
                         doAfterVisit(new ChangePropertyValue(propertyKey, newerVersion, false, false).getVisitor());
                     }
                     return tag;
@@ -824,14 +833,43 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 String owner = bomImport ? "BOM" : isProperty(requestedVersion) ? "property" : "literal";
                 String newerVersion = selectVersion(ctx, path, groupId, artifactId, version2, owner);
                 if (bomImport && newerVersion != null) {
-                    checkBomResolution(new GroupArtifactVersion(groupId, artifactId, newerVersion), ctx);
+                    GroupArtifactVersion bom = new GroupArtifactVersion(groupId, artifactId, newerVersion);
+                    if (Boolean.TRUE.equals(preserveVersionDeclarations)) {
+                        if (isProperty(requestedVersion)) {
+                            if (!preservesBomProperty(requestedVersion.substring(2, requestedVersion.length() - 1), newerVersion, ctx)) {
+                                return null;
+                            }
+                        } else if (!preservesBomManagement(bom, pom -> {
+                            ResolvedPom resolved = getResolutionResult().getPom();
+                            UnaryOperator<List<ManagedDependency>> replaceImport = dependencies -> dependencies.stream()
+                                    .map(dependency -> dependency instanceof ManagedDependency.Imported &&
+                                            Objects.equals(resolved.getValue(dependency.getGroupId()), groupId) &&
+                                            Objects.equals(resolved.getValue(dependency.getArtifactId()), artifactId) &&
+                                            Objects.equals(dependency.getVersion(), requestedVersion) ?
+                                            (ManagedDependency) dependency.withVersion(newerVersion) : dependency)
+                                    .collect(toList());
+                            return pom.withDependencyManagement(replaceImport.apply(pom.getDependencyManagement()))
+                                    .withProfiles(pom.getProfiles().stream().map(profile ->
+                                            profile.withDependencyManagement(replaceImport.apply(profile.getDependencyManagement())))
+                                            .collect(toList()));
+                        }, ctx)) {
+                            return null;
+                        }
+                    } else {
+                        checkBomResolution(bom, ctx);
+                    }
                 }
                 if (newerVersion == null) {
                     return null;
                 } else if (isProperty(requestedVersion)) {
+                    String property = requestedVersion.substring(2, requestedVersion.length() - 1);
+                    if (!bomImport && Boolean.TRUE.equals(preserveVersionDeclarations) &&
+                        !preservesBomProperty(property, newerVersion, ctx)) {
+                        return null;
+                    }
                     // Schedule verification on the property visitor so it runs after the edit.
                     TreeVisitor<Xml, ExecutionContext> update = (TreeVisitor<Xml, ExecutionContext>) new ChangePropertyValue(
-                            requestedVersion.substring(2, requestedVersion.length() - 1), newerVersion, addPropertyOverride(), false).getVisitor();
+                            property, newerVersion, addPropertyOverride(), false).getVisitor();
                     if (!reportDecisions || ctx.getCycle() > 1) {
                         return update;
                     }
@@ -987,6 +1025,96 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     report(ctx, path, group, artifact, current, null, owner, "failed", "metadata lookup failed");
                     throw e;
                 }
+            }
+
+            private boolean preservesBomProperty(String property, String version, ExecutionContext ctx) {
+                MavenResolutionResult resolution = getResolutionResult();
+                String reference = "${" + property + "}";
+                for (MavenResolutionResult consumer : bomConsumers(resolution)) {
+                    for (ResolvedManagedDependency managed : consumer.getPom().getDependencyManagement()) {
+                        if (managed.getBomGav() != null && managed.getRequestedBom() != null &&
+                            reference.equals(managed.getRequestedBom().getVersion())) {
+                            GroupArtifactVersion bom = managed.getBomGav().asGroupArtifactVersion().withVersion(version);
+                            return preservesBomManagement(bom, pom -> {
+                                Map<String, String> properties = new HashMap<>(pom.getProperties());
+                                if (properties.containsKey(property)) {
+                                    properties.put(property, version);
+                                }
+                                return pom.withProperties(properties).withProfiles(pom.getProfiles().stream().map(profile -> {
+                                    if (!profile.getProperties().containsKey(property)) {
+                                        return profile;
+                                    }
+                                    Map<String, String> profileProperties = new HashMap<>(profile.getProperties());
+                                    profileProperties.put(property, version);
+                                    return profile.withProperties(profileProperties);
+                                }).collect(toList()));
+                            }, ctx);
+                        }
+                    }
+                }
+                return true;
+            }
+
+            private boolean preservesBomManagement(GroupArtifactVersion bom, UnaryOperator<Pom> edit,
+                                                    ExecutionContext ctx) {
+                MavenResolutionResult owner = getResolutionResult();
+                Pom oldOwner = owner.getPom().getRequested();
+                Pom newOwner = edit.apply(acceptedBomEdits.apply(oldOwner));
+                Map<Path, Pom> projectPoms = new HashMap<>(owner.getProjectPoms());
+                Path path = oldOwner.getSourcePath();
+                if (path == null) {
+                    path = sourcePath();
+                }
+                projectPoms.put(path, newOwner);
+                boolean safe = true;
+                for (MavenResolutionResult consumer : bomConsumers(owner)) {
+                    ResolvedPom before = consumer.getPom();
+                    MavenPomDownloader downloader = new MavenPomDownloader(projectPoms, ctx,
+                            MavenExecutionContextView.view(ctx).effectiveSettings(consumer), consumer.getActiveProfiles());
+                    try {
+                        ResolvedPom after = (consumer == owner ? before.withRequested(newOwner) : before).resolve(ctx, downloader);
+                        for (Dependency dependency : before.getRequestedDependencies()) {
+                            GroupArtifactVersion gav = before.getValues(dependency.getGav());
+                            if (gav.getVersion() != null) {
+                                continue;
+                            }
+                            String type = before.getValue(dependency.getType());
+                            String classifier = before.getValue(dependency.getClassifier());
+                            ResolvedManagedDependency old = before.getManagedDependency(gav.getGroupId(), gav.getArtifactId(), type, classifier);
+                            if (old != null && old.getVersion() != null &&
+                                after.getManagedVersion(gav.getGroupId(), gav.getArtifactId(), type, classifier) == null) {
+                                safe = false;
+                                Path consumerPath = before.getRequested().getSourcePath();
+                                managementDiagnostics.insertRow(ctx, new DependencyManagementDiagnostics.Row(
+                                        (consumerPath == null ? path : consumerPath).toString(), null,
+                                        VERSIONLESS_DEPENDENCY_NO_LONGER_MANAGED, gav.toString(), null,
+                                        bom.toString(), old.getVersion(), "BOM upgrade skipped because this versionless dependency would lose management."));
+                            }
+                        }
+                    } catch (MavenDownloadingException e) {
+                        safe = false;
+                        managementDiagnostics.insertRow(ctx, new DependencyManagementDiagnostics.Row(path.toString(), null,
+                                BOM_UNRESOLVABLE, null, null, bom.toString(), null,
+                                "BOM upgrade skipped because projected management could not resolve " + e.getFailedOn() + "."));
+                    }
+                }
+                if (safe) {
+                    UnaryOperator<Pom> previousEdits = acceptedBomEdits;
+                    acceptedBomEdits = pom -> edit.apply(previousEdits.apply(pom));
+                } else {
+                    report(ctx, path, requireNonNull(bom.getGroupId()), bom.getArtifactId(), null, bom.getVersion(),
+                            "BOM", "skipped", "preserving management of versionless dependencies");
+                }
+                return safe;
+            }
+
+            private List<MavenResolutionResult> bomConsumers(MavenResolutionResult owner) {
+                List<MavenResolutionResult> consumers = new ArrayList<>();
+                consumers.add(owner);
+                for (int i = 0; i < consumers.size(); i++) {
+                    consumers.addAll(consumers.get(i).getModules());
+                }
+                return consumers;
             }
 
             private void checkBomResolution(GroupArtifactVersion bom, ExecutionContext ctx) {

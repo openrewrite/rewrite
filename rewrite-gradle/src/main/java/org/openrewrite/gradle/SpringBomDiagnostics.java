@@ -175,6 +175,127 @@ final class SpringBomDiagnostics {
         }
     }
 
+    boolean preservesManagement(JavaSourceFile source, GradleProject project,
+                                Map<GroupArtifact, GroupArtifactVersion> replacements,
+                                Map<String, String> propertyChanges, ExecutionContext ctx) {
+        SpringDependencyManagementPlugin plugin = project.getSpringDependencyManagementPlugin();
+        Map<GroupArtifact, GroupArtifactVersion> original = imports(plugin, SpringBomProperty.importedBoms(source));
+        String path = source.getSourcePath().toString();
+        if (original.isEmpty() || !original.keySet().containsAll(replacements.keySet())) {
+            unknown(ctx, path, null, Collections.emptySet());
+            return false;
+        }
+        Map<GroupArtifact, GroupArtifactVersion> projected = new LinkedHashMap<>(original);
+        projected.putAll(replacements);
+        Map<String, String> properties = extraProperties(source);
+        Map<String, String> newProperties = new HashMap<>(properties);
+        newProperties.putAll(propertyChanges);
+        MavenPomDownloader downloader = new MavenPomDownloader(ctx);
+        List<MavenRepository> repositories = project.getMavenRepositories();
+        Set<GroupArtifactVersion> reportedFailures = new HashSet<>();
+        Map<GroupArtifactVersion, ResolvedPom> after = resolve(projected.values(), newProperties, path, downloader,
+                repositories, reportedFailures, ctx);
+        if (after.size() != projected.size()) {
+            if (reportedFailures.isEmpty()) {
+                unknown(ctx, path, null, Collections.emptySet());
+            }
+            return false;
+        }
+
+        Set<DirectRequest> versionless = directRequests(source, true, project, UpgradeDependencyVersion.UpgradeScope.ALL);
+        for (GradleDependencyConfiguration configuration : project.getConfigurations()) {
+            if (!configuration.isCanBeDeclared()) {
+                continue;
+            }
+            for (Dependency dependency : configuration.getRequested()) {
+                if (dependency.getGroupId() != null && dependency.getVersion() == null &&
+                    !dependency.findAttribute(Category.class).filter(Category::isBom).isPresent() &&
+                    configuration.getExtendsFrom().stream().noneMatch(parent -> parent.getRequested().contains(dependency))) {
+                    versionless.add(new DirectRequest(configuration.getName(), dependency.getGav().asGroupArtifact(), null));
+                }
+            }
+        }
+        Set<GroupArtifact> explicitManagement = explicitManagement(source);
+        versionless.removeIf(request -> request.version != null || explicitManagement.contains(request.ga) ||
+                ownerOf(after, request.ga) != null);
+        if (versionless.isEmpty()) {
+            return true;
+        }
+        if (plugin == null || plugin.getManagedVersions().isEmpty()) {
+            unknown(ctx, path, null, versionless);
+            return false;
+        }
+        Map<GroupArtifactVersion, ResolvedPom> before = resolve(original.values(), properties, path, downloader,
+                repositories, reportedFailures, ctx);
+        if (before.size() != original.size()) {
+            unknown(ctx, path, null, versionless);
+            return false;
+        }
+        boolean safe = true;
+        for (DirectRequest request : versionless) {
+            String managed = plugin.getManagedVersions().get(coordinate(request.ga));
+            if (managed == null) {
+                continue;
+            }
+            GradleDependencyConfiguration configuration = project.getConfiguration(request.configuration);
+            if (configuration != null && hasNativeManagement(configuration, request.ga)) {
+                try {
+                    if (configuration.resolveDependencyManagement(repositories, ctx)
+                            .getManagedVersion(request.ga.getGroupId(), request.ga.getArtifactId(), null, null) != null) {
+                        continue;
+                    }
+                } catch (MavenDownloadingException e) {
+                    unknown(ctx, path, null, Collections.singleton(request));
+                    safe = false;
+                    continue;
+                }
+            }
+            GroupArtifactVersion owner = ownerOf(before, request.ga);
+            if (owner == null || !managed.equals(managedVersion(before.get(owner), request.ga))) {
+                unknown(ctx, path, owner, Collections.singleton(request));
+            } else {
+                table.insertRow(ctx, new DependencyManagementDiagnostics.Row(path, request.configuration,
+                        VERSIONLESS_DEPENDENCY_NO_LONGER_MANAGED, coordinate(request.ga), null, owner.toString(), managed,
+                        "Spring BOM upgrade skipped because this versionless dependency would lose management."));
+            }
+            safe = false;
+        }
+        return safe;
+    }
+
+    boolean preservesExternalProperty(SpringBomProperty.Project project, String path, String property,
+                                      String current, String selected, ExecutionContext ctx) {
+        List<GroupArtifactVersion> imports = project.getImportedBoms();
+        if (imports.isEmpty()) {
+            return false;
+        }
+        MavenPomDownloader downloader = new MavenPomDownloader(ctx);
+        List<MavenRepository> repositories = project.getRepositories().getRepositories();
+        Set<GroupArtifactVersion> reportedFailures = new HashSet<>();
+        Map<GroupArtifactVersion, ResolvedPom> before = resolve(imports, Collections.singletonMap(property, current),
+                path, downloader, repositories, reportedFailures, ctx);
+        Map<GroupArtifactVersion, ResolvedPom> after = resolve(imports, Collections.singletonMap(property, selected),
+                path, downloader, repositories, reportedFailures, ctx);
+        // Without the property file's consumer declarations, require each imported BOM to retain its management.
+        if (before.size() != imports.size() || after.size() != imports.size() ||
+            after.values().stream().noneMatch(bom -> selected.equals(bom.getValue("${" + property + "}")))) {
+            return false;
+        }
+        return before.entrySet().stream().allMatch(bom ->
+                managedCoordinates(after.get(bom.getKey())).containsAll(managedCoordinates(bom.getValue())));
+    }
+
+    private static Set<List<@Nullable String>> managedCoordinates(ResolvedPom model) {
+        Set<List<@Nullable String>> coordinates = new HashSet<>();
+        for (ResolvedManagedDependency dependency : model.getDependencyManagement()) {
+            if (dependency.getVersion() != null) {
+                coordinates.add(Arrays.asList(dependency.getGroupId(), dependency.getArtifactId(),
+                        dependency.getType(), dependency.getClassifier()));
+            }
+        }
+        return coordinates;
+    }
+
     private Map<GroupArtifactVersion, ResolvedPom> resolve(Collection<GroupArtifactVersion> boms, Map<String, String> overrides,
                                                            String path, MavenPomDownloader downloader,
                                                            List<MavenRepository> repositories, Set<GroupArtifactVersion> reportedFailures,
@@ -207,12 +328,17 @@ final class SpringBomDiagnostics {
     }
 
     private Set<DirectRequest> directRequests(JavaSourceFile source, boolean targetedImport, GradleProject project) {
+        return directRequests(source, targetedImport, project, scope);
+    }
+
+    private Set<DirectRequest> directRequests(JavaSourceFile source, boolean targetedImport, GradleProject project,
+                                              UpgradeDependencyVersion.UpgradeScope requestScope) {
         Set<DirectRequest> requests = new LinkedHashSet<>();
         GradleMultiDependency.matcher().<Integer>asVisitor((multi, unused) -> multi.map(dep -> {
             String group = dep.getDeclaredGroupId();
             String artifact = dep.getDeclaredArtifactId();
             String configuration = dep.getConfigurationName();
-            if (group != null && artifact != null && !dep.isPlatform() && scope.includes(dep) &&
+            if (group != null && artifact != null && !dep.isPlatform() && requestScope.includes(dep) &&
                 project.getConfiguration(configuration) != null) {
                 GroupArtifact ga = new GroupArtifact(group, artifact);
                 if (targetedImport || matches(ga)) {
