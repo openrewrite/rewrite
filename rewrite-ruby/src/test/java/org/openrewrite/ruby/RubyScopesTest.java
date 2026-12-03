@@ -143,6 +143,55 @@ class RubyScopesTest implements RewriteTest {
     }
 
     @Test
+    void referenceCursorsPreserveEditedSiblingBindings() {
+        rewriteRun(
+          ruby(
+            """
+              old = 1
+              puts fresh
+              """,
+            spec -> spec.afterRecipe(cu -> new RubyVisitor<Integer>() {
+                @Override
+                public J visitIdentifier(J.Identifier identifier, Integer p) {
+                    if (identifier.getSimpleName().equals("old")) {
+                        Cursor edited = new Cursor(getCursor().getParent(), identifier.withSimpleName("fresh"));
+                        List<Reference> references = referencesOf(edited, "fresh");
+                        assertThat(references).hasSize(2);
+                        Reference read = references.getLast();
+                        assertThat(resolve(read.getCursor(), (J.Identifier) read.getTree())).isNotNull();
+                        assertThat(referencesOf(read.getCursor(), "fresh")).hasSize(2);
+                    }
+                    return identifier;
+                }
+            }.visit(cu, 0))
+          )
+        );
+    }
+
+    @Test
+    void referenceCursorsPreserveRemovedBlockBodies() {
+        rewriteRun(
+          ruby(
+            """
+              x = 1
+              [2].each { x }
+              puts x
+              """,
+            spec -> spec.afterRecipe(cu -> new RubyVisitor<Integer>() {
+                @Override
+                public J visitBlock(Rb.Block block, Integer p) {
+                    Rb.Block edited = block.withBody(block.getBody().withStatements(List.of()));
+                    List<Reference> references = referencesOf(new Cursor(getCursor().getParent(), edited), "x");
+                    assertThat(references).hasSize(2);
+                    assertThat(referencesOf(references.getLast().getCursor(), "x")).hasSize(2);
+                    return block;
+                }
+            }.visit(cu, 0))
+          )
+        );
+    }
+
+    @Test
     void scopesInDefaultsFollowLaterParameters() {
         rewriteRun(
           ruby(
