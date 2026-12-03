@@ -302,6 +302,278 @@ class HeredocTest implements RewriteTest {
     }
 
     @Test
+    void interpolatedBodyIsAComplexString() {
+        rewriteRun(
+          ruby(
+            """
+              items.each { |arg| puts <<~TEXT }
+                value #{arg}
+              TEXT
+              """,
+            spec -> spec.afterRecipe(cu -> new RubyIsoVisitor<Integer>() {
+                @Override
+                public Rb.Heredoc visitHeredoc(Rb.Heredoc heredoc, Integer p) {
+                    assertThat(heredoc.getValue()).isInstanceOfSatisfying(Rb.ComplexString.class,
+                      body -> assertThat(body.getDelimiter()).isEmpty());
+                    return super.visitHeredoc(heredoc, p);
+                }
+            }.visit(cu, 0))
+          )
+        );
+    }
+
+    @Test
+    void backtickHeredoc() {
+        rewriteRun(
+          ruby(
+            """
+              command = <<~`SHELL`
+                echo hello
+              SHELL
+              """
+          )
+        );
+    }
+
+    @Test
+    void editsInterpolationAcrossHeredocStyles() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+                  return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+              }
+          })),
+          ruby(
+            """
+              plain = <<TEXT
+              #{old_api(1)}
+              TEXT
+              indented = <<-TEXT
+                #{old_api(1)}
+                TEXT
+              quoted = <<~"TEXT"
+                a #{old_api(1)} b
+              TEXT
+              command = <<~`SHELL`
+                echo #{old_api(1)}
+              SHELL
+              """,
+            """
+              plain = <<TEXT
+              #{new_api(1)}
+              TEXT
+              indented = <<-TEXT
+                #{new_api(1)}
+                TEXT
+              quoted = <<~"TEXT"
+                a #{new_api(1)} b
+              TEXT
+              command = <<~`SHELL`
+                echo #{new_api(1)}
+              SHELL
+              """
+          )
+        );
+    }
+
+    @Test
+    void editsAdjacentAndNestedBodies() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+                  return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+              }
+          })),
+          ruby(
+            """
+              puts(<<~A, <<~B)
+                #{old_api(<<~C)}
+                  #{old_api(1)}
+                C
+              A
+                #{old_api(2)}
+              B
+              """,
+            """
+              puts(<<~A, <<~B)
+                #{new_api(<<~C)}
+                  #{new_api(1)}
+                C
+              A
+                #{new_api(2)}
+              B
+              """
+          )
+        );
+    }
+
+    @Test
+    void editsNestedBodiesWithTheSameDelimiter() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+                  return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+              }
+          })),
+          ruby(
+            """
+              value = <<~TEXT
+                #{old_api(<<~TEXT)}
+                  #{old_api(1)}
+                TEXT
+              TEXT
+              """,
+            """
+              value = <<~TEXT
+                #{new_api(<<~TEXT)}
+                  #{new_api(1)}
+                TEXT
+              TEXT
+              """
+          )
+        );
+    }
+
+    @Test
+    void editsMultilineInterpolation() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+                  return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+              }
+          })),
+          ruby(
+            """
+              value = <<~TEXT
+                あ #{ # comment
+                  old_api(1); old_api(2)
+                }
+              TEXT
+              """,
+            """
+              value = <<~TEXT
+                あ #{ # comment
+                  new_api(1); new_api(2)
+                }
+              TEXT
+              """
+          )
+        );
+    }
+
+    @Test
+    void editsAfterNestedMultilineBodies() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+                  return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+              }
+          })),
+          ruby(
+            """
+              value = <<~TEXT
+                #{old_api(<<~INNER)
+                  first
+                INNER
+                }
+              TEXT
+              """,
+            """
+              value = <<~TEXT
+                #{new_api(<<~INNER)
+                  first
+                INNER
+                }
+              TEXT
+              """
+          ),
+          ruby(
+            """
+              value = <<~TEXT
+                #{<<~INNER if flag}
+                  first
+                  second
+                INNER
+                after #{old_api(1)}
+              TEXT
+              """,
+            """
+              value = <<~TEXT
+                #{<<~INNER if flag}
+                  first
+                  second
+                INNER
+                after #{new_api(1)}
+              TEXT
+              """
+          )
+        );
+    }
+
+    @Test
+    void literalTextDoesNotBecomeAnExpression() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+                  return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+              }
+          })),
+          ruby(
+            """
+              quoted = <<~'TEXT'
+                #{old_api(1)}
+              TEXT
+              escaped = <<~TEXT
+                \\#{old_api(1)}
+              TEXT
+              plain = <<~TEXT
+                literal text
+              TEXT
+              """
+          )
+        );
+    }
+
+    @Test
+    void shortInterpolationsKeepTheirSource() {
+        rewriteRun(
+          ruby(
+            """
+              value = <<~TEXT
+                #@name / #$global / #$1
+              TEXT
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedBlockInInterpolation() {
+        rewriteRun(
+          ruby(
+            """
+              outer = 1
+              items.each { |arg| puts <<~TEXT }
+                #{proc { arg + outer }}
+              TEXT
+              """
+          )
+        );
+    }
+
+    @Test
     void quotedTerminatorPunctuation() {
         rewriteRun(
           ruby(

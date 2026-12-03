@@ -1397,10 +1397,11 @@ public interface Rb extends J {
         String delimiter;
 
         /**
-         * The body, whose {@code valueSource} is the source between the opener's line and the
-         * terminator and whose value is the text the heredoc evaluates to (dedented for {@code <<~}).
+         * A literal body, or an interpolated body represented by a complex string with an empty delimiter.
+         * Literal parts of an interpolated body retain raw source text as their values, including
+         * indentation in {@code <<~} heredocs; they are not dedented runtime string values.
          */
-        J.Literal value;
+        Expression value;
 
         /**
          * The space after the terminator up to the next newline in the source code.
