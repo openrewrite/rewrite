@@ -17,6 +17,7 @@ package org.openrewrite.java;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
@@ -661,7 +662,7 @@ class InlineMethodCallsTest implements RewriteTest {
               null,
               null))
             // Without `classpathFromResources` holding `com.lib.Old`, the template can not attribute the new call
-            .afterTypeValidationOptions(TypeValidation.builder().constructorInvocations(false).build()),
+            .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.builder().constructorInvocations(false).build()).build()),
           java(
             """
               package com.lib;
