@@ -2166,7 +2166,8 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     @Override
     public J visitIfNode(Nodes.IfNode node) {
         Space prefix = whitespace();
-        if (peekKeyword("if")) {
+        // A modifier's body can begin with `if`; Prism's body location distinguishes the two forms.
+        if (!isModifier(node, node.statements) && peekKeyword("if")) {
             return conditional(node.predicate, node.statements, node.subsequent, "if", Markers.EMPTY)
                     .withPrefix(prefix);
         }
@@ -2180,7 +2181,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     public J visitUnlessNode(Nodes.UnlessNode node) {
         Space prefix = whitespace();
         Markers markers = Markers.EMPTY.add(new Unless(randomId()));
-        if (peekKeyword("unless")) {
+        if (!isModifier(node, node.statements) && peekKeyword("unless")) {
             return conditional(node.predicate, node.statements, node.else_clause, "unless", markers)
                     .withPrefix(prefix);
         }
@@ -2268,11 +2269,14 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         return loop(node, node.predicate, node.statements, Markers.EMPTY.add(new Until(randomId())), "until");
     }
 
+    private boolean isModifier(Nodes.Node node, Nodes.@Nullable StatementsNode statements) {
+        return statements != null && charStart(statements) == charStart(node);
+    }
+
     private J loop(Nodes.Node node, Nodes.Node predicate, Nodes.@Nullable StatementsNode statements,
                    Markers markers, String keyword) {
         Space prefix = prefix(node);
-        boolean isModifier = statements != null && charStart(statements) == charStart(node);
-        if (!isModifier) {
+        if (!isModifier(node, statements)) {
             skip(keyword);
             Space conditionPrefix = whitespace();
             Expression condition = convertExpression(predicate);
