@@ -539,6 +539,103 @@ func TestRemoveUnusedImports_DropsUnreferencedAliased(t *testing.T) {
 	spec.RewriteRun(t, Golang(before, after))
 }
 
+func TestRemoveUnusedImports_DistinguishesAliasesOfSamePackage(t *testing.T) {
+	for _, tc := range []struct{ unused, used, qualifier string }{
+		{"f ", "g ", "g"},
+		{"", "g ", "g"},
+		{"f ", "", "fmt"},
+	} {
+		t.Run(tc.unused+tc.used, func(t *testing.T) {
+			NewRecipeSpec().WithRecipe(&recipes.RemoveUnusedImports{}).RewriteRun(t,
+				Golang(fmt.Sprintf(`
+					package main
+
+					import (
+						%s"fmt"
+						%s"fmt"
+					)
+
+					var print = %s.Sprint
+				`, tc.unused, tc.used, tc.qualifier), fmt.Sprintf(`
+					package main
+
+					import (
+						%s"fmt"
+					)
+
+					var print = %s.Sprint
+				`, tc.used, tc.qualifier)),
+			)
+		})
+	}
+}
+
+func TestRemoveUnusedImports_KeepsAttributedDottedPath(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.RemoveUnusedImports{}).RewriteRun(t,
+		Golang(`
+			package main
+
+			import n "example.com/nats.go"
+
+			func f() { n.Connect() }
+		`),
+	)
+}
+
+func TestRemoveUnusedImports_IgnoresInferredTypes(t *testing.T) {
+	for _, use := range []string{"value := makeStringer(); _ = value", "_ = makeStringer().String()"} {
+		t.Run(use, func(t *testing.T) {
+			NewRecipeSpec().WithRecipe(&recipes.RemoveUnusedImports{}).RewriteRun(t,
+				Golang(
+					fmt.Sprintf(`
+						package main
+
+						import "fmt"
+
+						func f() { %s }
+					`, use),
+					fmt.Sprintf(`
+						package main
+
+						func f() { %s }
+					`, use),
+				).WithPath("main.go"),
+				Golang(`
+					package main
+
+					import "fmt"
+
+					type text string
+					func (t text) String() string { return string(t) }
+					func makeStringer() fmt.Stringer { return text("x") }
+				`).WithPath("helper.go"),
+			)
+		})
+	}
+}
+
+func TestRemoveUnusedImports_IgnoresLocalQualifier(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.RemoveUnusedImports{}).RewriteRun(t,
+		Golang(`
+			package main
+
+			import "fmt"
+
+			func f() {
+				fmt := struct{ Println func() }{func(){}}
+				fmt.Println()
+			}
+		`, `
+			package main
+
+			func f() {
+				fmt := struct{ Println func() }{func(){}}
+				fmt.Println()
+			}
+		`),
+	)
+}
+
 func TestRemoveUnusedImports_KeepsReferencedAliased(t *testing.T) {
 	spec := NewRecipeSpec().WithRecipe(&recipes.RemoveUnusedImports{})
 	spec.RewriteRun(t,
