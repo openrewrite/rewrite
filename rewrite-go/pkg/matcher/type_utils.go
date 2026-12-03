@@ -164,6 +164,9 @@ func hasMethod(cls *java.JavaTypeClass, want *java.JavaTypeMethod, typeArgs, wan
 }
 
 func sameSignature(a, b *java.JavaTypeMethod, typeArgs, wantArgs map[string]java.JavaType) bool {
+	if (a.FlagsBitMap^b.FlagsBitMap)&(1<<34) != 0 { // Java Flag.Varargs
+		return false
+	}
 	if len(a.ParameterTypes) != len(b.ParameterTypes) {
 		return false
 	}

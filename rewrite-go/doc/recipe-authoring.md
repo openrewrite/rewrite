@@ -470,9 +470,6 @@ before a recipe leans on a typed capture as a safety guard:
 - **`*T` and `T` are one attributed type.** A capture declared `error`
   binds a `MyErr{}` whose `Error()` has a pointer receiver, which Go
   would reject — the one direction in which the guard over-matches.
-- **A variadic `...T` parameter is recorded as `[]T`** with no flag to
-  tell the two apart, so an interface method that is variadic is
-  satisfied by one taking a slice.
 - **A type that export data names but does not describe carries no
   method set**, so it satisfies an interface only by being it.
 
