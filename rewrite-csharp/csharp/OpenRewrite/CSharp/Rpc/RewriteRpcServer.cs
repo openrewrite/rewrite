@@ -175,6 +175,8 @@ public class RewriteRpcServer
             "org.openrewrite.java.marker.NullSafe");
         RpcSendQueue.RegisterJavaTypeName(typeof(PrimaryConstructor),
             "org.openrewrite.csharp.marker.PrimaryConstructor");
+        RpcSendQueue.RegisterJavaTypeName(typeof(CalledMethod),
+            "org.openrewrite.csharp.marker.CalledMethod");
         RpcSendQueue.RegisterJavaTypeName(typeof(Implicit),
             "org.openrewrite.csharp.marker.Implicit");
         RpcSendQueue.RegisterJavaTypeName(typeof(Struct),

@@ -357,6 +357,42 @@ public sealed class PrimaryConstructor(
 }
 
 /// <summary>
+/// A method that a tree calls although its source names no method. A binary, unary or compound
+/// assignment calls a user-defined operator such as <c>op_Addition</c>. A cast or an implicitly converted
+/// expression calls a conversion operator such as <c>op_Implicit</c>. An element access calls an indexer's
+/// <c>get_Item</c> or <c>set_Item</c>. A query clause calls a method such as <c>Where</c>.
+/// A tree can carry more than one, such as an indexer's getter and setter in <c>a[i] += 1</c>.
+/// </summary>
+public sealed class CalledMethod(
+    Guid id,
+    JavaType.Method? methodType
+) : Marker, IRpcCodec<CalledMethod>, IEquatable<CalledMethod>
+{
+    public Guid Id { get; } = id;
+    public JavaType.Method? MethodType { get; } = methodType;
+
+    public CalledMethod WithId(Guid id) =>
+        id == Id ? this : new(id, MethodType);
+    public CalledMethod WithMethodType(JavaType.Method? methodType) =>
+        ReferenceEquals(methodType, MethodType) ? this : new(Id, methodType);
+
+    public void RpcSend(CalledMethod after, RpcSendQueue q)
+    {
+        q.GetAndSend(after, m => m.Id);
+        q.GetAndSend(after, m => Rewrite.Core.Rpc.Reference.AsRef(m.MethodType),
+            t => new JavaSender().VisitType(Rewrite.Core.Rpc.Reference.GetValueNonNull<JavaType>(t), q));
+    }
+
+    public CalledMethod RpcReceive(CalledMethod before, RpcReceiveQueue q) =>
+        before.WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse))
+            .WithMethodType(q.Receive(before.MethodType, t => (JavaType.Method)new JavaReceiver().VisitType(t, q)!));
+
+    public bool Equals(CalledMethod? other) => other is not null && Id == other.Id;
+    public override bool Equals(object? obj) => Equals(obj as CalledMethod);
+    public override int GetHashCode() => Id.GetHashCode();
+}
+
+/// <summary>
 /// Marker indicating a struct declaration.
 /// Applied to ClassDeclaration to distinguish structs from classes.
 /// The printer checks for this marker and prints "struct" instead of "class".

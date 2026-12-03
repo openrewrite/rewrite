@@ -309,6 +309,7 @@ Markers augment J types with C#-specific semantics without requiring custom Cs t
 | `SingleExpressionBlock` | `J.Block` | Block wrapping a single expression | |
 | `OmitBraces` | `J.Block` | Block without braces | |
 | `Semicolon` | various | Trailing semicolon | |
+| `CalledMethod` | `J.Binary`, `J.Unary`, `Cs.AssignmentOperation`, `J.TypeCast`, `J.ArrayAccess`, `Cs.ImplicitElementAccess`, LINQ clauses, any implicitly converted expression | A method the tree calls although its source names none: a user-defined operator, a conversion operator, an indexer accessor or a query method. A tree can carry more than one | `a + b` calls `op_Addition`, `grid[i] += 1` calls `get_Item` and `set_Item` |
 | `ConditionalBranchMarker` | `Cs.CompilationUnit` | Identifies branch in `#if` compilation | `#if DEBUG` branch |
 | `DirectiveBoundaryMarker` | `Space` | Marks where directive boundaries were in source | |
 
