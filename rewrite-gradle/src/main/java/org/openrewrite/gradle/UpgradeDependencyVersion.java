@@ -1586,16 +1586,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             if (dependency.isPlatform() || dependency.getVersionVariable() != null ||
                     current == null || !Semver.isVersion(current) || current.contains("+")) {
                 reportDependency(ctx, dependency, current, null, "skipped", "BOM alignment requires a direct literal pin");
-                return dependency.getTree();
+                return skipVersionUpgrade(dependency);
             }
             if (GradleBomPinAlignment.hasVersionBlock(dependency)) {
                 reportDependency(ctx, dependency, current, null, "skipped", "BOM alignment does not rewrite rich version declarations");
-                return dependency.getTree();
+                return skipVersionUpgrade(dependency);
             }
             GradleProject project = gradleProject;
             if (project == null || enclosingProjectsBlock(dependency.getCursor()) != null) {
                 reportDependency(ctx, dependency, current, null, "skipped", "no single Gradle project model for BOM alignment");
-                return dependency.getTree();
+                return skipVersionUpgrade(dependency);
             }
             String configuration = dependency.getConfigurationName();
             Dependency requested = dependency.getResolvedDependency().getRequested();
@@ -1604,11 +1604,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 floor = GradleBomPinAlignment.managedVersion(project, configuration, requested, ctx);
             } catch (MavenDownloadingException e) {
                 reportDependency(ctx, dependency, current, null, "skipped", "could not resolve BOM management");
-                return dependency.getTree();
+                return skipVersionUpgrade(dependency);
             }
             if (floor == null) {
                 reportDependency(ctx, dependency, current, null, "skipped", "no unambiguous BOM version");
-                return dependency.getTree();
+                return skipVersionUpgrade(dependency);
             }
             String target = floor;
             try {
@@ -1622,12 +1622,12 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
             if (new Version(target).compareTo(new Version(current)) <= 0) {
                 reportDependency(ctx, dependency, current, null, "unchanged", "pin already meets the BOM floor");
-                return dependency.getTree();
+                return skipVersionUpgrade(dependency);
             }
             J.MethodInvocation updated = dependency.withDeclaredVersion(target).getTree();
             if (updated == dependency.getTree()) {
                 reportDependency(ctx, dependency, current, target, "skipped", "literal pin could not be edited");
-                return updated;
+                return skipVersionUpgrade(dependency);
             }
             recordRequestVersion(dependency, current, target);
             reportDependency(ctx, dependency, current, target, "changed",
@@ -1653,7 +1653,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         }
 
         private J.MethodInvocation skipVersionUpgrade(GradleDependency dependency) {
-            if (trackOrdinaryRequests()) {
+            if (trackOrdinaryRequests() || Boolean.TRUE.equals(raisePinsToBom)) {
                 String version = dependency.getDeclaredVersion();
                 if (dependency.getVersionVariable() != null && gradleProject != null) {
                     GradleDependencyConfiguration configuration = gradleProject.getConfiguration(dependency.getConfigurationName());

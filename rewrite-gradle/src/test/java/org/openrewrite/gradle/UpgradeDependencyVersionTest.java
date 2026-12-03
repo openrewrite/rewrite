@@ -51,6 +51,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.InstanceOfAssertFactories.list;
 import static org.assertj.core.api.InstanceOfAssertFactories.type;
+import static org.assertj.core.groups.Tuple.tuple;
 import static org.openrewrite.gradle.Assertions.*;
 import static org.openrewrite.gradle.toolingapi.Assertions.withToolingApi;
 import static org.openrewrite.maven.MavenCentralMirrorExtension.withMavenCentralMirror;
@@ -88,6 +89,56 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 assertThat(project.getConfiguration("testCompileClasspath").findResolvedDependency("org.junit.jupiter", "junit-jupiter-api"))
                   .isNotNull().satisfies(dependency -> assertThat(dependency.getVersion()).isEqualTo(expected));
             }))
+        );
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(booleans = {false, true})
+    void retainsVariableRequestAlongsideAlignedLiteral(@Nullable Boolean raisePinsToBom) {
+        boolean align = Boolean.TRUE.equals(raisePinsToBom);
+        String before = """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          def junitVersion = '5.9.0'
+          dependencies {
+              implementation platform('org.junit:junit-bom:5.10.0')
+              implementation "org.junit.jupiter:junit-jupiter-api:$junitVersion"
+              compileOnly 'org.junit.jupiter:junit-jupiter-api:5.9.0'
+          }
+          """;
+        rewriteRun(
+          spec -> {
+              spec.recipe(new UpgradeDependencyVersion("org.junit.jupiter", "junit-jupiter-api", "5.9.0",
+                null, null, null, raisePinsToBom));
+              if (align) {
+                  spec.dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows)
+                    .extracting(DependencyVersionDecisions.Row::getOutcome, DependencyVersionDecisions.Row::getVersionOwner,
+                      DependencyVersionDecisions.Row::getTargetVersion)
+                    .containsExactlyInAnyOrder(
+                      tuple("skipped", "property", null),
+                      tuple("changed", "literal", "5.10.0")));
+              }
+          },
+          buildGradle(before, source -> {
+              if (align) {
+                  source.after(actual -> before.replace("junit-jupiter-api:5.9.0", "junit-jupiter-api:5.10.0"));
+              }
+              source.afterRecipe(after -> {
+                  GradleProject project = after.getMarkers().findFirst(GradleProject.class).orElseThrow();
+                  assertThat(project.getConfiguration("implementation").findRequestedDependency("org.junit.jupiter", "junit-jupiter-api").getVersion())
+                    .isEqualTo("5.9.0");
+                  assertThat(project.getConfiguration("compileOnly").findRequestedDependency("org.junit.jupiter", "junit-jupiter-api").getVersion())
+                    .isEqualTo(align ? "5.10.0" : "5.9.0");
+                  GradleDependencyConfiguration classpath = project.getConfiguration("compileClasspath");
+                  assertThat(classpath.getRequested())
+                    .filteredOn(request -> "junit-jupiter-api".equals(request.getArtifactId()))
+                    .extracting(request -> request.getVersion())
+                    .containsExactlyInAnyOrder(align ? new String[]{"5.9.0", "5.10.0"} : new String[]{"5.9.0"});
+                  assertThat(classpath.findResolvedDependency("org.junit.jupiter", "junit-jupiter-api").getVersion())
+                    .isEqualTo("5.10.0");
+              });
+          })
         );
     }
 
