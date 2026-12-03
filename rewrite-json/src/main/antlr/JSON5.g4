@@ -11,6 +11,11 @@ json5
    : value? EOF
    ;
 
+// JSON Lines / NDJSON: values separated by whitespace, which the lexer skips.
+jsonl
+   : value* EOF
+   ;
+
 obj
    : '{' member (',' member)* ','? '}'
    | '{' '}'

@@ -1,0 +1,165 @@
+/*
+ * Copyright 2026 the original author or authors.
+ * <p>
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://www.apache.org/licenses/LICENSE-2.0
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.openrewrite.json;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.Parser;
+import org.openrewrite.SourceFile;
+import org.openrewrite.internal.ListUtils;
+import org.openrewrite.json.format.AutoFormat;
+import org.openrewrite.json.tree.Json;
+import org.openrewrite.json.tree.JsonRightPadded;
+import org.openrewrite.json.tree.JsonValue;
+import org.openrewrite.json.tree.Space;
+import org.openrewrite.test.RewriteTest;
+
+import java.nio.file.Paths;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.json.Assertions.json;
+
+class JsonLinesTest implements RewriteTest {
+
+    private static Json.Document parse(String source) {
+        SourceFile sf = new JsonParser().parseInputs(
+          List.of(Parser.Input.fromString(Paths.get("data.jsonl"), source)), null,
+          new InMemoryExecutionContext(t -> {
+              throw new AssertionError(t);
+          })).findFirst().orElseThrow();
+        assertThat(sf).isInstanceOf(Json.Document.class);
+        return (Json.Document) sf;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "{\"a\":1}\n{\"a\":2}\n",
+      "{\"a\":1}\r\n{\"a\":2}\r\n",
+      "{\"a\":1}\n{\"a\":2}",
+      "\n\n{\"a\":1}\n\n\n{\"a\":2}\n\n",
+      "{\"a\":1} // first\n/* between */\n// whole line\n{\"a\":2} /* trailing */\r\n",
+      "[1, 2]\n\"s\"\nnull\n-3\n{}\n",
+      "",
+      "\n// only a comment"
+    })
+    void printsBackItsInput(String source) {
+        assertThat(parse(source).printAll()).isEqualTo(source);
+    }
+
+    @Test
+    void recordAfterEndsWithItsNewline() {
+        Json.Document doc = parse("{\"a\":1} // c\r\n\r\n[2]\n3");
+        assertThat(doc.getValue()).isInstanceOf(Json.Lines.class);
+        List<JsonRightPadded<JsonValue>> records = ((Json.Lines) doc.getValue()).getPadding().getRecords();
+        assertThat(records.get(0).getAfter().getComments().get(0).getSuffix()).isEqualTo("\r\n");
+        assertThat(records.get(1).getElement().getPrefix().getWhitespace()).isEqualTo("\r\n");
+        assertThat(records.get(1).getAfter().getWhitespace()).isEqualTo("\n");
+        assertThat(records.get(2).getAfter()).isSameAs(Space.EMPTY);
+    }
+
+    @Test
+    void changeValueAppliesToEveryRecord() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeValue("$.status", "\"done\"")),
+          json(
+            """
+              {"id": 1, "status": "open"}
+              {"id": 2, "nested": {"status": "open"}}
+              {"id": 3, "status": "open"}
+              """,
+            """
+              {"id": 1, "status": "done"}
+              {"id": 2, "nested": {"status": "open"}}
+              {"id": 3, "status": "done"}
+              """,
+            spec -> spec.path("events.jsonl")
+          )
+        );
+    }
+
+    @Test
+    void addKeyValueKeepsRecordsOnOneLine() {
+        // the missing space after the comma is how AddKeyValue treats any single-line object, in .json files too
+        rewriteRun(
+          spec -> spec.recipe(new AddKeyValue("$", "v", "{\"x\": [1, 2]}", false)),
+          json(
+            """
+              {"id": 1}
+              {"id": 2, "tags": ["a"]}
+              """,
+            """
+              {"id": 1,"v": {"x": [1, 2]}}
+              {"id": 2, "tags": ["a"],"v": {"x": [1, 2]}}
+              """,
+            spec -> spec.path("events.ndjson")
+          )
+        );
+    }
+
+    @Test
+    void autoFormatLeavesSingleLineRecordsAlone() {
+        rewriteRun(
+          spec -> spec.recipe(new AutoFormat()),
+          json(
+            """
+              {"id": 1, "tags": ["a", "b"]}
+
+              {"id": 2, "nested": {"k": "v"}}
+              """,
+            spec -> spec.path("events.jsonl")
+          )
+        );
+    }
+
+    @Test
+    void recursiveDescentMatchesInEveryRecord() {
+        // the space left after the brace is how DeleteKey treats any single-line object, in .json files too
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$..secret")),
+          json(
+            """
+              {"id": 1, "secret": "x"}
+              {"id": 2, "inner": {"secret": "y", "k": 1}}
+              """,
+            """
+              {"id": 1}
+              {"id": 2, "inner": { "k": 1}}
+              """,
+            spec -> spec.path("events.jsonl")
+          )
+        );
+    }
+
+    @Test
+    void removingARecordRemovesItsLine() {
+        Json.Document doc = parse("{\"id\": 1}\n{\"id\": 2}\n{\"id\": 3}");
+        assertThat(dropRecord(doc, "1").printAll()).isEqualTo("{\"id\": 2}\n{\"id\": 3}");
+        assertThat(dropRecord(doc, "3").printAll()).isEqualTo("{\"id\": 1}\n{\"id\": 2}\n");
+    }
+
+    private static Json.Document dropRecord(Json.Document doc, String id) {
+        return (Json.Document) new JsonIsoVisitor<Integer>() {
+            @Override
+            public Json.Lines visitLines(Json.Lines lines, Integer p) {
+                return lines.withRecords(ListUtils.map(lines.getRecords(), r ->
+                  r.printTrimmed(getCursor()).equals("{\"id\": " + id + "}") ? null : r));
+            }
+        }.visitNonNull(doc, 0);
+    }
+}

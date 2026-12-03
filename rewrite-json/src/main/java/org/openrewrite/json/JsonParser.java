@@ -56,18 +56,22 @@ public class JsonParser implements Parser {
                 parser.removeErrorListeners();
                 parser.addErrorListener(errorListener);
 
-                JSON5Parser.Json5Context tree = parser.json5();
+                boolean jsonLines = isJsonLines(input.getPath());
+                ParserRuleContext tree = jsonLines ? parser.jsonl() : parser.json5();
                 // ANTLR error recovery yields trees with missing nodes or skipped tokens, which
                 // either break the visitor or produce an LST that does not print back to the input.
                 errorListener.throwIfSyntaxErrors();
 
-                Json.Document document = new JsonParserVisitor(
+                JsonParserVisitor visitor = new JsonParserVisitor(
                         input.getRelativePath(relativeTo),
                         input.getFileAttributes(),
                         sourceStr,
                         charset,
                         charsetBomMarked
-                ).visitJson5(tree);
+                );
+                Json.Document document = jsonLines ?
+                        visitor.visitJsonl((JSON5Parser.JsonlContext) tree) :
+                        visitor.visitJson5((JSON5Parser.Json5Context) tree);
                 parsingListener.parsed(input, document);
                 return requirePrintEqualsInput(document, input, relativeTo, ctx);
             } catch (Throwable t) {
@@ -85,7 +89,12 @@ public class JsonParser implements Parser {
     @Override
     public boolean accept(Path path) {
         String fileName = path.getFileName().toString();
-        return fileName.endsWith(".json") || "Pipfile.lock".equals(fileName);
+        return fileName.endsWith(".json") || isJsonLines(path) || "Pipfile.lock".equals(fileName);
+    }
+
+    private static boolean isJsonLines(Path path) {
+        String fileName = path.getFileName().toString();
+        return fileName.endsWith(".jsonl") || fileName.endsWith(".ndjson");
     }
 
     @Override

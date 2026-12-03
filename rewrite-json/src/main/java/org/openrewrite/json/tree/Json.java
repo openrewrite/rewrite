@@ -204,6 +204,78 @@ public interface Json extends Tree {
         }
     }
 
+    /**
+     * The records of a JSON Lines (NDJSON) file, held as the value of its {@link Document}.
+     * A record's {@code after} runs up to and including the newline that ends its line, so
+     * removing a record removes its line. The last record's {@code after} is empty when the file
+     * has no final newline. Blank lines and comments between records are in the next record's prefix.
+     */
+    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @RequiredArgsConstructor
+    @AllArgsConstructor(access = AccessLevel.PRIVATE)
+    class Lines implements JsonValue {
+        @Nullable
+        @NonFinal
+        transient WeakReference<Padding> padding;
+
+        @Getter
+        @With
+        @EqualsAndHashCode.Include
+        UUID id;
+
+        @Getter
+        @With
+        Space prefix;
+
+        @Getter
+        @With
+        Markers markers;
+
+        List<JsonRightPadded<JsonValue>> records;
+
+        public List<JsonValue> getRecords() {
+            return JsonRightPadded.getElements(records);
+        }
+
+        public Lines withRecords(List<JsonValue> records) {
+            return getPadding().withRecords(JsonRightPadded.withElements(this.records, records));
+        }
+
+        @Override
+        public <P> Json acceptJson(JsonVisitor<P> v, P p) {
+            return v.visitLines(this, p);
+        }
+
+        public Padding getPadding() {
+            Padding p;
+            if (this.padding == null) {
+                p = new Padding(this);
+                this.padding = new WeakReference<>(p);
+            } else {
+                p = this.padding.get();
+                if (p == null || p.t != this) {
+                    p = new Padding(this);
+                    this.padding = new WeakReference<>(p);
+                }
+            }
+            return p;
+        }
+
+        @RequiredArgsConstructor
+        public static class Padding {
+            private final Lines t;
+
+            public List<JsonRightPadded<JsonValue>> getRecords() {
+                return t.records;
+            }
+
+            public Lines withRecords(List<JsonRightPadded<JsonValue>> records) {
+                return t.records == records ? t : new Lines(t.id, t.prefix, t.markers, records);
+            }
+        }
+    }
+
     @Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
     @With

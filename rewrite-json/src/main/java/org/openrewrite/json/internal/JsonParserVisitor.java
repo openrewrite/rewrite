@@ -117,6 +117,59 @@ public class JsonParserVisitor extends JSON5BaseVisitor<Json> {
     }
 
     @Override
+    public Json.Document visitJsonl(JSON5Parser.JsonlContext ctx) {
+        Space prefix = prefix(ctx.getStart());
+        List<JSON5Parser.ValueContext> values = ctx.value();
+        List<JsonRightPadded<JsonValue>> records = new ArrayList<>(values.size());
+        for (JSON5Parser.ValueContext value : values) {
+            records.add(JsonRightPadded.build(visitValue(value)).withAfter(lineTerminator()));
+        }
+        return new Json.Document(
+                randomId(),
+                path,
+                prefix,
+                Markers.EMPTY,
+                charset.name(),
+                charsetBomMarked,
+                null,
+                fileAttributes,
+                new Json.Lines(randomId(), Space.EMPTY, Markers.EMPTY, records),
+                Space.format(source, cursor, source.length())
+        );
+    }
+
+    /**
+     * The whitespace and comments from the cursor up to and including the next newline, or
+     * {@link Space#EMPTY} when another value or the end of the file comes first.
+     */
+    private Space lineTerminator() {
+        int i = cursor;
+        while (i < source.length()) {
+            char c = source.charAt(i);
+            if (c == '\n') {
+                return consumeTo(i + 1);
+            } else if (source.startsWith("//", i)) {
+                int nl = source.indexOf('\n', i);
+                return nl < 0 ? Space.EMPTY : consumeTo(nl + 1);
+            } else if (source.startsWith("/*", i)) {
+                int end = source.indexOf("*/", i + 2);
+                i = end < 0 ? source.length() : end + 2;
+            } else if (Character.isWhitespace(c) || c == ' ' || c == '﻿') {
+                i++;
+            } else {
+                break;
+            }
+        }
+        return Space.EMPTY;
+    }
+
+    private Space consumeTo(int end) {
+        Space space = Space.format(source, cursor, end);
+        advanceCursor(codePointCursor + Character.codePointCount(source, cursor, end));
+        return space;
+    }
+
+    @Override
     public JsonKey visitKey(JSON5Parser.KeyContext ctx) {
         if (ctx.IDENTIFIER() != null) {
             return convert(ctx.IDENTIFIER(), (ident, fmt) ->
