@@ -35,6 +35,7 @@ import org.ruby_lang.prism.ParseResult;
 import org.ruby_lang.prism.ParsingOptions;
 import org.ruby_lang.prism.wasm.Prism;
 
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.charset.UnsupportedCharsetException;
@@ -102,10 +103,6 @@ public class RubyParser implements Parser {
         }
     }
 
-    static ParseResult parse(Path path, PrismSource source) {
-        return parse(path, source.getBytes(), source.getCharset(), false).result;
-    }
-
     private record ParsedSource(PrismSource source, ParseResult result) {
     }
 
@@ -115,17 +112,18 @@ public class RubyParser implements Parser {
             super(serialized);
         }
 
-        private ParsedSource loadSource(byte[] bytes, boolean bom, Charset defaultCharset) {
+        private ParsedSource loadSource(byte[] bytes, boolean bom, Charset defaultCharset) throws CharacterCodingException {
             ParseResult result = load();
             // Ruby's binary encoding maps each byte to one character; Java calls that ISO-8859-1.
-            Charset charset;
+            PrismSource source;
             try {
-                charset = "ASCII-8BIT".equalsIgnoreCase(encodingName) ?
+                Charset charset = "ASCII-8BIT".equalsIgnoreCase(encodingName) ?
                         StandardCharsets.ISO_8859_1 : Charset.forName(encodingName);
-            } catch (UnsupportedCharsetException e) {
-                charset = defaultCharset;
+                source = new PrismSource(bytes, charset, bom);
+            } catch (UnsupportedCharsetException | CharacterCodingException e) {
+                // Ruby permits invalid encoding bytes in comments and __END__ data.
+                source = new PrismSource(bytes, defaultCharset, bom);
             }
-            PrismSource source = new PrismSource(bytes, charset, bom);
             if (result.errors.length > 0) {
                 throw new RubySyntaxException(result, source);
             }
@@ -133,9 +131,8 @@ public class RubyParser implements Parser {
         }
     }
 
-    private static ParsedSource parse(Path path, byte[] bytes, Charset defaultCharset, boolean bom) {
-        // This estimate only guards the WASM stack. The LST text is decoded with Prism's chosen
-        // encoding below, never from this preliminary string.
+    private static ParsedSource parse(Path path, byte[] bytes, Charset defaultCharset, boolean bom) throws CharacterCodingException {
+        // This preliminary string is only used to guard Prism's WASM stack.
         int nesting = NestingDepth.of(new String(bytes, defaultCharset));
         if (nesting > MAX_NESTING) {
             throw new StackExhaustedException("Ruby source nests about " + nesting + " levels deep. " +

@@ -38,23 +38,15 @@ public class PrismSource {
      */
     private final int @Nullable [] byteToChar;
 
-    public PrismSource(String text, Charset charset) {
-        this(text.getBytes(charset), charset, false);
-    }
-
     /**
      * Decodes the original bytes with the selected charset, retaining them for Prism offsets.
      * The compilation unit restores a UTF-8 BOM when printing.
      */
-    public PrismSource(byte[] bytes, Charset charset, boolean bom) {
+    public PrismSource(byte[] bytes, Charset charset, boolean bom) throws CharacterCodingException {
         this.bytes = bytes;
         this.charset = charset;
         this.bomLength = bom ? 3 : 0;
-        try {
-            this.text = charset.newDecoder().decode(ByteBuffer.wrap(bytes, bomLength, bytes.length - bomLength)).toString();
-        } catch (CharacterCodingException e) {
-            throw new IllegalArgumentException("Ruby source contains invalid bytes for " + charset.name(), e);
-        }
+        this.text = charset.newDecoder().decode(ByteBuffer.wrap(bytes, bomLength, bytes.length - bomLength)).toString();
         byte[] encoded = text.getBytes(charset);
         if (!Arrays.equals(bytes, bomLength, bytes.length, encoded, 0, encoded.length)) {
             throw new IllegalArgumentException("Ruby source cannot be re-encoded losslessly as " + charset.name());

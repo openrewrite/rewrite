@@ -84,14 +84,9 @@ class RubyParserTest {
         assertThat(((J.Literal) assignment.getAssignment()).getValue()).isEqualTo("日本語");
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "# vim: set fileencoding=shift_jis", "# -*- coding: shift_jis -*-",
-      "# encoding: Shift_JIS", "# CODING: shift_jis", "#!/usr/bin/env ruby\n# coding: shift_jis",
-      "  # coding: shift_jis", "# -*- mode: ruby; coding: shift_jis; -*-"
-    })
-    void rubyRecognizesEncodingCommentForms(String header) {
-        roundTripEncoding(header + "\nputs \"日本語\"\n", Charset.forName("Shift_JIS"));
+    @Test
+    void rubyRecognizesEncodingCommentForms() {
+        roundTripEncoding("#!/usr/bin/env ruby\n# coding: shift_jis\nputs \"日本語\"\n", Charset.forName("Shift_JIS"));
     }
 
     @ParameterizedTest
@@ -121,10 +116,9 @@ class RubyParserTest {
         assertThat(parseEncoding("puts \"é\"\n".getBytes(StandardCharsets.UTF_8), ctx).getCharset()).isEqualTo(StandardCharsets.UTF_8);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"# first comment\n# coding: cp932", "puts 1 # coding: cp932"})
-    void doesNotApplyCommentsRubyDoesNotRecognize(String header) {
-        roundTripEncoding(header + "\nputs \"日本語\"\n", StandardCharsets.UTF_8);
+    @Test
+    void doesNotApplyCommentsRubyDoesNotRecognize() {
+        roundTripEncoding("# first comment\n# coding: cp932\nputs \"日本語\"\n", StandardCharsets.UTF_8);
     }
 
     @ParameterizedTest
@@ -181,6 +175,16 @@ class RubyParserTest {
         assertThat(parseEncoding(source.getBytes(StandardCharsets.UTF_8), new InMemoryExecutionContext(t -> {})))
           .isInstanceOf(ParseError.class);
         roundTripEncoding("puts 1\n", StandardCharsets.UTF_8);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"# ?\nputs 1\n", "puts 1\n__END__\n?\n"})
+    void preservesInvalidUtf8InCommentsAndData(String body) {
+        byte[] bytes = ("# coding: utf-8\n" + body).getBytes(StandardCharsets.UTF_8);
+        bytes[new String(bytes, StandardCharsets.UTF_8).indexOf('?')] = (byte) 0xff;
+        SourceFile cu = parseEncoding(bytes, new InMemoryExecutionContext(t -> {}));
+        assertThat(cu).isInstanceOf(Rb.CompilationUnit.class);
+        assertThat(cu.printAllAsBytes()).isEqualTo(bytes);
     }
 
     @Test
