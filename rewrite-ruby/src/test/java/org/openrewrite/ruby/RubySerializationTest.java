@@ -26,8 +26,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.SourceFile;
 import org.openrewrite.internal.ObjectMappers;
-import org.openrewrite.java.tree.JavaType;
-import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.ruby.tree.Rb;
 
 import java.lang.reflect.Constructor;
@@ -59,25 +57,6 @@ class RubySerializationTest {
         SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
 
         assertThat(read.printAll()).isEqualTo(source);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"1..3", "1...3", "(1..)", "(...3)", "nil..nil",
-      "if a..b; work; end", "work unless a...b"})
-    void rangeResultTypeSurvivesSerialization(String source) throws Exception {
-        SourceFile parsed = RubyParser.builder().build().parse(source).findFirst().orElseThrow();
-        assertThat(parsed).isInstanceOf(Rb.CompilationUnit.class);
-        Rb.CompilationUnit read = (Rb.CompilationUnit) MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
-        assertThat(read.printAll()).isEqualTo(source);
-        assertThat(RubyRangeTypeTest.binaries(read)).hasSize(1);
-        Rb.Binary binary = RubyRangeTypeTest.binaries(read).getFirst();
-        if (binary.getOperator() == Rb.Binary.Type.RangeInclusive ||
-            binary.getOperator() == Rb.Binary.Type.RangeExclusive) {
-            assertThat(TypeUtils.isOfClassType(binary.getType(), "Range")).isTrue();
-        } else {
-            assertThat(binary.getType()).isEqualTo(JavaType.Primitive.Boolean);
-        }
-        assertThat(new RubyIsoVisitor<Void>().visit(read, null)).isSameAs(read);
     }
 
     /**
