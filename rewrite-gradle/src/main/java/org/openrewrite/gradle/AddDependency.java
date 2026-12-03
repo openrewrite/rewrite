@@ -294,7 +294,7 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                                 gradleConfigurationFilter.removeConfigurationsContainingTransitiveDependency(new GroupArtifact(groupId, artifactId));
                             }
                             resolvedConfigurations = new HashSet<>(gradleConfigurationFilter.getFilteredConfigurations());
-                            // Skip when a sibling feeding the same classpath already declares it
+                            // Skip when siblings already declare it on every classpath this configuration feeds
                             resolvedConfigurations.removeIf(c -> {
                                 GradleDependencyConfiguration gdc = gp.getConfiguration(c);
                                 return gdc != null && declaredOnSibling(gp, gdc);
@@ -535,20 +535,27 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                 .visit(sourceFile, ctx);
     }
 
+    // Only when every classpath the configuration feeds already gets the dependency from a sibling, so that a
+    // testImplementation or compileOnly declaration doesn't keep it off the main runtime classpath
     private boolean declaredOnSibling(GradleProject gp, GradleDependencyConfiguration gdc) {
-        for (GradleDependencyConfiguration resolvable : gp.configurationsExtendingFrom(gdc, true)) {
-            if (!resolvable.isCanBeResolved()) {
-                continue;
+        Set<String> uncovered = new HashSet<>();
+        for (GradleDependencyConfiguration fed : gp.configurationsExtendingFrom(gdc, true)) {
+            if (fed.isCanBeResolved()) {
+                uncovered.add(fed.getName());
             }
-            for (GradleDependencyConfiguration sibling : gp.getNameToConfiguration().values()) {
-                if (sibling != gdc && !sibling.isCanBeResolved() &&
-                        sibling.findRequestedDependency(groupId, artifactId) != null &&
-                        gp.configurationsExtendingFrom(sibling, true).contains(resolvable)) {
-                    return true;
+        }
+        if (uncovered.isEmpty()) {
+            return false;
+        }
+        for (GradleDependencyConfiguration sibling : gp.getNameToConfiguration().values()) {
+            if (sibling != gdc && !sibling.isCanBeResolved() &&
+                    sibling.findRequestedDependency(groupId, artifactId) != null) {
+                for (GradleDependencyConfiguration fed : gp.configurationsExtendingFrom(sibling, true)) {
+                    uncovered.remove(fed.getName());
                 }
             }
         }
-        return false;
+        return uncovered.isEmpty();
     }
 
     private UpgradeDependencyVersion upgradeDependencyVersion() {
