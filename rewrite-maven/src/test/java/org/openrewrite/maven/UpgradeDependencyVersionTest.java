@@ -42,6 +42,7 @@ import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.ResolutionEventListener;
+import org.openrewrite.maven.table.DependencyVersionDecisions;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
 
@@ -65,12 +66,58 @@ import static org.openrewrite.maven.Assertions.pomXml;
 @SuppressWarnings("DataFlowIssue")
 class UpgradeDependencyVersionTest implements RewriteTest {
 
+    @Test
+    void reportsSkippedBomManagedDependencyWithSelectedTarget() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.junit.jupiter", "junit-jupiter-api", "5.7.2", null, null, null))
+            .dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).singleElement().satisfies(row -> {
+                assertThat(row.getSourcePath()).isEqualTo("pom.xml");
+                assertThat(row.getCurrentVersion()).isEqualTo("5.6.2");
+                assertThat(row.getRequestedVersion()).isEqualTo("5.7.2");
+                assertThat(row.getTargetVersion()).isEqualTo("5.7.2");
+                assertThat(row.getVersionOwner()).isEqualTo("BOM");
+                assertThat(row.getOutcome()).isEqualTo("skipped");
+            })),
+          pomXml("""
+            <project>
+              <groupId>com.example</groupId>
+              <artifactId>example</artifactId>
+              <version>1.0</version>
+              <dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.junit</groupId>
+                    <artifactId>junit-bom</artifactId>
+                    <version>5.6.2</version>
+                    <type>pom</type>
+                    <scope>import</scope>
+                  </dependency>
+                </dependencies>
+              </dependencyManagement>
+              <dependencies>
+                <dependency>
+                  <groupId>org.junit.jupiter</groupId>
+                  <artifactId>junit-jupiter-api</artifactId>
+                </dependency>
+                <dependency>
+                  <groupId>org.junit.jupiter</groupId>
+                  <artifactId>junit-jupiter-engine</artifactId>
+                </dependency>
+              </dependencies>
+            </project>
+            """)
+        );
+    }
+
     @DocumentExample
     @Test
     void updateManagedDependencyVersion() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("org.junit.jupiter", "junit-jupiter-api", "5.7.2", null,
-            null, null)),
+            null, null)).dataTableAsCsv("org.openrewrite.maven.table.DependencyVersionDecisions", """
+              sourcePath,groupId,artifactId,requestedVersion,currentVersion,targetVersion,versionOwner,outcome,reason
+              pom.xml,org.junit.jupiter,junit-jupiter-api,5.7.2,5.6.2,5.7.2,literal,changed,"version edited"
+              """),
           pomXml(
             """
               <project>
@@ -1477,7 +1524,12 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         // overrideManagedVersion=true should bump that local property rather than leaving it orphaned
         // (or adding a redundant explicit <version> that RemoveRedundantDependencyVersions would strip).
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.flywaydb", "flyway-core", "10.15.0", "", true, null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.flywaydb", "flyway-core", "10.15.0", "", true, null)).dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).singleElement()
+                .satisfies(row -> {
+                    assertThat(row.getVersionOwner()).isEqualTo("property");
+                    assertThat(row.getOutcome()).isEqualTo("changed");
+                    assertThat(row.getTargetVersion()).isEqualTo("10.15.0");
+                })),
           pomXml(
             """
               <project>
@@ -1783,7 +1835,13 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void upgradeBomImport() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("io.micronaut", "micronaut-bom", "3.0.0-M5", null, null, null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.micronaut", "micronaut-bom", "3.0.0-M5", null, null, null)).dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).singleElement()
+                .satisfies(row -> {
+                    assertThat(row.getVersionOwner()).isEqualTo("BOM");
+                    assertThat(row.getOutcome()).isEqualTo("changed");
+                    assertThat(row.getCurrentVersion()).isEqualTo("2.5.10");
+                    assertThat(row.getTargetVersion()).isEqualTo("3.0.0-M5");
+                })),
           pomXml(
             """
               <project>
@@ -4515,7 +4573,13 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         @Test
         void childOverrideOfBomVersionPropertyDeclaredByLocalParent() {
             rewriteRun(
-              spec -> spec.recipe(new UpgradeDependencyVersion("org.junit", "junit-bom", "5.10.2", null, null, null)),
+              spec -> spec.recipe(new UpgradeDependencyVersion("org.junit", "junit-bom", "5.10.2", null, null, null)).dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows)
+                  .filteredOn(row -> row.getSourcePath().endsWith("app/pom.xml"))
+                  .singleElement().satisfies(row -> {
+                      assertThat(row.getVersionOwner()).isEqualTo("BOM");
+                      assertThat(row.getOutcome()).isEqualTo("changed");
+                      assertThat(row.getTargetVersion()).isEqualTo("5.10.2");
+                  })),
               mavenProject("parent",
                 //language=xml
                 pomXml(
