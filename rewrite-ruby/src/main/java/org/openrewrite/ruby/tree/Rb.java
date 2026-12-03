@@ -974,9 +974,17 @@ public interface Rb extends J {
 
         @Override
         public JavaType getType() {
-            return JavaType.Primitive.String;
+            // The opening delimiter distinguishes even option-free regexps from strings and commands.
+            // Do not share a mutable ShallowClass across trees or unsafe type visitors.
+            return "/".equals(delimiter) || delimiter.startsWith("%r") ?
+                    JavaType.ShallowClass.build("Regexp") : JavaType.Primitive.String;
         }
 
+        /**
+         * The type is intrinsic to the literal syntax, not an independently replaceable attribution.
+         * Change the delimiter to change the kind of literal. In particular, a type visitor must not
+         * turn a regexp into a string while leaving regexp syntax in place.
+         */
         @SuppressWarnings("unchecked")
         @Override
         public ComplexString withType(@Nullable JavaType type) {
