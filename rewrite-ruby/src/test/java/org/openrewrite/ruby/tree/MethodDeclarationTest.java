@@ -19,7 +19,6 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.ruby.marker.Colon2;
 import org.openrewrite.test.RewriteTest;
 
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
 
@@ -349,10 +348,10 @@ public class MethodDeclarationTest implements RewriteTest {
               def self::create(value)
                 value
               end
-              """, spec -> spec.afterRecipe(cu -> {
-              assertThat(cu.getStatements()).singleElement().isInstanceOfSatisfying(Rb.ClassMethod.class,
-                method -> assertThat(method.getMarkers().findFirst(Colon2.class)).isPresent());
-          })
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements()).singleElement()
+              .isInstanceOfSatisfying(Rb.ClassMethod.class,
+                method -> assertThat(method.getMarkers().findFirst(Colon2.class)).isPresent()))
           )
         );
     }
