@@ -76,14 +76,6 @@ Any Ruby syntax the visitor has not been taught reaches `defaultVisit`, which th
 
 Markers from `org.openrewrite.java.marker` are reused rather than duplicated: `Semicolon` for a `;` statement separator, `TrailingComma` for a trailing `,` in a list, `OmitParentheses` for a bracket-less array/argument/parameter list or a brace-less hash, `OmitBraces` for an endless method body and for `#@ivar` interpolation, and `ImplicitReturn` for a method's last expression.
 
-`Rb.ComplexString` derives its type from its opening delimiter: `/` and `%r` literals
-have the shallow Ruby class `Regexp`; interpolated strings and shell-command strings
-retain `JavaType.Primitive.String`. Pattern fragments remain strings. `withType` is
-intentionally a no-op because the type is intrinsic to the literal syntax; changing
-the delimiter changes the kind of literal. No additional serialized type field is needed.
-This describes the literal value, not the implicit `$_` match performed by Ruby when
-a bare regexp occurs in a condition.
-
 ## Standard `J` mappings (no Ruby-specific type needed)
 
 | Ruby syntax | LST element | Example(s) |

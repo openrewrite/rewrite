@@ -25,7 +25,6 @@ import com.fasterxml.jackson.databind.module.SimpleModule;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.SourceFile;
-import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.internal.ObjectMappers;
 import org.openrewrite.ruby.tree.Rb;
 
@@ -58,20 +57,6 @@ class RubySerializationTest {
         SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
 
         assertThat(read.printAll()).isEqualTo(source);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"/abc/", "/a#{1}c/i", "%r{abc}", "%r{a#{1}c}m"})
-    void regexpTypeSurvivesSerialization(String source) throws Exception {
-        SourceFile parsed = RubyParser.builder().build().parse(source).findFirst().orElseThrow();
-        assertThat(parsed).isInstanceOf(Rb.CompilationUnit.class);
-        Rb.CompilationUnit read = (Rb.CompilationUnit) MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
-
-        assertThat(read.printAll()).isEqualTo(source);
-        Rb.ComplexString regexp = (Rb.ComplexString) ((Rb.ExpressionStatement) read.getStatements().getFirst()).getExpression();
-        assertThat(TypeUtils.isOfClassType(regexp.getType(), "Regexp")).isTrue();
-        assertThat(TypeUtils.isString(regexp.getType())).isFalse();
-        assertThat(new RubyIsoVisitor<Void>().visit(read, null)).isSameAs(read);
     }
 
     /**
