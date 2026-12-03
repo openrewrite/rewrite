@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
@@ -1029,15 +1030,15 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void preservingDeclarationsDoesNotUpgradeTheModelOfASkippedDependency(boolean sharedVariable) {
+    @CsvSource({"true, false", "true, true", "false, false"})
+    void skippedVersionDeclarationsKeepTheirModelVersions(boolean preserve, boolean sharedVariable) {
         String versionOwner = sharedVariable ? "ext.jacksonVersion = '2.15.0'" : "";
         String core = sharedVariable ? "\"com.fasterxml.jackson.core:jackson-core:$jacksonVersion\"" :
           "'com.fasterxml.jackson.core:jackson-core'";
         String unrelated = sharedVariable ?
           "implementation \"org.apache.logging.log4j:log4j-api:$jacksonVersion\"" : "";
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "*", "2.15.4", null, true)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "*", "2.15.4", null, preserve, false)),
           buildGradle(
             """
               plugins {

@@ -676,7 +676,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     }
                     for (Map.Entry<GroupArtifact, Set<String>> usage : acc.variableNames.get(property).entrySet()) {
                         GroupArtifact ga = usage.getKey();
-                        if (!acc.gaToNewVersion.containsKey(ga) || Boolean.TRUE.equals(preserveVersionDeclarations)) {
+                        if (!acc.gaToNewVersion.containsKey(ga) || Boolean.TRUE.equals(preserveVersionDeclarations) ||
+                                Boolean.FALSE.equals(overrideManagedVersion)) {
                             for (String configuration : usage.getValue()) {
                                 constraints.computeIfAbsent(configuration, k -> new HashSet<>())
                                         .add(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), version));
@@ -1369,7 +1370,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         // A version the build never declares is ours to pin only when a platform supplies it.
                         // One supplied by a constraint belongs to UpgradeTransitiveDependencyVersion.
                         if (Boolean.FALSE.equals(overrideManagedVersion)) {
-                            return dependency.getTree();
+                            return skipVersionUpgrade(dependency);
                         }
                         String managedVersion = platformManagedVersion(ga, configName, ctx);
                         if (managedVersion == null) {
@@ -1436,7 +1437,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         }
 
         private J.MethodInvocation skipVersionUpgrade(GradleDependency dependency) {
-            if (Boolean.TRUE.equals(preserveVersionDeclarations)) {
+            if (Boolean.TRUE.equals(preserveVersionDeclarations) || Boolean.FALSE.equals(overrideManagedVersion)) {
                 skippedVersionUpgrades.computeIfAbsent(dependency.getConfigurationName(), key -> new HashSet<>())
                         .add(new GroupArtifact(dependency.getDeclaredGroupId(), dependency.getDeclaredArtifactId()));
             }
