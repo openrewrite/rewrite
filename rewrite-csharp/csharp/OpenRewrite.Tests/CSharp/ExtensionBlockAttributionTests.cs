@@ -90,7 +90,7 @@ public class ExtensionBlockAttributionTests
         Assert.Same(property, accesses.Single().Name.Element.FieldType);
         var constructed = calls.Single(c => c.Name.SimpleName == "Biggest").MethodType!;
         Assert.Same(extensions.Type, constructed.DeclaringType);
-        Assert.Equal(["System.Collections.Generic.IEnumerable", "double"],
+        Assert.Equal(["System.Collections.Generic.IEnumerable`1", "double"],
             constructed.ParameterTypes!.Select(t => t is JavaType.Primitive p ? p.Keyword : TypeUtils.GetFullyQualifiedName(t)));
         Assert.Equal("IShape", TypeUtils.GetFullyQualifiedName(
             Assert.IsType<JavaType.Parameterized>(constructed.ParameterTypes![0]).TypeParameters![0]));
