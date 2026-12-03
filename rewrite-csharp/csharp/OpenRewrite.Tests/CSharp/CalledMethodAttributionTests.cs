@@ -133,7 +133,7 @@ public class CalledMethodAttributionTests
         Assert.Empty(Called(Find<ArrayAccess>(cu, "numbers[0]")));
         var add = Called(Find<ImplicitElementAccess>(cu, "[\"one\"]")).Single();
         Assert.Equal("set_Item", add.Name);
-        Assert.Equal("System.Collections.Generic.Dictionary", TypeUtils.GetFullyQualifiedName(add.DeclaringType));
+        Assert.Equal("System.Collections.Generic.Dictionary`2", TypeUtils.GetFullyQualifiedName(add.DeclaringType));
     }
 
     [Fact]

@@ -57,7 +57,7 @@ public class AddUsing<P> : CSharpVisitor<P>, IEquatable<AddUsing<P>>
         _fullyQualifiedTypeName = fullyQualifiedTypeName;
         var lastDot = fullyQualifiedTypeName.LastIndexOf('.');
         _namespace = lastDot > 0 ? fullyQualifiedTypeName[..lastDot] : null;
-        _typeName = lastDot > 0 ? fullyQualifiedTypeName[(lastDot + 1)..] : fullyQualifiedTypeName;
+        _typeName = TypeUtils.WithoutArity(lastDot > 0 ? fullyQualifiedTypeName[(lastDot + 1)..] : fullyQualifiedTypeName);
         _onlyIfReferenced = onlyIfReferenced;
     }
 
@@ -579,10 +579,18 @@ public static class AddUsing
             if (!Shadowed
                 && string.Equals(name, simpleName, StringComparison.Ordinal)
                 && TypeUtils.GetFullyQualifiedName(type) is { Length: > 0 } resolved
-                && !string.Equals(resolved, fullyQualifiedName, StringComparison.Ordinal))
+                && !string.Equals(resolved, fullyQualifiedName, StringComparison.Ordinal)
+                && string.Equals(Arity(resolved), Arity(fullyQualifiedName), StringComparison.Ordinal))
             {
                 Shadowed = true;
             }
+        }
+
+        // C# tells Box and Box<T> apart, so a type of another arity leaves the name free.
+        private static string Arity(string fullyQualifiedName)
+        {
+            var tick = fullyQualifiedName.LastIndexOf('`');
+            return tick > fullyQualifiedName.LastIndexOfAny(['.', '$']) ? fullyQualifiedName[tick..] : "";
         }
     }
 }

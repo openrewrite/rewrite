@@ -70,7 +70,11 @@ import java.util.stream.Stream;
  * {@link Binding#references()} walks the binding's whole scope, which for a field is its class, and
  * {@link #referencedWithin(Cursor)} resolves every name in its region. A recipe that can often decide from the tree
  * at hand asks them only where it cannot.
+ *
+ * @deprecated Scope and binding analysis is moving to {@code rewrite-program-analysis}, which can answer these
+ * questions more fully. Do not build new recipes or language services on this class.
  */
+@Deprecated
 @Incubating(since = "8.113.0")
 @Value
 @AllArgsConstructor(access = AccessLevel.PRIVATE)

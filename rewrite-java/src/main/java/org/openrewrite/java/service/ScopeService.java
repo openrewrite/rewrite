@@ -31,7 +31,11 @@ import java.util.function.ToLongFunction;
 /**
  * The name binding rules of one language, which {@link Scope} asks through the source file. This class holds
  * Java's rules, and a language built on {@link J} with rules of its own overrides it.
+ *
+ * @deprecated Along with {@link Scope}, scope and binding analysis is moving to {@code rewrite-program-analysis}.
+ * Do not add overrides for further languages.
  */
+@Deprecated
 @Incubating(since = "8.113.0")
 public class ScopeService {
 
