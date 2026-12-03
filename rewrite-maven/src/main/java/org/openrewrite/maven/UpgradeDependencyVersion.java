@@ -16,7 +16,6 @@
 package org.openrewrite.maven;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
-import lombok.AllArgsConstructor;
 import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
@@ -54,7 +53,6 @@ import static org.openrewrite.internal.StringUtils.matchesGlob;
  * <li>The default behavior for managed dependencies is to leave them unaltered unless the "overrideManagedVersion" is set to true.</li>
  */
 @Value
-@AllArgsConstructor(onConstructor_ = {@JsonCreator})
 @EqualsAndHashCode(callSuper = false)
 public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVersion.Accumulator> {
     @EqualsAndHashCode.Exclude
@@ -112,6 +110,19 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             required = false)
     @Nullable
     Boolean preserveVersionDeclarations;
+
+    @JsonCreator
+    public UpgradeDependencyVersion(String groupId, String artifactId, String newVersion, @Nullable String versionPattern,
+                                    @Nullable Boolean overrideManagedVersion, @Nullable List<String> retainVersions,
+                                    @Nullable Boolean preserveVersionDeclarations) {
+        this.groupId = groupId;
+        this.artifactId = artifactId;
+        this.newVersion = newVersion;
+        this.versionPattern = versionPattern;
+        this.overrideManagedVersion = overrideManagedVersion;
+        this.retainVersions = retainVersions;
+        this.preserveVersionDeclarations = preserveVersionDeclarations;
+    }
 
     public UpgradeDependencyVersion(String groupId, String artifactId, String newVersion, @Nullable String versionPattern,
                                     @Nullable Boolean overrideManagedVersion, @Nullable List<String> retainVersions) {

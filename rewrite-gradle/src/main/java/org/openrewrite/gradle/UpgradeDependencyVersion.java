@@ -16,7 +16,6 @@
 package org.openrewrite.gradle;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
-import lombok.AllArgsConstructor;
 import lombok.EqualsAndHashCode;
 import lombok.RequiredArgsConstructor;
 import lombok.Value;
@@ -60,7 +59,6 @@ import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toSet;
 
 @Value
-@AllArgsConstructor(onConstructor_ = {@JsonCreator})
 @EqualsAndHashCode(callSuper = false)
 public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVersion.DependencyVersionState> {
     private static final String GRADLE_PROPERTIES_FILE_NAME = "gradle.properties";
@@ -105,6 +103,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             required = false)
     @Nullable
     Boolean preserveVersionDeclarations;
+
+    @JsonCreator
+    public UpgradeDependencyVersion(String groupId, String artifactId, @Nullable String newVersion, @Nullable String versionPattern,
+                                    @Nullable Boolean preserveVersionDeclarations) {
+        this.groupId = groupId;
+        this.artifactId = artifactId;
+        this.newVersion = newVersion;
+        this.versionPattern = versionPattern;
+        this.preserveVersionDeclarations = preserveVersionDeclarations;
+    }
 
     public UpgradeDependencyVersion(String groupId, String artifactId, @Nullable String newVersion, @Nullable String versionPattern) {
         this(groupId, artifactId, newVersion, versionPattern, null);
