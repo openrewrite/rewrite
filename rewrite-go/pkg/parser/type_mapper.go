@@ -517,10 +517,13 @@ func flagsForObject(obj *types.TypeName) int64 {
 	return flagsForExported(obj.Name())
 }
 
-// flagsForVar gives fields and package-level vars their visibility. Locals and parameters have none.
+// flagsForVar gives fields their visibility and package-level vars visibility and Static.
 func flagsForVar(v *types.Var) int64 {
-	if v.IsField() || (v.Pkg() != nil && v.Parent() == v.Pkg().Scope()) {
+	if v.IsField() {
 		return flagsForExported(v.Name())
+	}
+	if v.Pkg() != nil && v.Parent() == v.Pkg().Scope() {
+		return flagsForExported(v.Name()) | 8 // Java Flag.Static
 	}
 	return 0
 }

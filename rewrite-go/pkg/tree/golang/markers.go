@@ -51,8 +51,10 @@ func NewGoProject(projectName, modulePath string) GoProject {
 	return GoProject{Ident: uuid.New(), ProjectName: projectName, ModulePath: modulePath}
 }
 
-// Builtin marks identifiers and calls resolved to Go's predeclared universe by go/types.
-// Mirrors org.openrewrite.golang.marker.Builtin.
+// Builtin marks a J.MethodInvocation of one of Go's predeclared functions
+// (`len`, `copy`, `append`, ...). They have no signature to attribute, so the
+// marker is what separates them from a call to a user-defined function of the
+// same name. Mirrors org.openrewrite.golang.marker.Builtin.
 type Builtin struct {
 	Ident uuid.UUID
 }

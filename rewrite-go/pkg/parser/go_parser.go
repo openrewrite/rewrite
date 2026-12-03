@@ -2336,9 +2336,6 @@ func (ctx *parseContext) mapIdent(ident *ast.Ident) *java.Identifier {
 	} else if obj, ok := ctx.typeInfo.Uses[ident]; ok && obj != nil {
 		id.Type = ctx.mapper.mapObject(obj)
 		id.FieldType = ctx.mapper.mapObjectToVariable(obj, ctx.enclosingMethod)
-		if obj.Parent() == types.Universe {
-			id.Markers = java.AddMarker(id.Markers, golang.NewBuiltin())
-		}
 	}
 
 	return id

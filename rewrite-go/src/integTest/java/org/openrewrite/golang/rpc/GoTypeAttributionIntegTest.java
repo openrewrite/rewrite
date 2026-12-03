@@ -75,7 +75,7 @@ class GoTypeAttributionIntegTest implements RewriteTest {
     }
 
     @Test
-    void constantBindingsAndBuiltinIdentifiers() {
+    void constantBindings() {
         rewriteRun(
                 go(
                         """
@@ -101,15 +101,14 @@ class GoTypeAttributionIntegTest implements RewriteTest {
                                 }
                             }.visit(cu, new InMemoryExecutionContext());
                             assertThat(booleans).hasSize(3);
-                            assertThat(booleans.get(0).getMarkers().findFirst(Builtin.class)).isPresent();
+                            assertThat(booleans).allSatisfy(identifier ->
+                                    assertThat(identifier.getMarkers().findFirst(Builtin.class)).isEmpty());
                             assertThat(booleans.get(0).getFieldType()).isNotNull();
                             assertThat(TypeUtils.asFullyQualified(booleans.get(0).getFieldType().getOwner()))
                                     .isNotNull().extracting(t -> t.getFullyQualifiedName()).isEqualTo("builtin");
-                            assertThat(booleans.get(1).getMarkers().findFirst(Builtin.class)).isEmpty();
-                            assertThat(booleans.get(2).getMarkers().findFirst(Builtin.class)).isEmpty();
                             assertThat(constants).hasSize(2);
                             assertThat(constants.get(0).getFieldType()).isNotNull();
-                            assertThat(constants.get(0).getFieldType().hasFlags(Flag.Final)).isTrue();
+                            assertThat(constants.get(0).getFieldType().hasFlags(Flag.Final, Flag.Static)).isTrue();
                             assertThat(constants.get(1).getFieldType()).isSameAs(constants.get(0).getFieldType());
                         })
                 )

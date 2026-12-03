@@ -25,7 +25,9 @@ import org.openrewrite.rpc.RpcSendQueue;
 import java.util.UUID;
 
 /**
- * Marks identifiers and invocations resolved to Go's predeclared universe by the type checker.
+ * Marks a {@link org.openrewrite.java.tree.J.MethodInvocation} of one of Go's predeclared functions —
+ * {@code len}, {@code copy}, {@code append} and friends. They have no signature to attribute, so the marker is
+ * what separates them from a call to a user-defined function of the same name.
  */
 @Value
 @With
