@@ -44,6 +44,8 @@ class RubySerializationTest {
     @ParameterizedTest
     @ValueSource(strings = {
       "class Box < Base\n  def initialize(x, y = 1, *rest, k:, **opts)\n    @x = x.call(y)\n  end\nend\n",
+      "box[1] { |item| item }\n",
+      "box[1, &block]\n",
       "def each(&block)\n  @items.each(&block)\nend\n",
       "def strict(&nil)\nend\n",
       "def visit(node)\n  yield node\nend\n",

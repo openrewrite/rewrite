@@ -301,4 +301,13 @@ public class AssignmentTest implements RewriteTest {
           )
         );
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "box[1] = 2",
+      "box[1, 2] = value"
+    })
+    void indexAssignment(String source) {
+        rewriteRun(ruby(source + "\n"));
+    }
 }

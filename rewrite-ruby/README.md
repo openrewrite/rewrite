@@ -66,6 +66,7 @@ Any Ruby syntax the visitor has not been taught reaches `defaultVisit`, which th
 | Statement modifiers | `J.If` + `IfModifier`, `J.WhileLoop` + `WhileModifier` | `do_it if cond`, `step while more?` | The same conditional written with the body first. |
 | `until` | `J.WhileLoop` + `Until` | `until done? ... end` | A `while` printed with the opposite keyword. |
 | `and` / `or` / `not` | `J.Binary`, `J.Unary` + `EnglishOperator` | `a and b`, `not x` | Spelled-out forms of `&&`, `\|\|` and `!`. |
+| Bracket call with block | `J.MethodInvocation` + `BracketCall` | `a[0] { ... }`, `a[0, &block]` | Keeps bracket syntax around arguments when a call carries a block. |
 | Safe navigation | `J.MethodInvocation`, `J.FieldAccess` + `SafeNavigation` | `obj&.m`, `user&.profile = p`, `config&.timeout \|\|= 30` | A `.` printed as `&.`. |
 | `::` as a separator | `J.MethodInvocation`, `J.FieldAccess`, `Rb.ClassMethod` + `Colon2` | `Nokogiri::XML(body)`, `object::value, other = values`, `def self::create` | The same call, attribute or singleton method as with `.`, spelled differently. |
 | Optional `then` / `do` | `J.ControlParentheses`, `JContainer`, `J.ForEachLoop.Control` + `ExplicitThen`, `ExplicitDo` | `if c then a end`, `while c do a end`, `for x in xs do a end` | Keywords Ruby allows but does not require. |
