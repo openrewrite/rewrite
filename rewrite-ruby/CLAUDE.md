@@ -110,6 +110,9 @@ and `module ::TopLevel` is one with an empty left operand. `J.ClassDeclaration.n
 `J.Identifier` upstream and cannot hold that, so `class Api::V1::Photos` keeps the whole
 dotted name in one identifier — losing segments is the thing to avoid, and the asymmetry is
 the price of not forking `J.ClassDeclaration`.
+An expression namespace (`class klass::Inner`) and a non-identifier rescue target
+(`rescue => obj.err`) stay text in their identifier, so a scope utility cannot see the
+expression inside.
 
 **Both printers restore the other's cursor.** `RubyPrinter` and its inner
 `RubyJavaPrinter` hand each other the cursor to print a subtree; whoever hands it over
