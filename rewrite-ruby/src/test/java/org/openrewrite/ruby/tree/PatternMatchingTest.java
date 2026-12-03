@@ -443,6 +443,7 @@ public class PatternMatchingTest implements RewriteTest {
                 .contains("=>")
                 .doesNotContain("when");
     }
+
     @Test
     void nestedArrayPatternsWithoutOuterBrackets() {
         rewriteRun(

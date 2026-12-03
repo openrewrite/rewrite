@@ -57,20 +57,25 @@ public class BreakTest implements RewriteTest {
 
     @Test
     void multipleArrayValues() {
-        rewriteRun(ruby("""
-          loop { break [], [] }
-          """, spec -> spec.afterRecipe(cu -> {
-            AtomicInteger values = new AtomicInteger();
-            new RubyIsoVisitor<Integer>() {
-                @Override
-                public Rb.Break visitBreak(Rb.Break control, Integer p) {
-                    assertThat(control.getValue()).isInstanceOfSatisfying(Rb.Array.class,
-                      array -> assertThat(array.getElements()).hasSize(2));
-                    values.incrementAndGet();
-                    return super.visitBreak(control, p);
-                }
-            }.visit(cu, 0);
-            assertThat(values).hasValue(1);
-        })));
+        rewriteRun(
+          ruby(
+            """
+              loop { break [], [] }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                AtomicInteger values = new AtomicInteger();
+                new RubyIsoVisitor<Integer>() {
+                    @Override
+                    public Rb.Break visitBreak(Rb.Break control, Integer p) {
+                        assertThat(control.getValue()).isInstanceOfSatisfying(Rb.Array.class,
+                          array -> assertThat(array.getElements()).hasSize(2));
+                        values.incrementAndGet();
+                        return super.visitBreak(control, p);
+                    }
+                }.visit(cu, 0);
+                assertThat(values).hasValue(1);
+            })
+          )
+        );
     }
 }

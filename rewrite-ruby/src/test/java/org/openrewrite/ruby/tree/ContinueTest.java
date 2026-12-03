@@ -43,20 +43,25 @@ public class ContinueTest implements RewriteTest {
 
     @Test
     void multipleArrayValues() {
-        rewriteRun(ruby("""
-          [1].map { next [], [] }
-          """, spec -> spec.afterRecipe(cu -> {
-            AtomicInteger values = new AtomicInteger();
-            new RubyIsoVisitor<Integer>() {
-                @Override
-                public Rb.Next visitNext(Rb.Next control, Integer p) {
-                    assertThat(control.getValue()).isInstanceOfSatisfying(Rb.Array.class,
-                      array -> assertThat(array.getElements()).hasSize(2));
-                    values.incrementAndGet();
-                    return super.visitNext(control, p);
-                }
-            }.visit(cu, 0);
-            assertThat(values).hasValue(1);
-        })));
+        rewriteRun(
+          ruby(
+            """
+              [1].map { next [], [] }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                AtomicInteger values = new AtomicInteger();
+                new RubyIsoVisitor<Integer>() {
+                    @Override
+                    public Rb.Next visitNext(Rb.Next control, Integer p) {
+                        assertThat(control.getValue()).isInstanceOfSatisfying(Rb.Array.class,
+                          array -> assertThat(array.getElements()).hasSize(2));
+                        values.incrementAndGet();
+                        return super.visitNext(control, p);
+                    }
+                }.visit(cu, 0);
+                assertThat(values).hasValue(1);
+            })
+          )
+        );
     }
 }
