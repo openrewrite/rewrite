@@ -1000,6 +1000,68 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void preservingDeclarationsDoesNotUpgradeTheModelOfASkippedDependency(boolean sharedVariable) {
+        String versionOwner = sharedVariable ? "ext.jacksonVersion = '2.15.0'" : "";
+        String core = sharedVariable ? "\"com.fasterxml.jackson.core:jackson-core:$jacksonVersion\"" :
+          "'com.fasterxml.jackson.core:jackson-core'";
+        String unrelated = sharedVariable ?
+          "implementation \"org.apache.logging.log4j:log4j-api:$jacksonVersion\"" : "";
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "*", "2.15.4", null, true)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              %s
+              dependencies {
+                  implementation platform('com.fasterxml.jackson:jackson-bom:2.15.0')
+                  implementation %s
+                  implementation 'com.fasterxml.jackson.core:jackson-annotations:2.15.0'
+                  %s
+              }
+              """.formatted(versionOwner, core, unrelated),
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              %s
+              dependencies {
+                  implementation platform('com.fasterxml.jackson:jackson-bom:2.15.0')
+                  implementation %s
+                  implementation 'com.fasterxml.jackson.core:jackson-annotations:2.15.4'
+                  %s
+              }
+              """.formatted(versionOwner, core, unrelated),
+            source -> source.afterRecipe(after -> {
+                GradleProject project = after.getMarkers().findFirst(GradleProject.class).orElseThrow();
+                GradleDependencyConfiguration implementation = project.getConfiguration("implementation");
+                assertThat(implementation).isNotNull();
+                assertThat(implementation.findRequestedDependency("com.fasterxml.jackson.core", "jackson-core"))
+                  .isNotNull().satisfies(dependency -> {
+                      if (sharedVariable) {
+                          assertThat(dependency.getVersion()).isEqualTo("2.15.0");
+                      } else {
+                          assertThat(dependency.getVersion()).isNull();
+                      }
+                  });
+                GradleDependencyConfiguration compileClasspath = project.getConfiguration("compileClasspath");
+                assertThat(compileClasspath).isNotNull();
+                assertThat(compileClasspath.findResolvedDependency("com.fasterxml.jackson.core", "jackson-core"))
+                  .isNotNull().satisfies(dependency -> assertThat(dependency.getVersion()).isEqualTo("2.15.0"));
+            })
+          )
+        );
+    }
+
     @Test
     void upgradesVersionManagedByPlatformKotlinDsl() {
         rewriteRun(
