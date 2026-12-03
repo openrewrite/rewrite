@@ -91,7 +91,7 @@ same token with the operands the other way round), `in a | b` is
 since Prism models no node for those parentheses. A guard is `Rb.PatternGuard` standing in
 the `J.Case` expression container, because `J.Case` has no guard slot; it carries the
 existing `Unless` marker for `in [x] unless c`. `Rb.Unary.getType()` is
-operator-dependent: `defined?` is always boolean, a pin is whatever it pins.
+operator-dependent: `defined?` is String | nil (a `JavaType.MultiCatch`), while a pin is whatever it pins.
 
 **An implicit block parameter writes nothing, so it holds nothing.** A block or lambda
 using `_1`/`_2` or `it` gets a Prism parameters node spanning the whole block; `Rb.Block`
@@ -110,6 +110,9 @@ and `module ::TopLevel` is one with an empty left operand. `J.ClassDeclaration.n
 `J.Identifier` upstream and cannot hold that, so `class Api::V1::Photos` keeps the whole
 dotted name in one identifier — losing segments is the thing to avoid, and the asymmetry is
 the price of not forking `J.ClassDeclaration`.
+An expression namespace (`class klass::Inner`) and a non-identifier rescue target
+(`rescue => obj.err`) stay text in their identifier, so a scope utility cannot see the
+expression inside.
 
 **Both printers restore the other's cursor.** `RubyPrinter` and its inner
 `RubyJavaPrinter` hand each other the cursor to print a subtree; whoever hands it over
