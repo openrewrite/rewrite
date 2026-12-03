@@ -99,31 +99,74 @@ public class FindDeprecatedClasses extends Recipe {
         return Preconditions.check(precondition, new JavaIsoVisitor<ExecutionContext>() {
             @Override
             public <N extends NameTree> N visitTypeName(N nameTree, ExecutionContext ctx) {
-                if (getCursor().firstEnclosing(J.Import.class) == null) {
-                    JavaType.FullyQualified fqn = TypeUtils.asFullyQualified(nameTree.getType());
-                    if (fqn != null && (typeMatcher == null || typeMatcher.matches(fqn))) {
-                        for (JavaType.FullyQualified annotation : fqn.getAnnotations()) {
-                            if (TypeUtils.isOfClassType(annotation, "java.lang.Deprecated")) {
-                                if (Boolean.TRUE.equals(ignoreDeprecatedScopes)) {
-                                    Iterator<Cursor> cursorPath = getCursor().getPathAsCursors();
-                                    while (cursorPath.hasNext()) {
-                                        Cursor ancestor = cursorPath.next();
-                                        if (ancestor.getValue() instanceof J.MethodDeclaration && isDeprecated(ancestor)) {
-                                            return nameTree;
-                                        }
-                                        if (ancestor.getValue() instanceof J.ClassDeclaration && isDeprecated(ancestor)) {
-                                            return nameTree;
-                                        }
-                                    }
-                                }
+                if (nameTree instanceof J.FieldAccess && isTypeName(((J.FieldAccess) nameTree).getName()) &&
+                    !isFound(nameTree) && isDeprecatedTypeUse(nameTree.getType())) {
+                    return SearchResult.found(nameTree);
+                }
+                return nameTree;
+            }
 
-                                return SearchResult.found(nameTree);
-                            }
-                        }
+            // Simple type names, wherever they appear, including `o instanceof Old` and `Old.CONSTANT`
+            @Override
+            public J.Identifier visitIdentifier(J.Identifier identifier, ExecutionContext ctx) {
+                J.Identifier i = super.visitIdentifier(identifier, ctx);
+                if (isTypeName(i) && !isNameOfParent(identifier) && isDeprecatedTypeUse(i.getType())) {
+                    return SearchResult.found(i);
+                }
+                return i;
+            }
+
+            private boolean isDeprecatedTypeUse(@Nullable JavaType type) {
+                if (getCursor().firstEnclosing(J.Import.class) != null) {
+                    return false;
+                }
+                JavaType.FullyQualified fqn = TypeUtils.asFullyQualified(type);
+                if (fqn == null || (typeMatcher != null && !typeMatcher.matches(fqn))) {
+                    return false;
+                }
+                for (JavaType.FullyQualified annotation : fqn.getAnnotations()) {
+                    if (TypeUtils.isOfClassType(annotation, "java.lang.Deprecated")) {
+                        return !(Boolean.TRUE.equals(ignoreDeprecatedScopes) && isInDeprecatedScope());
                     }
                 }
+                return false;
+            }
 
-                return nameTree;
+            private boolean isInDeprecatedScope() {
+                Iterator<Cursor> cursorPath = getCursor().getPathAsCursors();
+                while (cursorPath.hasNext()) {
+                    Cursor ancestor = cursorPath.next();
+                    if (ancestor.getValue() instanceof J.MethodDeclaration && isDeprecated(ancestor)) {
+                        return true;
+                    }
+                    if (ancestor.getValue() instanceof J.ClassDeclaration && isDeprecated(ancestor)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            // A type expression is visited both as a `J.FieldAccess` and as a type name
+            private boolean isFound(Tree tree) {
+                return tree.getMarkers().findFirst(SearchResult.class).isPresent();
+            }
+
+            // Comparing names keeps out `var`, `this` and `super`, which carry the type without naming it
+            private boolean isTypeName(J.Identifier identifier) {
+                JavaType.FullyQualified fqn = TypeUtils.asFullyQualified(identifier.getType());
+                if (identifier.getFieldType() != null || fqn == null) {
+                    return false;
+                }
+                String className = fqn.getClassName();
+                return identifier.getSimpleName().equals(className.substring(className.lastIndexOf('.') + 1));
+            }
+
+            // Declared names aren't uses, and qualified names are marked as a whole by `visitTypeName`
+            private boolean isNameOfParent(J.Identifier identifier) {
+                Object parent = getCursor().getParentTreeCursor().getValue();
+                return parent instanceof J.ClassDeclaration && ((J.ClassDeclaration) parent).getName() == identifier ||
+                       parent instanceof J.MethodDeclaration && ((J.MethodDeclaration) parent).getName() == identifier ||
+                       parent instanceof J.FieldAccess && ((J.FieldAccess) parent).getName() == identifier;
             }
 
             private boolean isDeprecated(Cursor cursor) {

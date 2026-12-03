@@ -116,4 +116,111 @@ class FindDeprecatedClassesTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void readingFieldOfDeprecatedTypeIsNotAUse() {
+        rewriteRun(
+          spec -> spec
+            .recipe(new FindDeprecatedClasses(null, null, null))
+            .parser(JavaParser.fromJavaVersion().dependsOn(
+              """
+                package org.old.types;
+                @Deprecated public class D {}
+                """,
+              """
+                package org.old.types;
+                public class Holder {
+                    public D d;
+                }
+                """
+            )),
+          java(
+            """
+              import org.old.types.Holder;
+              class Test {
+                  Object read(Holder holder) {
+                      var d = holder.d;
+                      return d;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void instanceofAndStaticMemberOfDeprecatedClass() {
+        rewriteRun(
+          spec -> spec.recipe(new FindDeprecatedClasses(null, null, null)),
+          java(
+            """
+              package org.old.types;
+              @Deprecated
+              public class Old {
+                  public static final int CONSTANT = 1;
+
+                  public Old() {
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              import org.old.types.Old;
+              class Test {
+                  boolean isOld(Object o) {
+                      return o instanceof Old;
+                  }
+
+                  int constant() {
+                      return Old.CONSTANT;
+                  }
+              }
+              """,
+            """
+              import org.old.types.Old;
+              class Test {
+                  boolean isOld(Object o) {
+                      return o instanceof /*~~>*/Old;
+                  }
+
+                  int constant() {
+                      return /*~~>*/Old.CONSTANT;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void qualifiedAndParameterizedTypeNamesAreMarkedOnce() {
+        rewriteRun(
+          spec -> spec.recipe(new FindDeprecatedClasses(null, null, null)),
+          java(
+            """
+              package org.old.types;
+              @Deprecated
+              public class Generic<T> {
+              }
+              """
+          ),
+          java(
+            """
+              import org.old.types.Generic;
+              class Test {
+                  org.old.types.D d;
+                  Generic<String> generic = new Generic<>();
+              }
+              """,
+            """
+              import org.old.types.Generic;
+              class Test {
+                  /*~~>*/org.old.types.D d;
+                  /*~~>*/Generic<String> generic = new /*~~>*/Generic<>();
+              }
+              """
+          )
+        );
+    }
 }
