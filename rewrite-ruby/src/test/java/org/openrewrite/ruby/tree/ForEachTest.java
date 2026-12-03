@@ -16,8 +16,11 @@
 package org.openrewrite.ruby.tree;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.ruby.marker.ExplicitDo;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
 
 public class ForEachTest implements RewriteTest {
@@ -30,7 +33,10 @@ public class ForEachTest implements RewriteTest {
               for issue in issues do
                   comment += "#{issue}"
               end
-              """
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements()).singleElement()
+              .isInstanceOfSatisfying(J.ForEachLoop.class, loop ->
+                assertThat(loop.getControl().getMarkers().findFirst(ExplicitDo.class)).isPresent()))
           )
         );
     }
