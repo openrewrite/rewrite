@@ -18,6 +18,8 @@ package org.openrewrite.ruby.tree;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.ExecutionContext;
+import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.ruby.RubyIsoVisitor;
 import org.openrewrite.test.RewriteTest;
@@ -27,6 +29,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
+import static org.openrewrite.test.RewriteTest.toRecipe;
 
 public class UnaryTest implements RewriteTest {
 
@@ -75,6 +78,35 @@ public class UnaryTest implements RewriteTest {
                   union -> assertThat(union.getThrowableTypes())
                     .containsExactly(JavaType.Primitive.String, JavaType.Primitive.Null));
             })
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"not(true)", "not (true)", "not((true))", "not()"})
+    void parenthesizedNot(String source) {
+        rewriteRun(
+          ruby(source + "\n")
+        );
+    }
+
+    @Test
+    void editParenthesizedNotOperand() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+                  return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+              }
+          })),
+          ruby(
+            """
+              not(old_api())
+              """,
+            """
+              not(new_api())
+              """
           )
         );
     }

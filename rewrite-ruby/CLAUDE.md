@@ -48,6 +48,12 @@ case the source is read at a node offset rather than guessed:
   the name it follows, so a `(` opening the next line is a grouped expression.
 - **Operators and index calls.** `a.+(b)` and `x&.[](i)` are ordinary calls that share
   a node with `a + b` and `x[i]`; what the source writes after the receiver decides.
+  The same distinction applies to `x.[]=(i, value)` versus `x[i] = value`. A bracket
+  call with a block is a `J.MethodInvocation` marked `BracketCall`, with an actual
+  `Rb.Block` or `Rb.BlockArgument` child; plain indexing remains `J.ArrayAccess`.
+  A recipe renaming `[]` prints an ordinary method call instead of hiding the new name.
+- **The parentheses of `not(value)`** have no Prism node, unlike `not (value)`, so
+  they are read from the source into a `J.Parentheses` operand.
 - **The `=` of an endless method**, found by peeking past the parameter list.
 - **The `begin` keyword.** The implicit begin of a `def`, block or class body spans the
   whole construct, so only a node starting at the cursor has a `begin` of its own.
