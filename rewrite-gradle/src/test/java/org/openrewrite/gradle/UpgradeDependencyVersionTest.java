@@ -57,6 +57,161 @@ import static org.openrewrite.properties.Assertions.properties;
 
 class UpgradeDependencyVersionTest implements RewriteTest {
 
+    @ParameterizedTest
+    @CsvSource({
+      "platform, false, 5.9.1, 5.9.1",
+      "platform, true, 5.9.1, 5.10.0",
+      "enforcedPlatform, true, 5.9.1, 5.10.0",
+      "platform, true, 5.10.1, 5.10.1"
+    })
+    void raisesConcretePinToInheritedBom(String platform, boolean align, String selector, String expected) {
+        String before = """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+            implementation %s('org.junit:junit-bom:5.10.0')
+            testImplementation 'org.junit.jupiter:junit-jupiter-api:5.9.0'
+          }
+          """.formatted(platform);
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.junit.jupiter", "junit-jupiter-api", selector, null, true, false, align))
+            .dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).anySatisfy(row -> {
+                assertThat(row.getTargetVersion()).isEqualTo(expected);
+                assertThat(row.getOutcome()).isEqualTo("changed");
+            })),
+          buildGradle(before, before.replace("junit-jupiter-api:5.9.0", "junit-jupiter-api:" + expected),
+            source -> source.afterRecipe(after -> {
+                GradleProject project = after.getMarkers().findFirst(GradleProject.class).orElseThrow();
+                assertThat(project.getConfiguration("testImplementation").findRequestedDependency("org.junit.jupiter", "junit-jupiter-api"))
+                  .isNotNull().satisfies(dependency -> assertThat(dependency.getVersion()).isEqualTo(expected));
+                assertThat(project.getConfiguration("testCompileClasspath").findResolvedDependency("org.junit.jupiter", "junit-jupiter-api"))
+                  .isNotNull().satisfies(dependency -> assertThat(dependency.getVersion()).isEqualTo(expected));
+            }))
+        );
+    }
+
+    @ParameterizedTest
+    @CsvSource({"5.9.0, 5.9.0", "5.10.1, 5.10.1"})
+    void leavesLowPinByDefaultAndNeverLowersAboveBom(String pin, String selector) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.junit.jupiter", "junit-jupiter-api", selector, null,
+            true, false, !"5.9.0".equals(pin))),
+          buildGradle("""
+            plugins { id 'java' }
+            repositories { mavenCentral() }
+            dependencies {
+              implementation platform('org.junit:junit-bom:5.10.0')
+              implementation 'org.junit.jupiter:junit-jupiter-api:%s'
+            }
+            """.formatted(pin))
+        );
+    }
+
+    @Test
+    void raisesSpringPluginBomPinWithCapturedManagement() {
+        String before = """
+          plugins {
+            id 'java'
+            id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+            imports { mavenBom 'org.junit:junit-bom:5.10.0' }
+          }
+          dependencies {
+            implementation 'org.junit.jupiter:junit-jupiter-api:5.9.0'
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.junit.jupiter", "junit-jupiter-api", "5.9.1", null,
+            true, false, true)),
+          buildGradle(before, before.replace("junit-jupiter-api:5.9.0", "junit-jupiter-api:5.10.0"),
+            source -> source.afterRecipe(after -> {
+                GradleProject project = after.getMarkers().findFirst(GradleProject.class).orElseThrow();
+                assertThat(project.getConfiguration("implementation").findRequestedDependency("org.junit.jupiter", "junit-jupiter-api").getVersion())
+                  .isEqualTo("5.10.0");
+                assertThat(project.getConfiguration("compileClasspath").findResolvedDependency("org.junit.jupiter", "junit-jupiter-api").getVersion())
+                  .isEqualTo("5.10.0");
+            }))
+        );
+    }
+
+    @Test
+    void raisingOnePinLeavesVersionlessAndPropertyRequestsAlone() {
+        String before = """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          def junitVersion = '5.9.0'
+          dependencies {
+            testImplementation platform('org.junit:junit-bom:5.10.0')
+            testImplementation 'org.junit.jupiter:junit-jupiter-api:5.9.0'
+            testImplementation 'org.junit.jupiter:junit-jupiter-engine'
+            testImplementation "org.junit.jupiter:junit-jupiter-params:$junitVersion"
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.junit.jupiter", "*", "5.9.1", null, false, false, true)),
+          buildGradle(before, before.replace("junit-jupiter-api:5.9.0", "junit-jupiter-api:5.10.0"),
+            source -> source.afterRecipe(after -> {
+                GradleProject project = after.getMarkers().findFirst(GradleProject.class).orElseThrow();
+                GradleDependencyConfiguration configuration = project.getConfiguration("testImplementation");
+                assertThat(configuration.findRequestedDependency("org.junit.jupiter", "junit-jupiter-engine").getVersion())
+                  .isNull();
+                assertThat(configuration.findRequestedDependency("org.junit.jupiter", "junit-jupiter-params").getVersion())
+                  .isEqualTo("5.9.0");
+            }))
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "",
+      "constraints { implementation 'org.junit.jupiter:junit-jupiter-api:5.10.0' }",
+      "implementation platform('org.example:missing-bom:99.0')",
+      "implementation platform('org.junit:junit-bom:5.9.3'); implementation platform('org.junit:junit-bom:5.10.0')"
+    })
+    void skipsMissingOrAmbiguousBomManagement(String management) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.junit.jupiter", "junit-jupiter-api", "5.9.1", null,
+            true, false, true))
+            .dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).anySatisfy(row ->
+              assertThat(row.getOutcome()).isEqualTo("skipped"))),
+          buildGradle("""
+            plugins { id 'java' }
+            repositories { mavenCentral() }
+            dependencies {
+              %s
+              implementation 'org.junit.jupiter:junit-jupiter-api:5.9.0'
+            }
+            """.formatted(management))
+        );
+    }
+
+    @Test
+    void followsEditedPinThroughAnInheritedConfigurationWithAnotherRequestForTheSameArtifact() {
+        String before = """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+            implementation platform('org.junit:junit-bom:5.10.0')
+            implementation 'org.junit.jupiter:junit-jupiter-api'
+            compileOnly 'org.junit.jupiter:junit-jupiter-api:5.9.0'
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.junit.jupiter", "junit-jupiter-api", "5.10.1",
+            null, true, false, true)),
+          buildGradle(before, before.replace("junit-jupiter-api:5.9.0", "junit-jupiter-api:5.10.1"),
+            source -> source.afterRecipe(after -> {
+                GradleProject project = after.getMarkers().findFirst(GradleProject.class).orElseThrow();
+                assertThat(project.getConfiguration("implementation").findRequestedDependency("org.junit.jupiter", "junit-jupiter-api").getVersion())
+                  .isNull();
+                assertThat(project.getConfiguration("compileClasspath").findResolvedDependency("org.junit.jupiter", "junit-jupiter-api").getVersion())
+                  .isEqualTo("5.10.1");
+            }))
+        );
+    }
+
     @Override
     public void defaults(RecipeSpec spec) {
         spec.beforeRecipe(withToolingApi())

@@ -69,6 +69,49 @@ import static org.openrewrite.maven.Assertions.pomXml;
 @SuppressWarnings("DataFlowIssue")
 class UpgradeDependencyVersionTest implements RewriteTest {
 
+    @ParameterizedTest
+    @CsvSource({
+      "false, 5.9.0, 5.9.0, 5.9.0",
+      "true, 5.9.0, 5.9.1, 5.10.0",
+      "true, 5.9.0, 5.10.1, 5.10.1",
+      "true, 5.10.1, 5.9.1, 5.10.1",
+      "true, PROPERTY, 5.9.1, PROPERTY"
+    })
+    void raisesConcretePinToImportedBom(boolean align, String pin, String selector, String expected) {
+        String before = """
+          <project>
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.example</groupId>
+            <artifactId>app</artifactId>
+            <version>1</version>
+            <properties><junit.pin>5.9.0</junit.pin></properties>
+            <dependencyManagement>
+              <dependencies>
+                <dependency>
+                  <groupId>org.junit</groupId>
+                  <artifactId>junit-bom</artifactId>
+                  <version>5.10.0</version>
+                  <type>pom</type>
+                  <scope>import</scope>
+                </dependency>
+              </dependencies>
+            </dependencyManagement>
+            <dependencies>
+              <dependency>
+                <groupId>org.junit.jupiter</groupId>
+                <artifactId>junit-jupiter-api</artifactId>
+                <version>%s</version>
+              </dependency>
+            </dependencies>
+          </project>
+          """.formatted("PROPERTY".equals(pin) ? "${junit.pin}" : pin);
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.junit.jupiter", "junit-jupiter-api", selector, null, false, null, true, align)),
+          pin.equals(expected) ? pomXml(before) :
+            pomXml(before, before.replace("<version>" + pin + "</version>", "<version>" + expected + "</version>"))
+        );
+    }
+
     @Test
     void legacyAndOptInRecipesSurviveJacksonRoundTrip() {
         RecipeSerializer serializer = new RecipeSerializer();
@@ -229,7 +272,39 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     void reportsUnresolvableSelectedBom() throws IOException {
         try (MockWebServer server = new MockWebServer()) {
             server.setDispatcher(new Dispatcher() {
-                @Override
+                @Test
+    void explicitMavenManagementIsNotABomOwner() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.junit.jupiter", "junit-jupiter-api", "5.9.1",
+            null, false, null, true, true)),
+          pomXml("""
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.example</groupId>
+              <artifactId>app</artifactId>
+              <version>1</version>
+              <dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.junit.jupiter</groupId>
+                    <artifactId>junit-jupiter-api</artifactId>
+                    <version>5.10.0</version>
+                  </dependency>
+                </dependencies>
+              </dependencyManagement>
+              <dependencies>
+                <dependency>
+                  <groupId>org.junit.jupiter</groupId>
+                  <artifactId>junit-jupiter-api</artifactId>
+                  <version>5.9.0</version>
+                </dependency>
+              </dependencies>
+            </project>
+            """)
+        );
+    }
+
+    @Override
                 public MockResponse dispatch(RecordedRequest request) {
                     String path = request.getPath();
                     if (path != null && path.endsWith("/example/bom/maven-metadata.xml")) {
