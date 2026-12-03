@@ -1423,12 +1423,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/4193")
-    @Test
-    void upgradeVersionDefinedViaImplicitPropertyInRemoteParent() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.flywaydb", "flyway-core", "10.15.0", "", true, null)),
-          pomXml(
-            """
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void upgradeVersionDefinedViaImplicitPropertyInRemoteParent(boolean preserveVersionDeclarations) {
+        String before = """
               <project>
                   <parent>
                       <groupId>org.springframework.boot</groupId>
@@ -1445,8 +1443,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       </dependency>
                   </dependencies>
               </project>
-              """,
-            """
+              """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.flywaydb", "flyway-core", "10.15.0", "", true, null, preserveVersionDeclarations)),
+          preserveVersionDeclarations ? pomXml(before) : pomXml(before, """
               <project>
                   <parent>
                       <groupId>org.springframework.boot</groupId>
@@ -1466,18 +1466,18 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       </dependency>
                   </dependencies>
               </project>
-              """
-          )
+              """)
         );
     }
 
-    @Test
-    void upgradesExistingParentOverridePropertyInSamePom() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void upgradesExistingParentOverridePropertyInSamePom(boolean preserveVersionDeclarations) {
         // Child pom redeclares a parent-managed version property below the managed value.
         // overrideManagedVersion=true should bump that local property rather than leaving it orphaned
         // (or adding a redundant explicit <version> that RemoveRedundantDependencyVersions would strip).
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.flywaydb", "flyway-core", "10.15.0", "", true, null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.flywaydb", "flyway-core", "10.15.0", "", true, null, preserveVersionDeclarations)),
           pomXml(
             """
               <project>
@@ -2461,6 +2461,67 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <dependency>
                     <groupId>org.junit.jupiter</groupId>
                     <artifactId>junit-jupiter-api</artifactId>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void preservingDeclarationsKeepsAnExplicitVersionDuringBomUpgrade() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.junit", "junit-bom", "5.9.1", null, true, null, true)),
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>org.junit</groupId>
+                      <artifactId>junit-bom</artifactId>
+                      <version>5.9.0</version>
+                      <type>pom</type>
+                      <scope>import</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.junit.jupiter</groupId>
+                    <artifactId>junit-jupiter-api</artifactId>
+                    <version>5.9.0</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>org.junit</groupId>
+                      <artifactId>junit-bom</artifactId>
+                      <version>5.9.1</version>
+                      <type>pom</type>
+                      <scope>import</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.junit.jupiter</groupId>
+                    <artifactId>junit-jupiter-api</artifactId>
+                    <version>5.9.0</version>
                   </dependency>
                 </dependencies>
               </project>

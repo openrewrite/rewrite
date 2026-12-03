@@ -15,6 +15,8 @@
  */
 package org.openrewrite.maven;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import lombok.AllArgsConstructor;
 import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
@@ -52,6 +54,7 @@ import static org.openrewrite.internal.StringUtils.matchesGlob;
  * <li>The default behavior for managed dependencies is to leave them unaltered unless the "overrideManagedVersion" is set to true.</li>
  */
 @Value
+@AllArgsConstructor(onConstructor_ = {@JsonCreator})
 @EqualsAndHashCode(callSuper = false)
 public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVersion.Accumulator> {
     @EqualsAndHashCode.Exclude
@@ -102,6 +105,19 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     @Nullable
     List<String> retainVersions;
 
+    @Option(displayName = "Preserve version declarations",
+            description = "Upgrade existing version declarations in place. Skip adding explicit versions, " +
+                    "creating property overrides, and removing redundant versions. Incompatible with retainVersions. " +
+                    "Defaults to false.",
+            required = false)
+    @Nullable
+    Boolean preserveVersionDeclarations;
+
+    public UpgradeDependencyVersion(String groupId, String artifactId, String newVersion, @Nullable String versionPattern,
+                                    @Nullable Boolean overrideManagedVersion, @Nullable List<String> retainVersions) {
+        this(groupId, artifactId, newVersion, versionPattern, overrideManagedVersion, retainVersions, null);
+    }
+
     @SuppressWarnings("ConstantConditions")
     @Override
     public Validated<Object> validate() {
@@ -109,7 +125,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         if (newVersion != null) {
             validated = validated.and(Semver.validate(newVersion, versionPattern));
         }
-        return validated.and(RetainVersions.validate("retainVersions", retainVersions));
+        return validated.and(RetainVersions.validate("retainVersions", retainVersions))
+                .and(Validated.test("retainVersions", "cannot be combined with preserveVersionDeclarations",
+                        retainVersions, versions -> !Boolean.TRUE.equals(preserveVersionDeclarations) ||
+                                versions == null || versions.isEmpty()));
     }
 
     String displayName = "Upgrade Maven dependency version";
@@ -324,7 +343,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
                 if (t != tag && isProjectTag()) {
                     maybeUpdateModel();
-                    doAfterVisit(new RemoveRedundantDependencyVersions(groupId, artifactId, null, null).getVisitor());
+                    if (!Boolean.TRUE.equals(preserveVersionDeclarations)) {
+                        doAfterVisit(new RemoveRedundantDependencyVersions(groupId, artifactId, null, null).getVisitor());
+                    }
                 }
 
                 return t;
@@ -341,10 +362,14 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                 ResolvedPom pom = getResolutionResult().getPom();
                                 String bomGroupId = pom.getValue(t.getChildValue("groupId").orElse(groupId));
                                 String bomArtifactId = pom.getValue(t.getChildValue("artifactId").orElse(artifactId));
-                                doAfterVisit(RemoveRedundantDependencyVersions.versionsManagedByBom(bomGroupId, bomArtifactId, retainVersions));
+                                if (!Boolean.TRUE.equals(preserveVersionDeclarations)) {
+                                    doAfterVisit(RemoveRedundantDependencyVersions.versionsManagedByBom(bomGroupId, bomArtifactId, retainVersions));
+                                }
                                 doAfterVisit(upgradeManagedDependency);
                                 maybeUpdateModel();
-                                doAfterVisit(RemoveRedundantDependencyVersions.versionsManagedByBom(bomGroupId, bomArtifactId, null));
+                                if (!Boolean.TRUE.equals(preserveVersionDeclarations)) {
+                                    doAfterVisit(RemoveRedundantDependencyVersions.versionsManagedByBom(bomGroupId, bomArtifactId, null));
+                                }
                             }
                         }
                     } catch (MavenDownloadingException e) {
@@ -356,7 +381,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             private void retainImportedBomVersions(ExecutionContext ctx) throws MavenDownloadingException {
-                if (retainVersions == null || retainVersions.isEmpty()) {
+                if (Boolean.TRUE.equals(preserveVersionDeclarations) || retainVersions == null || retainVersions.isEmpty()) {
                     return;
                 }
                 MavenResolutionResult mrr = getResolutionResult();
@@ -480,7 +505,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     String newerVersion = findNewerVersion(d.getGroupId(), d.getArtifactId(), d.getVersion(), ctx);
                     if (newerVersion != null) {
                         if (t.getChild("version").isPresent()) {
-                            t = changeChildTagValue(t, "version", newerVersion, overrideManagedVersion, ctx);
+                            t = changeDeclaredVersion(t, newerVersion, ctx);
                         } else if (Boolean.TRUE.equals(overrideManagedVersion)) {
                             ResolvedManagedDependency dm = findManagedDependency(t);
 
@@ -491,11 +516,14 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                         dm.getRequested().getVersion().length() - 1);
                                 // if a local parent declares this dependency or owns the property itself, it will
                                 // handle the property change, and an override here would only shadow it
-                                if (!isDeclaredByLocalParent(d.getGroupId(), d.getArtifactId()) &&
+                                if ((!Boolean.TRUE.equals(preserveVersionDeclarations) || declaresVersionProperty(propertyKey)) &&
+                                    !isDeclaredByLocalParent(d.getGroupId(), d.getArtifactId()) &&
                                     !isPropertyDeclaredByLocalParent(propertyKey)) {
                                     doAfterVisit(new ChangePropertyValue(propertyKey,
-                                            newerVersion, overrideManagedVersion, false).getVisitor());
+                                            newerVersion, addPropertyOverride(), false).getVisitor());
                                 }
+                            } else if (Boolean.TRUE.equals(preserveVersionDeclarations)) {
+                                return t;
                             } else if (dm != null && dm.getBomGav() == null) {
                                 // if the version is managed directly (not from a BOM) and comes from a local parent POM
                                 // (in the same repository), don't add an explicit version
@@ -558,10 +586,27 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 if (groupId != null && artifactId != null && version != null) {
                     String newerVersion = findNewerVersion(groupId, artifactId, resolveVersion(version), ctx);
                     if (newerVersion != null) {
-                        t = changeChildTagValue(t, "version", newerVersion, overrideManagedVersion, ctx);
+                        t = changeDeclaredVersion(t, newerVersion, ctx);
                     }
                 }
                 return t;
+            }
+
+            private Xml.Tag changeDeclaredVersion(Xml.Tag tag, String newerVersion, ExecutionContext ctx) {
+                String version = tag.getChildValue("version").orElse(null);
+                if (Boolean.TRUE.equals(preserveVersionDeclarations) && isProperty(version) &&
+                        !declaresVersionProperty(version.substring(2, version.length() - 1))) {
+                    return tag;
+                }
+                return changeChildTagValue(tag, "version", newerVersion, addPropertyOverride(), ctx);
+            }
+
+            private boolean declaresVersionProperty(String propertyKey) {
+                return getResolutionResult().getPom().getRequested().getProperties().containsKey(propertyKey);
+            }
+
+            private @Nullable Boolean addPropertyOverride() {
+                return Boolean.TRUE.equals(preserveVersionDeclarations) ? Boolean.FALSE : overrideManagedVersion;
             }
 
             private String resolveVersion(String version) {
@@ -574,7 +619,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     return null;
                 } else if (isProperty(requestedVersion)) {
                     //noinspection unchecked
-                    return (TreeVisitor<Xml, ExecutionContext>) new ChangePropertyValue(requestedVersion.substring(2, requestedVersion.length() - 1), newerVersion, overrideManagedVersion, false)
+                    return (TreeVisitor<Xml, ExecutionContext>) new ChangePropertyValue(requestedVersion.substring(2, requestedVersion.length() - 1), newerVersion, addPropertyOverride(), false)
                             .getVisitor();
                 } else {
                     Xml.Tag childVersionTag = tag.getChild("version").orElse(null);
@@ -612,7 +657,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     return document;
                 }
 
-                return (Xml.Document) new UpgradeDependencyVersion(bomGav.getGroupId(), bomGav.getArtifactId(), newerBomVersion, null, true, retainVersions)
+                return (Xml.Document) new UpgradeDependencyVersion(bomGav.getGroupId(), bomGav.getArtifactId(), newerBomVersion, null, true, retainVersions, preserveVersionDeclarations)
                         .getVisitor(accumulator)
                         .visitNonNull(document, ctx, getCursor().getParentTreeCursor());
             }

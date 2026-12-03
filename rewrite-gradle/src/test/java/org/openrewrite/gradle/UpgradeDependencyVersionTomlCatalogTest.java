@@ -16,6 +16,8 @@
 package org.openrewrite.gradle;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RewriteTest;
 
@@ -231,9 +233,39 @@ class UpgradeDependencyVersionTomlCatalogTest implements RewriteTest {
     }
 
     @Test
-    void targetingEverySharerBumpsTheSharedVersion() {
+    void preservingDeclarationsSkipsAnIndependentlyTargetedCatalogSharer() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-*", "2.0", null)),
+          spec -> spec.beforeRecipe(withToolingApi())
+            .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "30.1.1-jre", null, true)),
+          toml(
+            """
+              [versions]
+              guava = "29.0-jre"
+
+              [libraries]
+              guava = { module = "com.google.guava:guava", version.ref = "guava" }
+              guava-testlib = { module = "com.google.guava:guava-testlib", version.ref = "guava" }
+              """,
+            spec -> spec.path("gradle/libs.versions.toml")
+          ),
+          buildGradle(
+            """
+              plugins { id 'java-library' }
+              repositories { mavenCentral() }
+              dependencies {
+                implementation libs.guava
+                testImplementation libs.guava.testlib
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void targetingEverySharerBumpsTheSharedVersion(boolean preserveVersionDeclarations) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.acme", "widget-*", "2.0", null, preserveVersionDeclarations)),
           toml(
             """
               [versions]

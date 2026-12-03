@@ -886,12 +886,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
-    @Test
-    void platformsAreManagedVersionAware() {
-        rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "3.2.4", null)),
-          buildGradle(
-            """
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void platformsAreManagedVersionAware(boolean preserveVersionDeclarations) {
+        String before = """
               plugins {
                 id 'java-library'
               }
@@ -905,8 +903,10 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 implementation("javax.servlet:javax.servlet-api")
                 implementation("org.apache.activemq:activemq-client-jakarta:5.18.2")
               }
-              """,
-            """
+              """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "3.2.4", null, preserveVersionDeclarations)),
+          preserveVersionDeclarations ? buildGradle(before) : buildGradle(before, """
               plugins {
                 id 'java-library'
               }
@@ -920,8 +920,23 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 implementation("javax.servlet:javax.servlet-api:4.0.1")
                 implementation("org.apache.activemq:activemq-client-jakarta")
               }
-              """
-          )
+              """)
+        );
+    }
+
+    @Test
+    void preservingDeclarationsRetainsAPinWhenTheNewPlatformSuppliesIt() {
+        String before = """
+          plugins { id 'java-library' }
+          repositories { mavenCentral() }
+          dependencies {
+            implementation platform("org.springframework.boot:spring-boot-dependencies:2.4.0")
+            implementation("org.apache.activemq:activemq-client-jakarta:5.18.2")
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "3.2.4", null, true)),
+          buildGradle(before, before.replace("spring-boot-dependencies:2.4.0", "spring-boot-dependencies:3.2.4"))
         );
     }
 
@@ -956,6 +971,29 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               dependencies {
                   implementation platform('org.springframework.boot:spring-boot-dependencies:2.5.7')
                   implementation 'org.yaml:snakeyaml:1.29'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void preservingDeclarationsLeavesVersionlessPlatformDependency() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null, true)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.5.7')
+                  implementation 'org.yaml:snakeyaml'
               }
               """
           )
@@ -1036,10 +1074,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
-    @Test
-    void versionDeclaredAlongsidePlatformIsUpgradedInPlace() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void versionDeclaredAlongsidePlatformIsUpgradedInPlace(boolean preserveVersionDeclarations) {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.29", null, preserveVersionDeclarations)),
           buildGradle(
             """
               plugins {
@@ -3494,6 +3533,99 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   }
               }
               """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void updatesExistingBomPropertyOverride(boolean preserveVersionDeclarations) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.33", null, preserveVersionDeclarations)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              ext['snakeyaml.version'] = '1.28'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'org.yaml:snakeyaml'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              ext['snakeyaml.version'] = '1.33'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'org.yaml:snakeyaml'
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void updatesBomPropertyOverrideInGradleProperties(boolean preserveVersionDeclarations) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.yaml", "snakeyaml", "1.33", null, preserveVersionDeclarations)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  implementation 'org.yaml:snakeyaml'
+              }
+              """
+          ),
+          properties(
+            """
+              snakeyaml.version=1.28
+              """,
+            """
+              snakeyaml.version=1.33
+              """,
+            spec -> spec.path("gradle.properties")
           )
         );
     }

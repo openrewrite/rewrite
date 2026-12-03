@@ -145,6 +145,13 @@ public interface VersionCatalog extends Trait<Tree> {
      * this moves no plugins.
      */
     default VersionCatalog withVersions(Map<GroupArtifact, String> newVersions) {
+        return withVersions(newVersions, true);
+    }
+
+    /**
+     * Applies selected versions, optionally allowing a library to stop using a shared version.
+     */
+    default VersionCatalog withVersions(Map<GroupArtifact, String> newVersions, boolean detachSharedVersions) {
         if (newVersions.isEmpty()) {
             return this;
         }
@@ -191,7 +198,7 @@ public interface VersionCatalog extends Trait<Tree> {
                 if (movingTogether) {
                     catalog = catalog.withVersionDeclarationValue(alias, newVersion);
                     changedAliases.add(alias);
-                } else {
+                } else if (detachSharedVersions) {
                     catalog = catalog.withDetachedLibraryVersion(ga, newVersion);
                 }
             }

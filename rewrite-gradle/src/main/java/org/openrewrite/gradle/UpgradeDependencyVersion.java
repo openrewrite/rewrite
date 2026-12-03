@@ -15,6 +15,8 @@
  */
 package org.openrewrite.gradle;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import lombok.AllArgsConstructor;
 import lombok.EqualsAndHashCode;
 import lombok.RequiredArgsConstructor;
 import lombok.Value;
@@ -58,6 +60,7 @@ import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toSet;
 
 @Value
+@AllArgsConstructor(onConstructor_ = {@JsonCreator})
 @EqualsAndHashCode(callSuper = false)
 public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVersion.DependencyVersionState> {
     private static final String GRADLE_PROPERTIES_FILE_NAME = "gradle.properties";
@@ -93,6 +96,19 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             required = false)
     @Nullable
     String versionPattern;
+
+    @Option(displayName = "Preserve version declarations",
+            description = "Update existing version declarations in place. Skip upgrades that require adding a " +
+                    "version, dropping an explicit version, or detaching a shared property or catalog reference. " +
+                    "A literal platform upgrade is skipped if it would leave a requested dependency without a version. " +
+                    "Defaults to false.",
+            required = false)
+    @Nullable
+    Boolean preserveVersionDeclarations;
+
+    public UpgradeDependencyVersion(String groupId, String artifactId, @Nullable String newVersion, @Nullable String versionPattern) {
+        this(groupId, artifactId, newVersion, versionPattern, null);
+    }
 
     String displayName = "Upgrade Gradle dependency versions";
 
@@ -682,7 +698,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 failures.add(e);
             }
         }
-        Tree t = catalog.withVersions(selected).getTree();
+        Tree t = catalog.withVersions(selected, !Boolean.TRUE.equals(preserveVersionDeclarations)).getTree();
         // Warn once: a later cycle reports the same failure differently, which would never stabilize
         if (!t.getMarkers().findFirst(Markup.Warn.class).isPresent()) {
             for (MavenDownloadingException failure : failures) {
@@ -789,7 +805,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             SpringBomProperty.Project project = acc.bomCandidateProjects.get(candidate.getProjectKey());
             GroupArtifact ga = candidate.getGa();
             SpringBomProperty property = SpringBomProperty.find(project, acc.scriptImportedBoms, ga, ctx);
-            if (property == null) {
+            if (property == null || Boolean.TRUE.equals(preserveVersionDeclarations) &&
+                    !acc.gradlePropertiesKeys.contains(property.getName()) &&
+                    !acc.declaredExtProperties.contains(property.getName())) {
                 continue;
             }
             String selected;
@@ -979,8 +997,12 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 newlyManaged = null;
                 gradleProject = original.getMarkers().findFirst(GradleProject.class)
                         .orElse(null);
-                JavaSourceFile sourceFile = applyPluginProvidedDependencies(original, ctx);
-                JavaSourceFile result = declareBomProperties((JavaSourceFile) super.visit(sourceFile, ctx), ctx);
+                boolean preserve = Boolean.TRUE.equals(preserveVersionDeclarations);
+                JavaSourceFile sourceFile = preserve ? original : applyPluginProvidedDependencies(original, ctx);
+                JavaSourceFile result = (JavaSourceFile) super.visit(sourceFile, ctx);
+                if (!preserve) {
+                    result = declareBomProperties(result, ctx);
+                }
                 if (result != original && gradleProject != null) {
                     JavaSourceSet.markDirty(ctx, gradleProject.getProjectName());
                 }
@@ -1289,7 +1311,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 // The variable is shared with another dependency that this upgrade does not target,
                 // or the new version does not resolve uniformly across all sharers. Detach this
                 // call site to a literal version so its neighbours stay on a working version.
-                if (scanResult instanceof String) {
+                if (!Boolean.TRUE.equals(preserveVersionDeclarations) && scanResult instanceof String) {
                     return dependency.withDeclaredVersion((String) scanResult).getTree();
                 }
                 return dependency.getTree();
@@ -1312,6 +1334,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 String configName = dependency.getConfigurationName();
 
                 if (currentVersion == null) {
+                    if (Boolean.TRUE.equals(preserveVersionDeclarations)) {
+                        return dependency.getTree();
+                    }
                     GroupArtifact ga = new GroupArtifact(declaredGroupId, declaredArtifactId);
                     if (dependency.isPlatform()) {
                         selectedVersion = new DependencyVersionSelector(metadataFailures, resolvingProject, null)
@@ -1343,6 +1368,14 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 return dependency.getTree();
             }
 
+            if (Boolean.TRUE.equals(preserveVersionDeclarations)) {
+                if (dependency.isPlatform() && (resolvingProject == null ||
+                        !preservesPlatformManagement(dependency, selectedVersion, resolvingProject, ctx))) {
+                    return dependency.getTree();
+                }
+                return dependency.withDeclaredVersion(selectedVersion).getTree();
+            }
+
             try {
                 if (resolvingProject != null && dependency.isPlatform()) {
                     MavenPomDownloader mpd = new MavenPomDownloader(ctx);
@@ -1365,12 +1398,38 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
                     newlyManaged = new ArrayList<>(newPlatformManaged);
                     newlyManaged.removeAll(oldPlatformManaged);
+
                 }
             } catch (MavenDownloadingException ignored) {
-                // If we can't download the POM, we can still just upgrade the dependency version
+                // If we can't download the POM, we can still just upgrade the dependency version.
             }
 
             return dependency.withDeclaredVersion(selectedVersion).getTree();
+        }
+
+        private boolean preservesPlatformManagement(GradleDependency platform, String newVersion,
+                                                    GradleProject project, ExecutionContext ctx) {
+            Set<GroupArtifact> versionless = project.getConfigurations().stream()
+                    .flatMap(conf -> conf.getRequested().stream())
+                    .filter(dep -> dep.getVersion() == null)
+                    .map(dep -> dep.getGav().asGroupArtifact())
+                    .collect(toSet());
+            if (versionless.isEmpty()) {
+                return true;
+            }
+            MavenPomDownloader downloader = new MavenPomDownloader(ctx);
+            GroupArtifactVersion gav = platform.getGav();
+            try {
+                ResolvedPom oldBom = downloader.download(gav, null, null, project.getMavenRepositories())
+                        .resolve(emptyList(), downloader, ctx);
+                ResolvedPom newBom = downloader.download(gav.withVersion(newVersion), null, null, project.getMavenRepositories())
+                        .resolve(emptyList(), downloader, ctx);
+                return versionless.stream().noneMatch(ga ->
+                        oldBom.getManagedVersion(ga.getGroupId(), ga.getArtifactId(), null, null) != null &&
+                        newBom.getManagedVersion(ga.getGroupId(), ga.getArtifactId(), null, null) == null);
+            } catch (MavenDownloadingException ignored) {
+                return false;
+            }
         }
 
         private @Nullable String platformManagedVersion(GroupArtifact ga, String configName, ExecutionContext ctx) {
