@@ -300,4 +300,100 @@ class HeredocTest implements RewriteTest {
     private static Statement parseStatement(String source) {
         return parse(source).getStatements().get(0);
     }
+
+    @Test
+    void quotedTerminatorPunctuation() {
+        rewriteRun(
+          ruby(
+            """
+              value = <<'begin;'
+              body
+              begin;
+              puts value
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.Assignment assignment = (J.Assignment) cu.getStatements().getFirst();
+                assertThat(assignment.getAssignment()).isInstanceOfSatisfying(Rb.Heredoc.class,
+                  h -> assertThat(h.getDelimiter()).isEqualTo("begin;"));
+            })
+          )
+        );
+    }
+
+    @Test
+    void quotedTerminatorSpaces() {
+        rewriteRun(
+          ruby(
+            """
+              value = <<-"END DOC"
+              body
+                END DOC
+              puts value
+              """
+          )
+        );
+    }
+
+    @Test
+    void quotedTerminatorUnicode() {
+        rewriteRun(
+          ruby(
+            """
+              value = <<~"終わり！"
+                body
+              終わり！
+              puts value
+              """
+          )
+        );
+    }
+
+    @Test
+    void quotedTerminatorEmpty() {
+        rewriteRun(
+          ruby(
+            """
+              value = <<''
+              body
+
+              puts value
+              """
+          )
+        );
+    }
+
+    @Test
+    void quotedTerminatorLeadingWhitespace() {
+        rewriteRun(
+          ruby(
+            """
+              value = <<-"  END"
+              body
+                  END
+              puts value
+              """
+          )
+        );
+    }
+
+    @Test
+    void quotedTerminatorTrailingWhitespace() {
+        rewriteRun(
+          ruby(
+            """
+              value = <<~"END\s\s"
+                body
+                END\s\s
+              puts value
+              """
+          )
+        );
+    }
+
+    @Test
+    void quotedTerminatorWithCrLf() {
+        rewriteRun(
+          ruby("value = <<-\"END DOC;\"\r\nbody\r\n  END DOC;\r\nputs value\r\n")
+        );
+    }
 }
