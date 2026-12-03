@@ -35,6 +35,7 @@ import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 import org.openrewrite.maven.tree.ResolvedPom;
 import org.openrewrite.properties.PropertiesParser;
+import org.openrewrite.maven.table.DependencyManagementDiagnostics;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.text.PlainTextParser;
@@ -57,6 +58,107 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     public void defaults(RecipeSpec spec) {
         spec.beforeRecipe(withToolingApi())
           .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "30.x", "-jre"));
+    }
+
+    @Test
+    void reportsTargetedBomDeclaredAsLibraryWithoutChangingSource() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson", "jackson-bom", "2.16.0", null))
+            .dataTable(DependencyManagementDiagnostics.Row.class, rows -> assertThat(rows).singleElement()
+              .satisfies(row -> {
+                  assertThat(row.getReason()).isEqualTo(DependencyManagementDiagnostics.Reason.BOM_DECLARED_AS_LIBRARY);
+                  assertThat(row.getBom()).isEqualTo("com.fasterxml.jackson:jackson-bom:2.16.0");
+              })),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation 'com.fasterxml.jackson:jackson-bom:2.16.0'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void reportsDependencyDroppedByPlatformUpgrade() {
+        String before = """
+          plugins {
+              id 'java'
+          }
+          repositories {
+              mavenCentral()
+          }
+          dependencies {
+              implementation platform('org.springframework.boot:spring-boot-dependencies:2.7.18')
+              implementation 'javax.servlet:javax.servlet-api'
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "3.0.0", null))
+            .dataTable(DependencyManagementDiagnostics.Row.class, rows -> assertThat(rows).singleElement().satisfies(row -> {
+                assertThat(row.getReason()).isEqualTo(DependencyManagementDiagnostics.Reason.VERSIONLESS_DEPENDENCY_NO_LONGER_MANAGED);
+                assertThat(row.getConfiguration()).isEqualTo("implementation");
+                assertThat(row.getDependency()).isEqualTo("javax.servlet:javax.servlet-api");
+                assertThat(row.getManagedVersion()).isEqualTo("4.0.1");
+            })),
+          buildGradle(before, before.replace(":2.7.18'", ":3.0.0'")
+            .replace(":javax.servlet-api'", ":javax.servlet-api:4.0.1'"))
+        );
+    }
+
+    @Test
+    void reportsGradlePinBelowBomWithoutChangingSource() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-core", "2.15.0", null))
+            .dataTable(DependencyManagementDiagnostics.Row.class, rows -> assertThat(rows).singleElement().satisfies(row -> {
+                assertThat(row.getReason()).isEqualTo(DependencyManagementDiagnostics.Reason.PIN_BELOW_BOM);
+                assertThat(row.getDeclaredVersion()).isEqualTo("2.15.0");
+                assertThat(row.getManagedVersion()).isEqualTo("2.16.0");
+            })),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform('com.fasterxml.jackson:jackson-bom:2.16.0')
+                  implementation 'com.fasterxml.jackson.core:jackson-core:2.15.0'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void reportsUnresolvableSelectedPlatform() {
+        String before = """
+          plugins {
+              id 'java'
+          }
+          repositories {
+              mavenCentral()
+          }
+          dependencies {
+              implementation platform('com.fasterxml.jackson:jackson-bom:2.16.0')
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson", "jackson-bom", "99.0.0", null))
+            .dataTable(DependencyManagementDiagnostics.Row.class, rows -> assertThat(rows).singleElement().satisfies(row -> {
+                assertThat(row.getReason()).isEqualTo(DependencyManagementDiagnostics.Reason.BOM_UNRESOLVABLE);
+                assertThat(row.getBom()).isEqualTo("com.fasterxml.jackson:jackson-bom:99.0.0");
+            })),
+          buildGradle(before, before.replace("2.16.0", "99.0.0"))
+        );
     }
 
     @DocumentExample

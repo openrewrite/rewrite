@@ -20,6 +20,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.table.DependencyManagementDiagnostics;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.trait.MavenDependency;
 import org.openrewrite.maven.tree.*;
@@ -40,6 +41,7 @@ import static java.util.Objects.requireNonNull;
 import static java.util.Optional.ofNullable;
 import static java.util.stream.Collectors.toList;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
+import static org.openrewrite.maven.table.DependencyManagementDiagnostics.Reason.*;
 
 /**
  * Upgrade the version of a dependency by specifying a group or group and artifact using Node Semver
@@ -56,6 +58,9 @@ import static org.openrewrite.internal.StringUtils.matchesGlob;
 public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVersion.Accumulator> {
     @EqualsAndHashCode.Exclude
     transient MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
+
+    @EqualsAndHashCode.Exclude
+    transient DependencyManagementDiagnostics managementDiagnostics = new DependencyManagementDiagnostics(this);
 
     private static final LatestRelease LATEST_RELEASE = new LatestRelease(null);
 
@@ -282,7 +287,53 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         }
                     }
                 }
-                return super.visitDocument(document, ctx);
+                ResolvedPom before = getResolutionResult().getPom();
+                Xml.Document visited = super.visitDocument(document, ctx);
+                doAfterVisit(new MavenIsoVisitor<ExecutionContext>() {
+                    @Override
+                    public Xml.Document visitDocument(Xml.Document updated, ExecutionContext ctx) {
+                        reportManagementIssues(updated, before, getResolutionResult().getPom(), ctx);
+                        return updated;
+                    }
+                });
+                return visited;
+            }
+
+            private void reportManagementIssues(Xml.Document document, ResolvedPom before, ResolvedPom after, ExecutionContext ctx) {
+                String path = document.getSourcePath().toString();
+                for (Dependency dep : after.getRequested().getDependencies()) {
+                    GroupArtifactVersion gav = after.getValues(dep.getGav());
+                    String group = gav.getGroupId();
+                    String artifact = gav.getArtifactId();
+                    String type = after.getValue(dep.getType());
+                    String classifier = after.getValue(dep.getClassifier());
+                    ResolvedManagedDependency managed = after.getManagedDependency(group, artifact, type, classifier);
+                    if (managed != null && managed.getBomGav() != null && gav.getVersion() != null &&
+                        (matchesTarget(gav) || matchesTarget(managed.getBomGav().asGroupArtifactVersion())) &&
+                        isConcreteVersion(gav.getVersion()) && isConcreteVersion(managed.getVersion()) &&
+                        new Version(gav.getVersion()).compareTo(new Version(managed.getVersion())) < 0) {
+                        managementDiagnostics.insertRow(ctx, new DependencyManagementDiagnostics.Row(path, null, PIN_BELOW_BOM,
+                                gav.withVersion(null).toString(), gav.getVersion(), managed.getBomGav().toString(), managed.getVersion(),
+                                "Review the direct version and remove the pin if this dependency should follow the BOM."));
+                    } else if (managed == null && gav.getVersion() == null) {
+                        ResolvedManagedDependency previous = before.getManagedDependency(group, artifact, type, classifier);
+                        if (previous != null && previous.getBomGav() != null) {
+                            managementDiagnostics.insertRow(ctx, new DependencyManagementDiagnostics.Row(path, null,
+                                    VERSIONLESS_DEPENDENCY_NO_LONGER_MANAGED, gav.withVersion(null).toString(), null,
+                                    previous.getBomGav().toString(), previous.getVersion(),
+                                    "The upgraded management no longer supplies a version. Declare a compatible version or import a BOM that manages it."));
+                        }
+                    }
+                }
+            }
+
+            private boolean matchesTarget(GroupArtifactVersion gav) {
+                return matchesGlob(gav.getGroupId(), groupId) && matchesGlob(gav.getArtifactId(), artifactId);
+            }
+
+            private boolean isConcreteVersion(@Nullable String version) {
+                return version != null && !isProperty(version) && !version.startsWith("[") && !version.startsWith("(") &&
+                       !"LATEST".equals(version) && !"RELEASE".equals(version);
             }
 
             @Override
@@ -542,7 +593,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                 ResolvedGroupArtifactVersion bom = dm.getBomGav();
                                 if (Objects.equals(group, bom.getGroupId()) &&
                                     Objects.equals(artifactId, bom.getArtifactId())) {
-                                    return upgradeVersion(ctx, t, requireNonNull(dm.getRequestedBom()).getVersion(), bom.getGroupId(), bom.getArtifactId(), bom.getVersion());
+                                    String selected = findNewerVersion(bom.getGroupId(), bom.getArtifactId(), bom.getVersion(), ctx);
+                                    if (selected != null) {
+                                        checkBomResolution(bom.asGroupArtifactVersion().withVersion(selected), ctx);
+                                    }
+                                    return changeVersion(t, requireNonNull(dm.getRequestedBom()).getVersion(), selected);
                                 }
                             }
                         }
@@ -569,7 +624,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             public @Nullable TreeVisitor<Xml, ExecutionContext> upgradeVersion(ExecutionContext ctx, Xml.Tag tag, @Nullable String requestedVersion, String groupId, String artifactId, String version2) throws MavenDownloadingException {
-                String newerVersion = findNewerVersion(groupId, artifactId, version2, ctx);
+                return changeVersion(tag, requestedVersion, findNewerVersion(groupId, artifactId, version2, ctx));
+            }
+
+            private @Nullable TreeVisitor<Xml, ExecutionContext> changeVersion(Xml.Tag tag, @Nullable String requestedVersion, @Nullable String newerVersion) {
                 if (newerVersion == null) {
                     return null;
                 } else if (isProperty(requestedVersion)) {
@@ -583,6 +641,23 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     }
                 }
                 return null;
+            }
+
+            private void checkBomResolution(GroupArtifactVersion bom, ExecutionContext ctx) {
+                MavenResolutionResult mrr = getResolutionResult();
+                ResolvedPom pom = mrr.getPom();
+                MavenPomDownloader downloader = new MavenPomDownloader(mrr.getProjectPoms(), ctx,
+                        MavenExecutionContextView.view(ctx).effectiveSettings(mrr), mrr.getActiveProfiles());
+                try {
+                    downloader.download(bom, null, pom, pom.getRepositories())
+                            .resolve(mrr.getActiveProfiles(), downloader, ctx);
+                } catch (MavenDownloadingException e) {
+                    String path = pom.getRequested().getSourcePath() == null ? "pom.xml" : pom.getRequested().getSourcePath().toString();
+                    managementDiagnostics.insertRow(ctx, new DependencyManagementDiagnostics.Row(path, null, BOM_UNRESOLVABLE,
+                            null, null, bom.toString(), null,
+                            "Could not resolve BOM POM dependency " + e.getFailedOn() +
+                            ". Verify the BOM version and effective repositories."));
+                }
             }
 
             private @Nullable String findNewerVersion(String groupId, String artifactId, String version, ExecutionContext ctx)

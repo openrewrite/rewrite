@@ -40,6 +40,7 @@ import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.table.DependencyManagementDiagnostics;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.properties.PropertiesVisitor;
@@ -64,6 +65,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
     @EqualsAndHashCode.Exclude
     MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
+
+    @EqualsAndHashCode.Exclude
+    transient DependencyManagementDiagnostics managementDiagnostics = new DependencyManagementDiagnostics(this);
 
     @Option(displayName = "Group",
             description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
@@ -614,6 +618,15 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                             t = Markup.warn(t, e);
                         }
                     }
+                    if (updateGradle.isAcceptable(sf, ctx)) {
+                        GradleProject before = sf.getMarkers().findFirst(GradleProject.class).orElse(null);
+                        GradleProject after = t.getMarkers().findFirst(GradleProject.class).orElse(null);
+                        if (before != null && after != null) {
+                            new GradleBomDiagnostics(managementDiagnostics, new DependencyMatcher(groupId, artifactId, null))
+                                    .reportConfigurations(sf, before, after, ctx);
+                        }
+                    }
+
                     if (updateGradle.noLongerManaged != null) {
                         for (GroupArtifact ga : updateGradle.noLongerManaged) {
                             doAfterVisit(new AddExplicitDependencyVersion(ga.getGroupId(), ga.getArtifactId()));
@@ -1187,6 +1200,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 m = multiDependency.map(dep -> {
                     if (!scope.includes(dep)) {
                         return dep.getTree();
+                    }
+                    if (!dep.isPlatform() && gradleProject != null) {
+                        new GradleBomDiagnostics(managementDiagnostics, dependencyMatcher).reportLibraryDeclaration(
+                                getCursor().firstEnclosingOrThrow(SourceFile.class), dep, gradleProject.getMavenRepositories(), ctx);
                     }
                     Object scanResult = acc.gaToNewVersion.get(new GroupArtifact(dep.getGroupId(), dep.getArtifactId()));
                     if (scanResult instanceof Exception) {

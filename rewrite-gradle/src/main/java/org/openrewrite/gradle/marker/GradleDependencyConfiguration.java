@@ -752,6 +752,26 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
      * @param maybeContainsBoms a list of dependencies. Those that are marked with an org.gradle.category indicating
      *                          they are to be treated as BOMs are considered and the rest ignored.
      */
+    /**
+     * Resolve BOM imports and dependency constraints using the same management model as direct dependency resolution.
+     */
+    public ResolvedPom resolveDependencyManagement(List<MavenRepository> repositories, ExecutionContext ctx)
+            throws MavenDownloadingException {
+        MavenPomDownloader downloader = new MavenPomDownloader(ctx);
+        List<Dependency> platformDependencies = new ArrayList<>();
+        for (Dependency dependency : requested) {
+            if (dependency.findAttribute(Category.class).filter(Category::isBom).isPresent()) {
+                platformDependencies.add(withConcreteVersion(dependency, downloader, repositories));
+            }
+        }
+        return Pom.builder()
+                .gav(new ResolvedGroupArtifactVersion(null, "org.openrewrite", "gradle-dependency-management", "1", null))
+                .repositories(repositories)
+                .dependencyManagement(managedFrom(platformDependencies))
+                .build()
+                .resolve(emptyList(), downloader, ctx);
+    }
+
     private List<ManagedDependency> managedFrom(List<Dependency> maybeContainsBoms) {
         List<GradleDependencyConstraint> allConstraints = getAllConstraints();
         List<ManagedDependency> managed = new ArrayList<>(allConstraints.size() + maybeContainsBoms.size());
