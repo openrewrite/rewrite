@@ -32,6 +32,7 @@ import org.openrewrite.java.internal.JavaTypeFactory
 import org.openrewrite.java.tree.{Flag, JavaType, TypeUtils}
 import org.openrewrite.scala.tree.Union
 
+import java.nio.file.{Path, Paths}
 import java.util
 import java.util.{ArrayList, Collections, IdentityHashMap}
 import scala.collection.mutable
@@ -856,11 +857,25 @@ class ScalaTypeMapping(typeFactory: JavaTypeFactory, typedTree: tpd.Tree,
       })
   }
 
+  /**
+   * The path of the input that declares the class, which the compiler read from one of the sources of its run, or
+   * null for a class it read from the classpath. The run names each source by its input's path.
+   */
+  private def sourcePath(sym: Symbol): Path =
+    try {
+      if (ctx.run != null && sym.isDefinedInCurrentRun) {
+        val file = sym.associatedFile
+        if (file == null) null else Paths.get(file.path)
+      } else null
+    } catch {
+      case NonFatal(_) => null
+    }
+
   def mapClassType(symbol: Symbol, fqn: String): JavaType.FullyQualified = {
     // `scala.Any` shares this key but is abstract, so `java.lang.Object` is described by Dotty's `Object`.
     val isObject = fqn == "java.lang.Object"
     val sym = if (isObject) ctx.definitions.ObjectClass else javaClassOfStatics(symbol)
-    typeFactory.computeClass(fqn, 0L, JavaType.FullyQualified.Kind.Class, (clazz: JavaType.Class) => {
+    typeFactory.computeClass(fqn, 0L, JavaType.FullyQualified.Kind.Class, sourcePath(sym), (clazz: JavaType.Class) => {
       // Only a class the cache lacks pays for its flags and kind. They are set before the members,
       // which may lead back to this class and read its kind.
       val kind = if (sym.is(Flags.JavaAnnotation)) JavaType.FullyQualified.Kind.Annotation
