@@ -20,6 +20,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.Semver;
@@ -169,7 +170,20 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
         if (newVersion == null) {
-            return TreeVisitor.noop();
+            return new MavenIsoVisitor<ExecutionContext>() {
+                @Override
+                public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
+                    ResolvedPom pom = getResolutionResult().getPom();
+                    for (ManagedDependency managed : pom.getRequested().getDependencyManagement()) {
+                        if (managed instanceof ManagedDependency.Defined &&
+                                matchesGlob(pom.getValue(managed.getGroupId()), oldGroupId) &&
+                                matchesGlob(pom.getValue(managed.getArtifactId()), oldArtifactId)) {
+                            acc.getProjectManagedOldDependencies().add(managed);
+                        }
+                    }
+                    return document;
+                }
+            };
         }
         final VersionComparator versionComparator = Semver.validate(newVersion, versionPattern).getValue();
         if (versionComparator == null) {
@@ -284,6 +298,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
             private List<ResolvedDependency> existingOldDirectDependencies = new ArrayList<>();
             private final boolean configuredToOverrideManagedVersion = overrideManagedVersion != null && overrideManagedVersion; // False by default
             private final boolean configuredToChangeManagedDependency = changeManagedDependency == null || changeManagedDependency;  // True by default
+            private boolean keptOldDependency;
 
             @Override
             public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
@@ -306,7 +321,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                     doAfterVisit(new MavenVisitor<ExecutionContext>() {
                         @Override
                         public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
-                            if (Boolean.FALSE.equals(changePluginDependencies) && isPluginDependencyTag()) {
+                            if (keptOldDependency || (Boolean.FALSE.equals(changePluginDependencies) && isPluginDependencyTag())) {
                                 return tag;
                             }
                             Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
@@ -386,6 +401,14 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                         String currentVersionValue = t.getChildValue("version").orElse(null);
                         if (isImplicitlyDefinedVersionProperty(currentVersionValue)) {
                             return t;
+                        }
+                    } else if (isOldDependencyTag && !t.getChild("version").isPresent()) {
+                        ResolvedManagedDependency managed = findManagedDependency(t);
+                        if (managed != null && !isManagedAfterRename(managed)) {
+                            keptOldDependency = true;
+                            return isGlobPattern() ? t : Markup.warn(t, new IllegalStateException(String.format(
+                                    "Not changed to %s:%s, as nothing manages its version and no newVersion is set",
+                                    effectiveNewGroupId, effectiveNewArtifactId)));
                         }
                     }
 
@@ -551,6 +574,18 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 return managedScope == null || dependencyScope == managedScope || dependencyScope.isInClasspathOf(managedScope);
             }
 
+            // ChangeManagedDependencyGroupIdAndArtifactId renames the management too, when this repository declares it
+            private boolean isManagedAfterRename(ResolvedManagedDependency managed) {
+                if (getResolutionResult().getPom().getManagedDependency(renamedGroupId(managed.getGroupId()),
+                        renamedArtifactId(managed.getArtifactId()), managed.getType(), managed.getClassifier()) != null) {
+                    return true;
+                }
+                if (!configuredToChangeManagedDependency) {
+                    return false;
+                }
+                return acc.getProjectManagedOldDependencies().contains(managed.getRequested());
+            }
+
             private boolean canAffectManagedDependency(MavenResolutionResult result, Scope scope, String groupId, String artifactId) {
                 // We're only going to be able to affect managed dependencies that are either direct or are brought in as direct via a local parent
                 // `ChangeManagedDependencyGroupIdAndArtifactId` cannot manipulate BOM imported managed dependencies nor direct dependencies from remote parents
@@ -618,6 +653,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
     @Value
     public static class Accumulator {
         Set<PomProperty> pomProperties = new HashSet<>();
+        Set<ManagedDependency> projectManagedOldDependencies = new HashSet<>();
     }
 
     @Value
