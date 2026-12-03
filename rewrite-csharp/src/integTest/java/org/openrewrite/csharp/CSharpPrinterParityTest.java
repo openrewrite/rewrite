@@ -1097,6 +1097,11 @@ class CSharpPrinterParityTest {
                 ref int y = ref Find();
                 const int Limit = 10;
                 Local(1);
+                scoped Span<int> span = stackalloc int[2];
+                scoped ref int z = ref y;
+                using scoped var r = Open();
+                for (scoped ref int i = ref y; i < Limit; i++) { }
+                foreach (scoped ref int item in span) { }
             }
         }
         """,

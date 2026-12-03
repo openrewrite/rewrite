@@ -4140,7 +4140,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         if (node.Declaration != null)
         {
             var declPrefix = ExtractPrefix(node.Declaration);
-            var typeExpr = VisitType(node.Declaration.Type);
+            var modifiers = new List<Modifier>();
+            var typeExpr = VisitDeclarationType(node.Declaration.Type, modifiers);
             var variables = new List<JRightPadded<NamedVariable>>();
 
             for (int i = 0; i < node.Declaration.Variables.Count; i++)
@@ -4178,7 +4179,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 variables.Add(new JRightPadded<NamedVariable>(namedVar, afterSpace, Markers.Empty));
             }
 
-            var varDecl = new VariableDeclarations(Tree.RandomId(), declPrefix, Markers.Empty, [], [], typeExpr, null, [], variables);
+            var varDecl = new VariableDeclarations(Tree.RandomId(), declPrefix, Markers.Empty, [], modifiers, typeExpr, null, [], variables);
             init.Add(new JRightPadded<Statement>(varDecl, Space.Empty, Markers.Empty));
         }
         else
@@ -4313,7 +4314,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         _cursor = node.OpenParenToken.Span.End;
 
         // Parse variable declaration
-        var typeExpr = VisitType(node.Type);
+        var modifiers = new List<Modifier>();
+        var typeExpr = VisitDeclarationType(node.Type, modifiers);
         var namePrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
         var foreachVarType = _typeMapping?.VariableType(node);
@@ -4323,7 +4325,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             Tree.RandomId(),
             Space.Empty,
             Markers.Empty,
-            [], [], typeExpr, null, [],
+            [], modifiers, typeExpr, null, [],
             [new JRightPadded<NamedVariable>(namedVar, Space.Empty, Markers.Empty)]
         );
 
@@ -8147,7 +8149,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // overwrite with the statement-level prefix.
 
         // Parse the type
-        var typeExpr = VisitType(node.Type);
+        var modifiers = new List<Modifier>();
+        var typeExpr = VisitDeclarationType(node.Type, modifiers);
 
         // Parse variables
         var variables = new List<JRightPadded<NamedVariable>>();
@@ -8220,12 +8223,29 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             Space.Empty,
             Markers.Empty,
             [],
-            [],
+            modifiers,
             typeExpr,
             null,
             [],
             variables
         );
+    }
+
+    /// <summary>
+    /// Visits the type of a local, of a <c>for</c>, <c>foreach</c> or <c>using</c> variable. Roslyn makes the
+    /// <c>scoped</c> of <c>scoped Span&lt;byte&gt; buffer</c> part of the type, but it is a modifier of the
+    /// declaration, as it is of a parameter, so it is added to <paramref name="modifiers"/>.
+    /// </summary>
+    private TypeTree? VisitDeclarationType(TypeSyntax type, List<Modifier> modifiers)
+    {
+        if (type is ScopedTypeSyntax scoped)
+        {
+            var scopedPrefix = ExtractSpaceBefore(scoped.ScopedKeyword);
+            _cursor = scoped.ScopedKeyword.Span.End;
+            modifiers.Add(CreateModifier(scopedPrefix, scoped.ScopedKeyword));
+            type = scoped.Type;
+        }
+        return VisitType(type);
     }
 
     public override J VisitLocalDeclarationStatement(LocalDeclarationStatementSyntax node)
@@ -8262,8 +8282,9 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         _pendingSemicolonSpace = ExtractSpaceBefore(node.SemicolonToken);
         _cursor = node.SemicolonToken.Span.End;
 
-        // Merge modifiers and prefix from the statement level into the VariableDeclarations
-        return varDecl.WithPrefix(prefix).WithModifiers(modifiers);
+        // Merge modifiers and prefix from the statement level into the VariableDeclarations,
+        // ahead of the declaration's own scoped
+        return varDecl.WithPrefix(prefix).WithModifiers([.. modifiers, .. varDecl.Modifiers]);
     }
 
     public override J VisitFieldDeclaration(FieldDeclarationSyntax node)
@@ -8906,9 +8927,9 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (type is ScopedTypeSyntax scopedType)
         {
-            // 'scoped' is a modifier on the enclosing declaration, not a type wrapper.
-            // We advance past the keyword and recurse on the inner type.
-            // The 'scoped' modifier is handled at the parameter/variable declaration level.
+            // 'scoped' is a modifier on the enclosing declaration, not a type wrapper: a parameter's is
+            // among its modifiers, and VisitDeclarationType makes a local's one. Only a declaration
+            // expression, as in 'out scoped Span<int> s', reaches here, and it has no modifiers to keep it.
             _cursor = scopedType.ScopedKeyword.Span.End;
             return VisitType(scopedType.Type);
         }
@@ -10077,7 +10098,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         if (node.Declaration != null)
         {
             var declPrefix = ExtractPrefix(node.Declaration);
-            var typeExpr = VisitType(node.Declaration.Type);
+            var modifiers = new List<Modifier>();
+            var typeExpr = VisitDeclarationType(node.Declaration.Type, modifiers);
 
             var variables = new List<JRightPadded<NamedVariable>>();
             for (int i = 0; i < node.Declaration.Variables.Count; i++)
@@ -10115,7 +10137,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 variables.Add(new JRightPadded<NamedVariable>(namedVar, afterSpace, Markers.Empty));
             }
 
-            var varDecl = new VariableDeclarations(Tree.RandomId(), declPrefix, Markers.Empty, [], [], typeExpr, null, [], variables);
+            var varDecl = new VariableDeclarations(Tree.RandomId(), declPrefix, Markers.Empty, [], modifiers, typeExpr, null, [], variables);
             innerExpr = AsExpression(varDecl);
         }
         else
