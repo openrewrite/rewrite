@@ -41,12 +41,7 @@ public final class PackageNameUtils {
      * @return the dotted package name
      */
     public static String getPackageName(J.Package pkg) {
-        StringBuilder name = new StringBuilder();
-        if (appendName(pkg.getExpression(), name)) {
-            return name.toString();
-        }
-        // Fallback for an unexpected expression shape (e.g. J.Unknown in unparseable source).
-        return packageNameByPrinting(pkg.getExpression());
+        return getName(pkg.getExpression());
     }
 
     /**
@@ -99,7 +94,7 @@ public final class PackageNameUtils {
             return sb.toString();
         }
         // Fallback for an unexpected expression shape (e.g. J.Unknown in unparseable source).
-        return packageNameByPrinting(name);
+        return nameByPrinting(name);
     }
 
     /**
@@ -134,8 +129,7 @@ public final class PackageNameUtils {
         return NO_MATCH;
     }
 
-    @SuppressWarnings("deprecation")
-    private static String packageNameByPrinting(Expression expression) {
+    private static String nameByPrinting(Expression expression) {
         return expression.printTrimmed(new JavaPrinter<>()).replaceAll("\\s", "");
     }
 }
