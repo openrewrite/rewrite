@@ -1789,7 +1789,33 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     conflicts.add(ga);
                 }
             }
-            return configuration.withRequested(updated).markForReResolution(repositories, ctx, conflicts);
+            GradleDependencyConfiguration result = configuration.withRequested(updated).markForReResolution(repositories, ctx);
+            if (conflicts.isEmpty()) {
+                return result;
+            }
+            // Only competing edited requests need eager resolution. Keep requests intact and select one
+            // resolved direct version through existing marker APIs, including on an older bundle host.
+            List<ResolvedDependency> selected = new ArrayList<>();
+            Map<List<@Nullable String>, Integer> positions = new HashMap<>();
+            for (ResolvedDependency dependency : result.getDirectResolved()) {
+                if (!conflicts.contains(dependency.getGav().asGroupArtifact())) {
+                    selected.add(dependency);
+                    continue;
+                }
+                List<@Nullable String> key = Arrays.asList(dependency.getGroupId(), dependency.getArtifactId(),
+                        dependency.getType(), dependency.getClassifier());
+                Integer position = positions.putIfAbsent(key, selected.size());
+                if (position == null) {
+                    selected.add(dependency);
+                } else {
+                    ResolvedDependency previous = selected.get(position);
+                    if (Semver.isVersion(previous.getVersion()) && Semver.isVersion(dependency.getVersion()) &&
+                            !Objects.equals(Semver.max(previous.getVersion(), dependency.getVersion()), previous.getVersion())) {
+                        selected.set(position, dependency);
+                    }
+                }
+            }
+            return result.withDirectResolved(selected);
         }
 
         private boolean preservesPlatformManagement(GradleDependency platform, String newVersion,

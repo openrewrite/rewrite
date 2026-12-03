@@ -240,7 +240,7 @@ final class SpringBomDiagnostics {
             GradleDependencyConfiguration configuration = project.getConfiguration(request.configuration);
             if (configuration != null && hasNativeManagement(configuration, request.ga)) {
                 try {
-                    if (configuration.resolveDependencyManagement(repositories, ctx)
+                    if (GradleDependencyManagement.resolve(configuration, repositories, ctx)
                             .getManagedVersion(request.ga.getGroupId(), request.ga.getArtifactId(), null, null) != null) {
                         continue;
                     }

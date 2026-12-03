@@ -100,7 +100,7 @@ final class GradleBomDiagnostics {
     private @Nullable ResolvedPom resolve(String path, GradleDependencyConfiguration configuration,
                                            List<MavenRepository> repositories, ExecutionContext ctx) {
         try {
-            return configuration.resolveDependencyManagement(repositories, ctx);
+            return GradleDependencyManagement.resolve(configuration, repositories, ctx);
         } catch (MavenDownloadingException e) {
             table.insertRow(ctx, new DependencyManagementDiagnostics.Row(path, configuration.getName(), BOM_UNRESOLVABLE,
                     null, null, e.getRoot().toString(), null,

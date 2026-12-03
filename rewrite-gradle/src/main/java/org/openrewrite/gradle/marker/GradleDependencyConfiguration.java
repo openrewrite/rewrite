@@ -202,19 +202,9 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
         resolutionContext.markForReResolution(repositories, ctx);
         return this;
     }
-    /**
-     * Re-resolve requests and retain the selected direct version where an edit introduced competing requests.
-     */
-    public GradleDependencyConfiguration markForReResolution(List<MavenRepository> repositories, ExecutionContext ctx,
-                                                             Set<GroupArtifact> competingRequests) {
-        resolutionContext.competingRequests = competingRequests;
-        return markForReResolution(repositories, ctx);
-    }
-
     private class LazyResolutionContext {
         private boolean resolveRequired;
         private boolean transitivesResolved;
-        private Set<GroupArtifact> competingRequests = emptySet();
         private @Nullable List<MavenRepository> repositories;
         private @Nullable ExecutionContext ctx;
         private @Nullable List<ResolvedDependency> resolved;
@@ -332,24 +322,6 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
                             newResolved.add(maybeOriginal);
                         }
                     }
-                }
-                if (!competingRequests.isEmpty()) {
-                    List<ResolvedDependency> selected = new ArrayList<>(newResolved.size());
-                    Map<List<@Nullable String>, Integer> positions = new HashMap<>();
-                    for (ResolvedDependency dep : newResolved) {
-                        if (!competingRequests.contains(dep.getGav().asGroupArtifact())) {
-                            selected.add(dep);
-                            continue;
-                        }
-                        List<@Nullable String> key = Arrays.asList(dep.getGroupId(), dep.getArtifactId(), dep.getType(), dep.getClassifier());
-                        Integer position = positions.putIfAbsent(key, selected.size());
-                        if (position == null) {
-                            selected.add(dep);
-                        } else {
-                            selected.set(position, newer(selected.get(position), dep));
-                        }
-                    }
-                    newResolved = selected;
                 }
                 unsafeSetDirectResolved(newResolved);
                 resolved = null;
@@ -774,29 +746,11 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
     }
 
     /**
-     * Resolve BOM imports and dependency constraints using the same management model as direct dependency resolution.
-     */
-    public ResolvedPom resolveDependencyManagement(List<MavenRepository> repositories, ExecutionContext ctx)
-            throws MavenDownloadingException {
-        MavenPomDownloader downloader = new MavenPomDownloader(ctx);
-        List<Dependency> platformDependencies = new ArrayList<>();
-        for (Dependency dependency : requested) {
-            if (dependency.findAttribute(Category.class).filter(Category::isBom).isPresent()) {
-                platformDependencies.add(withConcreteVersion(dependency, downloader, repositories));
-            }
-        }
-        return Pom.builder()
-                .gav(new ResolvedGroupArtifactVersion(null, "org.openrewrite", "gradle-dependency-management", "1", null))
-                .repositories(repositories)
-                .dependencyManagement(managedFrom(platformDependencies))
-                .build()
-                .resolve(emptyList(), downloader, ctx);
-    }
-
-    /**
-     * Combines this configuration's constraints with the BOMs in the provided dependencies to approximate their management.
+     * Combines the constraints applicable to this configuration with any BOMs found in the provided list of dependencies
+     * to produce a list of managed dependencies which approximately represents all the relevant versions.
      *
-     * @param maybeContainsBoms dependencies whose BOM category identifies platform imports
+     * @param maybeContainsBoms a list of dependencies. Those that are marked with an org.gradle.category indicating
+     *                          they are to be treated as BOMs are considered and the rest ignored.
      */
     private List<ManagedDependency> managedFrom(List<Dependency> maybeContainsBoms) {
         List<GradleDependencyConstraint> allConstraints = getAllConstraints();
