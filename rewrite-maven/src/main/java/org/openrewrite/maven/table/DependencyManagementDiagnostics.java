@@ -33,7 +33,8 @@ public class DependencyManagementDiagnostics extends DataTable<DependencyManagem
         PIN_BELOW_BOM,
         VERSIONLESS_DEPENDENCY_NO_LONGER_MANAGED,
         BOM_UNRESOLVABLE,
-        BOM_DECLARED_AS_LIBRARY
+        BOM_DECLARED_AS_LIBRARY,
+        SPRING_BOM_MANAGEMENT_UNKNOWN
     }
 
     @Value
@@ -56,7 +57,8 @@ public class DependencyManagementDiagnostics extends DataTable<DependencyManagem
         @Nullable
         String declaredVersion;
 
-        @Column(displayName = "BOM", description = "The BOM coordinate and version involved in this finding.")
+        @Column(displayName = "BOM", description = "The BOM coordinate and version involved in this finding, when known.")
+        @Nullable
         String bom;
 
         @Column(displayName = "Managed version", description = "The version supplied by the BOM, prior to the upgrade for a lost version.")
