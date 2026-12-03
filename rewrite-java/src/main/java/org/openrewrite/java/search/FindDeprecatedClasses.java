@@ -24,6 +24,7 @@ import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.TypeMatcher;
 import org.openrewrite.java.service.AnnotationService;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.NameTree;
 import org.openrewrite.java.tree.TypeUtils;
@@ -75,18 +76,21 @@ public class FindDeprecatedClasses extends Recipe {
 
         TreeVisitor<?, ExecutionContext> precondition = new JavaIsoVisitor<ExecutionContext>() {
             @Override
-            public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
-                for (JavaType javaType : cu.getTypesInUse().getTypesInUse()) {
-                    JavaType.FullyQualified fqn = TypeUtils.asFullyQualified(javaType);
-                    if (fqn != null && (typeMatcher == null || typeMatcher.matches(fqn))) {
-                        for (JavaType.FullyQualified annotation : fqn.getAnnotations()) {
-                            if (TypeUtils.isOfClassType(annotation, "java.lang.Deprecated")) {
-                                return SearchResult.found(cu);
+            public J visit(@Nullable Tree tree, ExecutionContext ctx) {
+                if (tree instanceof JavaSourceFile) {
+                    JavaSourceFile cu = (JavaSourceFile) tree;
+                    for (JavaType javaType : cu.getTypesInUse().getTypesInUse()) {
+                        JavaType.FullyQualified fqn = TypeUtils.asFullyQualified(javaType);
+                        if (fqn != null && (typeMatcher == null || typeMatcher.matches(fqn))) {
+                            for (JavaType.FullyQualified annotation : fqn.getAnnotations()) {
+                                if (TypeUtils.isOfClassType(annotation, "java.lang.Deprecated")) {
+                                    return SearchResult.found(cu);
+                                }
                             }
                         }
                     }
                 }
-                return cu;
+                return (J) tree;
             }
         };
 
