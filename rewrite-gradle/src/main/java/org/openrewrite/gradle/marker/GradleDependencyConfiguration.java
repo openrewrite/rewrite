@@ -202,9 +202,19 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
         resolutionContext.markForReResolution(repositories, ctx);
         return this;
     }
+    /**
+     * Re-resolve requests and retain the selected direct version where an edit introduced competing requests.
+     */
+    public GradleDependencyConfiguration markForReResolution(List<MavenRepository> repositories, ExecutionContext ctx,
+                                                             Set<GroupArtifact> competingRequests) {
+        resolutionContext.competingRequests = competingRequests;
+        return markForReResolution(repositories, ctx);
+    }
+
     private class LazyResolutionContext {
         private boolean resolveRequired;
         private boolean transitivesResolved;
+        private Set<GroupArtifact> competingRequests = emptySet();
         private @Nullable List<MavenRepository> repositories;
         private @Nullable ExecutionContext ctx;
         private @Nullable List<ResolvedDependency> resolved;
@@ -322,6 +332,24 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
                             newResolved.add(maybeOriginal);
                         }
                     }
+                }
+                if (!competingRequests.isEmpty()) {
+                    List<ResolvedDependency> selected = new ArrayList<>(newResolved.size());
+                    Map<List<@Nullable String>, Integer> positions = new HashMap<>();
+                    for (ResolvedDependency dep : newResolved) {
+                        if (!competingRequests.contains(dep.getGav().asGroupArtifact())) {
+                            selected.add(dep);
+                            continue;
+                        }
+                        List<@Nullable String> key = Arrays.asList(dep.getGroupId(), dep.getArtifactId(), dep.getType(), dep.getClassifier());
+                        Integer position = positions.putIfAbsent(key, selected.size());
+                        if (position == null) {
+                            selected.add(dep);
+                        } else {
+                            selected.set(position, newer(selected.get(position), dep));
+                        }
+                    }
+                    newResolved = selected;
                 }
                 unsafeSetDirectResolved(newResolved);
                 resolved = null;
