@@ -38,6 +38,45 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class RubyParserTest {
 
+    @ParameterizedTest
+    @ValueSource(chars = {'\0', '\4', '\32'})
+    void preservesIgnoredSourceAfterControlCharacter(char terminator) {
+        String source = """
+          puts :before
+          %cignored = %s
+          """.formatted(terminator, "[".repeat(80));
+        SourceFile parsed = parse(source);
+        assertThat(parsed).isInstanceOfSatisfying(Rb.CompilationUnit.class, cu -> {
+            assertThat(cu.getStatements()).hasSize(1);
+            assertThat(cu.getDataSection()).isNull();
+        });
+        assertThat(parsed.printAll()).isEqualTo(source);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UTF-16BE", "UTF-16LE"})
+    void preservesIgnoredUtf16SourceWithoutBom(String encoding) {
+        byte[] bytes = "# comment\nputs :ignored\n".getBytes(Charset.forName(encoding));
+        SourceFile parsed = parseEncoding(bytes, new InMemoryExecutionContext(t -> {}));
+        assertThat(parsed).isInstanceOfSatisfying(Rb.CompilationUnit.class, cu ->
+          assertThat(cu.getStatements()).isEmpty());
+        assertThat(parsed.printAllAsBytes()).isEqualTo(bytes);
+    }
+
+    @ParameterizedTest
+    @ValueSource(chars = {'\0', '\4', '\32'})
+    void controlsInsideStringsAndCommentsDoNotEndSource(char control) {
+        String source = """
+          value = "%c"
+          # comment %c continues
+          puts value
+          """.formatted(control, control);
+        SourceFile parsed = parse(source);
+        assertThat(parsed).isInstanceOfSatisfying(Rb.CompilationUnit.class, cu ->
+          assertThat(cu.getStatements()).hasSize(2));
+        assertThat(parsed.printAll()).isEqualTo(source);
+    }
+
     @Test
     void sourcePathIsRelativeToTheRoot() {
         Path root = Paths.get("/repo");
