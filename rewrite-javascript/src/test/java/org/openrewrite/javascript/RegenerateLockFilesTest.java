@@ -34,6 +34,7 @@ import org.openrewrite.json.ChangeValue;
 import org.openrewrite.json.DeleteKey;
 import org.openrewrite.json.JsonParser;
 import org.openrewrite.json.tree.Json;
+import org.openrewrite.marker.Markup;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.text.PlainText;
@@ -392,6 +393,89 @@ class RegenerateLockFilesTest implements RewriteTest {
     }
 
     @Test
+    void leavesManifestAndLockAsTheyAreWhenRegenerationFails() {
+        // given
+        String manifest = """
+                {
+                  "name": "app",
+                  "version": "1.0.0",
+                  "dependencies": {
+                    "is-number": "^7.0.0"
+                  }
+                }
+                """;
+        String lock = """
+                {
+                  "name": "app",
+                  "version": "1.0.0",
+                  "lockfileVersion": 3,
+                  "requires": true,
+                  "packages": {
+                    "": {
+                      "name": "app",
+                      "version": "1.0.0",
+                      "dependencies": {
+                        "is-number": "^7.0.0"
+                      }
+                    },
+                    "node_modules/is-number": {
+                      "version": "7.0.0",
+                      "resolved": "https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz",
+                      "integrity": "sha512-41Cifkg6e8TylSpdtTpeLVMqvSBEVzTttHvERD741+pnZ8ANv0004MRL43QKPDlK9cGvNp6NZWZUBlbGXYxxng==",
+                      "license": "MIT",
+                      "engines": {
+                        "node": ">=0.12.0"
+                      }
+                    }
+                  }
+                }
+                """;
+        Json.Document doc = (Json.Document) JsonParser.builder().build().parse(ctx, manifest).findFirst()
+                .orElseThrow();
+        doc = doc.withSourcePath(Paths.get("package.json"))
+                .withMarkers(doc.getMarkers().add(markerOf(PackageManager.Npm, doc)));
+        SourceFile parsedLock = JsonParser.builder().build().parse(ctx, lock).findFirst().orElseThrow()
+                .withSourcePath(Paths.get("package-lock.json"));
+
+        // when
+        RecipeRun run = new CompositeRecipe(Arrays.asList(
+                new ChangeValue("$.dependencies.is-number", "\"^8.0.0\""), new RegenerateLockFiles()))
+                .run(new InMemoryLargeSourceSet(Arrays.asList(doc, parsedLock)), ctx);
+
+        // then
+        Map<String, SourceFile> written = new HashMap<>();
+        for (Result result : run.getChangeset().getAllResults()) {
+            SourceFile after = Objects.requireNonNull(result.getAfter());
+            written.put(after.getSourcePath().toString(), after);
+        }
+        String detail = "npm rejects this edit (E404): 404 Not Found - GET https://registry.npmjs.org/is-number - " +
+                        "Not found";
+        assertThat(run.getDataTableRows(NodeLockRegenerationFailures.class)).containsExactly(
+                new NodeLockRegenerationFailures.Row("package.json", "is-number", "PM_REJECTS", "PACKAGE_NOT_FOUND",
+                        detail));
+        SourceFile manifestAfter = written.get("package.json");
+        assertThat(manifestAfter.getMarkers().findAll(Markup.Warn.class)).extracting(Markup::getMessage)
+                .containsExactly("lock regeneration failed; dependency edits were not made: " + detail);
+        assertThat(withoutWarnings(manifestAfter).printAll())
+                .isEqualTo(manifest.replace("^7.0.0", "^8.0.0"));
+        assertThat(PackageJsonHelper.lockedFields(manifestAfter.getMarkers().findFirst(NodeResolutionResult.class)
+                .orElseThrow()).get("dependencies")).isEqualTo(Map.of("is-number", "^7.0.0"));
+        assertThat(withoutWarnings(written.get("package-lock.json")).printAll()).isEqualTo(lock);
+
+        // when
+        RecipeRun rerun = new RegenerateLockFiles().run(new InMemoryLargeSourceSet(Arrays.asList(
+                withoutWarnings(manifestAfter), withoutWarnings(written.get("package-lock.json")))), ctx);
+
+        // then
+        assertThat(rerun.getChangeset().getAllResults()).extracting(Result::getAfter)
+                .filteredOn(after -> after != null && "package.json".equals(after.getSourcePath().toString()))
+                .singleElement()
+                .satisfies(after -> assertThat(after.getMarkers().findAll(Markup.Warn.class))
+                        .extracting(Markup::getMessage)
+                        .containsExactly("lock regeneration failed; dependency edits were not made: " + detail));
+    }
+
+    @Test
     void otherDependencyRecipeLeavingLockStaleKeepsMarkerInLineWithPackageJsonWithoutThisRecipe() {
         // given
         String manifest = """
@@ -514,6 +598,10 @@ class RegenerateLockFilesTest implements RewriteTest {
         assertThat(PackageJsonHelper.lockedFields(manifestAfter)).isEqualTo(PackageJsonHelper.lockedFields(
                 manifestAfter.getMarkers().findFirst(NodeResolutionResult.class).orElseThrow()));
         assertThat(written.get(lockPath).printAll()).isEqualTo(resource(fixture + "/after"));
+    }
+
+    private static SourceFile withoutWarnings(SourceFile sourceFile) {
+        return sourceFile.withMarkers(sourceFile.getMarkers().removeByType(Markup.Warn.class));
     }
 
     private static String lockFileOf(PackageManager pm) {
