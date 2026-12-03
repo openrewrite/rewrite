@@ -37,6 +37,7 @@ import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 import org.openrewrite.maven.tree.ResolvedPom;
 import org.openrewrite.properties.PropertiesParser;
+import org.openrewrite.maven.table.DependencyVersionDecisions;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.text.PlainTextParser;
@@ -65,6 +66,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void guavaCompileOnly() {
         rewriteRun(
+          spec -> spec.dataTableAsCsv("org.openrewrite.maven.table.DependencyVersionDecisions", """
+            sourcePath,groupId,artifactId,requestedVersion,currentVersion,targetVersion,versionOwner,outcome,reason
+            build.gradle,com.google.guava,guava,30.x,29.0-jre,30.1.1-jre,literal,changed,"version edited"
+            build.gradle,com.google.guava,guava,30.x,29.0-jre,30.1.1-jre,literal,changed,"version edited"
+            """),
           buildGradle(
             """
               plugins {
@@ -1231,6 +1237,13 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void upgradesVariablesDefinedInExtraProperties() {
         rewriteRun(
+          spec -> spec.dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).singleElement()
+                .satisfies(row -> {
+                    assertThat(row.getVersionOwner()).isEqualTo("property");
+                    assertThat(row.getOutcome()).isEqualTo("changed");
+                    assertThat(row.getCurrentVersion()).isEqualTo("29.0-jre");
+                    assertThat(row.getTargetVersion()).isEqualTo("30.1.1-jre");
+                })),
           buildGradle(
             """
               plugins {
@@ -1441,7 +1454,13 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void doesNotCorruptSharedGradleProperty() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)).dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).singleElement()
+                .satisfies(row -> {
+                    assertThat(row.getVersionOwner()).isEqualTo("gradle.properties");
+                    assertThat(row.getOutcome()).isEqualTo("changed");
+                    assertThat(row.getArtifactId()).isEqualTo("jackson-annotations");
+                    assertThat(row.getReason()).contains("detached");
+                })),
           properties(
             """
               jacksonVersion=2.17.3
@@ -1842,6 +1861,13 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     })
     void versionInPropertiesFile(String propertyNotation) {
         rewriteRun(
+          spec -> spec.dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).singleElement()
+                .satisfies(row -> {
+                    assertThat(row.getVersionOwner()).isEqualTo("gradle.properties");
+                    assertThat(row.getOutcome()).isEqualTo("changed");
+                    assertThat(row.getSourcePath()).isEqualTo("gradle.properties");
+                    assertThat(row.getTargetVersion()).isEqualTo("30.1.1-jre");
+                })),
           properties(
             """
               guavaVersion=29.0-jre
