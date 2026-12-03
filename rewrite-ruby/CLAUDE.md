@@ -52,8 +52,12 @@ case the source is read at a node offset rather than guessed:
   call with a block is a `J.MethodInvocation` marked `BracketCall`, with an actual
   `Rb.Block` or `Rb.BlockArgument` child; plain indexing remains `J.ArrayAccess`.
   A recipe renaming `[]` prints an ordinary method call instead of hiding the new name.
-- **The parentheses of `not(value)`** have no Prism node, unlike `not (value)`, so
-  they are read from the source into a `J.Parentheses` operand.
+- **Keyword operands keep their parentheses.** Prism models no node for the parentheses
+  of `not(value)` or `defined?(value)`, so they are read from the source into a
+  `J.Parentheses` operand. `not (value)` and the statement sequence in `defined? (x; y)`
+  already have a `ParenthesesNode` of their own.
+- **Optional rescue `then`** is an `ExplicitThen` marker on the body block, whose
+  prefix holds the space before the keyword.
 - **The `=` of an endless method**, found by peeking past the parameter list.
 - **The `begin` keyword.** The implicit begin of a `def`, block or class body spans the
   whole construct, so only a node starting at the cursor has a `begin` of its own.

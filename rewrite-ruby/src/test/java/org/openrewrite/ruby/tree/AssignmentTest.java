@@ -18,6 +18,7 @@ package org.openrewrite.ruby.tree;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.ExecutionContext;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.ruby.RubyIsoVisitor;
 import org.openrewrite.ruby.marker.Colon2;
@@ -28,6 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
+import static org.openrewrite.test.RewriteTest.toRecipe;
 
 public class AssignmentTest implements RewriteTest {
 
@@ -309,5 +311,50 @@ public class AssignmentTest implements RewriteTest {
     })
     void indexAssignment(String source) {
         rewriteRun(ruby(source + "\n"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "box::value = nil",
+      "box = obj; box :: value = 1",
+      "box.foo = box.Foo = box::baz = nil",
+      "box::value = old_api()",
+      "box::value = <<~TEXT\n  value\nTEXT",
+      "box.value = 1",
+      "box&.value = 1"
+    })
+    void attributeAssignmentSelectors(String source) {
+        rewriteRun(ruby(source + "\n"));
+    }
+
+    @Test
+    void editColonSeparatedAssignment() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+                  return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+              }
+
+              @Override
+              public J.FieldAccess visitFieldAccess(J.FieldAccess field, ExecutionContext ctx) {
+                  J.FieldAccess f = super.visitFieldAccess(field, ctx);
+                  return f.getSimpleName().equals("old") ? f.withName(f.getName().withSimpleName("updated")) : f;
+              }
+          })),
+          ruby(
+            """
+              box::old = old_api()
+              """,
+            """
+              box::updated = new_api()
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements().getFirst())
+              .isInstanceOfSatisfying(J.Assignment.class, assignment ->
+                assertThat(assignment.getVariable()).isInstanceOfSatisfying(J.FieldAccess.class,
+                  field -> assertThat(field.getMarkers().findFirst(Colon2.class)).isPresent())))
+          )
+        );
     }
 }
