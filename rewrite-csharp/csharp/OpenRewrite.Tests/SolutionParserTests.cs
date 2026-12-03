@@ -179,6 +179,59 @@ public class SolutionParserTests : IDisposable
         Assert.Equal(source, new CSharpPrinter<int>().Print(cu));
     }
 
+    [Fact]
+    public void AFileWithPreprocessorBranchesSharesTheProjectsTypes()
+    {
+        // given
+        var projectPath = WriteFile("Sample.csproj", "<Project />");
+        const string shape = "public class Shape { public int Area() => 1; }";
+        // A branch is attributed in a copy of the project's compilation that holds the branch's source
+        const string user = "class User\n{\n#if DEBUG\n    int M(Shape s) => s.Area();\n#else\n    int M(Shape s) => 0;\n#endif\n}\n";
+        var shapePath = WriteFile("Shape.cs", shape);
+        var userPath = WriteFile("User.cs", user);
+        using var workspace = new AdhocWorkspace();
+        var id = ProjectId.CreateNewId();
+        var solution = workspace.CurrentSolution.AddProject(ProjectInfo.Create(id, VersionStamp.Create(),
+                "Sample", "Sample", LanguageNames.CSharp, filePath: projectPath,
+                parseOptions: new CSharpParseOptions(LanguageVersion.Latest, preprocessorSymbols: ["DEBUG"]),
+                metadataReferences: [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]))
+            .AddDocument(DocumentId.CreateNewId(id), "Shape.cs", SourceText.From(shape), filePath: shapePath)
+            .AddDocument(DocumentId.CreateNewId(id), "User.cs", SourceText.From(user), filePath: userPath);
+
+        // when
+        var files = new SolutionParser().ParseProject(solution, projectPath, _tempDir);
+
+        // then the branch's call names the very method type Shape declares, not a copy of it
+        Assert.Equal(2, files.Count);
+        var shapeMethods = new MethodTypes();
+        shapeMethods.Visit(files[0], 0);
+        var userMethods = new MethodTypes();
+        userMethods.Visit(files[1], 0);
+        var area = Assert.Single(shapeMethods.Declared);
+        Assert.NotNull(area);
+        Assert.Same(area, Assert.Single(userMethods.Called));
+        var m = userMethods.Declared.Single(method => method != null)!;
+        Assert.Same(area.DeclaringType, Assert.Single(m.ParameterTypes!));
+    }
+
+    private sealed class MethodTypes : CSharpVisitor<int>
+    {
+        public readonly List<OpenRewrite.Java.JavaType.Method?> Declared = [];
+        public readonly List<OpenRewrite.Java.JavaType.Method?> Called = [];
+
+        public override OpenRewrite.Java.J VisitMethodDeclaration(OpenRewrite.Java.MethodDeclaration method, int p)
+        {
+            Declared.Add(method.MethodType);
+            return base.VisitMethodDeclaration(method, p);
+        }
+
+        public override OpenRewrite.Java.J VisitMethodInvocation(OpenRewrite.Java.MethodInvocation method, int p)
+        {
+            Called.Add(method.MethodType);
+            return base.VisitMethodInvocation(method, p);
+        }
+    }
+
     private string WriteFile(string relativePath, string content)
     {
         var fullPath = Path.Combine(_tempDir, relativePath);

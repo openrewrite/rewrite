@@ -32,6 +32,8 @@ public class CSharpParser
         SemanticModel? semanticModel = null, bool charsetBomMarked = false,
         Dictionary<ISymbol, JavaType>? typeCache = null)
     {
+        // The copies of it made below map their types as the project's own
+        var project = semanticModel?.Compilation;
         if (source.StartsWith('\uFEFF'))
         {
             source = source[1..];
@@ -42,9 +44,9 @@ public class CSharpParser
         var symbols = PreprocessorSourceTransformer.ExtractSymbols(source);
         var directiveLines = PreprocessorSourceTransformer.GetDirectivePositions(source);
         if (symbols.Count == 0 && directiveLines.All(d => d.Kind != PreprocessorDirectiveKind.If))
-            return ParseSingle(source, sourcePath, semanticModel, typeCache);
+            return ParseSingle(source, sourcePath, semanticModel, typeCache, projectCompilation: project);
 
-        var cu = ParseMulti(source, sourcePath, semanticModel, symbols, directiveLines, typeCache);
+        var cu = ParseMulti(source, sourcePath, semanticModel, symbols, directiveLines, typeCache, project);
         return cu.WithMarkers(cu.Markers.Add(new CSharpLanguageVersion(Tree.RandomId(),
             ((CSharpParseOptions?)semanticModel?.SyntaxTree.Options ?? CSharpParseOptions.Default)
             .LanguageVersion.ToDisplayString())));
@@ -123,7 +125,8 @@ public class CSharpParser
                 var compilation = semanticModel.Compilation.ReplaceSyntaxTree(
                     semanticModel.SyntaxTree, syntaxTree);
                 var newSemanticModel = compilation.GetSemanticModel(syntaxTree);
-                cu = ParseSingle(cleanSource, sourcePath, newSemanticModel, typeCache);
+                cu = ParseSingle(cleanSource, sourcePath, newSemanticModel, typeCache,
+                    projectCompilation: semanticModel.Compilation);
             }
             else
             {
@@ -162,12 +165,13 @@ public class CSharpParser
     }
 
     private CompilationUnit ParseSingle(string source, string sourcePath, SemanticModel? semanticModel,
-        Dictionary<ISymbol, JavaType>? typeCache = null, CSharpParseOptions? parseOptions = null)
+        Dictionary<ISymbol, JavaType>? typeCache = null, CSharpParseOptions? parseOptions = null,
+        Compilation? projectCompilation = null)
     {
         if (semanticModel != null)
         {
             var root = semanticModel.SyntaxTree.GetCompilationUnitRoot();
-            var visitor = new CSharpParserVisitor(source, semanticModel, _charsetBomMarked, typeCache);
+            var visitor = new CSharpParserVisitor(source, semanticModel, _charsetBomMarked, typeCache, projectCompilation);
             var cu = visitor.VisitCompilationUnit(root);
             // Override source path since the semantic model's tree has the absolute path
             // from MSBuildWorkspace, but we want the relative path
@@ -186,7 +190,7 @@ public class CSharpParser
 
     private CompilationUnit ParseMulti(string source, string sourcePath,
         SemanticModel? semanticModel, HashSet<string> symbols, List<DirectiveLine> directiveLines,
-        Dictionary<ISymbol, JavaType>? typeCache = null)
+        Dictionary<ISymbol, JavaType>? typeCache = null, Compilation? projectCompilation = null)
     {
         // Build mapping from line number to directive index for ghost comment emission
         var directiveLineToIndex = new Dictionary<int, int>();
@@ -219,7 +223,8 @@ public class CSharpParser
                 var compilation = semanticModel.Compilation.ReplaceSyntaxTree(
                     semanticModel.SyntaxTree, syntaxTree);
                 var newSemanticModel = compilation.GetSemanticModel(syntaxTree);
-                cu = ParseSingle(cleanSource, sourcePath, newSemanticModel, typeCache);
+                cu = ParseSingle(cleanSource, sourcePath, newSemanticModel, typeCache,
+                    projectCompilation: projectCompilation ?? semanticModel.Compilation);
             }
             else
             {
@@ -284,12 +289,15 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     private Space _pendingSemicolonSpace = Space.Empty;
 
     public CSharpParserVisitor(string source, SemanticModel? semanticModel = null,
-        bool charsetBomMarked = false, Dictionary<ISymbol, JavaType>? sharedTypeCache = null)
+        bool charsetBomMarked = false, Dictionary<ISymbol, JavaType>? sharedTypeCache = null,
+        Compilation? projectCompilation = null)
     {
         _source = source;
         _cursor = 0;
         _semanticModel = semanticModel;
-        _typeMapping = semanticModel != null ? new CSharpTypeMapping(semanticModel, sharedTypeCache) : null;
+        _typeMapping = semanticModel != null
+            ? new CSharpTypeMapping(semanticModel, sharedTypeCache, projectCompilation)
+            : null;
         _crefs = semanticModel != null ? new CrefReferences(semanticModel, _typeMapping!) : null;
         _charsetBomMarked = charsetBomMarked;
     }
