@@ -126,6 +126,15 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     @Nullable
     Boolean overrideManagedVersion;
 
+    @Option(displayName = "Raise pins to BOM",
+            description = "Align targeted direct dependencies that already declare a concrete literal version to " +
+                    "at least the effective version supplied by their BOM. The alignment floor can cross the " +
+                    "selector's patch or minor line. A higher selected upgrade still wins. Dependencies without " +
+                    "a literal pin or a verifiable BOM owner are left alone. Defaults to false.",
+            required = false)
+    @Nullable
+    Boolean raisePinsToBom;
+
     public UpgradeDependencyVersion(String groupId, String artifactId, @Nullable String newVersion, @Nullable String versionPattern) {
         this(groupId, artifactId, newVersion, versionPattern, null, null);
     }
@@ -133,6 +142,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     public UpgradeDependencyVersion(String groupId, String artifactId, @Nullable String newVersion, @Nullable String versionPattern,
                                     @Nullable Boolean preserveVersionDeclarations) {
         this(groupId, artifactId, newVersion, versionPattern, preserveVersionDeclarations, null);
+    }
+
+    public UpgradeDependencyVersion(String groupId, String artifactId, @Nullable String newVersion, @Nullable String versionPattern,
+                                    @Nullable Boolean preserveVersionDeclarations, @Nullable Boolean overrideManagedVersion) {
+        this(groupId, artifactId, newVersion, versionPattern, preserveVersionDeclarations, overrideManagedVersion, null);
     }
 
     String displayName = "Upgrade Gradle dependency versions";
@@ -597,8 +611,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
             @Override
             public boolean isAcceptable(SourceFile sf, ExecutionContext ctx) {
-                return updateProperties.isAcceptable(sf, ctx) || updateGradle.isAcceptable(sf, ctx) ||
-                        updateVersionCatalog.isAcceptable(sf, ctx);
+                return updateGradle.isAcceptable(sf, ctx) || updateVersionCatalog.isAcceptable(sf, ctx) ||
+                        !Boolean.TRUE.equals(raisePinsToBom) && updateProperties.isAcceptable(sf, ctx);
             }
 
             @Override
@@ -606,10 +620,12 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 stopAfterPreVisit();
                 Tree t = tree;
                 if (t instanceof SourceFile) {
-                    resolveProjectsBlockDependencies(acc, ctx);
-                    resolveBomCandidates(acc, ctx);
+                    if (!Boolean.TRUE.equals(raisePinsToBom)) {
+                        resolveProjectsBlockDependencies(acc, ctx);
+                        resolveBomCandidates(acc, ctx);
+                    }
                     SourceFile sf = (SourceFile) t;
-                    if (updateProperties.isAcceptable(sf, ctx)) {
+                    if (!Boolean.TRUE.equals(raisePinsToBom) && updateProperties.isAcceptable(sf, ctx)) {
                         t = updateProperties.visitNonNull(t, ctx);
                     } else if (updateGradle.isAcceptable(sf, ctx)) {
                         t = updateGradle.visitNonNull(t, ctx);
@@ -621,34 +637,38 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     if (tree != t && projectMarker.isPresent()) {
                         try {
                             GradleProject gradleProject = projectMarker.get();
-                            Map<GroupArtifact, Set<String>> configurationsPerGa = acc.getConfigurationPerGAPerModule().getOrDefault(getGradleProjectKey(gradleProject), emptyMap());
-                            List<GroupArtifactVersion> upgrades = new ArrayList<>();
-                            if (acc.gaToNewVersion.isEmpty()) {
-                                DependencyMatcher matcher = new DependencyMatcher(groupId, artifactId, null);
-                                DependencyVersionSelector versionSelector = new DependencyVersionSelector(metadataFailures, gradleProject, null);
-                                for (GroupArtifact groupArtifact : configurationsPerGa.keySet()) {
-                                    if (!matcher.matches(groupArtifact.getGroupId(), groupArtifact.getArtifactId())) {
-                                        continue;
-                                    }
-                                    String selectedVersion = versionSelector.select(groupArtifact, null, newVersion, versionPattern, ctx);
-                                    GroupArtifactVersion gav = new GroupArtifactVersion(groupArtifact.getGroupId(), groupArtifact.getArtifactId(), selectedVersion);
-                                    upgrades.add(gav);
-                                }
-
+                            List<MavenRepository> repositories = gradleProject.getMavenRepositories();
+                            if (Boolean.TRUE.equals(raisePinsToBom)) {
+                                gradleProject = gradleProject.mapConfigurations(conf -> scope.includesConfiguration(sf, conf) ?
+                                        updateGradle.applyAlignedPins(conf, repositories, ctx) : conf, ctx);
                             } else {
-                                for (Map.Entry<GroupArtifact, @Nullable Object> upgrade : acc.gaToNewVersion.entrySet()) {
-                                    if (upgrade.getValue() instanceof String) {
-                                        GroupArtifactVersion gav = new GroupArtifactVersion(upgrade.getKey().getGroupId(), upgrade.getKey().getArtifactId(), (String) upgrade.getValue());
+                                Map<GroupArtifact, Set<String>> configurationsPerGa = acc.getConfigurationPerGAPerModule().getOrDefault(getGradleProjectKey(gradleProject), emptyMap());
+                                List<GroupArtifactVersion> upgrades = new ArrayList<>();
+                                if (acc.gaToNewVersion.isEmpty()) {
+                                    DependencyMatcher matcher = new DependencyMatcher(groupId, artifactId, null);
+                                    DependencyVersionSelector versionSelector = new DependencyVersionSelector(metadataFailures, gradleProject, null);
+                                    for (GroupArtifact groupArtifact : configurationsPerGa.keySet()) {
+                                        if (!matcher.matches(groupArtifact.getGroupId(), groupArtifact.getArtifactId())) {
+                                            continue;
+                                        }
+                                        String selectedVersion = versionSelector.select(groupArtifact, null, newVersion, versionPattern, ctx);
+                                        GroupArtifactVersion gav = new GroupArtifactVersion(groupArtifact.getGroupId(), groupArtifact.getArtifactId(), selectedVersion);
                                         upgrades.add(gav);
                                     }
-                                }
-                            }
 
-                            List<MavenRepository> repositories = gradleProject.getMavenRepositories();
-                            gradleProject = constrainBomGoverned(gradleProject.mapConfigurations(conf -> scope.includesConfiguration(sf, conf) ?
-                                            conf.upgradeDirectDependencies(updateGradle.upgradesFor(conf, upgrades), repositories, ctx) : conf, ctx)
-                                    .upgradeBuildscriptDirectDependencyVersions(updateGradle.upgradesFor(
-                                            gradleProject.getBuildscript().getConfiguration("classpath"), upgrades), ctx), ctx);
+                                } else {
+                                    for (Map.Entry<GroupArtifact, @Nullable Object> upgrade : acc.gaToNewVersion.entrySet()) {
+                                        if (upgrade.getValue() instanceof String) {
+                                            GroupArtifactVersion gav = new GroupArtifactVersion(upgrade.getKey().getGroupId(), upgrade.getKey().getArtifactId(), (String) upgrade.getValue());
+                                            upgrades.add(gav);
+                                        }
+                                    }
+                                }
+                                gradleProject = constrainBomGoverned(gradleProject.mapConfigurations(conf -> scope.includesConfiguration(sf, conf) ?
+                                                conf.upgradeDirectDependencies(updateGradle.upgradesFor(conf, upgrades), repositories, ctx) : conf, ctx)
+                                        .upgradeBuildscriptDirectDependencyVersions(updateGradle.upgradesFor(
+                                                gradleProject.getBuildscript().getConfiguration("classpath"), upgrades), ctx), ctx);
+                            }
                             if (projectMarker.get() != gradleProject) {
                                 t = t.withMarkers(t.getMarkers().setByType(gradleProject));
                             }
@@ -722,6 +742,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             GroupArtifact ga = library.getKey();
             String currentVersion = library.getValue().getResolvedVersion(declarations);
             if (!dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId()) || !scope.includesCatalogLibrary(ga)) {
+                continue;
+            }
+            if (Boolean.TRUE.equals(raisePinsToBom)) {
+                report(ctx, sourcePath, ga, currentVersion, null, "catalog", "skipped", "BOM alignment requires a direct literal pin");
                 continue;
             }
             if (currentVersion == null) {
@@ -1043,6 +1067,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         List<GroupArtifact> noLongerManaged;
 
         final Map<String, Set<GroupArtifact>> skippedVersionUpgrades = new HashMap<>();
+        final Map<String, Map<GroupArtifactVersion, String>> alignedVersions = new HashMap<>();
 
         final DependencyMatcher dependencyMatcher = new DependencyMatcher(groupId, artifactId, null);
 
@@ -1059,9 +1084,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 noLongerManaged = null;
                 newlyManaged = null;
                 skippedVersionUpgrades.clear();
+                alignedVersions.clear();
                 gradleProject = original.getMarkers().findFirst(GradleProject.class)
                         .orElse(null);
-                boolean preserve = Boolean.TRUE.equals(preserveVersionDeclarations);
+                boolean preserve = Boolean.TRUE.equals(preserveVersionDeclarations) || Boolean.TRUE.equals(raisePinsToBom);
                 JavaSourceFile sourceFile = preserve ? original : applyPluginProvidedDependencies(original, ctx);
                 JavaSourceFile result = (JavaSourceFile) super.visit(sourceFile, ctx);
                 if (!preserve && !Boolean.FALSE.equals(overrideManagedVersion)) {
@@ -1228,7 +1254,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
         @Override
         public J postVisit(J tree, ExecutionContext ctx) {
-            if (tree instanceof JavaSourceFile) {
+            if (!Boolean.TRUE.equals(raisePinsToBom) && tree instanceof JavaSourceFile) {
                 JavaSourceFile cu = (JavaSourceFile) tree;
                 if (!acc.variableNames.isEmpty()) {
                     // Update properties using the ExtraProperty trait
@@ -1279,6 +1305,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     if (!scope.includes(dep)) {
                         return dep.getTree();
                     }
+                    if (Boolean.TRUE.equals(raisePinsToBom)) {
+                        return alignPin(dep, ctx);
+                    }
                     if (!dep.isPlatform() && gradleProject != null) {
                         new GradleBomDiagnostics(managementDiagnostics, dependencyMatcher).reportLibraryDeclaration(
                                 getCursor().firstEnclosingOrThrow(SourceFile.class), dep, gradleProject.getMavenRepositories(), ctx);
@@ -1291,6 +1320,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     }
                     return updateDependency(dep, ctx);
                 });
+            }
+
+            if (Boolean.TRUE.equals(raisePinsToBom)) {
+                return m;
             }
 
             SpringDependencyManagementPluginEntry bomEntry = new SpringDependencyManagementPluginEntry.Matcher()
@@ -1521,6 +1554,60 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             return updated;
         }
 
+        private J.MethodInvocation alignPin(GradleDependency dependency, ExecutionContext ctx) {
+            String current = dependency.getDeclaredVersion();
+            if (dependency.isPlatform() || dependency.getVersionVariable() != null ||
+                    current == null || !Semver.isVersion(current) || current.contains("+")) {
+                reportDependency(ctx, dependency, current, null, "skipped", "BOM alignment requires a direct literal pin");
+                return dependency.getTree();
+            }
+            if (GradleBomPinAlignment.hasVersionBlock(dependency)) {
+                reportDependency(ctx, dependency, current, null, "skipped", "BOM alignment does not rewrite rich version declarations");
+                return dependency.getTree();
+            }
+            GradleProject project = gradleProject;
+            if (project == null || enclosingProjectsBlock(dependency.getCursor()) != null) {
+                reportDependency(ctx, dependency, current, null, "skipped", "no single Gradle project model for BOM alignment");
+                return dependency.getTree();
+            }
+            String configuration = dependency.getConfigurationName();
+            Dependency requested = dependency.getResolvedDependency().getRequested();
+            String floor;
+            try {
+                floor = GradleBomPinAlignment.managedVersion(project, configuration, requested, ctx);
+            } catch (MavenDownloadingException e) {
+                reportDependency(ctx, dependency, current, null, "skipped", "could not resolve BOM management");
+                return dependency.getTree();
+            }
+            if (floor == null) {
+                reportDependency(ctx, dependency, current, null, "skipped", "no unambiguous BOM version");
+                return dependency.getTree();
+            }
+            String target = floor;
+            try {
+                String selected = new DependencyVersionSelector(metadataFailures, project, null)
+                        .select(requested.getGav().withVersion(current), configuration, newVersion, versionPattern, ctx);
+                if (selected != null && new Version(selected).compareTo(new Version(floor)) > 0) {
+                    target = selected;
+                }
+            } catch (MavenDownloadingException e) {
+                // The resolved BOM still establishes a usable floor.
+            }
+            if (new Version(target).compareTo(new Version(current)) <= 0) {
+                reportDependency(ctx, dependency, current, null, "unchanged", "pin already meets the BOM floor");
+                return dependency.getTree();
+            }
+            J.MethodInvocation updated = dependency.withDeclaredVersion(target).getTree();
+            if (updated == dependency.getTree()) {
+                reportDependency(ctx, dependency, current, target, "skipped", "literal pin could not be edited");
+                return updated;
+            }
+            alignedVersions.computeIfAbsent(configuration, key -> new HashMap<>()).put(requested.getGav().withVersion(current), target);
+            reportDependency(ctx, dependency, current, target, "changed",
+                    floor.equals(target) ? "raised literal pin to the BOM version" : "selected upgrade exceeds the BOM floor");
+            return updated;
+        }
+
         private void reportDependency(ExecutionContext ctx, GradleDependency dependency, @Nullable String current,
                                       @Nullable String target, String outcome, String reason) {
             String variable = dependency.getVersionVariable();
@@ -1540,6 +1627,19 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         .add(new GroupArtifact(dependency.getDeclaredGroupId(), dependency.getDeclaredArtifactId()));
             }
             return dependency.getTree();
+        }
+
+        private GradleDependencyConfiguration applyAlignedPins(GradleDependencyConfiguration configuration,
+                                                               List<MavenRepository> repositories, ExecutionContext ctx) {
+            Map<GroupArtifactVersion, String> aligned = new HashMap<>();
+            for (GradleDependencyConfiguration parent : configuration.allExtendsFrom()) {
+                aligned.putAll(alignedVersions.getOrDefault(parent.getName(), emptyMap()));
+            }
+            aligned.putAll(alignedVersions.getOrDefault(configuration.getName(), emptyMap()));
+            return configuration.mapDependencies(dependency -> {
+                String target = aligned.get(dependency.getGav());
+                return target == null ? dependency : dependency.withGav(dependency.getGav().withVersion(target));
+            }, repositories, ctx);
         }
 
         private List<GroupArtifactVersion> upgradesFor(@Nullable GradleDependencyConfiguration configuration,

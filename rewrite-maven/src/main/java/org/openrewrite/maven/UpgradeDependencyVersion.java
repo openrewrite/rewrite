@@ -122,9 +122,24 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     @Nullable
     Boolean preserveVersionDeclarations;
 
+    @Option(displayName = "Raise pins to BOM",
+            description = "Align targeted direct dependencies that already declare a concrete literal version to " +
+                    "at least the effective version supplied by their BOM. The alignment floor can cross the " +
+                    "selector's patch or minor line. A higher selected upgrade still wins. Dependencies without " +
+                    "a literal pin or a verifiable BOM owner are left alone. Defaults to false.",
+            required = false)
+    @Nullable
+    Boolean raisePinsToBom;
+
     public UpgradeDependencyVersion(String groupId, String artifactId, String newVersion, @Nullable String versionPattern,
                                     @Nullable Boolean overrideManagedVersion, @Nullable List<String> retainVersions) {
         this(groupId, artifactId, newVersion, versionPattern, overrideManagedVersion, retainVersions, null);
+    }
+
+    public UpgradeDependencyVersion(String groupId, String artifactId, String newVersion, @Nullable String versionPattern,
+                                    @Nullable Boolean overrideManagedVersion, @Nullable List<String> retainVersions,
+                                    @Nullable Boolean preserveVersionDeclarations) {
+        this(groupId, artifactId, newVersion, versionPattern, overrideManagedVersion, retainVersions, preserveVersionDeclarations, null);
     }
 
     @SuppressWarnings("ConstantConditions")
@@ -165,6 +180,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
                 ResolvedPom pom = getResolutionResult().getPom();
                 accumulator.projectArtifacts.add(new GroupArtifact(pom.getGroupId(), pom.getArtifactId()));
+                if (Boolean.TRUE.equals(raisePinsToBom)) {
+                    return document;
+                }
                 storeImportedBomVersionProperty(pom, ctx);
                 return super.visitDocument(document, ctx);
             }
@@ -298,12 +316,14 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
                 try {
-                    retainImportedBomVersions(ctx);
+                    if (!Boolean.TRUE.equals(raisePinsToBom)) {
+                        retainImportedBomVersions(ctx);
+                    }
                 } catch (MavenDownloadingException e) {
                     document = e.warn(document);
                 }
                 // Check if we should attempt a BOM upgrade before processing individual dependencies
-                if (Boolean.TRUE.equals(overrideManagedVersion)) {
+                if (!Boolean.TRUE.equals(raisePinsToBom) && Boolean.TRUE.equals(overrideManagedVersion)) {
                     MavenResolutionResult mrr = getResolutionResult();
                     for (ResolvedDependency dep : mrr.findDependencies(groupId, artifactId, null)) {
                         ResolvedManagedDependency managedDep = getResolutionResult().getPom().getManagedDependency(dep.getGroupId(), dep.getArtifactId(), dep.getType(), dep.getClassifier());
@@ -378,6 +398,15 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             @Override
             public Xml.Tag visitTag(Xml.Tag tag, ExecutionContext ctx) {
                 Xml.Tag t = super.visitTag(tag, ctx);
+                if (Boolean.TRUE.equals(raisePinsToBom)) {
+                    if (isDependencyTag(groupId, artifactId)) {
+                        return alignPin(t, ctx);
+                    }
+                    if (t != tag && isProjectTag()) {
+                        maybeUpdateModel();
+                    }
+                    return t;
+                }
                 try {
                     if (isPropertyTag()) {
                         Path pomSourcePath = getResolutionResult().getPom().getRequested().getSourcePath();
@@ -571,6 +600,50 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     current = current.getParent();
                 }
                 return false;
+            }
+
+            private Xml.Tag alignPin(Xml.Tag tag, ExecutionContext ctx) {
+                ResolvedDependency dependency = findDependency(tag);
+                if (dependency == null) {
+                    reportUnresolved(ctx, tag, sourcePath(), "unknown");
+                    return tag;
+                }
+                String group = dependency.getGroupId();
+                String artifact = dependency.getArtifactId();
+                String current = tag.getChildValue("version").orElse(null);
+                if (current == null || !isConcreteVersion(current) || current.contains("${") ||
+                        !isExternalDependency(accumulator, dependency)) {
+                    report(ctx, sourcePath(), group, artifact, current, null, isProperty(current) ? "property" : "literal",
+                            "skipped", "BOM alignment requires a direct external literal pin");
+                    return tag;
+                }
+                ResolvedManagedDependency managed = findManagedDependency(tag);
+                String floor = managed == null || managed.getBomGav() == null ? null : managed.getVersion();
+                if (floor == null || !isConcreteVersion(floor) || floor.contains("${")) {
+                    report(ctx, sourcePath(), group, artifact, current, null, "literal", "skipped", "no effective BOM version");
+                    return tag;
+                }
+                String target = floor;
+                try {
+                    String selected = findNewerVersion(group, artifact, current, ctx);
+                    if (selected != null && new Version(selected).compareTo(new Version(floor)) > 0) {
+                        target = selected;
+                    }
+                } catch (MavenDownloadingException e) {
+                    // The resolved BOM still establishes a usable floor.
+                }
+                if (new Version(target).compareTo(new Version(current)) <= 0) {
+                    report(ctx, sourcePath(), group, artifact, current, null, "literal", "unchanged", "pin already meets the BOM floor");
+                    return tag;
+                }
+                Xml.Tag updated = changeDeclaredVersion(tag, target, ctx);
+                if (updated != tag) {
+                    report(ctx, sourcePath(), group, artifact, current, target, "literal", "changed",
+                            floor.equals(target) ? "raised literal pin to the BOM version" : "selected upgrade exceeds the BOM floor");
+                } else {
+                    report(ctx, sourcePath(), group, artifact, current, target, "literal", "skipped", "literal pin could not be edited");
+                }
+                return updated;
             }
 
             private Xml.Tag upgradeDependency(ExecutionContext ctx, Xml.Tag t) throws MavenDownloadingException {
