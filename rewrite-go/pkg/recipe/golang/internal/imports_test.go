@@ -150,6 +150,8 @@ func TestUsesOfMemberAttribution(t *testing.T) {
 			"var f = renamed.F",
 			"var t renamed.T",
 			"type A struct { renamed.T }",
+			"type A struct { *renamed.T }",
+			"var value = renamed.Value",
 			"var v = renamed.V",
 		} {
 			t.Run(use, func(t *testing.T) {
@@ -176,6 +178,9 @@ func (renamedPackageImporter) Import(path string) (*types.Package, error) {
 	types.NewNamed(name, types.NewStruct(nil, nil), nil)
 	pkg.Scope().Insert(name)
 	pkg.Scope().Insert(types.NewVar(token.NoPos, pkg, "V", types.Typ[types.Int]))
+	foreign := types.NewPackage("example.com/foreign", "foreign")
+	valueType := types.NewNamed(types.NewTypeName(token.NoPos, foreign, "Value", nil), types.NewStruct(nil, nil), nil)
+	pkg.Scope().Insert(types.NewVar(token.NoPos, pkg, "Value", valueType))
 	pkg.MarkComplete()
 	return pkg, nil
 }

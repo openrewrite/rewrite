@@ -368,25 +368,39 @@ func (v *referencedPackagesVisitor) VisitFieldAccess(fa *java.FieldAccess, p any
 		var owner string
 		if fa.Name.Element != nil {
 			member := fa.Name.Element
-			if fq, ok := member.Type.(java.FullyQualified); ok {
+			if member.FieldType != nil && !v.embeddedType() {
+				if fq, ok := member.FieldType.Owner.(java.FullyQualified); ok {
+					owner = fq.GetFullyQualifiedName()
+				}
+			} else if mt, ok := member.Type.(*java.JavaTypeMethod); ok && mt.DeclaringType != nil {
+				owner = mt.DeclaringType.GetFullyQualifiedName()
+			} else if fq, ok := member.Type.(java.FullyQualified); ok {
 				fqn := fq.GetFullyQualifiedName()
 				if strings.HasSuffix(fqn, "."+member.Name) {
 					owner = strings.TrimSuffix(fqn, "."+member.Name)
-				}
-			}
-			if owner == "" {
-				if member.FieldType != nil {
-					if fq, ok := member.FieldType.Owner.(java.FullyQualified); ok {
-						owner = fq.GetFullyQualifiedName()
-					}
-				} else if mt, ok := member.Type.(*java.JavaTypeMethod); ok && mt.DeclaringType != nil {
-					owner = mt.DeclaringType.GetFullyQualifiedName()
 				}
 			}
 		}
 		v.qualifier(id, owner)
 	}
 	return v.GoVisitor.VisitFieldAccess(fa, p)
+}
+
+// An embedded field's name carries its enclosing struct as FieldType.Owner,
+// while its Type names the imported type written in the source.
+func (v *referencedPackagesVisitor) embeddedType() bool {
+	for cursor := v.Cursor(); cursor != nil && cursor.Parent() != nil; cursor = cursor.Parent() {
+		switch parent := cursor.Parent().Value().(type) {
+		case *java.VariableDeclarations:
+			return parent.TypeExpr == cursor.Value() && len(parent.Variables) == 1 &&
+				parent.Variables[0].Element.Name != nil && parent.Variables[0].Element.Name.Name == ""
+		case *golang.PointerType, *java.ParameterizedType:
+			continue
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 func (v *referencedPackagesVisitor) qualifier(id *java.Identifier, owner string) {
