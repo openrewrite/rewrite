@@ -72,6 +72,7 @@ class ChangePackageInStringLiteralTest implements RewriteTest {
                   String hyphenPrefixed = "my-javax.type";
                   String hyphenPrefixedClass = "spring-javax.type.A";
                   String inner = "javax.type$A";
+                  String coordinates = "javax.type:type-api:1.0";
               }
               """
           ),
