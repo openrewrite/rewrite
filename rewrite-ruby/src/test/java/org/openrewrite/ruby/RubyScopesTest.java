@@ -28,6 +28,7 @@ import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.InstanceOfAssertFactories.MAP;
 import static org.openrewrite.ruby.Assertions.ruby;
 import static org.openrewrite.ruby.RubyScopes.*;
 
@@ -61,7 +62,7 @@ class RubyScopesTest implements RewriteTest {
             spec -> spec.afterRecipe(cu -> {
                 Cursor file = new Cursor(null, cu);
                 Scope outer = scopeOf(file);
-                assertThat(outer.names()).containsExactly("value", "items");
+                assertThat(outer.names()).containsExactly("value", "items", "pending");
                 assertThat(outer.declares("value")).isTrue();
                 assertThat(outer.declares("items")).isFalse();
                 assertThat(outer.declaringScope("value")).isSameAs(cu);
@@ -99,6 +100,63 @@ class RubyScopesTest implements RewriteTest {
                             walked.clear();
                             inner.walk(s -> { walked.add(s); return false; });
                             assertThat(walked).containsExactly(inner);
+                        }
+                        return identifier;
+                    }
+                }.visit(cu, 0);
+            })
+          )
+        );
+    }
+
+    @Test
+    void bareCallsPropagateThroughClosuresAndStopAtLexicalFences() {
+        analyze(
+          """
+            top
+            items.each { -> { pending } }
+            def work
+              items.each { -> { method_only } }
+            end
+            class Box
+              -> { class_only }
+            end
+            """,
+          analysis -> {
+              assertThat(analysis.getScopes().getFirst().names()).containsExactly("top", "items", "pending");
+              assertThat(analysis.getScopes()).filteredOn(scope -> scope.getKind() == ScopeKind.BLOCK)
+                .extracting(Scope::names).containsExactly(java.util.Set.of("pending"), java.util.Set.of("method_only"));
+              assertThat(analysis.getScopes()).filteredOn(scope -> scope.getKind() == ScopeKind.METHOD)
+                .singleElement().satisfies(scope -> assertThat(scope.names()).containsExactly("items", "method_only"));
+              assertThat(analysis.getScopes()).filteredOn(scope -> scope.getKind() == ScopeKind.CLASS)
+                .singleElement().satisfies(scope -> assertThat(scope.names()).containsExactly("class_only"));
+          }
+        );
+    }
+
+    @Test
+    void cachedAnalysisKeepsCursorsOnlyForDeclarationsAndReferences() {
+        rewriteRun(
+          ruby(
+            """
+              x = 1
+              items.each { |item| puts(x, item, pending) }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Cursor file = new Cursor(null, cu);
+                Analysis analysis = RubyScopes.analyze(file);
+                var expected = new java.util.HashSet<java.util.UUID>();
+                analysis.getDeclarations().forEach(d -> expected.add(d.getTree().getId()));
+                analysis.getReferences().forEach(r -> expected.add(r.getTree().getId()));
+                assertThat(analysis).extracting("cursors").asInstanceOf(MAP).containsOnlyKeys(expected.toArray());
+                assertThat(file.<Object>getMessage(RubyScopes.class.getName() + ".analysis"))
+                  .extracting("inputs").asInstanceOf(MAP).isEmpty();
+                new RubyVisitor<Integer>() {
+                    @Override
+                    public J visitIdentifier(J.Identifier identifier, Integer p) {
+                        if (identifier.getSimpleName().equals("pending")) {
+                            assertThat(resolve(file, identifier)).isNull();
+                            assertThat(isWrite(file, identifier)).isFalse();
                         }
                         return identifier;
                     }
@@ -362,6 +420,49 @@ class RubyScopesTest implements RewriteTest {
                 "Receiverless binding can access locals reflectively",
                 "Receiverless local_variables can access locals reflectively"))
           )
+        );
+    }
+
+    @Test
+    void stringEvaluationReportsUnsupportedLocalUses() {
+        rewriteRun(
+          ruby(
+            """
+              x = 1
+              Kernel.eval('x')
+              ::Kernel.eval("#{x}")
+              object.instance_eval('x')
+              Box.class_eval("#{x}")
+              Box.module_eval(<<~RUBY)
+                x
+              RUBY
+              instance_eval('x')
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(scopeOf(new Cursor(null, cu)).unsupported())
+              .extracting(Unsupported::getReason).containsExactly(
+                "String evaluation with eval can access locals reflectively",
+                "String evaluation with eval can access locals reflectively",
+                "String evaluation with instance_eval can access locals reflectively",
+                "String evaluation with class_eval can access locals reflectively",
+                "String evaluation with module_eval can access locals reflectively",
+                "String evaluation with instance_eval can access locals reflectively"))
+          )
+        );
+    }
+
+    @Test
+    void blockEvaluationKeepsOrdinaryLexicalUses() {
+        analyze(
+          """
+            x = 1
+            object.instance_eval { x }
+            Box.class_eval { x }
+            Box.module_eval { x }
+            """,
+          analysis -> {
+              assertThat(analysis.getUnsupported()).isEmpty();
+              assertThat(analysis.getReferences()).filteredOn(Reference::isCaptured).hasSize(3);
+          }
         );
     }
 

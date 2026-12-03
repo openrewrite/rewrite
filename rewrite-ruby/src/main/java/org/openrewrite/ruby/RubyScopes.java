@@ -37,7 +37,8 @@ import java.util.regex.Pattern;
 /** Computes Ruby lexical bindings from the tree held by a cursor, without parser metadata or type attribution. */
 public final class RubyScopes {
     private static final Pattern LOCAL_NAME = Pattern.compile("[a-z_\\P{ASCII}][a-zA-Z0-9_\\P{ASCII}]*");
-    private static final Pattern CONSTANT_PATH = Pattern.compile("(?:::)?[A-Z][\\p{L}\\p{N}_]*(?:::[A-Z][\\p{L}\\p{N}_]*)*");
+    private static final Pattern CONSTANT_PATH =
+            Pattern.compile("(?:::)?[A-Z][\\p{L}\\p{N}_]*(?:::[A-Z][\\p{L}\\p{N}_]*)*");
     private static final Pattern SIMPLE_TARGET = Pattern.compile("[@$]*[\\p{L}\\p{N}_]+");
 
     private static final String CACHE = RubyScopes.class.getName() + ".analysis";
@@ -47,7 +48,8 @@ public final class RubyScopes {
             "ensure", "false", "for", "if", "in", "module", "next", "nil", "not", "or", "redo", "rescue", "retry",
             "return", "self", "super", "then", "true", "undef", "unless", "until", "when", "while", "yield",
             "__FILE__", "__LINE__", "__ENCODING__"));
-    private static final Set<String> REFLECTIVE_LOCALS = new HashSet<>(Arrays.asList("eval", "binding", "local_variables"));
+    private static final Set<String> REFLECTIVE_LOCALS =
+            new HashSet<>(Arrays.asList("eval", "binding", "local_variables"));
 
     private RubyScopes() {
     }
@@ -114,35 +116,57 @@ public final class RubyScopes {
         }
         Map<UUID, J> inputs = new HashMap<>();
         Map<UUID, J> overrides = new HashMap<>();
+        Set<UUID> reached = new HashSet<>();
         Rb.CompilationUnit file = fileCursor.getValue();
         // Rebuild ancestors so returned reference cursors retain edits outside their own paths.
         Rb.CompilationUnit updated = (Rb.CompilationUnit) new RubyVisitor<Integer>() {
             @Override
             public J preVisit(J tree, Integer p) {
                 J t = current.getOrDefault(tree.getId(), tree);
-                inputs.put(t.getId(), t);
+                if (current.containsKey(t.getId())) {
+                    reached.add(t.getId());
+                }
                 if (t != tree) {
                     overrides.put(t.getId(), t);
                 }
                 return t;
             }
-        }.visitNonNull(file, 0);
-        for (Map.Entry<UUID, J> entry : current.entrySet()) {
-            if (inputs.get(entry.getKey()) != entry.getValue()) {
-                throw new IllegalArgumentException("A tree on the cursor path is not reachable from the current Ruby compilation unit");
+
+            @Override
+            public J postVisit(J tree, Integer p) {
+                J original = getCursor().getValue();
+                J input = current.getOrDefault(original.getId(), original);
+                if (tree != input) {
+                    inputs.put(input.getId(), input);
+                }
+                return tree;
             }
+        }.visitNonNull(file, 0);
+        if (!reached.containsAll(current.keySet())) {
+            throw new IllegalArgumentException(
+                    "A tree on the cursor path is not reachable from the current Ruby compilation unit");
         }
         Scan scan = new Scan();
         scan.visit(updated, 0);
         Analysis analysis = scan.result;
+        Set<UUID> cursorIds = new HashSet<>();
+        analysis.declarations.forEach(d -> cursorIds.add(d.tree.getId()));
+        analysis.references.forEach(r -> cursorIds.add(r.tree.getId()));
+        Cache cache = new Cache(inputs, overrides, analysis);
         new RubyVisitor<Integer>() {
             @Override
             public J preVisit(J tree, Integer p) {
                 analysis.trees.put(tree.getId(), tree);
-                analysis.cursors.put(tree.getId(), getCursor());
+                if (cursorIds.contains(tree.getId())) {
+                    analysis.cursors.put(tree.getId(), getCursor());
+                }
+                if (tree instanceof Rb.CompilationUnit) {
+                    getCursor().putMessage(CACHE, cache);
+                }
                 return tree;
             }
-        }.visit(updated, 0, fileCursor.getParent() == null ? new Cursor(null, Cursor.ROOT_VALUE) : fileCursor.getParent());
+        }.visit(updated, 0,
+                fileCursor.getParent() == null ? new Cursor(null, Cursor.ROOT_VALUE) : fileCursor.getParent());
         for (Declaration declaration : analysis.declarations) {
             if (declaration.tree instanceof J.Identifier) {
                 analysis.bindings.put(declaration.tree.getId(), declaration);
@@ -169,9 +193,7 @@ public final class RubyScopes {
             }
             return Collections.unmodifiableList(references);
         });
-        Cache cache = new Cache(inputs, overrides, analysis);
         fileCursor.putMessage(CACHE, cache);
-        analysis.cursors.get(file.getId()).putMessage(CACHE, cache);
         return analysis;
     }
 
@@ -183,7 +205,8 @@ public final class RubyScopes {
 
         private boolean matches(Map<UUID, J> path) {
             return path.entrySet().stream().allMatch(e -> analysis.trees.get(e.getKey()) == e.getValue()) ||
-                   path.entrySet().stream().allMatch(e -> inputs.get(e.getKey()) == e.getValue()) &&
+                   path.entrySet().stream().allMatch(e ->
+                           inputs.getOrDefault(e.getKey(), analysis.trees.get(e.getKey())) == e.getValue()) &&
                    overrides.entrySet().stream().allMatch(e -> path.get(e.getKey()) == e.getValue());
         }
     }
@@ -206,18 +229,50 @@ public final class RubyScopes {
         private final Map<UUID, Reference> occurrences = new HashMap<>();
         private final Map<Declaration, List<Reference>> referencesByDeclaration = new IdentityHashMap<>();
 
-        List<Scope> getScopes() { return Collections.unmodifiableList(scopes); }
-        List<Declaration> getDeclarations() { return Collections.unmodifiableList(declarations); }
-        List<Reference> getReferences() { return Collections.unmodifiableList(references); }
-        List<Unsupported> getUnsupported() { return Collections.unmodifiableList(unsupported); }
-        @Nullable Scope scopeOf(Tree tree) { return locations.get(tree.getId()); }
+        List<Scope> getScopes() {
+            return Collections.unmodifiableList(scopes);
+        }
+
+        List<Declaration> getDeclarations() {
+            return Collections.unmodifiableList(declarations);
+        }
+
+        List<Reference> getReferences() {
+            return Collections.unmodifiableList(references);
+        }
+
+        List<Unsupported> getUnsupported() {
+            return Collections.unmodifiableList(unsupported);
+        }
+
+        @Nullable Scope scopeOf(Tree tree) {
+            return locations.get(tree.getId());
+        }
 
         private void checkIdentifier(Cursor cursor, J.Identifier identifier) {
-            Cursor at = cursors.get(identifier.getId());
             if (trees.get(identifier.getId()) == identifier) {
+                Cursor at = cursors.get(identifier.getId());
                 for (Cursor c = at; c != null; c = c.getParent()) {
-                    if (c.getValue() == cursor.getValue() || c.getValue() instanceof Tree && cursor.getValue() instanceof Tree &&
+                    if (c.getValue() == cursor.getValue() ||
+                        c.getValue() instanceof Tree && cursor.getValue() instanceof Tree &&
                         ((Tree) c.getValue()).getId().equals(((Tree) cursor.getValue()).getId())) {
+                        return;
+                    }
+                }
+                if (at == null && cursor.getValue() instanceof Tree) {
+                    J root = trees.get(((Tree) cursor.getValue()).getId());
+                    boolean[] found = {false};
+                    new RubyVisitor<Integer>() {
+                        @Override
+                        public J preVisit(J tree, Integer p) {
+                            found[0] |= tree == identifier;
+                            if (found[0]) {
+                                stopAfterPreVisit();
+                            }
+                            return tree;
+                        }
+                    }.visit(root, 0);
+                    if (found[0]) {
                         return;
                     }
                 }
@@ -227,20 +282,19 @@ public final class RubyScopes {
     }
 
     /** A lexical scope with its own names and the outer locals it can capture. */
-    @Getter(AccessLevel.PACKAGE)
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class Scope {
+        @Getter(AccessLevel.PACKAGE)
         private final Tree tree;
+        @Getter(AccessLevel.PACKAGE)
         private final ScopeKind kind;
+        @Getter(AccessLevel.PACKAGE)
         private final @Nullable Scope parent;
+        @Getter(AccessLevel.PACKAGE)
         private final Analysis analysis;
-        @Getter(AccessLevel.NONE)
         private final Map<String, Declaration> names = new LinkedHashMap<>();
-        @Getter(AccessLevel.NONE)
         private final Map<String, Declaration> captured = new LinkedHashMap<>();
-        @Getter(AccessLevel.NONE)
         private final Set<String> bareCalls = new LinkedHashSet<>();
-        @Getter(AccessLevel.NONE)
         private boolean implicitParameters;
 
         /** Returns names bound here or used as bare calls that a new local could capture. */
@@ -300,48 +354,53 @@ public final class RubyScopes {
     }
 
     /** A declaration or local occurrence, including writes hidden in a regexp literal. */
-    @Getter(AccessLevel.PACKAGE)
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class Reference {
+        @Getter
         private final Tree tree;
+        @Getter(AccessLevel.PACKAGE)
         private final Declaration declaration;
+        @Getter(AccessLevel.PACKAGE)
         private final Scope scope;
+        @Getter(AccessLevel.PACKAGE)
         private final Access access;
-        @Getter(AccessLevel.NONE)
         private @Nullable Cursor cursor;
 
-        /** Returns the identifier, or the regexp or scope tree declaring an implicit local. */
-        public Tree getTree() { return tree; }
-
         /** Returns the current tree position of this occurrence. */
-        public Cursor getCursor() { return Objects.requireNonNull(cursor); }
+        public Cursor getCursor() {
+            return Objects.requireNonNull(cursor);
+        }
 
         /** Reports whether this occurrence declares the binding. */
-        public boolean isDeclaration() { return tree == declaration.tree; }
+        public boolean isDeclaration() {
+            return tree == declaration.tree;
+        }
 
         /** Reports whether this occurrence reads its local binding. */
-        public boolean isRead() { return access == Access.READ || access == Access.READ_WRITE; }
+        public boolean isRead() {
+            return access == Access.READ || access == Access.READ_WRITE;
+        }
 
         /** Reports whether this occurrence writes its local binding. */
-        public boolean isWrite() { return access == Access.WRITE || access == Access.READ_WRITE; }
+        public boolean isWrite() {
+            return access == Access.WRITE || access == Access.READ_WRITE;
+        }
 
         /** Reports whether this occurrence captures a local declared in an outer scope. */
-        public boolean isCaptured() { return scope != declaration.scope; }
+        public boolean isCaptured() {
+            return scope != declaration.scope;
+        }
     }
 
     /** A region whose syntax or reflective behavior prevents a complete account of local uses. */
-    @Getter(AccessLevel.PACKAGE)
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class Unsupported {
+        @Getter
         private final Tree tree;
+        @Getter(AccessLevel.PACKAGE)
         private final Scope scope;
+        @Getter
         private final String reason;
-
-        /** Returns the tree containing the unsupported behavior. */
-        public Tree getTree() { return tree; }
-
-        /** Describes why local uses cannot be determined completely. */
-        public String getReason() { return reason; }
     }
 
     private static final class Scan extends RubyVisitor<Integer> {
@@ -379,7 +438,7 @@ public final class RubyScopes {
         }
 
         private @Nullable Declaration resolve(String name) {
-            return scope.lookup(name);
+            return scope == null ? null : scope.lookup(name);
         }
 
         private Declaration declare(J.Identifier id, DeclarationKind kind, boolean own) {
@@ -511,7 +570,12 @@ public final class RubyScopes {
             if (declaration != null) {
                 result.references.add(new Reference(identifier, declaration, scope, Access.READ));
             } else {
-                scope.bareCalls.add(name);
+                for (Scope enclosing = scope; enclosing != null; enclosing = enclosing.parent) {
+                    enclosing.bareCalls.add(name);
+                    if (enclosing.kind != ScopeKind.BLOCK && enclosing.kind != ScopeKind.LAMBDA) {
+                        break;
+                    }
+                }
                 if (REFLECTIVE_LOCALS.contains(name)) {
                     unsupported(identifier, "Receiverless " + name + " can access locals reflectively");
                 }
@@ -641,14 +705,14 @@ public final class RubyScopes {
         }
 
         @Override
-        public J visitCase(J.Case case_, Integer p) {
-            if (case_.getMarkers().findFirst(PatternCase.class).isPresent()) {
-                case_.getCaseLabels().forEach(this::pattern);
-                case_.getStatements().forEach(this::read);
-                read(case_.getBody());
-                return case_;
+        public J visitCase(J.Case caseStatement, Integer p) {
+            if (caseStatement.getMarkers().findFirst(PatternCase.class).isPresent()) {
+                caseStatement.getCaseLabels().forEach(this::pattern);
+                caseStatement.getStatements().forEach(this::read);
+                read(caseStatement.getBody());
+                return caseStatement;
             }
-            return super.visitCase(case_, p);
+            return super.visitCase(caseStatement, p);
         }
 
         private void pattern(J tree) {
@@ -688,10 +752,27 @@ public final class RubyScopes {
             String name = method.getSimpleName();
             if (method.getSelect() == null && REFLECTIVE_LOCALS.contains(name)) {
                 unsupported(method, "Receiverless " + name + " can access locals reflectively");
+            } else if (("instance_eval".equals(name) || "class_eval".equals(name) || "module_eval".equals(name) ||
+                        "eval".equals(name) && kernel(method.getSelect())) &&
+                       method.getArguments().stream().anyMatch(argument ->
+                               !(argument instanceof J.Empty || argument instanceof Rb.Block ||
+                                 argument instanceof Rb.BlockArgument))) {
+                unsupported(method, "String evaluation with " + name + " can access locals reflectively");
             }
             read(method.getSelect());
             method.getArguments().forEach(this::read);
             return method;
+        }
+
+        private boolean kernel(@Nullable Expression receiver) {
+            if (receiver instanceof J.Parentheses) {
+                return kernel((Expression) ((J.Parentheses<?>) receiver).getTree());
+            }
+            return receiver instanceof J.Identifier &&
+                   "Kernel".equals(((J.Identifier) receiver).getSimpleName()) ||
+                   receiver instanceof J.MemberReference &&
+                   ((J.MemberReference) receiver).getContaining() instanceof J.Empty &&
+                   "Kernel".equals(((J.MemberReference) receiver).getReference().getSimpleName());
         }
 
         @Override
@@ -739,7 +820,8 @@ public final class RubyScopes {
             read(binary.getLeft());
             read(binary.getRight());
             J left = binary.getLeft();
-            while (left instanceof J.Parentheses || left instanceof Rb.ExpressionStatement || left instanceof Rb.StatementExpression) {
+            while (left instanceof J.Parentheses || left instanceof Rb.ExpressionStatement ||
+                   left instanceof Rb.StatementExpression) {
                 left = left instanceof J.Parentheses ? ((J.Parentheses<?>) left).getTree() :
                         left instanceof Rb.ExpressionStatement ? ((Rb.ExpressionStatement) left).getExpression() :
                                 ((Rb.StatementExpression) left).getStatement();
@@ -747,10 +829,12 @@ public final class RubyScopes {
             if (left instanceof Rb.ComplexString) {
                 Rb.ComplexString regexp = (Rb.ComplexString) left;
                 if (("/".equals(regexp.getDelimiter()) || regexp.getDelimiter().startsWith("%r")) &&
-                    regexp.getStrings().stream().allMatch(part -> part instanceof J.Literal && ((J.Literal) part).getValue() instanceof String)) {
+                    regexp.getStrings().stream().allMatch(part ->
+                            part instanceof J.Literal && ((J.Literal) part).getValue() instanceof String)) {
                     StringBuilder pattern = new StringBuilder();
                     regexp.getStrings().forEach(part -> pattern.append(((J.Literal) part).getValue()));
-                    for (String name : namedCaptures(pattern.toString(), regexp.getRegexpOptions().contains(Rb.ComplexString.RegexpOptions.Extended))) {
+                    boolean extended = regexp.getRegexpOptions().contains(Rb.ComplexString.RegexpOptions.Extended);
+                    for (String name : namedCaptures(pattern.toString(), extended)) {
                         Declaration declaration = resolve(name);
                         if (declaration == null) {
                             declaration = new Declaration(name, regexp, scope, DeclarationKind.LOCAL);
@@ -829,7 +913,8 @@ public final class RubyScopes {
                         nextExtended = enabled;
                     }
                 }
-                if (option > i + 2 && option < pattern.length() && (pattern.charAt(option) == ':' || pattern.charAt(option) == ')')) {
+                if (option > i + 2 && option < pattern.length() &&
+                    (pattern.charAt(option) == ':' || pattern.charAt(option) == ')')) {
                     if (pattern.charAt(option) == ':') {
                         groups.push(extended);
                     }
