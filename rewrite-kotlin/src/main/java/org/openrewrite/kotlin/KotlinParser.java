@@ -196,6 +196,11 @@ public class KotlinParser implements Parser {
             CompiledSource compilerCus = parse(acceptedInputs, disposable, pctx);
             FirSession firSession = compilerCus.getFirSession();
             parsed = new ArrayList<>(compilerCus.getSources().size());
+            // The input each file the compiler read came from, so that a class it declares carries the input's path
+            Map<KtFile, Path> sourcePaths = new IdentityHashMap<>();
+            for (KotlinSource kotlinSource : compilerCus.getSources()) {
+                sourcePaths.put(kotlinSource.getKtFile(), kotlinSource.getInput().getPath());
+            }
             for (KotlinSource kotlinSource : compilerCus.getSources()) {
                 try {
                     assert kotlinSource.getFirFile() != null;
@@ -210,7 +215,8 @@ public class KotlinParser implements Parser {
                         continue;
                     }
 
-                    KotlinTypeMapping typeMapping = new KotlinTypeMapping(firSession, kotlinSource.getFirFile(), typeFactory);
+                    KotlinTypeMapping typeMapping = new KotlinTypeMapping(firSession, kotlinSource.getFirFile(), typeFactory,
+                            sourcePaths);
                     PsiElementAssociations associations = new PsiElementAssociations(typeMapping, kotlinSource.getFirFile());
                     associations.initialize();
                     KotlinTreeParserVisitor psiParser = new KotlinTreeParserVisitor(kotlinSource, associations, styles, relativeTo, ctx);
