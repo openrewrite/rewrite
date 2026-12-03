@@ -796,42 +796,21 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         return interpolated(node, node.parts, regexpOptions(node));
     }
 
-    private List<Rb.ComplexString.RegexpOptions> regexpOptions(Nodes.RegularExpressionNode node) {
-        return regexpOptions(node, node.isIgnoreCase(), node.isExtended(), node.isMultiLine(),
-                node.isOnce(), node.isEucJp(), node.isAscii8bit(), node.isWindows31j(), node.isUtf8());
-    }
-
-    private List<Rb.ComplexString.RegexpOptions> regexpOptions(Nodes.MatchLastLineNode node) {
-        return regexpOptions(node, node.isIgnoreCase(), node.isExtended(), node.isMultiLine(),
-                node.isOnce(), node.isEucJp(), node.isAscii8bit(), node.isWindows31j(), node.isUtf8());
-    }
-
-    private List<Rb.ComplexString.RegexpOptions> regexpOptions(Nodes.InterpolatedRegularExpressionNode node) {
-        return regexpOptions(node, node.isIgnoreCase(), node.isExtended(), node.isMultiLine(),
-                node.isOnce(), node.isEucJp(), node.isAscii8bit(), node.isWindows31j(), node.isUtf8());
-    }
-
-    private List<Rb.ComplexString.RegexpOptions> regexpOptions(Nodes.InterpolatedMatchLastLineNode node) {
-        return regexpOptions(node, node.isIgnoreCase(), node.isExtended(), node.isMultiLine(),
-                node.isOnce(), node.isEucJp(), node.isAscii8bit(), node.isWindows31j(), node.isUtf8());
-    }
-
     /**
-     * The regexp option characters have no location in Prism, so only their count comes from the
-     * flags; the characters themselves are read back from the tail of the node in source order.
+     * Read the option suffix in source order to preserve repeats and overridden encodings.
+     * Regexp delimiters cannot be letters, so scanning stops at the closing delimiter.
      */
-    private List<Rb.ComplexString.RegexpOptions> regexpOptions(Nodes.Node node, boolean... flags) {
-        int count = 0;
-        for (boolean flag : flags) {
-            if (flag) {
-                count++;
-            }
+    private List<Rb.ComplexString.RegexpOptions> regexpOptions(Nodes.Node node) {
+        int end = charEnd(node);
+        int start = end;
+        while (start > charStart(node) && Character.isLetter(source.charAt(start - 1))) {
+            start--;
         }
-        if (count == 0) {
+        if (start == end) {
             return emptyList();
         }
-        String options = source.substring(charEnd(node) - count, charEnd(node));
-        List<Rb.ComplexString.RegexpOptions> mapped = new ArrayList<>(count);
+        String options = source.substring(start, end);
+        List<Rb.ComplexString.RegexpOptions> mapped = new ArrayList<>(options.length());
         for (int i = 0; i < options.length(); i++) {
             switch (options.charAt(i)) {
                 case 'x':
