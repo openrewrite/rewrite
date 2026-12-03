@@ -1361,10 +1361,10 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     private Expression targetGroup(Space prefix, List<Nodes.Node> targets) {
         Nodes.Node[] elements = targets.toArray(new Nodes.Node[0]);
         if (!skip("(")) {
-            return array(EMPTY, elements).withPrefix(prefix);
+            return array(EMPTY, elements, false).withPrefix(prefix);
         }
         return new J.Parentheses<>(randomId(), prefix, Markers.EMPTY,
-                padRight((Expression) array(EMPTY, elements), sourceBefore(")")));
+                padRight((Expression) array(EMPTY, elements, false), sourceBefore(")")));
     }
 
     private List<Nodes.Node> multiTargets(Nodes.Node[] lefts, Nodes.@Nullable Node rest,
@@ -2020,14 +2020,9 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         return convertExpression(element).withPrefix(prefix);
     }
 
-    private Rb.Array array(Space prefix, Nodes.Node[] elements) {
-        return array(prefix, elements, null);
-    }
-
-    private Rb.Array array(Space prefix, Nodes.Node[] elements, @Nullable Boolean bracketed) {
+    private Rb.Array array(Space prefix, Nodes.Node[] elements, boolean brackets) {
         AtomicReference<Markers> markers = new AtomicReference<>(Markers.EMPTY);
         Space before = whitespace();
-        boolean brackets = bracketed == null ? source.startsWith("[", cursor) : bracketed;
         if (brackets) {
             skip("[");
         } else {
@@ -2382,7 +2377,9 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         if (arguments.arguments.length == 1) {
             return convertExpression(arguments.arguments[0]);
         }
-        return array(whitespace(), arguments.arguments);
+        // Multiple control-flow values form an implicit array. A leading `[` belongs
+        // to the first argument, not to the outer collection of returned values.
+        return array(whitespace(), arguments.arguments, false);
     }
 
     @Override
@@ -3105,7 +3102,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
                                   String defaultDelimiter) {
         Space prefix = prefix(node);
         if (constant == null) {
-            return array(prefix, elements);
+            return array(prefix, elements, elements.length == 0 || charStart(node) < charStart(elements[0]));
         }
         Expression constantExpr = convertExpression(constant);
         Space beforeDelimiter = whitespace();
