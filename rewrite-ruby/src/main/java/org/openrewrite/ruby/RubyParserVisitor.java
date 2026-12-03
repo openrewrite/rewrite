@@ -1505,7 +1505,11 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         if (skip("&")) {
             markers = markers.add(new SafeNavigation(randomId()));
         }
-        skip(".");
+        if (skip("::")) {
+            markers = markers.add(new Colon2(randomId()));
+        } else {
+            skip(".");
+        }
         String name = str(node.name);
         return new J.FieldAccess(randomId(), prefix, markers, receiver,
                 padLeft(beforeDot, identifier(name.endsWith("=") ?

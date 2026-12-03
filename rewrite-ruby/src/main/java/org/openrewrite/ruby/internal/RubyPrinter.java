@@ -1352,7 +1352,8 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
         public J visitFieldAccess(J.FieldAccess fieldAccess, PrintOutputCapture<P> p) {
             beforeSyntax(fieldAccess, Space.Location.FIELD_ACCESS_PREFIX, p);
             visit(fieldAccess.getTarget(), p);
-            visitLeftPadded(fieldAccess.getMarkers().findFirst(SafeNavigation.class).isPresent() ? "&." : ".",
+            visitLeftPadded(fieldAccess.getMarkers().findFirst(SafeNavigation.class).isPresent() ? "&." :
+                    fieldAccess.getMarkers().findFirst(Colon2.class).isPresent() ? "::" : ".",
                     fieldAccess.getPadding().getName(), JLeftPadded.Location.FIELD_ACCESS_NAME, p);
             afterSyntax(fieldAccess, p);
             return fieldAccess;
