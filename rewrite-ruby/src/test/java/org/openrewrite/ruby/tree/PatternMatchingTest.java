@@ -443,4 +443,17 @@ public class PatternMatchingTest implements RewriteTest {
                 .contains("=>")
                 .doesNotContain("when");
     }
+    @Test
+    void nestedArrayPatternsWithoutOuterBrackets() {
+        rewriteRun(
+          ruby(
+            """
+              case x
+              in [1], [2]
+                true
+              end
+              """
+          )
+        );
+    }
 }

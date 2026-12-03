@@ -16,8 +16,12 @@
 package org.openrewrite.ruby.tree;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.ruby.RubyIsoVisitor;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
 
 public class BreakTest implements RewriteTest {
@@ -49,5 +53,24 @@ public class BreakTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void multipleArrayValues() {
+        rewriteRun(ruby("""
+          loop { break [], [] }
+          """, spec -> spec.afterRecipe(cu -> {
+            AtomicInteger values = new AtomicInteger();
+            new RubyIsoVisitor<Integer>() {
+                @Override
+                public Rb.Break visitBreak(Rb.Break control, Integer p) {
+                    assertThat(control.getValue()).isInstanceOfSatisfying(Rb.Array.class,
+                      array -> assertThat(array.getElements()).hasSize(2));
+                    values.incrementAndGet();
+                    return super.visitBreak(control, p);
+                }
+            }.visit(cu, 0);
+            assertThat(values).hasValue(1);
+        })));
     }
 }
