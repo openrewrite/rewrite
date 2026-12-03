@@ -15,6 +15,7 @@
  */
 package org.openrewrite.java.internal;
 
+import org.openrewrite.java.JavaPrinter;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 
@@ -85,6 +86,23 @@ public final class PackageNameUtils {
     }
 
     /**
+     * Returns the canonical dotted name of a name expression such as an import's qualifier, built
+     * from its {@link J.Identifier} and {@link J.FieldAccess} parts. Whitespace and comments around
+     * the {@code .} separators are dropped.
+     *
+     * @param name an identifier or field access chain
+     * @return the dotted name
+     */
+    public static String getName(Expression name) {
+        StringBuilder sb = new StringBuilder();
+        if (appendName(name, sb)) {
+            return sb.toString();
+        }
+        // Fallback for an unexpected expression shape (e.g. J.Unknown in unparseable source).
+        return packageNameByPrinting(name);
+    }
+
+    /**
      * Matches the package described by {@code expression} against the leading segments of
      * {@code fullyQualifiedName}, returning the offset just past the matched prefix (including its
      * trailing {@code '.'}), or {@link #NO_MATCH} / {@link #UNINTERPRETABLE}. The name tree is
@@ -118,6 +136,6 @@ public final class PackageNameUtils {
 
     @SuppressWarnings("deprecation")
     private static String packageNameByPrinting(Expression expression) {
-        return expression.printTrimmed().replaceAll("\\s", "");
+        return expression.printTrimmed(new JavaPrinter<>()).replaceAll("\\s", "");
     }
 }
