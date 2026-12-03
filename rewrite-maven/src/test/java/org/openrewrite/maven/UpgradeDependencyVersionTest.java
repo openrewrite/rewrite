@@ -31,6 +31,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.RecipeSerializer;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
@@ -65,6 +66,79 @@ import static org.openrewrite.maven.Assertions.pomXml;
 
 @SuppressWarnings("DataFlowIssue")
 class UpgradeDependencyVersionTest implements RewriteTest {
+
+    @Test
+    void legacyAndOptInRecipesSurviveJacksonRoundTrip() {
+        RecipeSerializer serializer = new RecipeSerializer();
+        for (UpgradeDependencyVersion recipe : new UpgradeDependencyVersion[]{
+          new UpgradeDependencyVersion("com.example", "library", "2.0", null, null, null),
+          new UpgradeDependencyVersion("com.example", "library", "2.0", null, false, null, true)
+        }) {
+            assertThat(serializer.read(serializer.write(recipe))).isEqualTo(recipe);
+        }
+    }
+
+    @Test
+    void reportsEditToVersionPropertyInAnActiveProfile() {
+        String before = """
+          <project>
+            <groupId>com.example</groupId>
+            <artifactId>example</artifactId>
+            <version>1</version>
+            <dependencyManagement>
+              <dependencies>
+                <dependency>
+                  <groupId>org.junit.jupiter</groupId>
+                  <artifactId>junit-jupiter-api</artifactId>
+                  <version>${junit.version}</version>
+                </dependency>
+              </dependencies>
+            </dependencyManagement>
+            <profiles>
+              <profile>
+                <id>default</id>
+                <activation><activeByDefault>true</activeByDefault></activation>
+                <properties><junit.version>5.6.2</junit.version></properties>
+              </profile>
+            </profiles>
+          </project>
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.junit.jupiter", "junit-jupiter-api", "5.7.2", null, null, null))
+            .dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).singleElement()
+              .satisfies(row -> assertThat(row.getOutcome()).isEqualTo("changed"))),
+          pomXml(before, before.replace("<junit.version>5.6.2", "<junit.version>5.7.2"))
+        );
+    }
+
+    @Test
+    void preservesExistingProfilePropertyAsTheVersionOwner() {
+        String before = """
+          <project>
+            <groupId>com.example</groupId><artifactId>example</artifactId><version>1</version>
+            <dependencies>
+              <dependency>
+                <groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter-api</artifactId>
+                <version>${junit.version}</version>
+              </dependency>
+            </dependencies>
+            <profiles>
+              <profile>
+                <id>default</id>
+                <activation><activeByDefault>true</activeByDefault></activation>
+                <properties><junit.version>5.6.2</junit.version></properties>
+              </profile>
+            </profiles>
+          </project>
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.junit.jupiter", "junit-jupiter-api", "5.7.2", null,
+              null, null, true))
+            .dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).singleElement()
+              .satisfies(row -> assertThat(row.getOutcome()).isEqualTo("changed"))),
+          pomXml(before, before.replace("<junit.version>5.6.2", "<junit.version>5.7.2"))
+        );
+    }
 
     @Test
     void reportsSkippedBomManagedDependencyWithSelectedTarget() {

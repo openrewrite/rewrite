@@ -671,15 +671,18 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
             private Xml.Tag changeDeclaredVersion(Xml.Tag tag, String newerVersion, ExecutionContext ctx) {
                 String version = tag.getChildValue("version").orElse(null);
-                if (Boolean.TRUE.equals(preserveVersionDeclarations) && isProperty(version) &&
-                        !declaresVersionProperty(version.substring(2, version.length() - 1))) {
+                if (Boolean.TRUE.equals(preserveVersionDeclarations) && isProperty(version)) {
+                    String propertyKey = version.substring(2, version.length() - 1);
+                    if (declaresVersionProperty(propertyKey)) {
+                        doAfterVisit(new ChangePropertyValue(propertyKey, newerVersion, false, false).getVisitor());
+                    }
                     return tag;
                 }
                 return changeChildTagValue(tag, "version", newerVersion, addPropertyOverride(), ctx);
             }
 
             private boolean declaresVersionProperty(String propertyKey) {
-                return getResolutionResult().getPom().getRequested().getProperties().containsKey(propertyKey);
+                return !localPropertyValues(getCursor().firstEnclosingOrThrow(Xml.Document.class), propertyKey).isEmpty();
             }
 
             private @Nullable Boolean addPropertyOverride() {
@@ -802,8 +805,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             private void reportPropertyResult(ExecutionContext ctx, Xml.Document before, Xml.Document document,
                                               String group, String artifact, String current, String target, String owner, String property) {
                 String name = property.substring(2, property.length() - 1);
-                boolean changed = !localProperty(before, name).filter(target::equals).isPresent() &&
-                        localProperty(document, name).filter(target::equals).isPresent();
+                Map<UUID, String> previousValues = localPropertyValues(before, name);
+                boolean changed = localPropertyValues(document, name).entrySet().stream()
+                        .anyMatch(value -> target.equals(value.getValue()) && !target.equals(previousValues.get(value.getKey())));
                 if (!changed) {
                     MavenResolutionResult parent = document.getMarkers().findFirst(MavenResolutionResult.class)
                             .map(MavenResolutionResult::getParent).orElse(null);
@@ -821,8 +825,18 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         changed ? "changed" : "skipped", changed ? "version edited" : "no local property edit");
             }
 
-            private Optional<String> localProperty(Xml.Document document, String name) {
-                return document.getRoot().getChild("properties").flatMap(properties -> properties.getChildValue(name));
+            private Map<UUID, String> localPropertyValues(Xml.Document document, String name) {
+                List<Xml.Tag> containers = new ArrayList<>();
+                document.getRoot().getChild("properties").ifPresent(containers::add);
+                document.getRoot().getChild("profiles").ifPresent(profiles ->
+                        profiles.getChildren("profile").forEach(profile -> profile.getChild("properties").ifPresent(containers::add)));
+                Map<UUID, String> values = new HashMap<>();
+                for (Xml.Tag properties : containers) {
+                    for (Xml.Tag property : properties.getChildren(name)) {
+                        values.put(property.getId(), property.getValue().orElse(""));
+                    }
+                }
+                return values;
             }
 
             private void report(ExecutionContext ctx, Path path, String group, String artifact, @Nullable String current,
