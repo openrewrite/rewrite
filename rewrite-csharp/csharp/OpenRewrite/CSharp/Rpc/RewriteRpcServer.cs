@@ -550,11 +550,23 @@ public class RewriteRpcServer
     /// <summary>
     /// Resolves a coordinate to assembly paths: a null version names a BCL assembly in this
     /// runtime's shared framework directory; otherwise the NuGet package's compile assemblies
-    /// for the target framework (<see cref="PackageCompileAssets"/>). References are always the
-    /// shared framework.
+    /// for the target framework (<see cref="PackageCompileAssets"/>), with this runtime's shared
+    /// framework as references. A null version with an assembly's path names an assembly of
+    /// another framework, such as a targeting pack's, which resolves against the assemblies beside it.
     /// </summary>
     private static (List<string> Own, List<string> References) ResolveDependency(DependencyRequest request)
     {
+        if (request.Version == null && Path.IsPathRooted(request.Id))
+        {
+            // This runtime's assemblies would hide the framework's of the same identity, such as
+            // a net10.0 System.Runtime or a .NET Framework mscorlib.
+            if (!File.Exists(request.Id))
+            {
+                throw new FileNotFoundException($"Assembly '{request.Id}' not found", request.Id);
+            }
+            return ([request.Id], Directory.GetFiles(Path.GetDirectoryName(request.Id)!, "*.dll").ToList());
+        }
+
         var bclDir = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         var bcl = Directory.GetFiles(bclDir, "*.dll").ToList();
         if (request.Version == null)
@@ -2484,7 +2496,10 @@ public class ParseSolutionRequest
 
 public class DependencyRequest
 {
-    /// <summary>NuGet package id, or a BCL assembly name when <see cref="Version"/> is null.</summary>
+    /// <summary>
+    /// NuGet package id, or a BCL assembly name when <see cref="Version"/> is null. With a null
+    /// version it may instead be an assembly's path, which is enumerated against the assemblies beside it.
+    /// </summary>
     public string Id { get; set; } = "";
 
     /// <summary>Package version; null names a BCL assembly in the runtime's shared framework.</summary>
