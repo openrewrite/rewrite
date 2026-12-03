@@ -16,6 +16,8 @@
 package org.openrewrite.ruby.tree;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.ruby.marker.ExplicitDo;
 import org.openrewrite.test.RewriteTest;
@@ -122,6 +124,96 @@ public class ForEachTest implements RewriteTest {
                   puts i
               end
               """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "a",
+      "a, b",
+      "a, *rest",
+      "*rest",
+      "a, *",
+      "*, last",
+      "a, *rest, z",
+      "(a, b)",
+      "a, (b, c)",
+      "((a, b), c)",
+      "a,",
+      "a, b,",
+      "(a,)",
+      "(a, *rest)",
+      "(*rest)",
+      "@a, $b",
+      "box.value",
+      "box[0]",
+      "box.value, *rest",
+      "box[0], *rest",
+      "[box][0], *rest",
+      "a, (b, *rest), z",
+      "a, # target\n *rest",
+      "α, *λοιπά"
+    })
+    void targets(String target) {
+        rewriteRun(
+          ruby(
+            """
+              for %s in values
+                nil
+              end
+              """.formatted(target)
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a, b", "a, b,"})
+    void plainTargetsRemainVariableDeclarations(String target) {
+        rewriteRun(
+          ruby(
+            """
+              for %s in pairs
+                puts a, b
+              end
+              """.formatted(target),
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements()).singleElement()
+              .isInstanceOfSatisfying(J.ForEachLoop.class, loop ->
+                assertThat(loop.getControl().getVariable()).isInstanceOfSatisfying(J.VariableDeclarations.class,
+                  variables -> assertThat(variables.getVariables())
+                    .extracting(variable -> variable.getName().getSimpleName()).containsExactly("a", "b"))))
+          )
+        );
+    }
+
+    @Test
+    void nestedTargetsWithExplicitDo() {
+        rewriteRun(
+          ruby(
+            """
+              for a, (b, c) in xs do
+                puts a, b, c
+              end
+              """
+          )
+        );
+    }
+
+    @Test
+    void restTargetRetainsItsStructure() {
+        rewriteRun(
+          ruby(
+            """
+              for head, *rest in rows
+                puts rest
+              end
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.ForEachLoop loop = (J.ForEachLoop) cu.getStatements().getFirst();
+                assertThat(loop.getControl().getVariable()).isInstanceOfSatisfying(Rb.ExpressionStatement.class,
+                  target -> assertThat(target.getExpression()).isInstanceOfSatisfying(Rb.Array.class,
+                    array -> assertThat(array.getElements().get(1)).isInstanceOf(Rb.Splat.class)));
+            })
           )
         );
     }

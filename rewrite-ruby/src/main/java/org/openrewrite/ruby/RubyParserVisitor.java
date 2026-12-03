@@ -1418,12 +1418,14 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     @Override
     public J visitMultiTargetNode(Nodes.MultiTargetNode node) {
         Space prefix = prefix(node);
-        return targetGroup(prefix, multiTargets(node.lefts, node.rest, node.rights));
+        return targetGroup(node, prefix, multiTargets(node.lefts, node.rest, node.rights));
     }
 
-    private Expression targetGroup(Space prefix, List<Nodes.Node> targets) {
+    private Expression targetGroup(Nodes.Node node, Space prefix, List<Nodes.Node> targets) {
         Nodes.Node[] elements = targets.toArray(new Nodes.Node[0]);
-        if (!skip("(")) {
+        // Parentheses starting at the first target belong to that child, not this group.
+        boolean parenthesized = elements.length == 0 || charStart(node) < charStart(elements[0]);
+        if (!parenthesized || !skip("(")) {
             return array(EMPTY, elements, false).withPrefix(prefix);
         }
         return new J.Parentheses<>(randomId(), prefix, Markers.EMPTY,
@@ -1453,7 +1455,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         // gap the `(` leaves before the first target is what tells it from `(a, b), c = ...`, where
         // the parentheses belong to that first target.
         if (!targets.isEmpty() && charStart(node) < charStart(targets.get(0))) {
-            assignments = singletonList(padRight(targetGroup(EMPTY, targets), EMPTY));
+            assignments = singletonList(padRight(targetGroup(node, EMPTY, targets), EMPTY));
         } else {
             assignments = new ArrayList<>(targets.size());
             for (int i = 0; i < targets.size(); i++) {
@@ -2413,29 +2415,39 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
 
     /**
      * `for a, b in pairs` declares one variable per target, so the multiple targets become the
-     * comma-separated names of a single declaration.
+     * comma-separated names of a single declaration. Splat, nested and non-identifier targets
+     * retain the structured target tree used by multiple assignment.
      */
-    private J.VariableDeclarations forVariables(Nodes.Node index) {
+    private Statement forVariables(Nodes.Node index) {
         if (!(index instanceof Nodes.MultiTargetNode)) {
-            return variableDeclaration(convertExpression(index));
+            return simpleForTarget(index) ? variableDeclaration(convertExpression(index)) : convertStatement(index);
         }
         Nodes.MultiTargetNode multi = (Nodes.MultiTargetNode) index;
-        Space prefix = prefix(multi);
         List<Nodes.Node> targets = multiTargets(multi.lefts, multi.rest, multi.rights);
+        if (targets.isEmpty() || charStart(multi) < charStart(targets.get(0)) ||
+                targets.stream().anyMatch(target -> !simpleForTarget(target))) {
+            return convertStatement(multi);
+        }
+        Space prefix = prefix(multi);
         List<JRightPadded<J.VariableDeclarations.NamedVariable>> names = new ArrayList<>(targets.size());
         for (int i = 0; i < targets.size(); i++) {
             J target = convert(targets.get(i));
-            if (!(target instanceof J.Identifier)) {
-                throw new UnsupportedOperationException(String.format(
-                        "A `for` loop variable of type %s is not yet implemented (%s at offset %d)",
-                        targets.get(i).getClass().getSimpleName(), sourcePath, charStart(targets.get(i))));
-            }
+            AtomicReference<Markers> markers = new AtomicReference<>(Markers.EMPTY);
             names.add(padRight(new J.VariableDeclarations.NamedVariable(randomId(), target.getPrefix(),
                             Markers.EMPTY, ((J.Identifier) target).withPrefix(EMPTY), emptyList(), null, null),
-                    i == targets.size() - 1 ? EMPTY : sourceBefore(",")));
+                    i == targets.size() - 1 ? maybeTrailingComma(markers, null) : sourceBefore(","))
+                    .withMarkers(markers.get()));
         }
         return new J.VariableDeclarations(randomId(), prefix, Markers.EMPTY, emptyList(), emptyList(),
                 null, null, names);
+    }
+
+    private boolean simpleForTarget(Nodes.Node target) {
+        return target instanceof Nodes.LocalVariableTargetNode ||
+                target instanceof Nodes.InstanceVariableTargetNode ||
+                target instanceof Nodes.ClassVariableTargetNode ||
+                target instanceof Nodes.GlobalVariableTargetNode ||
+                target instanceof Nodes.ConstantTargetNode;
     }
 
     private J.VariableDeclarations variableDeclaration(Expression name) {
