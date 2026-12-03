@@ -86,8 +86,9 @@ the block prefix is the space before the `=`, the statement prefix the space aft
 
 **A nested destructuring target is `J.Parentheses` around a bracket-less `Rb.Array`**,
 which is the same shape as the top-level target list of `Rb.MultipleAssignment`. `for`
-loops instead spread their targets across the names of one `J.VariableDeclarations`,
-which is what `J.ForEachLoop.Control` can hold.
+loops keep plain identifier targets such as `for a, b` in one `J.VariableDeclarations`;
+only splat, nested and non-identifier targets use the multiple-assignment target tree
+inside an `Rb.ExpressionStatement`. Both fit the statement slot of `J.ForEachLoop.Control`.
 
 **A pattern is an expression, and its decorations are types rather than markers.**
 `in Integer => n` is `Rb.PatternBinding` (not `Rb.RightwardAssignment`, which spells the
