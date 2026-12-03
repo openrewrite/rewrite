@@ -37,11 +37,13 @@ import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Issue;
 import org.openrewrite.Parser;
+import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.maven.http.OkHttpSender;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.ResolutionEventListener;
+import org.openrewrite.maven.table.DependencyManagementDiagnostics;
 import org.openrewrite.maven.table.DependencyVersionDecisions;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
@@ -106,6 +108,136 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               </dependencies>
             </project>
             """)
+        );
+    }
+
+    @Test
+    void reportsPinBelowEffectiveBomWithoutChangingSource() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-core", "2.15.0",
+              null, null, null))
+            .dataTable(DependencyManagementDiagnostics.Row.class, rows -> assertThat(rows).singleElement()
+              .satisfies(row -> {
+                  assertThat(row.getReason()).isEqualTo(DependencyManagementDiagnostics.Reason.PIN_BELOW_BOM);
+                  assertThat(row.getBom()).isEqualTo("com.fasterxml.jackson:jackson-bom:2.16.0");
+              })),
+          pomXml(
+            """
+              <project>
+                  <groupId>example</groupId>
+                  <artifactId>app</artifactId>
+                  <version>1</version>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>com.fasterxml.jackson</groupId>
+                              <artifactId>jackson-bom</artifactId>
+                              <version>2.16.0</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.fasterxml.jackson.core</groupId>
+                          <artifactId>jackson-core</artifactId>
+                          <version>2.15.0</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void reportsUnresolvableSelectedBom() throws IOException {
+        try (MockWebServer server = new MockWebServer()) {
+            server.setDispatcher(new Dispatcher() {
+                @Override
+                public MockResponse dispatch(RecordedRequest request) {
+                    String path = request.getPath();
+                    if (path != null && path.endsWith("/example/bom/maven-metadata.xml")) {
+                        return new MockResponse().setBody("""
+                          <metadata>
+                            <versioning>
+                              <versions><version>1.0.0</version><version>1.1.0</version></versions>
+                            </versioning>
+                          </metadata>
+                          """);
+                    }
+                    if (path != null && path.endsWith("/example/bom/1.0.0/bom-1.0.0.pom")) {
+                        return new MockResponse().setBody("""
+                          <project>
+                            <groupId>example</groupId><artifactId>bom</artifactId><version>1.0.0</version>
+                            <packaging>pom</packaging>
+                            <dependencyManagement><dependencies><dependency>
+                              <groupId>example</groupId><artifactId>managed</artifactId><version>1.0.0</version>
+                            </dependency></dependencies></dependencyManagement>
+                          </project>
+                          """);
+                    }
+                    return new MockResponse().setResponseCode(404);
+                }
+            });
+            server.start();
+            String before = """
+              <project>
+                  <groupId>example</groupId><artifactId>app</artifactId><version>1.0.0</version>
+                  <dependencyManagement><dependencies><dependency>
+                      <groupId>example</groupId><artifactId>bom</artifactId><version>1.0.0</version>
+                      <type>pom</type><scope>import</scope>
+                  </dependency></dependencies></dependencyManagement>
+              </project>
+              """;
+            rewriteRun(
+              spec -> spec.executionContext(directoryListingContext(server))
+                .markerPrinter(PrintOutputCapture.MarkerPrinter.SANITIZED)
+                .recipe(new UpgradeDependencyVersion("example", "bom", "1.1.0", null, null, null))
+                .dataTable(DependencyManagementDiagnostics.Row.class, rows -> assertThat(rows).singleElement().satisfies(row -> {
+                    assertThat(row.getReason()).isEqualTo(DependencyManagementDiagnostics.Reason.BOM_UNRESOLVABLE);
+                    assertThat(row.getBom()).isEqualTo("example:bom:1.1.0");
+                    assertThat(row.getMessage()).contains("repositories");
+                })),
+              pomXml(before, before.replace("<version>1.0.0</version>\n        <type>", "<version>1.1.0</version>\n        <type>"))
+            );
+        }
+    }
+
+    @Test
+    void reportsVersionlessDependencyDroppedByBomUpgrade() {
+        String before = """
+          <project>
+              <groupId>example</groupId><artifactId>app</artifactId><version>1.0.0</version>
+              <dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.springframework.boot</groupId>
+                          <artifactId>spring-boot-dependencies</artifactId>
+                          <version>2.7.18</version>
+                          <type>pom</type><scope>import</scope>
+                      </dependency>
+                  </dependencies>
+              </dependencyManagement>
+              <dependencies>
+                  <dependency>
+                      <groupId>javax.servlet</groupId>
+                      <artifactId>javax.servlet-api</artifactId>
+                  </dependency>
+              </dependencies>
+          </project>
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "3.0.0", null, null, null))
+            .markerPrinter(PrintOutputCapture.MarkerPrinter.SANITIZED)
+            .dataTable(DependencyManagementDiagnostics.Row.class, rows -> assertThat(rows).singleElement().satisfies(row -> {
+                assertThat(row.getReason()).isEqualTo(DependencyManagementDiagnostics.Reason.VERSIONLESS_DEPENDENCY_NO_LONGER_MANAGED);
+                assertThat(row.getDependency()).isEqualTo("javax.servlet:javax.servlet-api");
+                assertThat(row.getDeclaredVersion()).isNull();
+                assertThat(row.getManagedVersion()).isEqualTo("4.0.1");
+            })),
+          pomXml(before, before.replace("2.7.18", "3.0.0"))
         );
     }
 
