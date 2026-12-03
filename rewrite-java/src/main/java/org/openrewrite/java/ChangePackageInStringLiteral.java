@@ -55,9 +55,9 @@ public class ChangePackageInStringLiteral extends Recipe {
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
         // Match the package name literally, and only as a whole name: not as part of a longer
-        // dotted name (`org.javax.type`, `javax.typeX`), nor a hyphenated one (`javax.type-api`).
+        // dotted name (`org.javax.type`, `javax.typeX`), nor a hyphenated one (`javax.type-api`, `my-javax.type`).
         Pattern stringLiteralPattern = Pattern.compile(
-                "(?<![\\p{javaJavaIdentifierPart}.])" + Pattern.quote(oldPackageName) + "(?![\\p{javaJavaIdentifierPart}-])");
+                "(?<![\\p{javaJavaIdentifierPart}.-])" + Pattern.quote(oldPackageName) + "(?![\\p{javaJavaIdentifierPart}-])");
         String replacement = Matcher.quoteReplacement(newPackageName);
         return new JavaVisitor<ExecutionContext>() {
             @Override

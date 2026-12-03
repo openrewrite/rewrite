@@ -69,6 +69,8 @@ class ChangePackageInStringLiteralTest implements RewriteTest {
                   String parent = "org.javax.type.A";
                   String longer = "javax.typeX.A";
                   String hyphenated = "javax.type-api";
+                  String hyphenPrefixed = "my-javax.type";
+                  String hyphenPrefixedClass = "spring-javax.type.A";
                   String inner = "javax.type$A";
                   String pkg = "javax.type";
                   String sentence = "See javax.type.";
@@ -80,6 +82,8 @@ class ChangePackageInStringLiteralTest implements RewriteTest {
                   String parent = "org.javax.type.A";
                   String longer = "javax.typeX.A";
                   String hyphenated = "javax.type-api";
+                  String hyphenPrefixed = "my-javax.type";
+                  String hyphenPrefixedClass = "spring-javax.type.A";
                   String inner = "javax.type$A";
                   String pkg = "jakarta.type";
                   String sentence = "See jakarta.type.";
