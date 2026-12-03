@@ -143,8 +143,8 @@ public class InlineMethodCalls extends Recipe {
                 Set<String> staticImportsSet = staticImports != null ? staticImports : emptySet();
                 Object[] parameters =
                         createParameters(templateString, methodCall, methodType, arguments, spreadVarargs);
-                J applied = applyJavaTemplate(templateString, parameters, methodCall, getCursor(), importsSet,
-                        staticImportsSet, ctx);
+                J applied = applyJavaTemplate(templateString, parameters, methodCall, getCursor(),
+                        withSpelledClass(methodCall, importsSet), staticImportsSet, ctx);
                 if (spreadVarargs >= 0 && !spreadsIntoVarargs(applied, methodCall, methodType, arguments,
                         arguments.subList(arguments.size() - spreadVarargs, arguments.size()))) {
                     return null;
@@ -241,6 +241,32 @@ public class InlineMethodCalls extends Recipe {
 
             private boolean isConstructorToConstructor(MethodCall original) {
                 return original instanceof J.NewClass && replacement.startsWith("this(");
+            }
+
+            /// The template spells the constructed class as the original call does, so the type that spelling starts
+            /// with is one the file already imports, which only the template's own parser has to be told about.
+            private Set<String> withSpelledClass(MethodCall original, Set<String> templateImports) {
+                if (!isConstructorToConstructor(original)) {
+                    return templateImports;
+                }
+                JavaType.FullyQualified spelled = TypeUtils.asFullyQualified(
+                        firstNameType(((J.NewClass) original).getClazz()));
+                if (spelled == null || spelled.getPackageName().isEmpty()) {
+                    return templateImports;
+                }
+                Set<String> withClass = new LinkedHashSet<>(templateImports);
+                withClass.add(spelled.getFullyQualifiedName().replace('$', '.'));
+                return withClass;
+            }
+
+            private @Nullable JavaType firstNameType(@Nullable J clazz) {
+                if (clazz instanceof J.ParameterizedType) {
+                    return firstNameType(((J.ParameterizedType) clazz).getClazz());
+                }
+                if (clazz instanceof J.FieldAccess) {
+                    return firstNameType(((J.FieldAccess) clazz).getTarget());
+                }
+                return clazz instanceof J.Identifier ? ((J.Identifier) clazz).getType() : null;
             }
 
             private void removeAndAddImports(MethodCall method, Set<String> templateImports, Set<String> templateStaticImports) {
