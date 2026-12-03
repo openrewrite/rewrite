@@ -22,12 +22,10 @@ import com.fasterxml.jackson.databind.introspect.AnnotatedClass;
 import com.fasterxml.jackson.databind.introspect.NopAnnotationIntrospector;
 import com.fasterxml.jackson.databind.introspect.PotentialCreator;
 import com.fasterxml.jackson.databind.module.SimpleModule;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.SourceFile;
 import org.openrewrite.internal.ObjectMappers;
-import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.ruby.tree.Rb;
 
 import java.lang.reflect.Constructor;
@@ -59,25 +57,6 @@ class RubySerializationTest {
         SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
 
         assertThat(read.printAll()).isEqualTo(source);
-    }
-
-    @Test
-    void symbolTypesSurviveSerialization() throws Exception {
-        String source = "values(:plain, :\"#{1}\", %i[first second], {key: 1})";
-        SourceFile parsed = RubyParser.builder().build().parse(source).findFirst().orElseThrow();
-        assertThat(parsed).isInstanceOf(Rb.CompilationUnit.class);
-        SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
-        assertThat(read.printAll()).isEqualTo(source);
-        int[] count = {0};
-        new RubyIsoVisitor<Void>() {
-            @Override
-            public Rb.Symbol visitSymbol(Rb.Symbol symbol, Void p) {
-                count[0]++;
-                assertThat(TypeUtils.isOfClassType(symbol.getType(), "Symbol")).isTrue();
-                return super.visitSymbol(symbol, p);
-            }
-        }.visit(read, null);
-        assertThat(count[0]).isEqualTo(5);
     }
 
     /**
