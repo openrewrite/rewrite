@@ -20,6 +20,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.ruby.RubyIsoVisitor;
+import org.openrewrite.ruby.marker.Colon2;
 import org.openrewrite.ruby.marker.SafeNavigation;
 import org.openrewrite.test.RewriteTest;
 
@@ -29,6 +30,31 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
 
 public class AssignmentTest implements RewriteTest {
+
+    @Test
+    void doubleColonAttributeTarget() {
+        AtomicInteger targets = new AtomicInteger();
+        rewriteRun(
+          ruby(
+            """
+              object::value, object.other = values
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                new RubyIsoVisitor<Integer>() {
+                    @Override
+                    public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, Integer p) {
+                        if (fieldAccess.getSimpleName().equals("value")) {
+                            assertThat(fieldAccess.getMarkers().findFirst(Colon2.class)).isPresent();
+                            targets.incrementAndGet();
+                        }
+                        return super.visitFieldAccess(fieldAccess, p);
+                    }
+                }.visit(cu, 0);
+                assertThat(targets).hasValue(1);
+            })
+          )
+        );
+    }
 
     @Test
     void instanceAssignmentOperation() {
