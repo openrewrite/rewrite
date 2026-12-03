@@ -381,6 +381,13 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         !entry.getArtifacts().stream().allMatch(artifact -> shouldResolveVersion(entryGroup, artifact))) {
                     return;
                 }
+                // Without the variable's value, as in a `subprojects {}` block or a script another one applies, no
+                // version can be selected for a `dependency` or `dependencySet` entry or checked against it, so it is
+                // left out as it always was. The plugin records no managed version for a `mavenBom` itself.
+                boolean bom = "mavenBom".equals(entry.getTree().getSimpleName());
+                if (versionVar != null && !bom && !hasManagedVersion(gradleProject, entry)) {
+                    return;
+                }
                 for (String entryArtifact : entry.getArtifacts()) {
                     GroupArtifact ga = new GroupArtifact(entryGroup, entryArtifact);
                     if (versionVar != null) {
@@ -402,7 +409,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     }
 
                     // Resolve the new version if needed
-                    String currentVersion = versionVar == null ? entry.getVersion() : variableVersion(ga, entry.getVersion());
+                    // An entry naming a variable starts from the variable's value as the plugin recorded it, so that a
+                    // version selected relative to it like latest.patch starts there
+                    String currentVersion = versionVar == null || bom ? entry.getVersion() : managedVersion(gradleProject, ga);
                     if (!acc.gaToNewVersion.containsKey(ga) &&
                             !deferToProjectsBlock(ga, currentVersion, "dependencyManagement")) {
                         try {
@@ -421,16 +430,6 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         }
                     }
                 }
-            }
-
-            /**
-             * The version an entry naming a variable manages, as the plugin recorded it, so that a version selected
-             * relative to it like {@code latest.patch} starts from the variable's value. The entry's
-             * {@code ${variable}} placeholder when the plugin's state wasn't captured.
-             */
-            private @Nullable String variableVersion(GroupArtifact ga, @Nullable String placeholder) {
-                String managedVersion = managedVersion(gradleProject, ga);
-                return managedVersion == null ? placeholder : managedVersion;
             }
 
             /**
@@ -1231,7 +1230,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 String versionVariable = bomEntry.getVersionVariable();
                 if (versionVariable == null) {
                     m = updateBomEntry(bomEntry, ctx);
-                } else if ("dependency".equals(m.getSimpleName()) &&
+                } else if ("dependency".equals(m.getSimpleName()) && hasManagedVersion(gradleProject, bomEntry) &&
                         safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject,
                                 managedVersion(gradleProject, new GroupArtifact(bomEntry.getGroup(),
                                         bomEntry.getArtifacts().iterator().next())), ctx) == null) {
@@ -1512,6 +1511,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         SpringDependencyManagementPlugin plugin = gradleProject == null ? null :
                 gradleProject.getSpringDependencyManagementPlugin();
         return plugin == null ? null : plugin.getManagedVersions().get(ga.getGroupId() + ":" + ga.getArtifactId());
+    }
+
+    private static boolean hasManagedVersion(@Nullable GradleProject gradleProject, SpringDependencyManagementPluginEntry entry) {
+        return entry.getArtifacts().stream()
+                .allMatch(artifact -> managedVersion(gradleProject, new GroupArtifact(entry.getGroup(), artifact)) != null);
     }
 
     static String getGradleProjectKey(GradleProject project) {

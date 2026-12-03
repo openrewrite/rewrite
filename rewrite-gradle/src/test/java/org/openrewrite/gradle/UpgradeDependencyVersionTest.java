@@ -3915,6 +3915,115 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
+    void upgradesVariableSharedWithSpringDependencyManagementEntryOfAppliedScriptWithoutRepositories() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.jetbrains.kotlin", "*", "latest.patch", null)),
+          buildGradle(
+            """
+              buildscript {
+                  ext.kotlinVersion = '1.8.21'
+                  repositories { mavenCentral() }
+                  dependencies {
+                      classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion"
+                  }
+              }
+              plugins {
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              apply from: 'dependencies.gradle'
+              """,
+            """
+              buildscript {
+                  ext.kotlinVersion = '1.8.22'
+                  repositories { mavenCentral() }
+                  dependencies {
+                      classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion"
+                  }
+              }
+              plugins {
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              apply from: 'dependencies.gradle'
+              """
+          ),
+          buildGradle(
+            """
+              dependencyManagement {
+                  dependencies {
+                      dependency "org.jetbrains.kotlin:kotlin-stdlib:$kotlinVersion"
+                  }
+              }
+              """,
+            spec -> spec.path("dependencies.gradle")
+          )
+        );
+    }
+
+    @Test
+    void upgradesGradlePropertySharedWithSpringDependencyManagementEntryOfScriptNoProjectApplies() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("*", "*", "latest.patch", null)),
+          properties(
+            """
+              springBootVersion=3.0.12
+              """,
+            """
+              springBootVersion=3.0.13
+              """,
+            spec -> spec.path("gradle.properties")
+          ),
+          buildGradle(
+            """
+              buildscript {
+                  repositories { mavenCentral() }
+                  dependencies {
+                      classpath "org.springframework.boot:spring-boot-gradle-plugin:$springBootVersion"
+                  }
+              }
+              """
+          ),
+          buildGradle(
+            """
+              dependencyManagement {
+                  dependencies {
+                      dependency "org.springframework.boot:spring-boot-starter:$springBootVersion"
+                  }
+              }
+              """,
+            spec -> spec.path("gradle/dependency-management.gradle")
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1.1.0.Final", "latest.release"})
+    void leavesSpringDependencyManagementEntryOfSubprojectsBlockAlone(String newVersion) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("javax.validation", "validation-api", newVersion, null)),
+          settingsGradle("include 'a'"),
+          buildGradle(
+            """
+              plugins { id 'io.spring.dependency-management' version '1.1.7' apply false }
+              ext.validationVersion = '2.0.1.Final'
+
+              subprojects {
+                  apply plugin: 'java'
+                  apply plugin: 'io.spring.dependency-management'
+                  repositories { mavenCentral() }
+                  dependencyManagement {
+                      dependencies {
+                          dependency "javax.validation:validation-api:${validationVersion}"
+                          dependency "com.example.unpublished:private-api:${validationVersion}"
+                      }
+                  }
+              }
+              """
+          ),
+          buildGradle("", spec -> spec.path("a/build.gradle"))
+        );
+    }
+
+    @Test
     void selectsFromManagedVersionForDeclarationWithoutVersion() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "*", "latest.patch", null)),
