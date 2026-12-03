@@ -130,24 +130,6 @@ public interface J extends Tree {
             return withTypeExpression(typeExpression.withType(type));
         }
 
-        /**
-         * @deprecated Use {@link org.openrewrite.java.service.AnnotationService#getAllAnnotations(Cursor)} instead.
-         */
-        @Deprecated
-        public List<Annotation> getAllAnnotations() {
-            List<J.Annotation> allAnnotations = annotations;
-            List<J.Annotation> moreAnnotations;
-            if (typeExpression instanceof FieldAccess &&
-                !(moreAnnotations = ((FieldAccess) typeExpression).getName().getAnnotations()).isEmpty()) {
-                if (allAnnotations.isEmpty()) {
-                    allAnnotations = moreAnnotations;
-                } else {
-                    allAnnotations = new ArrayList<>(annotations);
-                    allAnnotations.addAll(moreAnnotations);
-                }
-            }
-            return allAnnotations;
-        }
 
         @Override
         public <P> J acceptJava(JavaVisitor<P> v, P p) {
@@ -1048,15 +1030,6 @@ public interface J extends Tree {
         }
 
         /**
-         * @return A new Case instance with the assigned pattern.
-         * @deprecated Prior to Java 12, there could only be one pattern. Use {@link #withExpressions(List)} instead.
-         */
-        @Deprecated
-        public Case withPattern(@Nullable Expression pattern) {
-            return withExpressions(ListUtils.mapFirst(getExpressions(), first -> pattern));
-        }
-
-        /**
          * @deprecated As of Java 21 this is referred to as case labels and can be broader than just Expressions.
          * Use {@link #getCaseLabels} and {@link #withCaseLabels(List)} instead.
          */
@@ -1197,29 +1170,6 @@ public interface J extends Tree {
 
             public Case withStatements(JContainer<Statement> statements) {
                 return t.statements == statements ? t : new Case(t.id, t.prefix, t.markers, t.type, null, null, t.caseLabels, t.guard, statements, t.body);
-            }
-
-            /**
-             * @deprecated As of Java 21 this is referred to as case labels and can be broader than just Expressions.
-             * Use {@link #getCaseLabels} and {@link #withCaseLabels(JContainer)} instead.
-             */
-            @Deprecated
-            public JContainer<Expression> getExpressions() {
-                return JContainer.build(t.caseLabels.getBefore(), t.caseLabels.getElements().stream().filter(Expression.class::isInstance).map(Expression.class::cast).map(JRightPadded::build).collect(toList()), t.caseLabels.getMarkers());
-            }
-
-            /**
-             * @deprecated As of Java 21 this is referred to as case labels and can be broader than just Expressions.
-             * Use {@link #getCaseLabels} and {@link #withCaseLabels(JContainer)} instead.
-             */
-            @Deprecated
-            public Case withExpressions(JContainer<Expression> expressions) {
-                if (t.getExpressions() == expressions) {
-                    return t;
-                } else if (t.caseLabels.getElements().stream().allMatch(Expression.class::isInstance)) {
-                    return new Case(t.id, t.prefix, t.markers, t.type, null, expressions, null, t.guard, t.statements, t.body);
-                }
-                throw new IllegalStateException("caseLabels contains an entry that is not an Expression, use withCaseLabels instead.");
             }
 
             public JContainer<J> getCaseLabels() {
@@ -3231,11 +3181,6 @@ public interface J extends Tree {
             @Deprecated
             public JRightPadded<Expression> getExpr() {
                 return t.expression;
-            }
-
-            @Deprecated
-            public InstanceOf withExpr(JRightPadded<Expression> expression) {
-                return t.expression == expression ? t : new InstanceOf(t.id, t.prefix, t.markers, expression, t.clazz, t.pattern, t.type, t.modifier);
             }
         }
     }

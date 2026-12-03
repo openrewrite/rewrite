@@ -689,10 +689,4 @@ public class YamlResourceLoader implements ResourceLoader {
     @Override
     public Map<String, List<RecipeExample>> listRecipeExamples() {
         return emptyMap();
-    }
-
-    @Override
-    public Map<String, List<Contributor>> listContributors() {
-        return emptyMap();
-    }
-}
+    }}
