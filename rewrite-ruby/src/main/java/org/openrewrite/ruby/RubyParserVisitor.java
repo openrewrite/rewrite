@@ -129,10 +129,18 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         if (dataSection != null) {
             cursor = source.length();
         }
+        Markers markers = Markers.EMPTY;
+        if (cursor < source.length()) {
+            char next = source.charAt(cursor);
+            if (next == '\0' || next == '\4' || next == '\32') {
+                markers = markers.add(new EndOfSource(randomId(), source.substring(cursor)));
+                cursor = source.length();
+            }
+        }
         Rb.CompilationUnit cu = new Rb.CompilationUnit(
                 randomId(),
                 prefix,
-                Markers.EMPTY,
+                markers,
                 sourcePath,
                 fileAttributes,
                 src.getCharset().name(),

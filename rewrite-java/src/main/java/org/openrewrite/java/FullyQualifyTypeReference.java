@@ -30,10 +30,10 @@ public class FullyQualifyTypeReference<P> extends JavaVisitor<P> {
 
     /**
      * The fully qualified name of a type as the parser makes it of that text: a field access on each package and
-     * outer type, with the type on the last name.
+     * outer type, with the type on the last name. Source names a .NET generic type without its arity.
      */
     static Expression qualifiedName(JavaType.FullyQualified type, Space prefix, List<J.Annotation> annotations) {
-        String name = type.getFullyQualifiedName();
+        String name = TypeUtils.withoutArity(type.getFullyQualifiedName());
         if (name.indexOf('.') < 0 && name.indexOf('$') < 0) {
             return new J.Identifier(Tree.randomId(), prefix, Markers.EMPTY, annotations, name, type, null);
         }

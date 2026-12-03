@@ -85,6 +85,7 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             appendHeredocBody(requireNonNull(openHeredocs.poll()), p);
         }
         visit(compilationUnit.getDataSection(), p);
+        compilationUnit.getMarkers().findFirst(EndOfSource.class).ifPresent(end -> p.append(end.getText()));
         return compilationUnit;
     }
 

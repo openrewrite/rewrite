@@ -134,7 +134,7 @@ class ScalaParserTest {
         
         // Print the full source to see if there's duplication
         System.out.println("\nFull printed source:");
-        System.out.println(cu.printTrimmed());
+        System.out.println(cu.printTrimmed(new ScalaPrinter<>()));
     }
     
     @Test
@@ -160,7 +160,7 @@ class ScalaParserTest {
         
         // Print the whole structure first to debug
         System.out.println("\nFull parsed structure:");
-        System.out.println(cu.printTrimmed());
+        System.out.println(cu.printTrimmed(new ScalaPrinter<>()));
         
         assertThat(cu.getStatements()).hasSize(1);
         
@@ -176,7 +176,7 @@ class ScalaParserTest {
         
         // Methods are now J.MethodDeclaration — the for loop is inside the method body
         // Verify the structure contains the method and its body has the for loop
-        String printed = cu.printTrimmed();
+        String printed = cu.printTrimmed(new ScalaPrinter<>());
         assertThat(printed)
             .as("Parsed structure should contain the for loop")
             .contains("for")

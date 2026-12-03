@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.introspect.AnnotatedClass;
 import com.fasterxml.jackson.databind.introspect.NopAnnotationIntrospector;
 import com.fasterxml.jackson.databind.introspect.PotentialCreator;
 import com.fasterxml.jackson.databind.module.SimpleModule;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.SourceFile;
@@ -61,6 +62,16 @@ class RubySerializationTest {
         SourceFile read = MAPPER.readValue(MAPPER.writeValueAsBytes(parsed), SourceFile.class);
 
         assertThat(read.printAll()).isEqualTo(source);
+    }
+
+    @Test
+    void ignoredSourceSurvivesSerialization() throws Exception {
+        survivesSerialization(
+          """
+            puts :before
+            \0ignored = [
+            """
+        );
     }
 
     /**
