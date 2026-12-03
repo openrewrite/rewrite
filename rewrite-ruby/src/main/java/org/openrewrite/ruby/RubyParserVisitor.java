@@ -2123,8 +2123,26 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
 
     @Override
     public J visitImplicitNode(Nodes.ImplicitNode node) {
-        // `{x:}` and `in {x:}` both elide the value; nothing is printed for it
-        return new J.Empty(randomId(), EMPTY, Markers.EMPTY);
+        // Prism places the semantic value on the label's source span, which has already been
+        // consumed as the key and colon. Build it without advancing the source cursor again.
+        Nodes.Node value = node.value;
+        byte[] name;
+        if (value instanceof Nodes.CallNode) {
+            Nodes.CallNode call = (Nodes.CallNode) value;
+            if (call.receiver != null || call.arguments != null || call.block != null) {
+                throw new UnsupportedOperationException("Unexpected implicit call shape in " + sourcePath);
+            }
+            name = call.name;
+        } else if (value instanceof Nodes.LocalVariableReadNode) {
+            name = ((Nodes.LocalVariableReadNode) value).name;
+        } else if (value instanceof Nodes.LocalVariableTargetNode) {
+            name = ((Nodes.LocalVariableTargetNode) value).name;
+        } else if (value instanceof Nodes.ConstantReadNode) {
+            name = ((Nodes.ConstantReadNode) value).name;
+        } else {
+            throw new UnsupportedOperationException("Unexpected implicit value " + value.getClass().getSimpleName());
+        }
+        return new J.Identifier(randomId(), EMPTY, Markers.EMPTY, emptyList(), str(name), null, null);
     }
 
     @Override
@@ -2211,7 +2229,10 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
             skip("=>");
             separator = Rb.Hash.KeyValue.Separator.Rocket;
         }
-        return new Rb.Hash.KeyValue(randomId(), prefix, Markers.EMPTY, key,
+        Markers markers = node.value instanceof Nodes.ImplicitNode ?
+                Markers.EMPTY.add(new ImplicitValue(randomId(),
+                        key instanceof Rb.Symbol && !((Rb.Symbol) key).getDelimiter().isEmpty())) : Markers.EMPTY;
+        return new Rb.Hash.KeyValue(randomId(), prefix, markers, key,
                 padLeft(separatorPrefix, separator), convertExpression(node.value), null);
     }
 

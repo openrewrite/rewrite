@@ -50,6 +50,8 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
 
     private final Queue<Rb.Heredoc> openHeredocs = new LinkedList<>();
 
+    private boolean omitImplicitValue;
+
     @Override
     public J visit(@Nullable Tree tree, PrintOutputCapture<P> p) {
         if (!(tree instanceof Rb)) {
@@ -430,9 +432,42 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
         p.append(keyValue.getSeparator() == Rb.Hash.KeyValue.Separator.Rocket ? "=>" : ":");
         afterSyntax(separator.getMarkers(), p);
 
-        visit(keyValue.getValue(), p);
+        Expression value = keyValue.getValue();
+        ImplicitValue implicit = keyValue.getMarkers().findFirst(ImplicitValue.class).orElse(null);
+        if (implicit != null && canOmitValue(keyValue, implicit)) {
+            // Visit search markers without printing the omitted identifier.
+            boolean previous = omitImplicitValue;
+            omitImplicitValue = true;
+            try {
+                visit(value, p);
+            } finally {
+                omitImplicitValue = previous;
+            }
+        } else {
+            visit(value, p);
+        }
         afterSyntax(keyValue, p);
         return keyValue;
+    }
+
+    private boolean canOmitValue(Rb.Hash.KeyValue pair, ImplicitValue implicit) {
+        if (pair.getSeparator() != Rb.Hash.KeyValue.Separator.Colon ||
+            !(pair.getKey() instanceof Rb.Symbol) ||
+            !(((Rb.Symbol) pair.getKey()).getName() instanceof J.Identifier)) {
+            return false;
+        }
+        Rb.Symbol symbol = (Rb.Symbol) pair.getKey();
+        String key = ((J.Identifier) symbol.getName()).getSimpleName();
+        Expression value = pair.getValue();
+        if (!value.getPrefix().isEmpty()) {
+            return false;
+        }
+        if (!symbol.getDelimiter().isEmpty()) {
+            return implicit.isQuoted() &&
+                   ("\"".equals(symbol.getDelimiter()) || "'".equals(symbol.getDelimiter())) &&
+                   value instanceof J.Identifier && key.equals(((J.Identifier) value).getSimpleName());
+        }
+        return value instanceof J.Identifier && key.equals(((J.Identifier) value).getSimpleName());
     }
 
     @Override
@@ -1162,7 +1197,9 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             if (ident.getMarkers().findFirst(KeywordRestArgument.class).isPresent()) {
                 p.append("**");
             }
-            p.append(ident.getSimpleName());
+            if (!omitImplicitValue) {
+                p.append(ident.getSimpleName());
+            }
             afterSyntax(ident, p);
             return ident;
         }

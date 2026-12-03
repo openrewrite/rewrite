@@ -48,7 +48,9 @@ class RubySerializationTest {
       "def strict(&nil)\nend\n",
       "def visit(node)\n  yield node\nend\n",
       "def pairs\n  yield [1, 2], :a, \"#{x}\", *rest, k: 1\nend\n",
-      "def chained\n  yield(a + b)\nend\n"
+      "def chained\n  yield(a + b)\nend\n",
+      "a = 1; {a:, session:}\n",
+      "value => {\"a\":}\n"
     })
     void survivesSerialization(String source) throws Exception {
         SourceFile parsed = RubyParser.builder().build().parse(source).findFirst().orElseThrow();
