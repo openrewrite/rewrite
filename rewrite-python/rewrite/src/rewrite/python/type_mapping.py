@@ -25,10 +25,12 @@ to work on Python.
 from __future__ import annotations
 
 import ast
+import dataclasses
 import os
 import re
 import tempfile
 from dataclasses import dataclass, field
+from importlib.util import resolve_name
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple, Union
 
@@ -431,6 +433,12 @@ class PythonTypeMapping:
             except RuntimeError:
                 pass
 
+    @classmethod
+    def from_type_registry(cls, descriptors: Dict[str, Dict[str, Any]]) -> PythonTypeMapping:
+        mapping = cls('')
+        mapping._type_registry.update((int(tid), descriptor) for tid, descriptor in descriptors.items())
+        return mapping
+
     def _fetch_types(self, source: str, file_path: Optional[str], client) -> None:
         """Fetch all types for this file from ty-types.
 
@@ -800,6 +808,9 @@ class PythonTypeMapping:
                     return result
             return _UNKNOWN
 
+        elif kind == 'classRef':
+            return self._create_class_type(self._class_fqn(descriptor))
+
         elif kind == 'classLiteral':
             fqn = self._class_fqn(descriptor)
 
@@ -819,7 +830,7 @@ class PythonTypeMapping:
                 if st_desc:
                     st_kind = st_desc.get('kind')
                     st_name = st_desc.get('className', '')
-                    if st_kind == 'classLiteral' and st_name == 'Enum':
+                    if st_kind in ('classLiteral', 'classRef') and st_name == 'Enum':
                         class_type._kind = JavaType.FullyQualified.Kind.Enum
                         break
                     elif st_kind == 'specialForm' and st_desc.get('name', '') == 'typing.Protocol':
@@ -827,19 +838,15 @@ class PythonTypeMapping:
                         break
 
             # Populate supertypes: first → _supertype, rest → _interfaces
+            namesakes: List[JavaType.FullyQualified] = []
             if supertypes:
-                super_type = self._resolve_type(supertypes[0])
-                if isinstance(super_type, JavaType.FullyQualified):
-                    class_type._supertype = super_type
-
-                if len(supertypes) > 1:
-                    interfaces = []
-                    for st_id in supertypes[1:]:
-                        iface = self._resolve_type(st_id)
-                        if isinstance(iface, JavaType.FullyQualified):
-                            interfaces.append(iface)
-                    if interfaces:
-                        class_type._interfaces = interfaces
+                resolved = [self._resolve_type(st_id) for st_id in supertypes]
+                bases, namesakes = _without_namesakes(fqn, [st for st in resolved if isinstance(st, JavaType.FullyQualified)])
+                if bases and isinstance(resolved[0], JavaType.FullyQualified):
+                    class_type._supertype = bases[0]
+                    bases = bases[1:]
+                if bases:
+                    class_type._interfaces = bases
 
             # Populate type parameters from typeVar descriptors
             type_params = descriptor.get('typeParameters', [])
@@ -896,6 +903,7 @@ class PythonTypeMapping:
                 seen_names.add(member_name)
             class_type._methods = methods or None
             class_type._members = variables or None
+            _fold_namesakes(class_type, namesakes)
 
             return class_type
 
@@ -1105,9 +1113,11 @@ class PythonTypeMapping:
                 bases = [base_type for base_type in map(self.type, node.bases)
                          if isinstance(base_type, JavaType.FullyQualified)
                          and not isinstance(base_type, JavaType.Unknown)]
+                bases, namesakes = _without_namesakes(fqn, bases)
                 if bases:
                     declared._supertype = bases[0]
                     declared._interfaces = bases[1:] or None
+                _fold_namesakes(declared, namesakes)
 
         annotations = []
         for decorator in decorators:
@@ -1193,7 +1203,7 @@ class PythonTypeMapping:
     def _is_variable_descriptor(self, descriptor: Dict[str, Any]) -> bool:
         """Check if a type descriptor represents a variable (not a function, class, or module)."""
         kind = descriptor.get('kind')
-        return kind not in _FUNCTION_KINDS and kind not in ('module', 'classLiteral')
+        return kind not in _FUNCTION_KINDS and kind not in ('module', 'classLiteral', 'classRef')
 
     def name_type_info(self, node: ast.Name) -> Tuple[Optional[JavaType], Optional[JavaType.Variable]]:
         """Get expression type and variable type for a name reference.
@@ -1265,11 +1275,8 @@ class PythonTypeMapping:
 
     def _binding_owner(self, node: ast.expr) -> Optional[Tuple[str, str]]:
         """The ``(module, symbol)`` ty binds a reference to, following re-export chains to
-        where the symbol is declared. ty reports a scope's first declaration, so a name
-        the file binds a second time is not read from one.
+        where the symbol is declared.
         """
-        if self._writes_a_rebound_name(node):
-            return None
         binding = self._lookup_binding(node)
         if binding is None:
             return None
@@ -1281,12 +1288,6 @@ class PythonTypeMapping:
         # that class rather than the module — `"".join` binds `builtins.str.join` — or is
         # under a scope `qualifiedName` spells as ty does (`<locals of function 'f'>`).
         return (module, symbol) if '.' not in symbol else None
-
-    def _writes_a_rebound_name(self, node: ast.expr) -> bool:
-        """Whether the name ``node`` is written under is bound a second time in reach of it."""
-        while isinstance(node, ast.Attribute):
-            node = node.value
-        return isinstance(node, ast.Name) and self._shadowed(node)
 
     def _lookup_binding(self, node: ast.expr) -> Optional[Dict[str, str]]:
         """The BindingInfo ty attached to ``node``, by byte range."""
@@ -1310,8 +1311,8 @@ class PythonTypeMapping:
             return None
         return '.'.join([bound, *reversed(suffix)]) if bound else None
 
-    def _import_bindings(self) -> Dict[str, str]:
-        """The FQN each of this file's absolute module-level imports names, keyed by the
+    def _import_bindings(self, package: Optional[str] = None) -> Dict[str, str]:
+        """The FQN each resolvable module-level import names, keyed by the
         name it binds, minus every name another binding reaches the whole file with. A
         binding that reaches only some references is :meth:`_shadowed`'s to report. The same
         scan yields the ``from M import f`` bindings that :meth:`_bound_from_import_member` reads.
@@ -1341,8 +1342,12 @@ class PythonTypeMapping:
 
             for stmt in module_scope:
                 if isinstance(stmt, (ast.Import, ast.ImportFrom)):
-                    # A relative import's written form is not a module path
-                    relative = isinstance(stmt, ast.ImportFrom) and (stmt.level or not stmt.module)
+                    module = stmt.module if isinstance(stmt, ast.ImportFrom) else None
+                    if isinstance(stmt, ast.ImportFrom) and stmt.level:
+                        try:
+                            module = resolve_name('.' * stmt.level + (module or ''), package) if package else None
+                        except ImportError:
+                            module = None
                     for alias in stmt.names:
                         if isinstance(stmt, ast.Import):
                             # A non-aliased `import a.b` binds the root package `a`
@@ -1353,11 +1358,11 @@ class PythonTypeMapping:
                             self._import_binding_index = {}
                             self._from_import_member_index = {}
                             return self._import_binding_index
-                        elif relative:
+                        elif module is None:
                             bind(alias.asname or alias.name, None)
                         else:
-                            bind(alias.asname or alias.name, f"{stmt.module}.{alias.name}")
-                            members[alias.asname or alias.name] = (stmt.module, alias.name)
+                            bind(alias.asname or alias.name, f"{module}.{alias.name}")
+                            members[alias.asname or alias.name] = (module, alias.name)
 
             self._import_binding_index = {name: fqn for name, fqn in bindings.items()
                                           if name not in shadowed}
@@ -1583,6 +1588,86 @@ class PythonTypeMapping:
         module_class = self._create_class_type(module_fqn, shallow=False)
         module_class._methods = list(methods.values()) or None
         module_class._members = list(members.values()) or None
+        return module_class
+
+    def library_module_types(self, modules: List[Dict[str, Any]],
+                             sources: Dict[str, Path]) -> Iterator[JavaType.Class]:
+        symbols_by_module: Dict[str, Dict[str, int]] = {module['name']: {} for module in modules}
+        imports: Dict[str, Dict[str, Tuple[str, str]]] = {}
+        for module in modules:
+            module_fqn = module['name']
+            for symbol in module['symbols']:
+                name, type_id = symbol['name'], symbol['typeId']
+                descriptor = self._type_registry[type_id]
+                if _is_module_function(descriptor):
+                    # Calls to a re-export resolve to the function's defining module and name.
+                    owner = descriptor.get('moduleName') or module_fqn
+                    name = descriptor.get('name') or name
+                elif descriptor.get('kind') == 'callable':
+                    # Anonymous signatures carry no owner. Explicit imports supply it.
+                    origin = self._library_callable_origin(module_fqn, name, sources, imports)
+                    if origin is None:
+                        continue
+                    owner, name = origin
+                else:
+                    symbols_by_module[module_fqn][name] = type_id
+                    continue
+                if owner in symbols_by_module:
+                    symbols_by_module[owner].setdefault(name, type_id)
+
+        for module_fqn, symbols in symbols_by_module.items():
+            module_type = self._module_type_from_symbols(module_fqn, symbols)
+            if module_type is not None:
+                yield module_type
+
+    @staticmethod
+    def _library_callable_origin(module_fqn: str, name: str, sources: Dict[str, Path],
+                                 imports: Dict[str, Dict[str, Tuple[str, str]]]) -> Optional[Tuple[str, str]]:
+        seen = set()
+        while module_fqn in sources:
+            binding = (module_fqn, name)
+            if binding in seen:
+                return None
+            seen.add(binding)
+            if module_fqn not in imports:
+                source_file = sources[module_fqn]
+                try:
+                    source = source_file.read_text(encoding='utf-8')
+                except (OSError, UnicodeDecodeError):
+                    return None
+                package = module_fqn if source_file.stem == '__init__' else module_fqn.rpartition('.')[0]
+                mapping = PythonTypeMapping(source)
+                mapping._import_bindings(package)
+                imports[module_fqn] = mapping._from_import_member_index or {}
+            target = imports[module_fqn].get(name)
+            if target is None:
+                break
+            module_fqn, name = target
+        return module_fqn, name
+
+    def _module_type_from_symbols(self, module_fqn: str,
+                                  symbols: Dict[str, int]) -> Optional[JavaType.Class]:
+        module_class = self._create_class_type(module_fqn)
+        methods: List[JavaType.Method] = []
+        members: List[JavaType.Variable] = []
+        for name, type_id in symbols.items():
+            descriptor = self._type_registry[type_id]
+            if descriptor.get('kind') in _FUNCTION_KINDS:
+                if descriptor.get('moduleName', module_fqn) == module_fqn:
+                    method = self._create_method_from_descriptor(descriptor, module_class, name=name)
+                    if method is not None:
+                        methods.append(method)
+            elif self._is_variable_descriptor(descriptor):
+                member_type = self._resolve_type(type_id)
+                if member_type is not None:
+                    members.append(JavaType.Variable(
+                        _name=name, _type=member_type, _owner=module_class))
+
+        if not methods and not members:
+            return None
+        module_class = self._create_class_type(module_fqn, shallow=False)
+        module_class._methods = methods or None
+        module_class._members = members or None
         return module_class
 
     def method_invocation_type(self, node: ast.Call) -> Optional[JavaType.Method]:
@@ -2257,3 +2342,49 @@ class PythonTypeMapping:
         if module_name:
             return self._module_class(module_name)
         return None
+
+
+def _without_namesakes(fqn: str, bases: List[JavaType.FullyQualified]
+                       ) -> Tuple[List[JavaType.FullyQualified], List[JavaType.FullyQualified]]:
+    """Replace a base named like the class, as in ``class Url(namedtuple('Url', ...))``, by its own bases.
+
+    Types are keyed by fully qualified name once they leave the parser, which would
+    otherwise make the class its own supertype. Returns the remaining bases and the
+    namesakes replaced, nearest first, whose members ``_fold_namesakes`` keeps.
+    """
+    result: List[JavaType.FullyQualified] = []
+    namesakes: List[JavaType.FullyQualified] = []
+    pending = list(bases)
+    seen: Set[int] = set()
+    while pending:
+        base = pending.pop(0)
+        if id(base) in seen:
+            continue
+        seen.add(id(base))
+        if getattr(base, "fully_qualified_name", None) != fqn:
+            result.append(base)
+            continue
+        namesakes.append(base)
+        inherited = [t for t in [getattr(base, '_supertype', None), *(getattr(base, '_interfaces', None) or [])]
+                     if isinstance(t, JavaType.FullyQualified)]
+        pending[:0] = inherited
+    return result, namesakes
+
+
+def _fold_namesakes(cls: JavaType.FullyQualified, namesakes: List[JavaType.FullyQualified]) -> None:
+    """Give the class the methods and members of the namesakes it no longer extends.
+
+    The class's own declarations win, as they override the namesake's. Each folded
+    method or member is a copy owned by the class, so the namesake, which other
+    classes may still reference, is left as it was.
+    """
+    for attr, owner in (('_methods', '_declaring_type'), ('_members', '_owner')):
+        own = list(getattr(cls, attr, None) or [])
+        names = {x._name for x in own}
+        for namesake in namesakes:
+            for x in getattr(namesake, attr, None) or []:
+                if x._name not in names:
+                    own.append(dataclasses.replace(x, **{owner: cls}))
+                    names.add(x._name)
+        if own:
+            setattr(cls, attr, own)

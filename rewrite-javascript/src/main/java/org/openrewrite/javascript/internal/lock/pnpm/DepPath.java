@@ -245,7 +245,7 @@ final class DepPath {
         return depPath.replaceFirst(":", "+");
     }
 
-    static String createPeerDepGraphHash(List<PeerId> peerIds, int maxLength) {
+    static String createPeerDepGraphHash(List<PeerId> peerIds, int maxLength, PnpmRelease release) {
         List<String> ids = new ArrayList<>();
         for (PeerId peerId : peerIds) {
             if (peerId.getDepPath() == null) {
@@ -259,7 +259,7 @@ final class DepPath {
         Collections.sort(ids);
         String dirName = String.join(")(", ids);
         if (dirName.length() > maxLength) {
-            dirName = createShortHash(dirName);
+            dirName = release.hashesWithSha256() ? createShortHash(dirName) : createBase32Hash(dirName);
         }
         return "(" + dirName + ")";
     }
@@ -273,6 +273,30 @@ final class DepPath {
      */
     static String createShortHash(String input) {
         return createHexHash(input).substring(0, 32);
+    }
+
+    /**
+     * pnpm 9's @pnpm/crypto.base32-hash {@code createBase32Hash}: the md5 of the UTF-8 text in rfc4648 base32, its
+     * padding dropped, lowercased.
+     */
+    static String createBase32Hash(String input) {
+        byte[] digest = ObjectHasher.digest("MD5", input);
+        String alphabet = "abcdefghijklmnopqrstuvwxyz234567";
+        StringBuilder out = new StringBuilder();
+        int buffer = 0;
+        int bits = 0;
+        for (byte b : digest) {
+            buffer = buffer << 8 | b & 0xFF;
+            bits += 8;
+            while (bits >= 5) {
+                out.append(alphabet.charAt(buffer >>> bits - 5 & 31));
+                bits -= 5;
+            }
+        }
+        if (bits > 0) {
+            out.append(alphabet.charAt(buffer << 5 - bits & 31));
+        }
+        return out.toString();
     }
 
     static String createHexHash(String input) {

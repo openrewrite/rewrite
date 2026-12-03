@@ -42,8 +42,6 @@ import java.nio.file.*;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.buildGradle;
@@ -560,26 +558,19 @@ class UpdateGradleWrapperTest implements RewriteTest {
               zipStorePath=wrapper/dists
               """,
             spec -> spec.path("gradle/wrapper/gradle-wrapper.properties")
-              .after(after -> {
-                  Matcher versionMatcher = Pattern.compile("gradle-(.*?)-bin.zip").matcher(after);
-                  assertThat(versionMatcher.find()).isTrue();
-                  String gradleVersion = versionMatcher.group(1);
-                  assertThat(gradleVersion).isNotEqualTo("7.4");
-
-                  Matcher checksumMatcher = Pattern.compile("distributionSha256Sum=(.*)").matcher(after);
-                  assertThat(checksumMatcher.find()).isTrue();
-                  String checksum = checksumMatcher.group(1);
-                  assertThat(checksum).isNotBlank();
-
-                  return """
-                    distributionBase=GRADLE_USER_HOME
-                    distributionPath=wrapper/dists
-                    distributionUrl=https\\://services.gradle.org/distributions/gradle-%s-bin.zip
-                    zipStoreBase=GRADLE_USER_HOME
-                    zipStorePath=wrapper/dists
-                    distributionSha256Sum=%s
-                    """.formatted(gradleVersion, checksum);
-              })
+              .after(after -> assertThat(after)
+                .startsWith("""
+                  distributionBase=GRADLE_USER_HOME
+                  distributionPath=wrapper/dists
+                  distributionUrl=https\\://services.gradle.org/distributions/gradle-""")
+                .doesNotContain("gradle-7.4-bin.zip")
+                .containsPattern("distributionUrl=\\S+/gradle-\\S+-bin\\.zip\n")
+                .contains("""
+                  zipStoreBase=GRADLE_USER_HOME
+                  zipStorePath=wrapper/dists
+                  distributionSha256Sum=""")
+                .containsPattern("distributionSha256Sum=\\S+\n?$")
+                .actual())
           ),
           gradlew,
           gradlewBat,
@@ -665,22 +656,16 @@ class UpdateGradleWrapperTest implements RewriteTest {
               zipStorePath=wrapper/dists
               """,
             spec -> spec.path("gradle/wrapper/gradle-wrapper.properties")
-              .after(after -> {
-                  Matcher checksumMatcher = Pattern.compile("distributionSha256Sum=(.*)").matcher(after);
-                  assertThat(checksumMatcher.find()).isTrue();
-                  String checksum = checksumMatcher.group(1);
-                  assertThat(checksum).isNotBlank();
-
-                  // language=properties
-                  return """
-                    distributionBase=GRADLE_USER_HOME
-                    distributionPath=wrapper/dists
-                    distributionUrl=https\\://services.gradle.org/distributions/gradle-8.0.2-bin.zip
-                    zipStoreBase=GRADLE_USER_HOME
-                    zipStorePath=wrapper/dists
-                    distributionSha256Sum=%s
-                    """.formatted(checksum);
-              })
+              .after(after -> assertThat(after)
+                .startsWith("""
+                  distributionBase=GRADLE_USER_HOME
+                  distributionPath=wrapper/dists
+                  distributionUrl=https\\://services.gradle.org/distributions/gradle-8.0.2-bin.zip
+                  zipStoreBase=GRADLE_USER_HOME
+                  zipStorePath=wrapper/dists
+                  distributionSha256Sum=""")
+                .containsPattern("distributionSha256Sum=\\S+\n?$")
+                .actual())
           ),
           gradlew,
           gradlewBat,
@@ -751,13 +736,9 @@ class UpdateGradleWrapperTest implements RewriteTest {
               zipStorePath=wrapper/dists
               """,
             spec -> spec.path("gradle/wrapper/gradle-wrapper.properties")
-              .after(after -> {
-                  Matcher distUrlMatcher = Pattern.compile("distributionUrl=(.*/gradle-(.*)-bin.zip)").matcher(after);
-                  assertThat(distUrlMatcher.find()).as(after).isTrue();
-                  assertThat(distUrlMatcher.group(1)).startsWith("https\\://company.com/repo");
-                  assertThat(distUrlMatcher.group(2)).isEqualTo("8.10");
-                  return after;
-              })
+              .after(after -> assertThat(after)
+                .containsPattern("distributionUrl=https\\\\://company\\.com/repo\\S*/gradle-8\\.10-bin\\.zip")
+                .actual())
           ),
           gradlew,
           gradlewBat,

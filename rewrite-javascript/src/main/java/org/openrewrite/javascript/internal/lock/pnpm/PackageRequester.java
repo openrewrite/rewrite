@@ -150,7 +150,8 @@ final class PackageRequester {
                                    RequestPackageOptions options) {
         if (!npmResolver.getRelease().atLeast(11, 0, 0) &&
             Pnpm10Profile.unsupportedSpecifier(wantedDependency.getBareSpecifier())) {
-            throw new CannotKnow(Pnpm10Profile.reason("dependency protocol " + wantedDependency.getBareSpecifier()));
+            throw new CannotKnow(Pnpm10Profile.reason(npmResolver.getRelease(),
+                    "dependency protocol " + wantedDependency.getBareSpecifier()));
         }
         ResolveDependencies.InfoFromLockfile currentPkg = options.currentPkg;
         Map<String, @Nullable Object> resolution = currentPkg == null ? null : currentPkg.getResolution();

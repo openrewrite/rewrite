@@ -36,8 +36,14 @@ final class SortLockfileKeys {
             "overrides", "packageExtensionsChecksum", "pnpmfileChecksum", "patchedDependencies", "importers",
             "packages");
 
+    // pnpm 9's, with the lockfile v6 root's dependency fields (PnpmRelease#sortsImporterDependencyFieldsAsOtherKeys)
+    private static final List<String> ROOT_KEYS_9 = Arrays.asList("lockfileVersion", "settings", "catalogs",
+            "overrides", "packageExtensionsChecksum", "pnpmfileChecksum", "patchedDependencies", "dependencies",
+            "optionalDependencies", "devDependencies", "dependenciesMeta", "importers", "packages");
+
     static final Map<String, Integer> ORDERED_KEYS = new HashMap<>();
     static final Map<String, Integer> ROOT_KEYS_ORDER = new HashMap<>();
+    private static final Map<String, Integer> ROOT_KEYS_ORDER_9 = new HashMap<>();
 
     static {
         for (int i = 0; i < ORDERED.size(); i++) {
@@ -46,18 +52,27 @@ final class SortLockfileKeys {
         for (int i = 0; i < ROOT_KEYS.size(); i++) {
             ROOT_KEYS_ORDER.put(ROOT_KEYS.get(i), i);
         }
+        for (int i = 0; i < ROOT_KEYS_9.size(); i++) {
+            ROOT_KEYS_ORDER_9.put(ROOT_KEYS_9.get(i), i);
+        }
     }
 
     private SortLockfileKeys() {
     }
 
-    @SuppressWarnings("unchecked")
     static Map<String, @Nullable Object> sortLockfileKeys(Map<String, @Nullable Object> lockfile) {
+        return sortLockfileKeys(lockfile, PnpmRelease.PORTED);
+    }
+
+    @SuppressWarnings("unchecked")
+    static Map<String, @Nullable Object> sortLockfileKeys(Map<String, @Nullable Object> lockfile, PnpmRelease release) {
+        Map<String, Integer> rootKeysOrder = release.sortsImporterDependencyFieldsAsOtherKeys() ?
+                ROOT_KEYS_ORDER : ROOT_KEYS_ORDER_9;
         Object importers = lockfile.get("importers");
         if (importers instanceof Map) {
             Map<String, @Nullable Object> sorted = KeySorting.sortDirectKeys((Map<String, @Nullable Object>) importers);
             for (String importerId : Js.keys(sorted)) {
-                sorted.put(importerId, sortByPriority(ROOT_KEYS_ORDER, sorted.get(importerId)));
+                sorted.put(importerId, sortByPriority(rootKeysOrder, sorted.get(importerId)));
             }
             lockfile.put("importers", sorted);
         }
@@ -88,7 +103,7 @@ final class SortLockfileKeys {
                 lockfile.put(key, KeySorting.sortDirectKeys((Map<String, @Nullable Object>) value));
             }
         }
-        return KeySorting.sortKeysByPriority(ROOT_KEYS_ORDER, false, lockfile);
+        return KeySorting.sortKeysByPriority(rootKeysOrder, false, lockfile);
     }
 
     // the file form holds an object for every importer and entry
