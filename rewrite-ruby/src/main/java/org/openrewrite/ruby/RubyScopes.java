@@ -36,14 +36,17 @@ import java.util.regex.Pattern;
 
 /** Computes Ruby lexical bindings from the tree held by a cursor, without parser metadata or type attribution. */
 public final class RubyScopes {
-    private static final Pattern LOCAL_NAME = Pattern.compile("[\\p{Ll}\\p{Lo}_][\\p{L}\\p{N}_]*");
+    private static final Pattern LOCAL_NAME = Pattern.compile("[a-z_\\P{ASCII}][a-zA-Z0-9_\\P{ASCII}]*");
     private static final Pattern CONSTANT_PATH = Pattern.compile("(?:::)?[A-Z][\\p{L}\\p{N}_]*(?:::[A-Z][\\p{L}\\p{N}_]*)*");
     private static final Pattern SIMPLE_TARGET = Pattern.compile("[@$]*[\\p{L}\\p{N}_]+");
 
     private static final String CACHE = RubyScopes.class.getName() + ".analysis";
     private static final Pattern NUMBERED_PARAMETER = Pattern.compile("_[1-9]");
     private static final Set<String> NON_LOCALS = new HashSet<>(Arrays.asList(
-            "self", "nil", "true", "false", "__FILE__", "__LINE__", "__ENCODING__"));
+            "alias", "and", "begin", "break", "case", "class", "def", "defined?", "do", "else", "elsif", "end",
+            "ensure", "false", "for", "if", "in", "module", "next", "nil", "not", "or", "redo", "rescue", "retry",
+            "return", "self", "super", "then", "true", "undef", "unless", "until", "when", "while", "yield",
+            "__FILE__", "__LINE__", "__ENCODING__"));
     private static final Set<String> REFLECTIVE_LOCALS = new HashSet<>(Arrays.asList("eval", "binding", "local_variables"));
 
     private RubyScopes() {
@@ -846,7 +849,7 @@ public final class RubyScopes {
     }
 
     private static boolean localName(String name) {
-        return LOCAL_NAME.matcher(name).matches() &&
-               !NON_LOCALS.contains(name);
+        return LOCAL_NAME.matcher(name).matches() && !Character.isUpperCase(name.codePointAt(0)) &&
+               !Character.isTitleCase(name.codePointAt(0)) && !NON_LOCALS.contains(name);
     }
 }

@@ -219,6 +219,29 @@ class RubyScopesTest implements RewriteTest {
     }
 
     @Test
+    void regexpCapturesOnlyBindRubyLocalNames() {
+        rewriteRun(
+          ruby(
+            """
+              /(?<if>x)(?<É>x)(?<name!>x)(?<é>x)(?<😀>x)/ =~ "xxxxx"
+              consume(é, 😀)
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Cursor cursor = new Cursor(null, cu);
+                Scope scope = scopeOf(cursor);
+                assertThat(scope.names()).containsExactly("é", "😀");
+                for (String name : scope.names()) {
+                    List<Reference> references = referencesOf(cursor, name);
+                    assertThat(references).hasSize(2);
+                    Reference read = references.getLast();
+                    assertThat(resolve(read.getCursor(), (J.Identifier) read.getTree())).isSameAs(cu);
+                }
+            })
+          )
+        );
+    }
+
+    @Test
     void regexpCapturesCanWriteExistingParameters() {
         analyze(
           """
