@@ -16,6 +16,7 @@
 package org.openrewrite.gradle;
 
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.ExecutionContext;
@@ -34,10 +35,12 @@ import org.openrewrite.test.MockHttpSender;
 import org.openrewrite.test.RewriteTest;
 
 import java.io.ByteArrayInputStream;
+import java.util.ArrayList;
 import java.util.List;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Collections.singletonMap;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.buildGradle;
 
 class UpgradeDependencyVersionLatestTest implements RewriteTest {
@@ -79,6 +82,26 @@ class UpgradeDependencyVersionLatestTest implements RewriteTest {
               """.formatted(expected),
             spec -> spec.markers(project())
           )
+        );
+    }
+
+    @Test
+    void alreadyCurrentLibraryDoesNotFetchItsPom() {
+        List<String> requests = new ArrayList<>();
+        ExecutionContext ctx = repositoryContext();
+        HttpSenderExecutionContextView.view(ctx).setHttpSender(request -> {
+            requests.add(request.getUrl().getPath());
+            return new MockHttpSender(404).send(request);
+        });
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.example", "my-lib", "1.0.0", null))
+            .executionContext(ctx)
+            .afterRecipe(run -> assertThat(requests).isEmpty()),
+          buildGradle("""
+            dependencies {
+                implementation 'com.example:my-lib:1.0.0'
+            }
+            """, source -> source.markers(project()))
         );
     }
 

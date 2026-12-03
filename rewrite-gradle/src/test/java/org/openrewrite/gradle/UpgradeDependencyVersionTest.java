@@ -22,6 +22,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.RecipeSerializer;
 import org.openrewrite.*;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
@@ -61,6 +62,17 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     public void defaults(RecipeSpec spec) {
         spec.beforeRecipe(withToolingApi())
           .recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "30.x", "-jre"));
+    }
+
+    @Test
+    void legacyAndOptInRecipesSurviveJacksonRoundTrip() {
+        RecipeSerializer serializer = new RecipeSerializer();
+        for (UpgradeDependencyVersion recipe : new UpgradeDependencyVersion[]{
+          new UpgradeDependencyVersion("com.example", "library", "2.0", null),
+          new UpgradeDependencyVersion("com.example", "library", "2.0", null, true, false)
+        }) {
+            assertThat(serializer.read(serializer.write(recipe))).isEqualTo(recipe);
+        }
     }
 
     @Test
@@ -1196,6 +1208,36 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   .isNotNull().satisfies(dependency -> assertThat(dependency.getVersion()).isEqualTo("2.15.0"));
             })
           )
+        );
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true, false", "false, false"})
+    void skippedRequestDoesNotMaskAnEditedRequestInAnotherParentConfiguration(boolean preserve, boolean override) {
+        String before = """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation platform('com.fasterxml.jackson:jackson-bom:2.15.0')
+              implementation 'com.fasterxml.jackson.core:jackson-core'
+              compileOnly 'com.fasterxml.jackson.core:jackson-core:2.15.0'
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-core", "2.15.4", null, preserve, override)),
+          buildGradle(before, before.replace("jackson-core:2.15.0", "jackson-core:2.15.4"), source ->
+            source.afterRecipe(after -> {
+                GradleProject project = after.getMarkers().findFirst(GradleProject.class).orElseThrow();
+                GradleDependencyConfiguration implementation = project.getConfiguration("implementation");
+                assertThat(implementation.findRequestedDependency("com.fasterxml.jackson.core", "jackson-core").getVersion())
+                  .isNull();
+                GradleDependencyConfiguration compileOnly = project.getConfiguration("compileOnly");
+                assertThat(compileOnly.findRequestedDependency("com.fasterxml.jackson.core", "jackson-core").getVersion())
+                  .isEqualTo("2.15.4");
+                GradleDependencyConfiguration compileClasspath = project.getConfiguration("compileClasspath");
+                assertThat(compileClasspath.findResolvedDependency("com.fasterxml.jackson.core", "jackson-core").getVersion())
+                  .isEqualTo("2.15.4");
+            }))
         );
     }
 
@@ -3753,6 +3795,40 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               """
           )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void skippedSpringOverrideDoesNotCreateAModelConstraintWhenAnotherDependencyChanges(boolean preserve) {
+        String before = """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+            imports {
+              mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+            }
+          }
+          dependencies {
+              implementation 'org.yaml:snakeyaml'
+              implementation 'org.snakeyaml:snakeyaml-engine:2.1'
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("*", "snakeyaml*", "2.2", null, preserve, false)),
+          buildGradle(before, before.replace("snakeyaml-engine:2.1", "snakeyaml-engine:2.2"), source ->
+            source.afterRecipe(after -> {
+                GradleProject project = after.getMarkers().findFirst(GradleProject.class).orElseThrow();
+                GradleDependencyConfiguration implementation = project.getConfiguration("implementation");
+                assertThat(implementation.getConstraints())
+                  .noneMatch(constraint -> "snakeyaml".equals(constraint.getArtifactId()));
+                GradleDependencyConfiguration compileClasspath = project.getConfiguration("compileClasspath");
+                assertThat(compileClasspath.findResolvedDependency("org.yaml", "snakeyaml").getVersion())
+                  .isEqualTo("1.28");
+            }))
         );
     }
 
