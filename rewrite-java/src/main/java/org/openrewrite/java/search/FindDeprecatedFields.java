@@ -97,7 +97,8 @@ public class FindDeprecatedFields extends Recipe {
             public J.Identifier visitIdentifier(J.Identifier identifier, ExecutionContext ctx) {
                 J.Identifier i = super.visitIdentifier(identifier, ctx);
                 JavaType.Variable varType = identifier.getFieldType();
-                if (varType != null && (typeMatcher == null || typeMatcher.matches(varType.getOwner()))) {
+                if (varType != null && !isLocalVariableOrParameter(varType) && !isDeclaredName(identifier) &&
+                    (typeMatcher == null || typeMatcher.matches(varType.getOwner()))) {
                     for (JavaType.FullyQualified annotation : varType.getAnnotations()) {
                         if (TypeUtils.isOfClassType(annotation, "java.lang.Deprecated")) {
                             if (Boolean.TRUE.equals(ignoreDeprecatedScopes)) {
@@ -119,6 +120,18 @@ public class FindDeprecatedFields extends Recipe {
                 }
 
                 return i;
+            }
+
+            // javac ignores `@Deprecated` on local variables and parameters
+            private boolean isLocalVariableOrParameter(JavaType.Variable variable) {
+                return variable.getOwner() instanceof JavaType.Method;
+            }
+
+            private boolean isDeclaredName(J.Identifier identifier) {
+                Object parent = getCursor().getParentTreeCursor().getValue();
+                return parent instanceof J.VariableDeclarations.NamedVariable &&
+                       ((J.VariableDeclarations.NamedVariable) parent).getName() == identifier ||
+                       parent instanceof J.EnumValue && ((J.EnumValue) parent).getName() == identifier;
             }
 
             private boolean isDeprecated(Cursor cursor) {

@@ -102,23 +102,68 @@ class FindDeprecatedFieldsTest implements RewriteTest {
     }
 
     @Test
-    void deprecatedLocalDoesNotMarkSameNamedLocalInSiblingBlock() {
+    void deprecatedLocalVariablesAndParametersAreNotUses() {
         rewriteRun(
           spec -> spec.recipe(new FindDeprecatedFields(null, null, null)),
           java(
             """
               class Test {
-                  void test(boolean b) {
-                      if (b) { @Deprecated String s = "a"; System.out.println(s); }
+                  void test(boolean b, @Deprecated int n) {
+                      if (b) { @Deprecated String s = "a"; System.out.println(s + n); }
                       else { String s = "b"; System.out.println(s); }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void declarationOfDeprecatedFieldIsNotAUse() {
+        rewriteRun(
+          spec -> spec.recipe(new FindDeprecatedFields(null, null, null)),
+          java(
+            """
+              class Test {
+                  @Deprecated
+                  static int OLD = 1;
+              }
+              """
+          ),
+          java(
+            """
+              enum Color {
+                  @Deprecated
+                  GREY,
+                  GRAY
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void readingDeprecatedFieldOfSameClass() {
+        rewriteRun(
+          spec -> spec.recipe(new FindDeprecatedFields(null, null, null)),
+          java(
+            """
+              class Test {
+                  @Deprecated
+                  static int OLD = 1;
+
+                  int value() {
+                      return OLD;
                   }
               }
               """,
             """
               class Test {
-                  void test(boolean b) {
-                      if (b) { @Deprecated String /*~~>*/s = "a"; System.out.println(/*~~>*/s); }
-                      else { String s = "b"; System.out.println(s); }
+                  @Deprecated
+                  static int OLD = 1;
+
+                  int value() {
+                      return /*~~>*/OLD;
                   }
               }
               """
