@@ -156,7 +156,6 @@ public final class RubyScopes {
         private final Analysis result = new Analysis();
         private final Map<UUID, J> current;
         private Scope scope;
-        private @Nullable List<Expression> defaults;
 
         private Scan(Map<UUID, J> current) {
             this.current = current;
@@ -245,19 +244,32 @@ public final class RubyScopes {
         }
 
         private void parameters(List<? extends JRightPadded<? extends J>> parameters) {
-            // Block parameters, including block locals, are visible throughout the defaults.
-            List<Expression> previousDefaults = defaults;
-            defaults = scope.kind == ScopeKind.BLOCK || scope.kind == ScopeKind.LAMBDA ? new ArrayList<>() : null;
+            boolean captures = scope.kind == ScopeKind.BLOCK || scope.kind == ScopeKind.LAMBDA;
+            Set<Declaration> outer = new HashSet<>();
+            if (captures) {
+                for (Scope parent = scope.parent; parent != null; parent = parent.parent) {
+                    outer.addAll(parent.names.values());
+                    if (parent.kind != ScopeKind.BLOCK && parent.kind != ScopeKind.LAMBDA) {
+                        break;
+                    }
+                }
+            }
+            int firstReference = result.references.size();
             boolean local = false;
             for (JRightPadded<? extends J> parameter : parameters) {
                 target(parameter.getElement(), local ? DeclarationKind.BLOCK_LOCAL : DeclarationKind.PARAMETER,
                         Access.WRITE, true);
                 local |= parameter.getMarkers().findFirst(Semicolon.class).isPresent();
             }
-            List<Expression> deferred = defaults;
-            defaults = previousDefaults;
-            if (deferred != null) {
-                deferred.forEach(this::read);
+            // Later block parameters shadow known outer locals in defaults, but do not turn bare calls into reads.
+            if (captures) {
+                for (int i = firstReference; i < result.references.size(); i++) {
+                    Reference reference = result.references.get(i);
+                    Declaration own = scope.names.get(reference.declaration.name);
+                    if (own != null && outer.contains(reference.declaration)) {
+                        result.references.set(i, new Reference(reference.tree, own, reference.scope, reference.access));
+                    }
+                }
             }
         }
 
@@ -414,11 +426,7 @@ public final class RubyScopes {
                     J.VariableDeclarations.NamedVariable v = (J.VariableDeclarations.NamedVariable) current(variable);
                     result.locations.put(v.getId(), scope);
                     target(v.getName(), parameterKind, access, own);
-                    if (own && defaults != null && v.getInitializer() != null) {
-                        defaults.add(v.getInitializer());
-                    } else {
-                        read(v.getInitializer());
-                    }
+                    read(v.getInitializer());
                 }
             } else if (t instanceof Rb.MultipleAssignment) {
                 Rb.MultipleAssignment multiple = (Rb.MultipleAssignment) t;
@@ -461,6 +469,8 @@ public final class RubyScopes {
             result.locations.put(t.getId(), scope);
             if (t instanceof J.Identifier) {
                 target(t, DeclarationKind.LOCAL, Access.WRITE, false);
+            } else if (t instanceof J.Parentheses) {
+                pattern(((J.Parentheses<?>) t).getTree());
             } else if (t instanceof Rb.Array) {
                 ((Rb.Array) t).getElements().forEach(this::pattern);
             } else if (t instanceof Rb.Hash) {

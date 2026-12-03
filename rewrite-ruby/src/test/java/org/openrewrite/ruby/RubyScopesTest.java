@@ -207,6 +207,47 @@ class RubyScopesTest implements RewriteTest {
     }
 
     @Test
+    void laterParametersDoNotTurnEarlierBareCallsIntoReads() {
+        analyze(
+          """
+            items.each { |first = arg, arg = 9| consume(first) }
+            fn = ->(first = arg, arg = 9) { first }
+            """,
+          a -> assertThat(a.getDeclarations()).filteredOn(d -> d.getName().equals("arg"))
+            .hasSize(2).allSatisfy(d -> assertThat(uses(a, d)).isEmpty())
+        );
+    }
+
+    @Test
+    void defaultsWritingLaterParametersDoNotWriteTheirOuterNames() {
+        analyze(
+          """
+            arg = 3
+            items.each { |first = (arg = 7), arg = 9| consume(first) }
+            """,
+          a -> {
+              assertThat(uses(a, declaration(a, "arg", DeclarationKind.LOCAL)))
+                .extracting(Reference::getAccess).containsExactly(Access.WRITE);
+              assertThat(uses(a, declaration(a, "arg", DeclarationKind.PARAMETER)))
+                .extracting(Reference::getAccess).containsExactly(Access.WRITE);
+          }
+        );
+    }
+
+    @Test
+    void parenthesizedPatternTargetsWriteTheirBindings() {
+        analyze(
+          """
+            items.each do |arg|
+              [1] => ([Integer] => arg)
+            end
+            """,
+          a -> assertThat(uses(a, declaration(a, "arg", DeclarationKind.PARAMETER)))
+            .extracting(Reference::getAccess).containsExactly(Access.WRITE)
+        );
+    }
+
+    @Test
     void destructuredSplatKeywordAndBlockParameters() {
         analyze(
           """
