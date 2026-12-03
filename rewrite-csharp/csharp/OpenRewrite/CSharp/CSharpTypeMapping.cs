@@ -276,12 +276,12 @@ internal class CSharpTypeMapping
     {
         return symbol switch
         {
-            IFieldSymbol f => MapVariable(f, f.Name, MapType(f.ContainingType), MapType(f.Type)),
+            IFieldSymbol f => MapVariable(f, f.Name, DeclaringType(f.ContainingType), MapType(f.Type)),
             ILocalSymbol l => MapVariable(l, l.Name, null, MapType(l.Type)),
             IParameterSymbol p => MapVariable(p, p.Name,
                 p.ContainingSymbol is IMethodSymbol method ? MapMethod(method) : null, MapType(p.Type)),
-            IPropertySymbol prop => MapVariable(prop, prop.Name, MapType(prop.ContainingType), MapType(prop.Type)),
-            IEventSymbol evt => MapVariable(evt, evt.Name, MapType(evt.ContainingType), MapType(evt.Type)),
+            IPropertySymbol prop => MapVariable(prop, prop.Name, DeclaringType(prop.ContainingType), MapType(prop.Type)),
+            IEventSymbol evt => MapVariable(evt, evt.Name, DeclaringType(evt.ContainingType), MapType(evt.Type)),
             _ => null
         };
     }
@@ -293,6 +293,11 @@ internal class CSharpTypeMapping
     {
         if (symbol == null) return null;
         if (symbol is IErrorTypeSymbol) return JavaType.Unknown.Instance;
+
+        // A built-in type such as int is a primitive. The cache holds its System type, such as System.Int32,
+        // as the type that declares its members (see DeclaringType).
+        if (symbol is INamedTypeSymbol named && MapPrimitive(named) is { } primitive)
+            return primitive;
 
         // Check cache first
         if (_typeCache.TryGetValue(symbol, out var cached))
@@ -340,6 +345,24 @@ internal class CSharpTypeMapping
             }
         }
 
+        return MapClass(symbol);
+    }
+
+    /// <summary>
+    /// The type that declares a member. A built-in type such as <c>int</c> maps to a primitive, which declares
+    /// nothing, so its members are declared by its System type, such as <c>System.Int32</c>.
+    /// </summary>
+    private JavaType.FullyQualified? DeclaringType(INamedTypeSymbol? symbol)
+    {
+        if (symbol == null) return null;
+        if (MapPrimitive(symbol) == null) return MapType(symbol) as JavaType.FullyQualified;
+        return _typeCache.TryGetValue(symbol, out var cached)
+            ? cached as JavaType.FullyQualified
+            : MapClass(symbol);
+    }
+
+    private JavaType.Class MapClass(INamedTypeSymbol symbol)
+    {
         // Shell cache pattern: create empty shell, cache it, then populate
         var cls = new JavaType.Class();
         _typeCache[symbol] = cls;
@@ -490,9 +513,7 @@ internal class CSharpTypeMapping
         var method = new JavaType.Method();
         _typeCache[symbol] = method;
 
-        var declaringType = symbol.ContainingType != null
-            ? MapType(symbol.ContainingType) as JavaType.FullyQualified
-            : null;
+        var declaringType = DeclaringType(symbol.ContainingType);
         // In Roslyn, constructor ReturnType is void, but the Java model expects
         // the declaring type as the return type for constructors
         var returnType = symbol.MethodKind == MethodKind.Constructor && symbol.ContainingType != null
