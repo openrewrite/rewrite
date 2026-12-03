@@ -233,6 +233,13 @@ class TyTypesClient:
         """
         env = dict(os.environ if base_env is None else base_env)
 
+        # The parent's PYTHONPATH is the engine's own import path (the engine, its dependencies and
+        # the recipe-install directory), and ty reads PYTHONPATH as extra search paths ahead of the
+        # project. A wheel sharing a top-level name with one of those (more_itertools, orjson, parso)
+        # then resolves to the engine's copy instead of its own, and its public API comes back empty.
+        # ty finds what it needs through its project config and VIRTUAL_ENV.
+        env.pop('PYTHONPATH', None)
+
         # Where ty looks for its user config, per platform.
         if ty_config_dir:
             env['APPDATA' if os.name == 'nt' else 'XDG_CONFIG_HOME'] = ty_config_dir
@@ -434,8 +441,10 @@ class TyTypesClient:
         """Return public symbols with type IDs scoped to this extraction."""
         if not self._initialized:
             return None
+        # One call analyses the whole wheel, so the budget grows with its size: a fixed 60 s
+        # cut off large wheels (plotly: ~12k files, ~40 s alone, far more under parallel load).
         return self._send_request("getLibraryApi", {"roots": roots, "includeDisplay": False},
-                                  timeout=60)
+                                  timeout=60 + 0.05 * len(roots))
 
     @property
     def is_available(self) -> bool:

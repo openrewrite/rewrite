@@ -3723,6 +3723,24 @@ class TestSubprocessEnvVirtualEnv:
         )
         assert env['VIRTUAL_ENV'] == '/dev/.venv'
 
+    def test_engine_pythonpath_is_not_inherited_on_any_path(self, tmp_path):
+        # ty reads PYTHONPATH as extra search paths, so the engine's own directory would shadow a
+        # wheel that shares a top-level name with one of the engine's dependencies.
+        (tmp_path / '.venv').mkdir()
+        (tmp_path / '.venv' / 'pyvenv.cfg').write_text('home = /usr/bin\n')
+        inherited = {'PATH': '/usr/bin', 'PYTHONPATH': '/engine' + os.pathsep + '/recipes'}
+
+        for kwargs in (
+            {'virtual_env': '/tmp/ws/.venv'},
+            {'project_root': str(tmp_path)},
+            {'prefix': '/dev/.venv', 'base_prefix': '/usr'},
+            {},
+        ):
+            env = TyTypesClient._subprocess_env(base_env=inherited, **kwargs)
+            assert 'PYTHONPATH' not in env, kwargs
+            assert env['PATH'].endswith('/usr/bin')
+        assert inherited['PYTHONPATH'], 'the caller\'s environment is left alone'
+
 
 class TestDependencyPathForwarding:
     """The parse RPC handlers forward the caller-supplied dependency path to

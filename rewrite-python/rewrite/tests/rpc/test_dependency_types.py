@@ -99,6 +99,31 @@ class TestResolveDistArtifacts:
         files = _resolve_dist_artifacts("greetlib", "1.0.0", sp)
         assert files == [str(pkg / "__init__.py"), str(pkg / "thing.pyi"), str(pkg / "thing.py")]
 
+    def test_record_with_data_scheme_prefix_resolves_installed_files(self, tmp_path):
+        sp = self._site_packages(tmp_path)
+        pkg = sp / "tritonlike"
+        pkg.mkdir()
+        (pkg / "__init__.py").write_text("")
+        (pkg / "_auth.py").write_text("")
+        di = sp / "tritonlike-2.0.dist-info"
+        di.mkdir()
+        (di / "RECORD").write_text(
+            "tritonlike-2.0.data/purelib/tritonlike/__init__.py,,\n"
+            "tritonlike-2.0.data/platlib/tritonlike/_auth.py,,\n")
+        assert _resolve_dist_artifacts("tritonlike", "2.0", sp) == [
+            str(pkg / "__init__.py"), str(pkg / "_auth.py")]
+
+    def test_record_naming_no_existing_file_falls_back_to_top_level(self, tmp_path):
+        sp = self._site_packages(tmp_path)
+        pkg = sp / "greet_impl"
+        pkg.mkdir()
+        (pkg / "__init__.py").write_text("")
+        di = sp / "greetlib-1.0.0.dist-info"
+        di.mkdir()
+        (di / "RECORD").write_text("elsewhere/__init__.py,,\n")
+        (di / "top_level.txt").write_text("greet_impl\n")
+        assert _resolve_dist_artifacts("greetlib", "1.0.0", sp) == [str(pkg)]
+
     def test_dist_info_matches_on_normalized_name(self, tmp_path):
         sp = self._site_packages(tmp_path)
         di = sp / "my_pkg_name-2.1.dist-info"
