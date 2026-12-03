@@ -206,8 +206,8 @@ public interface Json extends Tree {
 
     /**
      * The records of a JSON Lines (NDJSON) file, held as the value of its {@link Document}.
-     * A record's {@code after} runs up to and including the newline that ends its line, so
-     * removing a record removes its line. The last record's {@code after} is empty when the file
+     * A record's {@code after} runs up to and including the first newline after it that is not inside a
+     * block comment, so removing a record removes its line. The last record's {@code after} is empty when the file
      * has no final newline. Blank lines and comments between records are in the next record's prefix.
      */
     @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)

@@ -38,8 +38,12 @@ import static org.openrewrite.json.Assertions.json;
 class JsonLinesTest implements RewriteTest {
 
     private static Json.Document parse(String source) {
+        return parse("data.jsonl", source);
+    }
+
+    private static Json.Document parse(String fileName, String source) {
         SourceFile sf = new JsonParser().parseInputs(
-          List.of(Parser.Input.fromString(Paths.get("data.jsonl"), source)), null,
+          List.of(Parser.Input.fromString(Paths.get(fileName), source)), null,
           new InMemoryExecutionContext(t -> {
               throw new AssertionError(t);
           })).findFirst().orElseThrow();
@@ -56,10 +60,25 @@ class JsonLinesTest implements RewriteTest {
       "{\"a\":1} // first\n/* between */\n// whole line\n{\"a\":2} /* trailing */\r\n",
       "[1, 2]\n\"s\"\nnull\n-3\n{}\n",
       "",
+      "{\"a\":1} // c\r{\"a\":2}\n",
       "\n// only a comment"
     })
     void printsBackItsInput(String source) {
         assertThat(parse(source).printAll()).isEqualTo(source);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a.jsonl", "a.ndjson", "a.jsonlines", "a.ldjson"})
+    void jsonLinesExtensionsParseAsRecords(String fileName) {
+        assertThat(new JsonParser().accept(Paths.get(fileName))).isTrue();
+        assertThat(parse(fileName, "{}\n{}\n").getValue()).isInstanceOf(Json.Lines.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a.json", "a.json5", "a.jsonc"})
+    void jsonExtensionsParseAsOneValue(String fileName) {
+        assertThat(new JsonParser().accept(Paths.get(fileName))).isTrue();
+        assertThat(parse(fileName, "// c\n{a: 1,}\n").getValue()).isInstanceOf(Json.JsonObject.class);
     }
 
     @Test

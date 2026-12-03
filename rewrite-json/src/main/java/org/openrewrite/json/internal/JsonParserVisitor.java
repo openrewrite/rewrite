@@ -149,12 +149,20 @@ public class JsonParserVisitor extends JSON5BaseVisitor<Json> {
             if (c == '\n') {
                 return consumeTo(i + 1);
             } else if (source.startsWith("//", i)) {
-                int nl = source.indexOf('\n', i);
-                return nl < 0 ? Space.EMPTY : consumeTo(nl + 1);
+                // The lexer also ends a line comment at a lone CR or a Unicode line or paragraph separator,
+                // so the next record can start before the next '\n'.
+                int end = i + 2;
+                while (end < source.length() && "\r\n\u2028\u2029".indexOf(source.charAt(end)) < 0) {
+                    end++;
+                }
+                if (source.startsWith("\r\n", end)) {
+                    return consumeTo(end + 2);
+                }
+                return end < source.length() && source.charAt(end) == '\n' ? consumeTo(end + 1) : Space.EMPTY;
             } else if (source.startsWith("/*", i)) {
                 int end = source.indexOf("*/", i + 2);
                 i = end < 0 ? source.length() : end + 2;
-            } else if (Character.isWhitespace(c) || c == ' ' || c == '﻿') {
+            } else if (Character.isWhitespace(c) || c == '\u00A0' || c == '\uFEFF') {
                 i++;
             } else {
                 break;

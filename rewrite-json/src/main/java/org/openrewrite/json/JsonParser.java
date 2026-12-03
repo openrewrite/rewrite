@@ -89,12 +89,14 @@ public class JsonParser implements Parser {
     @Override
     public boolean accept(Path path) {
         String fileName = path.getFileName().toString();
-        return fileName.endsWith(".json") || isJsonLines(path) || "Pipfile.lock".equals(fileName);
+        return fileName.endsWith(".json") || fileName.endsWith(".json5") || fileName.endsWith(".jsonc") ||
+               isJsonLines(path) || "Pipfile.lock".equals(fileName);
     }
 
     private static boolean isJsonLines(Path path) {
         String fileName = path.getFileName().toString();
-        return fileName.endsWith(".jsonl") || fileName.endsWith(".ndjson");
+        return fileName.endsWith(".jsonl") || fileName.endsWith(".ndjson") ||
+               fileName.endsWith(".jsonlines") || fileName.endsWith(".ldjson");
     }
 
     @Override
