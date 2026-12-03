@@ -263,6 +263,39 @@ final class SpringBomDiagnostics {
         return safe;
     }
 
+    boolean preservesExternalProperty(SpringBomProperty.Project project, String path, String property,
+                                      String current, String selected, ExecutionContext ctx) {
+        List<GroupArtifactVersion> imports = project.getImportedBoms();
+        if (imports.isEmpty()) {
+            return false;
+        }
+        MavenPomDownloader downloader = new MavenPomDownloader(ctx);
+        List<MavenRepository> repositories = project.getRepositories().getRepositories();
+        Set<GroupArtifactVersion> reportedFailures = new HashSet<>();
+        Map<GroupArtifactVersion, ResolvedPom> before = resolve(imports, Collections.singletonMap(property, current),
+                path, downloader, repositories, reportedFailures, ctx);
+        Map<GroupArtifactVersion, ResolvedPom> after = resolve(imports, Collections.singletonMap(property, selected),
+                path, downloader, repositories, reportedFailures, ctx);
+        // Without the property file's consumer declarations, require each imported BOM to retain its management.
+        if (before.size() != imports.size() || after.size() != imports.size() ||
+            after.values().stream().noneMatch(bom -> selected.equals(bom.getValue("${" + property + "}")))) {
+            return false;
+        }
+        return before.entrySet().stream().allMatch(bom ->
+                managedCoordinates(after.get(bom.getKey())).containsAll(managedCoordinates(bom.getValue())));
+    }
+
+    private static Set<List<@Nullable String>> managedCoordinates(ResolvedPom model) {
+        Set<List<@Nullable String>> coordinates = new HashSet<>();
+        for (ResolvedManagedDependency dependency : model.getDependencyManagement()) {
+            if (dependency.getVersion() != null) {
+                coordinates.add(Arrays.asList(dependency.getGroupId(), dependency.getArtifactId(),
+                        dependency.getType(), dependency.getClassifier()));
+            }
+        }
+        return coordinates;
+    }
+
     private Map<GroupArtifactVersion, ResolvedPom> resolve(Collection<GroupArtifactVersion> boms, Map<String, String> overrides,
                                                            String path, MavenPomDownloader downloader,
                                                            List<MavenRepository> repositories, Set<GroupArtifactVersion> reportedFailures,

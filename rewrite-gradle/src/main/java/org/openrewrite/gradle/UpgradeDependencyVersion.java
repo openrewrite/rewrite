@@ -839,8 +839,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     return entry;
                 }
                 if (Boolean.TRUE.equals(preserveVersionDeclarations) &&
-                    (acc.springImportVariables.contains(entry.getKey()) || acc.bomPropertiesPerModule.values().stream()
-                            .anyMatch(properties -> properties.contains(entry.getKey())))) {
+                    !preservesExternalSpringProperty(entry.getKey(), entry.getValue().getText(), agreedVersion, ctx)) {
                     reportSkippedSpringProperty(ctx, getCursor(), acc, entry.getKey(), entry.getValue().getText(), agreedVersion);
                     reportUnverifiedSpringManagement(ctx, sourcePath(getCursor()));
                     return entry;
@@ -861,6 +860,24 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
             return entry;
         }
+
+        private boolean preservesExternalSpringProperty(String property, String current, String selected, ExecutionContext ctx) {
+            if (acc.springImportVariables.contains(property)) {
+                return false;
+            }
+            SpringBomDiagnostics diagnostics = new SpringBomDiagnostics(managementDiagnostics, dependencyMatcher, scope);
+            for (Map.Entry<String, Set<String>> module : acc.bomPropertiesPerModule.entrySet()) {
+                if (module.getValue().contains(property)) {
+                    SpringBomProperty.Project project = acc.bomCandidateProjects.get(module.getKey());
+                    if (project == null || !diagnostics.preservesExternalProperty(project, sourcePath(getCursor()),
+                            property, current, selected, ctx)) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
     }
 
     private void resolveProjectsBlockDependencies(DependencyVersionState acc, ExecutionContext ctx) {
