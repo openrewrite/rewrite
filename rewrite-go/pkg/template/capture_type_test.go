@@ -264,17 +264,19 @@ func (Variadic) Take(values ...int) {}
 type Slice struct{}
 func (Slice) Take(values []int) {}
 
-func f() {
+func f(variadic interface { Take(...int) }, slice interface { Take([]int) }) {
 	take(Variadic{})
 	take(Slice{})
+	take(variadic)
+	take(slice)
 }
 
 func take(v any) {}
 `)
-	require.Len(t, calls, 2)
+	require.Len(t, calls, 4)
 	for declared, want := range map[string][]bool{
-		"interface { Take(...int) }": {true, false},
-		"interface { Take([]int) }":  {false, true},
+		"interface { Take(...int) }": {true, false, true, false},
+		"interface { Take([]int) }":  {false, true, false, true},
 	} {
 		pat := takePattern(declared)
 		for i, call := range calls {

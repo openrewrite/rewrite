@@ -97,6 +97,13 @@ func IsAssignableToType(from, to java.JavaType) bool {
 	if from == nil || to == nil || java.IsUnknown(from) || java.IsUnknown(to) {
 		return false
 	}
+	// Anonymous interfaces have no type name, so compare method sets before
+	// the name-based identity shortcut.
+	if iface := AsClass(to); iface != nil && iface.Kind == "Interface" {
+		fqn := GetFullyQualifiedName(to)
+		_, parameterized := to.(*java.JavaTypeParameterized)
+		return hasMethodSet(from, to, iface) || (!parameterized && fqn != "" && IsAssignableTo(from, fqn))
+	}
 	if IsSameGoType(from, to) {
 		return true
 	}
@@ -105,13 +112,6 @@ func IsAssignableToType(from, to java.JavaType) bool {
 	// empty one.
 	if (isLiteralKeyword(from) || isLiteralKeyword(to)) && SharesGoTypeName(from, to) {
 		return true
-	}
-	// An interface is the only target a Go value reaches without being it,
-	// whether by carrying its methods or by a relation a peer model recorded.
-	if iface := AsClass(to); iface != nil && iface.Kind == "Interface" {
-		fqn := GetFullyQualifiedName(to)
-		_, parameterized := to.(*java.JavaTypeParameterized)
-		return hasMethodSet(from, to, iface) || (!parameterized && fqn != "" && IsAssignableTo(from, fqn))
 	}
 	return false
 }

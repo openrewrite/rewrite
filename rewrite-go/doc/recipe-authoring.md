@@ -458,7 +458,7 @@ Four rules bound it:
   cannot resolve fails the parse rather than constraining nothing. Name
   it through `Imports`, `Context` or `ExportData`.
 
-Four limits come from what the model carries, all of them worth knowing
+Three limits come from what the model carries, all of them worth knowing
 before a recipe leans on a typed capture as a safety guard:
 
 - **A method promoted from an embedded field counts only for a type of
