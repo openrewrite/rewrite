@@ -1280,7 +1280,12 @@ public enum LineKind
 {
     Numeric,
     Hidden,
-    Default
+    Default,
+    /// <summary>
+    /// <c>#line (1,13)-(1,24) "file.razor"</c>, whose <see cref="LineDirective.Line"/> holds the span and any
+    /// character offset after it, as written.
+    /// </summary>
+    Span
 }
 
 /// <summary>

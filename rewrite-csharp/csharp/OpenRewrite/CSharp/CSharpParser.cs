@@ -1588,17 +1588,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (node.SemicolonToken != default)
         {
-            // Abstract/interface/extern method - use Block(Semicolon) pattern for the body
-            var semiSpace = ExtractSpaceBefore(node.SemicolonToken);
-            _cursor = node.SemicolonToken.Span.End;
-            body = new Block(
-                Tree.RandomId(),
-                semiSpace,
-                Markers.Build([new Semicolon(Tree.RandomId())]),
-                new JRightPadded<bool>(false, Space.Empty, Markers.Empty),
-                [],
-                Space.Empty
-            );
+            // Abstract/interface/extern method
+            body = SemicolonBody(node.SemicolonToken);
         }
 
         var methodMarkers = methodMarkers2;
@@ -1755,7 +1746,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (node.SemicolonToken != default)
         {
-            _cursor = node.SemicolonToken.Span.End;
+            // An extern constructor, as String's are: public extern String(char[]? value);
+            body = SemicolonBody(node.SemicolonToken);
         }
 
         var ctorDecl = new MethodDeclaration(
@@ -1841,7 +1833,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (node.SemicolonToken != default)
         {
-            _cursor = node.SemicolonToken.Span.End;
+            // An extern finalizer: extern ~Handle();
+            body = SemicolonBody(node.SemicolonToken);
         }
 
         var destructor = new MethodDeclaration(
@@ -2216,7 +2209,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else
         {
-            throw new InvalidOperationException("Operator declaration must have a body or expression body");
+            // An abstract operator, as in static abstract TSelf operator +(TSelf left, TSelf right);
+            body = SemicolonBody(node.SemicolonToken);
         }
 
         var opMarkers = node.ExpressionBody != null
@@ -2314,7 +2308,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (node.SemicolonToken != default && node.SemicolonToken.Span.Length > 0)
         {
-            _cursor = node.SemicolonToken.Span.End;
+            // An abstract conversion, as in static abstract explicit operator TSelf(int value);
+            body = SemicolonBody(node.SemicolonToken);
         }
 
         var conversion = new ConversionOperatorDeclaration(Tree.RandomId(),
@@ -4140,7 +4135,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         if (node.Declaration != null)
         {
             var declPrefix = ExtractPrefix(node.Declaration);
-            var typeExpr = VisitType(node.Declaration.Type);
+            var modifiers = new List<Modifier>();
+            var typeExpr = VisitDeclarationType(node.Declaration.Type, modifiers);
             var variables = new List<JRightPadded<NamedVariable>>();
 
             for (int i = 0; i < node.Declaration.Variables.Count; i++)
@@ -4178,7 +4174,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 variables.Add(new JRightPadded<NamedVariable>(namedVar, afterSpace, Markers.Empty));
             }
 
-            var varDecl = new VariableDeclarations(Tree.RandomId(), declPrefix, Markers.Empty, [], [], typeExpr, null, [], variables);
+            var varDecl = new VariableDeclarations(Tree.RandomId(), declPrefix, Markers.Empty, [], modifiers, typeExpr, null, [], variables);
             init.Add(new JRightPadded<Statement>(varDecl, Space.Empty, Markers.Empty));
         }
         else
@@ -4313,7 +4309,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         _cursor = node.OpenParenToken.Span.End;
 
         // Parse variable declaration
-        var typeExpr = VisitType(node.Type);
+        var modifiers = new List<Modifier>();
+        var typeExpr = VisitDeclarationType(node.Type, modifiers);
         var namePrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
         var foreachVarType = _typeMapping?.VariableType(node);
@@ -4323,7 +4320,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             Tree.RandomId(),
             Space.Empty,
             Markers.Empty,
-            [], [], typeExpr, null, [],
+            [], modifiers, typeExpr, null, [],
             [new JRightPadded<NamedVariable>(namedVar, Space.Empty, Markers.Empty)]
         );
 
@@ -8147,7 +8144,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // overwrite with the statement-level prefix.
 
         // Parse the type
-        var typeExpr = VisitType(node.Type);
+        var modifiers = new List<Modifier>();
+        var typeExpr = VisitDeclarationType(node.Type, modifiers);
 
         // Parse variables
         var variables = new List<JRightPadded<NamedVariable>>();
@@ -8220,12 +8218,29 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             Space.Empty,
             Markers.Empty,
             [],
-            [],
+            modifiers,
             typeExpr,
             null,
             [],
             variables
         );
+    }
+
+    /// <summary>
+    /// Visits the type of a local, of a <c>for</c>, <c>foreach</c> or <c>using</c> variable. Roslyn makes the
+    /// <c>scoped</c> of <c>scoped Span&lt;byte&gt; buffer</c> part of the type, but it is a modifier of the
+    /// declaration, as it is of a parameter, so it is added to <paramref name="modifiers"/>.
+    /// </summary>
+    private TypeTree? VisitDeclarationType(TypeSyntax type, List<Modifier> modifiers)
+    {
+        if (type is ScopedTypeSyntax scoped)
+        {
+            var scopedPrefix = ExtractSpaceBefore(scoped.ScopedKeyword);
+            _cursor = scoped.ScopedKeyword.Span.End;
+            modifiers.Add(CreateModifier(scopedPrefix, scoped.ScopedKeyword));
+            type = scoped.Type;
+        }
+        return VisitType(type);
     }
 
     public override J VisitLocalDeclarationStatement(LocalDeclarationStatementSyntax node)
@@ -8262,8 +8277,9 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         _pendingSemicolonSpace = ExtractSpaceBefore(node.SemicolonToken);
         _cursor = node.SemicolonToken.Span.End;
 
-        // Merge modifiers and prefix from the statement level into the VariableDeclarations
-        return varDecl.WithPrefix(prefix).WithModifiers(modifiers);
+        // Merge modifiers and prefix from the statement level into the VariableDeclarations,
+        // ahead of the declaration's own scoped
+        return varDecl.WithPrefix(prefix).WithModifiers([.. modifiers, .. varDecl.Modifiers]);
     }
 
     public override J VisitFieldDeclaration(FieldDeclarationSyntax node)
@@ -8610,6 +8626,11 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         {
             body = BuildExpressionBodiedBlock(node.ExpressionBody, node.SemicolonToken);
         }
+        else if (node.SemicolonToken != default)
+        {
+            // An extern local function: [DllImport("lib")] static extern int Native(int x);
+            body = SemicolonBody(node.SemicolonToken);
+        }
 
         var localFunction = new MethodDeclaration(
             Tree.RandomId(),
@@ -8906,9 +8927,9 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (type is ScopedTypeSyntax scopedType)
         {
-            // 'scoped' is a modifier on the enclosing declaration, not a type wrapper.
-            // We advance past the keyword and recurse on the inner type.
-            // The 'scoped' modifier is handled at the parameter/variable declaration level.
+            // 'scoped' is a modifier on the enclosing declaration, not a type wrapper: a parameter's is
+            // among its modifiers, and VisitDeclarationType makes a local's one. Only a declaration
+            // expression, as in 'out scoped Span<int> s', reaches here, and it has no modifiers to keep it.
             _cursor = scopedType.ScopedKeyword.Span.End;
             return VisitType(scopedType.Type);
         }
@@ -9438,11 +9459,25 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         if (rest.StartsWith("default"))
             return new LineDirective(Tree.RandomId(), prefix, Markers.Empty, LineKind.Default, null, null);
 
-        // Numeric: " 200" or " 200 \"file.cs\""
         var spaceLen = afterKeyword.Length - afterKeyword.TrimStart().Length;
         var linePrefix = spaceLen > 0 ? Space.Format(afterKeyword[..spaceLen]) : Space.Empty;
 
-        // Parse line number
+        // Span, as Razor generates: " (1,13)-(1,24) \"file.razor\"", with an optional character offset before
+        // the file. The positions and the offset are kept as written.
+        if (rest.StartsWith('('))
+        {
+            var fileStart = rest.IndexOf('"');
+            var spanText = (fileStart < 0 ? rest : rest[..fileStart]).TrimEnd();
+            var span = new Literal(
+                Tree.RandomId(), linePrefix, Markers.Empty,
+                spanText, spanText, null,
+                JavaType.Primitive.Of(JavaType.PrimitiveKind.String)
+            );
+            return new LineDirective(Tree.RandomId(), prefix, Markers.Empty, LineKind.Span, span,
+                ParseLineDirectiveFile(rest[spanText.Length..]));
+        }
+
+        // Numeric: " 200" or " 200 \"file.cs\""
         var numEnd = 0;
         while (numEnd < rest.Length && char.IsDigit(rest[numEnd])) numEnd++;
         var lineNum = rest[..numEnd];
@@ -9452,25 +9487,25 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             JavaType.Primitive.Of(JavaType.PrimitiveKind.Int)
         );
 
-        // Optional file
-        Expression? file = null;
-        if (numEnd < rest.Length)
-        {
-            var fileRest = rest[numEnd..];
-            var fileSpaceLen = fileRest.Length - fileRest.TrimStart().Length;
-            var fileTrimmed = fileRest.TrimStart();
-            if (fileTrimmed.StartsWith('"'))
-            {
-                var filePrefix = fileSpaceLen > 0 ? Space.Format(fileRest[..fileSpaceLen]) : Space.Empty;
-                file = new Literal(
-                    Tree.RandomId(), filePrefix, Markers.Empty,
-                    fileTrimmed.Trim('"'), fileTrimmed, null,
-                    JavaType.Primitive.Of(JavaType.PrimitiveKind.String)
-                );
-            }
-        }
+        return new LineDirective(Tree.RandomId(), prefix, Markers.Empty, LineKind.Numeric, line,
+            ParseLineDirectiveFile(rest[numEnd..]));
+    }
 
-        return new LineDirective(Tree.RandomId(), prefix, Markers.Empty, LineKind.Numeric, line, file);
+    /// <summary>
+    /// The optional file name that ends a #line directive, in the text after its line or span.
+    /// </summary>
+    private static Literal? ParseLineDirectiveFile(string afterLine)
+    {
+        var fileTrimmed = afterLine.TrimStart();
+        if (!fileTrimmed.StartsWith('"'))
+            return null;
+        var fileSpaceLen = afterLine.Length - fileTrimmed.Length;
+        var filePrefix = fileSpaceLen > 0 ? Space.Format(afterLine[..fileSpaceLen]) : Space.Empty;
+        return new Literal(
+            Tree.RandomId(), filePrefix, Markers.Empty,
+            fileTrimmed.Trim('"'), fileTrimmed, null,
+            JavaType.Primitive.Of(JavaType.PrimitiveKind.String)
+        );
     }
 
     #endregion
@@ -9865,6 +9900,19 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     }
 
     /// <summary>
+    /// The body of a member that ends in a semicolon in its place, as an abstract or extern one does: an
+    /// empty block with a <see cref="Semicolon"/>, whose prefix is the space before the semicolon. The
+    /// cursor is advanced past the semicolon.
+    /// </summary>
+    private Block SemicolonBody(SyntaxToken semicolonToken)
+    {
+        var semicolonPrefix = ExtractSpaceBefore(semicolonToken);
+        _cursor = semicolonToken.Span.End;
+        return new Block(Tree.RandomId(), semicolonPrefix, Markers.Build([new Semicolon(Tree.RandomId())]),
+            new JRightPadded<bool>(false, Space.Empty, Markers.Empty), [], Space.Empty);
+    }
+
+    /// <summary>
     /// Wraps a statement in JRightPadded, consuming any pending semicolon space into After.
     /// </summary>
     private JRightPadded<Statement> PadStatement(Statement s)
@@ -10077,7 +10125,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         if (node.Declaration != null)
         {
             var declPrefix = ExtractPrefix(node.Declaration);
-            var typeExpr = VisitType(node.Declaration.Type);
+            var modifiers = new List<Modifier>();
+            var typeExpr = VisitDeclarationType(node.Declaration.Type, modifiers);
 
             var variables = new List<JRightPadded<NamedVariable>>();
             for (int i = 0; i < node.Declaration.Variables.Count; i++)
@@ -10115,7 +10164,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 variables.Add(new JRightPadded<NamedVariable>(namedVar, afterSpace, Markers.Empty));
             }
 
-            var varDecl = new VariableDeclarations(Tree.RandomId(), declPrefix, Markers.Empty, [], [], typeExpr, null, [], variables);
+            var varDecl = new VariableDeclarations(Tree.RandomId(), declPrefix, Markers.Empty, [], modifiers, typeExpr, null, [], variables);
             innerExpr = AsExpression(varDecl);
         }
         else

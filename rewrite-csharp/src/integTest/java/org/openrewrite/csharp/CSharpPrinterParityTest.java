@@ -1073,6 +1073,17 @@ class CSharpPrinterParityTest {
         }
         """,
 
+      "abstractOperators", """
+        interface IArithmetic<TSelf> where TSelf : IArithmetic<TSelf>
+        {
+            static abstract TSelf operator +(TSelf left, TSelf right);
+            static virtual TSelf operator checked +(TSelf left, TSelf right) => left + right;
+            static abstract TSelf operator -(TSelf value) ;
+            static abstract explicit operator TSelf(int value);
+            static abstract implicit operator long(TSelf value) ;
+        }
+        """,
+
       "methods", """
         abstract class Methods : IMethods
         {
@@ -1097,6 +1108,27 @@ class CSharpPrinterParityTest {
                 ref int y = ref Find();
                 const int Limit = 10;
                 Local(1);
+                scoped Span<int> span = stackalloc int[2];
+                scoped ref int z = ref y;
+                using scoped var r = Open();
+                for (scoped ref int i = ref y; i < Limit; i++) { }
+                foreach (scoped ref int item in span) { }
+            }
+        }
+        """,
+
+      "externMembers", """
+        class Handle
+        {
+            [MethodImpl(MethodImplOptions.InternalCall)]
+            public extern Handle(char[]? value);
+            public extern Handle(int length) ;
+            extern ~Handle();
+
+            void M()
+            {
+                [DllImport("native")] static extern int Native(int x);
+                Native(1);
             }
         }
         """,
@@ -1753,6 +1785,9 @@ class CSharpPrinterParityTest {
         #line hidden
                 x = 1;
         #line default
+        #line (1,13)-(1,24) 5 "Component.razor"
+                x = 2;
+        #line default
         #nullable restore
         #warning Fix this later
             }
@@ -1903,6 +1938,40 @@ class CSharpPrinterParityTest {
                 Skip();
                   #endif // CHECKED
             }
+        }
+        """,
+
+      "untakenBranches", """
+        static class Untaken
+        {
+        #if NET
+            internal static int TryReadAll(this Stream stream, Span<byte> buffer)
+        #if NET
+                => stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+        #else
+            {
+                return stream.Read(buffer);
+            }
+        #endif
+        #endif
+
+        #if A
+        #if B
+            const int Size = 1;
+        #elif C
+        #if D
+            const int Size = 2;
+        #else
+            const int Size = 3;
+        #endif
+        #elif E
+            const int Size = 4;
+        #elif F
+            const int Size = 5;
+        #elif G
+            const int Size = 6;
+        #endif
+        #endif
         }
         """
     );

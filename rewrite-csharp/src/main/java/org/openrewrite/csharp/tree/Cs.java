@@ -8170,7 +8170,8 @@ public interface Cs extends J {
 
         /**
          * For {@link LineKind#Numeric}: the line number literal.
-         * Its prefix captures the space between {@code #line} and the number.
+         * For {@link LineKind#Span}: the span and any character offset after it, as written.
+         * Its prefix captures the space between {@code #line} and the number or span.
          * Null for {@link LineKind#Hidden} and {@link LineKind#Default}.
          */
         @With
@@ -8190,7 +8191,11 @@ public interface Cs extends J {
         public enum LineKind {
             Numeric,
             Hidden,
-            Default
+            Default,
+            /**
+             * {@code #line (1,13)-(1,24) "file.razor"}
+             */
+            Span
         }
 
         @Override

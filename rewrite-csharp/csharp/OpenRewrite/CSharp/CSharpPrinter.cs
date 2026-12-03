@@ -1651,16 +1651,27 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
             p.Append(';');
             AfterSyntax(method.Body, p);
         }
-        else if (method.Body != null && method.Body.Markers.FindFirst<Semicolon>() != null)
-        {
-            // Abstract/extern method — body is Block(Semicolon) holding space before ';'
-            BeforeSyntax(method.Body, p);
-            p.Append(';');
-            AfterSyntax(method.Body, p);
-        }
         else if (method.Body != null)
         {
-            VisitBlock(method.Body, p);
+            PrintBodyOrSemicolon(method.Body, p);
+        }
+    }
+
+    /// <summary>
+    /// A member's block, or the semicolon of an abstract or extern member, whose body is an empty block
+    /// with a <see cref="Semicolon"/> and the space before the semicolon as its prefix.
+    /// </summary>
+    private void PrintBodyOrSemicolon(Block body, PrintOutputCapture<P> p)
+    {
+        if (body.Markers.FindFirst<Semicolon>() != null)
+        {
+            BeforeSyntax(body, p);
+            p.Append(';');
+            AfterSyntax(body, p);
+        }
+        else
+        {
+            VisitBlock(body, p);
         }
     }
 
@@ -3353,6 +3364,7 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
                 p.Append(" default");
                 break;
             case LineKind.Numeric:
+            case LineKind.Span:
                 Visit(lineDirective.Line, p);
                 break;
         }
@@ -4043,7 +4055,7 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
         }
         else
         {
-            VisitBlock(operatorDeclaration.Body, p);
+            PrintBodyOrSemicolon(operatorDeclaration.Body, p);
         }
 
         AfterSyntax(operatorDeclaration, p);
@@ -4121,7 +4133,7 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
         }
         else if (conversion.Body != null)
         {
-            VisitBlock(conversion.Body, p);
+            PrintBodyOrSemicolon(conversion.Body, p);
         }
 
         AfterSyntax(conversion, p);
