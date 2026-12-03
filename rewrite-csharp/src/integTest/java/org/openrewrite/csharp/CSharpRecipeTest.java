@@ -350,7 +350,7 @@ class CSharpRecipeTest implements RewriteTest {
     }
 
     @Test
-    void findGenericTypesByNameWithoutArity() {
+    void findGenericTypesByNameWithArity() {
         String project = """
           <Project Sdk="Microsoft.NET.Sdk">
             <PropertyGroup>
@@ -367,7 +367,7 @@ class CSharpRecipeTest implements RewriteTest {
           }
           """;
         rewriteRun(
-          spec -> spec.recipe(new FindTypes("System.Collections.Generic.List", null)),
+          spec -> spec.recipe(new FindTypes("System.Collections.Generic.List`1", null)),
           csproj(project),
           csharp(
             source,
@@ -383,7 +383,7 @@ class CSharpRecipeTest implements RewriteTest {
         );
 
         rewriteRun(
-          spec -> spec.recipe(new FindMethods("System.Collections.Generic.List Add(..)", null)),
+          spec -> spec.recipe(new FindMethods("System.Collections.Generic.List`1 Add(..)", null)),
           csproj(project),
           csharp(
             source,
@@ -399,7 +399,7 @@ class CSharpRecipeTest implements RewriteTest {
         );
 
         rewriteRun(
-          spec -> spec.recipe(new FindTypes("*..List", null)),
+          spec -> spec.recipe(new FindTypes("*..List`1", null)),
           csproj(project),
           csharp(
             source,
@@ -413,12 +413,24 @@ class CSharpRecipeTest implements RewriteTest {
               """
           )
         );
+
+        // without arity, the name is that of a non-generic List, which the file doesn't use
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("System.Collections.Generic.List", null)),
+          csproj(project),
+          csharp(source)
+        );
+        rewriteRun(
+          spec -> spec.recipe(new FindMethods("System.Collections.Generic.List Add(..)", null)),
+          csproj(project),
+          csharp(source)
+        );
     }
 
     @Test
     void findMethodOnTypeNestedInGenericType() {
         rewriteRun(
-          spec -> spec.recipe(new FindMethods("Outer.Inner M(..)", null)),
+          spec -> spec.recipe(new FindMethods("Outer`1.Inner M(..)", null)),
           csproj(
             """
               <Project Sdk="Microsoft.NET.Sdk">

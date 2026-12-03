@@ -819,7 +819,7 @@ public class TypeUtilsTests
         var stringClass = MakeClass("System.String");
         var arr = new JavaType.Array(stringClass, null);
         var target = new JavaType.Parameterized(
-            MakeClass("System.Collections.Generic.IEnumerable"),
+            MakeClass("System.Collections.Generic.IEnumerable`1"),
             [MakeClass("System.String")]);
         Assert.True(TypeUtils.IsAssignableTo(arr, target));
     }
@@ -831,7 +831,7 @@ public class TypeUtilsTests
         var stringClass = MakeClass("System.String");
         var arr = new JavaType.Array(stringClass, null);
         var target = new JavaType.Parameterized(
-            MakeClass("System.Collections.Generic.IList"),
+            MakeClass("System.Collections.Generic.IList`1"),
             [MakeClass("System.String")]);
         Assert.True(TypeUtils.IsAssignableTo(arr, target));
     }
@@ -843,7 +843,7 @@ public class TypeUtilsTests
         var stringClass = MakeClass("System.String");
         var arr = new JavaType.Array(stringClass, null);
         var target = new JavaType.Parameterized(
-            MakeClass("System.Collections.Generic.IReadOnlyList"),
+            MakeClass("System.Collections.Generic.IReadOnlyList`1"),
             [MakeClass("System.String")]);
         Assert.True(TypeUtils.IsAssignableTo(arr, target));
     }
@@ -855,7 +855,7 @@ public class TypeUtilsTests
         var stringClass = MakeClass("System.String");
         var arr = new JavaType.Array(stringClass, null);
         var target = new JavaType.Parameterized(
-            MakeClass("System.Collections.Generic.IEnumerable"),
+            MakeClass("System.Collections.Generic.IEnumerable`1"),
             [new JavaType.GenericTypeVariable("T", JavaType.GenericTypeVariable.VarianceKind.Invariant, null)]);
         Assert.True(TypeUtils.IsAssignableTo(arr, target));
     }
@@ -867,7 +867,7 @@ public class TypeUtilsTests
         var stringClass = MakeClass("System.String");
         var arr = new JavaType.Array(stringClass, null);
         var target = new JavaType.Parameterized(
-            MakeClass("System.Collections.Generic.IEnumerable"),
+            MakeClass("System.Collections.Generic.IEnumerable`1"),
             [MakeClass("System.Int32")]);
         Assert.False(TypeUtils.IsAssignableTo(arr, target));
     }
@@ -1028,7 +1028,7 @@ public class TypeUtilsTests
     {
         // given
         var from = new JavaType.Array(JavaType.Primitive.Of(JavaType.Primitive.PrimitiveKind.Int), null);
-        var target = new JavaType.Array(new JavaType.Parameterized(MakeClass("System.Nullable"),
+        var target = new JavaType.Array(new JavaType.Parameterized(MakeClass("System.Nullable`1"),
             [JavaType.Primitive.Of(JavaType.Primitive.PrimitiveKind.Int)]), null);
 
         // when
@@ -1179,7 +1179,7 @@ public class TypeUtilsTests
     [Theory]
     [InlineData("System.IDisposable")]
     [InlineData("System.String")]
-    [InlineData("System.Collections.Generic.IEnumerable")]
+    [InlineData("System.Collections.Generic.IEnumerable`1")]
     public void IsAssignableTo_Array_UnrelatedNames_AgreeAcrossOverloads(string fqn)
     {
         // given
@@ -1237,7 +1237,7 @@ public class TypeUtilsTests
     public void IsAssignableTo_PrimitiveInt_AssignableToNullableInt()
     {
         var from = JavaType.Primitive.Of(JavaType.Primitive.PrimitiveKind.Int);
-        var nullable = MakeClass("System.Nullable");
+        var nullable = MakeClass("System.Nullable`1");
         var target = new JavaType.Parameterized(nullable,
             [JavaType.Primitive.Of(JavaType.Primitive.PrimitiveKind.Int)]);
         Assert.True(TypeUtils.IsAssignableTo(from, target));
@@ -1247,7 +1247,7 @@ public class TypeUtilsTests
     public void IsAssignableTo_ClassInt_AssignableToNullableInt()
     {
         var from = MakeClass("System.Int32");
-        var nullable = MakeClass("System.Nullable");
+        var nullable = MakeClass("System.Nullable`1");
         var target = new JavaType.Parameterized(nullable,
             [MakeClass("System.Int32")]);
         Assert.True(TypeUtils.IsAssignableTo(from, target));
@@ -1258,7 +1258,7 @@ public class TypeUtilsTests
     {
         var from = MakeClass("System.DateTime",
             supertype: MakeClass("System.ValueType"));
-        var nullable = MakeClass("System.Nullable");
+        var nullable = MakeClass("System.Nullable`1");
         var target = new JavaType.Parameterized(nullable, [MakeClass("System.DateTime")]);
         Assert.True(TypeUtils.IsAssignableTo(from, target));
     }
@@ -1268,7 +1268,7 @@ public class TypeUtilsTests
     {
         // int is NOT assignable to Nullable<double>
         var from = JavaType.Primitive.Of(JavaType.Primitive.PrimitiveKind.Int);
-        var nullable = MakeClass("System.Nullable");
+        var nullable = MakeClass("System.Nullable`1");
         var target = new JavaType.Parameterized(nullable,
             [JavaType.Primitive.Of(JavaType.Primitive.PrimitiveKind.Double)]);
         Assert.False(TypeUtils.IsAssignableTo(from, target));
@@ -1278,10 +1278,10 @@ public class TypeUtilsTests
     public void IsAssignableTo_NullableInt_AssignableToNullableInt()
     {
         // Nullable<int> is assignable to Nullable<int>
-        var nullable = MakeClass("System.Nullable");
+        var nullable = MakeClass("System.Nullable`1");
         var from = new JavaType.Parameterized(nullable,
             [JavaType.Primitive.Of(JavaType.Primitive.PrimitiveKind.Int)]);
-        var target = new JavaType.Parameterized(MakeClass("System.Nullable"),
+        var target = new JavaType.Parameterized(MakeClass("System.Nullable`1"),
             [JavaType.Primitive.Of(JavaType.Primitive.PrimitiveKind.Int)]);
         Assert.True(TypeUtils.IsAssignableTo(from, target));
     }

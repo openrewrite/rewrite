@@ -98,7 +98,7 @@ public class AddUsingTests : RewriteTest
     }
 
     [Fact]
-    public void NonGenericNamesakeDoesNotHideTheGenericType()
+    public void NamesakeOfAnotherArityDoesNotHideAType()
     {
         var cu = Parse(
             """
@@ -107,16 +107,20 @@ public class AddUsingTests : RewriteTest
             namespace Other
             {
                 public class Box { }
+                public class Pair<T> { }
             }
 
             public class C
             {
                 private Box plain;
+                private Pair<int> generic;
             }
             """);
 
         Assert.False(AddUsing.IsShadowedInFile(cu, "Box", "N.Box`1"));
         Assert.True(AddUsing.IsShadowedInFile(cu, "Box", "N.Box"));
+        Assert.False(AddUsing.IsShadowedInFile(cu, "Pair", "N.Pair"));
+        Assert.True(AddUsing.IsShadowedInFile(cu, "Pair", "N.Pair`1"));
     }
 
     [Fact]

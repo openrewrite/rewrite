@@ -24,25 +24,20 @@ namespace OpenRewrite.CSharp;
 public static partial class TypeUtils
 {
     /// <summary>
-    /// Check if a type is a specific fully-qualified class type, without inheritance.
+    /// Check if a type is a specific fully-qualified class type (exact match, no inheritance).
+    /// A generic type is named with its arity, as .NET metadata names it
+    /// (<c>System.Collections.Generic.List`1</c>), and a name without arity names only the
+    /// non-generic type.
     /// </summary>
-    public static bool IsOfClassType(JavaType? type, string fullyQualifiedName) =>
-        FullyQualifiedNameMatches(GetFullyQualifiedName(type), fullyQualifiedName);
-
-    /// <summary>
-    /// Whether a type's fully-qualified name matches <paramref name="name"/>, as a recipe writes it.
-    /// A name without arity matches every arity, so <c>System.Collections.Generic.List</c> matches
-    /// <c>System.Collections.Generic.List`1</c>. That is how recipes name generic types.
-    /// </summary>
-    public static bool FullyQualifiedNameMatches(string? typeName, string? name)
+    public static bool IsOfClassType(JavaType? type, string fullyQualifiedName)
     {
-        if (typeName == null || name == null) return false;
-        return string.Equals(typeName, name, StringComparison.Ordinal)
-            || string.Equals(WithoutArity(typeName), name, StringComparison.Ordinal);
+        var fqn = GetFullyQualifiedName(type);
+        return fqn != null && string.Equals(fqn, fullyQualifiedName, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// Removes every arity suffix, so <c>N.Outer`1$Inner`2</c> becomes <c>N.Outer$Inner</c>.
+    /// The name as C# source writes it, without the arity of the type or of the types it is nested in,
+    /// so <c>N.Outer`1$Inner`2</c> becomes <c>N.Outer$Inner</c>.
     /// </summary>
     internal static string WithoutArity(string fullyQualifiedName) =>
         fullyQualifiedName.Contains('`') ? AritySuffix().Replace(fullyQualifiedName, "") : fullyQualifiedName;
@@ -54,8 +49,12 @@ public static partial class TypeUtils
     /// Check if a type is assignable to the target type — i.e., the type IS the target,
     /// extends it, or implements it. Walks the supertype and interface chains.
     /// </summary>
-    public static bool IsAssignableTo(JavaType? type, string fullyQualifiedName) =>
-        type != null && IsAssignableToName(type, fullyQualifiedName, exact: false);
+    public static bool IsAssignableTo(JavaType? type, string fullyQualifiedName)
+    {
+        if (type == null) return false;
+
+        return IsAssignableToName(type, fullyQualifiedName);
+    }
 
     /// <summary>
     /// Check if a type is assignable to the target type, where the target is specified
@@ -79,11 +78,11 @@ public static partial class TypeUtils
 
         // Nullable<T>: both Nullable<T> and T are assignable to Nullable<T>
         if (targetType is JavaType.Parameterized { TypeParameters: [var innerType] } nullableParam
-            && IsOfClassType(nullableParam.Type, "System.Nullable"))
+            && GetFullyQualifiedName(nullableParam.Type) == "System.Nullable`1")
         {
             // Nullable<T> → Nullable<T>
             if (type is JavaType.Parameterized { TypeParameters: [var sourceInner] } sourceParam
-                && IsOfClassType(sourceParam.Type, "System.Nullable"))
+                && GetFullyQualifiedName(sourceParam.Type) == "System.Nullable`1")
                 return IsAssignableTo(sourceInner, innerType);
 
             // T → Nullable<T>
@@ -104,8 +103,7 @@ public static partial class TypeUtils
         var targetFqn = GetFullyQualifiedName(targetType);
         if (targetFqn == null) return false;
 
-        // The target is a type, so only that type matches.
-        return IsAssignableToName(type, targetFqn, exact: true);
+        return IsAssignableTo(type, targetFqn);
     }
 
     /// <summary>
@@ -117,7 +115,7 @@ public static partial class TypeUtils
 
         foreach (var fqn in fullyQualifiedNames)
         {
-            if (IsAssignableToName(type, fqn, exact: false))
+            if (IsAssignableToName(type, fqn))
                 return true;
         }
         return false;
@@ -149,7 +147,7 @@ public static partial class TypeUtils
             if (!seen.Add(current.FullyQualifiedName))
                 break; // Cycle protection
 
-            if (FullyQualifiedNameMatches(current.FullyQualifiedName, baseClassFqn))
+            if (string.Equals(current.FullyQualifiedName, baseClassFqn, StringComparison.Ordinal))
                 return true;
 
             current = AsClass(current.Supertype);
@@ -226,7 +224,7 @@ public static partial class TypeUtils
         };
     }
 
-    private static bool IsAssignableToName(JavaType type, string fullyQualifiedName, bool exact)
+    private static bool IsAssignableToName(JavaType type, string fullyQualifiedName)
     {
         // Primitives (int, bool, string, etc.) have no Class representation —
         // map to their .NET FQN and compare directly
@@ -243,22 +241,20 @@ public static partial class TypeUtils
         var cls = AsClass(type);
         if (cls == null) return false;
 
-        return IsAssignableToInternal(cls, fullyQualifiedName, exact, new HashSet<string>());
+        return IsAssignableToInternal(cls, fullyQualifiedName, new HashSet<string>());
     }
 
-    private static bool IsAssignableToInternal(JavaType.Class cls, string fqn, bool exact, HashSet<string> seen)
+    private static bool IsAssignableToInternal(JavaType.Class cls, string fqn, HashSet<string> seen)
     {
         if (!seen.Add(cls.FullyQualifiedName))
             return false; // Cycle protection
 
-        if (exact
-                ? string.Equals(cls.FullyQualifiedName, fqn, StringComparison.Ordinal)
-                : FullyQualifiedNameMatches(cls.FullyQualifiedName, fqn))
+        if (string.Equals(cls.FullyQualifiedName, fqn, StringComparison.Ordinal))
             return true;
 
         // Check supertype
         var super = AsClass(cls.Supertype);
-        if (super != null && IsAssignableToInternal(super, fqn, exact, seen))
+        if (super != null && IsAssignableToInternal(super, fqn, seen))
             return true;
 
         // Check interfaces
@@ -267,7 +263,7 @@ public static partial class TypeUtils
             foreach (var iface in cls.Interfaces)
             {
                 var ifaceCls = AsClass(iface);
-                if (ifaceCls != null && IsAssignableToInternal(ifaceCls, fqn, exact, seen))
+                if (ifaceCls != null && IsAssignableToInternal(ifaceCls, fqn, seen))
                     return true;
             }
         }
@@ -287,7 +283,7 @@ public static partial class TypeUtils
                 var ifaceCls = AsClass(iface);
                 if (ifaceCls == null) continue;
 
-                if (FullyQualifiedNameMatches(ifaceCls.FullyQualifiedName, interfaceFqn))
+                if (string.Equals(ifaceCls.FullyQualifiedName, interfaceFqn, StringComparison.Ordinal))
                     return true;
 
                 // Check super-interfaces
@@ -516,7 +512,7 @@ public static partial class TypeUtils
                 foreach (var bound in gtv.Bounds)
                 {
                     var boundFqn = GetFullyQualifiedName(bound);
-                    if (boundFqn != null && !IsAssignableToName(candidate, boundFqn, exact: true))
+                    if (boundFqn != null && !IsAssignableTo(candidate, boundFqn))
                         return false;
                 }
                 return true;
@@ -663,7 +659,7 @@ public static partial class TypeUtils
                 if (cls.ClassKind is JavaType.FullyQualified.FullyQualifiedKind.Value
                     or JavaType.FullyQualified.FullyQualifiedKind.Enum)
                     return false;
-                if (ValueTypeFqns.Contains(WithoutArity(cls.FullyQualifiedName))) return false;
+                if (ValueTypeFqns.Contains(cls.FullyQualifiedName)) return false;
                 return !InheritsFrom(cls, "System.ValueType");
             default:
                 return false;
@@ -687,8 +683,16 @@ public static partial class TypeUtils
         "System.UInt64",
         "System.IntPtr",
         "System.UIntPtr",
-        "System.Nullable",
-        "System.ValueTuple"
+        "System.Nullable`1",
+        "System.ValueTuple",
+        "System.ValueTuple`1",
+        "System.ValueTuple`2",
+        "System.ValueTuple`3",
+        "System.ValueTuple`4",
+        "System.ValueTuple`5",
+        "System.ValueTuple`6",
+        "System.ValueTuple`7",
+        "System.ValueTuple`8"
     ];
 
     /// <summary>
@@ -701,7 +705,7 @@ public static partial class TypeUtils
     {
         foreach (var ifaceFqn in ArrayGenericInterfaceFqns)
         {
-            if (FullyQualifiedNameMatches(ifaceFqn, targetFqn))
+            if (string.Equals(ifaceFqn, targetFqn, StringComparison.Ordinal))
             {
                 // Synthesize Parameterized(IFoo<elemType>)
                 var rawClass = new JavaType.Class { FullyQualifiedName = ifaceFqn };

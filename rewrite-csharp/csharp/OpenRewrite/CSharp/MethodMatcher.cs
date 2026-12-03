@@ -28,6 +28,7 @@ namespace OpenRewrite.CSharp;
 ///
 ///   Examples:
 ///     System.Threading.Tasks.Task Delay(..)          — any overload
+///     System.Collections.Generic.List`1 Add(..)      — a generic type is named with its arity
 ///     System.String *(bool)                          — any method taking a bool
 ///     *..* *(..)                                     — any method on any type
 ///     System.IO.File WriteAllTextAsync(string, ..)   — first arg is string
@@ -43,7 +44,6 @@ namespace OpenRewrite.CSharp;
 public class MethodMatcher
 {
     private readonly Regex _declaringTypePattern;
-    private readonly bool _declaringTypeNamesArity;
     private readonly Regex _methodNamePattern;
     private readonly ArgumentMatcher[] _argMatchers;
     private readonly bool _matchOverrides;
@@ -55,7 +55,6 @@ public class MethodMatcher
         var (declaringType, methodName, args) = ParsePattern(methodPattern);
 
         _declaringTypePattern = GlobToRegex(declaringType);
-        _declaringTypeNamesArity = declaringType.Contains('`');
         _methodNamePattern = GlobToRegex(methodName);
 
         if (args == "..")
@@ -143,7 +142,7 @@ public class MethodMatcher
         if (fqn == null)
             return true;
 
-        if (MatchesDeclaringTypePattern(fqn))
+        if (_declaringTypePattern.IsMatch(fqn))
             return true;
 
         // Check supertypes if matchOverrides is enabled
@@ -157,15 +156,12 @@ public class MethodMatcher
         return false;
     }
 
-    private bool MatchesDeclaringTypePattern(string fqn) =>
-        _declaringTypePattern.IsMatch(_declaringTypeNamesArity ? fqn : TypeUtils.WithoutArity(fqn));
-
     private bool MatchesTypeHierarchy(JavaType.Class cls, HashSet<string> seen)
     {
         if (!seen.Add(cls.FullyQualifiedName))
             return false;
 
-        if (MatchesDeclaringTypePattern(cls.FullyQualifiedName))
+        if (_declaringTypePattern.IsMatch(cls.FullyQualifiedName))
             return true;
 
         var super = TypeUtils.AsClass(cls.Supertype);
@@ -313,13 +309,11 @@ public class MethodMatcher
     {
         private readonly Regex _pattern;
         private readonly Regex? _fqnPattern;
-        private readonly bool _namesArity;
         private readonly int _arrayDimensions;
 
         private TypeArgMatcher(string elementGlob, int arrayDimensions)
         {
             _pattern = GlobToRegex(elementGlob);
-            _namesArity = elementGlob.Contains('`');
             _arrayDimensions = arrayDimensions;
             // If the pattern is a C# keyword, also match the fully-qualified name
             if (KeywordToFqn.TryGetValue(elementGlob, out var fqn))
@@ -359,7 +353,6 @@ public class MethodMatcher
 
             if (fqn != null)
             {
-                if (!_namesArity) fqn = TypeUtils.WithoutArity(fqn);
                 if (_pattern.IsMatch(fqn)) return true;
                 if (_fqnPattern != null && _fqnPattern.IsMatch(fqn)) return true;
 

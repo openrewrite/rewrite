@@ -30,16 +30,15 @@ public class AttributeMatcher
 {
     private readonly string _simpleName;
     private readonly string? _fullyQualifiedName;
-    private readonly bool _namesArity;
 
     /// <summary>
     /// Create an <see cref="AttributeMatcher"/> from an attribute name pattern.
     /// The name can be simple (e.g. <c>"Obsolete"</c>) or fully qualified
-    /// (e.g. <c>"System.ObsoleteAttribute"</c>).
+    /// (e.g. <c>"System.ObsoleteAttribute"</c>). A generic attribute is named with its arity
+    /// (e.g. <c>"N.Gen`1"</c>).
     /// </summary>
     public AttributeMatcher(string pattern)
     {
-        _namesArity = pattern.Contains('`');
         // If the pattern contains a dot, treat it as fully qualified
         var lastDot = pattern.LastIndexOf('.');
         if (lastDot >= 0)
@@ -64,8 +63,7 @@ public class AttributeMatcher
         var type = TypeUtils.AsClass(annotation.Type);
         if (type != null)
         {
-            var fqn = NormalizeAttributeName(
-                _namesArity ? type.FullyQualifiedName : TypeUtils.WithoutArity(type.FullyQualifiedName));
+            var fqn = NormalizeAttributeName(type.FullyQualifiedName);
             if (_fullyQualifiedName != null)
                 return string.Equals(fqn, _fullyQualifiedName, StringComparison.Ordinal);
 

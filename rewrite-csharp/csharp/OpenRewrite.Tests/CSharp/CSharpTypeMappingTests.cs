@@ -111,7 +111,7 @@ public class CSharpTypeMappingTests : RewriteTest
     }
 
     [Fact]
-    public async Task NamesMatchGenericTypesWithOrWithoutArity()
+    public async Task NamesMatchGenericTypesOnlyWithTheirArity()
     {
         var cu = await ParseWithSemanticModelAsync("""
             namespace N
@@ -128,16 +128,25 @@ public class CSharpTypeMappingTests : RewriteTest
                 }
             }
             """);
+        var list = FindVariableDeclaration(cu, "list")!.TypeExpression?.Type;
+        var add = FindFirst<MethodInvocation>(cu)!;
+        var gen = FindFirst<Annotation>(cu)!;
+        bool Uses(string name) =>
+            !ReferenceEquals(cu, new OpenRewrite.Java.Search.UsesType(name).Visit(cu, new OpenRewrite.Core.ExecutionContext()));
 
-        Assert.True(TypeUtils.IsOfClassType(
-            FindVariableDeclaration(cu, "list")!.TypeExpression?.Type, "System.Collections.Generic.List"));
-        Assert.True(new MethodMatcher("System.Collections.Generic.List Add(..)")
-            .Matches(FindFirst<MethodInvocation>(cu)!));
-        Assert.True(new AttributeMatcher("N.Gen").Matches(FindFirst<Annotation>(cu)!));
-        Assert.NotSame(cu, new OpenRewrite.Java.Search.UsesType("System.Collections.Generic.List")
-            .Visit(cu, new OpenRewrite.Core.ExecutionContext()));
+        Assert.True(TypeUtils.IsOfClassType(list, "System.Collections.Generic.List`1"));
+        Assert.True(TypeUtils.IsAssignableTo(list, "System.Collections.Generic.IEnumerable`1"));
+        Assert.True(new MethodMatcher("System.Collections.Generic.List`1 Add(..)").Matches(add));
+        Assert.True(new AttributeMatcher("N.Gen`1").Matches(gen));
+        Assert.True(new AttributeMatcher("N.GenAttribute`1").Matches(gen));
+        Assert.True(Uses("System.Collections.Generic.List`1"));
 
-        Assert.True(new AttributeMatcher("N.Gen`1").Matches(FindFirst<Annotation>(cu)!));
+        // A name without arity names only the non-generic type, which this file doesn't use
+        Assert.False(TypeUtils.IsOfClassType(list, "System.Collections.Generic.List"));
+        Assert.False(TypeUtils.IsAssignableTo(list, "System.Collections.Generic.IEnumerable"));
+        Assert.False(new MethodMatcher("System.Collections.Generic.List Add(..)").Matches(add));
+        Assert.False(new AttributeMatcher("N.Gen").Matches(gen));
+        Assert.False(Uses("System.Collections.Generic.List"));
     }
 
     [Fact]
@@ -162,8 +171,12 @@ public class CSharpTypeMappingTests : RewriteTest
             """);
         JavaType? TypeOf(string name) => FindVariableDeclaration(cu, name)!.TypeExpression?.Type;
 
+        Assert.True(TypeUtils.IsOfClassType(TypeOf("plain"), "N.Box"));
         Assert.False(TypeUtils.IsOfClassType(TypeOf("plain"), "N.Box`1"));
+        Assert.True(TypeUtils.IsOfClassType(TypeOf("generic"), "N.Box`1"));
+        Assert.False(TypeUtils.IsOfClassType(TypeOf("generic"), "N.Box"));
         Assert.False(TypeUtils.IsAssignableTo(TypeOf("generic"), TypeOf("plain")));
+        Assert.False(TypeUtils.IsAssignableTo(TypeOf("plain"), TypeOf("generic")));
         Assert.False(TypeUtils.IsAssignableTo(TypeOf("generics"), TypeOf("plains")));
     }
 
