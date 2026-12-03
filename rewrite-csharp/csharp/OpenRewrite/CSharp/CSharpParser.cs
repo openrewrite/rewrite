@@ -195,6 +195,13 @@ public class CSharpParser
 
         var permutations = PreprocessorSourceTransformer.GenerateUniquePermutations(
             source, symbols, directiveLineToIndex);
+        // The semantic model's tree was parsed with the symbols the build defines, so the branches it
+        // compiles come first: the first branch is the one attributed, as the build compiles it.
+        if (semanticModel?.SyntaxTree.Options is CSharpParseOptions buildOptions)
+        {
+            PreprocessorSourceTransformer.PutBuildPermutationFirst(source, buildOptions.PreprocessorSymbolNames,
+                symbols, directiveLineToIndex, permutations);
+        }
         PreprocessorSourceTransformer.ComputeActiveBranchIndices(directiveLines, permutations);
 
         var branches = new List<JRightPadded<CompilationUnit>>();
