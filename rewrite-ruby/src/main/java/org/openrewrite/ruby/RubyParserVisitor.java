@@ -2592,10 +2592,16 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         skip("def");
 
         Expression receiver = null;
-        Space receiverDot = null;
+        Space receiverSeparator = null;
+        Markers receiverMarkers = Markers.EMPTY;
         if (node.receiver != null) {
             receiver = convertExpression(node.receiver);
-            receiverDot = sourceBefore(".");
+            receiverSeparator = whitespace();
+            if (skip("::")) {
+                receiverMarkers = receiverMarkers.add(new Colon2(randomId()));
+            } else {
+                skip(".");
+            }
         }
 
         J.MethodDeclaration.IdentifierWithAnnotations name =
@@ -2628,8 +2634,8 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         );
 
         if (receiver != null) {
-            return new Rb.ClassMethod(randomId(), method.getPrefix(), Markers.EMPTY, receiver,
-                    padLeft(receiverDot, method.withPrefix(EMPTY)));
+            return new Rb.ClassMethod(randomId(), method.getPrefix(), receiverMarkers, receiver,
+                    padLeft(receiverSeparator, method.withPrefix(EMPTY)));
         }
         return method;
     }

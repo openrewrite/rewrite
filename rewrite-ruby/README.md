@@ -41,7 +41,7 @@ Any Ruby syntax the visitor has not been taught reaches `defaultVisit`, which th
 | Rational / imaginary literal | `Rb.NumericDomain` | `3r`, `2i` | A numeric literal with a domain suffix. |
 | Module | `Rb.Module` | `module Api::V1 ... end` | Not a class: it has no superclass and prints `module`. Its name is an `Expression` so a compact name keeps every segment. |
 | Eigenclass | `Rb.OpenEigenclass` | `class << self ... end` | Reopening an object's singleton class has no `J` shape. |
-| Singleton method | `Rb.ClassMethod` | `def self.create`, `def Point.sum` | A method definition qualified by a receiver, which `J.MethodDeclaration` cannot express. |
+| Singleton method | `Rb.ClassMethod` | `def self.create`, `def self::create`, `def Point.sum` | A method definition qualified by a receiver, which `J.MethodDeclaration` cannot express. |
 | `alias` | `Rb.Alias` | `alias new old`, `alias :new :old`, `alias $new $old` | A declaration of its own. |
 | `undef` | `Rb.Undef` | `undef foo`, `undef :foo, :bar` | Removes method definitions; a list of names with no `J` equivalent. |
 | `begin`/`rescue`/`else`/`ensure` | `Rb.Rescue` | `begin ... rescue => e ... end`, `x = f rescue nil` | Wraps a `J.Try` because Ruby's rescue can also borrow the enclosing `def`/block/class `end`, or be a postfix modifier. |
@@ -66,7 +66,7 @@ Any Ruby syntax the visitor has not been taught reaches `defaultVisit`, which th
 | `until` | `J.WhileLoop` + `Until` | `until done? ... end` | A `while` printed with the opposite keyword. |
 | `and` / `or` / `not` | `J.Binary`, `J.Unary` + `EnglishOperator` | `a and b`, `not x` | Spelled-out forms of `&&`, `\|\|` and `!`. |
 | Safe navigation | `J.MethodInvocation`, `J.FieldAccess` + `SafeNavigation` | `obj&.m`, `user&.profile = p`, `config&.timeout \|\|= 30` | A `.` printed as `&.`. |
-| `::` as a call or assignment-target separator | `J.MethodInvocation`, `J.FieldAccess` + `Colon2` | `Nokogiri::XML(body)`, `object::value, other = values` | The same call or attribute as with `.`, spelled differently. |
+| `::` as a separator | `J.MethodInvocation`, `J.FieldAccess`, `Rb.ClassMethod` + `Colon2` | `Nokogiri::XML(body)`, `object::value, other = values`, `def self::create` | The same call, attribute or singleton method as with `.`, spelled differently. |
 | Optional `then` / `do` | `J.ControlParentheses`, `JContainer`, `J.ForEachLoop.Control` + `ExplicitThen`, `ExplicitDo` | `if c then a end`, `while c do a end`, `for x in xs do a end` | Keywords Ruby allows but does not require. |
 | `case ... in` | `J.Case` + `PatternCase` | `case x in Integer then ... end` | A `J.Case` printed with `in` instead of `when`. |
 | Explicit `begin` around a rescue | `Rb.Rescue` + `ExplicitBegin` | `begin ... rescue ... end` | Distinguishes a rescue with its own `begin` from one borrowing a `def`/block/class `end`. |
