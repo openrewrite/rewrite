@@ -624,6 +624,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         if (before != null && after != null) {
                             new GradleBomDiagnostics(managementDiagnostics, new DependencyMatcher(groupId, artifactId, null))
                                     .reportConfigurations(sf, before, after, ctx);
+                            if (ctx.getCycle() <= 1 && sf instanceof JavaSourceFile && t instanceof JavaSourceFile) {
+                                new SpringBomDiagnostics(managementDiagnostics, dependencyMatcher, scope)
+                                        .report((JavaSourceFile) sf, (JavaSourceFile) t, before, ctx);
+                            }
                         }
                     }
 

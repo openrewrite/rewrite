@@ -161,6 +161,147 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @Test
+    void reportsSpringBootProgrammaticBomPinUsingEffectiveOverride() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-core", "2.15.0", null))
+            .dataTable(DependencyManagementDiagnostics.Row.class, rows -> assertThat(rows).singleElement().satisfies(row -> {
+                assertThat(row.getReason()).isEqualTo(DependencyManagementDiagnostics.Reason.PIN_BELOW_BOM);
+                assertThat(row.getConfiguration()).isEqualTo("implementation");
+                assertThat(row.getDeclaredVersion()).isEqualTo("2.15.0");
+                assertThat(row.getManagedVersion()).isEqualTo("2.16.0");
+                assertThat(row.getBom()).isEqualTo("org.springframework.boot:spring-boot-dependencies:3.1.0");
+            })),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'org.springframework.boot' version '3.1.0'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              ext['jackson-bom.version'] = '2.16.0'
+              dependencies {
+                  implementation 'com.fasterxml.jackson.core:jackson-core:2.15.0'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void reportsSpringPinAgainstLastImport() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-core", "2.15.0", null))
+            .dataTable(DependencyManagementDiagnostics.Row.class, rows -> assertThat(rows).singleElement().satisfies(row -> {
+                assertThat(row.getReason()).isEqualTo(DependencyManagementDiagnostics.Reason.PIN_BELOW_BOM);
+                assertThat(row.getBom()).isEqualTo("com.fasterxml.jackson:jackson-bom:2.17.0");
+                assertThat(row.getManagedVersion()).isEqualTo("2.17.0");
+            })),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'org.springframework.boot' version '3.1.0'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  imports {
+                      mavenBom 'com.fasterxml.jackson:jackson-bom:2.17.0'
+                  }
+              }
+              dependencies {
+                  implementation 'com.fasterxml.jackson.core:jackson-core:2.15.0'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void reportsUnknownSpringManagementWhenModelStateIsMissing() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-core", "2.15.0", null))
+            .beforeRecipe(files -> files.replaceAll(source -> source.getMarkers().findFirst(GradleProject.class)
+              .<SourceFile>map(project -> source.withMarkers(source.getMarkers().setByType(project.withSpringDependencyManagementPlugin(null))))
+              .orElse(source)))
+            .dataTable(DependencyManagementDiagnostics.Row.class, rows -> assertThat(rows).singleElement().satisfies(row -> {
+                assertThat(row.getReason()).isEqualTo(DependencyManagementDiagnostics.Reason.SPRING_BOM_MANAGEMENT_UNKNOWN);
+                assertThat(row.getBom()).isNull();
+                assertThat(row.getManagedVersion()).isNull();
+            })),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'org.springframework.boot' version '3.1.0'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.fasterxml.jackson.core:jackson-core:2.15.0'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void reportsManagementLostAfterSpringBomUpgrade() {
+        String before = """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+              imports {
+                  mavenBom 'org.springframework.boot:spring-boot-dependencies:2.7.18'
+              }
+          }
+          dependencies {
+              implementation 'javax.servlet:javax.servlet-api'
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "3.0.0", null))
+            .dataTable(DependencyManagementDiagnostics.Row.class, rows -> assertThat(rows).singleElement().satisfies(row -> {
+                assertThat(row.getReason()).isEqualTo(DependencyManagementDiagnostics.Reason.VERSIONLESS_DEPENDENCY_NO_LONGER_MANAGED);
+                assertThat(row.getConfiguration()).isEqualTo("implementation");
+                assertThat(row.getDependency()).isEqualTo("javax.servlet:javax.servlet-api");
+                assertThat(row.getManagedVersion()).isEqualTo("4.0.1");
+                assertThat(row.getBom()).isEqualTo("org.springframework.boot:spring-boot-dependencies:2.7.18");
+            })),
+          buildGradle(before, before.replace(":2.7.18'", ":3.0.0'"))
+        );
+    }
+
+    @Test
+    void reportsUnresolvableSpringBomUpgrade() {
+        String before = """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+              imports {
+                  mavenBom 'com.fasterxml.jackson:jackson-bom:2.16.0'
+              }
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson", "jackson-bom", "99.0.0", null))
+            .dataTable(DependencyManagementDiagnostics.Row.class, rows -> assertThat(rows).singleElement().satisfies(row -> {
+                assertThat(row.getReason()).isEqualTo(DependencyManagementDiagnostics.Reason.BOM_UNRESOLVABLE);
+                assertThat(row.getBom()).isEqualTo("com.fasterxml.jackson:jackson-bom:99.0.0");
+                assertThat(row.getSourcePath()).isEqualTo("build.gradle");
+            })),
+          buildGradle(before, before.replace(":2.16.0'", ":99.0.0'"))
+        );
+    }
+
     @DocumentExample
     @Test
     void guavaCompileOnly() {
