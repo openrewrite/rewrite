@@ -77,7 +77,9 @@ public class RegenerateLockFiles extends ScanningRecipe<RegenerateLockFiles.Accu
     @Override
     public Accumulator getInitialValue(ExecutionContext ctx) {
         return new Accumulator(new NodeDependencyEdits(
-                NodeDependencyEdits.rows(lockRegenerationFailures, editsDeclined, null)));
+                NodeDependencyEdits.rows(lockRegenerationFailures, editsDeclined, null))
+                .warningOnFailedRegeneration(
+                        "lock regeneration failed; the lock still holds the previous dependencies"));
     }
 
     @Override

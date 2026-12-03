@@ -107,6 +107,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     private @Nullable SourceFile visiting;
     private int version;
     private boolean linked;
+    private String failedRegenerationWarning = "lock regeneration failed; dependency edits were not made";
 
     public NodeDependencyEdits(Rows rows) {
         this(rows, null, false);
@@ -128,6 +129,15 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         this.rows = rows;
         this.resolved = resolved;
         this.reconcileNpmPeerDependencies = reconcileNpmPeerDependencies;
+    }
+
+    /**
+     * Warn of a failed lock regeneration with {@code warning}, followed by the failure's detail, in place of saying
+     * the dependency edits were not made.
+     */
+    public NodeDependencyEdits warningOnFailedRegeneration(String warning) {
+        this.failedRegenerationWarning = warning;
+        return this;
     }
 
     /**
@@ -411,8 +421,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         visited.put(p, text);
         LockFileRegeneration.Failure rejected = rejectedLocks.get(p);
         if (rejected != null) {
-            SourceFile out = warn(sf, "lock regeneration failed; dependency edits were not made: " +
-                                      rejected.getDetail());
+            SourceFile out = warn(sf, failedRegenerationWarning + ": " + rejected.getDetail());
             left.put(p, text);
             return out;
         }
@@ -844,7 +853,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                         continue;
                     }
                     decision.editNothing();
-                    decision.warn("lock regeneration failed; dependency edits were not made: " + failure.getDetail());
+                    decision.warn(failedRegenerationWarning + ": " + failure.getDetail());
                     rejectedEdits.put(decision.path, failure);
                     cancelled = true;
                 }

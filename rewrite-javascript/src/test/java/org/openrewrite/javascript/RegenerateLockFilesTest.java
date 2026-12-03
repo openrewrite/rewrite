@@ -450,12 +450,13 @@ class RegenerateLockFilesTest implements RewriteTest {
         }
         String detail = "npm rejects this edit (E404): 404 Not Found - GET https://registry.npmjs.org/is-number - " +
                         "Not found";
+        String warning = "lock regeneration failed; the lock still holds the previous dependencies: " + detail;
         assertThat(run.getDataTableRows(NodeLockRegenerationFailures.class)).containsExactly(
                 new NodeLockRegenerationFailures.Row("package.json", "is-number", "PM_REJECTS", "PACKAGE_NOT_FOUND",
                         detail));
         SourceFile manifestAfter = written.get("package.json");
         assertThat(manifestAfter.getMarkers().findAll(Markup.Warn.class)).extracting(Markup::getMessage)
-                .containsExactly("lock regeneration failed; dependency edits were not made: " + detail);
+                .containsExactly(warning);
         assertThat(withoutWarnings(manifestAfter).printAll())
                 .isEqualTo(manifest.replace("^7.0.0", "^8.0.0"));
         assertThat(PackageJsonHelper.lockedFields(manifestAfter.getMarkers().findFirst(NodeResolutionResult.class)
@@ -472,7 +473,7 @@ class RegenerateLockFilesTest implements RewriteTest {
                 .singleElement()
                 .satisfies(after -> assertThat(after.getMarkers().findAll(Markup.Warn.class))
                         .extracting(Markup::getMessage)
-                        .containsExactly("lock regeneration failed; dependency edits were not made: " + detail));
+                        .containsExactly(warning));
     }
 
     @Test
