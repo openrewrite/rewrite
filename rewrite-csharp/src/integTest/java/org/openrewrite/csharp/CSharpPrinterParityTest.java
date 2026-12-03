@@ -1073,6 +1073,17 @@ class CSharpPrinterParityTest {
         }
         """,
 
+      "abstractOperators", """
+        interface IArithmetic<TSelf> where TSelf : IArithmetic<TSelf>
+        {
+            static abstract TSelf operator +(TSelf left, TSelf right);
+            static virtual TSelf operator checked +(TSelf left, TSelf right) => left + right;
+            static abstract TSelf operator -(TSelf value) ;
+            static abstract explicit operator TSelf(int value);
+            static abstract implicit operator long(TSelf value) ;
+        }
+        """,
+
       "methods", """
         abstract class Methods : IMethods
         {

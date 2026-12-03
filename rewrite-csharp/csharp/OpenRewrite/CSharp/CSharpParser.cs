@@ -1588,17 +1588,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (node.SemicolonToken != default)
         {
-            // Abstract/interface/extern method - use Block(Semicolon) pattern for the body
-            var semiSpace = ExtractSpaceBefore(node.SemicolonToken);
-            _cursor = node.SemicolonToken.Span.End;
-            body = new Block(
-                Tree.RandomId(),
-                semiSpace,
-                Markers.Build([new Semicolon(Tree.RandomId())]),
-                new JRightPadded<bool>(false, Space.Empty, Markers.Empty),
-                [],
-                Space.Empty
-            );
+            // Abstract/interface/extern method
+            body = SemicolonBody(node.SemicolonToken);
         }
 
         var methodMarkers = methodMarkers2;
@@ -2216,7 +2207,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else
         {
-            throw new InvalidOperationException("Operator declaration must have a body or expression body");
+            // An abstract operator, as in static abstract TSelf operator +(TSelf left, TSelf right);
+            body = SemicolonBody(node.SemicolonToken);
         }
 
         var opMarkers = node.ExpressionBody != null
@@ -2314,7 +2306,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (node.SemicolonToken != default && node.SemicolonToken.Span.Length > 0)
         {
-            _cursor = node.SemicolonToken.Span.End;
+            // An abstract conversion, as in static abstract explicit operator TSelf(int value);
+            body = SemicolonBody(node.SemicolonToken);
         }
 
         var conversion = new ConversionOperatorDeclaration(Tree.RandomId(),
@@ -9883,6 +9876,19 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             new JRightPadded<bool>(false, Space.Empty, Markers.Empty),
             [new JRightPadded<Statement>(returnStmt, beforeSemicolon, Markers.Empty)],
             Space.Empty);
+    }
+
+    /// <summary>
+    /// The body of a member that ends in a semicolon in its place, as an abstract or extern one does: an
+    /// empty block with a <see cref="Semicolon"/>, whose prefix is the space before the semicolon. The
+    /// cursor is advanced past the semicolon.
+    /// </summary>
+    private Block SemicolonBody(SyntaxToken semicolonToken)
+    {
+        var semicolonPrefix = ExtractSpaceBefore(semicolonToken);
+        _cursor = semicolonToken.Span.End;
+        return new Block(Tree.RandomId(), semicolonPrefix, Markers.Build([new Semicolon(Tree.RandomId())]),
+            new JRightPadded<bool>(false, Space.Empty, Markers.Empty), [], Space.Empty);
     }
 
     /// <summary>

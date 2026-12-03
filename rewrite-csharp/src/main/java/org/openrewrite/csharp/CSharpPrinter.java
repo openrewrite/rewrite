@@ -1246,13 +1246,21 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
             return;
         }
         if (!printExpressionBody(method, body, p)) {
-            if (body.getMarkers().findFirst(Semicolon.class).isPresent()) {
-                beforeSyntax(body, p);
-                p.append(';');
-                afterSyntax(body, p);
-            } else {
-                visitBlock(body, p);
-            }
+            printBodyOrSemicolon(body, p);
+        }
+    }
+
+    /**
+     * A member's block, or the semicolon of an abstract or extern member, whose body is an empty block
+     * with a {@link Semicolon} and the space before the semicolon as its prefix.
+     */
+    private void printBodyOrSemicolon(J.Block body, PrintOutputCapture<P> p) {
+        if (body.getMarkers().findFirst(Semicolon.class).isPresent()) {
+            beforeSyntax(body, p);
+            p.append(';');
+            afterSyntax(body, p);
+        } else {
+            visitBlock(body, p);
         }
     }
 
@@ -3176,7 +3184,7 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
         printParameterList("(", operatorDeclaration.getPadding().getParameters(), ")", p);
 
         if (!printExpressionBody(operatorDeclaration, operatorDeclaration.getBody(), p)) {
-            visitBlock(operatorDeclaration.getBody(), p);
+            printBodyOrSemicolon(operatorDeclaration.getBody(), p);
         }
 
         afterSyntax(operatorDeclaration, p);
@@ -3205,7 +3213,7 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
             p.append("=>");
             visit(expressionBody.getElement(), p);
         } else if (conversionOperatorDeclaration.getBody() != null) {
-            visitBlock(conversionOperatorDeclaration.getBody(), p);
+            printBodyOrSemicolon(conversionOperatorDeclaration.getBody(), p);
         }
 
         afterSyntax(conversionOperatorDeclaration, p);
