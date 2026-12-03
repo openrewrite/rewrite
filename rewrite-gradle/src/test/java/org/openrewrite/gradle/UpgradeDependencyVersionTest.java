@@ -23,6 +23,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
+import org.openrewrite.RecipeSerializer;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.maven.MavenDownloadingException;
@@ -221,7 +222,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void reportsTargetedBomDeclaredAsLibraryWithoutChangingSource() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson", "jackson-bom", "2.16.0", null))
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson", "jackson-bom", "2.16.0", null, null, null, null, true))
             .dataTable(DependencyManagementDiagnostics.Row.class, rows -> assertThat(rows).singleElement()
               .satisfies(row -> {
                   assertThat(row.getReason()).isEqualTo(DependencyManagementDiagnostics.Reason.BOM_DECLARED_AS_LIBRARY);
@@ -4217,4 +4218,96 @@ class UpgradeDependencyVersionTest implements RewriteTest {
             );
         }
     }
+
+    @ParameterizedTest
+    @CsvSource({"true, false", "false, false", "true, true"})
+    void skippedRequestDoesNotMaskAnEditedRequestInAnotherParentConfiguration(boolean preserve, boolean sharedVariable) {
+        String implementationDeclarations = sharedVariable ? """
+                implementation "com.fasterxml.jackson.core:jackson-core:$jacksonVersion"
+                implementation "org.apache.logging.log4j:log4j-api:$jacksonVersion"
+            """ : "    implementation 'com.fasterxml.jackson.core:jackson-core'";
+        String before = """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          %s
+          dependencies {
+              implementation platform('com.fasterxml.jackson:jackson-bom:2.15.0')
+          %s
+              compileOnly 'com.fasterxml.jackson.core:jackson-core:2.15.0'
+          }
+          """.formatted(sharedVariable ? "ext.jacksonVersion = '2.15.0'" : "", implementationDeclarations);
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-core", "2.15.4", null, preserve, false))
+            .dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows)
+              .extracting(DependencyVersionDecisions.Row::getOutcome)
+              .containsExactlyInAnyOrder("skipped", "changed")),
+          buildGradle(before, before.replace("jackson-core:2.15.0", "jackson-core:2.15.4"), source ->
+            source.afterRecipe(after -> {
+                GradleProject project = after.getMarkers().findFirst(GradleProject.class).orElseThrow();
+                GradleDependencyConfiguration implementation = project.getConfiguration("implementation");
+                assertThat(implementation.findRequestedDependency("com.fasterxml.jackson.core", "jackson-core").getVersion())
+                  .isEqualTo(sharedVariable ? "2.15.0" : null);
+                GradleDependencyConfiguration compileOnly = project.getConfiguration("compileOnly");
+                assertThat(compileOnly.findRequestedDependency("com.fasterxml.jackson.core", "jackson-core").getVersion())
+                  .isEqualTo("2.15.4");
+                GradleDependencyConfiguration compileClasspath = project.getConfiguration("compileClasspath");
+                assertThat(compileClasspath.getRequested())
+                  .filteredOn(request -> "jackson-core".equals(request.getArtifactId()))
+                  .extracting(request -> request.getVersion())
+                  .containsExactlyInAnyOrder(sharedVariable ? "2.15.0" : null, "2.15.4");
+                assertThat(compileClasspath.findResolvedDependency("com.fasterxml.jackson.core", "jackson-core").getVersion())
+                  .isEqualTo("2.15.4");
+            }))
+        );
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void skippedSpringOverrideDoesNotCreateAModelConstraintWhenAnotherDependencyChanges(boolean preserve) {
+        String before = """
+          plugins {
+              id 'java'
+              id 'io.spring.dependency-management' version '1.1.7'
+          }
+          repositories { mavenCentral() }
+          dependencyManagement {
+            imports {
+              mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+            }
+          }
+          dependencies {
+              implementation 'org.yaml:snakeyaml'
+              implementation 'org.snakeyaml:snakeyaml-engine:2.1'
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("*", "snakeyaml*", "2.2", null, preserve, false)),
+          buildGradle(before, before.replace("snakeyaml-engine:2.1", "snakeyaml-engine:2.2"), source ->
+            source.afterRecipe(after -> {
+                GradleProject project = after.getMarkers().findFirst(GradleProject.class).orElseThrow();
+                GradleDependencyConfiguration implementation = project.getConfiguration("implementation");
+                assertThat(implementation.getConstraints())
+                  .noneMatch(constraint -> "snakeyaml".equals(constraint.getArtifactId()));
+                GradleDependencyConfiguration compileClasspath = project.getConfiguration("compileClasspath");
+                assertThat(compileClasspath.findResolvedDependency("org.yaml", "snakeyaml").getVersion())
+                  .isEqualTo("1.28");
+            }))
+        );
+    }
+
+
+    @Test
+    void legacyAndOptInRecipesSurviveJacksonRoundTrip() {
+        RecipeSerializer serializer = new RecipeSerializer();
+        for (UpgradeDependencyVersion recipe : new UpgradeDependencyVersion[]{
+          new UpgradeDependencyVersion("com.example", "library", "2.0", null),
+          new UpgradeDependencyVersion("com.example", "library", "2.0", null, true, false),
+          new UpgradeDependencyVersion("com.example", "library", "2.0", null, true, false, true),
+          new UpgradeDependencyVersion("com.example", "library", "2.0", null, true, false, false, true)
+        }) {
+            assertThat(serializer.read(serializer.write(recipe))).isEqualTo(recipe);
+        }
+    }
+
 }
