@@ -427,6 +427,28 @@ class TestModuleFunctionDeclaringType:
         finally:
             _cleanup_mapping(mapping, tmpdir, client)
 
+    def test_a_rebound_name_is_owned_by_the_binding_that_reaches_the_call(self):
+        # An untyped local `f` leaves only ty's binding to name the second call
+        source = '''
+            from nowhere import untyped
+            from lib import f
+
+            f()
+
+            @untyped
+            def f():
+                pass
+
+            f()
+        '''
+        mapping, tree, tmpdir, client = _make_mapping(source, {'lib.py': 'def f():\n    return 1\n'})
+        try:
+            assert [getattr(mapping.method_invocation_type(tree.body[i].value)._declaring_type,
+                            'fully_qualified_name', None)
+                    for i in (2, 4)] == ['lib', _SOURCE_MODULE]
+        finally:
+            _cleanup_mapping(mapping, tmpdir, client)
+
     def test_a_function_is_owned_by_its_module_and_a_construction_by_its_class(self):
         source = '''
             import collections
@@ -3701,6 +3723,24 @@ class TestSubprocessEnvVirtualEnv:
         )
         assert env['VIRTUAL_ENV'] == '/dev/.venv'
 
+    def test_engine_pythonpath_is_not_inherited_on_any_path(self, tmp_path):
+        # ty reads PYTHONPATH as extra search paths, so the engine's own directory would shadow a
+        # wheel that shares a top-level name with one of the engine's dependencies.
+        (tmp_path / '.venv').mkdir()
+        (tmp_path / '.venv' / 'pyvenv.cfg').write_text('home = /usr/bin\n')
+        inherited = {'PATH': '/usr/bin', 'PYTHONPATH': '/engine' + os.pathsep + '/recipes'}
+
+        for kwargs in (
+            {'virtual_env': '/tmp/ws/.venv'},
+            {'project_root': str(tmp_path)},
+            {'prefix': '/dev/.venv', 'base_prefix': '/usr'},
+            {},
+        ):
+            env = TyTypesClient._subprocess_env(base_env=inherited, **kwargs)
+            assert 'PYTHONPATH' not in env, kwargs
+            assert env['PATH'].endswith('/usr/bin')
+        assert inherited['PYTHONPATH'], 'the caller\'s environment is left alone'
+
 
 class TestDependencyPathForwarding:
     """The parse RPC handlers forward the caller-supplied dependency path to
@@ -4475,10 +4515,6 @@ class TestSymbolTheStubsDoNotDeclare:
     ], ids=['as-attribute', 'through-from-import', 'under-an-alias'])
     def test_an_undeclared_symbol_has_one_identity(self, source):
         assert self._call_names(source) == ('lib', 'gone')
-
-    def test_a_rebound_name_is_not_attributed_from_its_import(self):
-        owner, _ = self._call_names('from lib import gone\ngone = None\ngone()\n', 2)
-        assert owner is None, 'a name the file rebinds no longer names what it imported'
 
     def _call_owners(self, source):
         cu, tmpdir, client = _parse_with_types({'lib.py': self.LIB, 'm.py': source})

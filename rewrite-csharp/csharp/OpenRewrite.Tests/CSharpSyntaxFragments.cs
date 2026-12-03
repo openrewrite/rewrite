@@ -608,7 +608,7 @@ public class CSharpSyntaxFragments
         yield return new SourceTestCase("DeconstructionTests.LambdaWithBodyInExpressionStatement", "(a, b) => { };");
 
         yield return new SourceTestCase("DeconstructionTests.NullableTuple", "(x, y)? z = M();");
-        
+
 
         yield return new SourceTestCase("ExpressionParsingTests.TestConditionalAccess", "a.b?.c.d?[1]?.e()?.f;");
 

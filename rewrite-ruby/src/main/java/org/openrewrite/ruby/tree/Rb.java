@@ -142,6 +142,25 @@ public interface Rb extends J {
             return charsetName == null ? Charset.defaultCharset() : Charset.forName(charsetName);
         }
 
+        /**
+         * Ruby accepts a UTF-8 BOM followed by a magic comment selecting a different encoding.
+         * The BOM remains three UTF-8 bytes; it must not be encoded with the rest of the source.
+         */
+        @Override
+        public <P> byte[] printAllAsBytes(P p) {
+            String printed = printAll(p);
+            if (!charsetBomMarked) {
+                return printed.getBytes(getCharset());
+            }
+            byte[] body = (printed.startsWith("\ufeff") ? printed.substring(1) : printed).getBytes(getCharset());
+            byte[] bytes = new byte[body.length + 3];
+            bytes[0] = (byte) 0xef;
+            bytes[1] = (byte) 0xbb;
+            bytes[2] = (byte) 0xbf;
+            System.arraycopy(body, 0, bytes, 3, body.length);
+            return bytes;
+        }
+
         @Override
         public SourceFile withCharset(Charset charset) {
             return withCharsetName(charset.name());
@@ -974,9 +993,13 @@ public interface Rb extends J {
 
         @Override
         public JavaType getType() {
-            return JavaType.Primitive.String;
+            return "/".equals(delimiter) || delimiter.startsWith("%r") ?
+                    JavaType.ShallowClass.build("Regexp") : JavaType.Primitive.String;
         }
 
+        /**
+         * The type follows from the delimiter, so change the delimiter to change the type.
+         */
         @SuppressWarnings("unchecked")
         @Override
         public ComplexString withType(@Nullable JavaType type) {
@@ -1374,10 +1397,11 @@ public interface Rb extends J {
         String delimiter;
 
         /**
-         * The body, whose {@code valueSource} is the source between the opener's line and the
-         * terminator and whose value is the text the heredoc evaluates to (dedented for {@code <<~}).
+         * A literal body, or an interpolated body represented by a complex string with an empty delimiter.
+         * Literal parts of an interpolated body retain raw source text as their values, including
+         * indentation in {@code <<~} heredocs; they are not dedented runtime string values.
          */
-        J.Literal value;
+        Expression value;
 
         /**
          * The space after the terminator up to the next newline in the source code.
@@ -2655,11 +2679,13 @@ public interface Rb extends J {
         }
 
         /**
-         * {@code defined?} is always a boolean; a pin evaluates to whatever it pins.
+         * {@code defined?} is String | nil (a {@link JavaType.MultiCatch}); a pin retains its operand's type.
          */
         @Override
         public @Nullable JavaType getType() {
-            return operator == Type.Defined ? JavaType.Primitive.Boolean : expression.getType();
+            return operator == Type.Defined ?
+                    new JavaType.MultiCatch(List.of(JavaType.Primitive.String, JavaType.Primitive.Null)) :
+                    expression.getType();
         }
 
         @SuppressWarnings("unchecked")

@@ -496,7 +496,7 @@ public interface S extends J {
         Markers markers;
 
         JContainer<Expression> elements;
-        
+
         public static TuplePattern build(UUID id, Space prefix, Markers markers, JContainer<Expression> elements, JavaType type) {
             return new TuplePattern(null, id, prefix, markers, elements, type);
         }

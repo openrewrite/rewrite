@@ -29,6 +29,7 @@ Comprehensive mapping of every Roslyn C# syntax element to its OpenRewrite LST r
 | `EnumDeclarationSyntax` | `Cs.EnumDeclaration` | `enum Color : byte { Red, Green }` | C# enums support base types (`: byte`) |
 | `EnumMemberDeclarationSyntax` | `Cs.EnumMemberDeclaration` | `Red = 1` | Has attribute lists per member |
 | `DelegateDeclarationSyntax` | `Cs.DelegateDeclaration` | `delegate void Handler(int x);` | No Java equivalent for delegate types |
+| `ExtensionBlockDeclarationSyntax` | `Cs.ExtensionBlockDeclaration` | `extension(IShape shape) { public bool IsBig => ...; }` | C# 14 extension members have no Java equivalent. Each member's method type names the static method that implements it in the enclosing class, with the receiver as its first parameter |
 | `MethodDeclarationSyntax` | `Cs.MethodDeclaration` | `public int Get() => 42;` | Explicit interface specifier (`IFoo.Get()`), expression body |
 | `ConstructorDeclarationSyntax` | `Cs.MethodDeclaration` | `public Foo(int x) { }` | Reuses MethodDeclaration with null return type |
 | `DestructorDeclarationSyntax` | `Cs.DestructorDeclaration` | `~Foo() { }` | Wraps Cs.MethodDeclaration; `~` prefix |
@@ -256,7 +257,7 @@ conversions safe.
 | `#undef` | `Cs.UndefDirective` | `#undef DEBUG` | |
 | `#error` | `Cs.ErrorDirective` | `#error "Stop compilation"` | |
 | `#warning` | `Cs.WarningDirective` | `#warning "Check this"` | |
-| `#line` | `Cs.LineDirective` | `#line 100 "file.cs"` | |
+| `#line` | `Cs.LineDirective` | `#line 100 "file.cs"`, `#line (1,13)-(1,24) "f.razor"` | |
 
 ## Type Parameter Constraints
 
@@ -309,6 +310,7 @@ Markers augment J types with C#-specific semantics without requiring custom Cs t
 | `SingleExpressionBlock` | `J.Block` | Block wrapping a single expression | |
 | `OmitBraces` | `J.Block` | Block without braces | |
 | `Semicolon` | various | Trailing semicolon | |
+| `CalledMethod` | `J.Binary`, `J.Unary`, `Cs.AssignmentOperation`, `J.TypeCast`, `J.ArrayAccess`, `Cs.ImplicitElementAccess`, LINQ clauses, any implicitly converted expression | A method the tree calls although its source names none: a user-defined operator, a conversion operator, an indexer accessor or a query method. A tree can carry more than one | `a + b` calls `op_Addition`, `grid[i] += 1` calls `get_Item` and `set_Item` |
 | `ConditionalBranchMarker` | `Cs.CompilationUnit` | Identifies branch in `#if` compilation | `#if DEBUG` branch |
 | `DirectiveBoundaryMarker` | `Space` | Marks where directive boundaries were in source | |
 

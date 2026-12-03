@@ -1443,6 +1443,35 @@ class PnpmReleaseTest {
         assertThat(hoistFoo("2.0.0", "11.11.0")).containsEntry("foo", "2.0.0");
     }
 
+    private static Map<String, String> hoistReactFromTheRoot(ResolveDependencies.RootDep rootDep, String release) {
+        Map<String, PreferredVersions.Selector> preferred = new LinkedHashMap<>();
+        preferred.put("17.0.2", PreferredVersions.Selector.of("version"));
+        preferred.put("18.3.1", PreferredVersions.Selector.of("version"));
+        return ResolveDependencies.hoistPeers(true, Collections.singletonMap("react", preferred),
+          Collections.singletonList(rootDep),
+          Collections.singletonList(new java.util.AbstractMap.SimpleEntry<>("react",
+            new ResolveDependencies.MissingPeerInfo("*", false))), release(release));
+    }
+
+    /**
+     * pkg-manager/resolve-dependencies hoistPeers.ts (10.15.1, pnpm/pnpm#9919): a workspace root dependency provides a
+     * missing peer by its alias, else its package's name, as the specifier it is saved with; 10.15.0 by its alias
+     * alone, as its version (release-10.15.0-ws-peer-root-* record it).
+     */
+    @Test
+    void hoistsTheRootSpecifierByAliasOrNameFrom10151() {
+        ResolveDependencies.RootDep byAlias = new ResolveDependencies.RootDep("react", "react", "^17.0.0", "17.0.2");
+        assertThat(hoistReactFromTheRoot(byAlias, "10.15.1")).containsEntry("react", "^17.0.0");
+        assertThat(hoistReactFromTheRoot(byAlias, "10.15.0")).containsEntry("react", "17.0.2");
+        ResolveDependencies.RootDep linked = new ResolveDependencies.RootDep("react", "react", "workspace:*", "17.0.2");
+        assertThat(hoistReactFromTheRoot(linked, "10.15.1")).containsEntry("react", "workspace:*");
+        assertThat(hoistReactFromTheRoot(linked, "10.15.0")).containsEntry("react", "17.0.2");
+        ResolveDependencies.RootDep byName = new ResolveDependencies.RootDep("react17", "react", "npm:react@^17.0.0",
+          "17.0.2");
+        assertThat(hoistReactFromTheRoot(byName, "10.15.1")).containsEntry("react", "npm:react@^17.0.0");
+        assertThat(hoistReactFromTheRoot(byName, "10.15.0")).containsEntry("react", "18.3.1");
+    }
+
     /**
      * installing/deps-resolver hoistPeers.ts (11.5.1, pnpm/pnpm#12075): a version only the lock holds is a candidate
      * for a missing optional peer. #9151 asks it through {@link ResolveDependencies#LOCKED_OPTIONAL_PEER_CANDIDATES},

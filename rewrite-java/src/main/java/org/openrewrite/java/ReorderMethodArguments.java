@@ -86,6 +86,11 @@ public class ReorderMethodArguments extends Recipe {
 
     String displayName = "Reorder method arguments";
 
+    @Override
+    public String getInstanceNameSuffix() {
+        return String.format("of `%s`", methodPattern);
+    }
+
     String description = "Reorder method arguments into the specified order.";
 
     @Override

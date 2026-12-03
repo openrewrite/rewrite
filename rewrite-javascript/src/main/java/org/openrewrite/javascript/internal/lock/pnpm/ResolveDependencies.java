@@ -2336,7 +2336,8 @@ final class ResolveDependencies {
                 ctx.getSkipped().add(pkgResponse.getId());
             }
             ctx.getResolvedPkgsById().put(pkgResponse.getId(), getResolvedPackage(pkgIdWithPatchHash, hasBin, patch,
-                    pkg, pkgResponse, prepare, wantedDependency, parentImporterId, currentIsOptional));
+                    pkg, pkgResponse, prepare, wantedDependency, parentImporterId, currentIsOptional,
+                    ctx.getRelease()));
         } else {
             ResolvedPackage existing = ctx.getResolvedPkgsById().get(pkgResponse.getId());
             existing.setProd(existing.isProd() || !wantedDependency.isDev() && !wantedDependency.isOptional());
@@ -2458,7 +2459,7 @@ final class ResolveDependencies {
                                                       Map<String, @Nullable Object> pkg,
                                                       PackageRequester.PackageResponse pkgResponse, boolean prepare,
                                                       WantedDependency wantedDependency, String parentImporterId,
-                                                      boolean optional) {
+                                                      boolean optional, PnpmRelease release) {
         ResolvedPackage resolved = new ResolvedPackage(pkgResponse.getId(), Js.string(pkg.get("name")),
                 Js.string(pkg.get("version")));
         Map<String, @Nullable Object> additionalInfo = new LinkedHashMap<>();
@@ -2479,21 +2480,24 @@ final class ResolveDependencies {
         resolved.setOptional(optional);
         resolved.setOptionalDependencies(new LinkedHashSet<>(Js.ownKeys(pkg.get("optionalDependencies"))));
         resolved.setPatch(patch);
-        resolved.setPeerDependencies(peerDependenciesWithoutOwn(pkg));
+        resolved.setPeerDependencies(peerDependenciesWithoutOwn(pkg, release));
         resolved.setPrepare(prepare);
         resolved.setProd(!wantedDependency.isDev() && !wantedDependency.isOptional());
         resolved.setResolution(pkgResponse.getResolution());
         return resolved;
     }
 
-    private static Map<String, PeerDependency> peerDependenciesWithoutOwn(Map<String, @Nullable Object> pkg) {
+    private static Map<String, PeerDependency> peerDependenciesWithoutOwn(Map<String, @Nullable Object> pkg,
+                                                                          PnpmRelease release) {
         Object peers = pkg.get("peerDependencies");
         Object peersMeta = pkg.get("peerDependenciesMeta");
         if (peers == null && peersMeta == null) {
             return new LinkedHashMap<>();
         }
         Set<String> ownDeps = new LinkedHashSet<>();
-        ownDeps.add(Js.string(pkg.get("name")));
+        if (release.leavesOutAPackageAsItsOwnPeer()) {
+            ownDeps.add(Js.string(pkg.get("name")));
+        }
         ownDeps.addAll(Js.ownKeys(pkg.get("dependencies")));
         ownDeps.addAll(Js.ownKeys(pkg.get("optionalDependencies")));
         Map<String, PeerDependency> result = new LinkedHashMap<>();
@@ -2632,8 +2636,8 @@ final class ResolveDependencies {
     }
 
     /**
-     * A dependency of the workspace root a missing peer may be hoisted as: its alias, the name of its package, and
-     * the specifier it is saved with.
+     * A dependency of the workspace root a missing peer may be hoisted as: its alias, the name of its package, the
+     * specifier it is saved with, and the version it resolved to.
      */
     @Value
     static class RootDep {
@@ -2644,6 +2648,9 @@ final class ResolveDependencies {
 
         @Nullable
         String normalizedBareSpecifier;
+
+        @Nullable
+        String version;
     }
 
     // getHoistableRootDeps (11.12.0): a copy of the root's resolved dependencies, each by the specifier it saves, else
@@ -2662,13 +2669,14 @@ final class ResolveDependencies {
             if (specifier == null) {
                 specifier = wantedSpecifierByAlias.get(pkgAddress.getAlias());
             }
-            rootDeps.add(new RootDep(pkgAddress.getAlias(), pkgAddress.getPkg().get("name"), specifier));
+            rootDeps.add(new RootDep(pkgAddress.getAlias(), pkgAddress.getPkg().get("name"), specifier,
+                    pkgAddress.getVersion()));
             coveredAliases.add(pkgAddress.getAlias());
         }
         for (Map.Entry<String, String> wanted : wantedSpecifierByAlias.entrySet()) {
             if (!coveredAliases.contains(wanted.getKey())) {
                 rootDeps.add(new RootDep(wanted.getKey(), unwrapPackageName(wanted.getKey(), wanted.getValue())[0],
-                        wanted.getValue()));
+                        wanted.getValue(), null));
             }
         }
         return rootDeps;
@@ -2679,7 +2687,7 @@ final class ResolveDependencies {
         List<RootDep> rootDeps = new ArrayList<>();
         for (PkgAddress pkgAddress : rootPkgAddresses) {
             rootDeps.add(new RootDep(pkgAddress.getAlias(), pkgAddress.getPkg().get("name"),
-                    pkgAddress.getNormalizedBareSpecifier()));
+                    pkgAddress.getNormalizedBareSpecifier(), pkgAddress.getVersion()));
         }
         return rootDeps;
     }
@@ -2723,8 +2731,9 @@ final class ResolveDependencies {
     }
 
     /**
-     * hoistPeers.ts {@code hoistPeers}: the version each missing required peer is installed at; from 11.12.0 a peer
-     * range, not only an exact version, takes the highest preferred version it satisfies
+     * hoistPeers.ts {@code hoistPeers}: the version each missing required peer is installed at; a workspace root
+     * dependency's version, from 10.15.1 its specifier ({@link PnpmRelease#hoistsTheRootSpecifierByAliasOrName}); from
+     * 11.12.0 a peer range, not only an exact version, takes the highest preferred version it satisfies
      * ({@link PnpmRelease#hoistsAPeerInRange}).
      */
     static Map<String, String> hoistPeers(boolean autoInstallPeers,
@@ -2743,19 +2752,11 @@ final class ResolveDependencies {
                     break;
                 }
             }
-            if (rootDepByAlias != null && Js.truthy(rootDepByAlias.getNormalizedBareSpecifier())) {
-                dependencies.put(peerName, rootDepByAlias.getNormalizedBareSpecifier());
-                continue;
-            }
-            RootDep rootDep = null;
-            for (RootDep candidate : workspaceRootDeps) {
-                if (peerName.equals(candidate.getPkgName()) &&
-                    (rootDep == null || KeySorting.lexCompare(candidate.getAlias(), rootDep.getAlias()) < 0)) {
-                    rootDep = candidate;
-                }
-            }
-            if (rootDep != null && Js.truthy(rootDep.getNormalizedBareSpecifier())) {
-                dependencies.put(peerName, rootDep.getNormalizedBareSpecifier());
+            String fromRoot = release.hoistsTheRootSpecifierByAliasOrName() ?
+                    rootSpecifierByAliasOrName(workspaceRootDeps, rootDepByAlias, peerName) :
+                    rootDepByAlias == null ? null : rootDepByAlias.getVersion();
+            if (Js.truthy(fromRoot)) {
+                dependencies.put(peerName, fromRoot);
                 continue;
             }
             Map<String, PreferredVersions.Selector> preferred = allPreferred == null ? null :
@@ -2824,6 +2825,22 @@ final class ResolveDependencies {
             }
         }
         return dependencies;
+    }
+
+    // 10.15.1's root dependency of the peer's alias, else of its package's name, by the specifier it is saved with
+    private static @Nullable String rootSpecifierByAliasOrName(List<RootDep> workspaceRootDeps,
+                                                               @Nullable RootDep rootDepByAlias, String peerName) {
+        if (rootDepByAlias != null && Js.truthy(rootDepByAlias.getNormalizedBareSpecifier())) {
+            return rootDepByAlias.getNormalizedBareSpecifier();
+        }
+        RootDep rootDep = null;
+        for (RootDep candidate : workspaceRootDeps) {
+            if (peerName.equals(candidate.getPkgName()) &&
+                (rootDep == null || KeySorting.lexCompare(candidate.getAlias(), rootDep.getAlias()) < 0)) {
+                rootDep = candidate;
+            }
+        }
+        return rootDep == null ? null : rootDep.getNormalizedBareSpecifier();
     }
 
     // hoistPeers' pick from 11.12.0 for a peer of the spec range: where rangeForMatch is a range, the highest preferred

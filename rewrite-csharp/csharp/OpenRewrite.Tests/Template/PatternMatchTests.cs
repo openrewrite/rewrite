@@ -1306,6 +1306,28 @@ public class PatternMatchTests : RewriteTest
         );
     }
 
+    [Fact]
+    public void ExtensionMethodPatternComparesItsReceiver()
+    {
+        // An extension method is static, as Math.Abs is, but "x".Any() calls it on "x":
+        // the receiver is part of the call, so it must match too.
+        RewriteRun(
+            spec => spec
+                .SetRecipe(FindMethodInvocation("\"x\".Any()", ["System.Linq"]))
+                .SetReferenceAssemblies(Assemblies.Net90),
+            CSharp(
+                """
+                using System.Linq;
+                class C { void M() { var a = "x".Any(); var b = "y".Any(); } }
+                """,
+                """
+                using System.Linq;
+                class C { void M() { var a = /*~~>*/"x".Any(); var b = "y".Any(); } }
+                """
+            )
+        );
+    }
+
     // ===============================================================
     // Semantic matching — Identifier ↔ FieldAccess for static members
     // ===============================================================

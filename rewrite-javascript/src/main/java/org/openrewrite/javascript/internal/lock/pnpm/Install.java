@@ -232,7 +232,9 @@ final class Install {
         PnpmContext ctx = new PnpmContext(wantedLockfile, lockDir, projects, read.isHadConflicts());
 
         Object packageExtensions = options.get("packageExtensions");
-        String packageExtensionsChecksum = ObjectHasher.hashObjectNullableWithPrefix(packageExtensions);
+        String packageExtensionsChecksum = release.hashesWithSha256() ?
+                ObjectHasher.hashObjectNullableWithPrefix(packageExtensions) :
+                ObjectHasher.createObjectChecksum(packageExtensions);
         Map<String, @Nullable Object> patchedDependencies = patchedDependencies(options);
         Map<String, @Nullable Object> overridesMap = ParseOverrides.createOverridesMapFromParsed(
                 opts.getParsedOverrides());
@@ -630,6 +632,9 @@ final class Install {
      */
     static Saved installSome(String alias, String bareSpecifier, @Nullable Map<String, @Nullable Object> workspace,
                              PnpmRelease release) {
+        if (!release.savesAnAddedDependencyAsTheDefaultCatalogs()) {
+            return new Saved(bareSpecifier, null);
+        }
         Map<String, @Nullable Map<String, @Nullable Object>> catalogs;
         try {
             catalogs = Catalogs.getCatalogsFromWorkspaceManifest(workspace);
