@@ -266,6 +266,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     private int _cursor;
     private readonly SemanticModel? _semanticModel;
     private readonly CSharpTypeMapping? _typeMapping;
+    private readonly CrefReferences? _crefs;
     private readonly bool _charsetBomMarked;
     private readonly Dictionary<string, Space> _spaceCache = new();
 
@@ -282,6 +283,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         _cursor = 0;
         _semanticModel = semanticModel;
         _typeMapping = semanticModel != null ? new CSharpTypeMapping(semanticModel, sharedTypeCache) : null;
+        _crefs = semanticModel != null ? new CrefReferences(semanticModel, _typeMapping!) : null;
         _charsetBomMarked = charsetBomMarked;
     }
 
@@ -9085,7 +9087,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 break;
 
             // Capture prefix (whitespace and comments before '#')
-            var prefix = _cursor < hashPos ? CachedFormat(_source[_cursor..hashPos]) : Space.Empty;
+            var prefix = _cursor < hashPos ? CachedFormat(_source[_cursor..hashPos], _cursor) : Space.Empty;
 
             // Find end of directive content (before line ending)
             var contentEnd = hashPos;
@@ -9798,9 +9800,10 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             return Space.Empty;
         }
 
-        var whitespace = _source[_cursor..start];
+        var from = _cursor;
+        var whitespace = _source[from..start];
         _cursor = start;
-        return CachedFormat(whitespace);
+        return CachedFormat(whitespace, from);
     }
 
     private static Binary.OperatorType MapBinaryOperator(SyntaxKind kind)
@@ -9900,10 +9903,11 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             return Space.Empty;
         }
 
-        var whitespace = _source[_cursor..start];
+        var from = _cursor;
+        var whitespace = _source[from..start];
         _cursor = start;
 
-        return CachedFormat(whitespace);
+        return CachedFormat(whitespace, from);
     }
 
     private Space ExtractRemaining()
@@ -9913,12 +9917,15 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             return Space.Empty;
         }
 
-        var remaining = _source[_cursor..];
+        var from = _cursor;
+        var remaining = _source[from..];
         _cursor = _source.Length;
-        return CachedFormat(remaining);
+        return CachedFormat(remaining, from);
     }
 
-    private Space CachedFormat(string whitespace)
+    /// <param name="whitespace">The source text between two tokens.</param>
+    /// <param name="start">Where <paramref name="whitespace"/> starts in the source.</param>
+    private Space CachedFormat(string whitespace, int start)
     {
         if (_spaceCache.TryGetValue(whitespace, out var cached))
             return cached;
@@ -9930,8 +9937,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             return space;
         }
 
-        // Structure any /// doc comments into the CsDocComment tree via Roslyn's XML parse.
-        return CsDocCommentParser.StructureDocComments(space);
+        // Structure any /// doc comments into the CsDocComment tree via Roslyn's XML parse,
+        // and give each cref the type or member it names.
+        var structured = CsDocCommentParser.StructureDocComments(space);
+        return _crefs == null || ReferenceEquals(structured, space)
+            ? structured
+            : _crefs.Resolve(structured, start, start + whitespace.Length);
     }
 
     /// <summary>

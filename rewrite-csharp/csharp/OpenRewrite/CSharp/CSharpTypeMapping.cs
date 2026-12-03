@@ -263,6 +263,15 @@ internal class CSharpTypeMapping
         return (type, fieldType);
     }
 
+    /// <summary>The method type of <paramref name="method"/>, as a declaration or a call of it has.</summary>
+    public JavaType.Method Method(IMethodSymbol method) => MapMethod(method);
+
+    /// <summary>
+    /// The variable type of a field, property, event, local or parameter, as a reference to it has. Null for
+    /// any other symbol.
+    /// </summary>
+    public JavaType.Variable? Variable(ISymbol? symbol) => VariableFromSymbol(symbol);
+
     /// <summary>
     /// The method a method group such as <c>s.Doubled</c> in <c>Func&lt;int, int&gt; f = s.Doubled</c> names,
     /// or null when <paramref name="node"/> is not a method group.

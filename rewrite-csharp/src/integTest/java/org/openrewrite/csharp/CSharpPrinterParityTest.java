@@ -620,6 +620,13 @@ class CSharpPrinterParityTest {
                 String kind = tree.getClass().getSimpleName() + " in " +
                               getCursor().getParentTreeCursor().getValue().getClass().getSimpleName();
 
+                // The reference a cref names is in a documentation comment, whose nodes are no trees on the
+                // native side, which cannot rebuild a cursor through them: it prints the reference on its own
+                if (getCursor().firstEnclosing(CsDocComment.class) != null) {
+                    compare(tree, sourceFileOnly, kind + " in a documentation comment");
+                    return tree;
+                }
+
                 String java = compare(tree, parent, kind);
                 if (!tree.print(sourceFileOnly).equals(java)) {
                     ancestorDependent.add(kind);
