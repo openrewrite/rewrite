@@ -391,12 +391,15 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
     }
 
     private void appendHeredocBody(Rb.Heredoc heredoc, PrintOutputCapture<P> p) {
-        J.Literal value = heredoc.getValue();
-        String body = value.getValueSource();
-        if (body == null) {
-            body = value.getValue() == null ? "" : value.getValue().toString();
+        int start = p.getOut().length();
+        Cursor previous = getCursor();
+        setCursor(new Cursor(previous, heredoc));
+        try {
+            visit(heredoc.getValue(), p);
+        } finally {
+            setCursor(previous);
         }
-        p.append(body);
+        String body = p.getOut().substring(start);
         if (!endsWithBlankLine(body)) {
             // a recipe rewrote the body without a trailing newline; the terminator still needs one
             p.append('\n');
@@ -827,21 +830,35 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
                 super.visitSpace(space, loc, p2);
                 String printed = p2.getOut();
 
-                if (printed.indexOf('\n') >= 0) {
-                    Queue<Rb.Heredoc> flushing = new LinkedList<>(openHeredocs);
-                    openHeredocs.clear();
-                    while (!flushing.isEmpty()) {
-                        int nextNewline = printed.indexOf('\n');
-                        p.append(printed.substring(0, nextNewline + 1));
-                        printed = printed.substring(nextNewline + 1);
-                        appendHeredocBody(requireNonNull(flushing.poll()), p);
-                    }
-                }
-
-                p.append(printed); // print remainder after last heredoc
+                appendWithHeredocs(printed, p);
                 return space;
             }
             return super.visitSpace(space, loc, p);
+        }
+
+        @Override
+        public J visitLiteral(J.Literal literal, PrintOutputCapture<P> p) {
+            if (!openHeredocs.isEmpty() && getCursor().firstEnclosing(Rb.Heredoc.class) != null) {
+                PrintOutputCapture<P> p2 = new PrintOutputCapture<>(p.getContext(), p.getMarkerPrinter());
+                super.visitLiteral(literal, p2);
+                appendWithHeredocs(p2.getOut(), p);
+                return literal;
+            }
+            return super.visitLiteral(literal, p);
+        }
+
+        private void appendWithHeredocs(String printed, PrintOutputCapture<P> p) {
+            if (printed.indexOf('\n') >= 0) {
+                Queue<Rb.Heredoc> flushing = new LinkedList<>(openHeredocs);
+                openHeredocs.clear();
+                while (!flushing.isEmpty()) {
+                    int nextNewline = printed.indexOf('\n');
+                    p.append(printed.substring(0, nextNewline + 1));
+                    printed = printed.substring(nextNewline + 1);
+                    appendHeredocBody(requireNonNull(flushing.poll()), p);
+                }
+            }
+            p.append(printed);
         }
 
         @Override

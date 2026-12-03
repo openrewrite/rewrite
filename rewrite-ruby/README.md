@@ -32,7 +32,7 @@ Any Ruby syntax the visitor has not been taught reaches `defaultVisit`, which th
 | Splat | `Rb.Splat` | `*args`, `**opts`, `**nil` | Spreading an array or a hash into a list, with the operator distinguishing which. |
 | `%w`/`%i` array | `Rb.DelimitedArray` | `%w[a b]`, `%i[a b]`, `%W(#{x})` | The elements are whitespace-separated with no commas, and the delimiter is part of the literal. |
 | Interpolated string, regex, `%x` | `Rb.ComplexString` | `"hi #{name}"`, `/ab#{c}/i`, `` `ls` `` | These have internal structure (literal parts plus real expressions) and regex options, so they cannot be a `J.Literal`. |
-| Heredoc | `Rb.Heredoc` | `<<~SQL ... SQL` | The value lives outside the node's own span and the terminator has to round-trip. |
+| Heredoc | `Rb.Heredoc` | `<<~SQL ... SQL` | The body is a `J.Literal` or an interpolated `Rb.ComplexString` with an empty delimiter; it prints after the opener's line. |
 | Ruby-only binary operators | `Rb.Binary` | `a <=> b`, `2 ** 8`, `1..5`, `1...5`, `s =~ /a/`, `s !~ /a/`, `r === x`, `if a..b`, `"a" "b"`, `in :x \| :y` | `J.Binary.Type` has no `<=>`, `**`, range, flip-flop, match, `===`, implicit concatenation or pattern-alternation operator. |
 | Ruby-only unary operators | `Rb.Unary` | `defined?(x)`, `in ^expected` | `J.Unary.Type` has neither `defined?` nor the pattern pin `^`. |
 | `\|\|=` / `&&=` | `Rb.AssignmentOperation` | `x \|\|= 1`, `@memo &&= v` | `J.AssignmentOperation.Type` has no short-circuiting assignment operators. |

@@ -60,6 +60,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     private final boolean charsetBomMarked;
 
     private int cursor = 0;
+    private int heredocBodyDepth = 0;
 
     /**
      * Heredoc markers seen on the current line whose bodies have not been reached yet. The bodies
@@ -89,6 +90,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         final Rb.Heredoc placeholder;
         final String id;
         final boolean squiggly;
+        final Nodes.Node[] parts;
 
         /**
          * {@code <<~} and {@code <<-} accept an indented terminator; a plain {@code <<ID} requires
@@ -96,10 +98,12 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
          */
         final boolean indentable;
 
-        PendingHeredoc(Rb.Heredoc placeholder, String id, boolean squiggly, boolean indentable) {
+        PendingHeredoc(Rb.Heredoc placeholder, String id, boolean squiggly, boolean indentable,
+                       Nodes.Node[] parts) {
             this.placeholder = placeholder;
             this.id = id;
             this.squiggly = squiggly;
+            this.parts = parts;
             this.indentable = indentable;
         }
     }
@@ -145,8 +149,9 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
             @Override
             public Rb.Heredoc visitHeredoc(Rb.Heredoc heredoc, Integer p) {
                 Rb.Heredoc finalized = finalizedHeredocs.get(heredoc.getId());
-                return finalized == null ? heredoc :
+                Rb.Heredoc h = finalized == null ? heredoc :
                         heredoc.withValue(finalized.getValue()).withEnd(finalized.getEnd());
+                return super.visitHeredoc(h, p);
             }
         }.visitNonNull(cu, 0);
     }
@@ -197,10 +202,12 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         if (!pendingHeredocs.isEmpty()) {
             int newline = source.indexOf('\n', cursor);
             if (newline >= 0 && newline < next) {
-                Space space = RubySpace.format(source, cursor, newline + 1);
+                String before = source.substring(cursor, newline + 1);
                 cursor = newline + 1;
                 flushHeredocs();
-                return space;
+                int after = cursor;
+                whitespace();
+                return RubySpace.format(before + source.substring(after, cursor));
             }
         }
         Space space = RubySpace.format(source, cursor, next);
@@ -212,11 +219,15 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         while (!pendingHeredocs.isEmpty()) {
             PendingHeredoc pending = pendingHeredocs.poll();
             int bodyStart = cursor;
-            int terminator = indexOfHeredocTerminator(bodyStart, pending.id, pending.indentable);
+            List<J> parts = pending.parts.length == 0 ? null : heredocParts(pending);
+            int terminator = indexOfHeredocTerminator(cursor, pending.id, pending.indentable);
+            if (parts != null && cursor < terminator) {
+                parts.add(heredocText(source.substring(cursor, terminator)));
+            }
             String body = source.substring(bodyStart, terminator);
             cursor = terminator + pending.id.length();
 
-            Rb.Heredoc heredoc = pending.placeholder.withValue(new J.Literal(
+            Rb.Heredoc heredoc = pending.placeholder.withValue(parts == null ? new J.Literal(
                     randomId(),
                     EMPTY,
                     Markers.EMPTY,
@@ -224,12 +235,13 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
                     body,
                     null,
                     JavaType.Primitive.String
-            ));
+            ) : new Rb.ComplexString(randomId(), EMPTY, Markers.EMPTY, "",
+                    JContainer.build(parts.stream().map(part -> padRight(part, EMPTY)).toList()), emptyList()));
 
             // When another heredoc body follows on the next line, this heredoc's trailing space is
             // just the newline that closes its terminator line.
             Space end;
-            if (pendingHeredocs.isEmpty()) {
+            if (pendingHeredocs.isEmpty() && heredocBodyDepth == 0) {
                 end = whitespace();
             } else {
                 int newline = source.indexOf('\n', cursor);
@@ -240,6 +252,47 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
 
             finalizedHeredocs.put(pending.placeholder.getId(), heredoc.withEnd(end));
         }
+    }
+
+    private List<J> heredocParts(PendingHeredoc pending) {
+        // Bodies opened inside an interpolation must drain before later bodies on the outer line.
+        Deque<PendingHeredoc> outer = pendingHeredocs;
+        pendingHeredocs = new ArrayDeque<>();
+        heredocBodyDepth++;
+        try {
+            List<J> parts = new ArrayList<>();
+            for (Nodes.Node part : pending.parts) {
+                if (cursor < charStart(part)) {
+                    heredocText(parts, charStart(part));
+                }
+                if (part instanceof Nodes.StringNode && !pendingHeredocs.isEmpty()) {
+                    heredocText(parts, charEnd(part));
+                } else {
+                    parts.add(interpolatedPart(part));
+                }
+            }
+            return parts;
+        } finally {
+            heredocBodyDepth--;
+            pendingHeredocs = outer;
+        }
+    }
+
+    private void heredocText(List<J> parts, int end) {
+        int newline = source.indexOf('\n', cursor);
+        if (!pendingHeredocs.isEmpty() && newline >= 0 && newline < end) {
+            parts.add(heredocText(source.substring(cursor, newline + 1)));
+            cursor = newline + 1;
+            flushHeredocs();
+        }
+        if (cursor < end) {
+            parts.add(heredocText(source.substring(cursor, end)));
+            cursor = end;
+        }
+    }
+
+    private J.Literal heredocText(String text) {
+        return new J.Literal(randomId(), EMPTY, Markers.EMPTY, text, text, null, JavaType.Primitive.String);
     }
 
     /**
@@ -712,7 +765,13 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         Rb.Heredoc placeholder = new Rb.Heredoc(randomId(), prefix, Markers.EMPTY, marker, id,
                 new J.Literal(randomId(), EMPTY, Markers.EMPTY, "", "", null, JavaType.Primitive.String),
                 EMPTY);
-        pendingHeredocs.add(new PendingHeredoc(placeholder, id, squiggly, indentable));
+        Nodes.Node[] parts = node instanceof Nodes.InterpolatedStringNode ?
+                ((Nodes.InterpolatedStringNode) node).parts : node instanceof Nodes.InterpolatedXStringNode ?
+                ((Nodes.InterpolatedXStringNode) node).parts : new Nodes.Node[0];
+        if (Arrays.stream(parts).allMatch(part -> part instanceof Nodes.StringNode)) {
+            parts = new Nodes.Node[0];
+        }
+        pendingHeredocs.add(new PendingHeredoc(placeholder, id, squiggly, indentable, parts));
         return placeholder;
     }
 
@@ -746,11 +805,17 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
 
     @Override
     public J visitInterpolatedXStringNode(Nodes.InterpolatedXStringNode node) {
+        if (isHeredocMarker(node)) {
+            return heredoc(node);
+        }
         return interpolated(node, node.parts, emptyList());
     }
 
     @Override
     public J visitXStringNode(Nodes.XStringNode node) {
+        if (isHeredocMarker(node)) {
+            return heredoc(node);
+        }
         Space prefix = prefix(node);
         String delimiter = readDelimiter(charStart(node));
         String text = text(node);
