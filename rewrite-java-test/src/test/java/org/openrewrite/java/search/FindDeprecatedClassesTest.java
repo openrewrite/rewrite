@@ -15,6 +15,7 @@
  */
 package org.openrewrite.java.search;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.java.JavaParser;
@@ -63,40 +64,6 @@ class FindDeprecatedClassesTest implements RewriteTest {
     }
 
     @Test
-    void ignoreDeprecationsInDeprecatedMethod() {
-        rewriteRun(
-          spec -> spec.recipe(new FindDeprecatedClasses("org.old..*", false, true)),
-          java(
-            """
-              import org.old.types.D;
-              class Test {
-                  @Deprecated
-                  void test(int n) {
-                      new D();
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void ignoreDeprecationsInDeprecatedClass() {
-        rewriteRun(
-          spec -> spec.recipe(new FindDeprecatedClasses("org.old..*", false, true)),
-          java(
-            """
-              import org.old.types.D;
-              @Deprecated
-              class Test {
-                  D d;
-              }
-              """
-          )
-        );
-    }
-
-    @Test
     void findTypesInheritingFromDeprecations() {
         rewriteRun(
           spec -> spec.recipe(new FindDeprecatedClasses("org.old..*", true, null)),
@@ -111,37 +78,6 @@ class FindDeprecatedClassesTest implements RewriteTest {
               import org.old.types.D;
               class Test {
                   /*~~>*/D d;
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void readingFieldOfDeprecatedTypeIsNotAUse() {
-        rewriteRun(
-          spec -> spec
-            .recipe(new FindDeprecatedClasses(null, null, null))
-            .parser(JavaParser.fromJavaVersion().dependsOn(
-              """
-                package org.old.types;
-                @Deprecated public class D {}
-                """,
-              """
-                package org.old.types;
-                public class Holder {
-                    public D d;
-                }
-                """
-            )),
-          java(
-            """
-              import org.old.types.Holder;
-              class Test {
-                  Object read(Holder holder) {
-                      var d = holder.d;
-                      return d;
-                  }
               }
               """
           )
@@ -224,50 +160,119 @@ class FindDeprecatedClassesTest implements RewriteTest {
         );
     }
 
-    @Test
-    void ignoreDeprecationsInDeprecatedFieldAndEnumConstant() {
-        rewriteRun(
-          spec -> spec.recipe(new FindDeprecatedClasses("org.old..*", false, true)),
-          java(
-            """
-              import org.old.types.D;
-              class Test {
-                  @Deprecated
-                  D d;
-              }
-              """
-          ),
-          java(
-            """
-              import org.old.types.D;
-              enum Color {
-                  @Deprecated
-                  GREY(new D());
+    @Nested
+    class NoChange {
 
-                  Color(Object o) {
+        @Test
+        void ignoreDeprecationsInDeprecatedMethod() {
+            rewriteRun(
+              spec -> spec.recipe(new FindDeprecatedClasses("org.old..*", false, true)),
+              java(
+                """
+                  import org.old.types.D;
+                  class Test {
+                      @Deprecated
+                      void test(int n) {
+                          new D();
+                      }
                   }
-              }
-              """
-          )
-        );
-    }
+                  """
+              )
+            );
+        }
 
-    @Test
-    void javadocReferenceIsNotAUse() {
-        rewriteRun(
-          spec -> spec.recipe(new FindDeprecatedClasses(null, null, null)),
-          java(
-            """
-              import org.old.types.D;
-              class Test {
-                  /**
-                   * See {@link D} and {@link org.old.types.D}.
-                   */
-                  void test() {
+        @Test
+        void ignoreDeprecationsInDeprecatedClass() {
+            rewriteRun(
+              spec -> spec.recipe(new FindDeprecatedClasses("org.old..*", false, true)),
+              java(
+                """
+                  import org.old.types.D;
+                  @Deprecated
+                  class Test {
+                      D d;
                   }
-              }
-              """
-          )
-        );
+                  """
+              )
+            );
+        }
+
+        @Test
+        void readingFieldOfDeprecatedTypeIsNotAUse() {
+            rewriteRun(
+              spec -> spec
+                .recipe(new FindDeprecatedClasses(null, null, null))
+                .parser(JavaParser.fromJavaVersion().dependsOn(
+                  """
+                    package org.old.types;
+                    @Deprecated public class D {}
+                    """,
+                  """
+                    package org.old.types;
+                    public class Holder {
+                        public D d;
+                    }
+                    """
+                )),
+              java(
+                """
+                  import org.old.types.Holder;
+                  class Test {
+                      Object read(Holder holder) {
+                          var d = holder.d;
+                          return d;
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void ignoreDeprecationsInDeprecatedFieldAndEnumConstant() {
+            rewriteRun(
+              spec -> spec.recipe(new FindDeprecatedClasses("org.old..*", false, true)),
+              java(
+                """
+                  import org.old.types.D;
+                  class Test {
+                      @Deprecated
+                      D d;
+                  }
+                  """
+              ),
+              java(
+                """
+                  import org.old.types.D;
+                  enum Color {
+                      @Deprecated
+                      GREY(new D());
+
+                      Color(Object o) {
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void javadocReferenceIsNotAUse() {
+            rewriteRun(
+              spec -> spec.recipe(new FindDeprecatedClasses(null, null, null)),
+              java(
+                """
+                  import org.old.types.D;
+                  class Test {
+                      /**
+                       * See {@link D} and {@link org.old.types.D}.
+                       */
+                      void test() {
+                      }
+                  }
+                  """
+              )
+            );
+        }
     }
 }

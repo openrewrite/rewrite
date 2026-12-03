@@ -15,6 +15,7 @@
  */
 package org.openrewrite.kotlin.search;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.java.search.FindDeprecatedClasses;
 import org.openrewrite.java.search.FindDeprecatedFields;
@@ -127,23 +128,27 @@ class FindDeprecatedUsesTest implements RewriteTest {
         );
     }
 
-    @Test
-    void ignoreDeprecatedKotlinScopes() {
-        rewriteRun(
-          spec -> spec.recipe(new FindDeprecatedMethods(null, true)),
-          kotlin(
-            """
-              class A {
-                  @Deprecated("use bar")
-                  fun foo() {}
+    @Nested
+    class NoChange {
 
-                  @Deprecated("use baz")
-                  fun bar() {
-                      foo()
+        @Test
+        void ignoreDeprecatedKotlinScopes() {
+            rewriteRun(
+              spec -> spec.recipe(new FindDeprecatedMethods(null, true)),
+              kotlin(
+                """
+                  class A {
+                      @Deprecated("use bar")
+                      fun foo() {}
+
+                      @Deprecated("use baz")
+                      fun bar() {
+                          foo()
+                      }
                   }
-              }
-              """
-          )
-        );
+                  """
+              )
+            );
+        }
     }
 }
