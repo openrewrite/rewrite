@@ -1161,6 +1161,24 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     }
 
     @Override
+    public J visitConstantPathOperatorWriteNode(Nodes.ConstantPathOperatorWriteNode node) {
+        Space prefix = prefix(node);
+        return operatorAssignment(prefix, convertExpression(node.target), str(node.binary_operator), node.value);
+    }
+
+    @Override
+    public J visitConstantPathAndWriteNode(Nodes.ConstantPathAndWriteNode node) {
+        Space prefix = prefix(node);
+        return operatorAssignment(prefix, convertExpression(node.target), "&&", node.value);
+    }
+
+    @Override
+    public J visitConstantPathOrWriteNode(Nodes.ConstantPathOrWriteNode node) {
+        Space prefix = prefix(node);
+        return operatorAssignment(prefix, convertExpression(node.target), "||", node.value);
+    }
+
+    @Override
     public J visitLocalVariableOperatorWriteNode(Nodes.LocalVariableOperatorWriteNode node) {
         return operatorWrite(node, str(node.name), str(node.binary_operator), node.value);
     }
@@ -1183,24 +1201,6 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     @Override
     public J visitConstantOperatorWriteNode(Nodes.ConstantOperatorWriteNode node) {
         return operatorWrite(node, str(node.name), str(node.binary_operator), node.value);
-    }
-
-    @Override
-    public J visitConstantPathOperatorWriteNode(Nodes.ConstantPathOperatorWriteNode node) {
-        Space prefix = prefix(node);
-        return operatorAssignment(prefix, convertExpression(node.target), str(node.binary_operator), node.value);
-    }
-
-    @Override
-    public J visitConstantPathAndWriteNode(Nodes.ConstantPathAndWriteNode node) {
-        Space prefix = prefix(node);
-        return operatorAssignment(prefix, convertExpression(node.target), "&&", node.value);
-    }
-
-    @Override
-    public J visitConstantPathOrWriteNode(Nodes.ConstantPathOrWriteNode node) {
-        Space prefix = prefix(node);
-        return operatorAssignment(prefix, convertExpression(node.target), "||", node.value);
     }
 
     @Override
@@ -1959,10 +1959,12 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
                 elements.add(padRight(element, prefixTo(i == node.elements.length - 1 ?
                         closing : charStart(node.elements[i + 1]))));
             }
-            Space before = node.elements.length == 0 ? prefixTo(closing) : EMPTY;
+            if (elements.isEmpty()) {
+                elements.add(padRight(new J.Empty(randomId(), EMPTY, Markers.EMPTY), prefixTo(closing)));
+            }
             cursor = charEnd(node);
             return new Rb.DelimitedArray(randomId(), prefix, Markers.EMPTY, delimiter,
-                    JContainer.build(before, elements, Markers.EMPTY), null);
+                    JContainer.build(EMPTY, elements, Markers.EMPTY), null);
         }
         return array(prefix, node.elements, bracketed(node));
     }
