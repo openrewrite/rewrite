@@ -582,6 +582,20 @@ func TestRemoveUnusedImports_KeepsAttributedDottedPath(t *testing.T) {
 	)
 }
 
+func TestRemoveUnusedImports_KeepsUnresolvedEmbeddedType(t *testing.T) {
+	NewRecipeSpec().WithRecipe(&recipes.RemoveUnusedImports{}).RewriteRun(t,
+		Golang(`
+			package main
+
+			import "github.com/opencontainers/image-spec/specs-go"
+
+			type Manifest struct {
+				specs.Versioned
+			}
+		`),
+	)
+}
+
 func TestRemoveUnusedImports_IgnoresInferredTypes(t *testing.T) {
 	for _, use := range []string{"value := makeStringer(); _ = value", "_ = makeStringer().String()"} {
 		t.Run(use, func(t *testing.T) {

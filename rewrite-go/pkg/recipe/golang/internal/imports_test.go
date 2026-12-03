@@ -144,7 +144,7 @@ func f() {
 }
 
 func TestUsesOfMemberAttribution(t *testing.T) {
-	for _, qualifierType := range []java.JavaType{nil, java.UnknownType} {
+	for _, qualifierType := range []java.JavaType{nil, java.UnknownType, &java.JavaTypeClass{}} {
 		for _, use := range []string{
 			"func f() { renamed.F() }",
 			"var f = renamed.F",

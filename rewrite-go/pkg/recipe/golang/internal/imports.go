@@ -308,7 +308,10 @@ func ReferencedPackages(cu *golang.CompilationUnit) map[string]bool {
 }
 
 func referencedImports(cu *golang.CompilationUnit) *referencedPackagesVisitor {
-	v := &referencedPackagesVisitor{refs: map[string]bool{}, quals: map[string]bool{}, qualified: map[string]map[string]bool{}}
+	v := &referencedPackagesVisitor{refs: map[string]bool{}, quals: map[string]bool{}, qualified: map[string]map[string]bool{}, imports: map[string]bool{}}
+	for _, imp := range ImportsOf(cu) {
+		v.imports[ImportPath(imp)] = true
+	}
 	if cu != nil {
 		visitor.Init(v).Visit(cu, nil)
 	}
@@ -320,6 +323,7 @@ type referencedPackagesVisitor struct {
 	refs      map[string]bool
 	quals     map[string]bool
 	qualified map[string]map[string]bool
+	imports   map[string]bool
 }
 
 // The alias in `import s "strings"` carries the imported package as its
@@ -387,12 +391,17 @@ func (v *referencedPackagesVisitor) qualifier(id *java.Identifier, owner string)
 		return
 	}
 	var path string
-	if id.Type == nil || java.IsUnknown(id.Type) {
+	fq, attributed := id.Type.(java.FullyQualified)
+	if attributed {
+		path = fq.GetFullyQualifiedName()
+	}
+	if id.Type == nil || java.IsUnknown(id.Type) || attributed && path == "" {
 		v.quals[id.Name] = true
 		// A template may retain the member's attribution without the qualifier's.
-		path = owner
-	} else if fq, ok := id.Type.(java.FullyQualified); ok {
-		path = fq.GetFullyQualifiedName()
+		path = ""
+		if owner != "<unknown>" && (v.imports[owner] || pkgPathOf(owner) == owner) {
+			path = owner
+		}
 	}
 	if path == "" {
 		return
