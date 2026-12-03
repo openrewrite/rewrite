@@ -9782,12 +9782,17 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     /// <summary>
     /// If the BaseTypeSyntax has an ArgumentList (e.g., Base(x, y) in primary constructor base calls),
     /// wraps the TypeTree in a TypeWithArguments node. Otherwise returns the type unchanged.
+    /// The TypeWithArguments carries the base constructor it calls in a <see cref="CalledMethod"/>.
     /// </summary>
     private TypeTree WrapWithArguments(TypeTree typeTree, BaseTypeSyntax baseType)
     {
         if (baseType is not PrimaryConstructorBaseTypeSyntax pcBase)
             return typeTree;
+        return WithCalledMethod(WrapWithArgumentList(typeTree, pcBase), _typeMapping?.MethodType(pcBase));
+    }
 
+    private TypeWithArguments WrapWithArgumentList(TypeTree typeTree, PrimaryConstructorBaseTypeSyntax pcBase)
+    {
         var argList = pcBase.ArgumentList;
 
         if (argList.Arguments.Count == 0)
