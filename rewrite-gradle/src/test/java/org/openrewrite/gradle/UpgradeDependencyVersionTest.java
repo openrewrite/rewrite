@@ -3707,6 +3707,82 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @Test
+    void doesNotCorruptVariableSharedByPlainDependencyAndSpringDependencyManagementEntry() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              ext.jacksonVersion = '2.17.3'
+
+              dependencyManagement {
+                  dependencies {
+                      dependency "com.fasterxml.jackson.core:jackson-annotations:${project.jacksonVersion}"
+                  }
+              }
+
+              dependencies {
+                  implementation "com.fasterxml.jackson.core:jackson-core:${project.jacksonVersion}"
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              ext.jacksonVersion = '2.17.3'
+
+              dependencyManagement {
+                  dependencies {
+                      dependency "com.fasterxml.jackson.core:jackson-annotations:2.21"
+                  }
+              }
+
+              dependencies {
+                  implementation "com.fasterxml.jackson.core:jackson-core:${project.jacksonVersion}"
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"${project.version}", "$version", "${rootProject.version}"})
+    void doesNotUpgradeSpringDependencyManagementEntryOfTheBuildsOwnVersion(String versionRef) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "latest.patch", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              dependencyManagement {
+                  dependencies {
+                      dependency "io.netty:netty-codec-http:%s"
+                  }
+              }
+              """.formatted(versionRef)
+          ),
+          properties(
+            """
+              version=4.1.100.Final
+              """,
+            spec -> spec.path("gradle.properties")
+          )
+        );
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"4.1.141.Final", "4.1.139.Final"})
     void doesNotDowngradeVariableOfSpringDependencyManagementEntry(String newVersion) {

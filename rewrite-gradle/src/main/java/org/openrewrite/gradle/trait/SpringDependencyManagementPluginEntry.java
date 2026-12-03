@@ -94,16 +94,20 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
         if (m.getArguments().isEmpty()) {
             return null;
         }
-        return extractVersionVariable(m.getArguments());
+        return extractVersionVariable(m, cursor);
     }
 
-    private static @Nullable String extractVersionVariable(List<Expression> arguments) {
+    private static @Nullable String extractVersionVariable(J.MethodInvocation m, Cursor cursor) {
+        List<Expression> arguments = m.getArguments();
+        // A `dependency` or `dependencySet` entry names its variable as GradleDependency names a plain dependency's,
+        // so that the two are seen as sharing it. A `mavenBom` keeps the names it has always had.
+        boolean entry = !"mavenBom".equals(m.getSimpleName());
         Expression arg = arguments.get(0);
         // Handle Groovy GString: "group:artifact:$version" or "group:artifact:${...}"
         if (arg instanceof G.GString) {
             List<J> strings = ((G.GString) arg).getStrings();
             if (strings.size() == 2 && precedesVersion(strings.get(0)) && strings.get(1) instanceof G.GString.Value) {
-                return variableName(((G.GString.Value) strings.get(1)).getTree());
+                return variableName(((G.GString.Value) strings.get(1)).getTree(), entry, cursor);
             }
         }
 
@@ -113,7 +117,7 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
             if (strings.size() == 2 && precedesVersion(strings.get(0)) && strings.get(1) instanceof K.StringTemplate.Expression) {
                 Object versionTree = ((K.StringTemplate.Expression) strings.get(1)).getTree();
                 if (versionTree instanceof J.Identifier) {
-                    return ((J.Identifier) versionTree).getSimpleName();
+                    return entryVariable(((J.Identifier) versionTree).getSimpleName(), entry);
                 }
             }
         }
@@ -127,9 +131,9 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
                 if (version instanceof G.GString) {
                     List<J> strings = ((G.GString) version).getStrings();
                     return strings.size() == 1 && strings.get(0) instanceof G.GString.Value ?
-                            variableName(((G.GString.Value) strings.get(0)).getTree()) : null;
+                            variableName(((G.GString.Value) strings.get(0)).getTree(), entry, cursor) : null;
                 }
-                return variableName(version);
+                return variableName(version, entry, cursor);
             }
         }
 
@@ -145,19 +149,36 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
                ((String) ((J.Literal) leading).getValue()).endsWith(":");
     }
 
-    private static @Nullable String variableName(J versionTree) {
+    private static @Nullable String variableName(J versionTree, boolean entry, Cursor cursor) {
         if (versionTree instanceof J.Identifier) {
-            return ((J.Identifier) versionTree).getSimpleName();
+            return entryVariable(((J.Identifier) versionTree).getSimpleName(), entry);
         } else if (versionTree instanceof J.FieldAccess) {
-            return ((J.FieldAccess) versionTree).getSimpleName();
+            J.FieldAccess fieldAccess = (J.FieldAccess) versionTree;
+            if (!entry) {
+                return fieldAccess.getSimpleName();
+            }
+            if (VERSION.equals(fieldAccess.getSimpleName()) && fieldAccess.getTarget() instanceof J.Identifier &&
+                ("project".equals(((J.Identifier) fieldAccess.getTarget()).getSimpleName()) ||
+                 "rootProject".equals(((J.Identifier) fieldAccess.getTarget()).getSimpleName()))) {
+                return null;
+            }
+            return fieldAccess.printTrimmed(cursor);
         } else if (versionTree instanceof J.MethodInvocation) {
             // Handle property('version') or findProperty('version')
-            return extractPropertyNameFromMethodInvocation((J.MethodInvocation) versionTree);
+            return entryVariable(extractPropertyNameFromMethodInvocation((J.MethodInvocation) versionTree), entry);
         } else if (versionTree instanceof G.Binary) {
             // Handle project.properties['version']
-            return extractPropertyNameFromGBinary((G.Binary) versionTree);
+            return entryVariable(extractPropertyNameFromGBinary((G.Binary) versionTree), entry);
         }
         return null;
+    }
+
+    /**
+     * An entry versioned with the build's own `version` manages one of the build's own modules, which has no
+     * version to upgrade.
+     */
+    private static @Nullable String entryVariable(@Nullable String name, boolean entry) {
+        return entry && VERSION.equals(name) ? null : name;
     }
 
     /**
@@ -275,7 +296,7 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
                 // If version is blank, check if there's a version variable in the method invocation
                 if (StringUtils.isBlank(version)) {
                     if (!methodInvocation.getArguments().isEmpty()) {
-                        String versionVar = extractVersionVariable(methodInvocation.getArguments());
+                        String versionVar = extractVersionVariable(methodInvocation, cursor);
                         if (versionVar != null) {
                             // Use the variable name as a placeholder for the version
                             return new SpringDependencyManagementPluginEntry(cursor, group, artifacts, "${" + versionVar + "}");
