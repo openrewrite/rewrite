@@ -729,6 +729,100 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     }
 
     /// <summary>
+    /// A C# 14 extension block: <c>extension&lt;T&gt;(IEnumerable&lt;T&gt; source) where T : class { members }</c>.
+    /// </summary>
+    public override J VisitExtensionBlockDeclaration(ExtensionBlockDeclarationSyntax node)
+    {
+        var prefix = ExtractPrefix(node);
+
+        var attributeLists = new List<AttributeList>();
+        foreach (var attrList in node.AttributeLists)
+        {
+            attributeLists.Add((AttributeList)Visit(attrList)!);
+        }
+
+        var modifiers = new List<Modifier>();
+        foreach (var mod in node.Modifiers)
+        {
+            var modPrefix = ExtractSpaceBefore(mod);
+            _cursor = mod.Span.End;
+            modifiers.Add(CreateModifier(modPrefix, mod));
+        }
+
+        var keywordPrefix = ExtractSpaceBefore(node.Keyword);
+        _cursor = node.Keyword.Span.End;
+        var keyword = new Keyword(Tree.RandomId(), keywordPrefix, Markers.Empty, KeywordKind.Extension);
+
+        JContainer<TypeParameter>? typeParameters = null;
+        if (node.TypeParameterList != null)
+        {
+            typeParameters = ParseTypeParameterList(node.TypeParameterList);
+        }
+
+        var parameters = ParseParameterList(node.ParameterList!);
+
+        // Constraint clauses follow the receiver parameter in source
+        if (typeParameters != null && node.ConstraintClauses.Count > 0)
+        {
+            typeParameters = MergeConstraintClauses(typeParameters, node.ConstraintClauses);
+        }
+
+        var body = VisitClassBody(node);
+
+        // A trailing semicolon, as in `extension(int i) { };`
+        var markers = Markers.Empty;
+        if (node.SemicolonToken.Span.Length > 0)
+        {
+            _pendingSemicolonSpace = ExtractSpaceBefore(node.SemicolonToken);
+            _cursor = node.SemicolonToken.Span.End;
+            markers = Markers.Build([new Semicolon(Tree.RandomId())]);
+        }
+
+        return new ExtensionBlockDeclaration(Tree.RandomId(), prefix, markers,
+            attributeLists, modifiers, keyword, typeParameters, parameters, body);
+    }
+
+    /// <summary>
+    /// A parenthesized parameter list, keeping the space inside <c>( )</c> when it has no parameters.
+    /// </summary>
+    private JContainer<Statement> ParseParameterList(ParameterListSyntax parameterList)
+    {
+        var paramsPrefix = ExtractSpaceBefore(parameterList.OpenParenToken);
+        _cursor = parameterList.OpenParenToken.Span.End;
+
+        var parameters = new List<JRightPadded<Statement>>();
+        for (var i = 0; i < parameterList.Parameters.Count; i++)
+        {
+            var paramStatement = ConvertParameter(parameterList.Parameters[i]);
+            Space afterSpace;
+            if (i < parameterList.Parameters.Count - 1)
+            {
+                var separatorToken = parameterList.Parameters.GetSeparator(i);
+                afterSpace = ExtractSpaceBefore(separatorToken);
+                _cursor = separatorToken.Span.End;
+            }
+            else
+            {
+                afterSpace = ExtractSpaceBefore(parameterList.CloseParenToken);
+            }
+            parameters.Add(new JRightPadded<Statement>(paramStatement, afterSpace, Markers.Empty));
+        }
+
+        if (parameters.Count == 0)
+        {
+            var emptySpace = ExtractSpaceBefore(parameterList.CloseParenToken);
+            if (emptySpace != Space.Empty)
+            {
+                parameters.Add(new JRightPadded<Statement>(
+                    new Empty(Tree.RandomId(), Space.Empty, Markers.Empty), emptySpace, Markers.Empty));
+            }
+        }
+
+        _cursor = parameterList.CloseParenToken.Span.End;
+        return new JContainer<Statement>(paramsPrefix, parameters, Markers.Empty);
+    }
+
+    /// <summary>
     /// Adds a marker to the ClassDeclaration, handling the case where it may be
     /// wrapped in an AnnotatedStatement (when the type has attribute lists).
     /// </summary>
@@ -2467,9 +2561,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             typeExpr = VisitType(node.Type);
         }
 
-        // Parse the parameter name
+        // Parse the parameter name. An extension block's receiver may have none: extension(int) { ... }
         var namePrefix = ExtractSpaceBefore(node.Identifier);
-        _cursor = node.Identifier.Span.End;
+        if (!node.Identifier.IsKind(SyntaxKind.None))
+        {
+            _cursor = node.Identifier.Span.End;
+        }
         var paramVarType = _typeMapping?.VariableType(node);
         var name = new Identifier(
             Tree.RandomId(),

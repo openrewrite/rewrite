@@ -355,6 +355,8 @@ internal class CSharpTypeMapping
     private JavaType.FullyQualified? DeclaringType(INamedTypeSymbol? symbol)
     {
         if (symbol == null) return null;
+        // An extension block declares its members on behalf of the static class that encloses it.
+        if (symbol.IsExtension) return DeclaringType(symbol.ContainingType);
         if (MapPrimitive(symbol) == null) return MapType(symbol) as JavaType.FullyQualified;
         return _typeCache.TryGetValue(symbol, out var cached)
             ? cached as JavaType.FullyQualified
@@ -506,6 +508,11 @@ internal class CSharpTypeMapping
         // removed. Ext.M(x) and the declaration both take the receiver, so x.M() takes it too.
         if (symbol.MethodKind == MethodKind.ReducedExtension)
             symbol = symbol.GetConstructedReducedFrom() ?? symbol;
+        // A member of a C# 14 extension block is implemented by a static method of the enclosing class, which
+        // takes the receiver as its first parameter. Its declaration and its calls name that method, as a
+        // classic extension method's do.
+        if (symbol.ContainingType is { IsExtension: true } && ExtensionImplementation(symbol) is { } implementation)
+            symbol = implementation;
 
         if (_typeCache.TryGetValue(symbol, out var cached) && cached is JavaType.Method m)
             return m;
@@ -544,6 +551,25 @@ internal class CSharpTypeMapping
         method.Annotations = ListAnnotations(symbol);
 
         return method;
+    }
+
+    /// <summary>
+    /// The static method that implements a member of an extension block. A call binds to the member constructed
+    /// with its receiver's type arguments and its own, and the implementation takes the extension block's type
+    /// parameters first, then the member's.
+    /// </summary>
+    private static IMethodSymbol? ExtensionImplementation(IMethodSymbol member)
+    {
+        var definition = member.OriginalDefinition;
+        if (definition.AssociatedExtensionImplementation is not { } implementation)
+            return null;
+        if (SymbolEqualityComparer.Default.Equals(member, definition))
+            return implementation;
+        var typeArguments = member.ContainingType.TypeArguments.AddRange(member.TypeArguments);
+        var generic = implementation.ConstructedFrom;
+        return generic.Arity == typeArguments.Length && typeArguments.Length > 0
+            ? generic.Construct(typeArguments.ToArray())
+            : implementation;
     }
 
     private JavaType.Variable MapVariable(ISymbol symbol, string name, JavaType? owner, JavaType? type)

@@ -1014,6 +1014,23 @@ public class CSharpVisitor<P> extends JavaVisitor<P>
         return delegateDeclaration.getPadding().withParameters(visitContainer(delegateDeclaration.getPadding().getParameters(), CsContainer.Location.DELEGATE_DECLARATION_PARAMETERS, p));
     }
 
+    public J visitExtensionBlockDeclaration(Cs.ExtensionBlockDeclaration extensionBlockDeclaration, P p) {
+        extensionBlockDeclaration = extensionBlockDeclaration.withPrefix(visitSpace(extensionBlockDeclaration.getPrefix(), CsSpace.Location.EXTENSION_BLOCK_DECLARATION_PREFIX, p));
+        Statement tempStatement = (Statement) visitStatement(extensionBlockDeclaration, p);
+        if (!(tempStatement instanceof Cs.ExtensionBlockDeclaration))
+        {
+            return tempStatement;
+        }
+        extensionBlockDeclaration = (Cs.ExtensionBlockDeclaration) tempStatement;
+        extensionBlockDeclaration = extensionBlockDeclaration.withMarkers(visitMarkers(extensionBlockDeclaration.getMarkers(), p));
+        extensionBlockDeclaration = extensionBlockDeclaration.withAttributeLists(ListUtils.map(extensionBlockDeclaration.getAttributeLists(), el -> (Cs.AttributeList)visit(el, p)));
+        extensionBlockDeclaration = extensionBlockDeclaration.withModifiers(ListUtils.map(extensionBlockDeclaration.getModifiers(), el -> (J.Modifier)visit(el, p)));
+        extensionBlockDeclaration = extensionBlockDeclaration.withExtensionKeyword(visitAndCast(extensionBlockDeclaration.getExtensionKeyword(), p));
+        extensionBlockDeclaration = extensionBlockDeclaration.getPadding().withTypeParameters(visitContainer(extensionBlockDeclaration.getPadding().getTypeParameters(), CsContainer.Location.EXTENSION_BLOCK_DECLARATION_TYPE_PARAMETERS, p));
+        extensionBlockDeclaration = extensionBlockDeclaration.getPadding().withParameters(visitContainer(extensionBlockDeclaration.getPadding().getParameters(), CsContainer.Location.EXTENSION_BLOCK_DECLARATION_PARAMETERS, p));
+        return extensionBlockDeclaration.withBody(visitAndCast(extensionBlockDeclaration.getBody(), p));
+    }
+
     public J visitConversionOperatorDeclaration(Cs.ConversionOperatorDeclaration conversionOperatorDeclaration, P p) {
         conversionOperatorDeclaration = conversionOperatorDeclaration.withPrefix(visitSpace(conversionOperatorDeclaration.getPrefix(), CsSpace.Location.CONVERSION_OPERATOR_DECLARATION_PREFIX, p));
         Statement tempStatement = (Statement) visitStatement(conversionOperatorDeclaration, p);

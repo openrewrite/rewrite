@@ -1586,6 +1586,27 @@ class CSharpPrinterParityTest {
         }
         """,
 
+      "extensionBlocks", """
+        static class Extensions
+        {
+            extension(string text)
+            {
+                public bool IsBlank => text.Trim().Length == 0;
+
+                public string Twice() => text + text;
+            }
+
+            extension<T>( IEnumerable<T> items ) where T : class
+            {
+                public static T? None => null;
+            }
+
+            extension (int) { }
+
+            extension(long value) { } ;
+        }
+        """,
+
       "memberAttributes", """
         class Annotated
         {

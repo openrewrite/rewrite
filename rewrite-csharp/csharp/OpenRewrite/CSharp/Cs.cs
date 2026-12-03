@@ -2258,7 +2258,7 @@ public sealed class TupleExpression(
 
 // ---- Keyword ----
 
-public enum KeywordKind { Ref, Out, Await, Base, This, Break, Return, Not, Default, Case, Checked, Unchecked, Operator }
+public enum KeywordKind { Ref, Out, Await, Base, This, Break, Return, Not, Default, Case, Checked, Unchecked, Operator, Extension }
 
 public sealed class Keyword(
     Guid id,
@@ -3495,6 +3495,60 @@ public sealed class DelegateDeclaration(
 
     public bool Equals(DelegateDeclaration? other) => other is not null && Id == other.Id;
     public override bool Equals(object? obj) => Equals(obj as DelegateDeclaration);
+    public override int GetHashCode() => Id.GetHashCode();
+}
+
+/// <summary>
+/// A C# 14 extension block in a static class, such as <c>extension(IShape shape) { ... }</c> or
+/// <c>extension&lt;T&gt;(IEnumerable&lt;T&gt; source) where T : class { ... }</c>. Its members extend the type of its
+/// receiver parameter. The compiler implements each of them with a static method of the enclosing class that takes
+/// the receiver as its first parameter, and their method types name that method, as a classic extension method's do.
+/// </summary>
+public sealed class ExtensionBlockDeclaration(
+    Guid id,
+    Space prefix,
+    Markers markers,
+    IList<AttributeList> attributeLists,
+    IList<Modifier> modifiers,
+    Keyword extensionKeyword,
+    JContainer<TypeParameter>? typeParameters,
+    JContainer<Statement> parameters,
+    Block body
+) : Cs, Statement, IEquatable<ExtensionBlockDeclaration>
+{
+    public Guid Id { get; } = id;
+    public Space Prefix { get; } = prefix;
+    public Markers Markers { get; } = markers;
+    public IList<AttributeList> AttributeLists { get; } = attributeLists;
+    public IList<Modifier> Modifiers { get; } = modifiers;
+    public Keyword ExtensionKeyword { get; } = extensionKeyword;
+    public JContainer<TypeParameter>? TypeParameters { get; } = typeParameters;
+    public JContainer<Statement> Parameters { get; } = parameters;
+    public Block Body { get; } = body;
+
+    public ExtensionBlockDeclaration WithId(Guid id) =>
+        id == Id ? this : new(id, Prefix, Markers, AttributeLists, Modifiers, ExtensionKeyword, TypeParameters, Parameters, Body);
+    public ExtensionBlockDeclaration WithPrefix(Space prefix) =>
+        ReferenceEquals(prefix, Prefix) ? this : new(Id, prefix, Markers, AttributeLists, Modifiers, ExtensionKeyword, TypeParameters, Parameters, Body);
+    public ExtensionBlockDeclaration WithMarkers(Markers markers) =>
+        ReferenceEquals(markers, Markers) ? this : new(Id, Prefix, markers, AttributeLists, Modifiers, ExtensionKeyword, TypeParameters, Parameters, Body);
+    public ExtensionBlockDeclaration WithAttributeLists(IList<AttributeList> attributeLists) =>
+        ReferenceEquals(attributeLists, AttributeLists) ? this : new(Id, Prefix, Markers, attributeLists, Modifiers, ExtensionKeyword, TypeParameters, Parameters, Body);
+    public ExtensionBlockDeclaration WithModifiers(IList<Modifier> modifiers) =>
+        ReferenceEquals(modifiers, Modifiers) ? this : new(Id, Prefix, Markers, AttributeLists, modifiers, ExtensionKeyword, TypeParameters, Parameters, Body);
+    public ExtensionBlockDeclaration WithExtensionKeyword(Keyword extensionKeyword) =>
+        ReferenceEquals(extensionKeyword, ExtensionKeyword) ? this : new(Id, Prefix, Markers, AttributeLists, Modifiers, extensionKeyword, TypeParameters, Parameters, Body);
+    public ExtensionBlockDeclaration WithTypeParameters(JContainer<TypeParameter>? typeParameters) =>
+        ReferenceEquals(typeParameters, TypeParameters) ? this : new(Id, Prefix, Markers, AttributeLists, Modifiers, ExtensionKeyword, typeParameters, Parameters, Body);
+    public ExtensionBlockDeclaration WithParameters(JContainer<Statement> parameters) =>
+        ReferenceEquals(parameters, Parameters) ? this : new(Id, Prefix, Markers, AttributeLists, Modifiers, ExtensionKeyword, TypeParameters, parameters, Body);
+    public ExtensionBlockDeclaration WithBody(Block body) =>
+        ReferenceEquals(body, Body) ? this : new(Id, Prefix, Markers, AttributeLists, Modifiers, ExtensionKeyword, TypeParameters, Parameters, body);
+
+    Tree Tree.WithId(Guid id) => WithId(id);
+
+    public bool Equals(ExtensionBlockDeclaration? other) => other is not null && Id == other.Id;
+    public override bool Equals(object? obj) => Equals(obj as ExtensionBlockDeclaration);
     public override int GetHashCode() => Id.GetHashCode();
 }
 

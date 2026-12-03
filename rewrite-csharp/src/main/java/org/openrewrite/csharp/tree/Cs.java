@@ -1309,7 +1309,7 @@ public interface Cs extends J {
         }
 
         public enum KeywordKind {
-            Ref, Out, Await, Base, This, Break, Return, Not, Default, Case, Checked, Unchecked, Operator
+            Ref, Out, Await, Base, This, Break, Return, Not, Default, Case, Checked, Unchecked, Operator, Extension
         }
     }
 
@@ -6344,6 +6344,144 @@ public interface Cs extends J {
                 return t.parameters == parameters ? t : new DelegateDeclaration(t.id, t.prefix, t.markers, t.attributes,
                         t.modifiers, t.returnType, t.identifier, t.typeParameters,
                         parameters);
+            }
+        }
+    }
+
+    /**
+     * A C# 14 extension block in a static class. Its members extend the type of its receiver parameter. The compiler
+     * implements each of them with a static method of the enclosing class that takes the receiver as its first
+     * parameter, and their method types name that method, as a classic extension method's do.
+     * <pre>
+     * extension(IShape shape) { public bool IsLargerThan(IShape other) =&gt; shape.Area &gt; other.Area; }
+     *
+     * extension&lt;T&gt;(IEnumerable&lt;T&gt; source) where T : class { public T? FirstOrNone() { ... } }
+     * </pre>
+     */
+    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @RequiredArgsConstructor
+    @AllArgsConstructor(access = AccessLevel.PRIVATE)
+    final class ExtensionBlockDeclaration implements Cs, Statement {
+
+        @Nullable
+        @NonFinal
+        transient WeakReference<Padding> padding;
+
+        @With
+        @EqualsAndHashCode.Include
+        @Getter
+        UUID id;
+
+        @With
+        @Getter
+        Space prefix;
+
+        @With
+        @Getter
+        Markers markers;
+
+        @With
+        @Getter
+        List<AttributeList> attributeLists;
+
+        @With
+        @Getter
+        List<Modifier> modifiers;
+
+        /**
+         * <pre>
+         * extension(IShape shape) { }
+         * ^^^^^^^^^
+         * </pre>
+         */
+        @With
+        @Getter
+        Keyword extensionKeyword;
+
+        /**
+         * <pre>
+         * extension&lt;T&gt;(IEnumerable&lt;T&gt; source) { }
+         *          ^^^
+         * </pre>
+         */
+        @Nullable
+        JContainer<J.TypeParameter> typeParameters;
+
+        /**
+         * The receiver parameter, which has no name when the block declares only static members.
+         * <pre>
+         * extension(IShape shape) { }
+         *          ^^^^^^^^^^^^^^
+         * </pre>
+         */
+        JContainer<Statement> parameters;
+
+        @With
+        @Getter
+        J.Block body;
+
+        public List<J.TypeParameter> getTypeParameters() {
+            return typeParameters == null ? emptyList() : typeParameters.getElements();
+        }
+
+        public ExtensionBlockDeclaration withTypeParameters(@Nullable List<J.TypeParameter> typeParameters) {
+            return getPadding().withTypeParameters(JContainer.withElementsNullable(this.typeParameters, typeParameters));
+        }
+
+        public List<Statement> getParameters() {
+            return parameters.getElements();
+        }
+
+        public ExtensionBlockDeclaration withParameters(List<Statement> parameters) {
+            return getPadding().withParameters(JContainer.withElements(this.parameters, parameters));
+        }
+
+        @Override
+        public <P> J acceptCSharp(CSharpVisitor<P> v, P p) {
+            return v.visitExtensionBlockDeclaration(this, p);
+        }
+
+        @Override
+        public CoordinateBuilder.Statement getCoordinates() {
+            return new CoordinateBuilder.Statement(this);
+        }
+
+        public Padding getPadding() {
+            Padding p;
+            if (this.padding == null) {
+                p = new Padding(this);
+                this.padding = new WeakReference<>(p);
+            } else {
+                p = this.padding.get();
+                if (p == null || p.t != this) {
+                    p = new Padding(this);
+                    this.padding = new WeakReference<>(p);
+                }
+            }
+            return p;
+        }
+
+        @RequiredArgsConstructor
+        public static class Padding {
+            private final ExtensionBlockDeclaration t;
+
+            public @Nullable JContainer<J.TypeParameter> getTypeParameters() {
+                return t.typeParameters;
+            }
+
+            public ExtensionBlockDeclaration withTypeParameters(@Nullable JContainer<J.TypeParameter> typeParameters) {
+                return t.typeParameters == typeParameters ? t : new ExtensionBlockDeclaration(t.id, t.prefix, t.markers,
+                        t.attributeLists, t.modifiers, t.extensionKeyword, typeParameters, t.parameters, t.body);
+            }
+
+            public JContainer<Statement> getParameters() {
+                return t.parameters;
+            }
+
+            public ExtensionBlockDeclaration withParameters(JContainer<Statement> parameters) {
+                return t.parameters == parameters ? t : new ExtensionBlockDeclaration(t.id, t.prefix, t.markers,
+                        t.attributeLists, t.modifiers, t.extensionKeyword, t.typeParameters, parameters, t.body);
             }
         }
     }

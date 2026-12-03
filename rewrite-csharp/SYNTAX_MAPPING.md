@@ -29,6 +29,7 @@ Comprehensive mapping of every Roslyn C# syntax element to its OpenRewrite LST r
 | `EnumDeclarationSyntax` | `Cs.EnumDeclaration` | `enum Color : byte { Red, Green }` | C# enums support base types (`: byte`) |
 | `EnumMemberDeclarationSyntax` | `Cs.EnumMemberDeclaration` | `Red = 1` | Has attribute lists per member |
 | `DelegateDeclarationSyntax` | `Cs.DelegateDeclaration` | `delegate void Handler(int x);` | No Java equivalent for delegate types |
+| `ExtensionBlockDeclarationSyntax` | `Cs.ExtensionBlockDeclaration` | `extension(IShape shape) { public bool IsBig => ...; }` | C# 14 extension members have no Java equivalent. Each member's method type names the static method that implements it in the enclosing class, with the receiver as its first parameter |
 | `MethodDeclarationSyntax` | `Cs.MethodDeclaration` | `public int Get() => 42;` | Explicit interface specifier (`IFoo.Get()`), expression body |
 | `ConstructorDeclarationSyntax` | `Cs.MethodDeclaration` | `public Foo(int x) { }` | Reuses MethodDeclaration with null return type |
 | `DestructorDeclarationSyntax` | `Cs.DestructorDeclaration` | `~Foo() { }` | Wraps Cs.MethodDeclaration; `~` prefix |
