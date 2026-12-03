@@ -111,40 +111,79 @@ public class FindDeprecatedMethods extends Recipe {
             @Override
             public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
                 J.MethodInvocation m = super.visitMethodInvocation(method, ctx);
-                if (method.getMethodType() != null) {
-                    for (JavaType.FullyQualified annotation : method.getMethodType().getAnnotations()) {
-                        if ((methodMatcher == null || methodMatcher.matches(method)) && TypeUtils.isOfClassType(annotation, "java.lang.Deprecated")) {
-                            if (Boolean.TRUE.equals(ignoreDeprecatedScopes)) {
-                                Iterator<Cursor> cursorPath = getCursor().getPathAsCursors();
-                                while (cursorPath.hasNext()) {
-                                    Cursor ancestor = cursorPath.next();
-                                    if (ancestor.getValue() instanceof J.MethodDeclaration && isDeprecated(ancestor)) {
-                                        return m;
-                                    }
-                                    if (ancestor.getValue() instanceof J.ClassDeclaration && isDeprecated(ancestor)) {
-                                        return m;
-                                    }
-                                }
-                            }
+                if (!isDeprecatedUse(method)) {
+                    return m;
+                }
+                insertRow(method, ctx);
+                return SearchResult.found(m);
+            }
 
-                            JavaSourceFile javaSourceFile = getCursor().firstEnclosing(JavaSourceFile.class);
-                            if (javaSourceFile != null) {
-                                deprecatedMethodCalls.insertRow(ctx, new MethodCalls.Row(
-                                        javaSourceFile.getSourcePath().toString(),
-                                        method.printTrimmed(getCursor().getParentTreeCursor()),
-                                        method.getMethodType().getDeclaringType().getFullyQualifiedName(),
-                                        method.getSimpleName(),
-                                        method.getArguments().stream()
-                                                .map(Expression::getType)
-                                                .map(String::valueOf)
-                                                .collect(joining(", "))
-                                ));
-                            }
-                            m = SearchResult.found(m);
-                        }
+            @Override
+            public J.NewClass visitNewClass(J.NewClass newClass, ExecutionContext ctx) {
+                J.NewClass n = super.visitNewClass(newClass, ctx);
+                if (!isDeprecatedUse(newClass)) {
+                    return n;
+                }
+                insertRow(newClass, ctx);
+                return SearchResult.found(n);
+            }
+
+            @Override
+            public J.MemberReference visitMemberReference(J.MemberReference memberRef, ExecutionContext ctx) {
+                J.MemberReference m = super.visitMemberReference(memberRef, ctx);
+                if (!isDeprecatedUse(memberRef)) {
+                    return m;
+                }
+                insertRow(memberRef, ctx);
+                return m.withReference(SearchResult.found(m.getReference()));
+            }
+
+            private boolean isDeprecatedUse(MethodCall call) {
+                JavaType.Method methodType = call.getMethodType();
+                return methodType != null &&
+                       (methodMatcher == null || methodMatcher.matches(methodType)) &&
+                       isDeprecated(methodType) &&
+                       !(Boolean.TRUE.equals(ignoreDeprecatedScopes) && isInDeprecatedScope());
+            }
+
+            private void insertRow(MethodCall call, ExecutionContext ctx) {
+                JavaType.Method methodType = requireNonNull(call.getMethodType());
+                JavaSourceFile javaSourceFile = getCursor().firstEnclosing(JavaSourceFile.class);
+                if (javaSourceFile != null) {
+                    deprecatedMethodCalls.insertRow(ctx, new MethodCalls.Row(
+                            javaSourceFile.getSourcePath().toString(),
+                            call.printTrimmed(getCursor().getParentTreeCursor()),
+                            methodType.getDeclaringType().getFullyQualifiedName(),
+                            methodType.getName(),
+                            call.getArguments().stream()
+                                    .map(Expression::getType)
+                                    .map(String::valueOf)
+                                    .collect(joining(", "))
+                    ));
+                }
+            }
+
+            private boolean isDeprecated(JavaType.Method methodType) {
+                for (JavaType.FullyQualified annotation : methodType.getAnnotations()) {
+                    if (TypeUtils.isOfClassType(annotation, "java.lang.Deprecated")) {
+                        return true;
                     }
                 }
-                return m;
+                return false;
+            }
+
+            private boolean isInDeprecatedScope() {
+                Iterator<Cursor> cursorPath = getCursor().getPathAsCursors();
+                while (cursorPath.hasNext()) {
+                    Cursor ancestor = cursorPath.next();
+                    if (ancestor.getValue() instanceof J.MethodDeclaration && isDeprecated(ancestor)) {
+                        return true;
+                    }
+                    if (ancestor.getValue() instanceof J.ClassDeclaration && isDeprecated(ancestor)) {
+                        return true;
+                    }
+                }
+                return false;
             }
 
             private boolean isDeprecated(Cursor cursor) {

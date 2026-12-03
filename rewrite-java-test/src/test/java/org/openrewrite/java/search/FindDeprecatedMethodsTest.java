@@ -20,9 +20,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.Issue;
+import org.openrewrite.java.table.MethodCalls;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.openrewrite.java.Assertions.java;
 
 class FindDeprecatedMethodsTest implements RewriteTest {
@@ -257,6 +260,82 @@ class FindDeprecatedMethodsTest implements RewriteTest {
               class A {
                   void a() {
                       /*~~>*/new Foo().foo();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void deprecatedConstructor() {
+        rewriteRun(
+          spec -> spec.dataTable(MethodCalls.Row.class, rows -> assertThat(rows)
+            .extracting(MethodCalls.Row::getClassName, MethodCalls.Row::getMethodName)
+            .containsExactly(tuple("java.lang.Integer", "<constructor>"))),
+          java(
+            """
+              class Test {
+                  Integer box(int i) {
+                      return new Integer(i);
+                  }
+              }
+              """,
+            """
+              class Test {
+                  Integer box(int i) {
+                      return /*~~>*/new Integer(i);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void deprecatedMethodReference() {
+        rewriteRun(
+          java(
+            """
+              import java.util.List;
+              class Test {
+                  void stopAll(List<Thread> threads) {
+                      threads.forEach(Thread::stop);
+                  }
+              }
+              """,
+            """
+              import java.util.List;
+              class Test {
+                  void stopAll(List<Thread> threads) {
+                      threads.forEach(Thread::/*~~>*/stop);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void methodPatternFiltersConstructorsAndMethodReferences() {
+        rewriteRun(
+          spec -> spec.recipe(new FindDeprecatedMethods("java.lang.Thread stop()", null)),
+          java(
+            """
+              import java.util.List;
+              class Test {
+                  void stopAll(List<Thread> threads, int i) {
+                      threads.forEach(Thread::stop);
+                      Integer boxed = new Integer(i);
+                  }
+              }
+              """,
+            """
+              import java.util.List;
+              class Test {
+                  void stopAll(List<Thread> threads, int i) {
+                      threads.forEach(Thread::/*~~>*/stop);
+                      Integer boxed = new Integer(i);
                   }
               }
               """
