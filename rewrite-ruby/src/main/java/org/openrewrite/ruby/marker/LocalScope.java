@@ -23,9 +23,8 @@ import org.openrewrite.marker.Marker;
 import java.util.UUID;
 
 /**
- * A compiler lexical scope. Only blocks and lambdas capture a parent scope.
- * The program's unresolved count covers any compiler local or call occurrence not
- * represented in the LST; consumers must check it before renaming a binding.
+ * A compiler lexical scope, with parent capture only for blocks and lambdas.
+ * Check the program's unresolved count for unrepresented local or call occurrences before renaming bindings.
  */
 @Value
 @With

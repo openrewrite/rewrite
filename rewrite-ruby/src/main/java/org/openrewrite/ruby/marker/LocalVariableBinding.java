@@ -22,11 +22,8 @@ import org.openrewrite.marker.Marker;
 import java.util.UUID;
 
 /**
- * A local name resolved by Prism's lexical table and depth. The binding and scope
- * ids survive LST serialization; they do not describe a runtime value or type.
- * The marker id identifies one compiler occurrence. Ruby expression-statement
- * wrappers delegate markers to their expression, so whole-tree collectors must
- * deduplicate occurrences by marker id.
+ * A compiler-resolved local name whose binding and scope ids survive serialization.
+ * Marker ids identify occurrences and should be deduplicated when visiting expression-statement wrappers.
  */
 @Value
 @With
