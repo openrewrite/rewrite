@@ -257,7 +257,7 @@ conversions safe.
 | `#undef` | `Cs.UndefDirective` | `#undef DEBUG` | |
 | `#error` | `Cs.ErrorDirective` | `#error "Stop compilation"` | |
 | `#warning` | `Cs.WarningDirective` | `#warning "Check this"` | |
-| `#line` | `Cs.LineDirective` | `#line 100 "file.cs"` | |
+| `#line` | `Cs.LineDirective` | `#line 100 "file.cs"`, `#line (1,13)-(1,24) "f.razor"` | |
 
 ## Type Parameter Constraints
 

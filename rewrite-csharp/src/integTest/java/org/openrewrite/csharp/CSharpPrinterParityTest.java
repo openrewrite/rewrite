@@ -1785,6 +1785,9 @@ class CSharpPrinterParityTest {
         #line hidden
                 x = 1;
         #line default
+        #line (1,13)-(1,24) 5 "Component.razor"
+                x = 2;
+        #line default
         #nullable restore
         #warning Fix this later
             }

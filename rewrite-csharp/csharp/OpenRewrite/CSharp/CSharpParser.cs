@@ -9459,11 +9459,25 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         if (rest.StartsWith("default"))
             return new LineDirective(Tree.RandomId(), prefix, Markers.Empty, LineKind.Default, null, null);
 
-        // Numeric: " 200" or " 200 \"file.cs\""
         var spaceLen = afterKeyword.Length - afterKeyword.TrimStart().Length;
         var linePrefix = spaceLen > 0 ? Space.Format(afterKeyword[..spaceLen]) : Space.Empty;
 
-        // Parse line number
+        // Span, as Razor generates: " (1,13)-(1,24) \"file.razor\"", with an optional character offset before
+        // the file. The positions and the offset are kept as written.
+        if (rest.StartsWith('('))
+        {
+            var fileStart = rest.IndexOf('"');
+            var spanText = (fileStart < 0 ? rest : rest[..fileStart]).TrimEnd();
+            var span = new Literal(
+                Tree.RandomId(), linePrefix, Markers.Empty,
+                spanText, spanText, null,
+                JavaType.Primitive.Of(JavaType.PrimitiveKind.String)
+            );
+            return new LineDirective(Tree.RandomId(), prefix, Markers.Empty, LineKind.Span, span,
+                ParseLineDirectiveFile(rest[spanText.Length..]));
+        }
+
+        // Numeric: " 200" or " 200 \"file.cs\""
         var numEnd = 0;
         while (numEnd < rest.Length && char.IsDigit(rest[numEnd])) numEnd++;
         var lineNum = rest[..numEnd];
@@ -9473,25 +9487,25 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             JavaType.Primitive.Of(JavaType.PrimitiveKind.Int)
         );
 
-        // Optional file
-        Expression? file = null;
-        if (numEnd < rest.Length)
-        {
-            var fileRest = rest[numEnd..];
-            var fileSpaceLen = fileRest.Length - fileRest.TrimStart().Length;
-            var fileTrimmed = fileRest.TrimStart();
-            if (fileTrimmed.StartsWith('"'))
-            {
-                var filePrefix = fileSpaceLen > 0 ? Space.Format(fileRest[..fileSpaceLen]) : Space.Empty;
-                file = new Literal(
-                    Tree.RandomId(), filePrefix, Markers.Empty,
-                    fileTrimmed.Trim('"'), fileTrimmed, null,
-                    JavaType.Primitive.Of(JavaType.PrimitiveKind.String)
-                );
-            }
-        }
+        return new LineDirective(Tree.RandomId(), prefix, Markers.Empty, LineKind.Numeric, line,
+            ParseLineDirectiveFile(rest[numEnd..]));
+    }
 
-        return new LineDirective(Tree.RandomId(), prefix, Markers.Empty, LineKind.Numeric, line, file);
+    /// <summary>
+    /// The optional file name that ends a #line directive, in the text after its line or span.
+    /// </summary>
+    private static Literal? ParseLineDirectiveFile(string afterLine)
+    {
+        var fileTrimmed = afterLine.TrimStart();
+        if (!fileTrimmed.StartsWith('"'))
+            return null;
+        var fileSpaceLen = afterLine.Length - fileTrimmed.Length;
+        var filePrefix = fileSpaceLen > 0 ? Space.Format(afterLine[..fileSpaceLen]) : Space.Empty;
+        return new Literal(
+            Tree.RandomId(), filePrefix, Markers.Empty,
+            fileTrimmed.Trim('"'), fileTrimmed, null,
+            JavaType.Primitive.Of(JavaType.PrimitiveKind.String)
+        );
     }
 
     #endregion

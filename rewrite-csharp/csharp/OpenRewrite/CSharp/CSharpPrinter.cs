@@ -3364,6 +3364,7 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
                 p.Append(" default");
                 break;
             case LineKind.Numeric:
+            case LineKind.Span:
                 Visit(lineDirective.Line, p);
                 break;
         }

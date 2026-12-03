@@ -2694,6 +2694,7 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
                 p.append(" default");
                 break;
             case Numeric:
+            case Span:
                 visit(lineDirective.getLine(), p);
                 break;
         }
