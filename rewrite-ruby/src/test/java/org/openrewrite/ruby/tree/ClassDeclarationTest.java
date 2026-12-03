@@ -16,13 +16,68 @@
 package org.openrewrite.ruby.tree;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.ExecutionContext;
+import org.openrewrite.ruby.RubyIsoVisitor;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.test.RewriteTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
+import static org.openrewrite.test.RewriteTest.toRecipe;
 
 public class ClassDeclarationTest implements RewriteTest {
+
+    @Test
+    void expressionNamespaceAndSuperclass() {
+        rewriteRun(
+          ruby(
+            """
+              class namespace()::Child < superclass()
+              end
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements().getFirst())
+              .isInstanceOfSatisfying(Rb.QualifiedClass.class, declaration ->
+                assertThat(declaration.getNamespace()).isInstanceOf(J.MethodInvocation.class)))
+          )
+        );
+    }
+
+    @Test
+    void nestedQualifiedClass() {
+        rewriteRun(
+          ruby(
+            """
+              class ::Api::Outer
+                class Nested::Inner
+                end
+              end
+              """
+          )
+        );
+    }
+
+    @Test
+    void renameQualifiedClass() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration declaration, ExecutionContext ctx) {
+                  J.ClassDeclaration c = super.visitClassDeclaration(declaration, ctx);
+                  return c.getSimpleName().equals("Old") ? c.withName(c.getName().withSimpleName("New")) : c;
+              }
+          })),
+          ruby(
+            """
+              class Api::Old
+              end
+              """,
+            """
+              class Api::New
+              end
+              """
+          )
+        );
+    }
 
     @Test
     void classDeclaration() {

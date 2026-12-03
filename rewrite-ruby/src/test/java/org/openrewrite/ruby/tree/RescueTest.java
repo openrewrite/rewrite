@@ -17,16 +17,112 @@ package org.openrewrite.ruby.tree;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.Tree;
+import org.openrewrite.ExecutionContext;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.Space;
 import org.openrewrite.ruby.RubyIsoVisitor;
 import org.openrewrite.ruby.RubyParser;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.openrewrite.ruby.Assertions.ruby;
+import static org.openrewrite.test.RewriteTest.toRecipe;
 
 public class RescueTest implements RewriteTest {
+
+    @Test
+    void expressionTargets() {
+        rewriteRun(
+          ruby(
+            """
+              begin
+                work
+              rescue TypeError => target&.error
+                handle
+              rescue => slots[key]
+                done
+              end
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Rb.Rescue rescue = (Rb.Rescue) cu.getStatements().getFirst();
+                assertThat(rescue.getClauses()).hasSize(2);
+                assertThat(rescue.getClauses().getFirst().getReference()).isInstanceOf(J.FieldAccess.class);
+                assertThat(rescue.getClauses().getLast().getReference()).isInstanceOf(J.ArrayAccess.class);
+            })
+          )
+        );
+    }
+
+    @Test
+    void editExpressionTarget() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, ExecutionContext ctx) {
+                  J.FieldAccess f = super.visitFieldAccess(fieldAccess, ctx);
+                  return f.getSimpleName().equals("error") ? f.withName(f.getName().withSimpleName("failure")) : f;
+              }
+          })),
+          ruby(
+            """
+              begin
+                work
+              rescue => receiver().error
+                handle
+              end
+              """,
+            """
+              begin
+                work
+              rescue => receiver().failure
+                handle
+              end
+              """
+          )
+        );
+    }
+
+    @Test
+    void ordinaryTryVisitorCanAddACatchAfterAnExpressionTarget() {
+        Rb.CompilationUnit template = (Rb.CompilationUnit) RubyParser.builder().build().parse(
+          """
+            begin
+              work
+            rescue StandardError => error
+              recover(error)
+            end
+            """).findFirst().orElseThrow();
+        J.Try.Catch handler = ((Rb.Rescue) template.getStatements().getFirst()).getTry().getCatches().getFirst();
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.Try visitTry(J.Try aTry, ExecutionContext ctx) {
+                  J.Try t = super.visitTry(aTry, ctx);
+                  return t.getCatches().isEmpty() ? t.withCatches(ListUtils.concat(t.getCatches(), handler.withPrefix(Space.EMPTY))) : t;
+              }
+          })),
+          ruby(
+            """
+              begin
+                work
+              rescue => target.error
+                handle
+              end
+              """,
+            """
+              begin
+                work
+              rescue => target.error
+                handle
+              rescue StandardError => error
+                recover(error)
+              end
+              """
+          )
+        );
+    }
 
     @Test
     void rescueExceptionUnnamed() {

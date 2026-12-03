@@ -526,12 +526,8 @@ public class RubyVisitor<P> extends JavaVisitor<P> {
         } else {
             r = (Rb.Rescue) temp;
         }
-        if (r.getClauses() == null) {
-            r = r.withTry((J.Try) visitNonNull(r.getTry(), p));
-        } else {
-            r = r.withGuardedTry((J.Try) visitNonNull(r.getGuardedTry(), p));
-            r = r.withClauses(ListUtils.map(r.getClauses(), c -> (Rb.RescueClause) visit(c, p)));
-        }
+        r = r.withTry((J.Try) visitNonNull(r.getTry(), p));
+        r = r.withClauses(ListUtils.map(r.getClauses(), c -> (Rb.RescueClause) visit(c, p)));
         return r.withElse((J.Block) visit(r.getElse(), p));
     }
 
