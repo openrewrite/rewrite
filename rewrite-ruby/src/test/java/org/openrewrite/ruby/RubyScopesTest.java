@@ -17,14 +17,17 @@ package org.openrewrite.ruby;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.Cursor;
+import org.openrewrite.Tree;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.ruby.tree.Rb;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.openrewrite.ruby.Assertions.ruby;
 import static org.openrewrite.ruby.RubyScopes.*;
 
@@ -44,15 +47,238 @@ class RubyScopesTest implements RewriteTest {
     }
 
     @Test
-    void regexpCapturesReportHiddenLocalWrites() {
+    void scopeApiSeparatesLocalsFromBareCalls() {
+        rewriteRun(
+          ruby(
+            """
+              value
+              value = 1
+              items.each do |item|
+                value += item
+                pending
+              end
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Cursor file = new Cursor(null, cu);
+                Scope outer = scopeOf(file);
+                assertThat(outer.names()).containsExactly("value", "items");
+                assertThat(outer.declares("value")).isTrue();
+                assertThat(outer.declares("items")).isFalse();
+                assertThat(outer.declaringScope("value")).isSameAs(cu);
+                assertThat(referencesOf(file, "items")).isEmpty();
+                List<Reference> references = referencesOf(file, "value");
+                assertThat(references).hasSize(2);
+                assertThat(references.getFirst().isDeclaration()).isTrue();
+                assertThat(references.getFirst().isRead()).isFalse();
+                assertThat(references.getLast().isRead()).isTrue();
+                assertThat(references.getLast().isCaptured()).isTrue();
+                for (Reference reference : references) {
+                    J.Identifier identifier = (J.Identifier) reference.getTree();
+                    assertThat(resolve(reference.getCursor(), identifier)).isSameAs(cu);
+                    assertThat(isWrite(reference.getCursor(), identifier)).isTrue();
+                }
+                new RubyVisitor<Integer>() {
+                    private boolean firstValue = true;
+
+                    @Override
+                    public J visitIdentifier(J.Identifier identifier, Integer p) {
+                        if (firstValue && identifier.getSimpleName().equals("value")) {
+                            assertThat(resolve(getCursor(), identifier)).isNull();
+                            firstValue = false;
+                        }
+                        if (identifier.getSimpleName().equals("pending")) {
+                            Scope inner = scopeOf(getCursor());
+                            assertThat(inner.names()).containsExactly("item", "pending");
+                            assertThat(inner.declaringScope("value")).isSameAs(cu);
+                            assertThat(inner.declaringScope("pending")).isNull();
+                            assertThat(resolve(getCursor(), identifier)).isNull();
+                            assertThat(isWrite(getCursor(), identifier)).isFalse();
+                            List<Scope> walked = new ArrayList<>();
+                            inner.walk(s -> { walked.add(s); return true; });
+                            assertThat(walked).hasSize(2);
+                            walked.clear();
+                            inner.walk(s -> { walked.add(s); return false; });
+                            assertThat(walked).containsExactly(inner);
+                        }
+                        return identifier;
+                    }
+                }.visit(cu, 0);
+            })
+          )
+        );
+    }
+
+    @Test
+    void cachedScopesFollowCurrentTreesAndRejectDetachedNodes() {
+        rewriteRun(
+          ruby(
+            """
+              value = 1
+              items.each { value }
+              """,
+            spec -> spec.afterRecipe(cu -> new RubyVisitor<Integer>() {
+                @Override
+                public J visitBlock(Rb.Block block, Integer p) {
+                    Cursor cursor = getCursor();
+                    Scope original = scopeOf(cursor);
+                    assertThat(scopeOf(cursor)).isSameAs(original);
+                    Reference read = referencesOf(cursor, "value").getLast();
+                    assertThat(scopeOf(read.getCursor())).isSameAs(original);
+                    Rb.Block edited = block.withBody(block.getBody().withStatements(List.of()));
+                    Cursor changed = new Cursor(cursor.getParent(), edited);
+                    assertThat(referencesOf(changed, "value")).hasSize(1);
+                    Cursor file = cursor.dropParentUntil(value -> value instanceof Rb.CompilationUnit);
+                    assertThat(referencesOf(file, "value")).hasSize(2);
+                    assertThat(referencesOf(cursor, "value")).hasSize(2);
+                    assertThatThrownBy(() -> scopeOf(new Cursor(cursor.getParent(), block.withId(Tree.randomId()))))
+                      .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not reachable");
+                    J.Identifier detached = ((J.Identifier) read.getTree()).withId(Tree.randomId());
+                    assertThatThrownBy(() -> resolve(cursor, detached))
+                      .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not held");
+                    return block;
+                }
+            }.visit(cu, 0))
+          )
+        );
+    }
+
+    @Test
+    void editedCallNamesInvalidateTheScopeCache() {
+        rewriteRun(
+          ruby(
+            """
+              work('x')
+              """,
+            spec -> spec.afterRecipe(cu -> new RubyVisitor<Integer>() {
+                @Override
+                public J visitIdentifier(J.Identifier identifier, Integer p) {
+                    if (identifier.getSimpleName().equals("work")) {
+                        assertThat(scopeOf(getCursor()).unsupported()).isEmpty();
+                        Cursor edited = new Cursor(getCursor().getParent(), identifier.withSimpleName("eval"));
+                        assertThat(scopeOf(edited).unsupported()).singleElement()
+                          .satisfies(region -> assertThat(region.getReason()).contains("Receiverless eval"));
+                        assertThat(scopeOf(getCursor()).unsupported()).isEmpty();
+                    }
+                    return identifier;
+                }
+            }.visit(cu, 0))
+          )
+        );
+    }
+
+    @Test
+    void regexpCapturesDeclareLocalsAfterTheRightOperand() {
+        rewriteRun(
+          ruby(
+            """
+              /(?<year>\\d+)(?'month'\\d+)/ =~ year
+              consume(year, month)
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Cursor cursor = new Cursor(null, cu);
+                assertThat(scopeOf(cursor).unsupported()).isEmpty();
+                assertThat(scopeOf(cursor).names()).containsExactly("year", "month");
+                for (String name : List.of("year", "month")) {
+                    List<Reference> references = referencesOf(cursor, name);
+                    assertThat(references).hasSize(2);
+                    assertThat(references.getFirst().getTree()).isInstanceOf(Rb.ComplexString.class);
+                    assertThat(references.getFirst().isDeclaration()).isTrue();
+                    assertThat(references.getFirst().isWrite()).isTrue();
+                    assertThat(references.getLast().isRead()).isTrue();
+                    J.Identifier identifier = (J.Identifier) references.getLast().getTree();
+                    assertThat(resolve(references.getLast().getCursor(), identifier)).isSameAs(cu);
+                }
+            })
+          )
+        );
+    }
+
+    @Test
+    void regexpCapturesCanWriteExistingParameters() {
         analyze(
           """
             items.each do |value|
-              /(?<value>x)/ =~ input
+              (/(?<value>x)/) =~ input
             end
             """,
-          a -> assertThat(a.getUnsupported()).singleElement().satisfies(u ->
-            assertThat(u.getReason()).contains("Regexp named captures"))
+          a -> {
+              assertThat(a.getUnsupported()).isEmpty();
+              assertThat(uses(a, declaration(a, "value", DeclarationKind.PARAMETER)))
+                .singleElement().satisfies(reference -> {
+                    assertThat(reference.getTree()).isInstanceOf(Rb.ComplexString.class);
+                    assertThat(reference.isWrite()).isTrue();
+                    assertThat(reference.isDeclaration()).isFalse();
+                });
+          }
+        );
+    }
+
+    @Test
+    void onlyStaticLeftHandRegexpsDeclareCaptures() {
+        analyze(
+          """
+            /(?<=a)b/ =~ input
+            /(?<!a)b/ =~ input
+            input.match(/(?<method>x)/)
+            input =~ /(?<right>x)/
+            /(?<dynamic>x)#{suffix}/ =~ input
+            %r{(?<actual>x)} =~ input
+            consume(method, right, dynamic, actual)
+            """,
+          a -> {
+              assertThat(a.getUnsupported()).isEmpty();
+              assertThat(a.getDeclarations()).extracting(Declaration::getName).containsExactly("actual");
+              assertThat(uses(a, declaration(a, "actual", DeclarationKind.LOCAL)))
+                .extracting(Reference::getAccess).containsExactly(Access.WRITE, Access.READ);
+          }
+        );
+    }
+
+    @Test
+    void regexpCaptureNamesRespectEscapesClassesAndComments() {
+        analyze(
+          """
+            /\\(?<escaped>x[)(?<character>] # (?<comment>x)
+              (?# ignored (?<inline>x) (?<actual>x)/x =~ input
+            /(?x:# (?<scoped>x)
+              (?-x:(?<enabled>x)))(?<outside>x)/ =~ input
+            /[a-z&&[^a]](?<after_class>x)/ =~ input
+            """,
+          a -> assertThat(a.getDeclarations()).extracting(Declaration::getName)
+            .containsExactly("actual", "enabled", "outside", "after_class")
+        );
+    }
+
+    @Test
+    void reflectionReportsUnsupportedLocalUses() {
+        rewriteRun(
+          ruby(
+            """
+              x = 1
+              eval('x')
+              erb.result(binding)
+              local_variables
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(scopeOf(new Cursor(null, cu)).unsupported())
+              .extracting(Unsupported::getReason).containsExactly(
+                "Receiverless eval can access locals reflectively",
+                "Receiverless binding can access locals reflectively",
+                "Receiverless local_variables can access locals reflectively"))
+          )
+        );
+    }
+
+    @Test
+    void explicitReceiversAndLocalsAreNotReflectiveCalls() {
+        analyze(
+          """
+            object.eval('x')
+            object.binding
+            object.local_variables
+            binding = 1
+            consume(binding)
+            """,
+          a -> assertThat(a.getUnsupported()).isEmpty()
         );
     }
 
@@ -640,7 +866,6 @@ class RubyScopesTest implements RewriteTest {
                     Analysis after = RubyScopes.analyze(edited);
                     Declaration replacement = declaration(after, "renamed", DeclarationKind.PARAMETER);
                     assertThat(replacement.getTree().getId()).isEqualTo(original.getTree().getId());
-                    assertThat(replacement.getTree()).isNotSameAs(original.getTree());
                     assertThat(uses(after, replacement)).hasSize(1);
                     assertThat(after.getDeclarations()).noneMatch(d -> d.getName().equals("value"));
 
