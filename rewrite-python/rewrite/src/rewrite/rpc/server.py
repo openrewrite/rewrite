@@ -1062,6 +1062,17 @@ def _dist_info_dir(site_packages: Path, name: str, version: str) -> Path:
     raise ValueError(f"{name}=={version} is not installed in the dependency environment")
 
 
+def _strip_data_scheme(record_path: str) -> str:
+    """Some installers leave RECORD entries as ``<dist>.data/purelib/<path>`` (or ``platlib``)
+    while installing the files at ``<path>`` in site-packages (libclang, tritonclient)."""
+    head, sep, rest = record_path.partition('/')
+    if sep and head.endswith('.data'):
+        scheme, sep, tail = rest.partition('/')
+        if sep and scheme in ('purelib', 'platlib'):
+            return tail
+    return record_path
+
+
 def _resolve_dist_artifacts(name: str, version: str, site_packages: Path) -> List[str]:
     """The dist's own .py/.pyi files from its RECORD (entries outside site-packages
     dropped); a RECORD-less dist falls back to its import package dir(s)."""
@@ -1075,12 +1086,13 @@ def _resolve_dist_artifacts(name: str, version: str, site_packages: Path) -> Lis
                 for row in csv.reader(fh):
                     if not row or not row[0].endswith(('.py', '.pyi')):
                         continue
-                    p = (site_packages / row[0]).resolve()
+                    p = (site_packages / _strip_data_scheme(row[0])).resolve()
                     if p.is_file() and p.is_relative_to(sp):
                         own.append(p)
                 # Stubs ahead of runtime siblings, matching _artifact_files ordering.
                 own.sort(key=lambda f: (str(f.with_suffix('')), f.suffix != '.pyi'))
-                return [str(f) for f in own]
+                if own:
+                    return [str(f) for f in own]
         except OSError:
             pass
     try:
