@@ -15,12 +15,18 @@
  */
 package org.openrewrite.ruby.tree;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.java.tree.Expression;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
 
 public class StringTest implements RewriteTest {
@@ -111,7 +117,8 @@ public class StringTest implements RewriteTest {
           ruby(
             """
               /^[yY]/%s
-              """.formatted(options)
+              """.formatted(options),
+            spec -> spec.afterRecipe(cu -> assertThat(TypeUtils.isOfClassType(firstExpressionType(cu), "Regexp")).isTrue())
           )
         );
     }
@@ -122,7 +129,8 @@ public class StringTest implements RewriteTest {
           ruby(
             """
               %r[^/usr/local/.*]
-              """
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(TypeUtils.isOfClassType(firstExpressionType(cu), "Regexp")).isTrue())
           )
         );
     }
@@ -178,7 +186,8 @@ public class StringTest implements RewriteTest {
           ruby(
             """
               /my name is #{name}/o
-              """
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(TypeUtils.isOfClassType(firstExpressionType(cu), "Regexp")).isTrue())
           )
         );
     }
@@ -267,7 +276,8 @@ public class StringTest implements RewriteTest {
           ruby(
             """
               `mkdir -p src/main/java`
-              """
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(firstExpressionType(cu)).isEqualTo(JavaType.Primitive.String))
           )
         );
     }
@@ -526,5 +536,13 @@ public class StringTest implements RewriteTest {
               """
           )
         );
+    }
+
+    private static @Nullable JavaType firstExpressionType(Rb.CompilationUnit cu) {
+        J first = cu.getStatements().getFirst();
+        if (first instanceof Rb.ExpressionStatement statement) {
+            return statement.getExpression().getType();
+        }
+        return first instanceof Expression expression ? expression.getType() : null;
     }
 }

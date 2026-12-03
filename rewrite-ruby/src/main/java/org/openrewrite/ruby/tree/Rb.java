@@ -974,9 +974,13 @@ public interface Rb extends J {
 
         @Override
         public JavaType getType() {
-            return JavaType.Primitive.String;
+            return "/".equals(delimiter) || delimiter.startsWith("%r") ?
+                    JavaType.ShallowClass.build("Regexp") : JavaType.Primitive.String;
         }
 
+        /**
+         * The type follows from the delimiter, so change the delimiter to change the type.
+         */
         @SuppressWarnings("unchecked")
         @Override
         public ComplexString withType(@Nullable JavaType type) {
