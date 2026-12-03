@@ -1006,7 +1006,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
 
         return new Rb.Symbol(randomId(), prefix, Markers.EMPTY, delimiter,
                 new J.Identifier(randomId(), EMPTY, Markers.EMPTY, emptyList(), name, null, null),
-                null);
+                JavaType.ShallowClass.build("Symbol"));
     }
 
     @Override
@@ -1034,7 +1034,8 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
                     JContainer.build(converted), emptyList());
         }
         cursor = charEnd(node) - (label ? 1 : 0);
-        return new Rb.Symbol(randomId(), prefix, Markers.EMPTY, delimiter, name, null);
+        return new Rb.Symbol(randomId(), prefix, Markers.EMPTY, delimiter, name,
+                JavaType.ShallowClass.build("Symbol"));
     }
 
     // ------------------------------------------------------------------ variable reads
@@ -1966,7 +1967,9 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         if (element instanceof Nodes.SymbolNode) {
             String name = text(element);
             cursor = charEnd(element);
-            return new J.Identifier(randomId(), prefix, Markers.EMPTY, emptyList(), name, null, null);
+            return new Rb.Symbol(randomId(), prefix, Markers.EMPTY, "",
+                    new J.Identifier(randomId(), EMPTY, Markers.EMPTY, emptyList(), name, null, null),
+                    JavaType.ShallowClass.build("Symbol"));
         }
         Nodes.Node[] parts = element instanceof Nodes.InterpolatedSymbolNode ?
                 ((Nodes.InterpolatedSymbolNode) element).parts :
@@ -1978,8 +1981,11 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
                 converted.add(padRight(interpolatedPart(part), EMPTY));
             }
             cursor = charEnd(element);
-            return new Rb.ComplexString(randomId(), prefix, Markers.EMPTY, "",
+            Rb.ComplexString value = new Rb.ComplexString(randomId(), EMPTY, Markers.EMPTY, "",
                     JContainer.build(converted), emptyList());
+            return element instanceof Nodes.InterpolatedSymbolNode ?
+                    new Rb.Symbol(randomId(), prefix, Markers.EMPTY, "", value,
+                            JavaType.ShallowClass.build("Symbol")) : value.withPrefix(prefix);
         }
         return convertExpression(element).withPrefix(prefix);
     }
