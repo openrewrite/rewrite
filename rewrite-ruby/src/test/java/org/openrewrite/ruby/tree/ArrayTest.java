@@ -16,11 +16,34 @@
 package org.openrewrite.ruby.tree;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.java.tree.J;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
 
 public class ArrayTest implements RewriteTest {
+
+    @ParameterizedTest
+    @ValueSource(strings = {"%w(\n  )", "%W[ \t ]", "%i{\n\n}", "%I<  >"})
+    void emptyDelimitedArrayWhitespace(String source) {
+        rewriteRun(
+          ruby(
+            source,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getStatements()).singleElement()
+              .isInstanceOf(Rb.ExpressionStatement.class)
+              .extracting(statement -> ((Rb.ExpressionStatement) statement).getExpression())
+              .isInstanceOfSatisfying(Rb.DelimitedArray.class, array -> {
+                  assertThat(array.getElements()).singleElement().isInstanceOf(J.Empty.class);
+                  assertThat(array.getPadding().getElements().getBefore().isEmpty()).isTrue();
+                  assertThat(array.getPadding().getElements().getPadding().getElements().getFirst()
+                    .getAfter().getWhitespace()).isEqualTo(source.substring(3, source.length() - 1));
+              }))
+          )
+        );
+    }
 
     @Test
     void list() {

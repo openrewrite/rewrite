@@ -1161,6 +1161,24 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
     }
 
     @Override
+    public J visitConstantPathOperatorWriteNode(Nodes.ConstantPathOperatorWriteNode node) {
+        Space prefix = prefix(node);
+        return operatorAssignment(prefix, convertExpression(node.target), str(node.binary_operator), node.value);
+    }
+
+    @Override
+    public J visitConstantPathAndWriteNode(Nodes.ConstantPathAndWriteNode node) {
+        Space prefix = prefix(node);
+        return operatorAssignment(prefix, convertExpression(node.target), "&&", node.value);
+    }
+
+    @Override
+    public J visitConstantPathOrWriteNode(Nodes.ConstantPathOrWriteNode node) {
+        Space prefix = prefix(node);
+        return operatorAssignment(prefix, convertExpression(node.target), "||", node.value);
+    }
+
+    @Override
     public J visitLocalVariableOperatorWriteNode(Nodes.LocalVariableOperatorWriteNode node) {
         return operatorWrite(node, str(node.name), str(node.binary_operator), node.value);
     }
@@ -1940,6 +1958,9 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
                 Expression element = delimitedArrayElement(node.elements[i]);
                 elements.add(padRight(element, prefixTo(i == node.elements.length - 1 ?
                         closing : charStart(node.elements[i + 1]))));
+            }
+            if (elements.isEmpty()) {
+                elements.add(padRight(new J.Empty(randomId(), EMPTY, Markers.EMPTY), prefixTo(closing)));
             }
             cursor = charEnd(node);
             return new Rb.DelimitedArray(randomId(), prefix, Markers.EMPTY, delimiter,
