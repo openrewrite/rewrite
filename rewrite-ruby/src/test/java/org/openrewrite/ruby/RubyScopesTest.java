@@ -44,6 +44,19 @@ class RubyScopesTest implements RewriteTest {
     }
 
     @Test
+    void regexpCapturesReportHiddenLocalWrites() {
+        analyze(
+          """
+            items.each do |value|
+              /(?<value>x)/ =~ input
+            end
+            """,
+          a -> assertThat(a.getUnsupported()).singleElement().satisfies(u ->
+            assertThat(u.getReason()).contains("Regexp named captures"))
+        );
+    }
+
+    @Test
     void readsWritesAndCaptures() {
         analyze(
           """

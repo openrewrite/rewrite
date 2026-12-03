@@ -509,6 +509,22 @@ public final class RubyScopes {
         }
 
         @Override
+        public J visitComplexString(Rb.ComplexString string, Integer p) {
+            if ("/".equals(string.getDelimiter()) || string.getDelimiter().startsWith("%r")) {
+                for (J part : string.getStrings()) {
+                    if (part instanceof J.Literal && ((J.Literal) part).getValue() instanceof String) {
+                        String value = (String) ((J.Literal) part).getValue();
+                        if (value.contains("(?<") || value.contains("(?'")) {
+                            unsupported(string, "Regexp named captures can bind locals hidden in literal text");
+                            break;
+                        }
+                    }
+                }
+            }
+            return super.visitComplexString(string, p);
+        }
+
+        @Override
         public J visitUnknown(J.Unknown unknown, Integer p) {
             unsupported(unknown, "Unknown syntax can hide local declarations or references");
             return unknown;
