@@ -1690,6 +1690,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     {
         var prefix = ExtractPrefix(node);
 
+        var attributeLists = new List<AttributeList>();
+        foreach (var attrList in node.AttributeLists)
+        {
+            attributeLists.Add((AttributeList)Visit(attrList)!);
+        }
+        var declarationPrefix = ExtractPrefixAfter(node.AttributeLists);
+
         // Parse modifiers (destructors can have extern)
         var modifiers = new List<Modifier>();
         foreach (var mod in node.Modifiers)
@@ -1699,13 +1706,11 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             modifiers.Add(CreateModifier(modPrefix, mod));
         }
 
-        // Parse ~Name: tilde is part of the name
-        // tildePrefix captures everything from after-modifiers to '~', including any attributes
+        // Parse ~Name: tilde is part of the name, and the space before '~' is the name's prefix
         var tildePrefix = ExtractSpaceBefore(node.TildeToken);
         _cursor = node.TildeToken.Span.End;
         var namePrefix = ExtractSpaceBefore(node.Identifier);
         _cursor = node.Identifier.Span.End;
-        // Use tildePrefix as the name's prefix to preserve attribute text (e.g., [Double(1)])
         var name = new Identifier(Tree.RandomId(), tildePrefix, Markers.Empty,
             [],
             "~" + node.Identifier.Text, _typeMapping?.MethodType(node),
@@ -1736,8 +1741,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             _cursor = node.SemicolonToken.Span.End;
         }
 
-        return new MethodDeclaration(
-            Tree.RandomId(), prefix, methodMarkers,
+        var destructor = new MethodDeclaration(
+            Tree.RandomId(), attributeLists.Count > 0 ? declarationPrefix : prefix, methodMarkers,
             [], modifiers,
             null, // TypeParameters
             null, // ReturnTypeExpression (destructors have none)
@@ -1748,6 +1753,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             null, // DefaultValue
             _typeMapping?.MethodType(node)
         );
+
+        return WithAttributeLists(prefix, attributeLists, destructor);
     }
 
     public override J VisitDelegateDeclaration(DelegateDeclarationSyntax node)
@@ -1907,6 +1914,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     {
         var prefix = ExtractPrefix(node);
 
+        var attributeLists = new List<AttributeList>();
+        foreach (var attrList in node.AttributeLists)
+        {
+            attributeLists.Add((AttributeList)Visit(attrList)!);
+        }
+        var declarationPrefix = ExtractPrefixAfter(node.AttributeLists);
+
         var modifiers = new List<Modifier>();
         foreach (var mod in node.Modifiers)
         {
@@ -1972,11 +1986,23 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             accessors = VisitAccessorList(node.AccessorList);
         }
 
-        return new IndexerDeclaration(Tree.RandomId(), prefix, Markers.Empty,
+        var indexerDecl = new IndexerDeclaration(Tree.RandomId(),
+            attributeLists.Count > 0 ? declarationPrefix : prefix, Markers.Empty,
             modifiers, typeExpr, explicitInterfaceSpecifier, indexer,
             new JContainer<Expression>(bracketPrefix, parameters, Markers.Empty),
             expressionBody, accessors);
+
+        return WithAttributeLists(prefix, attributeLists, indexerDecl);
     }
+
+    /// <summary>
+    /// A declaration with the attribute lists before it, in an <see cref="AnnotatedStatement"/> that takes over
+    /// <paramref name="prefix"/>, as a method's and a property's are. The declaration itself when it has none.
+    /// </summary>
+    private static Statement WithAttributeLists(Space prefix, List<AttributeList> attributeLists, Statement declaration) =>
+        attributeLists.Count > 0
+            ? new AnnotatedStatement(Tree.RandomId(), prefix, Markers.Empty, attributeLists, declaration)
+            : declaration;
 
     public override J VisitOperatorDeclaration(OperatorDeclarationSyntax node)
     {
@@ -2104,6 +2130,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     {
         var prefix = ExtractPrefix(node);
 
+        var attributeLists = new List<AttributeList>();
+        foreach (var attrList in node.AttributeLists)
+        {
+            attributeLists.Add((AttributeList)Visit(attrList)!);
+        }
+        var declarationPrefix = ExtractPrefixAfter(node.AttributeLists);
+
         var modifiers = new List<Modifier>();
         foreach (var mod in node.Modifiers)
         {
@@ -2181,10 +2214,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             _cursor = node.SemicolonToken.Span.End;
         }
 
-        return new ConversionOperatorDeclaration(Tree.RandomId(), prefix, Markers.Empty,
+        var conversion = new ConversionOperatorDeclaration(Tree.RandomId(),
+            attributeLists.Count > 0 ? declarationPrefix : prefix, Markers.Empty,
             modifiers, kindPadded, interfaceSpecifier, returnTypePadded,
             new JContainer<Statement>(paramsPrefix, parameters, Markers.Empty),
             expressionBody, body, _typeMapping?.MethodType(node));
+
+        return WithAttributeLists(prefix, attributeLists, conversion);
     }
 
     public override J VisitPropertyDeclaration(PropertyDeclarationSyntax node)
@@ -8373,6 +8409,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     {
         var prefix = ExtractPrefix(node);
 
+        var attributeLists = new List<AttributeList>();
+        foreach (var attrList in node.AttributeLists)
+        {
+            attributeLists.Add((AttributeList)Visit(attrList)!);
+        }
+        var declarationPrefix = ExtractPrefixAfter(node.AttributeLists);
+
         // Parse modifiers (async, static, etc.)
         var modifiers = new List<Modifier>();
         foreach (var mod in node.Modifiers)
@@ -8397,6 +8440,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             _typeMapping?.MethodType(node),
             null
         );
+
+        // Parse type parameters (e.g., <T, U>)
+        JContainer<TypeParameter>? typeParameters = null;
+        if (node.TypeParameterList != null)
+        {
+            typeParameters = ParseTypeParameterList(node.TypeParameterList);
+        }
 
         // Parse parameters
         var paramsPrefix = ExtractSpaceBefore(node.ParameterList.OpenParenToken);
@@ -8438,6 +8488,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             Markers.Empty
         );
 
+        // Merge constraint clauses into type parameters (constraints appear after params in source)
+        if (typeParameters != null && node.ConstraintClauses.Count > 0)
+        {
+            typeParameters = MergeConstraintClauses(typeParameters, node.ConstraintClauses);
+        }
+
         // Parse body
         Block? body = null;
         if (node.Body != null)
@@ -8449,15 +8505,15 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             body = BuildExpressionBodiedBlock(node.ExpressionBody, node.SemicolonToken);
         }
 
-        return new MethodDeclaration(
+        var localFunction = new MethodDeclaration(
             Tree.RandomId(),
-            prefix,
+            attributeLists.Count > 0 ? declarationPrefix : prefix,
             node.ExpressionBody != null
                 ? Markers.Build([new ExpressionBodied(Tree.RandomId())])
                 : Markers.Empty,
             [],
             modifiers,
-            null, // TypeParameters
+            typeParameters,
             returnType,
             name,
             paramsContainer,
@@ -8467,6 +8523,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             null, // DefaultValue
             _typeMapping?.MethodType(node)
         );
+
+        return WithAttributeLists(prefix, attributeLists, localFunction);
     }
 
     /// <summary>

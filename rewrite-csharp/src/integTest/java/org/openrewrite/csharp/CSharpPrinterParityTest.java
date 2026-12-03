@@ -1586,6 +1586,22 @@ class CSharpPrinterParityTest {
         }
         """,
 
+      "memberAttributes", """
+        class Annotated
+        {
+            [IndexerName("Cell")] public int this[int i] => i;
+
+            [Obsolete] ~Annotated() { }
+
+            [Obsolete] public static implicit operator int(Annotated a) => 0;
+
+            void M()
+            {
+                [Obsolete] static T Echo<T>(T value) where T : class => value;
+            }
+        }
+        """,
+
       "types", """
         unsafe class Types
         {
