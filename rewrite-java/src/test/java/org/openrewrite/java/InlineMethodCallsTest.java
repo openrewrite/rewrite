@@ -701,6 +701,102 @@ class InlineMethodCallsTest implements RewriteTest {
     }
 
     @Test
+    void constructorNeedsNoImportOfConstructedClass() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "java.util.ArrayList <constructor>(int)",
+            "this()",
+            null,
+            null,
+            null)),
+          java(
+            """
+              import java.util.ArrayList;
+              import java.util.List;
+
+              class Test {
+                  List<String> list() {
+                      return new ArrayList<>(10);
+                  }
+              }
+              """,
+            """
+              import java.util.ArrayList;
+              import java.util.List;
+
+              class Test {
+                  List<String> list() {
+                      return new ArrayList<>();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void constructorOfNestedClassNeedsNoImportOfOuterClass() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "java.util.AbstractMap$SimpleEntry <constructor>(java.util.Map$Entry)",
+            "this(\"key\", \"value\")",
+            null,
+            null,
+            null)),
+          java(
+            """
+              import java.util.AbstractMap;
+              import java.util.Map;
+
+              class Test {
+                  Map.Entry<String, String> entry(Map.Entry<String, String> other) {
+                      return new AbstractMap.SimpleEntry<>(other);
+                  }
+              }
+              """,
+            """
+              import java.util.AbstractMap;
+              import java.util.Map;
+
+              class Test {
+                  Map.Entry<String, String> entry(Map.Entry<String, String> other) {
+                      return new AbstractMap.SimpleEntry<>("key", "value");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void fullyQualifiedConstructorStaysFullyQualified() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "java.util.ArrayList <constructor>(int)",
+            "this()",
+            null,
+            null,
+            null)),
+          java(
+            """
+              class Test {
+                  Object list() {
+                      return new java.util.ArrayList<String>(10);
+                  }
+              }
+              """,
+            """
+              class Test {
+                  Object list() {
+                      return new java.util.ArrayList<String>();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void parameterNameInStringLiteralNotReplaced() {
         rewriteRun(
           spec -> spec.recipe(new InlineMethodCalls(
