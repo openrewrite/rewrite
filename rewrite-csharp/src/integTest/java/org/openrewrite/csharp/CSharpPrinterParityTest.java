@@ -1117,6 +1117,22 @@ class CSharpPrinterParityTest {
         }
         """,
 
+      "externMembers", """
+        class Handle
+        {
+            [MethodImpl(MethodImplOptions.InternalCall)]
+            public extern Handle(char[]? value);
+            public extern Handle(int length) ;
+            extern ~Handle();
+
+            void M()
+            {
+                [DllImport("native")] static extern int Native(int x);
+                Native(1);
+            }
+        }
+        """,
+
       "statements", STATEMENTS,
 
       "switchStatements", """

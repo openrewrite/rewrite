@@ -1746,7 +1746,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (node.SemicolonToken != default)
         {
-            _cursor = node.SemicolonToken.Span.End;
+            // An extern constructor, as String's are: public extern String(char[]? value);
+            body = SemicolonBody(node.SemicolonToken);
         }
 
         var ctorDecl = new MethodDeclaration(
@@ -1832,7 +1833,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (node.SemicolonToken != default)
         {
-            _cursor = node.SemicolonToken.Span.End;
+            // An extern finalizer: extern ~Handle();
+            body = SemicolonBody(node.SemicolonToken);
         }
 
         var destructor = new MethodDeclaration(
@@ -8623,6 +8625,11 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         else if (node.ExpressionBody != null)
         {
             body = BuildExpressionBodiedBlock(node.ExpressionBody, node.SemicolonToken);
+        }
+        else if (node.SemicolonToken != default)
+        {
+            // An extern local function: [DllImport("lib")] static extern int Native(int x);
+            body = SemicolonBody(node.SemicolonToken);
         }
 
         var localFunction = new MethodDeclaration(
