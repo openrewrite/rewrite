@@ -368,16 +368,19 @@ func (v *referencedPackagesVisitor) VisitFieldAccess(fa *java.FieldAccess, p any
 		var owner string
 		if fa.Name.Element != nil {
 			member := fa.Name.Element
-			if member.FieldType != nil {
-				if fq, ok := member.FieldType.Owner.(java.FullyQualified); ok {
-					owner = fq.GetFullyQualifiedName()
-				}
-			} else if mt, ok := member.Type.(*java.JavaTypeMethod); ok && mt.DeclaringType != nil {
-				owner = mt.DeclaringType.GetFullyQualifiedName()
-			} else if fq, ok := member.Type.(java.FullyQualified); ok {
+			if fq, ok := member.Type.(java.FullyQualified); ok {
 				fqn := fq.GetFullyQualifiedName()
 				if strings.HasSuffix(fqn, "."+member.Name) {
 					owner = strings.TrimSuffix(fqn, "."+member.Name)
+				}
+			}
+			if owner == "" {
+				if member.FieldType != nil {
+					if fq, ok := member.FieldType.Owner.(java.FullyQualified); ok {
+						owner = fq.GetFullyQualifiedName()
+					}
+				} else if mt, ok := member.Type.(*java.JavaTypeMethod); ok && mt.DeclaringType != nil {
+					owner = mt.DeclaringType.GetFullyQualifiedName()
 				}
 			}
 		}

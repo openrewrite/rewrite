@@ -149,6 +149,7 @@ func TestUsesOfMemberAttribution(t *testing.T) {
 			"func f() { renamed.F() }",
 			"var f = renamed.F",
 			"var t renamed.T",
+			"type A struct { renamed.T }",
 			"var v = renamed.V",
 		} {
 			t.Run(use, func(t *testing.T) {
