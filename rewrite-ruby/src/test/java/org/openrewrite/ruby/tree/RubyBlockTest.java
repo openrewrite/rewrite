@@ -18,8 +18,8 @@ package org.openrewrite.ruby.tree;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.openrewrite.java.tree.J;
 import org.openrewrite.java.marker.Semicolon;
+import org.openrewrite.java.tree.J;
 import org.openrewrite.ruby.RubyVisitor;
 import org.openrewrite.test.RewriteTest;
 
@@ -35,11 +35,6 @@ import static org.openrewrite.ruby.Assertions.ruby;
  */
 public class RubyBlockTest implements RewriteTest {
 
-    /**
-     * While Ruby treats multiple statements at the root as one node of their own,
-     * we simply store the statements in a statement list on {@link org.openrewrite.ruby.tree.Rb.CompilationUnit}.
-     * Otherwise, this just doesn't match the syntax we expect of blocks as they can occur elsewhere.
-     */
     @ParameterizedTest
     @ValueSource(strings = {
       "items.each { |arg; local| local = arg; puts local }",
@@ -63,6 +58,11 @@ public class RubyBlockTest implements RewriteTest {
         );
     }
 
+    /**
+     * While Ruby treats multiple statements at the root as one node of their own,
+     * we simply store the statements in a statement list on {@link org.openrewrite.ruby.tree.Rb.CompilationUnit}.
+     * Otherwise, this just doesn't match the syntax we expect of blocks as they can occur elsewhere.
+     */
     @Test
     void topLevelBlock() {
         rewriteRun(

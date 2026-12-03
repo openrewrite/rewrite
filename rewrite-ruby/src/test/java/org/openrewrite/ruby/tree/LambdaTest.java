@@ -18,8 +18,8 @@ package org.openrewrite.ruby.tree;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.openrewrite.java.tree.J;
 import org.openrewrite.java.marker.Semicolon;
+import org.openrewrite.java.tree.J;
 import org.openrewrite.ruby.RubyVisitor;
 import org.openrewrite.test.RewriteTest;
 
