@@ -44,4 +44,49 @@ class ChangePackageInStringLiteralTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void dotsInPackageNameAreLiteral() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackageInStringLiteral("javax.type", "jakarta.type")),
+          java(
+            """
+              class Test {
+                  String ref = "javaxXtype.A";
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void onlyWholePackageNames() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackageInStringLiteral("javax.type", "jakarta.type")),
+          java(
+            """
+              class Test {
+                  String parent = "org.javax.type.A";
+                  String longer = "javax.typeX.A";
+                  String hyphenated = "javax.type-api";
+                  String inner = "javax.type$A";
+                  String pkg = "javax.type";
+                  String sentence = "See javax.type.";
+                  String list = "javax.type.A,javax.type.B";
+              }
+              """,
+            """
+              class Test {
+                  String parent = "org.javax.type.A";
+                  String longer = "javax.typeX.A";
+                  String hyphenated = "javax.type-api";
+                  String inner = "javax.type$A";
+                  String pkg = "jakarta.type";
+                  String sentence = "See jakarta.type.";
+                  String list = "jakarta.type.A,jakarta.type.B";
+              }
+              """
+          )
+        );
+    }
 }
