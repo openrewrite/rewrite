@@ -47,7 +47,8 @@ public class FindDeprecatedClasses extends Recipe {
     Boolean matchInherited;
 
     @Option(displayName = "Ignore deprecated scopes",
-            description = "When a deprecated type is used in a deprecated method or class, ignore it.",
+            description = "When enabled, ignore deprecated types used inside a deprecated class, method, " +
+                          "field or enum constant.",
             required = false)
     @Nullable
     Boolean ignoreDeprecatedScopes;
@@ -76,12 +77,9 @@ public class FindDeprecatedClasses extends Recipe {
                     JavaSourceFile cu = (JavaSourceFile) tree;
                     for (JavaType javaType : cu.getTypesInUse().getTypesInUse()) {
                         JavaType.FullyQualified fqn = TypeUtils.asFullyQualified(javaType);
-                        if (fqn != null && (typeMatcher == null || typeMatcher.matches(fqn))) {
-                            for (JavaType.FullyQualified annotation : fqn.getAnnotations()) {
-                                if (TypeUtils.isOfClassType(annotation, "java.lang.Deprecated")) {
-                                    return SearchResult.found(cu);
-                                }
-                            }
+                        if (fqn != null && (typeMatcher == null || typeMatcher.matches(fqn)) &&
+                            Deprecations.isDeprecated(fqn.getAnnotations())) {
+                            return SearchResult.found(cu);
                         }
                     }
                 }
@@ -116,23 +114,18 @@ public class FindDeprecatedClasses extends Recipe {
             }
 
             private boolean isDeprecatedTypeUse(@Nullable JavaType type) {
-                if (getCursor().firstEnclosing(J.Import.class) != null) {
+                if (getCursor().firstEnclosing(J.Import.class) != null || Deprecations.isInJavadoc(getCursor())) {
                     return false;
                 }
                 JavaType.FullyQualified fqn = TypeUtils.asFullyQualified(type);
-                if (fqn == null || (typeMatcher != null && !typeMatcher.matches(fqn))) {
-                    return false;
-                }
-                for (JavaType.FullyQualified annotation : fqn.getAnnotations()) {
-                    if (TypeUtils.isOfClassType(annotation, "java.lang.Deprecated")) {
-                        return !(Boolean.TRUE.equals(ignoreDeprecatedScopes) && isInDeprecatedScope());
-                    }
-                }
-                return false;
+                return fqn != null &&
+                       (typeMatcher == null || typeMatcher.matches(fqn)) &&
+                       Deprecations.isDeprecated(fqn.getAnnotations()) &&
+                       !(Boolean.TRUE.equals(ignoreDeprecatedScopes) && isInDeprecatedScope());
             }
 
             private boolean isInDeprecatedScope() {
-                return DeprecatedScopes.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class));
+                return Deprecations.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class));
             }
 
             // A type expression is visited both as a `J.FieldAccess` and as a type name

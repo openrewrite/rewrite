@@ -368,4 +368,44 @@ class FindDeprecatedMethodsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void javadocReferenceIsNotAUse() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  /**
+                   * See {@link Thread#stop} and {@link Thread#stop()}.
+                   */
+                  void test() {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void deprecatedLocalVariableOrParameterIsNotADeprecatedScope() {
+        rewriteRun(
+          spec -> spec.recipe(new FindDeprecatedMethods(null, true)),
+          java(
+            """
+              class Test {
+                  void test(@Deprecated Runnable r) {
+                      @Deprecated Integer i = new Integer(1);
+                  }
+              }
+              """,
+            """
+              class Test {
+                  void test(@Deprecated Runnable r) {
+                      @Deprecated Integer i = /*~~>*/new Integer(1);
+                  }
+              }
+              """
+          )
+        );
+    }
 }

@@ -41,7 +41,8 @@ public class FindDeprecatedMethods extends Recipe {
     String methodPattern;
 
     @Option(displayName = "Ignore deprecated scopes",
-            description = "When set to `true` deprecated methods used within deprecated methods or classes will be ignored.",
+            description = "When enabled, ignore deprecated methods used inside a deprecated class, method, " +
+                          "field or enum constant.",
             required = false)
     @Nullable
     Boolean ignoreDeprecatedScopes;
@@ -83,12 +84,9 @@ public class FindDeprecatedMethods extends Recipe {
                 if (tree instanceof JavaSourceFile) {
                     JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
                     for (JavaType.Method method : cu.getTypesInUse().getUsedMethods()) {
-                        if (methodMatcher == null || methodMatcher.matches(method)) {
-                            for (JavaType.FullyQualified annotation : method.getAnnotations()) {
-                                if (TypeUtils.isOfClassType(annotation, "java.lang.Deprecated")) {
-                                    return SearchResult.found(cu);
-                                }
-                            }
+                        if ((methodMatcher == null || methodMatcher.matches(method)) &&
+                            Deprecations.isDeprecated(method.getAnnotations())) {
+                            return SearchResult.found(cu);
                         }
                     }
                 }
@@ -135,9 +133,9 @@ public class FindDeprecatedMethods extends Recipe {
 
             private boolean isDeprecatedUse(MethodCall call) {
                 JavaType.Method methodType = call.getMethodType();
-                return methodType != null &&
+                return methodType != null && !Deprecations.isInJavadoc(getCursor()) &&
                        (methodMatcher == null || methodMatcher.matches(methodType)) &&
-                       isDeprecated(methodType) &&
+                       Deprecations.isDeprecated(methodType.getAnnotations()) &&
                        !(Boolean.TRUE.equals(ignoreDeprecatedScopes) && isInDeprecatedScope());
             }
 
@@ -158,17 +156,8 @@ public class FindDeprecatedMethods extends Recipe {
                 }
             }
 
-            private boolean isDeprecated(JavaType.Method methodType) {
-                for (JavaType.FullyQualified annotation : methodType.getAnnotations()) {
-                    if (TypeUtils.isOfClassType(annotation, "java.lang.Deprecated")) {
-                        return true;
-                    }
-                }
-                return false;
-            }
-
             private boolean isInDeprecatedScope() {
-                return DeprecatedScopes.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class));
+                return Deprecations.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class));
             }
         });
     }

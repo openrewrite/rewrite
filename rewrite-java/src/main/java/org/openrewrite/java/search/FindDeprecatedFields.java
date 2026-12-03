@@ -25,7 +25,6 @@ import org.openrewrite.java.service.AnnotationService;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
-import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.SearchResult;
 
 import static java.util.Objects.requireNonNull;
@@ -48,7 +47,8 @@ public class FindDeprecatedFields extends Recipe {
     Boolean matchInherited;
 
     @Option(displayName = "Ignore deprecated scopes",
-            description = "When a deprecated method is used in a deprecated method or class, ignore it.",
+            description = "When enabled, ignore deprecated fields used inside a deprecated class, method, " +
+                          "field or enum constant.",
             required = false)
     @Nullable
     Boolean ignoreDeprecatedScopes;
@@ -76,12 +76,9 @@ public class FindDeprecatedFields extends Recipe {
                 if (tree instanceof JavaSourceFile) {
                     JavaSourceFile cu = (JavaSourceFile) requireNonNull(tree);
                     for (JavaType.Variable variable : cu.getTypesInUse().getVariables()) {
-                        if (typeMatcher == null || typeMatcher.matches(variable.getOwner())) {
-                            for (JavaType.FullyQualified annotation : variable.getAnnotations()) {
-                                if (TypeUtils.isOfClassType(annotation, "java.lang.Deprecated")) {
-                                    return SearchResult.found(cu);
-                                }
-                            }
+                        if ((typeMatcher == null || typeMatcher.matches(variable.getOwner())) &&
+                            Deprecations.isDeprecated(variable.getAnnotations())) {
+                            return SearchResult.found(cu);
                         }
                     }
                 }
@@ -92,26 +89,15 @@ public class FindDeprecatedFields extends Recipe {
             public J.Identifier visitIdentifier(J.Identifier identifier, ExecutionContext ctx) {
                 J.Identifier i = super.visitIdentifier(identifier, ctx);
                 JavaType.Variable varType = identifier.getFieldType();
-                if (varType != null && !isLocalVariableOrParameter(varType) && !isDeclaredName(identifier) &&
-                    (typeMatcher == null || typeMatcher.matches(varType.getOwner()))) {
-                    for (JavaType.FullyQualified annotation : varType.getAnnotations()) {
-                        if (TypeUtils.isOfClassType(annotation, "java.lang.Deprecated")) {
-                            if (Boolean.TRUE.equals(ignoreDeprecatedScopes) &&
-                                DeprecatedScopes.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class))) {
-                                return i;
-                            }
-
-                            i = SearchResult.found(i);
-                        }
-                    }
+                if (varType != null && !Deprecations.isLocalVariableOrParameter(varType) &&
+                    !isDeclaredName(identifier) &&
+                    (typeMatcher == null || typeMatcher.matches(varType.getOwner())) &&
+                    Deprecations.isDeprecated(varType.getAnnotations()) &&
+                    !(Boolean.TRUE.equals(ignoreDeprecatedScopes) &&
+                      Deprecations.isWithinDeprecatedScope(getCursor(), service(AnnotationService.class)))) {
+                    return SearchResult.found(i);
                 }
-
                 return i;
-            }
-
-            // javac ignores `@Deprecated` on local variables and parameters
-            private boolean isLocalVariableOrParameter(JavaType.Variable variable) {
-                return variable.getOwner() instanceof JavaType.Method;
             }
 
             private boolean isDeclaredName(J.Identifier identifier) {

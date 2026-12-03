@@ -251,4 +251,23 @@ class FindDeprecatedClassesTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void javadocReferenceIsNotAUse() {
+        rewriteRun(
+          spec -> spec.recipe(new FindDeprecatedClasses(null, null, null)),
+          java(
+            """
+              import org.old.types.D;
+              class Test {
+                  /**
+                   * See {@link D} and {@link org.old.types.D}.
+                   */
+                  void test() {
+                  }
+              }
+              """
+          )
+        );
+    }
 }
