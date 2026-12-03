@@ -1853,15 +1853,18 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
 
     private JContainer<J> blockParameters(Nodes.Node parameters) {
         Space before = whitespace();
-        boolean pipes = source.charAt(cursor) == '|';
-        skip(pipes ? "|" : "(");
+        String closing = skip("|") ? "|" : skip("(") ? ")" : null;
         List<Nodes.Node> params = new ArrayList<>();
+        int firstLocal = -1;
         if (parameters instanceof Nodes.BlockParametersNode) {
             Nodes.BlockParametersNode block = (Nodes.BlockParametersNode) parameters;
             if (block.parameters != null) {
                 collectParameters(block.parameters, params);
             }
-            addAll(params, block.locals);
+            if (block.locals.length > 0) {
+                firstLocal = params.size();
+                addAll(params, block.locals);
+            }
         } else if (parameters instanceof Nodes.ParametersNode) {
             collectParameters((Nodes.ParametersNode) parameters, params);
         } else {
@@ -1870,14 +1873,25 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
 
         AtomicReference<Markers> markers = new AtomicReference<>(Markers.EMPTY);
         List<JRightPadded<J>> mapped = new ArrayList<>(params.size());
+        // `|; local|` has no argument before its local-variable separator. An
+        // empty parameter retains that separator without inventing an argument.
+        if (firstLocal == 0) {
+            mapped.add(padRight((J) new J.Empty(randomId(), EMPTY, Markers.EMPTY), sourceBefore(";"))
+                    .withMarkers(Markers.EMPTY.add(new Semicolon(randomId()))));
+        }
         for (int i = 0; i < params.size(); i++) {
             J param = parameter(params.get(i));
-            mapped.add(padRight(param, i == params.size() - 1 ?
-                    maybeTrailingComma(markers, pipes ? "|" : ")") : sourceBefore(",")));
+            if (i + 1 == firstLocal) {
+                mapped.add(padRight(param, sourceBefore(";"))
+                        .withMarkers(Markers.EMPTY.add(new Semicolon(randomId()))));
+            } else {
+                mapped.add(padRight(param, i == params.size() - 1 ?
+                        maybeTrailingComma(markers, closing) : sourceBefore(",")));
+            }
         }
         if (mapped.isEmpty()) {
             mapped = singletonList(padRight((J) new J.Empty(randomId(), EMPTY, Markers.EMPTY),
-                    sourceBefore(pipes ? "|" : ")")));
+                    closing == null ? EMPTY : sourceBefore(closing)));
         }
         return JContainer.build(before, mapped, markers.get());
     }
@@ -1889,6 +1903,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
         boolean writesParameters = writesParameters(node.parameters);
         // with no parameters there is nothing to hold the space before the body, so the body keeps it
         Space parametersPrefix = writesParameters ? whitespace() : EMPTY;
+        boolean parenthesized = writesParameters && source.startsWith("(", cursor);
         List<JRightPadded<J>> params = writesParameters ?
                 blockParameters(requireNonNull(node.parameters)).getPadding().getElements() : emptyList();
 
@@ -1904,7 +1919,7 @@ public class RubyParserVisitor extends AbstractNodeVisitor<J> {
                 randomId(),
                 prefix,
                 Markers.EMPTY,
-                new J.Lambda.Parameters(randomId(), parametersPrefix, Markers.EMPTY, true, params),
+                new J.Lambda.Parameters(randomId(), parametersPrefix, Markers.EMPTY, parenthesized, params),
                 EMPTY,
                 body,
                 null

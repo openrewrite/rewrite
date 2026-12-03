@@ -782,7 +782,7 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             visit(node.getElement(), p);
             visitSpace(node.getAfter(), location.getAfterLocation(), p);
             visitMarkers(node.getMarkers(), p);
-            if (i < nodes.size() - 1) {
+            if (i < nodes.size() - 1 && !node.getMarkers().findFirst(Semicolon.class).isPresent()) {
                 p.append(suffixBetween);
             } else {
                 for (Marker m : node.getMarkers().getMarkers()) {
@@ -1182,10 +1182,22 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             p.append("->");
             if (!lambda.getParameters().getParameters().isEmpty()) {
                 beforeSyntax(lambda.getParameters(), Space.Location.LAMBDA_PARAMETERS_PREFIX, p);
-                p.append("(");
-                visitRightPadded(lambda.getParameters().getPadding().getParams(),
-                        JRightPadded.Location.LAMBDA_PARAM, ",", p);
-                p.append(")");
+                if (lambda.getParameters().isParenthesized()) {
+                    p.append("(");
+                }
+                List<JRightPadded<J>> params = lambda.getParameters().getPadding().getParams();
+                for (int i = 0; i < params.size(); i++) {
+                    JRightPadded<J> param = params.get(i);
+                    visit(param.getElement(), p);
+                    visitSpace(param.getAfter(), JRightPadded.Location.LAMBDA_PARAM.getAfterLocation(), p);
+                    visitMarkers(param.getMarkers(), p);
+                    if (i < params.size() - 1 && !param.getMarkers().findFirst(Semicolon.class).isPresent()) {
+                        p.append(',');
+                    }
+                }
+                if (lambda.getParameters().isParenthesized()) {
+                    p.append(")");
+                }
                 afterSyntax(lambda.getParameters(), p);
             }
             J.Block body = (J.Block) lambda.getBody();
