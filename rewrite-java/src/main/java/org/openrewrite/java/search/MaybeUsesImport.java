@@ -85,7 +85,11 @@ public class MaybeUsesImport<P> extends JavaIsoVisitor<P> {
             }
 
             J.FieldAccess fa = (J.FieldAccess) expr;
-            if (Character.isLowerCase(fa.getSimpleName().charAt(0))) {
+            String simpleName = fa.getSimpleName();
+            if (simpleName.isEmpty()) {
+                return false;
+            }
+            if (Character.isLowerCase(simpleName.charAt(0))) {
                 return fa == i.getQualid() && i.isStatic();
             }
             expr = fa.getTarget();
