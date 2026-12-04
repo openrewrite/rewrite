@@ -28,7 +28,6 @@ import org.openrewrite.Incubating;
 import org.openrewrite.Tree;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaIsoVisitor;
-import org.openrewrite.java.service.ScopeService;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.trait.Trait;
@@ -38,9 +37,7 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
- * One lexical scope of the tree, asked about the names visible from a position inside it. The binding rules
- * come from the source file's {@link ScopeService}, so the same questions work for every language built on {@link J}
- * that supplies one.
+ * One lexical scope of the tree, asked about the names visible from a position inside it, by Java's binding rules.
  * <p>
  * Which question to ask:
  * <ul>
@@ -72,14 +69,13 @@ import java.util.stream.Stream;
  * at hand asks them only where it cannot.
  *
  * @deprecated Scope and binding analysis is moving to {@code rewrite-program-analysis}, which can answer these
- * questions more fully. Do not build new recipes or language services on this class.
+ * questions more fully. Do not build new recipes on this class.
  */
 @Deprecated
 @Incubating(since = "8.113.0")
 @Value
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class Scope implements Trait<J> {
-    private static final String SERVICE = ScopeService.class.getName();
     private static final String BINDINGS = Scope.class.getName() + ".bindings";
     private static final String REFERENCES = Scope.class.getName() + ".references";
     private static final String SPELLED = Scope.class.getName() + ".spelled";
@@ -96,32 +92,29 @@ public class Scope implements Trait<J> {
     @With
     Cursor position;
 
-    /**
-     * The rules of the language of the source file the scope is in.
-     */
     @Getter(AccessLevel.NONE)
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
-    ScopeService service;
+    JavaScopeRules rules;
 
     /**
      * The innermost scope holding the position.
      */
     public static Scope at(Cursor position) {
-        ScopeService service = service(position);
-        Cursor scope = enclosingScope(service, position);
+        JavaScopeRules rules = JavaScopeRules.INSTANCE;
+        Cursor scope = enclosingScope(rules, position);
         if (scope == null) {
             throw new IllegalArgumentException("No scope encloses the cursor");
         }
-        return new Scope(scope, position, service);
+        return new Scope(scope, position, rules);
     }
 
     /**
      * The scope around this one, asked from the same position.
      */
     public Optional<Scope> enclosing() {
-        Cursor scope = cursor.getParent() == null ? null : enclosingScope(service, cursor.getParent());
-        return scope == null ? Optional.empty() : Optional.of(new Scope(scope, position, service));
+        Cursor scope = cursor.getParent() == null ? null : enclosingScope(rules, cursor.getParent());
+        return scope == null ? Optional.empty() : Optional.of(new Scope(scope, position, rules));
     }
 
     /**
@@ -132,7 +125,7 @@ public class Scope implements Trait<J> {
         Map<Object, List<Binding>> bindings = perSourceFile(cursor).computeMessageIfAbsent(BINDINGS, k -> new IdentityHashMap<>());
         List<Binding> own = bindings.get(cursor.getValue());
         if (own == null) {
-            own = service.bindings(cursor);
+            own = rules.bindings(cursor);
             bindings.put(cursor.getValue(), own);
         }
         return own;
@@ -147,7 +140,7 @@ public class Scope implements Trait<J> {
         List<Binding> visible = new ArrayList<>();
         for (Scope scope = this; scope != null; scope = scope.enclosing().orElse(null)) {
             for (Binding binding : scope.getBindings()) {
-                if (service.isVisibleAt(binding, position) && seen.add(binding.getNamespace() + " " + binding.getName())) {
+                if (rules.isVisibleAt(binding, position) && seen.add(binding.getNamespace() + " " + binding.getName())) {
                     visible.add(binding);
                 }
             }
@@ -171,7 +164,7 @@ public class Scope implements Trait<J> {
         for (Scope scope = this; scope != null; scope = scope.enclosing().orElse(null)) {
             for (Binding binding : scope.getBindings()) {
                 if (binding.getNamespace() == namespace && binding.getName().equals(name) &&
-                    service.isVisibleAt(binding, position)) {
+                    rules.isVisibleAt(binding, position)) {
                     return Optional.of(binding);
                 }
             }
@@ -183,14 +176,13 @@ public class Scope implements Trait<J> {
      * Whether a binding is in scope at the position.
      */
     public boolean isVisible(Binding binding) {
-        return service.isVisibleAt(binding, position);
+        return rules.isVisibleAt(binding, position);
     }
 
     /**
      * Whether an identifier written at the position could refer to the binding by its simple name, in code the
      * language accepts. It could not where another binding shadows this one, where an instance member or a class's
-     * type parameter is named from a {@link ScopeService#isStaticContext(Cursor) static context}, where the
-     * member is {@link ScopeService#isUsedBeforeInitialized(Binding, Cursor) used before it is initialized},
+     * type parameter is named from a static context, where the member is used before it is initialized,
      * or where a local that is not effectively final is read from inside a lambda or a class body. Whether a local
      * declared without an initializer has been assigned by then is not checked.
      */
@@ -210,7 +202,7 @@ public class Scope implements Trait<J> {
                                 binding.cursor.getParentTreeCursor().getValue() instanceof J.TypeParameter;
         boolean needsInstance = (scopeTree instanceof J.ClassDeclaration || scopeTree instanceof J.NewClass) &&
                                 (binding.namespace == Namespace.TYPE ? typeParameter : !isStatic(binding));
-        return !service.isUsedBeforeInitialized(binding, position) &&
+        return !rules.isUsedBeforeInitialized(binding, position) &&
                (!needsInstance || hasInstanceOf(binding.scope, !typeParameter));
     }
 
@@ -223,7 +215,7 @@ public class Scope implements Trait<J> {
         boolean captured = false;
         for (Cursor c = position; c != null && !isTree(c, local.scope); c = c.getParent()) {
             Object tree = c.getValue();
-            if (tree instanceof J.ClassDeclaration && service.isStaticContext(c)) {
+            if (tree instanceof J.ClassDeclaration && rules.isStaticContext(c)) {
                 return false;
             }
             captured |= tree instanceof J.Lambda || tree instanceof J.ClassDeclaration ||
@@ -241,7 +233,7 @@ public class Scope implements Trait<J> {
         boolean constructorCall = false;
         for (Cursor c = position; c != null && !isTree(c, classScope); c = c.getParent()) {
             Object tree = c.getValue();
-            if (service.isStaticContext(c)) {
+            if (rules.isStaticContext(c)) {
                 return false;
             } else if (tree instanceof J.ClassDeclaration) {
                 constructorCall = false;
@@ -268,7 +260,7 @@ public class Scope implements Trait<J> {
 
     /**
      * Whether the member needs no instance of the class binding it, going by its attributed flags or by a static
-     * context between its declaration and that class. A Kotlin companion object is such a context for its members.
+     * context between its declaration and that class.
      */
     private static boolean isStatic(Binding member) {
         if (member.type instanceof JavaType.Variable && ((JavaType.Variable) member.type).hasFlags(Flag.Static) ||
@@ -277,7 +269,7 @@ public class Scope implements Trait<J> {
         }
         if (member.getTree() instanceof J.Identifier) {
             for (Cursor c = member.cursor.getParent(); c != null && !isTree(c, member.scope); c = c.getParent()) {
-                if (member.service.isStaticContext(c)) {
+                if (member.rules.isStaticContext(c)) {
                     return true;
                 }
             }
@@ -300,7 +292,7 @@ public class Scope implements Trait<J> {
             inScope = namesSpelledWithin(cursor);
             spelled.put(cursor.getValue(), inScope);
         }
-        if (service.isReserved(name) || inScope.contains(name)) {
+        if (rules.isReserved(name) || inScope.contains(name)) {
             return false;
         }
         for (Binding binding : getBindings()) {
@@ -405,7 +397,7 @@ public class Scope implements Trait<J> {
         }
         Cursor around = position.getParentTreeCursor();
         Scope destination = at(around).withPosition(position);
-        Cursor into = enclosingScope(service, holder);
+        Cursor into = enclosingScope(rules, holder);
         if (into == null) {
             return false;
         }
@@ -418,11 +410,11 @@ public class Scope implements Trait<J> {
             Binding met = destination.lookup(binding.name, binding.namespace).orElse(null);
             // The class body is looked for from the block, since the statement at the position may itself be a class
             if (met != null && (met.scope.<J>getValue().getId().equals(into.<J>getValue().getId()) ||
-                                met.isLocal() && !service.localMayShadowLocal() && !crossesClassBody(around, met.scope))) {
+                                met.isLocal() && !rules.localMayShadowLocal() && !crossesClassBody(around, met.scope))) {
                 return false;
             }
         }
-        if (!service.localMayShadowLocal() && crossesClassBody(cursor, into)) {
+        if (!rules.localMayShadowLocal() && crossesClassBody(cursor, into)) {
             // Inside the class body a local at any depth could shadow one outside it, which it cannot once moved.
             // One declared in a class body deeper still is refused too, though it could stay.
             for (Binding nested : (Iterable<Binding>) declaredWithin(cursor)::iterator) {
@@ -633,17 +625,17 @@ public class Scope implements Trait<J> {
     public static Stream<Binding> declaredWithin(Cursor region) {
         // Read from the region's own tree, which may be an edited copy its ancestors do not hold yet.
         J regionTree = region.getValue();
-        ScopeService service = service(region);
+        JavaScopeRules rules = JavaScopeRules.INSTANCE;
         Map<UUID, Binding> byIdentifier = new HashMap<>();
         List<Binding> onStatements = new ArrayList<>();
         new JavaIsoVisitor<Integer>() {
             @Override
             public @Nullable J preVisit(J tree, Integer p) {
-                boolean scope = service.isScope(getCursor());
+                boolean scope = rules.isScope(getCursor());
                 if (tree == regionTree || scope) {
                     List<Binding> bindings = scope ?
-                            new Scope(getCursor(), getCursor(), service).getBindings() :
-                            service.bindings(getCursor());
+                            new Scope(getCursor(), getCursor(), rules).getBindings() :
+                            rules.bindings(getCursor());
                     for (Binding binding : bindings) {
                         J anchor = binding.getTree();
                         if (anchor instanceof J.Identifier) {
@@ -695,14 +687,14 @@ public class Scope implements Trait<J> {
      */
     private static Stream<Binding> referenced(Cursor region, @Nullable Set<String> names) {
         J regionTree = region.getValue();
-        ScopeService service = service(region);
+        JavaScopeRules rules = JavaScopeRules.INSTANCE;
         Set<String> seen = new HashSet<>();
         List<Binding> read = new ArrayList<>();
         new JavaIsoVisitor<List<Binding>>() {
             @Override
             public J.Identifier visitIdentifier(J.Identifier identifier, List<Binding> found) {
                 Namespace namespace = names == null || names.contains(identifier.getSimpleName()) ?
-                        service.namespaceOf(getCursor()) : null;
+                        rules.namespaceOf(getCursor()) : null;
                 if (namespace != null) {
                     at(getCursor()).lookup(identifier.getSimpleName(), namespace)
                             .filter(binding -> !isUnder(binding.getCursor(), regionTree))
@@ -748,9 +740,9 @@ public class Scope implements Trait<J> {
         return cursor;
     }
 
-    private static @Nullable Cursor enclosingScope(ScopeService service, Cursor from) {
+    private static @Nullable Cursor enclosingScope(JavaScopeRules rules, Cursor from) {
         for (Cursor c = from; c != null; c = c.getParent()) {
-            if (c.getValue() instanceof J && service.isScope(c)) {
+            if (c.getValue() instanceof J && rules.isScope(c)) {
                 return c;
             }
         }
@@ -807,37 +799,6 @@ public class Scope implements Trait<J> {
     }
 
     /**
-     * The scope service of the source file above the cursor, looked up once per traversal of that file. A recipe
-     * that asks the service itself, as whether a statement {@link ScopeService#completesNormally completes
-     * normally}, gets it here, since a source file class from a release without the service refuses it and this
-     * then gives Java's rules.
-     */
-    public static ScopeService service(Cursor cursor) {
-        for (Cursor c = cursor; c != null; c = c.getParent()) {
-            if (c.getValue() instanceof JavaSourceFile) {
-                JavaSourceFile sourceFile = c.getValue();
-                return c.computeMessageIfAbsent(SERVICE, k -> serviceOf(sourceFile));
-            }
-        }
-        return new ScopeService();
-    }
-
-    /**
-     * The source file's own service, or Java's rules where the source file's class comes from a release that does
-     * not know the service and refuses it.
-     */
-    private static ScopeService serviceOf(JavaSourceFile sourceFile) {
-        try {
-            return sourceFile.service(ScopeService.class);
-        } catch (RuntimeException e) {
-            if (e instanceof UnsupportedOperationException || e.getCause() instanceof UnsupportedOperationException) {
-                return new ScopeService();
-            }
-            throw e;
-        }
-    }
-
-    /**
      * Every identifier under the region's tree, grouped by name in one walk.
      */
     private static References referencesWithin(Cursor region) {
@@ -849,7 +810,7 @@ public class Scope implements Trait<J> {
                 return identifier;
             }
         }.visit(region.getValue(), 0, region.getParentOrThrow());
-        return new References(service(region), byName);
+        return new References(JavaScopeRules.INSTANCE, byName);
     }
 
     /**
@@ -858,7 +819,7 @@ public class Scope implements Trait<J> {
      */
     @Value
     private static class References {
-        ScopeService service;
+        JavaScopeRules rules;
 
         @Getter(AccessLevel.NONE)
         Map<String, List<Cursor>> identifiers;
@@ -911,7 +872,7 @@ public class Scope implements Trait<J> {
         }
 
         private @Nullable Reference resolve(String name, Cursor identifier) {
-            Namespace namespace = service.namespaceOf(identifier);
+            Namespace namespace = rules.namespaceOf(identifier);
             Binding binding = null;
             if (namespace != null) {
                 binding = at(identifier).lookup(name, namespace).orElse(null);
@@ -987,6 +948,7 @@ public class Scope implements Trait<J> {
      */
     @Incubating(since = "8.113.0")
     @Value
+    @AllArgsConstructor(access = AccessLevel.PACKAGE)
     public static class Binding implements Trait<J> {
         Cursor cursor;
         String name;
@@ -1003,15 +965,12 @@ public class Scope implements Trait<J> {
         @Nullable
         JavaType type;
 
-        /**
-         * The service that made the binding, whose rules its scope goes by.
-         */
         @Getter(AccessLevel.NONE)
         @ToString.Exclude
-        ScopeService service;
+        JavaScopeRules rules;
 
         public Scope getScope() {
-            return new Scope(scope, scope, service);
+            return new Scope(scope, scope, rules);
         }
 
         /**
@@ -1118,7 +1077,7 @@ public class Scope implements Trait<J> {
                 }
             }
             for (Cursor reference : (Iterable<Cursor>) references()::iterator) {
-                if (service.namespaceOf(reference) != null &&
+                if (rules.namespaceOf(reference) != null &&
                     at(reference).lookup(newName, namespace).filter(nearer -> isUnder(nearer.scope, scope.getValue())).isPresent()) {
                     return false;
                 }
@@ -1127,8 +1086,8 @@ public class Scope implements Trait<J> {
             new JavaIsoVisitor<Integer>() {
                 @Override
                 public J.Identifier visitIdentifier(J.Identifier identifier, Integer p) {
-                    if (safe[0] && identifier.getSimpleName().equals(newName) && service.namespaceOf(getCursor()) == namespace &&
-                        service.isVisibleAt(Binding.this, getCursor()) &&
+                    if (safe[0] && identifier.getSimpleName().equals(newName) && rules.namespaceOf(getCursor()) == namespace &&
+                        rules.isVisibleAt(Binding.this, getCursor()) &&
                         !at(getCursor()).lookup(newName, namespace).filter(read -> isUnder(read.scope, scope.getValue())).isPresent()) {
                         safe[0] = false;
                     }
@@ -1138,7 +1097,7 @@ public class Scope implements Trait<J> {
             if (!safe[0]) {
                 return false;
             }
-            if (namespace == Namespace.VARIABLE && isLocal() && !service.localMayShadowLocal()) {
+            if (namespace == Namespace.VARIABLE && isLocal() && !rules.localMayShadowLocal()) {
                 // A local may not share its name with a local declared inside its scope or visible where it is
                 // declared, unless a class body lies between the two
                 return !at(cursor).lookup(newName).filter(outer -> outer.isLocal() && !crossesClassBody(cursor, outer.scope)).isPresent() &&
@@ -1391,11 +1350,11 @@ public class Scope implements Trait<J> {
          * The binding an identifier declares, looked for in each scope around the cursor.
          */
         private static @Nullable Binding declaredBy(Cursor from, J.Identifier identifier) {
-            ScopeService service = service(from);
-            for (Cursor scope = enclosingScope(service, from);
+            JavaScopeRules rules = JavaScopeRules.INSTANCE;
+            for (Cursor scope = enclosingScope(rules, from);
                  scope != null;
-                 scope = scope.getParent() == null ? null : enclosingScope(service, scope.getParent())) {
-                for (Binding binding : new Scope(scope, scope, service).getBindings()) {
+                 scope = scope.getParent() == null ? null : enclosingScope(rules, scope.getParent())) {
+                for (Binding binding : new Scope(scope, scope, rules).getBindings()) {
                     if (binding.getTree() instanceof J.Identifier && binding.getTree().getId().equals(identifier.getId())) {
                         return binding;
                     }

@@ -187,7 +187,7 @@ public class VariableAccess implements Trait<J.Identifier> {
             }
 
             // Without attribution, the identifier's position decides, under the source file's own language rules.
-            return Scope.service(cursor).namespaceOf(cursor) == Scope.Namespace.VARIABLE ? checkFilters(cursor) : null;
+            return JavaScopeRules.INSTANCE.namespaceOf(cursor) == Scope.Namespace.VARIABLE ? checkFilters(cursor) : null;
         }
 
         private @Nullable VariableAccess checkFilters(Cursor cursor) {

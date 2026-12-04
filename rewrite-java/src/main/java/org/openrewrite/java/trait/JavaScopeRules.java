@@ -13,14 +13,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.openrewrite.java.service;
+package org.openrewrite.java.trait;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
-import org.openrewrite.Incubating;
 import org.openrewrite.Tree;
 import org.openrewrite.java.JavaIsoVisitor;
-import org.openrewrite.java.trait.Scope;
 import org.openrewrite.java.tree.*;
 
 import javax.lang.model.SourceVersion;
@@ -29,15 +27,18 @@ import java.util.function.Function;
 import java.util.function.ToLongFunction;
 
 /**
- * The name binding rules of one language, which {@link Scope} asks through the source file. This class holds
- * Java's rules, and a language built on {@link J} with rules of its own overrides it.
- *
- * @deprecated Along with {@link Scope}, scope and binding analysis is moving to {@code rewrite-program-analysis}.
- * Do not add overrides for further languages.
+ * Java's name binding rules, which {@link Scope} asks.
+ * <p>
+ * The name keeps this class out of the {@code org.openrewrite.java.trait.Scope} prefix that
+ * {@code RecipeClassLoader} delegates to the host. A recipe that loads {@link VariableAccess} itself then loads
+ * these rules alongside it, which it could not read package-privately across class loaders.
  */
 @Deprecated
-@Incubating(since = "8.113.0")
-public class ScopeService {
+final class JavaScopeRules {
+    static final JavaScopeRules INSTANCE = new JavaScopeRules();
+
+    private JavaScopeRules() {
+    }
 
     /**
      * Whether the tree at the cursor opens a scope. A class body is not a scope. Its class is, since members are
