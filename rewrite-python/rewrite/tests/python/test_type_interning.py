@@ -19,6 +19,7 @@ from enum import Enum
 import pytest
 
 from rewrite.java import JavaType
+from rewrite.python.visitor import PythonVisitor
 from rewrite.rpc import server
 
 requires_ty_types_cli = pytest.mark.skipif(
@@ -178,3 +179,45 @@ def test_a_class_defined_in_one_file_and_used_in_another_is_one_object(tmp_path)
     in_definition = shared_class('common.py')
     assert in_definition, "common.Shared was not attributed in its own module"
     assert in_definition == shared_class('mod0.py') == shared_class('mod1.py')
+
+
+def _invocation_types(tmp_path, sources, name):
+    """The method type of every call to ``name`` in a parsed project, in source order."""
+    for file_name, source in sources.items():
+        (tmp_path / file_name).write_text(source)
+    results = server.handle_parse_project(
+        {'projectPath': str(tmp_path), 'relativeTo': str(tmp_path)})
+
+    found = []
+
+    class Collect(PythonVisitor):
+        def visit_method_invocation(self, method, p):
+            if method.name.simple_name == name:
+                found.append(method.method_type)
+            return super().visit_method_invocation(method, p)
+
+    for result in sorted(results, key=lambda r: r['sourcePath']):
+        Collect().visit(server.local_objects[result['id']], None)
+    return found
+
+
+@requires_ty_types_cli
+def test_calls_to_one_method_share_its_method_type_across_files(tmp_path):
+    source = 'a = "x".zfill(4)\nb = "y".zfill(4)\n'
+    types = _invocation_types(tmp_path, {'a_mod.py': source, 'b_mod.py': source}, 'zfill')
+
+    assert len(types) == 4
+    assert types[0] is not None
+    assert all(t is types[0] for t in types)
+
+
+@requires_ty_types_cli
+def test_two_instantiations_of_a_generic_function_keep_their_own_method_types(tmp_path):
+    source = ('from typing import TypeVar\n'
+              'T = TypeVar("T")\n\n\n'
+              'def first(xs: list[T]) -> T:\n    return xs[0]\n\n\n'
+              'a = first([1])\nb = first(["a"])\n')
+    ints, strs = _invocation_types(tmp_path, {'m.py': source}, 'first')
+
+    assert ints.return_type is not strs.return_type
+    assert ints is not strs
