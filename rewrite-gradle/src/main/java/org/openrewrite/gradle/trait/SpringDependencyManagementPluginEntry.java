@@ -63,7 +63,6 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
 
     public SpringDependencyManagementPluginEntry withGroupArtifactVersion(DependencyMatcher matcher, @Nullable String newGroup, @Nullable String newArtifact, @Nullable String newVersion, @Nullable String versionPattern, MavenMetadataFailures metadataFailures, ExecutionContext ctx) {
         GradleProject gradleProject = getGradleProject();
-        // Renaming the coordinates would leave the variable at the old artifact's version
         if (gradleProject == null || getVersionVariable() != null) {
             return this;
         }
@@ -98,7 +97,6 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
 
     private static @Nullable String extractVersionVariable(J.MethodInvocation m, Cursor cursor) {
         List<Expression> arguments = m.getArguments();
-        // Named as GradleDependency names them, so both are seen sharing a variable; mavenBom keeps its old names
         boolean entry = !"mavenBom".equals(m.getSimpleName());
         Expression arg = arguments.get(0);
         // Handle Groovy GString: "group:artifact:$version" or "group:artifact:${...}"
@@ -120,7 +118,6 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
             }
         }
 
-        // Handle Groovy map notation: group: 'group', name: 'artifact', version: version
         List<? extends Expression> mapEntries = arg instanceof G.MapLiteral ?
                 ((G.MapLiteral) arg).getElements() : arguments;
         for (Expression mapEntry : mapEntries) {
@@ -167,7 +164,6 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
         return null;
     }
 
-    // An entry at the build's own version manages one of the build's own modules
     private static @Nullable String entryVariable(@Nullable String name, boolean entry) {
         return entry && VERSION.equals(name) ? null : name;
     }
@@ -318,7 +314,6 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
             List<String> entries = new JavaIsoVisitor<List<String>>() {
                 @Override
                 public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, List<String> entries) {
-                    // `entry 'name'`, or `entry('name') { exclude … }` with the closure as a second argument
                     if ("entry".equals(method.getSimpleName()) && !method.getArguments().isEmpty()) {
                         Expression argument = method.getArguments().get(0);
                         if (argument instanceof J.Literal) {

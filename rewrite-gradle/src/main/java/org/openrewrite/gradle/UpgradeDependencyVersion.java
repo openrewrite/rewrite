@@ -324,7 +324,6 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                             });
                         });
 
-                // Unfiltered, so that untargeted entries are vetted as sharers of a version variable too
                 new SpringDependencyManagementPluginEntry.Matcher()
                         .get(getCursor())
                         .ifPresent(entry -> scanSpringDependencyManagementEntry(entry, ctx));
@@ -374,12 +373,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             private void scanSpringDependencyManagementEntry(SpringDependencyManagementPluginEntry entry, ExecutionContext ctx) {
                 String entryGroup = entry.getGroup();
                 String versionVar = entry.getVersionVariable();
-                // A literal version is shared by every artifact of a dependencySet
                 if (versionVar == null &&
                         !entry.getArtifacts().stream().allMatch(artifact -> shouldResolveVersion(entryGroup, artifact))) {
                     return;
                 }
-                // Without the plugin's state the variable's value is unknown; a BOM is never among its managed versions
                 boolean bom = "mavenBom".equals(entry.getTree().getSimpleName());
                 if (versionVar != null && !bom && !hasManagedVersion(gradleProject, entry)) {
                     return;
@@ -461,7 +458,6 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     }
                     try {
                         DependencyVersionSelector selector = new DependencyVersionSelector(metadataFailures, gradleProject, null);
-                        // From no version at all, latest.patch would select the latest release
                         String resolvedVersion = gradleDependency.getDeclaredVersion() == null && !gradleDependency.isPlatform() ?
                                 gradleDependency.getVersion() : null;
                         String selectedVersion = StringUtils.isBlank(resolvedVersion) ?
@@ -1460,7 +1456,6 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             String notation = bomEntry.getGroup() + ":" + artifact + ":" + scanResult;
             return m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> {
                 if (arg instanceof G.GString && ((G.GString) arg).getStrings().get(0) instanceof J.Literal) {
-                    // A single-element GString keeps the formatting of a command expression
                     G.GString gString = (G.GString) arg;
                     J.Literal literal = (J.Literal) gString.getStrings().get(0);
                     return gString.withStrings(singletonList(literal.withValue(notation).withValueSource(notation)));
