@@ -107,4 +107,32 @@ class ChangeManagedDependencyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void leavesDependencySetWithPartlyInterpolatedVersionAlone() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def patch = '1.Final'
+
+              dependencyManagement {
+                  dependencies {
+                      dependencySet("javax.validation:2.0.${patch}") {
+                          entry 'validation-api'
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
 }

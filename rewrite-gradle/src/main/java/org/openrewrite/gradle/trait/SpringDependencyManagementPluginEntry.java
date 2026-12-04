@@ -45,6 +45,7 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
+import static java.util.Collections.emptyList;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toCollection;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
@@ -133,6 +134,12 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
         }
 
         return null;
+    }
+
+    private static boolean wholeVersionVariable(Expression argument) {
+        List<J> strings = argument instanceof G.GString ? ((G.GString) argument).getStrings() :
+                argument instanceof K.StringTemplate ? ((K.StringTemplate) argument).getStrings() : emptyList();
+        return strings.size() == 2 && precedesVersion(strings.get(0));
     }
 
     private static boolean precedesVersion(J leading) {
@@ -237,7 +244,7 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
                 Set<GroupArtifactVersion> dependencies = new HashSet<>();
                 if (DEPENDENCY_DSL_MATCHER.matches(methodInvocation, true) || DEPENDENCY_SET_MATCHER.matches(methodInvocation, true)) {
                     Expression argument = methodInvocation.getArguments().get(0);
-                    if (argument instanceof J.Literal || argument instanceof G.GString || argument instanceof K.StringTemplate || argument instanceof G.MapEntry || argument instanceof G.MapLiteral || argument instanceof J.Assignment || (argument instanceof J.MethodInvocation && "mapOf".equals(((J.MethodInvocation) argument).getSimpleName()))) {
+                    if (argument instanceof J.Literal || wholeVersionVariable(argument) || argument instanceof G.MapEntry || argument instanceof G.MapLiteral || argument instanceof J.Assignment || (argument instanceof J.MethodInvocation && "mapOf".equals(((J.MethodInvocation) argument).getSimpleName()))) {
                         if (DEPENDENCY_SET_MATCHER.matches(methodInvocation, true)) {
                             dependencies.addAll(parseDependencySet(methodInvocation));
                         } else if (DEPENDENCY_DSL_MATCHER.matches(methodInvocation, true)) {
