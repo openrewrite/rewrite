@@ -17,6 +17,7 @@ package org.openrewrite.javascript.internal.lock;
 
 import com.sun.net.httpserver.HttpServer;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -83,12 +84,19 @@ class RegistryProxyTest {
     @Test
     void aProjectCannotExpandTheHostsProxyVariables() {
         BindableSender sender = new BindableSender();
-        Result result = regenerate("pnpm", sender, WORKER, "https://${HTTPS_PROXY}/");
+        // Releases from 11.5.3 leave such a registry out whatever the environment holds, which would hide an expansion.
+        Result result = regenerate("pnpm", "11.5.2", sender, WORKER, "https://registry.invalid/${HTTPS_PROXY}/");
         assertThat(result.isSuccess()).isFalse();
-        assertThat(sender.urls).noneSatisfy(url -> assertThat(url).contains("3128"));
+        assertThat(result.getErrorMessage()).contains("${HTTPS_PROXY} in the configuration").doesNotContain("3128");
+        assertThat(sender.urls).isEmpty();
     }
 
     private static Result regenerate(String manager, HttpSender sender, Map<String, String> system, String registry) {
+        return regenerate(manager, null, sender, system, registry);
+    }
+
+    private static Result regenerate(String manager, @Nullable String managerVersion, HttpSender sender,
+                                     Map<String, String> system, String registry) {
         Request.RequestBuilder request = Request.builder()
                 .packageJson("{\"name\":\"proxy-control\",\"version\":\"1.0.0\",\"dependencies\":{\"@proxy-control/synthetic\":\"1.0.0\"}}")
                 .packageJsonPath(Paths.get("package.json"));
@@ -134,6 +142,9 @@ class RegistryProxyTest {
                 break;
             default:
                 throw new IllegalArgumentException(manager);
+        }
+        if (managerVersion != null) {
+            version = managerVersion;
         }
         Environment environment = new Environment() {
             public String getenv(String name) { return system.get(name); }
