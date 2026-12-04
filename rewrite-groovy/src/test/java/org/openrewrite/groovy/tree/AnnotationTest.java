@@ -413,7 +413,7 @@ class AnnotationTest implements RewriteTest {
 
                     @Override
                     public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, Integer p) {
-                        annotations.add(multiVariable.getVariables().getFirst().getSimpleName() + " " + names(multiVariable.getAllAnnotations()));
+                        annotations.add(multiVariable.getVariables().getFirst().getSimpleName() + " " + names(service(AnnotationService.class).getAllAnnotations(getCursor())));
                         return super.visitVariableDeclarations(multiVariable, p);
                     }
 
