@@ -3746,7 +3746,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void keepsExclusionsOfSpringDependencyManagementEntryGivenALiteralVersion() {
+    void pinsEntryKeepingItsExclusionsWhenAnotherEntryLacksTheNewVersion() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
           buildGradle(
@@ -3764,7 +3764,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       dependency("io.netty:netty-codec-http:${nettyVersion}") {
                           exclude 'io.netty:netty-common'
                       }
-                      dependency "com.example.unpublished:private-api:${nettyVersion}"
+                      dependency "com.example:no-such-artifact:${nettyVersion}"
                   }
               }
               """,
@@ -3782,7 +3782,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                       dependency("io.netty:netty-codec-http:4.1.141.Final") {
                           exclude 'io.netty:netty-common'
                       }
-                      dependency "com.example.unpublished:private-api:${nettyVersion}"
+                      dependency "com.example:no-such-artifact:${nettyVersion}"
                   }
               }
               """
