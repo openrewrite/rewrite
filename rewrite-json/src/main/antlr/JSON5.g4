@@ -11,7 +11,8 @@ json5
    : value? EOF
    ;
 
-// JSON Lines / NDJSON: values separated by whitespace, which the lexer skips.
+// JSON Lines / NDJSON: values one after another. The lexer skips whitespace and comments, so this rule
+// does not require a line break between values and accepts a value that spans lines.
 jsonl
    : value* EOF
    ;

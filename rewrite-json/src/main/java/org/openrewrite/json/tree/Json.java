@@ -243,8 +243,10 @@ public interface Json extends Tree {
         }
 
         /**
-         * Kept records keep their {@code after}. An added record gets a line of its own, so the record before it
-         * gains a line break when it had none, as the last record of a file without a final newline does.
+         * Kept records keep their {@code after}. A record that is added, or that no longer follows the record it
+         * followed before, gets a line of its own, so the record before it gains a line break when it had none,
+         * as the last record of a file without a final newline does. Added line breaks are CRLF when the records
+         * already end with one, LF otherwise.
          */
         public Lines withRecords(List<JsonValue> records) {
             if (records.size() == this.records.size()) {
@@ -256,35 +258,52 @@ public interface Json extends Tree {
                     return this;
                 }
             }
-            Map<UUID, JsonRightPadded<JsonValue>> byId = new HashMap<>();
-            for (JsonRightPadded<JsonValue> record : this.records) {
-                byId.put(record.getElement().getId(), record);
+            Map<UUID, Integer> indexById = new HashMap<>();
+            for (int i = 0; i < this.records.size(); i++) {
+                indexById.put(this.records.get(i).getElement().getId(), i);
             }
+            String lineBreak = lineBreak();
             List<JsonRightPadded<JsonValue>> padded = new ArrayList<>(records.size());
+            int previousIndex = -1;
             for (JsonValue record : records) {
-                JsonRightPadded<JsonValue> kept = byId.get(record.getId());
-                if (kept != null) {
-                    padded.add(kept.withElement(record));
-                    continue;
+                Integer index = indexById.get(record.getId());
+                // A kept record directly after its old neighbour keeps that neighbour's after as is, which can
+                // be empty when a block comment holds the line break between them.
+                if (!padded.isEmpty() && (index == null || previousIndex < 0 || index != previousIndex + 1)) {
+                    padded.set(padded.size() - 1, endLine(padded.get(padded.size() - 1), lineBreak));
                 }
-                if (!padded.isEmpty()) {
-                    padded.set(padded.size() - 1, endLine(padded.get(padded.size() - 1)));
-                }
-                padded.add(new JsonRightPadded<>(record, Space.format("\n"), Markers.EMPTY));
+                padded.add(index == null ?
+                        new JsonRightPadded<>(record, Space.format(lineBreak), Markers.EMPTY) :
+                        this.records.get(index).withElement(record));
+                previousIndex = index == null ? -1 : index;
             }
             return getPadding().withRecords(padded);
         }
 
-        private static JsonRightPadded<JsonValue> endLine(JsonRightPadded<JsonValue> record) {
+        private String lineBreak() {
+            for (JsonRightPadded<JsonValue> record : records) {
+                if (lastWhitespace(record.getAfter()).endsWith("\r\n")) {
+                    return "\r\n";
+                }
+            }
+            return "\n";
+        }
+
+        private static String lastWhitespace(Space space) {
+            List<Comment> comments = space.getComments();
+            return comments.isEmpty() ? space.getWhitespace() : comments.get(comments.size() - 1).getSuffix();
+        }
+
+        private static JsonRightPadded<JsonValue> endLine(JsonRightPadded<JsonValue> record, String lineBreak) {
             Space after = record.getAfter();
             List<Comment> comments = after.getComments();
-            String last = comments.isEmpty() ? after.getWhitespace() : comments.get(comments.size() - 1).getSuffix();
+            String last = lastWhitespace(after);
             if (last.endsWith("\n") || last.endsWith("\r")) {
                 return record;
             }
             return record.withAfter(comments.isEmpty() ?
-                    after.withWhitespace(last + "\n") :
-                    after.withComments(ListUtils.mapLast(comments, c -> c.withSuffix(last + "\n"))));
+                    after.withWhitespace(last + lineBreak) :
+                    after.withComments(ListUtils.mapLast(comments, c -> c.withSuffix(last + lineBreak))));
         }
 
         @Override

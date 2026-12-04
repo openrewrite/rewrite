@@ -124,6 +124,18 @@ class JsonLinesTest implements RewriteTest {
     }
 
     @Test
+    void reorderedRecordsKeepTheirOwnLines() {
+        Json.Document doc = parse("{\"id\": 1}\r\n{\"id\": 2}");
+        Json.Document after = (Json.Document) new JsonIsoVisitor<Integer>() {
+            @Override
+            public Json.Lines visitLines(Json.Lines lines, Integer p) {
+                return lines.withRecords(List.of(lines.getRecords().get(1), lines.getRecords().get(0)));
+            }
+        }.visitNonNull(doc, 0);
+        assertThat(after.printAll()).isEqualTo("{\"id\": 2}\r\n{\"id\": 1}\r\n");
+    }
+
+    @Test
     void changeValueAppliesToEveryRecord() {
         rewriteRun(
           spec -> spec.recipe(new ChangeValue("$.status", "\"done\"")),
