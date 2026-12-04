@@ -100,7 +100,14 @@ class BundleChildren:
         # A forced install replaces the files even when the version stays the same.
         if force or (version, attribution_name) != running:
             self._close_child(bundle_dist)
-        return self._load(bundle_dist, version)
+        try:
+            return self._load(bundle_dist, version)
+        except BaseException:
+            if bundle_dist not in self._descriptors:
+                self._forget(bundle_dist)
+            elif getattr(self._children.get(bundle_dist), "broken", False):
+                self._close_child(bundle_dist)
+            raise
 
     def attach(self, bundle_dist: str, venv: str, attribution_name: str):
         """Spawn the bundle's child on ``venv``, a venv the caller built and keeps current.
@@ -137,8 +144,9 @@ class BundleChildren:
             self._forget(key)
 
     def _load(self, key: str, version):
+        rows = self._discover(key)
         self._versions[key] = version
-        self._descriptors[key] = self._discover(key)
+        self._descriptors[key] = rows
         self._claim_owners()
         return self._descriptors[key]
 

@@ -1558,11 +1558,11 @@ def _get_marketplace():
     global _marketplace
     if _marketplace is None:
         from rewrite.marketplace import RecipeMarketplace
-        _marketplace = RecipeMarketplace()
+        marketplace = RecipeMarketplace()
 
         if _child_bundle:
             from rewrite.discovery import discover_root_recipes
-            discover_root_recipes(_child_bundle, marketplace=_marketplace, attribution=_attribution,
+            discover_root_recipes(_child_bundle, marketplace=marketplace, attribution=_attribution,
                                   attribution_name=_attribution_name)
         elif not _facade_mode():
             # A facade's is scoped the same way, to the bundles activate_bundle_in_process
@@ -1570,11 +1570,13 @@ def _get_marketplace():
             from rewrite.discovery import discover_recipes, recipe_name_set
             from rewrite import activate
 
-            discover_recipes(marketplace=_marketplace, attribution=_attribution)
+            discover_recipes(marketplace=marketplace, attribution=_attribution)
 
-            before = recipe_name_set(_marketplace)
-            activate(_marketplace)
-            _attribution.record("openrewrite", recipe_name_set(_marketplace) - before)
+            before = recipe_name_set(marketplace)
+            activate(marketplace)
+            _attribution.record("openrewrite", recipe_name_set(marketplace) - before)
+
+        _marketplace = marketplace
 
     return _marketplace
 
@@ -1797,8 +1799,14 @@ def _import_and_activate_package(package_name: str, marketplace, local_path: Opt
     If entry points aren't found (e.g., package not pip-installed) and a
     local_path is provided, the source directory is added to sys.path
     as a fallback so the module can be imported directly.
+
+    Activation goes into a marketplace of its own, merged into ``marketplace`` only once every
+    entry point has succeeded, so a failed install leaves none of its recipes behind.
     """
     from importlib.metadata import entry_points
+    from rewrite.marketplace import RecipeMarketplace
+
+    staged = RecipeMarketplace()
 
     # Normalize package name for comparison
     def normalize(name: str) -> str:
@@ -1811,32 +1819,32 @@ def _import_and_activate_package(package_name: str, marketplace, local_path: Opt
     activated = False
 
     for ep in eps:
-        try:
-            # Try to match this entry point to our package using the dist attribute
-            dist_name = None
-            if hasattr(ep, 'dist') and ep.dist is not None:
-                dist_name = ep.dist.name if hasattr(ep.dist, 'name') else str(ep.dist)
+        # Try to match this entry point to our package using the dist attribute
+        dist_name = None
+        if hasattr(ep, 'dist') and ep.dist is not None:
+            dist_name = ep.dist.name if hasattr(ep.dist, 'name') else str(ep.dist)
 
-            # Check if this entry point belongs to our package
-            matches_package = False
-            if dist_name and normalize(dist_name) == normalized_name:
+        # Check if this entry point belongs to our package
+        matches_package = False
+        if dist_name and normalize(dist_name) == normalized_name:
+            matches_package = True
+        elif ep.name and normalize(ep.name) == normalized_name:
+            matches_package = True
+        elif ':' in ep.value:
+            # Check module name in value (e.g., "sample_recipe:activate")
+            module_name = ep.value.split(':')[0]
+            if normalize(module_name) == normalized_name:
                 matches_package = True
-            elif ep.name and normalize(ep.name) == normalized_name:
-                matches_package = True
-            elif ':' in ep.value:
-                # Check module name in value (e.g., "sample_recipe:activate")
-                module_name = ep.value.split(':')[0]
-                if normalize(module_name) == normalized_name:
-                    matches_package = True
 
-            if matches_package:
-                logger.info(f"Loading entry point: {ep.name} -> {ep.value} (dist: {dist_name})")
+        if matches_package:
+            logger.info(f"Loading entry point: {ep.name} -> {ep.value} (dist: {dist_name})")
+            try:
                 activate_fn = ep.load()
-                activate_fn(marketplace)
-                activated = True
-                logger.info(f"Successfully activated {ep.name}")
-        except Exception as e:
-            logger.warning(f"Failed to process entry point {ep.name}: {e}")
+                activate_fn(staged)
+            except Exception as e:
+                raise RuntimeError(f"Failed to activate recipes from entry point {ep.name}: {e}") from e
+            activated = True
+            logger.info(f"Successfully activated {ep.name}")
 
     if not activated:
         # Fallback: try direct module import (for packages without entry points)
@@ -1855,11 +1863,13 @@ def _import_and_activate_package(package_name: str, marketplace, local_path: Opt
             module = sys.modules.get(module_name)
             if module and hasattr(module, 'activate'):
                 logger.info(f"Calling activate() on {module_name}")
-                module.activate(marketplace)
+                module.activate(staged)
             else:
                 logger.warning(f"Package {package_name} does not have an activate() function")
         except ImportError as e:
             logger.warning(f"Could not import {module_name}: {e}")
+
+    marketplace.merge(staged)
 
 
 def handle_get_marketplace(params: dict) -> List[dict]:
