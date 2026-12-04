@@ -32,12 +32,6 @@ public interface JSON5Visitor<T> extends ParseTreeVisitor<T> {
 	 */
 	T visitJson5(JSON5Parser.Json5Context ctx);
 	/**
-	 * Visit a parse tree produced by {@link JSON5Parser#jsonl}.
-	 * @param ctx the parse tree
-	 * @return the visitor result
-	 */
-	T visitJsonl(JSON5Parser.JsonlContext ctx);
-	/**
 	 * Visit a parse tree produced by {@link JSON5Parser#obj}.
 	 * @param ctx the parse tree
 	 * @return the visitor result

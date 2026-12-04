@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.ParseExceptionResult;
 import org.openrewrite.Parser;
 import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
@@ -36,6 +37,7 @@ import org.openrewrite.style.LineWrapSetting;
 import org.openrewrite.style.NamedStyles;
 import org.openrewrite.style.Style;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.tree.ParseError;
 
 import java.nio.file.Paths;
 import java.util.List;
@@ -74,15 +76,16 @@ class JsonLinesTest implements RewriteTest {
       "[1, 2]\n\"s\"\nnull\n-3\n{}\n",
       "",
       "{\"a\":1} // c\r{\"a\":2}\n",
-      "\n// only a comment"
+      "\n// only a comment",
+      "{\"a\":1} /* a line break\n */ {\"a\":2}\n"
     })
     void printsBackItsInput(String source) {
         assertThat(parse(source).printAll()).isEqualTo(source);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"a.jsonl", "a.ndjson", "a.jsonlines", "a.ldjson"})
-    void jsonLinesExtensionsParseAsRecords(String fileName) {
+    @ValueSource(strings = {"a.jsonl", "a.ndjson", "a.jsonlines", "a.ldjson", "a.json"})
+    void severalValuesParseAsRecords(String fileName) {
         assertThat(new JsonParser().accept(Paths.get(fileName))).isTrue();
         assertThat(parse(fileName, "{}\n{}\n").getValue()).isInstanceOf(Json.Lines.class);
     }
@@ -92,6 +95,17 @@ class JsonLinesTest implements RewriteTest {
     void jsonExtensionsParseAsOneValue(String fileName) {
         assertThat(new JsonParser().accept(Paths.get(fileName))).isTrue();
         assertThat(parse(fileName, "// c\n{a: 1,}\n").getValue()).isInstanceOf(Json.JsonObject.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a.jsonl", "a.json"})
+    void recordsStartOnTheirOwnLine(String fileName) {
+        SourceFile sf = new JsonParser().parseInputs(
+          List.of(Parser.Input.fromString(Paths.get(fileName), "{\"a\":1}\n{\"a\":2} /* c */ {\"a\":3}\n")), null,
+          new InMemoryExecutionContext()).findFirst().orElseThrow();
+        assertThat(sf).isInstanceOf(ParseError.class);
+        assertThat(sf.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
+          .contains("at line 2:16");
     }
 
     @Test

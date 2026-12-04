@@ -44,18 +44,6 @@ public class JSON5BaseListener implements JSON5Listener {
 	 *
 	 * <p>The default implementation does nothing.</p>
 	 */
-	@Override public void enterJsonl(JSON5Parser.JsonlContext ctx) { }
-	/**
-	 * {@inheritDoc}
-	 *
-	 * <p>The default implementation does nothing.</p>
-	 */
-	@Override public void exitJsonl(JSON5Parser.JsonlContext ctx) { }
-	/**
-	 * {@inheritDoc}
-	 *
-	 * <p>The default implementation does nothing.</p>
-	 */
 	@Override public void enterObj(JSON5Parser.ObjContext ctx) { }
 	/**
 	 * {@inheritDoc}

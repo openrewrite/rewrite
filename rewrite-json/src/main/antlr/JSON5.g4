@@ -7,13 +7,9 @@
 // Derived from ../json/JSON.g4 which original derived from http://json.org
 grammar JSON5;
 
+// Several values are the records of JSON Lines (NDJSON). The lexer skips whitespace and comments,
+// so the parser, not this rule, checks that each record starts on a new line.
 json5
-   : value? EOF
-   ;
-
-// JSON Lines / NDJSON: values one after another. The lexer skips whitespace and comments, so this rule
-// does not require a line break between values and accepts a value that spans lines.
-jsonl
    : value* EOF
    ;
 

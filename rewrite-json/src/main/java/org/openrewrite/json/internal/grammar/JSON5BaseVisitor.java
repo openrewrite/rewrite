@@ -40,13 +40,6 @@ public class JSON5BaseVisitor<T> extends AbstractParseTreeVisitor<T> implements 
 	 * <p>The default implementation returns the result of calling
 	 * {@link #visitChildren} on {@code ctx}.</p>
 	 */
-	@Override public T visitJsonl(JSON5Parser.JsonlContext ctx) { return visitChildren(ctx); }
-	/**
-	 * {@inheritDoc}
-	 *
-	 * <p>The default implementation returns the result of calling
-	 * {@link #visitChildren} on {@code ctx}.</p>
-	 */
 	@Override public T visitObj(JSON5Parser.ObjContext ctx) { return visitChildren(ctx); }
 	/**
 	 * {@inheritDoc}

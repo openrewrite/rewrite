@@ -33,16 +33,6 @@ public interface JSON5Listener extends ParseTreeListener {
 	 */
 	void exitJson5(JSON5Parser.Json5Context ctx);
 	/**
-	 * Enter a parse tree produced by {@link JSON5Parser#jsonl}.
-	 * @param ctx the parse tree
-	 */
-	void enterJsonl(JSON5Parser.JsonlContext ctx);
-	/**
-	 * Exit a parse tree produced by {@link JSON5Parser#jsonl}.
-	 * @param ctx the parse tree
-	 */
-	void exitJsonl(JSON5Parser.JsonlContext ctx);
-	/**
 	 * Enter a parse tree produced by {@link JSON5Parser#obj}.
 	 * @param ctx the parse tree
 	 */

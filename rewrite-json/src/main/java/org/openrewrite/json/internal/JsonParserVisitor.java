@@ -111,13 +111,12 @@ public class JsonParserVisitor extends JSON5BaseVisitor<Json> {
                 charsetBomMarked,
                 null,
                 fileAttributes,
-                visitValue(c.value()),
+                visitValue(c.value(0)),
                 Space.format(source, cursor, source.length())
         ));
     }
 
-    @Override
-    public Json.Document visitJsonl(JSON5Parser.JsonlContext ctx) {
+    public Json.Document visitJsonLines(JSON5Parser.Json5Context ctx) {
         Space prefix = prefix(ctx.getStart());
         List<JSON5Parser.ValueContext> values = ctx.value();
         List<JsonRightPadded<JsonValue>> records = new ArrayList<>(values.size());
