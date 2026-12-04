@@ -352,6 +352,18 @@ def test_module_and_class_body_variables_are_owned_by_the_module_and_the_class(t
 
 
 @requires_ty_types_cli
+def test_an_assignment_expression_in_a_comprehension_and_a_later_read_share_one_variable(tmp_path):
+    found = _declarations(tmp_path, {'m.py': (
+        'def h(xs: list[int]):\n'
+        '    w = [y := x for x in xs]\n'
+        '    return y, w\n')})
+
+    target, read = found.variables['y']
+    assert target is read
+    assert target.owner is found.methods['h'][0]
+
+
+@requires_ty_types_cli
 def test_same_named_locals_of_a_property_getter_and_setter_keep_their_own_variables_and_owners(tmp_path):
     found = _declarations(tmp_path, {'m.py': (
         'class C:\n'

@@ -273,6 +273,7 @@ def _scope_bindings(tree: ast.Module, module_level_aliases: Set[int]
 
 _COMPREHENSION_KINDS = {ast.ListComp: 'list comprehension', ast.SetComp: 'set comprehension',
                         ast.DictComp: 'dict comprehension', ast.GeneratorExp: 'generator expression'}
+_UNOWNED_SEGMENTS = {'<locals of lambda>', *(f"<locals of {kind}>" for kind in _COMPREHENSION_KINDS.values())}
 
 
 def _scope_segment(scope: _Scope) -> str:
@@ -1310,13 +1311,17 @@ class PythonTypeMapping:
         owns its variables, as the enclosing method owns a Java lambda's parameters.
 
         ty's ``qualifiedName`` cannot tell two functions of one name apart, so its path picks
-        among the scopes around ``node``, one of which binds the name."""
+        among the scopes around ``node``, one of which binds the name. The path is matched only
+        up to the owning scope, since ty-types places an assignment expression's target in its
+        comprehension, outside which it is also read."""
         if binding is None:
             return None
         module, qualified = binding.get('definedIn'), binding.get('qualifiedName')
         if not module or not qualified or not qualified.startswith(f"{module}."):
             return None
         segments = qualified[len(module) + 1:].split('.')[:-1]
+        while segments and segments[-1] in _UNOWNED_SEGMENTS:
+            segments.pop()
         if not segments:
             return self._module_class(module)
         if self._scope_chain_index is None:
@@ -1326,15 +1331,13 @@ class PythonTypeMapping:
         scopes = chain[:len(segments)]
         if [_scope_segment(scope) for scope in scopes] != segments:
             return None
-        for i in reversed(range(len(scopes))):
-            scope = scopes[i]
-            if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                return self.method_declaration_type(scope)
-            if isinstance(scope, ast.ClassDef):
-                return self.declared_class_type(scope, scope.decorator_list, [
-                    s for s in scopes[:i + 1]
-                    if isinstance(s, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))])
-        return self._module_class(module)
+        scope = scopes[-1]
+        if isinstance(scope, ast.ClassDef):
+            return self.declared_class_type(scope, scope.decorator_list, [
+                s for s in scopes if isinstance(s, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))])
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return self.method_declaration_type(scope)
+        return None
 
     def _star_param_range(self, node: ast.arg, stars: int) -> Optional[Tuple[int, int]]:
         """``ast`` starts a ``*args`` or ``**kwargs`` parameter at its name and ty at its
