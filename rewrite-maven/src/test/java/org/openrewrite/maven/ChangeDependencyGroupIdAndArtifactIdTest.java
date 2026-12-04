@@ -1680,6 +1680,57 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
     }
 
     @Test
+    void managedInActiveProfileWithoutNewVersion() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+            "io.swagger.core.v3",
+            "swagger-annotations",
+            null,
+            "swagger-annotations-jakarta",
+            null,
+            null
+          )),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencies>
+                      <dependency>
+                          <groupId>io.swagger.core.v3</groupId>
+                          <artifactId>swagger-annotations</artifactId>
+                      </dependency>
+                  </dependencies>
+                  <profiles>
+                      <profile>
+                          <id>swagger</id>
+                          <activation>
+                              <activeByDefault>true</activeByDefault>
+                          </activation>
+                          <dependencyManagement>
+                              <dependencies>
+                                  <dependency>
+                                      <groupId>io.swagger.core.v3</groupId>
+                                      <artifactId>swagger-annotations</artifactId>
+                                      <version>2.1.10</version>
+                                  </dependency>
+                              </dependencies>
+                          </dependencyManagement>
+                      </profile>
+                  </profiles>
+              </project>
+              """,
+            // Only the renames are checked, as the model update of this pom does not read its profiles
+            spec -> spec.after(actual -> assertThat(actual)
+              .contains("<artifactId>swagger-annotations-jakarta</artifactId>")
+              .doesNotContain("<artifactId>swagger-annotations</artifactId>")
+              .actual())
+          )
+        );
+    }
+
+    @Test
     void managedInLocalParentWithoutNewVersion() {
         rewriteRun(
           spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
@@ -1973,6 +2024,216 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   .contains("<artifactId>swagger-annotations-jakarta</artifactId>")
                   .actual())
               )
+            )
+          )
+        );
+    }
+
+    @Test
+    void managedByProjectBomImportingProjectBomWithoutNewVersion() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+            "io.swagger.core.v3",
+            "swagger-annotations",
+            null,
+            "swagger-annotations-jakarta",
+            null,
+            null
+          )),
+          mavenProject("platform",
+            pomXml(
+              """
+                <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>platform</artifactId>
+                    <version>1</version>
+                    <packaging>pom</packaging>
+                    <dependencyManagement>
+                        <dependencies>
+                            <dependency>
+                                <groupId>io.swagger.core.v3</groupId>
+                                <artifactId>swagger-annotations</artifactId>
+                                <version>2.1.10</version>
+                            </dependency>
+                        </dependencies>
+                    </dependencyManagement>
+                </project>
+                """,
+              """
+                <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>platform</artifactId>
+                    <version>1</version>
+                    <packaging>pom</packaging>
+                    <dependencyManagement>
+                        <dependencies>
+                            <dependency>
+                                <groupId>io.swagger.core.v3</groupId>
+                                <artifactId>swagger-annotations-jakarta</artifactId>
+                                <version>2.1.10</version>
+                            </dependency>
+                        </dependencies>
+                    </dependencyManagement>
+                </project>
+                """
+            )
+          ),
+          mavenProject("bom",
+            pomXml(
+              """
+                <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>bom</artifactId>
+                    <version>1</version>
+                    <packaging>pom</packaging>
+                    <dependencyManagement>
+                        <dependencies>
+                            <dependency>
+                                <groupId>com.mycompany.app</groupId>
+                                <artifactId>platform</artifactId>
+                                <version>1</version>
+                                <type>pom</type>
+                                <scope>import</scope>
+                            </dependency>
+                        </dependencies>
+                    </dependencyManagement>
+                </project>
+                """
+            )
+          ),
+          mavenProject("app",
+            pomXml(
+              """
+                <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>app</artifactId>
+                    <version>1</version>
+                    <dependencyManagement>
+                        <dependencies>
+                            <dependency>
+                                <groupId>com.mycompany.app</groupId>
+                                <artifactId>bom</artifactId>
+                                <version>1</version>
+                                <type>pom</type>
+                                <scope>import</scope>
+                            </dependency>
+                        </dependencies>
+                    </dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>io.swagger.core.v3</groupId>
+                            <artifactId>swagger-annotations</artifactId>
+                        </dependency>
+                    </dependencies>
+                </project>
+                """,
+              // Only the rename is checked, as the model update of this pom still sees the BOM modules as parsed (#8463)
+              spec -> spec.after(actual -> assertThat(actual)
+                .contains("<artifactId>swagger-annotations-jakarta</artifactId>")
+                .actual())
+            )
+          )
+        );
+    }
+
+    @Test
+    void managedByRemoteBomAndSameEntryInOtherModuleWithoutNewVersion() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+            "com.squareup.okhttp3",
+            "mockwebserver",
+            null,
+            "mockwebserver3",
+            null,
+            null
+          )),
+          mavenProject("lib",
+            pomXml(
+              // The same entry as in okhttp-bom 4.9.3, which spring-boot-dependencies 2.7.18 imports
+              """
+                <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>lib</artifactId>
+                    <version>1</version>
+                    <dependencyManagement>
+                        <dependencies>
+                            <dependency>
+                                <groupId>com.squareup.okhttp3</groupId>
+                                <artifactId>mockwebserver</artifactId>
+                                <version>4.9.3</version>
+                            </dependency>
+                        </dependencies>
+                    </dependencyManagement>
+                </project>
+                """,
+              """
+                <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>lib</artifactId>
+                    <version>1</version>
+                    <dependencyManagement>
+                        <dependencies>
+                            <dependency>
+                                <groupId>com.squareup.okhttp3</groupId>
+                                <artifactId>mockwebserver3</artifactId>
+                                <version>4.9.3</version>
+                            </dependency>
+                        </dependencies>
+                    </dependencyManagement>
+                </project>
+                """
+            )
+          ),
+          mavenProject("app",
+            pomXml(
+              """
+                <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>app</artifactId>
+                    <version>1</version>
+                    <dependencyManagement>
+                        <dependencies>
+                            <dependency>
+                                <groupId>org.springframework.boot</groupId>
+                                <artifactId>spring-boot-dependencies</artifactId>
+                                <version>2.7.18</version>
+                                <type>pom</type>
+                                <scope>import</scope>
+                            </dependency>
+                        </dependencies>
+                    </dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>com.squareup.okhttp3</groupId>
+                            <artifactId>mockwebserver</artifactId>
+                        </dependency>
+                    </dependencies>
+                </project>
+                """,
+              """
+                <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>app</artifactId>
+                    <version>1</version>
+                    <dependencyManagement>
+                        <dependencies>
+                            <dependency>
+                                <groupId>org.springframework.boot</groupId>
+                                <artifactId>spring-boot-dependencies</artifactId>
+                                <version>2.7.18</version>
+                                <type>pom</type>
+                                <scope>import</scope>
+                            </dependency>
+                        </dependencies>
+                    </dependencyManagement>
+                    <dependencies>
+                        <!--~~(Not changed to com.squareup.okhttp3:mockwebserver3, as nothing manages its version and no newVersion is set)~~>--><dependency>
+                            <groupId>com.squareup.okhttp3</groupId>
+                            <artifactId>mockwebserver</artifactId>
+                        </dependency>
+                    </dependencies>
+                </project>
+                """
             )
           )
         );
