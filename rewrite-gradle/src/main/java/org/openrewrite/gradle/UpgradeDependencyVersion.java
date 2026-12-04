@@ -1307,15 +1307,15 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             // Handle variable references
             String versionVariable = dependency.getVersionVariable();
             if (versionVariable != null) {
-                if (safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject,
-                        requestedVersion(declaredGroupId, declaredArtifactId, dependency.getConfigurationName()), ctx) != null) {
+                String requested = requestedVersion(declaredGroupId, declaredArtifactId, dependency.getConfigurationName());
+                if (safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject, requested, ctx) != null) {
                     // Variable is safe to update — leave the call site referencing it; postVisit / UpdateProperties will rewrite the variable.
                     return dependency.getTree();
                 }
                 // The variable is shared with another dependency that this upgrade does not target,
                 // or the new version does not resolve uniformly across all sharers. Detach this
                 // call site to a literal version so its neighbours stay on a working version.
-                if (scanResult instanceof String) {
+                if (scanResult instanceof String && !scanResult.equals(requested)) {
                     return dependency.withDeclaredVersion((String) scanResult).getTree();
                 }
                 return dependency.getTree();
@@ -1464,8 +1464,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
         private J.MethodInvocation detachBomEntry(J.MethodInvocation m, SpringDependencyManagementPluginEntry bomEntry) {
             String artifact = bomEntry.getArtifacts().iterator().next();
-            Object scanResult = acc.gaToNewVersion.get(new GroupArtifact(bomEntry.getGroup(), artifact));
-            if (!(scanResult instanceof String)) {
+            GroupArtifact ga = new GroupArtifact(bomEntry.getGroup(), artifact);
+            Object scanResult = acc.gaToNewVersion.get(ga);
+            if (!(scanResult instanceof String) || scanResult.equals(managedVersion(gradleProject, ga))) {
                 return m;
             }
             String notation = bomEntry.getGroup() + ":" + artifact + ":" + scanResult;

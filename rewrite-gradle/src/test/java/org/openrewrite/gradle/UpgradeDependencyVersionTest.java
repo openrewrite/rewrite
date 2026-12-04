@@ -3995,6 +3995,77 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @Test
+    void keepsVariableAlreadyOnTheNewestPatch() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.apache.myfaces.core", "*", "latest.patch", null)),
+          properties("myfaces4Version=4.1.4", spec -> spec.path("gradle.properties")),
+          settingsGradle("include 'core', 'starter'"),
+          buildGradle(
+            """
+              dependencies {
+                  implementation "org.apache.myfaces.core:myfaces-impl:$myfaces4Version"
+              }
+              """,
+            spec -> spec.path("a-deps.gradle")
+          ),
+          buildGradle(
+            """
+              plugins { id 'java-library' }
+              repositories { mavenCentral() }
+              apply from: '../a-deps.gradle'
+              dependencies {
+                  testImplementation "org.apache.myfaces.core:myfaces-impl:$myfaces4Version"
+              }
+              """,
+            spec -> spec.path("core/build.gradle")
+          ),
+          buildGradle(
+            """
+              plugins { id 'java-library' }
+              repositories { mavenCentral() }
+              dependencies {
+                  api "org.apache.myfaces.core:myfaces-api:$myfaces4Version"
+                  implementation "org.apache.myfaces.core:myfaces-impl:$myfaces4Version"
+              }
+              """,
+            spec -> spec.path("starter/build.gradle")
+          )
+        );
+    }
+
+    @Test
+    void keepsVariableOfSpringDependencyManagementEntryAlreadyOnTheNewestPatch() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.apache.myfaces.core", "*", "latest.patch", null)),
+          properties("myfaces4Version=4.1.4", spec -> spec.path("gradle.properties")),
+          buildGradle(
+            """
+              dependencies {
+                  implementation "org.apache.myfaces.core:myfaces-impl:$myfaces4Version"
+              }
+              """,
+            spec -> spec.path("a-deps.gradle")
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              apply from: 'a-deps.gradle'
+              dependencyManagement {
+                  dependencies {
+                      dependency "org.apache.myfaces.core:myfaces-api:${myfaces4Version}"
+                      dependency "org.apache.myfaces.core:myfaces-impl:${myfaces4Version}"
+                  }
+              }
+              """
+          )
+        );
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"1.1.0.Final", "latest.release"})
     void leavesSpringDependencyManagementEntryOfSubprojectsBlockAlone(String newVersion) {
