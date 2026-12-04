@@ -34,6 +34,7 @@ export * from "./tree-debug";
 export {isEqual} from "./comparator";
 export * from "./type-report";
 export * from "./project-parser";
+export {isEsModule, isUseStrict, isStrictCode} from "./strict-code";
 
 export type {Scope, Meaning, Reference} from "./scope";
 // `cursorOf` is deliberately absent: a visitor of one's own reaches `this.cursor` directly, and

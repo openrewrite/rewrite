@@ -60,6 +60,14 @@ Nodes with no type attribution (a recipe gated on one of these cannot fire):
 
 To see what a recipe's output carries, call `printTypes` from a spec's `afterRecipe` hook. From code, `printTypes(sourceFile)` writes the same listing, `buildTypeReport(sourceFile)` returns it as data, and `new LstDebugPrinter({includeTypes: true})` adds types to the tree view.
 
+### Checking strict code
+
+`isStrictCode(cursor)` from `@openrewrite/rewrite/javascript` checks the cursor's enclosing code: ES module syntax or a `.mjs`/`.mts` path, an exact `"use strict"` or `'use strict'` in the file or an enclosing function's directive prologue, or any part of a class, including its heritage and computed keys. Strictness carries into nested functions. CommonJS alone does not imply strictness.
+
+The check is syntactic. It does not read tsconfig options such as `alwaysStrict` or `strict`, host settings such as `package.json`'s `type`, or strings passed to `eval` and `Function`. TypeScript source without a syntactic source of strictness returns false even if compilation would add a directive.
+
+`isEsModule(cu)` combines `hasEsmSyntax(cu)` with the `.mjs`/`.mts` extensions. `isUseStrict(statement)` recognizes the exact quoted directive spelling, rejecting escapes, line continuations, parentheses and templates; callers must check its position in a directive prologue, for example using `prologueLength(container)`.
+
 ### Debugging patterns
 
 When a `pattern` doesn't match code you expected it to, `match()` returns `undefined`. Pass `{debug: true}` to see why:
