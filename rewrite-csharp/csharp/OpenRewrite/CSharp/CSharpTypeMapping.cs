@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -29,6 +30,19 @@ internal class CSharpTypeMapping
     private readonly SemanticModel _model;
     private readonly Dictionary<ISymbol, JavaType> _typeCache;
 
+    /// <summary>
+    /// The project's compilation when <see cref="_model"/> belongs to a copy of it that parses one branch of a file's
+    /// preprocessor directives. That copy's symbols are mapped as the project's own, so the copy's types are not
+    /// mapped and cached once more for every such file.
+    /// </summary>
+    private readonly Compilation? _project;
+
+    /// <summary>The copy's symbols that the project has none of, as its locals, mapped for this file alone.</summary>
+    private readonly Dictionary<ISymbol, JavaType> _copyOnly = new(SymbolEqualityComparer.Default);
+
+    /// <summary>Each symbol of the copy and the project's symbol it stands for, or null when it has none.</summary>
+    private readonly Dictionary<ISymbol, ISymbol?> _projectSymbols = new(SymbolEqualityComparer.Default);
+
     /// <param name="model">Semantic model for the document being parsed.</param>
     /// <param name="sharedTypeCache">
     /// Optional symbol→JavaType cache shared across all documents in the same project
@@ -37,10 +51,192 @@ internal class CSharpTypeMapping
     /// letting the RPC layer (asRef) serialize it once instead of once per referencing file.
     /// When null, a fresh per-document cache is used (single-file parsing, tests).
     /// </param>
-    public CSharpTypeMapping(SemanticModel model, Dictionary<ISymbol, JavaType>? sharedTypeCache = null)
+    /// <param name="projectCompilation">
+    /// The project's compilation, when <paramref name="model"/> is of a copy of it with one of its trees replaced.
+    /// </param>
+    public CSharpTypeMapping(SemanticModel model, Dictionary<ISymbol, JavaType>? sharedTypeCache = null,
+        Compilation? projectCompilation = null)
     {
         _model = model;
         _typeCache = sharedTypeCache ?? new Dictionary<ISymbol, JavaType>(SymbolEqualityComparer.Default);
+        _project = projectCompilation != null && !ReferenceEquals(projectCompilation, model.Compilation)
+            ? projectCompilation
+            : null;
+    }
+
+    /// <summary>
+    /// The cache <paramref name="symbol"/> belongs in, once it is replaced by the project's symbol it stands for. A
+    /// symbol of the copy that the project has none of is cached for this file only, so the shared cache never
+    /// holds the copy, and with it every symbol the copy made, past this file.
+    /// </summary>
+    private Dictionary<ISymbol, JavaType> CacheFor<T>(ref T symbol) where T : ISymbol
+    {
+        if (_project == null)
+            return _typeCache;
+        if (ProjectSymbol(symbol) is T projectSymbol)
+        {
+            symbol = projectSymbol;
+            return _typeCache;
+        }
+        return _copyOnly;
+    }
+
+    private ISymbol? ProjectSymbol(ISymbol symbol)
+    {
+        if (!_projectSymbols.TryGetValue(symbol, out var projectSymbol))
+        {
+            try
+            {
+                projectSymbol = FindProjectSymbol(symbol);
+            }
+            catch (Exception)
+            {
+                // a shape the project's compilation cannot construct is mapped for this file alone
+                projectSymbol = null;
+            }
+            _projectSymbols[symbol] = projectSymbol;
+        }
+        return projectSymbol;
+    }
+
+    private bool OfCopy(ISymbol symbol) => ReferenceEquals(symbol.ContainingAssembly, _model.Compilation.Assembly);
+
+    private ISymbol? FindProjectSymbol(ISymbol symbol)
+    {
+        switch (symbol)
+        {
+            case IErrorTypeSymbol:
+                return null;
+            case IArrayTypeSymbol array:
+                return ProjectSymbol(array.ElementType) is ITypeSymbol element
+                    ? ReferenceEquals(element, array.ElementType)
+                        ? array
+                        : _project!.CreateArrayTypeSymbol(element, array.Rank, array.ElementNullableAnnotation)
+                    : null;
+            case IPointerTypeSymbol pointer:
+                return ProjectSymbol(pointer.PointedAtType) is ITypeSymbol pointedAt
+                    ? ReferenceEquals(pointedAt, pointer.PointedAtType) ? pointer : _project!.CreatePointerTypeSymbol(pointedAt)
+                    : null;
+            case ITypeParameterSymbol typeParameter:
+                return typeParameter.TypeParameterKind switch
+                {
+                    TypeParameterKind.Type when typeParameter.DeclaringType != null =>
+                        (ProjectSymbol(typeParameter.DeclaringType) as INamedTypeSymbol)?.TypeParameters
+                        .ElementAtOrDefault(typeParameter.Ordinal),
+                    TypeParameterKind.Method when typeParameter.DeclaringMethod != null =>
+                        (ProjectSymbol(typeParameter.DeclaringMethod) as IMethodSymbol)?.TypeParameters
+                        .ElementAtOrDefault(typeParameter.Ordinal),
+                    _ => null
+                };
+            case INamedTypeSymbol { IsTupleType: true, TupleUnderlyingType: { } underlyingTuple } tuple
+                when !ReferenceEquals(underlyingTuple, tuple):
+                return ProjectSymbol(underlyingTuple) is INamedTypeSymbol underlying
+                    ? ReferenceEquals(underlying, underlyingTuple)
+                        ? tuple
+                        : _project!.CreateTupleTypeSymbol(underlying, tuple.TupleElements
+                            .Select(e => e.IsExplicitlyNamedTupleElement ? e.Name : null).ToImmutableArray())
+                    : null;
+            case INamedTypeSymbol { IsDefinition: false } constructed:
+            {
+                // List<T> or Outer<T>.Inner with type arguments: the project's definition, constructed alike
+                if (ProjectSymbol(constructed.OriginalDefinition) is not INamedTypeSymbol definition)
+                    return null;
+                var containing = constructed.ContainingType;
+                var projectContaining = containing == null ? null : ProjectSymbol(containing) as INamedTypeSymbol;
+                if (containing != null && projectContaining == null)
+                    return null;
+                var typeArguments = new ITypeSymbol[constructed.TypeArguments.Length];
+                var same = ReferenceEquals(definition, constructed.OriginalDefinition) &&
+                           ReferenceEquals(projectContaining, containing);
+                for (var i = 0; i < typeArguments.Length; i++)
+                {
+                    if (ProjectSymbol(constructed.TypeArguments[i]) is not ITypeSymbol argument)
+                        return null;
+                    typeArguments[i] = argument;
+                    same &= ReferenceEquals(argument, constructed.TypeArguments[i]);
+                }
+                if (same)
+                    return constructed;
+                var member = projectContaining == null || projectContaining.IsDefinition
+                    ? definition
+                    : projectContaining.GetTypeMembers(definition.Name, definition.Arity)
+                        .FirstOrDefault(t => SymbolEqualityComparer.Default.Equals(t.OriginalDefinition, definition));
+                if (member == null)
+                    return null;
+                return typeArguments.Length == 0 || member.IsUnboundGenericType
+                    ? member
+                    : member.Construct([..typeArguments], constructed.TypeArgumentNullableAnnotations);
+            }
+            case IMethodSymbol { IsDefinition: false } method:
+            {
+                // a method of a constructed type, or a generic method given its type arguments
+                if (ProjectSymbol(method.OriginalDefinition) is not IMethodSymbol definition)
+                    return null;
+                IMethodSymbol? member = definition;
+                if (!SymbolEqualityComparer.Default.Equals(method.ContainingType, method.OriginalDefinition.ContainingType))
+                {
+                    if (ProjectSymbol(method.ContainingType) is not INamedTypeSymbol projectContaining)
+                        return null;
+                    member = projectContaining.GetMembers(definition.Name).OfType<IMethodSymbol>()
+                        .FirstOrDefault(m => SymbolEqualityComparer.Default.Equals(m.OriginalDefinition, definition));
+                }
+                if (member == null || method.TypeArguments.Length == 0 || ReferenceEquals(method.ConstructedFrom, method))
+                    return member;
+                var typeArguments = new ITypeSymbol[method.TypeArguments.Length];
+                for (var i = 0; i < typeArguments.Length; i++)
+                {
+                    if (ProjectSymbol(method.TypeArguments[i]) is not ITypeSymbol argument)
+                        return null;
+                    typeArguments[i] = argument;
+                }
+                var constructedFrom = SymbolEqualityComparer.Default.Equals(member.ConstructedFrom, member)
+                    ? member
+                    : member.ConstructedFrom;
+                return constructedFrom.Construct([..typeArguments], method.TypeArgumentNullableAnnotations);
+            }
+            case IFieldSymbol or IPropertySymbol or IEventSymbol when !symbol.IsDefinition:
+            {
+                // a member of a constructed type, by its own name, which is a tuple element's name too
+                if (ProjectSymbol(symbol.OriginalDefinition) is not { } definition ||
+                    ProjectSymbol(symbol.ContainingType) is not INamedTypeSymbol projectContaining)
+                    return null;
+                return projectContaining.GetMembers(symbol.Name)
+                    .FirstOrDefault(m => SymbolEqualityComparer.Default.Equals(m.OriginalDefinition, definition));
+            }
+            case IParameterSymbol parameter:
+                return ProjectSymbol(parameter.ContainingSymbol) switch
+                {
+                    IMethodSymbol m => m.Parameters.ElementAtOrDefault(parameter.Ordinal),
+                    IPropertySymbol p => p.Parameters.ElementAtOrDefault(parameter.Ordinal),
+                    _ => null
+                };
+            case INamedTypeSymbol or IMethodSymbol or IFieldSymbol or IPropertySymbol or IEventSymbol:
+            {
+                // a declaration: the project's declaration of the same documentation id
+                if (!OfCopy(symbol))
+                    return symbol;
+                if (symbol is IMethodSymbol { MethodKind: MethodKind.LocalFunction or MethodKind.AnonymousFunction })
+                    return null;
+                var id = DocumentationCommentId.CreateDeclarationId(symbol);
+                if (string.IsNullOrEmpty(id))
+                    return null;
+                ISymbol? found = null;
+                foreach (var candidate in DocumentationCommentId.GetSymbolsForDeclarationId(id, _project!))
+                {
+                    if (candidate.Kind != symbol.Kind ||
+                        !ReferenceEquals(candidate.ContainingAssembly, _project!.Assembly))
+                        continue;
+                    if (found != null)
+                        return null; // two declarations of one id cannot be told apart by it
+                    found = candidate;
+                }
+                return found;
+            }
+            default:
+                // a local, a lambda's parameter or a dynamic or function pointer type: the project has none of the
+                // copy's, and anything else is the project's own
+                return OfCopy(symbol) || symbol.ContainingAssembly == null && symbol is not ITypeSymbol ? null : symbol;
+        }
     }
 
     /// <summary>
@@ -309,41 +505,43 @@ internal class CSharpTypeMapping
             return primitive;
 
         // Check cache first
-        if (_typeCache.TryGetValue(symbol, out var cached))
+        var cache = CacheFor(ref symbol);
+        if (cache.TryGetValue(symbol, out var cached))
             return cached;
 
         return symbol switch
         {
-            IArrayTypeSymbol arrayType => MapArrayType(arrayType),
-            ITypeParameterSymbol typeParam => MapTypeParameter(typeParam),
-            INamedTypeSymbol namedType => MapNamedType(namedType),
+            IArrayTypeSymbol arrayType => MapArrayType(arrayType, cache),
+            ITypeParameterSymbol typeParam => MapTypeParameter(typeParam, cache),
+            INamedTypeSymbol namedType => MapNamedType(namedType, cache),
             _ => JavaType.Unknown.Instance
         };
     }
 
-    private JavaType MapNamedType(INamedTypeSymbol symbol)
+    private JavaType MapNamedType(INamedTypeSymbol symbol, Dictionary<ISymbol, JavaType> cache)
     {
         // Check for primitive types
         var primitive = MapPrimitive(symbol);
         if (primitive != null) return primitive;
 
         // Check cache
-        if (_typeCache.TryGetValue(symbol, out var cached))
+        if (cache.TryGetValue(symbol, out var cached))
             return cached;
 
         // Handle generic instantiations as Parameterized
         if (symbol.IsGenericType && !symbol.IsDefinition)
         {
             var parameterized = new JavaType.Parameterized();
-            _typeCache[symbol] = parameterized;
+            cache[symbol] = parameterized;
 
-            var rawType = MapNamedType(symbol.OriginalDefinition);
+            var definition = symbol.OriginalDefinition;
+            var rawType = MapNamedType(definition, CacheFor(ref definition));
 
             // Guard: if rawType resolved back to the same Parameterized (cache collision
             // between symbol and OriginalDefinition) or is not a FullyQualified, fall back
             if (ReferenceEquals(rawType, parameterized) || rawType is not JavaType.FullyQualified fq)
             {
-                _typeCache.Remove(symbol);
+                cache.Remove(symbol);
                 // Fall through to create as a plain Class below
             }
             else
@@ -354,7 +552,7 @@ internal class CSharpTypeMapping
             }
         }
 
-        return MapClass(symbol);
+        return MapClass(symbol, cache);
     }
 
     /// <summary>
@@ -367,16 +565,17 @@ internal class CSharpTypeMapping
         // An extension block declares its members on behalf of the static class that encloses it.
         if (symbol.IsExtension) return DeclaringType(symbol.ContainingType);
         if (MapPrimitive(symbol) == null) return MapType(symbol) as JavaType.FullyQualified;
-        return _typeCache.TryGetValue(symbol, out var cached)
+        var cache = CacheFor(ref symbol);
+        return cache.TryGetValue(symbol, out var cached)
             ? cached as JavaType.FullyQualified
-            : MapClass(symbol);
+            : MapClass(symbol, cache);
     }
 
-    private JavaType.Class MapClass(INamedTypeSymbol symbol)
+    private JavaType.Class MapClass(INamedTypeSymbol symbol, Dictionary<ISymbol, JavaType> cache)
     {
         // Shell cache pattern: create empty shell, cache it, then populate
         var cls = new JavaType.Class();
-        _typeCache[symbol] = cls;
+        cache[symbol] = cls;
 
         var flags = MapFlags(symbol);
         var kind = MapClassKind(symbol);
@@ -483,18 +682,18 @@ internal class CSharpTypeMapping
         };
     }
 
-    private JavaType MapArrayType(IArrayTypeSymbol symbol)
+    private JavaType MapArrayType(IArrayTypeSymbol symbol, Dictionary<ISymbol, JavaType> cache)
     {
         var array = new JavaType.Array();
-        _typeCache[symbol] = array;
+        cache[symbol] = array;
         array.UnsafeSet(MapType(symbol.ElementType), null);
         return array;
     }
 
-    private JavaType MapTypeParameter(ITypeParameterSymbol symbol)
+    private JavaType MapTypeParameter(ITypeParameterSymbol symbol, Dictionary<ISymbol, JavaType> cache)
     {
         var generic = new JavaType.GenericTypeVariable();
-        _typeCache[symbol] = generic;
+        cache[symbol] = generic;
 
         var variance = symbol.Variance switch
         {
@@ -523,11 +722,12 @@ internal class CSharpTypeMapping
         if (symbol.ContainingType is { IsExtension: true } && ExtensionImplementation(symbol) is { } implementation)
             symbol = implementation;
 
-        if (_typeCache.TryGetValue(symbol, out var cached) && cached is JavaType.Method m)
+        var cache = CacheFor(ref symbol);
+        if (cache.TryGetValue(symbol, out var cached) && cached is JavaType.Method m)
             return m;
 
         var method = new JavaType.Method();
-        _typeCache[symbol] = method;
+        cache[symbol] = method;
 
         var declaringType = DeclaringType(symbol.ContainingType);
         // In Roslyn, constructor ReturnType is void, but the Java model expects
@@ -583,14 +783,15 @@ internal class CSharpTypeMapping
 
     private JavaType.Variable MapVariable(ISymbol symbol, string name, JavaType? owner, JavaType? type)
     {
-        if (_typeCache.TryGetValue(symbol, out var cached) && cached is JavaType.Variable v)
+        var cache = CacheFor(ref symbol);
+        if (cache.TryGetValue(symbol, out var cached) && cached is JavaType.Variable v)
             return v;
 
         var variable = new JavaType.Variable(name, owner, type, null)
         {
             FlagsBitMap = MapFlags(symbol)
         };
-        _typeCache[symbol] = variable;
+        cache[symbol] = variable;
         variable.Annotations = ListAnnotations(symbol);
         return variable;
     }
@@ -656,19 +857,24 @@ internal class CSharpTypeMapping
         };
     }
 
+    /// <summary>
+    /// A generic type's name ends in its arity, as in .NET metadata (<c>List`1</c>), so that
+    /// <c>ResultBase</c> and <c>ResultBase&lt;T&gt;</c> in one namespace are distinct types.
+    /// </summary>
     internal static string GetFullyQualifiedName(INamedTypeSymbol symbol)
     {
+        var name = symbol.Arity > 0 ? symbol.Name + "`" + symbol.Arity : symbol.Name;
         if (symbol.ContainingType != null)
         {
-            return GetFullyQualifiedName(symbol.ContainingType) + "$" + symbol.Name;
+            return GetFullyQualifiedName(symbol.ContainingType) + "$" + name;
         }
 
         var ns = symbol.ContainingNamespace;
         if (ns == null || ns.IsGlobalNamespace)
         {
-            return symbol.Name;
+            return name;
         }
 
-        return ns.ToDisplayString() + "." + symbol.Name;
+        return ns.ToDisplayString() + "." + name;
     }
 }

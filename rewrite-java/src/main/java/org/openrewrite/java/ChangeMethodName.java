@@ -41,7 +41,7 @@ public class ChangeMethodName extends Recipe {
           .and(IS_VALID_METHOD_PATTERN);
 
     @Option(displayName = "Method pattern",
-            description = MethodMatcher.METHOD_PATTERN_DESCRIPTION,
+            description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
             example = "org.mockito.Matchers anyVararg()")
     String methodPattern;
 

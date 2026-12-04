@@ -110,3 +110,48 @@ func TestTemplateKeepsItsQualifierWhereTheFileImportsThePackageUnaliased(t *test
 		`),
 	)
 }
+
+func TestTemplateLeavesAQualifierNamingAnotherImport(t *testing.T) {
+	upperThroughStrings(Imports("strings"), SourceImports("strings")).RewriteRun(t,
+		test.Golang(`
+			package main
+
+			import strings "bytes"
+
+			func up(s string) string { return s }
+
+			var a = up("a")
+			var b = strings.NewBufferString("b")
+		`),
+	)
+}
+
+func TestTemplateUsesAnExistingAliasWhenItsOriginalQualifierNamesAnotherImport(t *testing.T) {
+	upperThroughStrings(Imports("strings"), SourceImports("strings")).RewriteRun(t,
+		test.Golang(`
+			package main
+
+			import (
+				strings "bytes"
+				str "strings"
+			)
+
+			func up(s string) string { return s }
+
+			var a = up(str.TrimSpace(" a"))
+			var b = strings.NewBufferString("b")
+		`, `
+			package main
+
+			import (
+				strings "bytes"
+				str "strings"
+			)
+
+			func up(s string) string { return s }
+
+			var a = str.ToUpper(str.TrimSpace(" a"))
+			var b = strings.NewBufferString("b")
+		`),
+	)
+}
