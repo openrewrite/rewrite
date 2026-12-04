@@ -55,14 +55,44 @@ class OpenRewriteModelBuilderTest {
           .extracting(MavenRepository::getUri)
           .isNotEmpty()
           .doesNotContain("https://repo.maven.apache.org/maven2/");
+        // The portal, or the mirror when the test process has a maven-public one that groups the portal with Central
         assertThat(model.getGradleProject().getBuildscript().getMavenRepositories())
           .extracting(MavenRepository::getUri)
-          .containsExactly("https://plugins.gradle.org/m2");
+          .singleElement()
+          .satisfies(uri -> assertThat(uri).matches("https://plugins\\.gradle\\.org/m2|.*/maven-public/?"));
         // Boot 2.1 plugin markers were published only to the plugin portal, not Maven Central.
         assertThat(new DependencyVersionSelector(null, model.getGradleProject(), null).select(
           new GroupArtifact("org.springframework.boot", "org.springframework.boot.gradle.plugin"),
           "classpath", "2.1.x", null, new InMemoryExecutionContext()))
           .matches("2\\.1\\.\\d+\\.RELEASE");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void mavenPublicMirrorAlsoServesThePluginPortal(boolean explicitPluginPortal, @TempDir Path projectDir) throws Exception {
+        // The test process may also have a mirror configured, whose script uses the same local variable names.
+        String init = OpenRewriteModelBuilder.generateInitScriptFromManifest() + "\n({ ->\n" +
+          OpenRewriteModelBuilder.mirrorScriptSnippet("https://cache.example/maven-public/", "user", "password") + "\n})()\n";
+        Files.write(projectDir.resolve("settings.gradle"), (explicitPluginPortal ?
+          "pluginManagement { repositories { gradlePluginPortal() } }" : "").getBytes(StandardCharsets.UTF_8));
+        Files.write(projectDir.resolve("build.gradle"),
+          "plugins { id 'java' }\nrepositories { mavenCentral() }".getBytes(StandardCharsets.UTF_8));
+
+        OpenRewriteModel model = OpenRewriteModelBuilder.forProjectDirectory(projectDir.toFile(), null, init);
+
+        assertThat(model.getGradleProject().getMavenRepositories())
+          .extracting(MavenRepository::getUri)
+          .containsExactly("https://cache.example/maven-public/");
+        assertThat(model.getGradleProject().getBuildscript().getMavenRepositories())
+          .extracting(MavenRepository::getUri)
+          .containsExactly("https://cache.example/maven-public/");
+    }
+
+    @Test
+    void onlyAMavenPublicMirrorServesThePluginPortal() {
+        assertThat(OpenRewriteModelBuilder.mirrorsPluginPortal("https://cache.example/maven-public/")).isTrue();
+        assertThat(OpenRewriteModelBuilder.mirrorsPluginPortal("https://cache.example/maven-public")).isTrue();
+        assertThat(OpenRewriteModelBuilder.mirrorsPluginPortal("https://central-mirror.example/repository")).isFalse();
     }
 
     @Test
