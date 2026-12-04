@@ -1223,15 +1223,31 @@ class PythonTypeMapping:
             return expr_type, JavaType.Variable(_name=node.id, _type=expr_type)
         return expr_type, None
 
-    def param_type_info(self, node: ast.arg) -> Tuple[Optional[JavaType], Optional[JavaType.Variable]]:
+    def param_type_info(self, node: ast.arg, stars: int = 0
+                        ) -> Tuple[Optional[JavaType], Optional[JavaType.Variable]]:
         """Get expression type and variable type for a function parameter.
+
+        ``stars`` is 1 for a ``*args`` and 2 for a ``**kwargs`` parameter.
 
         Returns (expression_type, variable_field_type).
         """
-        expr_type = self.type(node)
+        expr_type = self._star_param_type(node, stars) if stars else self.type(node)
         if expr_type is None:
             return None, None
         return expr_type, JavaType.Variable(_name=node.arg, _type=expr_type)
+
+    def _star_param_type(self, node: ast.arg, stars: int) -> Optional[JavaType]:
+        """``ast`` starts a ``*args`` or ``**kwargs`` parameter at its name and ty at its
+        stars, so the lookup range starts at the stars."""
+        if node.end_lineno is None or node.end_col_offset is None:
+            return None
+        before = self._source_lines[node.lineno - 1].encode('utf-8')[:node.col_offset].rstrip()
+        if not before.endswith(b'*' * stars):
+            return None
+        match = self._node_index.get((
+            self._pos_to_byte_offset(node.lineno, len(before) - stars),
+            self._pos_to_byte_offset(node.end_lineno, node.end_col_offset)))
+        return self._resolve_type(match[0]) if match else None
 
     def attribute_type_info(self, node: ast.Attribute,
                             receiver_type: Optional[JavaType] = None
