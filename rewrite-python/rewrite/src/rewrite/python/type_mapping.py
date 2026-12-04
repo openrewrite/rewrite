@@ -312,11 +312,13 @@ class SessionTypeCache:
     by_type_id: Dict[int, JavaType] = field(default_factory=dict)
     declaring_by_type_id: Dict[int, JavaType.FullyQualified] = field(default_factory=dict)
     by_fqn: Dict[str, JavaType] = field(default_factory=dict)
+    methods: Dict[tuple, JavaType.Method] = field(default_factory=dict)
 
     def clear(self) -> None:
         self.by_type_id.clear()
         self.declaring_by_type_id.clear()
         self.by_fqn.clear()
+        self.methods.clear()
 
 
 class _WithFallback(dict):
@@ -404,6 +406,7 @@ class PythonTypeMapping:
         self._type_id_cache: Dict[int, JavaType] = session_java_types.by_type_id
         self._declaring_type_id_cache: Dict[int, JavaType.FullyQualified] = \
             session_java_types.declaring_by_type_id
+        self._method_cache: Dict[tuple, JavaType.Method] = session_java_types.methods
         # Cycle detection tracks one file's in-progress resolutions, so unlike the
         # resolved types above it belongs to this instance rather than the session.
         self._resolving_type_ids: set = set()  # type_ids currently being resolved (cycle detection)
@@ -1716,15 +1719,32 @@ class PythonTypeMapping:
             if func_desc:
                 type_param_names = self._extract_type_param_names(func_desc)
 
-        return JavaType.Method(
-            _flags_bit_map=JavaType.Flag.Static if self._is_static_call(node) else 0,
-            _declaring_type=declaring_type,
-            _name=method_name,
-            _return_type=return_type,
-            _parameter_names=param_names if param_names else None,
-            _parameter_types=param_types if param_types else None,
-            _declared_formal_type_names=type_param_names if type_param_names else None,
-        )
+        return self._shared_method(
+            JavaType.Flag.Static if self._is_static_call(node) else 0,
+            declaring_type, method_name, return_type, param_names, param_types, type_param_names)
+
+    def _shared_method(self, flags: int, declaring_type: JavaType.FullyQualified, name: str,
+                       return_type: Optional[JavaType], param_names: List[str],
+                       param_types: List[JavaType], type_param_names: List[str]) -> JavaType.Method:
+        """The one Method with these fields, so a parse holds a Method per distinct method
+        called, as Java's type cache does. Types are keyed by identity, which the session
+        caches make one object per type. Two distinct types never share a key. The cached
+        Method keeps each keyed object alive, so no id is reused."""
+        key = (flags, id(declaring_type), name, id(return_type), tuple(param_names),
+               tuple(map(id, param_types)), tuple(type_param_names))
+        method = self._method_cache.get(key)
+        if method is None:
+            method = JavaType.Method(
+                _flags_bit_map=flags,
+                _declaring_type=declaring_type,
+                _name=name,
+                _return_type=return_type,
+                _parameter_names=param_names if param_names else None,
+                _parameter_types=param_types if param_types else None,
+                _declared_formal_type_names=type_param_names if type_param_names else None,
+            )
+            self._method_cache[key] = method
+        return method
 
     def _is_static_call(self, node: ast.Call) -> bool:
         """Whether the call's receiver, if spelled, is a module or a class. ty types a module
