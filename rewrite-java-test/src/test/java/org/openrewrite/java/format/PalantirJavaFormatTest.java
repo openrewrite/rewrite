@@ -63,6 +63,33 @@ class PalantirJavaFormatTest implements RewriteTest {
     }
 
     @Test
+    void wrappedTryResourcesAndForClausesAreIndented() {
+        rewriteRun(
+          palantir(),
+          java(
+            """
+              import java.io.StringReader;
+              import java.util.Iterator;
+              import java.util.List;
+
+              class A {
+                  void m(String query) throws Exception {
+                      try (StringReader a = new StringReader(query);
+                              StringReader b = new StringReader(query)) {
+                          a.read();
+                      }
+                      for (Iterator<String> it = List.of(query, query, query).iterator();
+                              it.hasNext(); ) {
+                          it.next();
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void argumentsOfTheFirstCallOfABrokenChain() {
         rewriteRun(
           palantir(),

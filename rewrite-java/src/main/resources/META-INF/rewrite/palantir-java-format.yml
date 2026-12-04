@@ -33,6 +33,11 @@ styleConfigs:
         simpleMethodsInOneLine: true
         simpleLambdasInOneLine: true
         simpleBlocksInOneLine: true
+      # wrapped resources and `for` clauses are indented, not aligned under the first one
+      tryWithResources:
+        alignWhenMultiline: false
+      forStatement:
+        alignWhenMultiline: false
   - org.openrewrite.java.style.SpacesStyle:
       beforeLeftBrace:
         arrayInitializerLeftBrace: true
