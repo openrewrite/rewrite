@@ -378,19 +378,18 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     return;
                 }
                 boolean bom = "mavenBom".equals(entry.getTree().getSimpleName());
-                if (versionVar != null && !bom && !hasManagedVersion(gradleProject, entry)) {
-                    return;
-                }
+                boolean unknownValue = versionVar != null && !bom && !hasManagedVersion(gradleProject, entry);
                 for (String entryArtifact : entry.getArtifacts()) {
                     GroupArtifact ga = new GroupArtifact(entryGroup, entryArtifact);
-                    if (versionVar != null) {
+                    boolean targeted = shouldResolveVersion(entryGroup, entryArtifact);
+                    if (versionVar != null && (!unknownValue || !targeted)) {
                         acc.variableNames
                                 .computeIfAbsent(versionVar, k -> new HashMap<>())
                                 .computeIfAbsent(ga, k -> new HashSet<>())
                                 .add("dependencyManagement");
                     }
 
-                    if (!shouldResolveVersion(entryGroup, entryArtifact)) {
+                    if (unknownValue || !targeted) {
                         continue;
                     }
 
@@ -1222,7 +1221,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject,
                                 managedVersion(gradleProject, new GroupArtifact(bomEntry.getGroup(),
                                         bomEntry.getArtifacts().iterator().next())), ctx) == null) {
-                    m = detachBomEntry(m, bomEntry);
+                    m = detachBomEntry(m, bomEntry, ctx);
                 }
             }
 
@@ -1425,8 +1424,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     return Markup.warn(bomEntry.getTree(), (Exception) scanResult);
                 }
 
-                if (scanResult instanceof String) {
-                    String selectedVersion = (String) scanResult;
+                if (acc.gaToNewVersion.containsKey(ga) && bomEntry.getVersion() != null) {
+                    String selectedVersion;
+                    try {
+                        selectedVersion = selectFromOwnVersion(bomEntry, entryArtifact, bomEntry.getVersion(), ctx);
+                    } catch (MavenDownloadingException e) {
+                        return Markup.warn(bomEntry.getTree(), e);
+                    }
+                    if (selectedVersion == null) {
+                        continue;
+                    }
                     SpringDependencyManagementPluginEntry updated = bomEntry.withGroupArtifactVersion(
                             dependencyMatcher,
                             null,  // don't change group
@@ -1446,14 +1453,39 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             return bomEntry.getTree();
         }
 
-        private J.MethodInvocation detachBomEntry(J.MethodInvocation m, SpringDependencyManagementPluginEntry bomEntry) {
+        private @Nullable String selectFromOwnVersion(SpringDependencyManagementPluginEntry bomEntry, String artifact,
+                                                      String currentVersion, ExecutionContext ctx) throws MavenDownloadingException {
+            DependencyVersionSelector selector;
+            if (gradleProject == null) {
+                ProjectRepositories repositories = acc.repositories.get();
+                selector = repositories == null ? new DependencyVersionSelector(metadataFailures, null, null) :
+                        repositories.selector(metadataFailures);
+            } else {
+                GradleProject resolvingProject = gradleProject;
+                String block = enclosingProjectsBlock(bomEntry.getCursor());
+                if (block != null && ":".equals(resolvingProject.getPath())) {
+                    resolvingProject = resolvingProject.withMavenRepositories(
+                            projectsBlockRepositories(resolvingProject.getMavenRepositories(), block, acc));
+                }
+                selector = new DependencyVersionSelector(metadataFailures, resolvingProject, null);
+            }
+            return selector.select(new GroupArtifactVersion(bomEntry.getGroup(), artifact, currentVersion),
+                    "dependencyManagement", newVersion, versionPattern, ctx);
+        }
+
+        private J.MethodInvocation detachBomEntry(J.MethodInvocation m, SpringDependencyManagementPluginEntry bomEntry, ExecutionContext ctx) {
             String artifact = bomEntry.getArtifacts().iterator().next();
-            GroupArtifact ga = new GroupArtifact(bomEntry.getGroup(), artifact);
-            Object scanResult = acc.gaToNewVersion.get(ga);
-            if (!(scanResult instanceof String) || scanResult.equals(managedVersion(gradleProject, ga))) {
+            String currentVersion = managedVersion(gradleProject, new GroupArtifact(bomEntry.getGroup(), artifact));
+            String selectedVersion;
+            try {
+                selectedVersion = currentVersion == null ? null : selectFromOwnVersion(bomEntry, artifact, currentVersion, ctx);
+            } catch (MavenDownloadingException e) {
                 return m;
             }
-            String notation = bomEntry.getGroup() + ":" + artifact + ":" + scanResult;
+            if (selectedVersion == null) {
+                return m;
+            }
+            String notation = bomEntry.getGroup() + ":" + artifact + ":" + selectedVersion;
             return m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> {
                 if (arg instanceof G.GString && ((G.GString) arg).getStrings().get(0) instanceof J.Literal) {
                     G.GString gString = (G.GString) arg;

@@ -4036,12 +4036,12 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @Test
     void keepsVariableOfSpringDependencyManagementEntryAlreadyOnTheNewestPatch() {
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.apache.myfaces.core", "*", "latest.patch", null)),
-          properties("myfaces4Version=4.1.4", spec -> spec.path("gradle.properties")),
+          spec -> spec.recipe(new UpgradeDependencyVersion("log4j", "*", "latest.patch", null)),
+          properties("log4jVersion=1.2.17", spec -> spec.path("gradle.properties")),
           buildGradle(
             """
               dependencies {
-                  implementation "org.apache.myfaces.core:myfaces-impl:4.1.4"
+                  implementation "log4j:apache-log4j-extras:1.2.17"
               }
               """,
             spec -> spec.path("a-deps.gradle")
@@ -4056,8 +4056,8 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               apply from: 'a-deps.gradle'
               dependencyManagement {
                   dependencies {
-                      dependency "org.apache.myfaces.core:myfaces-api:${myfaces4Version}"
-                      dependency "org.apache.myfaces.core:myfaces-impl:${myfaces4Version}"
+                      dependency "log4j:log4j:${log4jVersion}"
+                      dependency "log4j:apache-log4j-extras:${log4jVersion}"
                   }
               }
               """
@@ -4138,6 +4138,244 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   }
               }
               """
+          )
+        );
+    }
+
+    @Test
+    void selectsLiteralSpringDependencyManagementEntryFromItsOwnVersion() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
+          settingsGradle("include 'a', 'b'"),
+          buildGradle(""),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.4.13')
+                  implementation 'org.springframework.security:spring-security-core'
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:2.4.13')
+                  implementation 'org.springframework.security:spring-security-core:5.4.11'
+              }
+              """,
+            spec -> spec.path("a/build.gradle")
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  dependencies {
+                      dependency 'org.springframework.security:spring-security-core:5.5.0'
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  dependencies {
+                      dependency 'org.springframework.security:spring-security-core:5.5.8'
+                  }
+              }
+              """,
+            spec -> spec.path("b/build.gradle")
+          )
+        );
+    }
+
+    @Test
+    void upgradesLiteralSpringDependencyManagementEntryAnotherProjectResolvesAbove() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.17.3", null)),
+          settingsGradle("include 'a', 'b'"),
+          buildGradle(""),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.4.0')
+                  implementation 'com.fasterxml.jackson.core:jackson-databind'
+              }
+              """,
+            spec -> spec.path("a/build.gradle")
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  dependencies {
+                      dependency 'com.fasterxml.jackson.core:jackson-databind:2.17.0'
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  dependencies {
+                      dependency 'com.fasterxml.jackson.core:jackson-databind:2.17.3'
+                  }
+              }
+              """,
+            spec -> spec.path("b/build.gradle")
+          )
+        );
+    }
+
+    @Test
+    void ignoresPartlyInterpolatedSpringDependencyManagementEntryOfAnotherProject() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
+          settingsGradle("include 'a', 'b'"),
+          buildGradle(""),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              def securityPatch = '0'
+              dependencyManagement {
+                  dependencies {
+                      dependency "org.springframework.security:spring-security-core:5.4.${securityPatch}"
+                  }
+              }
+              """,
+            spec -> spec.path("a/build.gradle")
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  dependencies {
+                      dependency 'org.springframework.security:spring-security-core:5.5.0'
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  dependencies {
+                      dependency 'org.springframework.security:spring-security-core:5.5.8'
+                  }
+              }
+              """,
+            spec -> spec.path("b/build.gradle")
+          )
+        );
+    }
+
+    @Test
+    void doesNotDowngradeSpringDependencyManagementEntryGivenALiteralVersion() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
+          properties("springSecurityVersion=5.5.8", spec -> spec.path("gradle.properties")),
+          settingsGradle("include 'a', 'b'"),
+          buildGradle(""),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'org.springframework.security:spring-security-core:5.4.0'
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'org.springframework.security:spring-security-core:5.4.11'
+              }
+              """,
+            spec -> spec.path("a/build.gradle")
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  dependencies {
+                      dependency "org.springframework.security:spring-security-core:${springSecurityVersion}"
+                      dependency "org.springframework.security:spring-security-web:${springSecurityVersion}"
+                  }
+              }
+              """,
+            spec -> spec.path("b/build.gradle")
+          )
+        );
+    }
+
+    @Test
+    void detachesSpringDependencyManagementEntryWhoseVariableASubprojectsBlockEntryShares() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+          properties("jacksonVersion=2.17.3", spec -> spec.path("gradle.properties")),
+          settingsGradle("include 'a'"),
+          buildGradle(
+            """
+              plugins { id 'io.spring.dependency-management' version '1.1.7' apply false }
+              subprojects {
+                  apply plugin: 'java'
+                  apply plugin: 'io.spring.dependency-management'
+                  repositories { mavenCentral() }
+                  dependencyManagement {
+                      dependencies {
+                          dependency "com.fasterxml.jackson.core:jackson-core:${jacksonVersion}"
+                      }
+                  }
+              }
+              """
+          ),
+          buildGradle(
+            """
+              dependencyManagement {
+                  dependencies {
+                      dependency "com.fasterxml.jackson.core:jackson-annotations:${jacksonVersion}"
+                  }
+              }
+              """,
+            """
+              dependencyManagement {
+                  dependencies {
+                      dependency "com.fasterxml.jackson.core:jackson-annotations:2.21"
+                  }
+              }
+              """,
+            spec -> spec.path("a/build.gradle")
           )
         );
     }
