@@ -1143,10 +1143,11 @@ def _strip_data_scheme(record_path: str) -> str:
 
 
 def _resolve_dist_artifacts(name: str, version: str, site_packages: Path) -> List[str]:
-    """The dist's own .py/.pyi files from its RECORD (entries outside site-packages
-    dropped); a RECORD-less dist falls back to its import package dir(s)."""
+    """The dist's own .py/.pyi files from its RECORD. A RECORD-less dist falls back to its
+    import package dir(s). An entry is kept when its path lies under site-packages, whatever a
+    symlink there points to, since a Bazel sandbox links every file in from outside."""
     dist_info = _dist_info_dir(site_packages, name, version)
-    sp = site_packages.resolve()
+    sp = Path(os.path.normpath(site_packages))
     record = dist_info / 'RECORD'
     if record.is_file():
         try:
@@ -1156,7 +1157,7 @@ def _resolve_dist_artifacts(name: str, version: str, site_packages: Path) -> Lis
                     if not row or not row[0].endswith(('.py', '.pyi')):
                         continue
                     for candidate in (_strip_data_scheme(row[0]), row[0]):
-                        p = (site_packages / candidate).resolve()
+                        p = Path(os.path.normpath(sp / candidate))
                         if p.is_file() and p.is_relative_to(sp):
                             own.append(p)
                             break
