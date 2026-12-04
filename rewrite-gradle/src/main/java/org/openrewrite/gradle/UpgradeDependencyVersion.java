@@ -1307,15 +1307,14 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             // Handle variable references
             String versionVariable = dependency.getVersionVariable();
             if (versionVariable != null) {
-                String requested = requestedVersion(declaredGroupId, declaredArtifactId, dependency.getConfigurationName());
-                if (safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject, requested, ctx) != null) {
+                if (safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject, ctx) != null) {
                     // Variable is safe to update — leave the call site referencing it; postVisit / UpdateProperties will rewrite the variable.
                     return dependency.getTree();
                 }
                 // The variable is shared with another dependency that this upgrade does not target,
                 // or the new version does not resolve uniformly across all sharers. Detach this
                 // call site to a literal version so its neighbours stay on a working version.
-                if (scanResult instanceof String && !scanResult.equals(requested)) {
+                if (scanResult instanceof String) {
                     return dependency.withDeclaredVersion((String) scanResult).getTree();
                 }
                 return dependency.getTree();
@@ -1397,17 +1396,6 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             return dependency.withDeclaredVersion(selectedVersion).getTree();
-        }
-
-        private @Nullable String requestedVersion(String groupId, String artifactId, String configName) {
-            if (gradleProject == null) {
-                return null;
-            }
-            GradleDependencyConfiguration configuration = "classpath".equals(configName) ?
-                    gradleProject.getBuildscript().getConfiguration(configName) :
-                    gradleProject.getConfiguration(configName);
-            Dependency requested = configuration == null ? null : configuration.findRequestedDependency(groupId, artifactId);
-            return requested == null ? null : requested.getVersion();
         }
 
         private @Nullable String platformManagedVersion(GroupArtifact ga, String configName, ExecutionContext ctx) {
