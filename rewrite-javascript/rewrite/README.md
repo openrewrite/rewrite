@@ -12,6 +12,42 @@ This project contains the LST models as well as the runtime required to execute 
 npm i -D @openrewrite/rewrite
 ```
 
+### Checking automatic semicolon insertion
+
+Visitors that change the beginning or end of a statement can check its boundary without printing it:
+
+```ts
+import {needsSeparatingSemicolon} from '@openrewrite/rewrite/javascript';
+
+const joinsPrevious = needsSeparatingSemicolon(this.cursor, replacement);
+const joinsNext = needsSeparatingSemicolon(this.cursor, replacement, 'after');
+```
+
+The cursor identifies the original statement's position; `replacement` is the proposed complete statement,
+which may have a different ID. The check retains the semicolon markers on the original statement's padding.
+It supports compilation units, blocks, switch clauses and class bodies. Object members and other
+comma-delimited lists do not need separating semicolons. For the default `'before'` check, the cursor may
+also identify an expression on the statement's leftmost spine, such as a comparison being flipped by a visitor.
+The `'after'` check requires the complete replacement statement, including any declaration or assignment
+that encloses a changed expression.
+
+Two lower-level helpers support visitors that locate their own neighbors:
+
+- `endsUnterminated(paddedStatement)` checks for semicolon markers and whether the statement can continue.
+  It follows the last declarator, loop body or conditional branch, and distinguishes function and class
+  expressions from declarations. A bodyless signature can continue through its return type. A postfix
+  update counts as continuable because `x++` followed by `+y` can form one expression.
+- `startsWithContinuationToken(statement, 'statements' | 'classBody')` follows the tree's leftmost expression.
+  It recognizes `(`, `[`, template and regex literals, unary `+`/`-`, TypeScript assertions and JSX, plus
+  generators and members named `in` or `instanceof` in class bodies. Decorators and modifiers shield
+  the member's name. Prefix `++` and `--` trigger ASI across a newline and are not continuation starts.
+
+These are conservative boundary checks for statements separated by a line break, not a syntax validator.
+A `true` result means the visitor should preserve or add a separating semicolon, or decline the change.
+Some token pairs cannot join even though both classifications are true. Unknown statement endings are
+treated as continuable. The helpers do not mutate trees or add semicolons automatically; template splicing
+does not invoke them.
+
 ### Inspecting type attribution
 
 Most recipe debugging is one question: what type did this expression get, and if none, where was it lost? Set `REWRITE_JAVASCRIPT_DUMP_TYPES` and any `RecipeSpec` test prints the attribution its own parse produced, which is the attribution a `MethodMatcher` pattern written for that test has to match:

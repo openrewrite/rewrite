@@ -52,6 +52,8 @@ export {
     isObjectLiteral, isFunctionOrClassExpression, functionExpressionOf, leftmostExpression, leftmostChild,
     isLeftmostChild
 } from "./templating/precedence";
+export type {StatementContext} from "./templating/asi";
+export {endsUnterminated, startsWithContinuationToken, needsSeparatingSemicolon} from "./templating/asi";
 // AMD mechanics `recipes-ui5` builds on directly, beyond the `maybeBind` surface below.
 export type {AmdBlock, AmdCalleeOptions} from "./amd";
 export {
