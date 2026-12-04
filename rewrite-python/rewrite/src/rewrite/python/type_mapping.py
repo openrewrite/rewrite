@@ -445,6 +445,7 @@ class PythonTypeMapping:
         self._scope_chain_index: Optional[Dict[Tuple[_Position, _Position], Tuple[_Scope, ...]]] = None
         # One Method per function, so its variables' owner is the Method its declaration carries
         self._method_declaration_types: Dict[Tuple[_Position, _Position], Optional[JavaType.Method]] = {}
+        self._class_owners: Dict[Tuple[_Position, _Position], Optional[JavaType.Class]] = {}
 
         # ty-types data: populated by _build_index
         self._node_index: Dict[Tuple[int, int], Tuple[int, str]] = {}  # (start, end) -> (type_id, node_kind)
@@ -1333,8 +1334,11 @@ class PythonTypeMapping:
             return None
         scope = scopes[-1]
         if isinstance(scope, ast.ClassDef):
-            return self.declared_class_type(scope, scope.decorator_list, [
-                s for s in scopes if isinstance(s, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))])
+            key = (_start(scope), _end(scope))
+            if key not in self._class_owners:
+                self._class_owners[key] = self.declared_class_type(scope, scope.decorator_list, [
+                    s for s in scopes if isinstance(s, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))])
+            return self._class_owners[key]
         if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
             return self.method_declaration_type(scope)
         return None
