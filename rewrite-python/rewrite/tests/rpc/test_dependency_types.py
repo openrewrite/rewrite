@@ -183,7 +183,7 @@ class TestTypeshedResolution:
         monkeypatch.setenv("REWRITE_PYTHON_TYPESHED", str(stdlib.parent))
         captured = {}
 
-        def fake_build(own_artifacts, root, virtual_env, stdlib_dir, python_version=None):
+        def fake_build(own_artifacts, root, virtual_env, stdlib_dir, python_version=None, search_paths=()):
             captured.update(own=own_artifacts, root=root, stdlib=stdlib_dir)
             return [{"state": "END_OF_OBJECT"}]
 
@@ -222,7 +222,7 @@ class TestTypeshedResolution:
         monkeypatch.setenv("REWRITE_PYTHON_TYPESHED", str(stdlib.parent))
         captured = {}
 
-        def fake_build(own_artifacts, root, virtual_env, stdlib_dir, python_version=None):
+        def fake_build(own_artifacts, root, virtual_env, stdlib_dir, python_version=None, search_paths=()):
             captured["python_version"] = python_version
             return [{"state": "CHANGE"}, {"state": "END_OF_OBJECT"}]
 
@@ -232,16 +232,16 @@ class TestTypeshedResolution:
         try:
             server.handle_dependency_types({"name": "os", "pythonVersion": "3.11"})
             assert captured["python_version"] == "3.11"
-            assert ("os", None, "3.11", None) in server._dependency_types_pending
+            assert ("os", None, "3.11", None, ()) in server._dependency_types_pending
 
             # A different requested version must not drain 3.11's pending pages.
             server.handle_dependency_types({"name": "os", "pythonVersion": "3.12"})
             assert captured["python_version"] == "3.12"
-            assert ("os", None, "3.12", None) in server._dependency_types_pending
+            assert ("os", None, "3.12", None, ()) in server._dependency_types_pending
 
             server.handle_dependency_types({"name": "os", "pythonVersion": "not-a-version"})
             assert captured["python_version"] is None  # malformed falls back
-            assert ("os", None, None, None) in server._dependency_types_pending
+            assert ("os", None, None, None, ()) in server._dependency_types_pending
         finally:
             server._dependency_types_pending.clear()
 
@@ -261,6 +261,10 @@ class TestTypeshedResolution:
         with pytest.raises(ValueError):
             handle_dependency_types({"name": "greetlib", "version": "1.0.0"})
 
+    def test_search_paths_without_path_raises(self):
+        with pytest.raises(ValueError, match="searchPaths"):
+            handle_dependency_types({"name": "greetlib", "version": "1.0.0", "searchPaths": ["/deps"]})
+
     def test_package_request_with_path_resolves_there_without_dependency_env(self, tmp_path, monkeypatch):
         import rewrite.rpc.server as server
         monkeypatch.setattr(server, "_last_dependency_path", None)
@@ -273,7 +277,7 @@ class TestTypeshedResolution:
         (di / "RECORD").write_text("greetlib/__init__.py,sha256=abc,16\n")
         captured = {}
 
-        def fake_build(own_artifacts, root, virtual_env, stdlib_dir, python_version=None):
+        def fake_build(own_artifacts, root, virtual_env, stdlib_dir, python_version=None, search_paths=()):
             captured.update(own_artifacts=own_artifacts, root=root, virtual_env=virtual_env)
             return [{"state": "END_OF_OBJECT"}]
 
@@ -740,7 +744,7 @@ class TestExportedTypes:
         venv = _fake_dependency_env(tmp_path)
         monkeypatch.setattr(server, "_last_dependency_path", str(venv))
         params = {"name": "greetlib", "version": "1.0.0"}
-        key = ("greetlib", "1.0.0", None, None)
+        key = ("greetlib", "1.0.0", None, None, ())
         server._dependency_types_pending.clear()
 
         # A single-shot run: one response carrying the whole answer.
@@ -764,8 +768,8 @@ class TestExportedTypes:
         assert key not in server._dependency_types_pending      # (c) evicted after final slice
 
     @staticmethod
-    def _read_path_dependency(site_packages: Path, name: str):
-        params = {"name": name, "version": "1.0.0", "path": str(site_packages)}
+    def _read_path_dependency(site_packages: Path, name: str, **extra):
+        params = {"name": name, "version": "1.0.0", "path": str(site_packages), **extra}
         q = RpcReceiveQueue({}, None, lambda: handle_dependency_types(params))
         fqns = q.receive_list()
         types = q.receive_list()
@@ -882,6 +886,23 @@ class TestExportedTypes:
         fqns, _ = self._read_path_dependency(tmp_path, "greetlib")
 
         assert fqns == {"greetlib.Greeter"}
+
+    def test_handler_resolves_imports_through_search_paths(self, tmp_path):
+        dependency = tmp_path / "dependency"
+        (dependency / "dpkg").mkdir(parents=True)
+        (dependency / "dpkg" / "__init__.py").write_text("class Base: ...\n")
+        wheel = tmp_path / "wheel"
+        (wheel / "vpkg").mkdir(parents=True)
+        (wheel / "vpkg" / "__init__.py").write_text("import dpkg\n\nclass Child(dpkg.Base): ...\n")
+        dist_info = wheel / "vpkg-1.0.0.dist-info"
+        dist_info.mkdir()
+        (dist_info / "RECORD").write_text("vpkg/__init__.py,,\n")
+
+        fqns, types = self._read_path_dependency(wheel, "vpkg", searchPaths=[str(dependency)])
+
+        # A resolved `import dpkg` binds a module, not a variable, so `vpkg` gets no module type.
+        assert fqns == {"vpkg.Child"}
+        assert types["vpkg.Child"]._supertype.fully_qualified_name == "dpkg.Base"
 
     def test_handler_types_path_dependency_reached_through_a_symlink(self, tmp_path, monkeypatch):
         # tmp_path is already resolved, so the symlink has to be made here.
