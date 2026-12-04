@@ -833,23 +833,30 @@ def handle_parse_project(params: dict) -> List[dict]:
 
     project = _ProjectParse(relative_to, ty_client, language_level, project_language_level, check_print)
     results = []
-    for path in _walk_python_files(project_path, exclusions):
-        try:
-            oversize = os.path.getsize(path) > MAX_PARSEABLE_SIZE_BYTES
-        except OSError:
-            oversize = False  # let the parse surface the read error
-        if oversize:
-            results.append(_create_quark(path, relative_to))
-            continue
-        obj_id = str(uuid4())
-        local_objects[obj_id] = _PendingParse(project, path)
-        project.pending += 1
-        results.append({
-            'id': obj_id,
-            # The parse may yet fail, but the receiver decodes the tree by the type it carries.
-            'sourceFileType': 'org.openrewrite.python.tree.Py$CompilationUnit',
-            'sourcePath': str(_source_path(path, relative_to)),
-        })
+    try:
+        for path in _walk_python_files(project_path, exclusions):
+            try:
+                oversize = os.path.getsize(path) > MAX_PARSEABLE_SIZE_BYTES
+            except OSError:
+                oversize = False  # let the parse surface the read error
+            if oversize:
+                results.append(_create_quark(path, relative_to))
+                continue
+            obj_id = str(uuid4())
+            local_objects[obj_id] = _PendingParse(project, path)
+            project.pending += 1
+            results.append({
+                'id': obj_id,
+                # The parse may yet fail, but the receiver decodes the tree by the type it carries.
+                'sourceFileType': 'org.openrewrite.python.tree.Py$CompilationUnit',
+                'sourcePath': str(_source_path(path, relative_to)),
+            })
+    except BaseException:
+        # The caller never learns these ids, so nothing would fetch them and end the ty session.
+        for result in results:
+            local_objects.pop(result['id'], None)
+        project.close()
+        raise
     project.close_if_done()
     return results
 
@@ -884,6 +891,11 @@ class _ProjectParse:
     def close_if_done(self) -> None:
         if self.pending == 0:
             self.close()
+
+    def forget(self) -> None:
+        """Account for a listed file that was evicted before anything fetched it."""
+        self.pending -= 1
+        self.close_if_done()
 
     def close(self) -> None:
         _open_project_parses.discard(self)
@@ -1429,7 +1441,8 @@ def handle_evict(params: dict) -> bool:
     obj_id = params.get('id')
     if obj_id is None:
         return True
-    local_objects.pop(obj_id, None)
+    if isinstance(evicted := local_objects.pop(obj_id, None), _PendingParse):
+        evicted.project.forget()
     remote_objects.pop(obj_id, None)
     checkpoint = _ref_checkpoints.pop(obj_id, None)
     if checkpoint is not None:

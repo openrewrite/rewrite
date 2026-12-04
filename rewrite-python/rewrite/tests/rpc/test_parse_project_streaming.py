@@ -52,6 +52,29 @@ def _fetch(item):
     server.handle_evict({'id': item['id']})
 
 
+class _RecordingTypes:
+    shut_down = 0
+
+    def __init__(self, virtual_env=None, python_version=None):
+        pass
+
+    def initialize(self, project_root):
+        return True
+
+    def shutdown(self):
+        _RecordingTypes.shut_down += 1
+
+
+def test_evicting_a_file_nobody_fetched_ends_the_ty_session(monkeypatch, tmp_path):
+    monkeypatch.setattr(ty_client_module, "TyTypesClient", _RecordingTypes)
+    _RecordingTypes.shut_down = 0
+    [item] = server.handle_parse_project({'projectPath': _project(tmp_path / "unfetched", 1)})
+
+    server.handle_evict({'id': item['id']})
+
+    assert _RecordingTypes.shut_down == 1
+
+
 def test_the_server_holds_no_tree_between_the_files_it_hands_out(no_types, tmp_path):
     single = _project(tmp_path / "single", 1)
     # Untraced, so that the parser's first imports don't count as a tree
