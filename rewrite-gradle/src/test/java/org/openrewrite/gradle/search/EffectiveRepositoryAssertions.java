@@ -42,12 +42,12 @@ final class EffectiveRepositoryAssertions {
 
     /**
      * The Gradle plugin portal as the model builds see it: separate from Maven Central and its mirror, unless that
-     * mirror is a maven-public with the portal's own gradle-plugins beside it, which they use in its place.
+     * mirror is a maven-public, which groups the portal with Central and so serves both.
      */
     static String gradlePluginPortal() {
         String mirror = mirrorOr("");
         return mirror.matches(".*/maven-public/?$") ?
-                mirror.replaceFirst("/maven-public/?$", "/gradle-plugins") :
+                withoutTrailingSlash(mirror) :
                 "https://plugins.gradle.org/m2";
     }
 
