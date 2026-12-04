@@ -1228,7 +1228,7 @@ class PythonTypeMapping:
         expr_type = self._resolve_type(type_id)
         descriptor = self._type_registry.get(type_id)
         if descriptor and self._is_variable_descriptor(descriptor):
-            return expr_type, self._shared_variable(node, node.id, expr_type)
+            return expr_type, self._shared_variable(self._lookup_binding(node), node.id, expr_type)
         return expr_type, None
 
     def param_type_info(self, node: ast.arg, stars: int = 0
@@ -1239,23 +1239,28 @@ class PythonTypeMapping:
 
         Returns (expression_type, variable_field_type).
         """
-        expr_type = self._star_param_type(node, stars) if stars else self.type(node)
+        if stars:
+            star_range = self._star_param_range(node, stars)
+            match = self._node_index.get(star_range) if star_range else None
+            expr_type = self._resolve_type(match[0]) if match else None
+            binding = self._binding_index.get(star_range) if star_range else None
+        else:
+            expr_type = self.type(node)
+            binding = self._lookup_binding(node)
         if expr_type is None:
             return None, None
-        return expr_type, self._shared_variable(node, node.arg, expr_type)
+        return expr_type, self._shared_variable(binding, node.arg, expr_type)
 
-    def _star_param_type(self, node: ast.arg, stars: int) -> Optional[JavaType]:
+    def _star_param_range(self, node: ast.arg, stars: int) -> Optional[Tuple[int, int]]:
         """``ast`` starts a ``*args`` or ``**kwargs`` parameter at its name and ty at its
-        stars, so the lookup range starts at the stars."""
+        stars, so its lookup range starts at the stars."""
         if node.end_lineno is None or node.end_col_offset is None:
             return None
         before = self._source_lines[node.lineno - 1].encode('utf-8')[:node.col_offset].rstrip()
         if not before.endswith(b'*' * stars):
             return None
-        match = self._node_index.get((
-            self._pos_to_byte_offset(node.lineno, len(before) - stars),
-            self._pos_to_byte_offset(node.end_lineno, node.end_col_offset)))
-        return self._resolve_type(match[0]) if match else None
+        return (self._pos_to_byte_offset(node.lineno, len(before) - stars),
+                self._pos_to_byte_offset(node.end_lineno, node.end_col_offset))
 
     def attribute_type_info(self, node: ast.Attribute,
                             receiver_type: Optional[JavaType] = None
@@ -1271,17 +1276,18 @@ class PythonTypeMapping:
         expr_type = self._resolve_type(type_id)
         descriptor = self._type_registry.get(type_id)
         if descriptor and self._is_variable_descriptor(descriptor):
-            return expr_type, self._shared_variable(node, node.attr, expr_type, receiver_type)
+            return expr_type, self._shared_variable(self._lookup_binding(node), node.attr, expr_type,
+                                                    receiver_type)
         return expr_type, None
 
-    def _shared_variable(self, node: ast.AST, name: str, var_type: Optional[JavaType],
+    def _shared_variable(self, binding: Optional[Dict[str, Any]], name: str, var_type: Optional[JavaType],
                          owner: Optional[JavaType] = None) -> JavaType.Variable:
-        """The one Variable for the variable ``node`` refers to, typed as narrowed at ``node``.
+        """The one Variable for the variable ``binding`` names, typed ``var_type`` as narrowed
+        where it is referenced.
 
         ty's symbol id identifies a name's variable, and an owner identifies an attribute as a
         class does a field. An owner of unknown type identifies nothing. Types are keyed by
         identity, as in ``_shared_method``."""
-        binding = self._lookup_binding(node)
         symbol_id = binding.get('symbolId') if binding is not None else None
         if symbol_id is None and (owner is None or isinstance(owner, JavaType.Unknown)):
             return JavaType.Variable(_name=name, _type=var_type, _owner=owner)

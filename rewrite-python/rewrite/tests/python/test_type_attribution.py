@@ -2818,7 +2818,7 @@ def test_a_call_after_a_form_feed_is_attributed():
 
 
 @requires_ty_types_cli
-def test_star_parameters_declaration_is_typed_like_its_uses():
+def test_a_star_parameters_declaration_shares_the_variable_of_its_uses():
     cu, tmpdir, client = _parse_with_types({'m.py': '''
         def g(*args: int, **kwargs: str):
             return args, kwargs
@@ -2842,7 +2842,7 @@ def test_star_parameters_declaration_is_typed_like_its_uses():
             use_type = used[name].type
             assert use_type is not None
             assert declared[name].name.type == use_type
-            assert declared[name].variable_type.type == use_type
+            assert declared[name].variable_type is used[name].field_type
     finally:
         _cleanup_parse(tmpdir, client)
 
