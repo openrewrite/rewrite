@@ -142,7 +142,8 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
             Set<String> namesInSource = typeImportMayStay || !force && memberImportOfType ||
                     starImportOfOwner && !otherTypesInPackageUsed.isEmpty() ?
                     namesInSource(cu) : Collections.emptySet();
-            boolean typeUsed = typeImportMayStay && namesInSource.contains(simpleName);
+            // A name the source only writes qualified, as in `Map.Entry`, does not need the import
+            boolean typeUsed = typeImportMayStay && namesInSource.contains(simpleName) && usesUnqualifiedName(cu, simpleName);
             otherTypesInPackageUsed.retainAll(namesInSource);
 
             JavaSourceFile c = cu;
