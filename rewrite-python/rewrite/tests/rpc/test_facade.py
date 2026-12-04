@@ -12,6 +12,9 @@ class _FakeChildren:
     def set_data_table_store(self, params):
         self.data_table_store = params
 
+    def evict(self, bundles, params):
+        pass
+
     def install(self, bundle, spec, force=False, attribution_name=None):
         self.calls.append(("install", bundle, spec, force, attribution_name))
         return [{"descriptor": {"name": "pkg.R"}}]
@@ -736,7 +739,7 @@ def test_facade_visit_checkpoints_its_own_ref_tables_so_evict_rolls_them_back(mo
         def batch_visit(self, params): ...
         def generate(self, params): ...
 
-        def evict(self, params):
+        def evict(self, bundles, params):
             return True
 
         def visit(self, params):
@@ -768,6 +771,87 @@ def test_facade_visit_checkpoints_its_own_ref_tables_so_evict_rolls_them_back(mo
     assert server.local_refs.get(kept) == 1
     assert server.local_refs.snapshot() == 1
     assert sorted(server.remote_refs) == [1]
+
+
+def test_a_tree_printed_outside_a_visit_keeps_its_refs_through_evict(monkeypatch, tmp_path):
+    import rewrite.rpc.server as server
+    from rewrite.rpc.reference import ReferenceMap
+
+    class _EvictingFacade:
+        def routes_to_children(self): return True
+
+        def evict(self, bundles, params): return True
+
+        prepare_recipe = visit = batch_visit = generate = None
+
+    monkeypatch.setattr(server, "_recipe_install_dir", tmp_path)  # facade mode on
+    monkeypatch.setattr(server, "_child_bundle", None)
+    monkeypatch.setattr(server, "_facade", _EvictingFacade())
+    _isolated_hub(monkeypatch, server)
+    monkeypatch.setattr(server, "local_refs", ReferenceMap())
+    monkeypatch.setattr(server, "remote_refs", {})
+
+    def _fake_get_object_from_java(obj_id, source_file_type):
+        server.remote_refs[1] = object()
+        return object()
+
+    monkeypatch.setattr(server, "get_object_from_java", _fake_get_object_from_java)
+    monkeypatch.setattr(server, "handle_print", lambda params: "printed")
+
+    server.handle_request("Print", {"treeId": "T", "sourceFileType": "py"})
+    server.handle_request("Evict", {"id": "T"})
+
+    assert sorted(server.remote_refs) == [1]
+
+
+def test_evict_reaches_only_the_children_served_the_file(monkeypatch, tmp_path):
+    import rewrite.rpc.server as server
+
+    evicted = []
+
+    class _EvictRecordingChildren(_FakeChildren):
+        def evict(self, bundles, params):
+            evicted.extend((bundle, params["id"]) for bundle in bundles)
+
+    cu = _parse_python("x = 1\n")
+    tree_id, sft = str(cu.id), "org.openrewrite.python.tree.Py$CompilationUnit"
+    monkeypatch.setattr(server, "_recipe_install_dir", tmp_path)  # facade mode on
+    monkeypatch.setattr(server, "_child_bundle", None)
+    monkeypatch.setattr(server, "_facade", Facade(_EvictRecordingChildren()))
+    _isolated_hub(monkeypatch, server)
+    server._hub_tree[tree_id] = cu
+    server._hub_serve_child("pkg", tree_id, sft)
+
+    server.handle_request("Evict", {"id": "never-served"})
+    server.handle_request("Evict", {"id": tree_id})
+
+    assert evicted == [("pkg", tree_id)]
+
+
+def test_evict_reaches_a_child_that_asked_for_a_tree_the_facade_did_not_hold(monkeypatch, tmp_path):
+    import rewrite.rpc.server as server
+
+    evicted = []
+
+    class _EvictRecordingChildren(_FakeChildren):
+        def evict(self, bundles, params):
+            evicted.extend((bundle, params["id"]) for bundle in bundles)
+
+    monkeypatch.setattr(server, "_recipe_install_dir", tmp_path)  # facade mode on
+    monkeypatch.setattr(server, "_child_bundle", None)
+    monkeypatch.setattr(server, "_facade", Facade(_EvictRecordingChildren()))
+    _isolated_hub(monkeypatch, server)
+    sft = "org.openrewrite.python.tree.Py$CompilationUnit"
+    server._checkpoint_refs("T")  # what a routed Visit of T records before the child runs
+    # The child checkpoints its own refs for the file it visits before asking, so its Evict must still come.
+    server._hub_serve_child("pkg", "T", sft)
+    # A cursor is fetched with the file's type too, but no Evict ever names it.
+    server._hub_serve_child("pkg", "cursor", sft)
+
+    server.handle_request("Evict", {"id": "T"})
+
+    assert evicted == [("pkg", "T")]
+    assert ("pkg", "cursor") not in server._hub_send_checkpoint
 
 
 def test_reset_clears_the_hub_tables_too(monkeypatch):
@@ -1060,8 +1144,6 @@ class _DeletingVisitChild(_FakeChildren):
         if method == "GetObject":
             return [{"state": "DELETE"}, {"state": "END_OF_OBJECT"}]
         return super().request(bundle, method, params)
-
-    def broadcast_evict(self, params): ...
 
 
 @pytest.mark.parametrize("visitor", ["edit:delete", "Delete"], ids=["child", "built-in"])

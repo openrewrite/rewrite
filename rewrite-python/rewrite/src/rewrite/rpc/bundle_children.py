@@ -65,9 +65,11 @@ class BundleChildren:
         for child in self._children.values():
             child.request("SetDataTableStore", params)
 
-    def broadcast_evict(self, params: dict) -> None:
-        for child in self._children.values():
-            child.request("Evict", params)
+    def evict(self, bundles, params: dict) -> None:
+        for bundle in bundles:
+            child = self._children.get(bundle)
+            if child is not None:
+                child.request("Evict", params)
 
     def broadcast_reset(self, params: dict) -> None:
         for child in self._children.values():
@@ -166,8 +168,8 @@ class BundleChildren:
         return self._hosted is not None
 
     def hosts_every_bundle(self) -> bool:
-        """True when the hosted bundle is the only one installed, so no request needs routing."""
-        return self._descriptors.keys() == {self._hosted}
+        """True when no installed bundle runs behind a child, so no request needs routing."""
+        return self._descriptors.keys() <= {self._hosted}
 
     def _claim_owners(self) -> None:
         self._owner = {}

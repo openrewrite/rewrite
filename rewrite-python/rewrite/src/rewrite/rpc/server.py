@@ -2814,9 +2814,6 @@ def _hub_acquire(obj_id: str, source_file_type: Optional[str], refresh: bool = F
     copy is authoritative, as a child's pulled edit puts it ahead of Java."""
     if obj_id is None:
         return None
-    # The facade routes Visit and BatchVisit past handle_visit, so this is the only place
-    # it sees a file early enough to checkpoint the facade<->Java tables.
-    _checkpoint_refs(obj_id)
     tree = None if refresh else _hub_tree.get(obj_id)
     if tree is None:
         tree = get_object_from_java(obj_id, source_file_type)
@@ -2831,17 +2828,20 @@ def _hub_serve_child(bundle: str, obj_id: str, source_file_type: Optional[str]) 
     whatever that child was last served, or a full object the first time."""
     from rewrite.rpc.send_queue import RpcSendQueue
 
+    refs = _hub_send_refs.setdefault(bundle, ReferenceMap())
     # Serve only from what the facade already holds. Fetching from Java here would deadlock: we are
     # inside a child's callback, the child is blocked on us, and Java is blocked on the request that
     # got us here. handle_request acquires the tree at the top level before dispatching instead.
     tree = _hub_tree.get(obj_id)
+    # Remember where this child's ref numbering stood before this file, so Evict can roll it back
+    # in lockstep with the child's own rollback (see _hub_release). Recorded for a visited tree the
+    # facade does not hold too, as the child checkpointed its own refs and only its Evict drops that.
+    # No Evict names any other id, such as a cursor's.
+    if tree is not None or obj_id in _ref_checkpoints:
+        _hub_send_checkpoint.setdefault((bundle, obj_id), refs.snapshot())
     if tree is None:
         return [{'state': 'DELETE'}, {'state': 'END_OF_OBJECT'}]
 
-    refs = _hub_send_refs.setdefault(bundle, ReferenceMap())
-    # Remember where this child's ref numbering stood before this file, so Evict can roll it back
-    # in lockstep with the child's own rollback (see _hub_release).
-    _hub_send_checkpoint.setdefault((bundle, obj_id), refs.snapshot())
     _hub_last_served[bundle] = (obj_id, refs.snapshot())
     data = RpcSendQueue(source_file_type, refs).generate(tree, _hub_served.get((bundle, obj_id)))
     _hub_served[(bundle, obj_id)] = tree
@@ -3067,8 +3067,10 @@ def handle_request(method: str, params: dict) -> Any:
         if method == 'SetDataTableStore':
             facade.set_data_table_store(params)
         elif method == 'Evict':
-            facade.evict(params)
-            _hub_release(params.get('id'))
+            obj_id = params.get('id')
+            # A child holds a file only once it has been served it, so only those children have anything to evict.
+            facade.evict({bundle for bundle, served in _hub_send_checkpoint if served == obj_id}, params)
+            _hub_release(obj_id)
         elif method == 'Reset':
             facade.reset(params)
         elif facade.routes_to_children():
@@ -3085,7 +3087,11 @@ def handle_request(method: str, params: dict) -> Any:
                 # Refreshed on every request, as a Java recipe may have edited the file since the last
                 # one and Java evicts a file only after the cycle has run every recipe on it.
                 if method in ('Visit', 'BatchVisit'):
-                    _hub_acquire(params.get('treeId'), params.get('sourceFileType'), refresh=True)
+                    tree_id = params.get('treeId')
+                    if tree_id is not None:
+                        # The facade routes these past handle_visit, which checkpoints a plain server's refs.
+                        _checkpoint_refs(tree_id)
+                    _hub_acquire(tree_id, params.get('sourceFileType'), refresh=True)
                 return facade_handler(params)
             if method in ('Print', 'GetObject'):
                 obj_id = params.get('treeId') or params.get('id')
@@ -3095,8 +3101,11 @@ def handle_request(method: str, params: dict) -> Any:
                 # the two apart. Acquiring a non-tree would hand its property messages to a receiver
                 # that has no codec for them, desynchronizing the queue for every later object.
                 # Acquiring a deleted file would hand Java back its own copy and undo the deletion.
+                # A tree Java fetches that this side holds and the hub does not is one this side
+                # produced, such as a parse result. Java has no copy of it to hand over first.
                 if (obj_id is not None and source_file_type and obj_id not in _hub_tree
-                        and obj_id not in _hub_deleted):
+                        and obj_id not in _hub_deleted
+                        and not (method == 'GetObject' and obj_id in local_objects)):
                     _hub_acquire(obj_id, source_file_type)
 
     handlers = {

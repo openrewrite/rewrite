@@ -18,6 +18,7 @@ import pytest
 
 import rewrite.python.ty_client as ty_client_module
 import rewrite.rpc.server as server
+from rewrite.rpc.reference import ReferenceMap
 
 FILES = 8
 SOURCE = "".join(f"value{i} = [{i}, '{i}', ({i}, {i} + 1)]\n" for i in range(300))
@@ -103,3 +104,35 @@ def test_the_server_holds_no_tree_between_the_files_it_hands_out(no_types, tmp_p
     assert max(held) - held[0] < FILES // 2 * one_tree, \
         f"between the files of a {FILES}-file project the server held up to {max(held) - held[0]:,} " \
         f"bytes, one tree takes {one_tree:,}"
+
+
+class _RoutingFacade:
+    def routes_to_children(self): return True
+
+    def evict(self, bundles, params): return True
+
+    prepare_recipe = visit = batch_visit = generate = None
+
+
+def test_a_host_evicting_each_parsed_file_keeps_the_refs_sent_with_it(no_types, monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_recipe_install_dir", tmp_path)  # facade mode on
+    monkeypatch.setattr(server, "_child_bundle", None)
+    monkeypatch.setattr(server, "_facade", _RoutingFacade())
+    for name in ("_hub_tree", "_ref_checkpoints", "_local_ref_checkpoints"):
+        monkeypatch.setattr(server, name, {})
+    monkeypatch.setattr(server, "local_refs", ReferenceMap())
+    asked_host = []
+    monkeypatch.setattr(server, "send_request",
+                        lambda method, params: asked_host.append(method) or
+                        [{'state': 'DELETE'}, {'state': 'END_OF_OBJECT'}])
+
+    for item in server.handle_parse_project({'projectPath': _project(tmp_path / "project", 2)}):
+        params = {'id': item['id'], 'sourceFileType': item['sourceFileType']}
+        while server.handle_request('GetObject', params)[-1]['state'] != 'END_OF_OBJECT':
+            pass
+        sent = server.local_refs.snapshot()
+        server.handle_request('Evict', {'id': item['id']})
+
+        assert sent > 0
+        assert server.local_refs.snapshot() == sent
+    assert asked_host == []
