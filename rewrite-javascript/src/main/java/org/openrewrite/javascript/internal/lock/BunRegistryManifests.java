@@ -22,9 +22,14 @@ import org.openrewrite.javascript.internal.lock.bun.ManifestSource;
 import org.openrewrite.javascript.internal.registry.NodeRegistries;
 import org.openrewrite.javascript.internal.registry.NodeRegistryException;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
+import org.openrewrite.javascript.internal.registry.RegistryTransport;
 
 import java.net.URI;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -33,29 +38,48 @@ import java.util.Map;
  */
 final class BunRegistryManifests implements ManifestSource {
 
+    /** The variables bun reads for its proxy route. */
+    static final List<String> PROXY_VARIABLES = Arrays.asList("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY",
+            "no_proxy", "NO_PROXY");
+
     private final NodeRegistries registries;
     private final NpmRegistryClient client;
-    private final Map<String, String> hostNetwork;
+    private final Map<String, String> proxyEnvironment;
 
     BunRegistryManifests(NodeRegistries registries, NpmRegistryClient client) {
         this(registries, client, Collections.emptyMap());
     }
 
-    BunRegistryManifests(NodeRegistries registries, NpmRegistryClient client, Map<String, String> hostNetwork) {
+    BunRegistryManifests(NodeRegistries registries, NpmRegistryClient client, Map<String, String> proxyEnvironment) {
         this.registries = registries;
         this.client = client;
-        this.hostNetwork = hostNetwork;
+        this.proxyEnvironment = proxyEnvironment;
     }
 
     @Override
     public ManifestSource withNetworkSettings(Map<String, ?> settings) {
-        NetworkPolicy.requireDirect("Bun", settings);
-        return this;
+        Map<String, Object> unrouted = new LinkedHashMap<>(settings);
+        Map<String, String> environment = new LinkedHashMap<>();
+        for (String variable : PROXY_VARIABLES) {
+            Object value = unrouted.remove(variable);
+            if (value instanceof String && !((String) value).isEmpty() && !setByProcess(variable)) {
+                environment.put(variable, (String) value);
+            }
+        }
+        NetworkPolicy.requireDirect("Bun", unrouted);
+        environment.putAll(proxyEnvironment);
+        return new BunRegistryManifests(registries, client.withTransport(RegistryTransport.bun(environment)),
+                proxyEnvironment);
+    }
+
+    /** A process value in either case replaces a .env value of both. */
+    private boolean setByProcess(String variable) {
+        return proxyEnvironment.containsKey(variable.toLowerCase(Locale.ROOT)) ||
+               proxyEnvironment.containsKey(variable.toUpperCase(Locale.ROOT));
     }
 
     @Override
     public @Nullable String packument(String registry, String name, boolean extended) {
-        NetworkPolicy.requireDirect("Bun", hostNetwork);
         try {
             NodeRegistry request = scope(name, registry);
             if (hasAuthorization(request) && hasCredentialPath(registry)) {

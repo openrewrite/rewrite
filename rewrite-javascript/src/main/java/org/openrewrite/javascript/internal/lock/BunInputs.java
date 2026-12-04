@@ -67,7 +67,7 @@ final class BunInputs implements Port {
         }
         return new BunLockRegenerator(inputs, new BunRegistryManifests(host.transport(), client,
                 NetworkPolicy.environment(host.getSystem(),
-                        "HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"))).regenerate();
+                        BunRegistryManifests.PROXY_VARIABLES.toArray(new String[0])))).regenerate();
     }
 
     /**

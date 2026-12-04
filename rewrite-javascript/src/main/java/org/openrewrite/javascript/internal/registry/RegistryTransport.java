@@ -161,6 +161,18 @@ public final class RegistryTransport {
         return http == null && https == null ? DEFAULT : new RegistryTransport(http, https, null, null, false);
     }
 
+    /**
+     * Bun reads {@code http_proxy} for http and {@code https_proxy} for https, each over its upper-case spelling, with
+     * no fallback between the schemes; {@code no_proxy} applies to both.
+     */
+    public static RegistryTransport bun(Map<String, String> env) {
+        String http = env(env, "http_proxy");
+        String https = env(env, "https_proxy");
+        String noProxy = env(env, "no_proxy");
+        return emptyToNull(http) == null && emptyToNull(https) == null ? DEFAULT :
+                new RegistryTransport(http, https, noProxy);
+    }
+
     public static RegistryTransport pnpm(Map<String, ?> config, Map<String, String> env) {
         // PnpmOptions passes only explicitly configured fetchTimeout, after release/source filtering.
         if (config.containsKey("fetchTimeout") && config.get("fetchTimeout") != null) {

@@ -61,7 +61,7 @@ class RegistryProxyTest {
             "http_proxy", "http://127.0.0.1:3128", "https_proxy", "http://127.0.0.1:3128");
 
     @ParameterizedTest
-    @ValueSource(strings = {"npm", "pnpm", "yarn1"})
+    @ValueSource(strings = {"npm", "pnpm", "yarn1", "bun"})
     void theEnvironmentProxyIsBound(String manager) {
         BindableSender sender = new BindableSender();
         regenerate(manager, sender, WORKER, "https://registry.invalid/");
@@ -70,7 +70,7 @@ class RegistryProxyTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"npm", "pnpm", "yarn1"})
+    @ValueSource(strings = {"npm", "pnpm", "yarn1", "bun"})
     void aSenderThatCannotBindIsRefusedBeforeAnyRequest(String manager) {
         AtomicInteger sent = new AtomicInteger();
         Result result = regenerate(manager, r -> {
@@ -157,6 +157,12 @@ class RegistryProxyTest {
 
     private static Result regenerate(String manager, @Nullable String managerVersion, NpmRegistryClient client,
                                      Map<String, String> system, String registry) {
+        return regenerate(manager, managerVersion, client, system, registry, Map.of());
+    }
+
+    /** {@code extraFiles} are added beside the manifest, replacing a generated file of the same name. */
+    private static Result regenerate(String manager, @Nullable String managerVersion, NpmRegistryClient client,
+                                     Map<String, String> system, String registry, Map<String, String> extraFiles) {
         Request.RequestBuilder request = Request.builder()
                 .packageJson("{\"name\":\"proxy-control\",\"version\":\"1.0.0\",\"dependencies\":{\"@proxy-control/synthetic\":\"1.0.0\"}}")
                 .packageJsonPath(Paths.get("package.json"));
@@ -206,6 +212,7 @@ class RegistryProxyTest {
         if (managerVersion != null) {
             version = managerVersion;
         }
+        extraFiles.forEach((name, contents) -> request.packageManagerFile(Paths.get(name), contents));
         Environment environment = new Environment() {
             public String getenv(String name) { return system.get(name); }
             public Path userHome() { return Paths.get("/nonexistent-registry-proxy-test"); }
@@ -247,13 +254,68 @@ class RegistryProxyTest {
 
     @ParameterizedTest
     @CsvSource({"yarn1,NODE_EXTRA_CA_CERTS", "yarn1,SSL_CERT_FILE", "yarn1,SSL_CERT_DIR",
-            "yarn4,NODE_EXTRA_CA_CERTS", "yarn4,SSL_CERT_FILE", "yarn4,SSL_CERT_DIR"})
+            "yarn4,NODE_EXTRA_CA_CERTS", "yarn4,SSL_CERT_FILE", "yarn4,SSL_CERT_DIR",
+            "bun,NODE_EXTRA_CA_CERTS", "bun,SSL_CERT_FILE", "bun,SSL_CERT_DIR"})
     void certificateVariablesAloneDoNotRefuse(String manager, String variable) {
         BindableSender sender = new BindableSender();
         Result result = regenerate(manager, sender, Map.of(variable, "/nonexistent-synthetic-ca.pem"),
                 "https://registry.invalid/");
         assertThat(sender.urls).isNotEmpty();
         assertThat(result.getErrorMessage()).doesNotContain("network policy");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"})
+    void bunIgnoresCertificateVariablesFromADotEnvFile(String variable) {
+        BindableSender sender = new BindableSender();
+        Result result = regenerate("bun", null, new NpmRegistryClient(sender), Map.of(), "https://registry.invalid/",
+                Map.of(".env", variable + "=/nonexistent-synthetic-ca.pem\n"));
+        assertThat(sender.urls).isNotEmpty();
+        assertThat(result.getErrorMessage()).doesNotContain("network policy");
+    }
+
+    @Test
+    void bunReadsTheProxyFromADotEnvFileUnderTheProcess() {
+        Map<String, String> dotEnv = Map.of(".env", "HTTPS_PROXY=http://127.0.0.1:1111\n");
+        BindableSender fromFile = new BindableSender();
+        regenerate("bun", null, new NpmRegistryClient(fromFile), Map.of(), "https://registry.invalid/", dotEnv);
+        assertThat(fromFile.routes).isNotEmpty().allSatisfy(route ->
+                assertThat(((InetSocketAddress) route.address()).getPort()).isEqualTo(1111));
+        BindableSender fromProcess = new BindableSender();
+        regenerate("bun", null, new NpmRegistryClient(fromProcess), WORKER, "https://registry.invalid/", dotEnv);
+        assertThat(fromProcess.routes).isNotEmpty().allSatisfy(route ->
+                assertThat(((InetSocketAddress) route.address()).getPort()).isEqualTo(3128));
+    }
+
+    @Test
+    void bunStillRefusesAnExplicitCafile() {
+        BindableSender sender = new BindableSender();
+        Result result = regenerate("bun", null, new NpmRegistryClient(sender), Map.of(), "https://registry.invalid/",
+                Map.of(".npmrc", "registry=https://registry.invalid/\ncafile=/synthetic-ca.pem\n"));
+        assertThat(sender.urls).isEmpty();
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getErrorMessage()).contains("network policy").doesNotContain("synthetic-ca");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"npm", "pnpm", "yarn1", "bun"})
+    void conflictingCaseIsRefused(String manager) {
+        BindableSender sender = new BindableSender();
+        Result result = regenerate(manager, sender, Map.of("HTTPS_PROXY", "http://127.0.0.1:1111",
+                "https_proxy", "http://127.0.0.1:2222"), "https://registry.invalid/");
+        assertThat(sender.urls).isEmpty();
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getErrorMessage()).contains("conflicting").doesNotContain("1111").doesNotContain("2222");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"npm", "pnpm", "yarn1", "bun"})
+    void aBypassedHostIsSentDirect(String manager) {
+        BindableSender sender = new BindableSender();
+        Map<String, String> system = new java.util.HashMap<>(WORKER);
+        system.put("NO_PROXY", "registry.invalid");
+        regenerate(manager, sender, system, "https://registry.invalid/");
+        assertThat(sender.routes).isNotEmpty().containsOnly(Proxy.NO_PROXY);
     }
 
     @Test

@@ -185,6 +185,18 @@ class RegistryTransportTest {
                 .isEqualTo(1111);
     }
 
+    @Test
+    void bunHasNoFallbackBetweenSchemes() {
+        String url = "http://localhost:1111";
+        RegistryTransport httpOnly = RegistryTransport.bun(Map.of("HTTP_PROXY", url));
+        assertThat(routedPort(httpOnly, "http://registry.invalid/")).isEqualTo(1111);
+        assertThat(routedPort(httpOnly, "https://registry.invalid/")).isNull();
+        RegistryTransport httpsOnly = RegistryTransport.bun(Map.of("HTTPS_PROXY", url));
+        assertThat(routedPort(httpsOnly, "https://registry.invalid/")).isEqualTo(1111);
+        assertThat(routedPort(httpsOnly, "http://registry.invalid/")).isNull();
+        assertThat(RegistryTransport.bun(Map.of("NO_PROXY", "registry.invalid"))).isSameAs(RegistryTransport.DEFAULT);
+    }
+
     private static void assertYarnClassic(Map<String, ?> settings, Map<String, String> env,
                                           Integer httpPort, Integer httpsPort) {
         RegistryTransport transport = RegistryTransport.yarnClassic(settings, env);
