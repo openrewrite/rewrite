@@ -25,6 +25,7 @@ to work on Python.
 from __future__ import annotations
 
 import ast
+import bisect
 import dataclasses
 import os
 import re
@@ -400,6 +401,7 @@ class PythonTypeMapping:
         # ty-types data: populated by _build_index
         self._node_index: Dict[Tuple[int, int], Tuple[int, str]] = {}  # (start, end) -> (type_id, node_kind)
         self._node_index_by_start: Dict[int, List[Tuple[int, int, str]]] = {}  # start -> [(end, type_id, node_kind)]
+        self._node_starts_by_end: Optional[Dict[int, List[int]]] = None  # end -> [start], built on first use
         self._type_registry: Dict[int, Dict[str, Any]] = {}  # type_id -> TypeDescriptor
         self._call_signature_index: Dict[Tuple[int, int], Dict[str, Any]] = {}  # (start, end) -> callSignature
         self._binding_index: Dict[Tuple[int, int], Dict[str, Any]] = {}  # (start, end) -> BindingInfo
@@ -1228,18 +1230,48 @@ class PythonTypeMapping:
         expr_type = self._resolve_type(type_id)
         descriptor = self._type_registry.get(type_id)
         if descriptor and self._is_variable_descriptor(descriptor):
-            return expr_type, self._shared_variable(node, node.id, expr_type)
+            return expr_type, self._shared_variable(self._lookup_binding(node), node.id, expr_type)
         return expr_type, None
 
-    def param_type_info(self, node: ast.arg) -> Tuple[Optional[JavaType], Optional[JavaType.Variable]]:
+    def param_type_info(self, node: ast.arg, stars: int = 0
+                        ) -> Tuple[Optional[JavaType], Optional[JavaType.Variable]]:
         """Get expression type and variable type for a function parameter.
+
+        ``stars`` is 1 for a ``*args`` and 2 for a ``**kwargs`` parameter.
 
         Returns (expression_type, variable_field_type).
         """
-        expr_type = self.type(node)
+        if stars:
+            star_range = self._star_param_range(node, stars)
+            match = self._node_index.get(star_range) if star_range else None
+            expr_type = self._resolve_type(match[0]) if match else None
+            binding = self._binding_index.get(star_range) if star_range else None
+        else:
+            expr_type = self.type(node)
+            binding = self._lookup_binding(node)
         if expr_type is None:
             return None, None
-        return expr_type, self._shared_variable(node, node.arg, expr_type)
+        return expr_type, self._shared_variable(binding, node.arg, expr_type)
+
+    def _star_param_range(self, node: ast.arg, stars: int) -> Optional[Tuple[int, int]]:
+        """``ast`` starts a ``*args`` or ``**kwargs`` parameter at its name and ty at its
+        stars, which a line break or a comment may part from the name. ty's parameter is the
+        node that ends where ``node`` does and starts at the stars nearest before its name."""
+        if node.end_lineno is None or node.end_col_offset is None:
+            return None
+        if self._node_starts_by_end is None:
+            self._node_starts_by_end = {}
+            for start, end in self._node_index:
+                self._node_starts_by_end.setdefault(end, []).append(start)
+        name_start = self._pos_to_byte_offset(node.lineno, node.col_offset)
+        end = self._pos_to_byte_offset(node.end_lineno, node.end_col_offset)
+        start = max((s for s in self._node_starts_by_end.get(end, ()) if s < name_start), default=None)
+        if start is None:
+            return None
+        line = bisect.bisect_right(self._line_byte_offsets, start) - 1
+        col = start - self._line_byte_offsets[line]
+        stars_text = self._source_lines[line].encode('utf-8')[col:col + stars]
+        return (start, end) if stars_text == b'*' * stars else None
 
     def attribute_type_info(self, node: ast.Attribute,
                             receiver_type: Optional[JavaType] = None
@@ -1255,17 +1287,18 @@ class PythonTypeMapping:
         expr_type = self._resolve_type(type_id)
         descriptor = self._type_registry.get(type_id)
         if descriptor and self._is_variable_descriptor(descriptor):
-            return expr_type, self._shared_variable(node, node.attr, expr_type, receiver_type)
+            return expr_type, self._shared_variable(self._lookup_binding(node), node.attr, expr_type,
+                                                    receiver_type)
         return expr_type, None
 
-    def _shared_variable(self, node: ast.AST, name: str, var_type: Optional[JavaType],
+    def _shared_variable(self, binding: Optional[Dict[str, Any]], name: str, var_type: Optional[JavaType],
                          owner: Optional[JavaType] = None) -> JavaType.Variable:
-        """The one Variable for the variable ``node`` refers to, typed as narrowed at ``node``.
+        """The one Variable for the variable ``binding`` names, typed ``var_type`` as narrowed
+        where it is referenced.
 
         ty's symbol id identifies a name's variable, and an owner identifies an attribute as a
         class does a field. An owner of unknown type identifies nothing. Types are keyed by
         identity, as in ``_shared_method``."""
-        binding = self._lookup_binding(node)
         symbol_id = binding.get('symbolId') if binding is not None else None
         if symbol_id is None and (owner is None or isinstance(owner, JavaType.Unknown)):
             return JavaType.Variable(_name=name, _type=var_type, _owner=owner)
