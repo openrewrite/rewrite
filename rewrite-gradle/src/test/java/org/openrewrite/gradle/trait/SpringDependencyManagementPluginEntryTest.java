@@ -17,6 +17,7 @@ package org.openrewrite.gradle.trait;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.marker.SearchResult;
 import org.openrewrite.semver.DependencyMatcher;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
@@ -92,6 +93,77 @@ class SpringDependencyManagementPluginEntryTest implements RewriteTest {
                       dependencySet(group:'jakarta.validation', version: '3.0.2') {
                           entry 'jakarta.validation-api'
                       }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotMatchVariableVersionsByDefault() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              def validationVersion = '2.0.1.Final'
+              dependencyManagement {
+                  dependencies {
+                      dependency "javax.validation:validation-api:$validationVersion"
+                      dependencySet("javax.validation:${validationVersion}") { entry 'validation-api' }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void matchVersionVariablesOnlyWhenOneVariableIsTheWholeVersion() {
+        rewriteRun(
+          spec -> spec.recipe(RewriteTest.toRecipe(() -> new SpringDependencyManagementPluginEntry.Matcher().matchVersionVariables(true)
+            .asVisitor(entry -> SearchResult.found(entry.getTree(), entry.getGroup() + ":" + String.join(",", entry.getArtifacts()) + ":" + entry.getVersion())))),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              def v = '2.0.1.Final'
+              ext.w = '2.0.1.Final'
+              dependencyManagement {
+                  dependencies {
+                      dependency "javax.validation:validation-api:$v"
+                      dependencySet("javax.validation:${v}") { entry 'validation-api' }
+                      dependency "javax.validation:validation-api:2.0.${v}"
+                      dependency "javax.validation:validation-api:${v}-x"
+                      dependency "javax.validation:validation-api:${project.w}"
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              def v = '2.0.1.Final'
+              ext.w = '2.0.1.Final'
+              dependencyManagement {
+                  dependencies {
+                      /*~~(javax.validation:validation-api:${v})~~>*/dependency "javax.validation:validation-api:$v"
+                      /*~~(javax.validation:validation-api:${v})~~>*/dependencySet("javax.validation:${v}") { entry 'validation-api' }
+                      dependency "javax.validation:validation-api:2.0.${v}"
+                      dependency "javax.validation:validation-api:${v}-x"
+                      dependency "javax.validation:validation-api:${project.w}"
                   }
               }
               """

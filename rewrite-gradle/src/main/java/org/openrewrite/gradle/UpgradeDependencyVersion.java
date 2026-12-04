@@ -1147,8 +1147,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 if (declared == null) {
                     continue;
                 }
-                String selected = selectForEverySharer((String) requireNonNull(((J.Literal) requireNonNull(declared.getInitializer())).getValue()),
-                        sharers.getValue(), ctx);
+                String current = (String) requireNonNull(((J.Literal) requireNonNull(declared.getInitializer())).getValue());
+                String selected = selectForEverySharer(current, sharers.getValue(), ctx);
                 if (selected != null) {
                     cu = (JavaSourceFile) new ExtraProperty.Matcher().propertyName(variable)
                             .asVisitor(property -> property.getTree() == declared ? property.withValue(selected).getTree() : property.getTree())
