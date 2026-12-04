@@ -472,7 +472,7 @@ class ChangeMethodNameTest implements RewriteTest {
         assertThat(reservedKeyword.failures()).singleElement()
           .matches(f -> "newMethodName".equals(f.getProperty()))
           .matches(f -> "this".equals(f.getInvalidValue()))
-          .matches(f -> "should not be a reserved keyword.".equals(f.getMessage()));
+          .matches(f -> "should not be a reserved keyword or literal.".equals(f.getMessage()));
     }
 
     @Test
@@ -482,7 +482,17 @@ class ChangeMethodNameTest implements RewriteTest {
         assertThat(reservedLiteral.failures()).singleElement()
           .matches(f -> "newMethodName".equals(f.getProperty()))
           .matches(f -> "null".equals(f.getInvalidValue()))
-          .matches(f -> "should not be a reserved literal.".equals(f.getMessage()));
+          .matches(f -> "should not be a reserved keyword or literal.".equals(f.getMessage()));
+    }
+
+    @Test
+    void validateUnderscore() {
+        Validated<Object> underscore = new ChangeMethodName("a.Clazz method(..)", "_", null, null).validate();
+        assertThat(underscore.isValid()).isFalse();
+        assertThat(underscore.failures()).singleElement()
+          .matches(f -> "newMethodName".equals(f.getProperty()))
+          .matches(f -> "_".equals(f.getInvalidValue()))
+          .matches(f -> "should not be a reserved keyword or literal.".equals(f.getMessage()));
     }
 
     @Test
