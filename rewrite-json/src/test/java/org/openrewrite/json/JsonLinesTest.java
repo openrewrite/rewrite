@@ -24,15 +24,23 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.json.format.AutoFormat;
+import org.openrewrite.json.style.Autodetect;
+import org.openrewrite.json.style.TabsAndIndentsStyle;
+import org.openrewrite.json.style.WrappingAndBracesStyle;
 import org.openrewrite.json.tree.Json;
 import org.openrewrite.json.tree.JsonRightPadded;
 import org.openrewrite.json.tree.JsonValue;
 import org.openrewrite.json.tree.Space;
+import org.openrewrite.style.GeneralFormatStyle;
+import org.openrewrite.style.LineWrapSetting;
+import org.openrewrite.style.NamedStyles;
+import org.openrewrite.style.Style;
 import org.openrewrite.test.RewriteTest;
 
 import java.nio.file.Paths;
 import java.util.List;
 
+import static java.util.Collections.emptySet;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.json.Assertions.json;
 
@@ -50,6 +58,10 @@ class JsonLinesTest implements RewriteTest {
           })).findFirst().orElseThrow();
         assertThat(sf).isInstanceOf(Json.Document.class);
         return (Json.Document) sf;
+    }
+
+    private static NamedStyles styles(Style... styles) {
+        return new NamedStyles(Tree.randomId(), "test", "test", "test", emptySet(), List.of(styles));
     }
 
     @ParameterizedTest
@@ -145,24 +157,36 @@ class JsonLinesTest implements RewriteTest {
               {"id": 1,"v": {"x": [1, 2]}}
               {"id": 2, "tags": ["a"],"v": {"x": [1, 2]}}
               """,
-            spec -> spec.path("events.ndjson")
+            spec -> spec.path("events.ndjson").markers(styles(WrappingAndBracesStyle.DEFAULT))
           )
         );
     }
 
     @Test
-    void autoFormatLeavesSingleLineRecordsAlone() {
+    void autoFormatLeavesJsonLinesAloneWhateverTheStyle() {
         rewriteRun(
           spec -> spec.recipe(new AutoFormat()),
           json(
             """
-              {"id": 1, "tags": ["a", "b"]}
+              {"id":1,"tags":["a"]}
 
-              {"id": 2, "nested": {"k": "v"}}
+              {
+              "id": 2
+              }
               """,
-            spec -> spec.path("events.jsonl")
+            spec -> spec.path("events.jsonl").markers(styles(
+              WrappingAndBracesStyle.DEFAULT, TabsAndIndentsStyle.DEFAULT, new GeneralFormatStyle(true)))
           )
         );
+    }
+
+    @Test
+    void styleDetectionSkipsJsonLines() {
+        Autodetect detected = Autodetect.detector()
+          .sample(parse("{\"a\": 1}\n{\"a\": 2}\n{\"a\": 3}\n"))
+          .sample(parse("a.json", "{\n  \"a\": 1\n}\n"))
+          .build();
+        assertThat(detected.getStyle(WrappingAndBracesStyle.class).getWrapObjects()).isEqualTo(LineWrapSetting.WrapAlways);
     }
 
     @Test
