@@ -25,6 +25,7 @@ to work on Python.
 from __future__ import annotations
 
 import ast
+import bisect
 import dataclasses
 import os
 import re
@@ -400,6 +401,7 @@ class PythonTypeMapping:
         # ty-types data: populated by _build_index
         self._node_index: Dict[Tuple[int, int], Tuple[int, str]] = {}  # (start, end) -> (type_id, node_kind)
         self._node_index_by_start: Dict[int, List[Tuple[int, int, str]]] = {}  # start -> [(end, type_id, node_kind)]
+        self._node_starts_by_end: Optional[Dict[int, List[int]]] = None  # end -> [start], built on first use
         self._type_registry: Dict[int, Dict[str, Any]] = {}  # type_id -> TypeDescriptor
         self._call_signature_index: Dict[Tuple[int, int], Dict[str, Any]] = {}  # (start, end) -> callSignature
         self._binding_index: Dict[Tuple[int, int], Dict[str, Any]] = {}  # (start, end) -> BindingInfo
@@ -1253,14 +1255,23 @@ class PythonTypeMapping:
 
     def _star_param_range(self, node: ast.arg, stars: int) -> Optional[Tuple[int, int]]:
         """``ast`` starts a ``*args`` or ``**kwargs`` parameter at its name and ty at its
-        stars, so its lookup range starts at the stars."""
+        stars, which a line break or a comment may part from the name. ty's parameter is the
+        node that ends where ``node`` does and starts at the stars nearest before its name."""
         if node.end_lineno is None or node.end_col_offset is None:
             return None
-        before = self._source_lines[node.lineno - 1].encode('utf-8')[:node.col_offset].rstrip()
-        if not before.endswith(b'*' * stars):
+        if self._node_starts_by_end is None:
+            self._node_starts_by_end = {}
+            for start, end in self._node_index:
+                self._node_starts_by_end.setdefault(end, []).append(start)
+        name_start = self._pos_to_byte_offset(node.lineno, node.col_offset)
+        end = self._pos_to_byte_offset(node.end_lineno, node.end_col_offset)
+        start = max((s for s in self._node_starts_by_end.get(end, ()) if s < name_start), default=None)
+        if start is None:
             return None
-        return (self._pos_to_byte_offset(node.lineno, len(before) - stars),
-                self._pos_to_byte_offset(node.end_lineno, node.end_col_offset))
+        line = bisect.bisect_right(self._line_byte_offsets, start) - 1
+        col = start - self._line_byte_offsets[line]
+        stars_text = self._source_lines[line].encode('utf-8')[col:col + stars]
+        return (start, end) if stars_text == b'*' * stars else None
 
     def attribute_type_info(self, node: ast.Attribute,
                             receiver_type: Optional[JavaType] = None

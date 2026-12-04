@@ -2820,7 +2820,8 @@ def test_a_call_after_a_form_feed_is_attributed():
 @requires_ty_types_cli
 def test_a_star_parameters_declaration_shares_the_variable_of_its_uses():
     cu, tmpdir, client = _parse_with_types({'m.py': '''
-        def g(*args: int, **kwargs: str):
+        def g(*args: int, **  # a line break may part the stars from the name
+              kwargs: str):
             return args, kwargs
     '''})
     try:
