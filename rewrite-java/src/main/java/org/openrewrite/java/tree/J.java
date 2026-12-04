@@ -1021,24 +1021,6 @@ public interface J extends Tree {
         }
 
         /**
-         * @return The pattern of this case statement.
-         * @deprecated Prior to Java 12, there could only be one pattern. Use {@link #getExpressions()} instead.
-         */
-        @Deprecated
-        public Expression getPattern() {
-            return getExpressions().get(0);
-        }
-
-        /**
-         * @deprecated As of Java 21 this is referred to as case labels and can be broader than just Expressions.
-         * Use {@link #getCaseLabels} and {@link #withCaseLabels(List)} instead.
-         */
-        @Deprecated
-        public List<Expression> getExpressions() {
-            return caseLabels.getElements().stream().filter(Expression.class::isInstance).map(Expression.class::cast).collect(toList());
-        }
-
-        /**
          * @deprecated As of Java 21 this is referred to as case labels and can be broader than just Expressions.
          * Use {@link #getCaseLabels} and {@link #withCaseLabels(List)} instead.
          */
