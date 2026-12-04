@@ -1022,15 +1022,6 @@ public interface J extends Tree {
         }
 
         /**
-         * @return The pattern of this case statement.
-         * @deprecated Prior to Java 12, there could only be one pattern. Use {@link #getExpressions()} instead.
-         */
-        @Deprecated
-        public Expression getPattern() {
-            return getExpressions().get(0);
-        }
-
-        /**
          * @deprecated As of Java 21 this is referred to as case labels and can be broader than just Expressions.
          * Use {@link #getCaseLabels} and {@link #withCaseLabels(List)} instead.
          */
@@ -3155,18 +3146,6 @@ public interface J extends Tree {
             return p;
         }
 
-        @Deprecated
-        public InstanceOf(UUID id, Space prefix, Markers markers, JRightPadded<Expression> expression, J clazz, @Nullable J pattern, @Nullable JavaType type) {
-            this.id = id;
-            this.prefix = prefix;
-            this.markers = markers;
-            this.expression = expression;
-            this.clazz = clazz;
-            this.pattern = pattern;
-            this.type = type;
-            this.modifier = null;
-        }
-
         @RequiredArgsConstructor
         public static class Padding {
             private final InstanceOf t;
@@ -3177,11 +3156,6 @@ public interface J extends Tree {
 
             public InstanceOf withExpression(JRightPadded<Expression> expression) {
                 return t.expression == expression ? t : new InstanceOf(t.id, t.prefix, t.markers, expression, t.clazz, t.pattern, t.type, t.modifier);
-            }
-
-            @Deprecated
-            public JRightPadded<Expression> getExpr() {
-                return t.expression;
             }
         }
     }
@@ -3586,16 +3560,6 @@ public interface J extends Tree {
                 }
 
                 public Parameters withParameters(List<JRightPadded<J>> parameters) {
-                    return t.parameters == parameters ? t : new Parameters(t.id, t.prefix, t.markers, t.parenthesized, parameters);
-                }
-
-                @Deprecated
-                public List<JRightPadded<J>> getParams() {
-                    return t.parameters;
-                }
-
-                @Deprecated
-                public Parameters withParams(List<JRightPadded<J>> parameters) {
                     return t.parameters == parameters ? t : new Parameters(t.id, t.prefix, t.markers, t.parenthesized, parameters);
                 }
             }

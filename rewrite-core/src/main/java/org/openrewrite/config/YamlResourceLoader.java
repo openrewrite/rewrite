@@ -573,14 +573,6 @@ public class YamlResourceLoader implements ResourceLoader {
         return listRecipeDescriptors(externalRecipes);
     }
 
-    @SuppressWarnings("unused")
-    @Deprecated
-    public Collection<RecipeDescriptor> listRecipeDescriptors(Collection<Recipe> externalRecipes,
-                                                              Map<String, List<Contributor>> recipeNamesToContributors,
-                                                              Map<String, List<RecipeExample>> recipeNamesToExamples) {
-        return listRecipeDescriptors(externalRecipes);
-    }
-
     @SuppressWarnings("unchecked")
     @Override
     public Collection<NamedStyles> listStyles() {
