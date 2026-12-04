@@ -716,7 +716,7 @@ class ScopeTest implements RewriteTest {
                       return m;
                   }
                   Statement statement = m.getBody().getStatements().getFirst();
-                  boolean completes = JavaScopeRules.INSTANCE.completesNormally(statement);
+                  boolean completes = Scope.completesNormally(statement);
                   return m.withBody(m.getBody().withStatements(ListUtils.mapFirst(m.getBody().getStatements(),
                     s -> SearchResult.found(s, completes ? "completes" : "leaves"))));
               }
@@ -1196,7 +1196,7 @@ class ScopeTest implements RewriteTest {
                   if (!"here".equals(m.getSimpleName())) {
                       return m;
                   }
-                  return SearchResult.found(m, JavaScopeRules.INSTANCE.isMatchedAt(instanceOf, getCursor()) ? "matched" : "open");
+                  return SearchResult.found(m, Scope.isMatchedAt(instanceOf, getCursor()) ? "matched" : "open");
               }
           })),
           java(
@@ -2420,7 +2420,7 @@ class ScopeTest implements RewriteTest {
                       read instanceof J.Unary unary ? (J.Identifier) unary.getExpression() : (J.Identifier) read;
                     Cursor at = Scope.cursorTo(getCursor(), name);
                     Scope scope = Scope.at(at);
-                    Scope.Binding binding = scope.lookup(name.getSimpleName(), JavaScopeRules.INSTANCE.namespaceOf(at)).orElseThrow();
+                    Scope.Binding binding = scope.lookup(name.getSimpleName(), VariableAccess.namespaceOf(at)).orElseThrow();
                     if (!scope.canReference(binding)) {
                         refused.add((String) ((J.Literal) method.getArguments().getFirst()).getValue());
                     }
