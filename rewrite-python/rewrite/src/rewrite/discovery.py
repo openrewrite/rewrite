@@ -132,7 +132,8 @@ def discover_recipes(
 
 def _activate_entry_point(ep, marketplace: RecipeMarketplace,
                           attribution: Optional[RecipeAttribution],
-                          attribution_name: Optional[str] = None) -> None:
+                          attribution_name: Optional[str] = None,
+                          strict: bool = False) -> None:
     """Load and run one ``openrewrite.recipes`` entry point into ``marketplace``.
 
     An entry point may name the module (``pkg = pkg``), so ``load()`` yields a module whose
@@ -140,6 +141,10 @@ def _activate_entry_point(ep, marketplace: RecipeMarketplace,
     the recipe bundles declare), in which case ``load()`` has already yielded ``activate``. 
     ``attribution_name`` overrides the distribution name for local installs, which the host keys
     by supplied path.
+
+    The entry point activates into a marketplace of its own, merged into ``marketplace`` only once
+    it succeeds, so a failure leaves nothing of it behind. ``strict`` raises that failure rather
+    than logging it.
     """
     dist_name = ep.dist.name if ep.dist is not None else None
     try:
@@ -147,13 +152,18 @@ def _activate_entry_point(ep, marketplace: RecipeMarketplace,
         activate = getattr(loaded, "activate", loaded)
         if not callable(activate):
             return
-        before = recipe_name_set(marketplace)
-        activate(marketplace)
-        recorded = attribution_name or dist_name
-        if attribution is not None and recorded:
-            attribution.record(recorded, recipe_name_set(marketplace) - before)
+        staged = RecipeMarketplace()
+        activate(staged)
     except Exception:
+        if strict:
+            raise
         logger.warning("Failed to activate recipes from distribution %r", dist_name, exc_info=True)
+        return
+    before = recipe_name_set(marketplace)
+    marketplace.merge(staged)
+    recorded = attribution_name or dist_name
+    if attribution is not None and recorded:
+        attribution.record(recorded, recipe_name_set(marketplace) - before)
 
 
 def recipe_name_set(marketplace: RecipeMarketplace) -> Set[RecipeName]:
@@ -190,7 +200,7 @@ def discover_root_recipes(
         dist_name = ep.dist.name if ep.dist is not None else None
         if dist_name is None or _normalize_package_name(dist_name) != root_key:
             continue
-        _activate_entry_point(ep, marketplace, attribution, attribution_name)
+        _activate_entry_point(ep, marketplace, attribution, attribution_name, strict=True)
     return marketplace
 
 

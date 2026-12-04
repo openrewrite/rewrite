@@ -130,6 +130,12 @@ class RecipeMarketplace:
                     return found
             return None
 
+        def merge(self, other: RecipeMarketplace.Category) -> None:
+            for name, entry in other._recipes.items():
+                self._recipes.setdefault(name, entry)
+            for category in other.categories:
+                self._find_or_create_category(category.descriptor).merge(category)
+
         def all_recipes(self) -> List[RecipeDescriptor]:
             """Get all recipes in this category and subcategories."""
             result: List[RecipeDescriptor] = [desc for desc, _ in self._recipes.values()]
@@ -188,6 +194,11 @@ class RecipeMarketplace:
     def all_recipes(self) -> List[RecipeDescriptor]:
         """Get all recipes in the marketplace."""
         return self.root.all_recipes()
+
+    def merge(self, other: RecipeMarketplace) -> None:
+        """Copy every recipe of ``other`` into this marketplace under the same category paths,
+        first-wins like :meth:`install`."""
+        self.root.merge(other.root)
 
 
 # Pre-defined category constant for Python recipes

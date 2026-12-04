@@ -582,3 +582,74 @@ def test_an_attached_bundle_is_left_to_a_child_even_alone(tmp_path):
     bc.attach("pkg", str(venv), attribution_name="/src/pkg")
 
     assert len(spawned) == 1   # a venv rebuilt in place is re-imported only by a fresh child
+
+
+class _DyingChild(_FakeChild):
+    def __init__(self):
+        super().__init__([])
+        self.broken = False
+
+    def request(self, method, params):
+        self.broken = True
+        raise RuntimeError(f"child closed the connection during {method}")
+
+
+def _children_dying_on(tmp_path, spawned, dying):
+    def fake_spawn(cmd, upstream=None, exclude_paths=()):
+        child = _DyingChild() if len(spawned) in dying else _FakeChild([{"descriptor": {"name": "pkg.R"}}])
+        spawned.append(child)
+        return child
+
+    return BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None, spawn=fake_spawn,
+                          venv_ops=_ops_recording([], []), activate=None)
+
+
+def test_a_child_that_dies_discovering_a_new_bundle_is_replaced_on_retry(tmp_path):
+    # given
+    spawned = []
+    bc = _children_dying_on(tmp_path, spawned, dying={0})
+    with pytest.raises(RuntimeError, match="child closed the connection"):
+        bc.install("pkg", "pkg==1.0")
+
+    # when
+    rows = bc.install("pkg", "pkg==1.0")
+
+    # then
+    assert rows == [{"descriptor": {"name": "pkg.R"}}]
+    assert spawned[0].closed and len(spawned) == 2
+    assert bc.owner("pkg.R") == "pkg"
+
+
+def test_a_failed_first_install_leaves_no_child_or_version_behind(tmp_path):
+    # given
+    spawned = []
+    bc = _children_dying_on(tmp_path, spawned, dying={0})
+
+    # when
+    with pytest.raises(RuntimeError, match="child closed the connection"):
+        bc.install("pkg", "pkg==1.0")
+
+    # then
+    assert spawned[0].closed
+    assert bc._children == {}
+    assert bc.resolved_version("pkg") is None
+    assert bc.marketplace() == []
+
+
+def test_a_child_that_dies_rediscovering_an_installed_bundle_is_replaced_on_retry(tmp_path):
+    # given
+    spawned = []
+    bc = _children_dying_on(tmp_path, spawned, dying=set())
+    bc.install("pkg", "pkg==1.0")
+    dead = _DyingChild()
+    bc._children["pkg"] = dead
+    with pytest.raises(RuntimeError, match="child closed the connection"):
+        bc.install("pkg", "pkg==1.0")
+
+    # when
+    rows = bc.install("pkg", "pkg==1.0")
+
+    # then
+    assert rows == [{"descriptor": {"name": "pkg.R"}}]
+    assert dead.closed and len(spawned) == 2
+    assert bc.owner("pkg.R") == "pkg"
