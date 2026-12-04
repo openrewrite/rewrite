@@ -271,6 +271,50 @@ def _scope_bindings(tree: ast.Module, module_level_aliases: Set[int]
     return file_wide, regions
 
 
+_COMPREHENSION_KINDS = {ast.ListComp: 'list comprehension', ast.SetComp: 'set comprehension',
+                        ast.DictComp: 'dict comprehension', ast.GeneratorExp: 'generator expression'}
+
+
+def _scope_segment(scope: _Scope) -> str:
+    """How ty's ``qualifiedName`` spells ``scope``."""
+    if isinstance(scope, ast.ClassDef):
+        return scope.name
+    if isinstance(scope, ast.Lambda):
+        return '<locals of lambda>'
+    if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return f"<locals of function '{scope.name}'>"
+    return f"<locals of {_COMPREHENSION_KINDS[type(scope)]}>"
+
+
+def _scope_chains(tree: ast.Module) -> Dict[Tuple[_Position, _Position], Tuple[_Scope, ...]]:
+    """The scopes each name and parameter of ``tree`` is evaluated in, outermost first, by
+    position. A default, annotation or decorator counts in the scope around its function,
+    where Python evaluates it."""
+    chains: Dict[Tuple[_Position, _Position], Tuple[_Scope, ...]] = {}
+
+    def scan(nodes: List[ast.AST], chain: Tuple[_Scope, ...]) -> None:
+        todo = list(nodes)
+        while todo:
+            node = todo.pop()
+            if isinstance(node, (*_FUNCTION_SCOPES, ast.ClassDef, *_COMPREHENSIONS)):
+                outer, nested = _split_scope(node)
+                todo.extend(outer)
+                inner = (*chain, node)
+                if isinstance(node, _FUNCTION_SCOPES):
+                    args = node.args
+                    for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg):
+                        if arg:
+                            chains[(_start(arg), _end(arg))] = inner
+                scan(nested, inner)
+            elif isinstance(node, ast.Name):
+                chains[(_start(node), _end(node))] = chain
+            else:
+                todo.extend(ast.iter_child_nodes(node))
+
+    scan(tree.body, ())
+    return chains
+
+
 def _module_all_names(tree: ast.Module) -> Optional[Set[str]]:
     """The names ``__all__`` declares via top-level literal list/tuple assignments
     (plain, annotated, or augmented), or None when the module has no such ``__all__``.
@@ -397,6 +441,9 @@ class PythonTypeMapping:
         self._from_import_member_index: Optional[Dict[str, Tuple[str, str]]] = None
         self._shadowed_names: Set[str] = set()
         self._shadow_regions: Dict[str, List[_Region]] = {}
+        self._scope_chain_index: Optional[Dict[Tuple[_Position, _Position], Tuple[_Scope, ...]]] = None
+        # One Method per function, so its variables' owner is the Method its declaration carries
+        self._method_declaration_types: Dict[Tuple[_Position, _Position], Optional[JavaType.Method]] = {}
 
         # ty-types data: populated by _build_index
         self._node_index: Dict[Tuple[int, int], Tuple[int, str]] = {}  # (start, end) -> (type_id, node_kind)
@@ -1230,7 +1277,9 @@ class PythonTypeMapping:
         expr_type = self._resolve_type(type_id)
         descriptor = self._type_registry.get(type_id)
         if descriptor and self._is_variable_descriptor(descriptor):
-            return expr_type, self._shared_variable(self._lookup_binding(node), node.id, expr_type)
+            binding = self._lookup_binding(node)
+            return expr_type, self._shared_variable(binding, node.id, expr_type,
+                                                    self._variable_owner(node, binding))
         return expr_type, None
 
     def param_type_info(self, node: ast.arg, stars: int = 0
@@ -1251,7 +1300,41 @@ class PythonTypeMapping:
             binding = self._lookup_binding(node)
         if expr_type is None:
             return None, None
-        return expr_type, self._shared_variable(binding, node.arg, expr_type)
+        return expr_type, self._shared_variable(binding, node.arg, expr_type,
+                                                self._variable_owner(node, binding))
+
+    def _variable_owner(self, node: Union[ast.Name, ast.arg],
+                        binding: Optional[Dict[str, Any]]) -> Optional[JavaType]:
+        """The function, class or module whose scope binds ``binding``'s variable, as a Java
+        method owns its locals. A lambda or comprehension has no JavaType, so the scope around it
+        owns its variables, as the enclosing method owns a Java lambda's parameters.
+
+        ty's ``qualifiedName`` cannot tell two functions of one name apart, so its path picks
+        among the scopes around ``node``, one of which binds the name."""
+        if binding is None:
+            return None
+        module, qualified = binding.get('definedIn'), binding.get('qualifiedName')
+        if not module or not qualified or not qualified.startswith(f"{module}."):
+            return None
+        segments = qualified[len(module) + 1:].split('.')[:-1]
+        if not segments:
+            return self._module_class(module)
+        if self._scope_chain_index is None:
+            tree = self._module_ast()
+            self._scope_chain_index = _scope_chains(tree) if tree is not None else {}
+        chain = self._scope_chain_index.get((_start(node), _end(node)), ())
+        scopes = chain[:len(segments)]
+        if [_scope_segment(scope) for scope in scopes] != segments:
+            return None
+        for i in reversed(range(len(scopes))):
+            scope = scopes[i]
+            if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                return self.method_declaration_type(scope)
+            if isinstance(scope, ast.ClassDef):
+                return self.declared_class_type(scope, scope.decorator_list, [
+                    s for s in scopes[:i + 1]
+                    if isinstance(s, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))])
+        return self._module_class(module)
 
     def _star_param_range(self, node: ast.arg, stars: int) -> Optional[Tuple[int, int]]:
         """``ast`` starts a ``*args`` or ``**kwargs`` parameter at its name and ty at its
@@ -1492,6 +1575,12 @@ class PythonTypeMapping:
         Returns:
             A JavaType.Method, or None if types cannot be determined.
         """
+        key = (_start(node), _end(node))
+        if key not in self._method_declaration_types:
+            self._method_declaration_types[key] = self._new_method_declaration_type(node)
+        return self._method_declaration_types[key]
+
+    def _new_method_declaration_type(self, node: ast.FunctionDef) -> Optional[JavaType.Method]:
         # First try: use structured data from the function descriptor
         type_id = self._lookup_type_id(node)
         if type_id is not None:
