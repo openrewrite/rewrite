@@ -90,6 +90,28 @@ class PalantirJavaFormatTest implements RewriteTest {
     }
 
     @Test
+    void noBlankLinesAreAdded() {
+        rewriteRun(
+          palantir(),
+          java(
+            """
+              /** License. */
+              import java.util.List;
+
+              class A {
+                  void a() {}
+                  /** The next method. */
+                  void b() {}
+                  // region
+                  void c() {}
+                  // endregion
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void argumentsOfTheFirstCallOfABrokenChain() {
         rewriteRun(
           palantir(),

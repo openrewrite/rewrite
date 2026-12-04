@@ -3206,6 +3206,155 @@ class TabsAndIndentsTest implements RewriteTest {
     }
 
     @Test
+    void parameterTypeAfterItsOwnLineAnnotationIsIndented() {
+        rewriteRun(
+          palantirLikeIndents(),
+          java(
+            """
+              class A {
+                  @Deprecated
+                  String field;
+
+                  void m(
+                          @Deprecated
+                          String name) {
+                  }
+              }
+              """,
+            """
+              class A {
+                  @Deprecated
+                  String field;
+
+                  void m(
+                          @Deprecated
+                                  String name) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void parameterTypeAfterItsOwnLineAnnotationIsAlignedByDefault() {
+        rewriteRun(
+          autoFormat(style -> style),
+          java(
+            """
+              class A {
+                  void m(
+                          @Deprecated
+                          String name) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void operandOfAParenthesizedCastIsIndentedTwice() {
+        rewriteRun(
+          palantirLikeIndents(),
+          java(
+            """
+              class A {
+                  void m(Object o) {
+                      int length = ((String)
+                              o.toString())
+                              .length();
+                      String plain = (String)
+                              o;
+                  }
+              }
+              """,
+            """
+              class A {
+                  void m(Object o) {
+                      int length = ((String)
+                                      o.toString())
+                              .length();
+                      String plain = (String)
+                              o;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void instanceOfInParenthesesIsIndentedTwice() {
+        rewriteRun(
+          palantirLikeIndents(),
+          java(
+            """
+              class A {
+                  boolean m(Object a, Object other) {
+                      return (a == other)
+                              || (other
+                                  instanceof
+                                  String);
+                  }
+              }
+              """,
+            """
+              class A {
+                  boolean m(Object a, Object other) {
+                      return (a == other)
+                              || (other
+                                              instanceof
+                                              String);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void parametersOfAMethodWhoseNameWrappedAreIndentedFromTheName() {
+        rewriteRun(
+          palantirLikeIndents(),
+          java(
+            """
+              import java.util.List;
+              import java.util.Map;
+
+              class A {
+                  private static Map<String, Map<String, List<String>>>
+                          veryLongMethodName(
+                          String first, String second) {
+                      return null;
+                  }
+
+                  void shortName(
+                          String first) {
+                  }
+              }
+              """,
+            """
+              import java.util.List;
+              import java.util.Map;
+
+              class A {
+                  private static Map<String, Map<String, List<String>>>
+                          veryLongMethodName(
+                                  String first, String second) {
+                      return null;
+                  }
+
+                  void shortName(
+                          String first) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void nestedBinaryInParenthesesIndentedFromItsLine() {
         rewriteRun(
           palantirLikeIndents(),

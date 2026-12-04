@@ -38,6 +38,12 @@ styleConfigs:
         alignWhenMultiline: false
       forStatement:
         alignWhenMultiline: false
+  - org.openrewrite.java.style.BlankLinesStyle:
+      # palantir-java-format keeps the blank lines you wrote and adds none
+      minimum:
+        beforeImports: 0
+        aroundMethod: 0
+        aroundMethodInInterface: 0
   - org.openrewrite.java.style.SpacesStyle:
       beforeLeftBrace:
         arrayInitializerLeftBrace: true

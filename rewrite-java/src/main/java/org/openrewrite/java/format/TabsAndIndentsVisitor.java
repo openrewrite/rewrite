@@ -99,6 +99,33 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
         return visit(tree, p);
     }
 
+    private boolean isNestedInParentheses(Space.Location loc, Object value) {
+        Cursor owner = getCursor().getParentTreeCursor();
+        if (value instanceof J && owner.getValue() instanceof J.TypeCast) {
+            // the operand of a cast
+            return ((J.TypeCast) owner.getValue()).getExpression() == value &&
+                   owner.getParentTreeCursor().getValue() instanceof J.Parentheses;
+        }
+        if (value instanceof J && owner.getValue() instanceof J.InstanceOf) {
+            // the type tested for
+            return ((J.InstanceOf) owner.getValue()).getClazz() == value &&
+                   owner.getParentTreeCursor().getValue() instanceof J.Parentheses;
+        }
+        if (loc == Space.Location.INSTANCEOF_SUFFIX && owner.getValue() instanceof J.InstanceOf) {
+            // the `instanceof` keyword
+            return owner.getParentTreeCursor().getValue() instanceof J.Parentheses;
+        }
+        return false;
+    }
+
+    private static boolean isMethodParameter(Cursor variableDeclarations) {
+        if (!(variableDeclarations.getValue() instanceof J.VariableDeclarations)) {
+            return false;
+        }
+        Object method = variableDeclarations.getParentTreeCursor().getValue();
+        return method instanceof J.MethodDeclaration && ((J.MethodDeclaration) method).getParameters().contains(variableDeclarations.<J>getValue());
+    }
+
     @Override
     public @Nullable J preVisit(@Nullable J tree, P p) {
         if (tree instanceof JavaSourceFile ||
@@ -301,6 +328,10 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
         }
 
         boolean nestedFromLine = Boolean.TRUE.equals(style.getIndentNestedExpressionsFromLine());
+        if (nestedFromLine && alignToAnnotation && isMethodParameter(parent)) {
+            // the type of a parameter is a nested part of the wrapped parameter list, so it is indented from the annotation
+            indentType = IndentType.CONTINUATION_INDENT;
+        }
         if (nestedFromLine) {
             if (loc == Space.Location.TERNARY_FALSE) {
                 // `?` and `:` of one ternary are in line with each other
@@ -321,6 +352,11 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
             case CONTINUATION_INDENT:
                 indent += style.getContinuationIndent();
                 break;
+        }
+
+        if (nestedFromLine && indentType == IndentType.CONTINUATION_INDENT && isNestedInParentheses(loc, value)) {
+            // such a part is nested in the parentheses as well as in the construct they hold
+            indent += style.getContinuationIndent();
         }
 
         Space s = indentTo(space, indent, loc);
@@ -553,6 +589,15 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                     before = indentTo(container.getBefore(), indent + style.getContinuationIndent(), loc.getBeforeLocation());
                     getCursor().putMessage("lastIndent", indent + style.getContinuationIndent());
                     break;
+            }
+        }
+
+        if (loc == JContainer.Location.METHOD_DECLARATION_PARAMETERS && Boolean.TRUE.equals(style.getIndentNestedExpressionsFromLine()) &&
+            getCursor().getParentTreeCursor().getValue() instanceof J.MethodDeclaration) {
+            J.MethodDeclaration method = getCursor().getParentTreeCursor().getValue();
+            if (method.getReturnTypeExpression() != null && method.getName().getPrefix().getLastWhitespace().contains("\n")) {
+                // the parameters are indented from the name, which is on a line of its own
+                getCursor().putMessage("lastIndent", indent + style.getContinuationIndent());
             }
         }
 
