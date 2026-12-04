@@ -3060,4 +3060,617 @@ class TabsAndIndentsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void chainStarterArgumentsIndentedFromBrokenChain() {
+        rewriteRun(
+          autoFormat(style -> style.withIndentChainStarterArgumentsFromChain(true)),
+          java(
+            """
+              import java.util.List;
+              import java.util.stream.Collectors;
+              import java.util.stream.Stream;
+
+              class A {
+                  void m(List<String> a, List<String> b) {
+                      List<String> all = Stream.concat(
+                              a.stream(),
+                              b.stream())
+                          .collect(Collectors.toList());
+                  }
+              }
+              """,
+            """
+              import java.util.List;
+              import java.util.stream.Collectors;
+              import java.util.stream.Stream;
+
+              class A {
+                  void m(List<String> a, List<String> b) {
+                      List<String> all = Stream.concat(
+                                      a.stream(),
+                                      b.stream())
+                              .collect(Collectors.toList());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void chainStarterArgumentsOfUnbrokenChainKeepOneContinuationIndent() {
+        rewriteRun(
+          autoFormat(style -> style.withIndentChainStarterArgumentsFromChain(true)),
+          java(
+            """
+              import java.util.List;
+              import java.util.stream.Collectors;
+              import java.util.stream.Stream;
+
+              class A {
+                  void m(List<String> a, List<String> b) {
+                      List<String> all = Stream.concat(
+                                  a.stream(),
+                                  b.stream()).collect(Collectors.toList());
+                  }
+              }
+              """,
+            """
+              import java.util.List;
+              import java.util.stream.Collectors;
+              import java.util.stream.Stream;
+
+              class A {
+                  void m(List<String> a, List<String> b) {
+                      List<String> all = Stream.concat(
+                              a.stream(),
+                              b.stream()).collect(Collectors.toList());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void chainStarterArgumentsUnchangedByDefault() {
+        rewriteRun(
+          autoFormat(style -> style),
+          java(
+            """
+              import java.util.List;
+              import java.util.stream.Collectors;
+              import java.util.stream.Stream;
+
+              class A {
+                  void m(List<String> a, List<String> b) {
+                      List<String> all = Stream.concat(
+                                      a.stream(),
+                                      b.stream())
+                              .collect(Collectors.toList());
+                  }
+              }
+              """,
+            """
+              import java.util.List;
+              import java.util.stream.Collectors;
+              import java.util.stream.Stream;
+
+              class A {
+                  void m(List<String> a, List<String> b) {
+                      List<String> all = Stream.concat(
+                              a.stream(),
+                              b.stream())
+                              .collect(Collectors.toList());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void firstCallOnItsOwnLineIsNotAChainStarter() {
+        rewriteRun(
+          autoFormat(style -> style.withIndentChainStarterArgumentsFromChain(true)),
+          java(
+            """
+              class A {
+                  String m() {
+                      return new StringBuilder()
+                                  .append("a")
+                                  .append(
+                                          "b")
+                              .toString();
+                  }
+              }
+              """,
+            """
+              class A {
+                  String m() {
+                      return new StringBuilder()
+                              .append("a")
+                              .append(
+                                      "b")
+                              .toString();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    private static Consumer<RecipeSpec> palantirLikeIndents() {
+        return autoFormat(style -> style.withIndentNestedExpressionsFromLine(true));
+    }
+
+    @Test
+    void parameterTypeAfterItsOwnLineAnnotationIsIndented() {
+        rewriteRun(
+          palantirLikeIndents(),
+          java(
+            """
+              class A {
+                  @Deprecated
+                  String field;
+
+                  void m(
+                          @Deprecated
+                          String name) {
+                  }
+              }
+              """,
+            """
+              class A {
+                  @Deprecated
+                  String field;
+
+                  void m(
+                          @Deprecated
+                                  String name) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void parameterTypeAfterItsOwnLineAnnotationIsAlignedByDefault() {
+        rewriteRun(
+          autoFormat(style -> style),
+          java(
+            """
+              class A {
+                  void m(
+                          @Deprecated
+                          String name) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void operandOfAParenthesizedCastIsIndentedTwice() {
+        rewriteRun(
+          palantirLikeIndents(),
+          java(
+            """
+              class A {
+                  void m(Object o) {
+                      int length = ((String)
+                              o.toString())
+                              .length();
+                      String plain = (String)
+                              o;
+                  }
+              }
+              """,
+            """
+              class A {
+                  void m(Object o) {
+                      int length = ((String)
+                                      o.toString())
+                              .length();
+                      String plain = (String)
+                              o;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void instanceOfInParenthesesIsIndentedTwice() {
+        rewriteRun(
+          palantirLikeIndents(),
+          java(
+            """
+              class A {
+                  boolean m(Object a, Object other) {
+                      return (a == other)
+                              || (other
+                                  instanceof
+                                  String);
+                  }
+              }
+              """,
+            """
+              class A {
+                  boolean m(Object a, Object other) {
+                      return (a == other)
+                              || (other
+                                              instanceof
+                                              String);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void parametersOfAMethodWhoseNameWrappedAreIndentedFromTheName() {
+        rewriteRun(
+          palantirLikeIndents(),
+          java(
+            """
+              import java.util.List;
+              import java.util.Map;
+
+              class A {
+                  private static Map<String, Map<String, List<String>>>
+                          veryLongMethodName(
+                          String first, String second) {
+                      return null;
+                  }
+
+                  void shortName(
+                          String first) {
+                  }
+              }
+              """,
+            """
+              import java.util.List;
+              import java.util.Map;
+
+              class A {
+                  private static Map<String, Map<String, List<String>>>
+                          veryLongMethodName(
+                                  String first, String second) {
+                      return null;
+                  }
+
+                  void shortName(
+                          String first) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedBinaryInParenthesesIndentedFromItsLine() {
+        rewriteRun(
+          palantirLikeIndents(),
+          java(
+            """
+              class A {
+                  boolean equals(Object a, Object b) {
+                      return (a == b)
+                              || (b instanceof String
+                              && a.equals(b));
+                  }
+              }
+              """,
+            """
+              class A {
+                  boolean equals(Object a, Object b) {
+                      return (a == b)
+                              || (b instanceof String
+                                      && a.equals(b));
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedTernaryIndentedFromItsLine() {
+        rewriteRun(
+          palantirLikeIndents(),
+          java(
+            """
+              class A {
+                  String m(String a) {
+                      return a == null
+                              ? "null"
+                              : "x".equals(a)
+                              ? "x"
+                              : "other";
+                  }
+              }
+              """,
+            """
+              class A {
+                  String m(String a) {
+                      return a == null
+                              ? "null"
+                              : "x".equals(a)
+                                      ? "x"
+                                      : "other";
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void simpleBinaryKeepsOneContinuationIndent() {
+        rewriteRun(
+          palantirLikeIndents(),
+          java(
+            """
+              class A {
+                  boolean m(int a, int b) {
+                      return a > 1
+                              && b > 2
+                              && a < b;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedExpressionsUnchangedByDefault() {
+        rewriteRun(
+          autoFormat(style -> style),
+          java(
+            """
+              class A {
+                  boolean equals(Object a, Object b) {
+                      return (a == b)
+                              || (b instanceof String
+                                      && a.equals(b));
+                  }
+              }
+              """,
+            """
+              class A {
+                  boolean equals(Object a, Object b) {
+                      return (a == b)
+                              || (b instanceof String
+                              && a.equals(b));
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void implementsListIndentedFromItsKeyword() {
+        rewriteRun(
+          palantirLikeIndents(),
+          java(
+            """
+              abstract class A
+                      implements Runnable,
+                      Comparable<A>,
+                      java.io.Serializable {
+              }
+              """,
+            """
+              abstract class A
+                      implements Runnable,
+                              Comparable<A>,
+                              java.io.Serializable {
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void newClassStartingABrokenChain() {
+        rewriteRun(
+          autoFormat(style -> style.withIndentChainStarterArgumentsFromChain(true)),
+          java(
+            """
+              class A {
+                  Object m() {
+                      return new StringBuilder(
+                              "a")
+                          .append("b");
+                  }
+              }
+              """,
+            """
+              class A {
+                  Object m() {
+                      return new StringBuilder(
+                                      "a")
+                              .append("b");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void callBeforeBrokenBinaryOperator() {
+        rewriteRun(
+          autoFormat(style -> style.withIndentChainStarterArgumentsFromChain(true)),
+          java(
+            """
+              class A {
+                  int m() {
+                      int x = Math.max(
+                              1,
+                              2)
+                          - 3;
+                      return x;
+                  }
+              }
+              """,
+            """
+              class A {
+                  int m() {
+                      int x = Math.max(
+                                      1,
+                                      2)
+                              - 3;
+                      return x;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void arrayInitializerElementsIndentedByIndentSize() {
+        rewriteRun(
+          autoFormat(style -> style.withIndentArrayInitializerElementsByIndentSize(true)),
+          java(
+            """
+              class A {
+                  String[] names = {
+                          "a",
+                          "b"
+                  };
+
+                  int[][] grid = {
+                          {1, 2},
+                          {3, 4}
+                  };
+              }
+              """,
+            """
+              class A {
+                  String[] names = {
+                      "a",
+                      "b"
+                  };
+
+                  int[][] grid = {
+                      {1, 2},
+                      {3, 4}
+                  };
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void arrayInitializerElementsUseContinuationIndentByDefault() {
+        rewriteRun(
+          autoFormat(style -> style),
+          java(
+            """
+              class A {
+                  String[] names = {
+                      "a",
+                      "b"
+                  };
+              }
+              """,
+            """
+              class A {
+                  String[] names = {
+                          "a",
+                          "b"
+                  };
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void throwsListIndentedFromItsKeyword() {
+        rewriteRun(
+          palantirLikeIndents(),
+          java(
+            """
+              class A {
+                  void m()
+                          throws java.io.IOException,
+                          InterruptedException,
+                          IllegalStateException {
+                  }
+              }
+              """,
+            """
+              class A {
+                  void m()
+                          throws java.io.IOException,
+                                  InterruptedException,
+                                  IllegalStateException {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void methodNameOnItsOwnLineAfterAWrappedReturnType() {
+        rewriteRun(
+          palantirLikeIndents(),
+          java(
+            """
+              import java.util.Map;
+
+              class A {
+                  private Map<String, Map<String, java.util.List<String>>>
+                  getTheMap() {
+                      return null;
+                  }
+              }
+              """,
+            """
+              import java.util.Map;
+
+              class A {
+                  private Map<String, Map<String, java.util.List<String>>>
+                          getTheMap() {
+                      return null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void constructorNameAfterAnnotationIsNotIndented() {
+        rewriteRun(
+          palantirLikeIndents(),
+          java(
+            """
+              class A {
+                  @Deprecated
+                  A(int a) {
+                  }
+
+                  @Deprecated
+                  void m() {
+                  }
+              }
+              """
+          )
+        );
+    }
 }

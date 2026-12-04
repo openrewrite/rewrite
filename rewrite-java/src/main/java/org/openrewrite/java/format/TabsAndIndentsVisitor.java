@@ -99,6 +99,33 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
         return visit(tree, p);
     }
 
+    private boolean isNestedInParentheses(Space.Location loc, Object value) {
+        Cursor owner = getCursor().getParentTreeCursor();
+        if (value instanceof J && owner.getValue() instanceof J.TypeCast) {
+            // the operand of a cast
+            return ((J.TypeCast) owner.getValue()).getExpression() == value &&
+                   owner.getParentTreeCursor().getValue() instanceof J.Parentheses;
+        }
+        if (value instanceof J && owner.getValue() instanceof J.InstanceOf) {
+            // the type tested for
+            return ((J.InstanceOf) owner.getValue()).getClazz() == value &&
+                   owner.getParentTreeCursor().getValue() instanceof J.Parentheses;
+        }
+        if (loc == Space.Location.INSTANCEOF_SUFFIX && owner.getValue() instanceof J.InstanceOf) {
+            // the `instanceof` keyword
+            return owner.getParentTreeCursor().getValue() instanceof J.Parentheses;
+        }
+        return false;
+    }
+
+    private static boolean isMethodParameter(Cursor variableDeclarations) {
+        if (!(variableDeclarations.getValue() instanceof J.VariableDeclarations)) {
+            return false;
+        }
+        Object method = variableDeclarations.getParentTreeCursor().getValue();
+        return method instanceof J.MethodDeclaration && ((J.MethodDeclaration) method).getParameters().contains(variableDeclarations.<J>getValue());
+    }
+
     @Override
     public @Nullable J preVisit(@Nullable J tree, P p) {
         if (tree instanceof JavaSourceFile ||
@@ -123,6 +150,68 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
         }
 
         return tree;
+    }
+
+    @Override
+    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, P p) {
+        if (Boolean.TRUE.equals(style.getIndentChainStarterArgumentsFromChain()) && isStarterOfBrokenChain(method)) {
+            indentArgumentsFromChain();
+        }
+        return super.visitMethodInvocation(method, p);
+    }
+
+    @Override
+    public J.NewClass visitNewClass(J.NewClass newClass, P p) {
+        if (Boolean.TRUE.equals(style.getIndentChainStarterArgumentsFromChain()) && isStarterOfBrokenChain(newClass)) {
+            indentArgumentsFromChain();
+        }
+        return super.visitNewClass(newClass, p);
+    }
+
+    /**
+     * Arguments of the first call of a chain that continues on following lines are indented from
+     * the chained calls, one continuation indent beyond where the chain's own `.` lines sit.
+     */
+    private void indentArgumentsFromChain() {
+        int indent = getCursor().getNearestMessage("lastIndent", 0);
+        getCursor().putMessage("lastIndent", indent + style.getContinuationIndent());
+    }
+
+    /**
+     * @return whether the expression is the first call of a method chain, one that starts on the same line as its
+     * receiver, if any, and of which a later call starts on a new line; or the operand of a binary operator or the
+     * condition of a ternary that starts a new line.
+     */
+    private boolean isStarterOfBrokenChain(J expression) {
+        if (expression instanceof J.MethodInvocation) {
+            J.MethodInvocation method = (J.MethodInvocation) expression;
+            if (method.getSelect() instanceof J.MethodInvocation ||
+                method.getPadding().getSelect() != null && method.getPadding().getSelect().getAfter().getLastWhitespace().contains("\n")) {
+                // a later call of the chain, not its first
+                return false;
+            }
+        }
+        J current = expression;
+        Cursor cursor = getCursor();
+        while (true) {
+            cursor = cursor.getParentTreeCursor();
+            Object parent = cursor.getValue();
+            if (parent instanceof J.MethodInvocation && ((J.MethodInvocation) parent).getSelect() == current) {
+                J.MethodInvocation chained = (J.MethodInvocation) parent;
+                if (chained.getPadding().getSelect().getAfter().getLastWhitespace().contains("\n")) {
+                    return true;
+                }
+                current = chained;
+            } else if (parent instanceof J.Binary && ((J.Binary) parent).getLeft() == current) {
+                J.Binary binary = (J.Binary) parent;
+                if (binary.getPadding().getOperator().getBefore().getLastWhitespace().contains("\n")) {
+                    return true;
+                }
+                current = binary;
+            } else {
+                return false;
+            }
+        }
     }
 
     @Override
@@ -226,9 +315,33 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                 if (parentValue instanceof J.VariableDeclarations || parentValue instanceof J.MethodDeclaration || parentValue instanceof J.ClassDeclaration) {
                     // only align when it's the return type or variable type or class name.
                     indentType = IndentType.ALIGN;
+                    if (loc == Space.Location.IDENTIFIER_PREFIX && parentValue instanceof J.MethodDeclaration &&
+                        ((J.MethodDeclaration) parentValue).getName() == getCursor().getValue() &&
+                        ((J.MethodDeclaration) parentValue).getReturnTypeExpression() != null &&
+                        space.getLastWhitespace().contains("\n") &&
+                        Boolean.TRUE.equals(style.getIndentNestedExpressionsFromLine())) {
+                        // a method name that did not fit on the line of its wrapped return type
+                        indentType = IndentType.CONTINUATION_INDENT;
+                    }
                 }
                 break;
         }
+
+        boolean nestedFromLine = Boolean.TRUE.equals(style.getIndentNestedExpressionsFromLine());
+        if (nestedFromLine && alignToAnnotation && isMethodParameter(parent)) {
+            // the type of a parameter is a nested part of the wrapped parameter list, so it is indented from the annotation
+            indentType = IndentType.CONTINUATION_INDENT;
+        }
+        if (nestedFromLine) {
+            if (loc == Space.Location.TERNARY_FALSE) {
+                // `?` and `:` of one ternary are in line with each other
+                Integer ternaryBase = getCursor().getParentTreeCursor().getMessage("ternaryBase");
+                if (ternaryBase != null) {
+                    indent = ternaryBase;
+                }
+            }
+        }
+        int baseIndent = indent;
 
         switch (indentType) {
             case ALIGN:
@@ -241,11 +354,27 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                 break;
         }
 
+        if (nestedFromLine && indentType == IndentType.CONTINUATION_INDENT && isNestedInParentheses(loc, value)) {
+            // such a part is nested in the parentheses as well as in the construct they hold
+            indent += style.getContinuationIndent();
+        }
+
         Space s = indentTo(space, indent, loc);
         if (value instanceof J && !(value instanceof J.EnumValueSet)) {
             getCursor().putMessage("lastIndent", indent);
         } else if (loc == Space.Location.METHOD_SELECT_SUFFIX) {
             getCursor().getParentTreeCursor().putMessage("lastIndent", indent);
+        } else if (nestedFromLine && s.getLastWhitespace().contains("\n")) {
+            // what follows an operator that starts a line, such as a nested expression, is indented from that line
+            Cursor operation = getCursor().getParentTreeCursor();
+            if (loc == Space.Location.BINARY_OPERATOR) {
+                operation.putMessage("lastIndent", indent);
+            } else if (loc == Space.Location.TERNARY_TRUE || loc == Space.Location.TERNARY_FALSE) {
+                if (loc == Space.Location.TERNARY_TRUE) {
+                    operation.putMessage("ternaryBase", baseIndent);
+                }
+                operation.putMessage("lastIndent", indent);
+            }
         }
 
         return s;
@@ -440,6 +569,10 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                 case THROWS:
                     if (!evaluate(() -> wrappingStyle.getThrowsList().getAlignThrowsToMethodStart(), false)) {
                         before = indentTo(container.getBefore(), indent + style.getContinuationIndent(), loc.getBeforeLocation());
+                        if (Boolean.TRUE.equals(style.getIndentNestedExpressionsFromLine())) {
+                            // the names that follow are indented from the keyword's line
+                            getCursor().putMessage("lastIndent", indent + style.getContinuationIndent());
+                        }
                     } else {
                         before = indentTo(container.getBefore(), indent, loc.getBeforeLocation());
                     }
@@ -447,11 +580,24 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                 case IMPLEMENTS:
                 case PERMITS:
                     before = indentTo(container.getBefore(), indent + style.getContinuationIndent(), loc.getBeforeLocation());
+                    if (Boolean.TRUE.equals(style.getIndentNestedExpressionsFromLine())) {
+                        // the names that follow are indented from the keyword's line
+                        getCursor().putMessage("lastIndent", indent + style.getContinuationIndent());
+                    }
                     break;
                 default:
                     before = indentTo(container.getBefore(), indent + style.getContinuationIndent(), loc.getBeforeLocation());
                     getCursor().putMessage("lastIndent", indent + style.getContinuationIndent());
                     break;
+            }
+        }
+
+        if (loc == JContainer.Location.METHOD_DECLARATION_PARAMETERS && Boolean.TRUE.equals(style.getIndentNestedExpressionsFromLine()) &&
+            getCursor().getParentTreeCursor().getValue() instanceof J.MethodDeclaration) {
+            J.MethodDeclaration method = getCursor().getParentTreeCursor().getValue();
+            if (method.getReturnTypeExpression() != null && method.getName().getPrefix().getLastWhitespace().contains("\n")) {
+                // the parameters are indented from the name, which is on a line of its own
+                getCursor().putMessage("lastIndent", indent + style.getContinuationIndent());
             }
         }
 
@@ -495,6 +641,10 @@ public class TabsAndIndentsVisitor<P> extends JavaIsoVisitor<P> {
                     getCursor().putMessage("indentType", IndentType.CONTINUATION_INDENT);
                     break;
             }
+        }
+
+        if (loc == JContainer.Location.NEW_ARRAY_INITIALIZER && Boolean.TRUE.equals(style.getIndentArrayInitializerElementsByIndentSize())) {
+            getCursor().putMessage("indentType", IndentType.INDENT);
         }
 
         int lastElementIndex = container.getElements().size() - 1;
