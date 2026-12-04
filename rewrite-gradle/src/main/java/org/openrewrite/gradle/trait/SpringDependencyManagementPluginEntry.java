@@ -45,6 +45,7 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
+import static java.util.Collections.emptyList;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toCollection;
 import static org.openrewrite.internal.StringUtils.matchesGlob;
@@ -171,6 +172,8 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
         @Nullable
         protected String artifactId;
 
+        private boolean matchVersionVariables;
+
         public Matcher groupId(@Nullable String groupId) {
             this.groupId = groupId;
             return this;
@@ -178,6 +181,16 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
 
         public Matcher artifactId(@Nullable String artifactId) {
             this.artifactId = artifactId;
+            return this;
+        }
+
+        /**
+         * Also match a {@code dependency} or {@code dependencySet} whose whole version is one variable, as in
+         * {@code "group:artifact:$version"} or {@code "group:$version"}, with the version given as {@code ${version}}.
+         * Default is false.
+         */
+        public Matcher matchVersionVariables(boolean matchVersionVariables) {
+            this.matchVersionVariables = matchVersionVariables;
             return this;
         }
 
@@ -198,7 +211,8 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
                 Set<GroupArtifactVersion> dependencies = new HashSet<>();
                 if (DEPENDENCY_DSL_MATCHER.matches(methodInvocation, true) || DEPENDENCY_SET_MATCHER.matches(methodInvocation, true)) {
                     Expression argument = methodInvocation.getArguments().get(0);
-                    if (argument instanceof J.Literal || argument instanceof G.MapEntry || argument instanceof G.MapLiteral || argument instanceof J.Assignment || (argument instanceof J.MethodInvocation && "mapOf".equals(((J.MethodInvocation) argument).getSimpleName()))) {
+                    if (argument instanceof J.Literal || argument instanceof G.MapEntry || argument instanceof G.MapLiteral || argument instanceof J.Assignment || (argument instanceof J.MethodInvocation && "mapOf".equals(((J.MethodInvocation) argument).getSimpleName())) ||
+                            (matchVersionVariables && versionVariableNotation(argument, DEPENDENCY_SET_MATCHER.matches(methodInvocation, true)) != null)) {
                         if (DEPENDENCY_SET_MATCHER.matches(methodInvocation, true)) {
                             dependencies.addAll(parseDependencySet(methodInvocation));
                         } else if (DEPENDENCY_DSL_MATCHER.matches(methodInvocation, true)) {
@@ -301,6 +315,12 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
                         dependencies.add(new GroupArtifactVersion(notation.substring(0, versionIdx), entry, notation.substring(versionIdx + 1)));
                     }
                     return;
+                } else if (argument instanceof G.GString || argument instanceof K.StringTemplate) {
+                    String group = versionVariableNotation(argument, true);
+                    if (group != null) {
+                        dependencies.add(new GroupArtifactVersion(group, entry, null));
+                    }
+                    return;
                 } else if (argument instanceof G.MapLiteral) {
                     gavMap = getGAVMapEntriesForGMapEntries(((G.MapLiteral) argument).getElements());
                 } else if (argument instanceof G.MapEntry) {
@@ -356,6 +376,27 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
                 return null;
             }
             return gavMap.asGav();
+        }
+
+        /**
+         * The {@code group:artifact} of {@code "group:artifact:$version"}, or the {@code group} of a set's
+         * {@code "group:$version"}, when one variable is the whole version.
+         */
+        private static @Nullable String versionVariableNotation(Expression argument, boolean dependencySet) {
+            List<J> strings = argument instanceof G.GString ? ((G.GString) argument).getStrings() :
+                    argument instanceof K.StringTemplate ? ((K.StringTemplate) argument).getStrings() : emptyList();
+            if (strings.size() != 2 || !(strings.get(0) instanceof J.Literal) ||
+                    !(((J.Literal) strings.get(0)).getValue() instanceof String)) {
+                return null;
+            }
+            Object variable = strings.get(1) instanceof G.GString.Value ? ((G.GString.Value) strings.get(1)).getTree() :
+                    strings.get(1) instanceof K.StringTemplate.Expression ? ((K.StringTemplate.Expression) strings.get(1)).getTree() : null;
+            String prefix = (String) ((J.Literal) strings.get(0)).getValue();
+            if (!(variable instanceof J.Identifier) || !prefix.endsWith(":")) {
+                return null;
+            }
+            String notation = prefix.substring(0, prefix.length() - 1);
+            return notation.split(":", -1).length == (dependencySet ? 1 : 2) ? notation : null;
         }
     }
 

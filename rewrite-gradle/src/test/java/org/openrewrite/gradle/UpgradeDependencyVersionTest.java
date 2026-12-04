@@ -3341,6 +3341,327 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
+    void upgradesLocalVariableOfSpringDependencyManagementEntries() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+          properties("springCloudVersion=2024.0.1", spec -> spec.path("gradle.properties")),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              def nettyVersion = '4.1.136.Final'
+              dependencyManagement {
+                  imports { mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloudVersion}" }
+                  dependencies {
+                      // All 12 modules share the same version to prevent io.netty.* classpath split-package issues.
+                      dependency "io.netty:netty-codec-http2:${nettyVersion}"
+                      dependency "io.netty:netty-codec-http:${nettyVersion}"
+                      dependency "io.netty:netty-handler:${nettyVersion}"
+                      dependency "io.netty:netty-handler-proxy:${nettyVersion}"
+                      dependency "io.netty:netty-codec:${nettyVersion}"
+                      dependency "io.netty:netty-codec-socks:${nettyVersion}"
+                      dependency "io.netty:netty-codec-dns:${nettyVersion}"
+                      dependency "io.netty:netty-common:${nettyVersion}"
+                      dependency "io.netty:netty-buffer:${nettyVersion}"
+                      dependency "io.netty:netty-resolver:${nettyVersion}"
+                      dependency "io.netty:netty-resolver-dns:${nettyVersion}"
+                      dependency "io.netty:netty-transport:${nettyVersion}"
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              def nettyVersion = '4.1.141.Final'
+              dependencyManagement {
+                  imports { mavenBom "org.springframework.cloud:spring-cloud-dependencies:${springCloudVersion}" }
+                  dependencies {
+                      // All 12 modules share the same version to prevent io.netty.* classpath split-package issues.
+                      dependency "io.netty:netty-codec-http2:${nettyVersion}"
+                      dependency "io.netty:netty-codec-http:${nettyVersion}"
+                      dependency "io.netty:netty-handler:${nettyVersion}"
+                      dependency "io.netty:netty-handler-proxy:${nettyVersion}"
+                      dependency "io.netty:netty-codec:${nettyVersion}"
+                      dependency "io.netty:netty-codec-socks:${nettyVersion}"
+                      dependency "io.netty:netty-codec-dns:${nettyVersion}"
+                      dependency "io.netty:netty-common:${nettyVersion}"
+                      dependency "io.netty:netty-buffer:${nettyVersion}"
+                      dependency "io.netty:netty-resolver:${nettyVersion}"
+                      dependency "io.netty:netty-resolver-dns:${nettyVersion}"
+                      dependency "io.netty:netty-transport:${nettyVersion}"
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "dependency \"io.netty:netty-codec-http:$nettyVersion\"",
+      "dependency(\"io.netty:netty-codec-http:${nettyVersion}\") { exclude 'io.netty:netty-common' }",
+      "dependencySet(\"io.netty:${nettyVersion}\") { entry 'netty-codec-http'; entry 'netty-handler' }"
+    })
+    void upgradesLocalVariableOfSpringDependencyManagementEntry(String entry) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              String nettyVersion = "4.1.136.Final"
+              dependencyManagement {
+                  dependencies {
+                      %s
+                  }
+              }
+              """.formatted(entry),
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              String nettyVersion = "4.1.141.Final"
+              dependencyManagement {
+                  dependencies {
+                      %s
+                  }
+              }
+              """.formatted(entry)
+          )
+        );
+    }
+
+    @Test
+    void upgradesLocalVariableOfSpringDependencyManagementEntryWithKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val nettyVersion = "4.1.136.Final"
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:$nettyVersion")
+                      dependency("io.netty:netty-handler:${nettyVersion}")
+                  }
+              }
+              """,
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val nettyVersion = "4.1.141.Final"
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:$nettyVersion")
+                      dependency("io.netty:netty-handler:${nettyVersion}")
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void selectsLatestPatchOfLocalVariableFromItsValue() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework", "spring-core", "latest.patch", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              def springVersion = '5.2.20.RELEASE'
+              dependencyManagement {
+                  dependencies {
+                      dependency "org.springframework:spring-core:${springVersion}"
+                      dependency "org.springframework:spring-beans:${springVersion}"
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              def springVersion = '5.2.25.RELEASE'
+              dependencyManagement {
+                  dependencies {
+                      dependency "org.springframework:spring-core:${springVersion}"
+                      dependency "org.springframework:spring-beans:${springVersion}"
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesLocalVariableOfEntryButNoSameNamedDeclarationElsewhere() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+          properties("v=0.9.0", spec -> spec.path("gradle.properties")),
+          settingsGradle("include 'a', 'b'"),
+          buildGradle(""),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              def v = '4.1.136.Final'
+              dependencyManagement { dependencies { dependency "io.netty:netty-codec-http:$v" } }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+              def v = '4.1.141.Final'
+              dependencyManagement { dependencies { dependency "io.netty:netty-codec-http:$v" } }
+              """,
+            spec -> spec.path("a/build.gradle")
+          ),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              ext.v = '0.8.0'
+              """,
+            spec -> spec.path("b/build.gradle")
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      // Another read of the variable, here a version with a suffix that the new version doesn't publish
+      "dependency \"io.opentelemetry:opentelemetry-extension-incubator:${otelVersion}-alpha\"",
+      // A sharer that doesn't publish the new version
+      "dependency \"io.opentelemetry:opentelemetry-not-published:${otelVersion}\""
+    })
+    void leavesLocalVariableOfEntryWithSharerThatCannotFollow(String sharer) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.opentelemetry", "opentelemetry-api", "1.40.0", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              def otelVersion = '1.32.0'
+              dependencyManagement {
+                  dependencies {
+                      dependency "io.opentelemetry:opentelemetry-api:${otelVersion}"
+                      %s
+                  }
+              }
+              """.formatted(sharer)
+          )
+        );
+    }
+
+    @Test
+    void leavesLocalVariableOfEntriesWhenATargetedOneDoesNotPublishTheExactVersion() {
+        rewriteRun(
+          // jackson-annotations publishes 2.21, jackson-core only 2.21.0
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-*", "2.21", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              def jacksonVersion = '2.17.3'
+              dependencyManagement {
+                  dependencies {
+                      dependency "com.fasterxml.jackson.core:jackson-annotations:$jacksonVersion"
+                      dependency "com.fasterxml.jackson.core:jackson-core:$jacksonVersion"
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void leavesDynamicLocalVariableOfEntry() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "latest.patch", null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              def nettyVersion = '4.1.+'
+              dependencyManagement { dependencies { dependency "io.netty:netty-codec-http:${nettyVersion}" } }
+              """
+          )
+        );
+    }
+
+    @Test
+    void leavesGradlePropertyOfEntry() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.baomidou", "*", "latest.patch", null)),
+          properties("APP_VERSION=3.5.5", spec -> spec.path("gradle.properties")),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              group = 'com.baomidou'
+              version = APP_VERSION
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  dependencies {
+                      dependency "com.baomidou:mybatis-plus-core:${APP_VERSION}"
+                      dependency "com.baomidou:mybatis-plus-annotation:${APP_VERSION}"
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void upgradesStrictlyVersionConstraintInClosure() {
         rewriteRun(
           buildGradle(

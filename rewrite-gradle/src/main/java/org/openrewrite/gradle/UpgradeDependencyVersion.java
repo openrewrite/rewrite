@@ -36,6 +36,7 @@ import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
+import org.openrewrite.java.tree.Statement;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.MavenDownloadingException;
@@ -54,6 +55,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
 import static java.util.Collections.*;
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toSet;
 
@@ -980,7 +982,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 gradleProject = original.getMarkers().findFirst(GradleProject.class)
                         .orElse(null);
                 JavaSourceFile sourceFile = applyPluginProvidedDependencies(original, ctx);
-                JavaSourceFile result = declareBomProperties((JavaSourceFile) super.visit(sourceFile, ctx), ctx);
+                JavaSourceFile result = declareBomProperties(upgradeEntryVersionVariables((JavaSourceFile) super.visit(sourceFile, ctx), ctx), ctx);
                 if (result != original && gradleProject != null) {
                     JavaSourceSet.markDirty(ctx, gradleProject.getProjectName());
                 }
@@ -1109,6 +1111,112 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 }
             }
             return cu;
+        }
+
+        /**
+         * Upgrades a variable declared at the top of this script that nothing but Spring dependency management
+         * entries read, each as its whole version, like {@code def nettyVersion = '4.1.136.Final'} read by
+         * {@code dependency "io.netty:netty-codec-http:$nettyVersion"}. No other script can read such a variable,
+         * so it moves once every artifact these entries manage publishes both its current and its new version.
+         */
+        private JavaSourceFile upgradeEntryVersionVariables(JavaSourceFile cu, ExecutionContext ctx) {
+            if (gradleProject == null) {
+                return cu;
+            }
+            Map<String, Map<GroupArtifact, Set<String>>> sharersPerVariable = new HashMap<>();
+            Map<String, Integer> entriesPerVariable = new HashMap<>();
+            new SpringDependencyManagementPluginEntry.Matcher().matchVersionVariables(true).lower(cu).forEach(entry -> {
+                String variable = entry.getVersionVariable();
+                if (variable != null && !"mavenBom".equals(entry.getTree().getSimpleName())) {
+                    entriesPerVariable.merge(variable, 1, Integer::sum);
+                    for (String artifact : entry.getArtifacts()) {
+                        sharersPerVariable.computeIfAbsent(variable, k -> new HashMap<>())
+                                .put(new GroupArtifact(entry.getGroup(), artifact), emptySet());
+                    }
+                }
+            });
+            for (Map.Entry<String, Map<GroupArtifact, Set<String>>> sharers : sharersPerVariable.entrySet()) {
+                String variable = sharers.getKey();
+                // A variable the scan tracked is left to postVisit, which matches declarations by name in every script
+                if (acc.variableNames.containsKey(variable) || acc.versionPropNameToGA.containsKey(variable) ||
+                        !scope.includesVersionVariable(variable) ||
+                        sharers.getValue().keySet().stream().noneMatch(ga -> dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId()))) {
+                    continue;
+                }
+                J.VariableDeclarations.NamedVariable declared = declarationReadOnlyBy(cu, variable, entriesPerVariable.get(variable));
+                if (declared == null) {
+                    continue;
+                }
+                String selected = selectForEverySharer((String) requireNonNull(((J.Literal) requireNonNull(declared.getInitializer())).getValue()),
+                        sharers.getValue(), ctx);
+                if (selected != null) {
+                    cu = (JavaSourceFile) new ExtraProperty.Matcher().propertyName(variable)
+                            .asVisitor(property -> property.getTree() == declared ? property.withValue(selected).getTree() : property.getTree())
+                            .visitNonNull(cu, ctx);
+                }
+            }
+            return cu;
+        }
+
+        /**
+         * The script's top-level declaration of {@code name} with a literal value, when the given number of entries
+         * hold every other identifier spelled like it, all after it. Any other read, or a second declaration, rules it out.
+         */
+        private J.VariableDeclarations.@Nullable NamedVariable declarationReadOnlyBy(JavaSourceFile cu, String name, int entries) {
+            J.VariableDeclarations.NamedVariable declared = null;
+            for (Statement statement : SpringBomProperty.topLevelStatements(cu)) {
+                if (statement instanceof J.VariableDeclarations) {
+                    for (J.VariableDeclarations.NamedVariable variable : ((J.VariableDeclarations) statement).getVariables()) {
+                        if (variable.getSimpleName().equals(name) && variable.getInitializer() instanceof J.Literal &&
+                                ((J.Literal) variable.getInitializer()).getValue() instanceof String) {
+                            declared = variable;
+                        }
+                    }
+                }
+            }
+            if (declared == null) {
+                return null;
+            }
+            List<J.Identifier> spelled = new ArrayList<>();
+            new JavaIsoVisitor<Integer>() {
+                @Override
+                public J.Identifier visitIdentifier(J.Identifier identifier, Integer p) {
+                    if (identifier.getSimpleName().equals(name)) {
+                        spelled.add(identifier);
+                    }
+                    return super.visitIdentifier(identifier, p);
+                }
+            }.visit(cu, 0);
+            return spelled.size() == entries + 1 && spelled.get(0) == declared.getName() ? declared : null;
+        }
+
+        /**
+         * The version every targeted sharer selects from the variable's {@code current} value, when they agree and
+         * every sharer publishes both versions.
+         */
+        private @Nullable String selectForEverySharer(String current, Map<GroupArtifact, Set<String>> sharers, ExecutionContext ctx) {
+            GradleProject project = requireNonNull(gradleProject);
+            DependencyVersionSelector selector = new DependencyVersionSelector(metadataFailures, project, null);
+            String selected = null;
+            for (GroupArtifact ga : sharers.keySet()) {
+                if (!dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId())) {
+                    continue;
+                }
+                String version;
+                try {
+                    version = selector.select(new GroupArtifactVersion(ga.getGroupId(), ga.getArtifactId(), current),
+                            "dependencyManagement", newVersion, versionPattern, ctx);
+                } catch (MavenDownloadingException e) {
+                    return null;
+                }
+                if (version == null || (selected != null && !selected.equals(version))) {
+                    return null;
+                }
+                selected = version;
+            }
+            List<Map.Entry<GroupArtifact, Set<String>>> all = new ArrayList<>(sharers.entrySet());
+            return selected != null && isVersionPublishedForAll(current, all, project, ctx) &&
+                    isVersionPublishedForAll(selected, all, project, ctx) ? selected : null;
         }
 
         /// Configurations off every source set classpath, like `kotlinCompilerPluginClasspath`, hold plugin tooling
