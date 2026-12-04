@@ -37,6 +37,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from rewrite.rpc import json_codec
+
 from .type_mapping import SessionTypeCache
 
 logger = logging.getLogger(__name__)
@@ -192,7 +194,7 @@ class TyTypesClient:
                 responses.put(None)
                 return
             try:
-                responses.put(json.loads(line.decode('utf-8')))
+                responses.put(json_codec.loads(line))
             except (json.JSONDecodeError, UnicodeDecodeError):
                 logger.debug("ty-types emitted a non-JSON line on stdout")
 
