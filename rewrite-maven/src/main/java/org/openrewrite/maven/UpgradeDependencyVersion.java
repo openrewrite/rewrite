@@ -195,9 +195,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 if (isDependencyTag(groupId, artifactId)) {
                     ResolvedDependency d = findDependency(tag);
                     // A dependency that is a module in this build has no released version to upgrade to.
-                    if (isExternalDependency(accumulator, d) && tag.getChild("version").isPresent()) {
-                        String requestedVersion = d.getRequested().getVersion();
-                        if (isProperty(requestedVersion)) {
+                    if (isExternalDependency(accumulator, d)) {
+                        String requestedVersion = requestedVersion(tag, d);
+                        if (requestedVersion != null && isProperty(requestedVersion)) {
                             String propertyName = requestedVersion.substring(2, requestedVersion.length() - 1);
                             if (!getResolutionResult().getPom().getRequested().getProperties().containsKey(propertyName)) {
                                 Path declaringPom = findParentPomDeclaringProperty(getResolutionResult().getParent(), propertyName);
@@ -217,6 +217,23 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     }
                 }
                 return super.visitTag(tag, ctx);
+            }
+
+            /// The version a dependency tag asks for: its own, or, for a tag without one when managed versions may be
+            /// overridden, the version that a parent's dependency management asks for. A local parent can declare the
+            /// property that a remote parent manages the version with, as projects do to override the version that
+            /// Spring Boot's parent manages. A property cannot override the version that an imported BOM manages.
+            private @Nullable String requestedVersion(Xml.Tag tag, ResolvedDependency d) {
+                if (tag.getChild("version").isPresent()) {
+                    return d.getRequested().getVersion();
+                }
+                if (Boolean.TRUE.equals(overrideManagedVersion)) {
+                    ResolvedManagedDependency dm = findManagedDependency(tag);
+                    if (dm != null && dm.getRequestedBom() == null) {
+                        return dm.getRequested().getVersion();
+                    }
+                }
+                return null;
             }
 
             /// Recursively look for a parent POM that's still part of the sources, which declares the version property,
