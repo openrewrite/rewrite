@@ -263,6 +263,18 @@ def test_a_class_body_assignment_reading_the_module_variable_of_its_name_keeps_b
 
 
 @requires_ty_types_cli
+def test_an_assignment_expression_in_a_comprehension_shares_the_variable_bound_around_it(tmp_path):
+    types = _variable_types(tmp_path, (
+        'def partial(values: list[int]):\n'
+        '    total = 0\n'
+        '    sums = [total := total + v for v in values]\n'
+        '    return total, sums\n'), 'total')
+
+    assert len(types) == 4
+    assert all(t is types[0] for t in types)
+
+
+@requires_ty_types_cli
 def test_attribute_uses_on_one_receiver_type_share_one_variable_type(tmp_path):
     types = _variable_types(tmp_path, (
         'class C:\n'
