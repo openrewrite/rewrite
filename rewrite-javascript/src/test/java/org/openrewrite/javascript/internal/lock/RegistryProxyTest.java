@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.ipc.http.HttpUrlConnectionSender;
 import org.openrewrite.javascript.NodeRegistry;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Request;
@@ -36,12 +37,16 @@ import org.openrewrite.javascript.marker.NodeResolutionResult.NpmrcScope;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 
 import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.ProxySelector;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -49,6 +54,126 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class RegistryProxyTest {
+    private static final Map<String, String> WORKER = Map.of(
+            "HTTP_PROXY", "http://127.0.0.1:3128", "HTTPS_PROXY", "http://127.0.0.1:3128",
+            "http_proxy", "http://127.0.0.1:3128", "https_proxy", "http://127.0.0.1:3128");
+
+    @ParameterizedTest
+    @ValueSource(strings = {"npm", "pnpm"})
+    void theEnvironmentProxyIsBound(String manager) {
+        BindableSender sender = new BindableSender();
+        regenerate(manager, sender, WORKER, "https://registry.invalid/");
+        assertThat(sender.routes).isNotEmpty().allSatisfy(route ->
+                assertThat(((InetSocketAddress) route.address()).getPort()).isEqualTo(3128));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"npm", "pnpm"})
+    void aSenderThatCannotBindIsRefusedBeforeAnyRequest(String manager) {
+        AtomicInteger sent = new AtomicInteger();
+        Result result = regenerate(manager, r -> {
+            sent.incrementAndGet();
+            throw new IllegalStateException("a direct request escaped the proxy");
+        }, WORKER, "https://registry.invalid/");
+        assertThat(sent).hasValue(0);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getErrorMessage()).contains("withProxySelector").doesNotContain("3128");
+    }
+
+    @Test
+    void aProjectCannotExpandTheHostsProxyVariables() {
+        BindableSender sender = new BindableSender();
+        Result result = regenerate("pnpm", sender, WORKER, "https://${HTTPS_PROXY}/");
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(sender.urls).noneSatisfy(url -> assertThat(url).contains("3128"));
+    }
+
+    private static Result regenerate(String manager, HttpSender sender, Map<String, String> system, String registry) {
+        Request.RequestBuilder request = Request.builder()
+                .packageJson("{\"name\":\"proxy-control\",\"version\":\"1.0.0\",\"dependencies\":{\"@proxy-control/synthetic\":\"1.0.0\"}}")
+                .packageJsonPath(Paths.get("package.json"));
+        PackageManager packageManager;
+        String version;
+        Port port;
+        switch (manager) {
+            case "npm":
+                packageManager = PackageManager.Npm;
+                version = "11.19.1";
+                port = NpmInputs.PORT;
+                request.packageManagerFile(Paths.get(".npmrc"), "registry=" + registry + "\n")
+                        .lock("{\"name\":\"proxy-control\",\"version\":\"1.0.0\",\"lockfileVersion\":3,\"packages\":{\"\":{\"name\":\"proxy-control\",\"version\":\"1.0.0\"}}}");
+                break;
+            case "pnpm":
+                packageManager = PackageManager.Pnpm;
+                version = "11.10.0";
+                port = PnpmInputs.PORT;
+                request.packageManagerFile(Paths.get(".npmrc"), "registry=" + registry + "\n")
+                        .packageManagerFile(Paths.get("pnpm-workspace.yaml"), "packages:\n  - .\nminimumReleaseAge: 0\n")
+                        .lock("lockfileVersion: '9.0'\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\nimporters:\n  .: {}\n");
+                break;
+            case "yarn1":
+                packageManager = PackageManager.YarnClassic;
+                version = "1.22.22";
+                port = YarnClassicInputs.PORT;
+                request.packageManagerFile(Paths.get(".npmrc"), "registry=" + registry + "\n")
+                        .lock("# yarn lockfile v1\n");
+                break;
+            case "yarn4":
+                packageManager = PackageManager.YarnBerry;
+                version = "4.17.0";
+                port = YarnBerryInputs.PORT;
+                request.packageManagerFile(Paths.get(".yarnrc.yml"), "npmRegistryServer: " + registry + "\nunsafeHttpWhitelist: [registry.invalid]\n")
+                        .lock("__metadata:\n  version: 8\n  cacheKey: 10c0\n");
+                break;
+            case "bun":
+                packageManager = PackageManager.Bun;
+                version = "1.3.14";
+                port = BunInputs.PORT;
+                request.packageManagerFile(Paths.get(".npmrc"), "registry=" + registry + "\n")
+                        .lock("{\"lockfileVersion\":1,\"workspaces\":{\"\":{\"name\":\"proxy-control\"}},\"packages\":{}}");
+                break;
+            default:
+                throw new IllegalArgumentException(manager);
+        }
+        Environment environment = new Environment() {
+            public String getenv(String name) { return system.get(name); }
+            public Path userHome() { return Paths.get("/nonexistent-registry-proxy-test"); }
+            public String osName() { return "Linux"; }
+        };
+        HostInputs host = HostInputs.builder().now(Instant.EPOCH).system(environment)
+                .packageManager(packageManager).packageManagerVersion(version).build();
+        try {
+            return port.regenerate(LockDirectory.of(request.build()), host, new NpmRegistryClient(sender));
+        } catch (NodeRegistryException e) {
+            return Result.failure(LockOnlyInstall.failure(e));
+        }
+    }
+
+    private static final class BindableSender implements HttpSender {
+        final List<Proxy> routes = new ArrayList<>();
+        final List<String> urls = new ArrayList<>();
+        private ProxySelector selector;
+
+        @Override
+        public HttpSender withProxySelector(ProxySelector selector) {
+            this.selector = selector;
+            return this;
+        }
+
+        @Override
+        public Response send(Request request) {
+            urls.add(request.getUrl().toString());
+            if (selector != null) {
+                try {
+                    routes.addAll(selector.select(request.getUrl().toURI()));
+                } catch (java.net.URISyntaxException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            throw new IllegalStateException("the sender sends nothing");
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"token", "base64", "username"})
     void bunCannotForwardHostCredentialsWhenTheirOriginalAuthPathIsUnknown(String credential) {

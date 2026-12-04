@@ -189,7 +189,8 @@ public class HostInputs {
         }
         Map<String, String> settings = new LinkedHashMap<>();
         for (String key : Arrays.asList("pnpm_config_fetch_timeout", "PNPM_CONFIG_FETCH_TIMEOUT",
-                "npm_config_fetch_timeout", "NPM_CONFIG_FETCH_TIMEOUT")) {
+                "npm_config_fetch_timeout", "NPM_CONFIG_FETCH_TIMEOUT",
+                "https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "proxy", "PROXY", "no_proxy", "NO_PROXY")) {
             String value = system.getenv(key);
             if (value != null) {
                 settings.put(key, value);

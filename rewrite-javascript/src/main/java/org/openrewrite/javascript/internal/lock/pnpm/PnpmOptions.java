@@ -78,8 +78,10 @@ public final class PnpmOptions {
 
     /** Selected host request settings, kept out of project placeholder expansion. */
     public RegistryTransport transport(Map<String, String> requestEnvironment) {
+        Map<String, String> environment = new LinkedHashMap<>(requestEnvironment);
+        environment.putAll(transportEnvironment);
         if (bootstrapTransport) {
-            return RegistryTransport.pnpmBootstrap(trustedRegistryConfig, transportEnvironment);
+            return RegistryTransport.pnpmBootstrap(trustedRegistryConfig, environment);
         }
         // Defaults in the normalized config are not a request for a custom deadline.
         Map<String, @Nullable Object> transportConfig = new LinkedHashMap<>(config);
@@ -109,7 +111,7 @@ public final class PnpmOptions {
                 previous = pair.value;
             }
         }
-        return RegistryTransport.pnpm(transportConfig, transportEnvironment);
+        return RegistryTransport.pnpm(transportConfig, environment);
     }
 
     private final Set<String> explicitlySetKeys;
