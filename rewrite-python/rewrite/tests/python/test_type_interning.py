@@ -255,29 +255,23 @@ def test_a_parameter_and_its_uses_share_one_variable_type(tmp_path):
 
 
 @requires_ty_types_cli
-def test_same_named_locals_of_a_property_getter_and_setter_keep_their_own_variable_types(tmp_path):
-    getter_store, getter_read, setter_store, setter_read = _variable_types(tmp_path, (
-        'class C:\n'
-        '    @property\n'
-        '    def value(self):\n'
-        '        r = 1\n'
-        '        return r\n\n'
-        '    @value.setter\n'
-        '    def value(self, v):\n'
-        '        r = 1\n'
-        '        print(r)\n'), 'r')
-
-    assert getter_store is getter_read
-    assert setter_store is setter_read
-    assert getter_store is not setter_store
-
-
-@requires_ty_types_cli
 def test_a_class_body_assignment_reading_the_module_variable_of_its_name_keeps_both_apart(tmp_path):
     module_x, class_x, read_x = _variable_types(tmp_path, 'x = 1\n\n\nclass C:\n    x = x\n', 'x')
 
     assert read_x is module_x
     assert class_x is not module_x
+
+
+@requires_ty_types_cli
+def test_an_assignment_expression_in_a_comprehension_shares_the_variable_bound_around_it(tmp_path):
+    types = _variable_types(tmp_path, (
+        'def partial(values: list[int]):\n'
+        '    total = 0\n'
+        '    sums = [total := total + v for v in values]\n'
+        '    return total, sums\n'), 'total')
+
+    assert len(types) == 4
+    assert all(t is types[0] for t in types)
 
 
 @requires_ty_types_cli
@@ -298,3 +292,108 @@ def test_attributes_of_receivers_of_unknown_type_keep_their_own_variable_types(t
     a_count, b_count = _variable_types(tmp_path, 'def f(a, b):\n    print(a.count)\n    print(b.count)\n', 'count')
 
     assert a_count is not b_count
+
+
+class _Declarations(PythonVisitor):
+    """The variable types of identifiers, and the types of method and class declarations, by name."""
+
+    def __init__(self):
+        super().__init__()
+        self.variables = {}
+        self.methods = {}
+        self.classes = {}
+
+    def visit_identifier(self, ident, p):
+        if isinstance(ident.field_type, JavaType.Variable):
+            self.variables.setdefault(ident.simple_name, []).append(ident.field_type)
+        return super().visit_identifier(ident, p)
+
+    def visit_method_declaration(self, method, p):
+        self.methods.setdefault(method.name.simple_name, []).append(method.method_type)
+        return super().visit_method_declaration(method, p)
+
+    def visit_class_declaration(self, class_decl, p):
+        self.classes.setdefault(class_decl.name.simple_name, []).append(class_decl.type)
+        return super().visit_class_declaration(class_decl, p)
+
+
+def _declarations(tmp_path, sources):
+    """A :class:`_Declarations` over every file of a parsed project."""
+    for file_name, source in sources.items():
+        (tmp_path / file_name).write_text(source)
+    results = server.handle_parse_project(
+        {'projectPath': str(tmp_path), 'relativeTo': str(tmp_path)})
+    collected = _Declarations()
+    for result in sorted(results, key=lambda r: r['sourcePath']):
+        collected.visit(server.resolve_local_object(result['id']), None)
+    return collected
+
+
+@requires_ty_types_cli
+def test_the_variables_a_function_binds_are_owned_by_its_method_type(tmp_path):
+    found = _declarations(tmp_path, {'m.py': (
+        'def outer(p):\n'
+        '    a = p\n'
+        '    def inner():\n'
+        '        nonlocal a\n'
+        '        a = 2\n'
+        '        return a\n'
+        '    f = lambda q: q + a\n'
+        '    return [y for y in (p,)], f, inner\n')})
+
+    outer, = found.methods['outer']
+    assert outer is not None
+    for name, count in (('p', 3), ('a', 4), ('q', 2), ('y', 2)):
+        assert len(found.variables.get(name, ())) == count, name
+        assert all(v.owner is outer for v in found.variables[name]), name
+
+
+@requires_ty_types_cli
+def test_module_and_class_body_variables_are_owned_by_the_module_and_the_class(tmp_path):
+    found = _declarations(tmp_path, {
+        'm.py': 'g = 1\n\n\ndef h():\n    return g\n\n\nclass C:\n    x = 1\n    y = x\n',
+        'n.py': 'from m import g\n\nk = g\n',
+    })
+
+    module = found.methods['h'][0].declaring_type
+    assert module.fully_qualified_name == 'm'
+    assert len(found.variables['g']) == 3
+    assert all(v.owner is module for v in found.variables['g'])
+    c, = found.classes['C']
+    assert all(v.owner is c for v in found.variables['x'] + found.variables['y'])
+
+
+@requires_ty_types_cli
+def test_an_assignment_expression_in_a_comprehension_and_a_later_read_share_one_variable(tmp_path):
+    found = _declarations(tmp_path, {'m.py': (
+        'def h(xs: list[int]):\n'
+        '    w = [y := x for x in xs]\n'
+        '    return y, w\n')})
+
+    target, read = found.variables['y']
+    assert target is read
+    assert target.owner is found.methods['h'][0]
+
+
+@requires_ty_types_cli
+def test_same_named_locals_of_a_property_getter_and_setter_keep_their_own_variables_and_owners(tmp_path):
+    found = _declarations(tmp_path, {'m.py': (
+        'class C:\n'
+        '    @property\n'
+        '    def value(self) -> int:\n'
+        '        r = 1\n'
+        '        return r\n\n'
+        '    @value.setter\n'
+        '    def value(self, v):\n'
+        '        r = 1\n'
+        '        print(r)\n')})
+
+    getter, setter = found.methods['value']
+    assert getter is not None and setter is not None
+    getter_store, getter_read, setter_store, setter_read = found.variables['r']
+    assert getter_store is getter_read
+    assert setter_store is setter_read
+    assert getter_store is not setter_store
+
+    assert getter_store.owner is getter and getter_read.owner is getter
+    assert setter_store.owner is setter and setter_read.owner is setter
