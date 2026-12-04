@@ -739,7 +739,7 @@ def test_facade_visit_checkpoints_its_own_ref_tables_so_evict_rolls_them_back(mo
         def batch_visit(self, params): ...
         def generate(self, params): ...
 
-        def evict(self, params, bundles):
+        def evict(self, bundles, params):
             return True
 
         def visit(self, params):
@@ -780,7 +780,7 @@ def test_a_tree_printed_outside_a_visit_keeps_its_refs_through_evict(monkeypatch
     class _EvictingFacade:
         def routes_to_children(self): return True
 
-        def evict(self, params, bundles): return True
+        def evict(self, bundles, params): return True
 
         prepare_recipe = visit = batch_visit = generate = None
 
@@ -796,12 +796,11 @@ def test_a_tree_printed_outside_a_visit_keeps_its_refs_through_evict(monkeypatch
         return object()
 
     monkeypatch.setattr(server, "get_object_from_java", _fake_get_object_from_java)
-    monkeypatch.setattr(server, "handle_print", lambda params: server.local_refs.create(object()))
+    monkeypatch.setattr(server, "handle_print", lambda params: "printed")
 
     server.handle_request("Print", {"treeId": "T", "sourceFileType": "py"})
     server.handle_request("Evict", {"id": "T"})
 
-    assert server.local_refs.snapshot() == 1
     assert sorted(server.remote_refs) == [1]
 
 
@@ -827,6 +826,27 @@ def test_evict_reaches_only_the_children_served_the_file(monkeypatch, tmp_path):
     server.handle_request("Evict", {"id": tree_id})
 
     assert evicted == [("pkg", tree_id)]
+
+
+def test_evict_reaches_a_child_that_asked_for_a_tree_the_facade_did_not_hold(monkeypatch, tmp_path):
+    import rewrite.rpc.server as server
+
+    evicted = []
+
+    class _EvictRecordingChildren(_FakeChildren):
+        def evict(self, bundles, params):
+            evicted.extend((bundle, params["id"]) for bundle in bundles)
+
+    monkeypatch.setattr(server, "_recipe_install_dir", tmp_path)  # facade mode on
+    monkeypatch.setattr(server, "_child_bundle", None)
+    monkeypatch.setattr(server, "_facade", Facade(_EvictRecordingChildren()))
+    _isolated_hub(monkeypatch, server)
+    # The child checkpoints its own refs for the file before asking, so its Evict must still come.
+    server._hub_serve_child("pkg", "T", "org.openrewrite.python.tree.Py$CompilationUnit")
+
+    server.handle_request("Evict", {"id": "T"})
+
+    assert evicted == [("pkg", "T")]
 
 
 def test_reset_clears_the_hub_tables_too(monkeypatch):

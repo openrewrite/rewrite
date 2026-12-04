@@ -18,6 +18,7 @@ import pytest
 
 import rewrite.python.ty_client as ty_client_module
 import rewrite.rpc.server as server
+from rewrite.rpc.reference import ReferenceMap
 
 FILES = 8
 SOURCE = "".join(f"value{i} = [{i}, '{i}', ({i}, {i} + 1)]\n" for i in range(300))
@@ -108,7 +109,7 @@ def test_the_server_holds_no_tree_between_the_files_it_hands_out(no_types, tmp_p
 class _RoutingFacade:
     def routes_to_children(self): return True
 
-    def evict(self, params, bundles): return True
+    def evict(self, bundles, params): return True
 
     prepare_recipe = visit = batch_visit = generate = None
 
@@ -119,6 +120,7 @@ def test_a_host_evicting_each_parsed_file_keeps_the_refs_sent_with_it(no_types, 
     monkeypatch.setattr(server, "_facade", _RoutingFacade())
     for name in ("_hub_tree", "_ref_checkpoints", "_local_ref_checkpoints"):
         monkeypatch.setattr(server, name, {})
+    monkeypatch.setattr(server, "local_refs", ReferenceMap())
     asked_host = []
     monkeypatch.setattr(server, "send_request",
                         lambda method, params: asked_host.append(method) or
