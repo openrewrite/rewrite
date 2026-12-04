@@ -168,8 +168,8 @@ class BundleChildren:
         return self._hosted is not None
 
     def hosts_every_bundle(self) -> bool:
-        """True when the hosted bundle is the only one installed, so no request needs routing."""
-        return self._descriptors.keys() == {self._hosted}
+        """True when no installed bundle runs behind a child, so no request needs routing."""
+        return self._descriptors.keys() <= {self._hosted}
 
     def _claim_owners(self) -> None:
         self._owner = {}

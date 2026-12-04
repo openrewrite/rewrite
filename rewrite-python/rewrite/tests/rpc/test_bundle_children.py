@@ -133,6 +133,13 @@ def test_evict_reaches_only_the_children_named(tmp_path):
     assert ("Evict", {"id": "tree-1"}) not in bc._children["pkgb"].requests
 
 
+def test_with_nothing_installed_nothing_is_routed(tmp_path):
+    bc = BundleChildren("py", tmp_path / "venvs", upstream=lambda m, p: None,
+                        venv_ops=_ops_recording([], []), activate=None)
+
+    assert bc.hosts_every_bundle()
+
+
 def test_install_reuses_an_existing_venv_but_still_upgrades(tmp_path):
     created, installed = [], []
 
@@ -555,10 +562,6 @@ def test_every_installed_bundle_must_be_hosted_for_this_process_to_serve_them_it
     with pytest.raises(OSError):
         bc.install("pkgb", "pkgb")
     assert not bc.hosts_every_bundle()   # pkgb is still installed though its child is gone
-
-    bc.uninstall("pkgb")
-    bc.uninstall("pkga")
-    assert not bc.hosts_every_bundle()
 
 
 def _never_hosted(venv_dir, bundle_dist, attribution_name):
