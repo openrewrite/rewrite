@@ -197,7 +197,7 @@ def _invocation_types(tmp_path, sources, name):
             return super().visit_method_invocation(method, p)
 
     for result in sorted(results, key=lambda r: r['sourcePath']):
-        Collect().visit(server.local_objects[result['id']], None)
+        Collect().visit(server.resolve_local_object(result['id']), None)
     return found
 
 
