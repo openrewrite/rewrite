@@ -63,8 +63,7 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
 
     public SpringDependencyManagementPluginEntry withGroupArtifactVersion(DependencyMatcher matcher, @Nullable String newGroup, @Nullable String newArtifact, @Nullable String newVersion, @Nullable String versionPattern, MavenMetadataFailures metadataFailures, ExecutionContext ctx) {
         GradleProject gradleProject = getGradleProject();
-        // A version variable is changed where it is declared, and changing the coordinates alone would leave them
-        // at a version the variable holds for the old ones
+        // Renaming the coordinates would leave the variable at the old artifact's version
         if (gradleProject == null || getVersionVariable() != null) {
             return this;
         }
@@ -99,8 +98,7 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
 
     private static @Nullable String extractVersionVariable(J.MethodInvocation m, Cursor cursor) {
         List<Expression> arguments = m.getArguments();
-        // A `dependency` or `dependencySet` entry names its variable as GradleDependency names a plain dependency's,
-        // so that the two are seen as sharing it. A `mavenBom` keeps the names it has always had.
+        // Named as GradleDependency names them, so both are seen sharing a variable; mavenBom keeps its old names
         boolean entry = !"mavenBom".equals(m.getSimpleName());
         Expression arg = arguments.get(0);
         // Handle Groovy GString: "group:artifact:$version" or "group:artifact:${...}"
@@ -140,10 +138,6 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
         return null;
     }
 
-    /**
-     * Whether the literal leading an interpolated notation spells everything up to the version, so that the
-     * interpolation following it is the whole version.
-     */
     private static boolean precedesVersion(J leading) {
         return leading instanceof J.Literal && ((J.Literal) leading).getValue() instanceof String &&
                ((String) ((J.Literal) leading).getValue()).endsWith(":");
@@ -173,10 +167,7 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
         return null;
     }
 
-    /**
-     * An entry versioned with the build's own `version` manages one of the build's own modules, which has no
-     * version to upgrade.
-     */
+    // An entry at the build's own version manages one of the build's own modules
     private static @Nullable String entryVariable(@Nullable String name, boolean entry) {
         return entry && VERSION.equals(name) ? null : name;
     }
@@ -373,9 +364,6 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
 
         }
 
-        /**
-         * The string a literal spells, or the literal part of an interpolated string up to its first interpolation.
-         */
         private static @Nullable String leadingLiteral(Expression argument) {
             @Nullable J leading = argument;
             if (argument instanceof G.GString) {

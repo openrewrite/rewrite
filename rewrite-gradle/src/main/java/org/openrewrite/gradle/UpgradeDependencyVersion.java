@@ -324,8 +324,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                             });
                         });
 
-                // Unfiltered, so that entries the upgrade does not target are recorded as users of a version
-                // variable too, and the shared-variable guard vets them before the variable is bumped.
+                // Unfiltered, so that untargeted entries are vetted as sharers of a version variable too
                 new SpringDependencyManagementPluginEntry.Matcher()
                         .get(getCursor())
                         .ifPresent(entry -> scanSpringDependencyManagementEntry(entry, ctx));
@@ -375,15 +374,12 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             private void scanSpringDependencyManagementEntry(SpringDependencyManagementPluginEntry entry, ExecutionContext ctx) {
                 String entryGroup = entry.getGroup();
                 String versionVar = entry.getVersionVariable();
-                // A literal version is shared by every artifact of a dependencySet, so it only changes when all of
-                // them are targeted
+                // A literal version is shared by every artifact of a dependencySet
                 if (versionVar == null &&
                         !entry.getArtifacts().stream().allMatch(artifact -> shouldResolveVersion(entryGroup, artifact))) {
                     return;
                 }
-                // Without the variable's value, as in a `subprojects {}` block or a script another one applies, no
-                // version can be selected for a `dependency` or `dependencySet` entry or checked against it, so it is
-                // left out as it always was. The plugin records no managed version for a `mavenBom` itself.
+                // Without the plugin's state the variable's value is unknown; a BOM is never among its managed versions
                 boolean bom = "mavenBom".equals(entry.getTree().getSimpleName());
                 if (versionVar != null && !bom && !hasManagedVersion(gradleProject, entry)) {
                     return;
@@ -409,8 +405,6 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     }
 
                     // Resolve the new version if needed
-                    // An entry naming a variable starts from the variable's value as the plugin recorded it, so that a
-                    // version selected relative to it like latest.patch starts there
                     String currentVersion = versionVar == null || bom ? entry.getVersion() : managedVersion(gradleProject, ga);
                     if (!acc.gaToNewVersion.containsKey(ga) &&
                             !deferToProjectsBlock(ga, currentVersion, "dependencyManagement")) {
@@ -467,9 +461,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     }
                     try {
                         DependencyVersionSelector selector = new DependencyVersionSelector(metadataFailures, gradleProject, null);
-                        // A declaration without a version gets one from dependency management, so the selection starts
-                        // from the version Gradle resolved, not from none at all, where latest.patch means latest.release.
-                        // Other declarations of the artifact, such as an entry naming a version variable, reuse it.
+                        // From no version at all, latest.patch would select the latest release
                         String resolvedVersion = gradleDependency.getDeclaredVersion() == null && !gradleDependency.isPlatform() ?
                                 gradleDependency.getVersion() : null;
                         String selectedVersion = StringUtils.isBlank(resolvedVersion) ?
@@ -1315,8 +1307,6 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             // Handle variable references
             String versionVariable = dependency.getVersionVariable();
             if (versionVariable != null) {
-                // What the declaration requests is the variable's value, which a sharer with no version selected
-                // yet is selected from
                 if (safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject,
                         requestedVersion(declaredGroupId, declaredArtifactId, dependency.getConfigurationName()), ctx) != null) {
                     // Variable is safe to update — leave the call site referencing it; postVisit / UpdateProperties will rewrite the variable.
@@ -1472,10 +1462,6 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             return bomEntry.getTree();
         }
 
-        /**
-         * Gives a {@code dependency} entry its selected version in place of a variable that can't be bumped for all
-         * its users, as {@link #updateDependency} does for a declaration, so the others stay on a version that exists.
-         */
         private J.MethodInvocation detachBomEntry(J.MethodInvocation m, SpringDependencyManagementPluginEntry bomEntry) {
             String artifact = bomEntry.getArtifacts().iterator().next();
             Object scanResult = acc.gaToNewVersion.get(new GroupArtifact(bomEntry.getGroup(), artifact));
@@ -1485,8 +1471,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             String notation = bomEntry.getGroup() + ":" + artifact + ":" + scanResult;
             return m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> {
                 if (arg instanceof G.GString && ((G.GString) arg).getStrings().get(0) instanceof J.Literal) {
-                    // Collapsed to a single-element GString, as GradleDependency does, to keep the formatting
-                    // of a command expression
+                    // A single-element GString keeps the formatting of a command expression
                     G.GString gString = (G.GString) arg;
                     J.Literal literal = (J.Literal) gString.getStrings().get(0);
                     return gString.withStrings(singletonList(literal.withValue(notation).withValueSource(notation)));
@@ -1503,13 +1488,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     }
 
 
-    /**
-     * The version the {@code io.spring.dependency-management} plugin recorded for an artifact it manages, or null when
-     * the plugin's state wasn't captured for the project, as for a script another one applies.
-     */
     private static @Nullable String managedVersion(@Nullable GradleProject gradleProject, GroupArtifact ga) {
-        SpringDependencyManagementPlugin plugin = gradleProject == null ? null :
-                gradleProject.getSpringDependencyManagementPlugin();
+        if (gradleProject == null) {
+            return null;
+        }
+        SpringDependencyManagementPlugin plugin = gradleProject.getSpringDependencyManagementPlugin();
         return plugin == null ? null : plugin.getManagedVersions().get(ga.getGroupId() + ":" + ga.getArtifactId());
     }
 
