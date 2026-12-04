@@ -246,7 +246,8 @@ public sealed class AccessorDeclaration(
     public Block? Body { get; } = body;
     // For auto-implemented accessors (e.g. "get ;"), Element is a J.Empty whose Prefix
     // carries any whitespace between the keyword and the trailing ';'. For "get => x;" the
-    // Element is the body expression and Before is the space before '=>'.
+    // Element is the body expression and Before is the space before '=>'. The space before
+    // its ';' is in a SemicolonPrefix marker on the accessor.
     public JLeftPadded<Expression>? ExpressionBody { get; } = expressionBody;
 
     public AccessorDeclaration WithId(Guid id) =>
@@ -484,6 +485,39 @@ public sealed class ExpressionBodied(
 
     public bool Equals(ExpressionBodied? other) => other is not null && Id == other.Id;
     public override bool Equals(object? obj) => Equals(obj as ExpressionBodied);
+    public override int GetHashCode() => Id.GetHashCode();
+}
+
+/// <summary>
+/// The space before the <c>;</c> that ends an expression-bodied <see cref="AccessorDeclaration"/>, as in
+/// <c>get =&gt; _x ;</c>. An accessor without it prints the <c>;</c> right after its expression.
+/// </summary>
+public sealed class SemicolonPrefix(
+    Guid id,
+    Space prefix
+) : Marker, IRpcCodec<SemicolonPrefix>, IEquatable<SemicolonPrefix>
+{
+    public Guid Id { get; } = id;
+    public Space Prefix { get; } = prefix;
+
+    public SemicolonPrefix WithId(Guid id) =>
+        id == Id ? this : new(id, Prefix);
+    public SemicolonPrefix WithPrefix(Space prefix) =>
+        ReferenceEquals(prefix, Prefix) ? this : new(Id, prefix);
+
+    public void RpcSend(SemicolonPrefix after, RpcSendQueue q)
+    {
+        q.GetAndSend(after, m => m.Id);
+        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new JavaSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
+    }
+
+    public SemicolonPrefix RpcReceive(SemicolonPrefix before, RpcReceiveQueue q) =>
+        before
+            .WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse))
+            .WithPrefix(q.Receive(before.Prefix, s => new JavaReceiver().VisitSpace(s, q)));
+
+    public bool Equals(SemicolonPrefix? other) => other is not null && Id == other.Id;
+    public override bool Equals(object? obj) => Equals(obj as SemicolonPrefix);
     public override int GetHashCode() => Id.GetHashCode();
 }
 
