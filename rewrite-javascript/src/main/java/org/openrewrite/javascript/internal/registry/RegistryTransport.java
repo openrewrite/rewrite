@@ -41,7 +41,8 @@ public final class RegistryTransport {
 
     private final @Nullable String httpProxy;
     private final @Nullable String httpsProxy;
-    private final @Nullable String noProxy;
+    private final @Nullable String httpNoProxy;
+    private final @Nullable String httpsNoProxy;
     private final boolean requiresCustomTls;
 
     public RegistryTransport(@Nullable String httpProxy, @Nullable String httpsProxy, @Nullable String noProxy) {
@@ -50,10 +51,16 @@ public final class RegistryTransport {
 
     private RegistryTransport(@Nullable String httpProxy, @Nullable String httpsProxy, @Nullable String noProxy,
                               boolean requiresCustomTls) {
+        this(httpProxy, httpsProxy, noProxy, noProxy, requiresCustomTls);
+    }
+
+    private RegistryTransport(@Nullable String httpProxy, @Nullable String httpsProxy, @Nullable String httpNoProxy,
+                              @Nullable String httpsNoProxy, boolean requiresCustomTls) {
         this.requiresCustomTls = requiresCustomTls;
         this.httpProxy = emptyToNull(httpProxy);
         this.httpsProxy = emptyToNull(httpsProxy);
-        this.noProxy = noProxy;
+        this.httpNoProxy = httpNoProxy;
+        this.httpsNoProxy = httpsNoProxy;
     }
 
     /** Only transport variables, without projecting the host environment into a project's config. */
@@ -111,6 +118,37 @@ public final class RegistryTransport {
         if (config.containsKey("fetch-timeout") || timeout != null && !timeout.isEmpty()) {
             throw new CannotKnow("npm network policy requires fetch-timeout, which this transport cannot safely apply");
         }
+    }
+
+    /**
+     * Yarn 1.22.22 passes a proxy from its own settings to {@code request} explicitly, so {@code NO_PROXY} applies
+     * only to a route taken from the environment. A {@code false} setting disables the environment for its scheme;
+     * an unset https proxy follows the http one, and {@code request} then falls back to {@code HTTP_PROXY} for https.
+     * Only {@code HTTP_PROXY}, {@code HTTPS_PROXY} and {@code NO_PROXY} (either case) are read.
+     */
+    public static RegistryTransport yarnClassic(Map<String, ?> settings, Map<String, String> env) {
+        Object http = settings.get("proxy");
+        Object https = settings.get("httpsProxy");
+        if (https == null || "".equals(https)) {
+            https = settings.get("https-proxy");
+        }
+        String configuredHttp = text(http);
+        String configuredHttps = text(https);
+        if (configuredHttps == null && !Boolean.FALSE.equals(https)) {
+            configuredHttps = configuredHttp;
+        }
+        String envHttp = env(env, "http_proxy");
+        String envHttps = first(env(env, "https_proxy"), envHttp);
+        String noProxy = env(env, "no_proxy");
+        boolean httpFromEnvironment = configuredHttp == null && !Boolean.FALSE.equals(http);
+        boolean httpsFromEnvironment = configuredHttps == null && !Boolean.FALSE.equals(https);
+        String httpRoute = httpFromEnvironment ? envHttp : configuredHttp;
+        String httpsRoute = httpsFromEnvironment ? envHttps : configuredHttps;
+        if (emptyToNull(httpRoute) == null && emptyToNull(httpsRoute) == null) {
+            return DEFAULT;
+        }
+        return new RegistryTransport(httpRoute, httpsRoute, httpFromEnvironment ? noProxy : null,
+                httpsFromEnvironment ? noProxy : null, false);
     }
 
     public static RegistryTransport pnpm(Map<String, ?> config, Map<String, String> env) {
@@ -264,7 +302,7 @@ public final class RegistryTransport {
     }
 
     private Proxy route(URI target, String configured) {
-        if (bypasses(target.getHost())) {
+        if (bypasses(target)) {
             return Proxy.NO_PROXY;
         }
         URI proxy;
@@ -290,7 +328,9 @@ public final class RegistryTransport {
 
     // npm 11.19.1 @npmcli/agent and pnpm 11.10.0 checkNoProxy match hostname suffix segments.
     // Neither interprets '*' or host:port as a wildcard/port rule. A leading dot also matches the host itself.
-    private boolean bypasses(@Nullable String hostname) {
+    private boolean bypasses(URI target) {
+        String hostname = target.getHost();
+        String noProxy = "https".equalsIgnoreCase(target.getScheme()) ? httpsNoProxy : httpNoProxy;
         if (hostname == null || noProxy == null) {
             return false;
         }

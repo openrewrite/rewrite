@@ -60,7 +60,7 @@ public class NpmRegistryClient {
      * can satisfy a request on this route, including one whose configuration must be refused.
      */
     public NpmRegistryClient withTransport(RegistryTransport transport) {
-        return new NpmRegistryClient(httpSender, transport);
+        return transport == this.transport ? this : new NpmRegistryClient(httpSender, transport);
     }
 
     /**

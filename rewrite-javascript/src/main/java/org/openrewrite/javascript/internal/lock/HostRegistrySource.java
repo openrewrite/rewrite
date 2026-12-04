@@ -20,9 +20,13 @@ import org.openrewrite.javascript.NodeRegistry;
 import org.openrewrite.javascript.internal.registry.NodeRegistries;
 import org.openrewrite.javascript.internal.registry.NodeRegistryException;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
+import org.openrewrite.javascript.internal.registry.RegistryTransport;
 
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.BiFunction;
 
 /**
  * A port's requests through the host's client, with the Authorization header the port computes and the host's
@@ -36,21 +40,39 @@ final class HostRegistrySource implements RegistrySource {
     private final NodeRegistries registries;
     private final NpmRegistryClient client;
     private final Map<String, String> hostNetwork;
+    private final Map<String, String> proxyEnvironment;
+    // null where the manager's proxy settings are not routed, which refuses them
+    private final @Nullable BiFunction<Map<String, ?>, Map<String, String>, RegistryTransport> routes;
 
     HostRegistrySource(NodeRegistries registries, NpmRegistryClient client) {
         this(registries, client, Collections.emptyMap());
     }
 
     HostRegistrySource(NodeRegistries registries, NpmRegistryClient client, Map<String, String> hostNetwork) {
+        this(registries, client, hostNetwork, Collections.emptyMap(), null);
+    }
+
+    HostRegistrySource(NodeRegistries registries, NpmRegistryClient client, Map<String, String> hostNetwork,
+                       Map<String, String> proxyEnvironment,
+                       @Nullable BiFunction<Map<String, ?>, Map<String, String>, RegistryTransport> routes) {
         this.registries = registries;
         this.client = client;
         this.hostNetwork = hostNetwork;
+        this.proxyEnvironment = proxyEnvironment;
+        this.routes = routes;
     }
 
     @Override
     public RegistrySource withNetworkSettings(String manager, Map<String, ?> settings) {
-        NetworkPolicy.requireDirect(manager, settings);
-        return this;
+        if (routes == null) {
+            NetworkPolicy.requireDirect(manager, settings);
+            return this;
+        }
+        Map<String, Object> unrouted = new LinkedHashMap<>(settings);
+        unrouted.keySet().removeAll(Arrays.asList("proxy", "https-proxy", "httpProxy", "httpsProxy"));
+        NetworkPolicy.requireDirect(manager, unrouted);
+        return new HostRegistrySource(registries, client.withTransport(routes.apply(settings, proxyEnvironment)),
+                hostNetwork, proxyEnvironment, routes);
     }
 
     @Override

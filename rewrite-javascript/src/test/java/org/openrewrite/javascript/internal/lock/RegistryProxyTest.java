@@ -37,6 +37,7 @@ import org.openrewrite.javascript.marker.NodeResolutionResult.Npmrc;
 import org.openrewrite.javascript.marker.NodeResolutionResult.NpmrcScope;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 
+import java.io.ByteArrayInputStream;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
@@ -60,7 +61,7 @@ class RegistryProxyTest {
             "http_proxy", "http://127.0.0.1:3128", "https_proxy", "http://127.0.0.1:3128");
 
     @ParameterizedTest
-    @ValueSource(strings = {"npm", "pnpm"})
+    @ValueSource(strings = {"npm", "pnpm", "yarn1"})
     void theEnvironmentProxyIsBound(String manager) {
         BindableSender sender = new BindableSender();
         regenerate(manager, sender, WORKER, "https://registry.invalid/");
@@ -69,7 +70,7 @@ class RegistryProxyTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"npm", "pnpm"})
+    @ValueSource(strings = {"npm", "pnpm", "yarn1"})
     void aSenderThatCannotBindIsRefusedBeforeAnyRequest(String manager) {
         AtomicInteger sent = new AtomicInteger();
         Result result = regenerate(manager, r -> {
@@ -96,6 +97,11 @@ class RegistryProxyTest {
     }
 
     private static Result regenerate(String manager, @Nullable String managerVersion, HttpSender sender,
+                                     Map<String, String> system, String registry) {
+        return regenerate(manager, managerVersion, new NpmRegistryClient(sender), system, registry);
+    }
+
+    private static Result regenerate(String manager, @Nullable String managerVersion, NpmRegistryClient client,
                                      Map<String, String> system, String registry) {
         Request.RequestBuilder request = Request.builder()
                 .packageJson("{\"name\":\"proxy-control\",\"version\":\"1.0.0\",\"dependencies\":{\"@proxy-control/synthetic\":\"1.0.0\"}}")
@@ -154,7 +160,7 @@ class RegistryProxyTest {
         HostInputs host = HostInputs.builder().now(Instant.EPOCH).system(environment)
                 .packageManager(packageManager).packageManagerVersion(version).build();
         try {
-            return port.regenerate(LockDirectory.of(request.build()), host, new NpmRegistryClient(sender));
+            return port.regenerate(LockDirectory.of(request.build()), host, client);
         } catch (NodeRegistryException e) {
             return Result.failure(LockOnlyInstall.failure(e));
         }
@@ -186,6 +192,34 @@ class RegistryProxyTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"})
+    void certificateVariablesAloneDoNotRefuse(String variable) {
+        BindableSender sender = new BindableSender();
+        Result result = regenerate("yarn1", sender, Map.of(variable, "/nonexistent-synthetic-ca.pem"),
+                "https://registry.invalid/");
+        assertThat(sender.urls).isNotEmpty();
+        assertThat(result.getErrorMessage()).doesNotContain("network policy");
+    }
+
+    @Test
+    void withoutAProxyTheRunsResponseCacheIsShared() {
+        List<String> urls = new ArrayList<>();
+        String packument = "{\"name\":\"@proxy-control/synthetic\",\"dist-tags\":{\"latest\":\"1.0.0\"},\"versions\":" +
+                           "{\"1.0.0\":{\"name\":\"@proxy-control/synthetic\",\"version\":\"1.0.0\",\"dist\":{" +
+                           "\"tarball\":\"https://registry.invalid/@proxy-control/synthetic/-/synthetic-1.0.0.tgz\"," +
+                           "\"shasum\":\"0123456789abcdef0123456789abcdef01234567\"}}}}";
+        NpmRegistryClient client = new NpmRegistryClient(request -> {
+            urls.add(request.getUrl().toString());
+            return new HttpSender.Response(200, new ByteArrayInputStream(packument.getBytes(StandardCharsets.UTF_8)),
+                    () -> {
+                    });
+        });
+        regenerate("yarn1", null, client, Map.of(), "https://registry.invalid/");
+        regenerate("yarn1", null, client, Map.of(), "https://registry.invalid/");
+        assertThat(urls).containsOnlyOnce("https://registry.invalid/@proxy-control%2Fsynthetic");
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"token", "base64", "username"})
     void bunCannotForwardHostCredentialsWhenTheirOriginalAuthPathIsUnknown(String credential) {
         AtomicInteger sent = new AtomicInteger();
@@ -212,7 +246,7 @@ class RegistryProxyTest {
         Request request = Request.builder()
                 .packageJson("{\"name\":\"proxy-control\",\"version\":\"1.0.0\",\"dependencies\":{\"synthetic\":\"1.0.0\"}}")
                 .packageJsonPath(Paths.get("package.json"))
-                .packageManagerFile(Paths.get(".npmrc"), "registry=http://registry.invalid/\n")
+                .packageManagerFile(Paths.get(".npmrc"), "registry=https://registry.invalid/\n")
                 .packageManagerFile(Paths.get(".yarnrc"), option + " \"" + value + "\"\n")
                 .lock("# yarn lockfile v1\n").build();
         Environment environment = new Environment() {
@@ -233,7 +267,7 @@ class RegistryProxyTest {
             result = Result.failure(LockOnlyInstall.failure(e));
         }
         assertThat(sent).hasValue(0);
-        assertThat(result.getErrorMessage()).contains("network policy");
+        assertThat(result.getErrorMessage()).containsAnyOf("network policy", "withProxySelector");
     }
 
     @ParameterizedTest
@@ -303,7 +337,8 @@ class RegistryProxyTest {
                 }));
         assertThat(sent).hasValue(0);
         assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getFailure().getDetail()).contains("network policy").doesNotContain("synthetic-password");
+        assertThat(result.getFailure().getDetail()).containsAnyOf("network policy", "requires authentication")
+                .doesNotContain("synthetic-password");
     }
 
     @ParameterizedTest

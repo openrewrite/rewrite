@@ -151,6 +151,54 @@ class RegistryTransportTest {
     }
 
     @Test
+    void yarnClassicUsesItsOwnPrecedence() {
+        String c = "http://localhost:1111";
+        String s = "http://localhost:2222";
+        String h = "http://localhost:3333";
+        String t = "http://localhost:4444";
+        // expected ports for an http and an https request; null where the sender is left untouched
+        assertYarnClassic(Map.of("proxy", c), Map.of("HTTP_PROXY", h, "HTTPS_PROXY", t), 1111, 1111);
+        assertYarnClassic(Map.of("proxy", c, "https-proxy", s), Map.of(), 1111, 2222);
+        assertYarnClassic(Map.of("https-proxy", s), Map.of("HTTP_PROXY", h), 3333, 2222);
+        assertYarnClassic(Map.of(), Map.of("HTTP_PROXY", h), 3333, 3333);
+        assertYarnClassic(Map.of(), Map.of("HTTP_PROXY", h, "HTTPS_PROXY", t), 3333, 4444);
+        assertYarnClassic(Map.of("https-proxy", false), Map.of("HTTPS_PROXY", t, "HTTP_PROXY", h), 3333, null);
+        assertYarnClassic(Map.of("httpsProxy", s), Map.of(), null, 2222);
+        assertYarnClassic(Map.of(), Map.of("HTTP_PROXY", ""), null, null);
+        assertYarnClassic(Map.of("proxy", false), Map.of("HTTP_PROXY", h, "HTTPS_PROXY", t), null, 4444);
+        assertYarnClassic(Map.of("proxy", false), Map.of("HTTP_PROXY", h), null, 3333);
+        assertYarnClassic(Map.of("https-proxy", c, "httpsProxy", s), Map.of(), null, 2222);
+        assertThatThrownBy(() -> RegistryTransport.yarnClassic(Map.of(), Map.of("HTTP_PROXY", h, "http_proxy", t)))
+                .isInstanceOf(CannotKnow.class).hasMessageContaining("conflicting");
+    }
+
+    @Test
+    void yarnClassicAppliesNoProxyOnlyToAnEnvironmentRoute() {
+        Map<String, String> env = Map.of("HTTP_PROXY", "http://localhost:3333", "NO_PROXY", "registry.invalid");
+        ProxyRecorder fromEnvironment = new ProxyRecorder();
+        RegistryTransport.yarnClassic(Map.of(), env).sender(fromEnvironment, "http://registry.invalid/");
+        assertThat(fromEnvironment.route("http://registry.invalid/")).isEqualTo(Proxy.NO_PROXY);
+        ProxyRecorder fromSettings = new ProxyRecorder();
+        RegistryTransport.yarnClassic(Map.of("proxy", "http://localhost:1111"), env)
+                .sender(fromSettings, "http://registry.invalid/");
+        assertThat(((InetSocketAddress) fromSettings.route("http://registry.invalid/").address()).getPort())
+                .isEqualTo(1111);
+    }
+
+    private static void assertYarnClassic(Map<String, ?> settings, Map<String, String> env,
+                                          Integer httpPort, Integer httpsPort) {
+        RegistryTransport transport = RegistryTransport.yarnClassic(settings, env);
+        assertThat(routedPort(transport, "http://registry.invalid/")).as("http %s %s", settings, env).isEqualTo(httpPort);
+        assertThat(routedPort(transport, "https://registry.invalid/")).as("https %s %s", settings, env).isEqualTo(httpsPort);
+    }
+
+    private static Integer routedPort(RegistryTransport transport, String url) {
+        ProxyRecorder sender = new ProxyRecorder();
+        transport.sender(sender, url);
+        return sender.selector == null ? null : ((InetSocketAddress) sender.route(url).address()).getPort();
+    }
+
+    @Test
     void tlsOptionsPreserveTheExistingInjectedSenderContract() {
         HttpSender custom = request -> { throw new AssertionError("selection only"); };
         for (Map<String, Object> config : java.util.List.of(Map.<String, Object>of("cafile", "synthetic-ca.pem"),
