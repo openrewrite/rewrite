@@ -108,7 +108,7 @@ def test_the_server_holds_no_tree_between_the_files_it_hands_out(no_types, tmp_p
 class _RoutingFacade:
     def routes_to_children(self): return True
 
-    def evict(self, params): return True
+    def evict(self, params, bundles): return True
 
     prepare_recipe = visit = batch_visit = generate = None
 

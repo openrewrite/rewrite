@@ -117,7 +117,7 @@ def test_set_data_table_store_broadcasts_to_live_children_and_replays_on_spawn(t
     assert ("SetDataTableStore", store) in bc._children["pkgb"].requests  # replayed at spawn
 
 
-def test_broadcast_evict_fans_out_to_live_children(tmp_path):
+def test_evict_reaches_only_the_children_named(tmp_path):
     def fake_spawn(cmd, upstream=None, exclude_paths=()):
         bundle = cmd[cmd.index("--child-bundle") + 1]
         return _FakeChild([{"descriptor": {"name": f"{bundle}.R"}}])
@@ -127,10 +127,10 @@ def test_broadcast_evict_fans_out_to_live_children(tmp_path):
     bc.install("pkga", "pkga")
     bc.install("pkgb", "pkgb")
 
-    bc.broadcast_evict({"id": "tree-1"})
-    # every live child is told to evict the file so each rolls back its own ref map
+    bc.evict({"pkga"}, {"id": "tree-1"})
+
     assert ("Evict", {"id": "tree-1"}) in bc._children["pkga"].requests
-    assert ("Evict", {"id": "tree-1"}) in bc._children["pkgb"].requests
+    assert ("Evict", {"id": "tree-1"}) not in bc._children["pkgb"].requests
 
 
 def test_install_reuses_an_existing_venv_but_still_upgrades(tmp_path):

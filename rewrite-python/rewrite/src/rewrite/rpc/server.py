@@ -3064,8 +3064,10 @@ def handle_request(method: str, params: dict) -> Any:
         if method == 'SetDataTableStore':
             facade.set_data_table_store(params)
         elif method == 'Evict':
-            facade.evict(params)
-            _hub_release(params.get('id'))
+            obj_id = params.get('id')
+            # A child holds a file only once it has been served it, so only those children have anything to evict.
+            facade.evict(params, {bundle for bundle, served in _hub_send_checkpoint if served == obj_id})
+            _hub_release(obj_id)
         elif method == 'Reset':
             facade.reset(params)
         elif facade.routes_to_children():

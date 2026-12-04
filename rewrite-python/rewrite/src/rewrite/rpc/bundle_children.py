@@ -65,9 +65,11 @@ class BundleChildren:
         for child in self._children.values():
             child.request("SetDataTableStore", params)
 
-    def broadcast_evict(self, params: dict) -> None:
-        for child in self._children.values():
-            child.request("Evict", params)
+    def evict(self, bundles, params: dict) -> None:
+        for bundle in bundles:
+            child = self._children.get(bundle)
+            if child is not None:
+                child.request("Evict", params)
 
     def broadcast_reset(self, params: dict) -> None:
         for child in self._children.values():

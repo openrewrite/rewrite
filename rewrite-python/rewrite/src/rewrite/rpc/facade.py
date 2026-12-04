@@ -152,8 +152,9 @@ class Facade:
                 self._hub_pull(self._children, owner, tree_id, source_file_type)
         return {"results": results}
 
-    def evict(self, params: dict) -> bool:
-        self._children.broadcast_evict(params)
+    def evict(self, params: dict, bundles) -> bool:
+        """Pass the file's Evict to the ``bundles`` whose children were served it."""
+        self._children.evict(bundles, params)
         return True
 
     def reset(self, params: dict) -> bool:
