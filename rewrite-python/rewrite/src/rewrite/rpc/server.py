@@ -2834,9 +2834,10 @@ def _hub_serve_child(bundle: str, obj_id: str, source_file_type: Optional[str]) 
     # got us here. handle_request acquires the tree at the top level before dispatching instead.
     tree = _hub_tree.get(obj_id)
     # Remember where this child's ref numbering stood before this file, so Evict can roll it back
-    # in lockstep with the child's own rollback (see _hub_release). Recorded for a tree the facade
-    # does not hold too, as the child checkpointed its own refs on asking and only its Evict drops that.
-    if tree is not None or source_file_type:
+    # in lockstep with the child's own rollback (see _hub_release). Recorded for a visited tree the
+    # facade does not hold too, as the child checkpointed its own refs and only its Evict drops that.
+    # No Evict names any other id, such as a cursor's.
+    if tree is not None or obj_id in _ref_checkpoints:
         _hub_send_checkpoint.setdefault((bundle, obj_id), refs.snapshot())
     if tree is None:
         return [{'state': 'DELETE'}, {'state': 'END_OF_OBJECT'}]

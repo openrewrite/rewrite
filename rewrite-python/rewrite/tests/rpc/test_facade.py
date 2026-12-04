@@ -841,12 +841,17 @@ def test_evict_reaches_a_child_that_asked_for_a_tree_the_facade_did_not_hold(mon
     monkeypatch.setattr(server, "_child_bundle", None)
     monkeypatch.setattr(server, "_facade", Facade(_EvictRecordingChildren()))
     _isolated_hub(monkeypatch, server)
-    # The child checkpoints its own refs for the file before asking, so its Evict must still come.
-    server._hub_serve_child("pkg", "T", "org.openrewrite.python.tree.Py$CompilationUnit")
+    sft = "org.openrewrite.python.tree.Py$CompilationUnit"
+    server._checkpoint_refs("T")  # what a routed Visit of T records before the child runs
+    # The child checkpoints its own refs for the file it visits before asking, so its Evict must still come.
+    server._hub_serve_child("pkg", "T", sft)
+    # A cursor is fetched with the file's type too, but no Evict ever names it.
+    server._hub_serve_child("pkg", "cursor", sft)
 
     server.handle_request("Evict", {"id": "T"})
 
     assert evicted == [("pkg", "T")]
+    assert ("pkg", "cursor") not in server._hub_send_checkpoint
 
 
 def test_reset_clears_the_hub_tables_too(monkeypatch):
