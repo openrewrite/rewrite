@@ -144,7 +144,15 @@ describe('scopeOf', () => {
             ['function f(eval) { with (eval("x")) {} anchor(); }', false],
             ['with (obj) { let eval = local; eval("x"); } anchor();', false],
             ['const o = { eval() {} }; eval("x"); anchor();', true],
-            ['function f() { eval("x"); } eval("x"); anchor();', true]
+            ['function f() { eval("x"); } eval("x"); anchor();', true],
+            ['declare function eval(x: string): any; eval("x"); anchor();', true],
+            ['declare var eval: any; eval("x"); anchor();', true],
+            ['declare global { var eval: any } eval("x"); anchor();', true],
+            ['class C { x = eval("x"); } anchor();', false],
+            ['class C { static x = eval("x"); } anchor();', false],
+            ['class C { [eval("key")] = 1; } anchor();', true],
+            ['class C { x = (eval("x"), anchor()); }', true],
+            ['function f() { eval("x"); class C { x = anchor(); } }', true]
         ])('recognizes direct eval and its execution scope: %s', async (source, dynamic) => {
             const scope = await scopeAtAnchor(source);
             expect(scope.isDynamic()).toBe(dynamic);
@@ -174,6 +182,21 @@ describe('scopeOf', () => {
             expect(scopeOf(await cursorAtAnchor(cu)).isDynamic()).toBe(false);
             expect(scopeOf(await cursorAtAnchor(moved)).isDynamic()).toBe(true);
             expect(scopeOf(await cursorAtAnchor(cu)).isDynamic()).toBe(false);
+        });
+
+        test('matches a rebuilt cursor node to its original by id', async () => {
+            const cu = await parse('function f() { eval("x"); anchor(); }');
+            const found: Cursor[] = [];
+            await new class extends JavaScriptVisitor<undefined> {
+                override async visitMethodDeclaration(method: J.MethodDeclaration, p: undefined): Promise<J | undefined> {
+                    found.push(this.cursor);
+                    return super.visitMethodDeclaration(method, p);
+                }
+            }().visit(cu, undefined);
+            const rebuilt = new Cursor({...found[0].value}, found[0].parent);
+
+            expect(scopeOf(found[0]).isDynamic()).toBe(true);
+            expect(scopeOf(rebuilt).isDynamic()).toBe(true);
         });
 
         test('rechecks direct eval after a tree replacement', async () => {

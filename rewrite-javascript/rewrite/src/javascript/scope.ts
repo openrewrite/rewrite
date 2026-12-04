@@ -130,7 +130,12 @@ function scopeAt(cursor: Cursor, position: Cursor = cursor): Scope {
 const functionKinds = new Set<string>([
     J.Kind.MethodDeclaration, JS.Kind.ComputedPropertyMethodDeclaration, J.Kind.Lambda, JS.Kind.ArrowFunction
 ]);
-const evalCalls = new WeakMap<Tree, readonly Tree[][]>();
+interface EvalSites {
+    paths: readonly Tree[][];
+    ambient: ReadonlySet<J.Identifier>;
+}
+
+const evalSites = new WeakMap<Tree, EvalSites>();
 
 function executionScopes(path: readonly Tree[]): Tree[] {
     return path.filter((node, i) => {
@@ -142,6 +147,11 @@ function executionScopes(path: readonly Tree[]): Tree[] {
         }
         if (node.kind === J.Kind.Block && (node as J.Block).static.element) {
             return true;
+        }
+        if (node.kind === J.Kind.NamedVariable) {
+            return path[i - 1]?.kind === J.Kind.VariableDeclarations && path[i - 2]?.kind === J.Kind.Block &&
+                path[i - 3]?.kind === J.Kind.ClassDeclaration && path[i + 1] !== undefined &&
+                slotOf(node, path[i + 1]) === 'initializer';
         }
         if (!functionKinds.has(node.kind) && node.kind !== JS.Kind.NamespaceDeclaration) {
             return false;
@@ -183,30 +193,48 @@ function directEvalName(node: Tree): J.Identifier | undefined {
     return undefined;
 }
 
-function evalPaths(root: Tree): readonly Tree[][] {
-    let paths = evalCalls.get(root);
-    if (!paths) {
-        const found: Tree[][] = [];
+function isAmbient(node: Tree): boolean {
+    if (node.kind === J.Kind.MethodDeclaration && !(node as J.MethodDeclaration).body) {
+        return true;
+    }
+    const modifiers = (node as { modifiers?: unknown }).modifiers;
+    return Array.isArray(modifiers) && modifiers.some(modifier => (modifier as J.Modifier)?.keyword === 'declare');
+}
+
+function evalSitesIn(root: Tree): EvalSites {
+    let sites = evalSites.get(root);
+    if (!sites) {
+        const paths: Tree[][] = [];
+        const ambient = new Set<J.Identifier>();
         const path: Tree[] = [];
-        const collect = (node: Tree): void => {
+        const collect = (node: Tree, inAmbient: boolean): void => {
             path.push(node);
+            const ambientHere = inAmbient || isAmbient(node);
             if (directEvalName(node)) {
-                found.push([...path]);
+                paths.push([...path]);
+            }
+            if (ambientHere && node.kind === J.Kind.Identifier && (node as J.Identifier).simpleName === 'eval') {
+                ambient.add(node as J.Identifier);
             }
             for (const [key, value] of Object.entries(node)) {
                 if (key !== 'markers') {
-                    treesIn(value).forEach(collect);
+                    treesIn(value).forEach(child => collect(child, ambientHere));
                 }
             }
             path.pop();
         };
-        collect(root);
-        evalCalls.set(root, paths = found);
+        collect(root, false);
+        evalSites.set(root, sites = {paths, ambient});
     }
-    return paths;
+    return sites;
 }
 
-function evalCanBeDirect(path: readonly Tree[], regions: readonly Tree[]): boolean {
+function shadowsEval(bindings: Bindings, ambient: ReadonlySet<J.Identifier>): boolean {
+    return bindings.get('eval')?.declarations
+        .some(declaration => declaration.meanings.includes('value') && !ambient.has(declaration.identifier)) ?? false;
+}
+
+function evalCanBeDirect(path: readonly Tree[], regions: readonly Tree[], ambient: ReadonlySet<J.Identifier>): boolean {
     for (let i = path.length - 1; i >= 0; i--) {
         const node = path[i];
         const key = path[i + 1] ? slotOf(node, path[i + 1]) : undefined;
@@ -226,13 +254,13 @@ function evalCanBeDirect(path: readonly Tree[], regions: readonly Tree[]): boole
                         : (node as J.MethodDeclaration | JS.ComputedPropertyMethodDeclaration).parameters.elements;
                 const self = node.kind === J.Kind.MethodDeclaration && path[i - 1]?.kind === JS.Kind.StatementExpression
                     ? declarationNames(node) : [];
-                if (binds(toBindings([...declaredNames(parameters), ...self]), 'eval', 'value')) {
+                if (shadowsEval(toBindings([...declaredNames(parameters), ...self]), ambient)) {
                     return false;
                 }
                 continue;
             }
         }
-        if (binds(frameBindings(node, path[i - 1]), 'eval', 'value')) {
+        if (shadowsEval(frameBindings(node, path[i - 1]), ambient)) {
             return false;
         }
     }
@@ -248,13 +276,11 @@ function dynamicAt(cursor: Cursor): boolean {
     if (path.length === 0) {
         return false;
     }
-    const scopes = new Set(executionScopes(path));
-    return evalPaths(path[0]).some(trail => {
+    const scopes = new Set(executionScopes(path).map(node => node.id));
+    const {paths, ambient} = evalSitesIn(path[0]);
+    return paths.some(trail => {
         const regions = executionScopes(trail);
-        if (!scopes.has(regions[regions.length - 1])) {
-            return false;
-        }
-        return evalCanBeDirect(trail, regions);
+        return scopes.has(regions[regions.length - 1].id) && evalCanBeDirect(trail, regions, ambient);
     });
 }
 
