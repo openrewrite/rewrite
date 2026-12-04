@@ -123,7 +123,7 @@ def _parse_project(tmp_path, module_count):
     results = server.handle_parse_project(
         {'projectPath': str(tmp_path), 'relativeTo': str(tmp_path)})
     assert len(results) == module_count + 1
-    return {result['sourcePath']: _java_types(server.local_objects[result['id']])
+    return {result['sourcePath']: _java_types(server.resolve_local_object(result['id']))
             for result in results}
 
 
@@ -158,7 +158,7 @@ def test_same_named_typed_dicts_in_two_modules_keep_their_own_fields(tmp_path):
         {'projectPath': str(tmp_path), 'relativeTo': str(tmp_path)})
     fields = {}
     for result in results:
-        for java_type in _java_types(server.local_objects[result['id']]).values():
+        for java_type in _java_types(server.resolve_local_object(result['id'])).values():
             fqn = getattr(java_type, 'fully_qualified_name', None)
             if fqn in ('a_mod.Movie', 'b_mod.Movie'):
                 fields[fqn] = sorted(

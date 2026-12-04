@@ -4016,7 +4016,7 @@ class TestProjectParseSupertypeAcrossFiles:
 
         by_name = {}
         for it in items:
-            obj = server.local_objects[it["id"]]
+            obj = server.resolve_local_object(it["id"])
             sp = getattr(obj, "source_path", None)
             if sp:
                 by_name[os.path.basename(str(sp))] = obj

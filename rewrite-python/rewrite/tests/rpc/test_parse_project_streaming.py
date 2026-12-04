@@ -1,0 +1,81 @@
+# Copyright 2026 the original author or authors.
+# <p>
+# Licensed under the Moderne Source Available License (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+# <p>
+# https://docs.moderne.io/licensing/moderne-source-available-license
+# <p>
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""A project's trees pass through the server one at a time."""
+import tracemalloc
+
+import pytest
+
+import rewrite.python.ty_client as ty_client_module
+import rewrite.rpc.server as server
+
+FILES = 8
+SOURCE = "".join(f"value{i} = [{i}, '{i}', ({i}, {i} + 1)]\n" for i in range(300))
+
+
+class _NoTypes:
+    def __init__(self, virtual_env=None, python_version=None):
+        raise RuntimeError("no ty in this test")
+
+
+@pytest.fixture
+def no_types(monkeypatch):
+    monkeypatch.setattr(ty_client_module, "TyTypesClient", _NoTypes)
+    yield
+    server.local_objects.clear()
+    server.remote_objects.clear()
+    server.local_refs.clear()
+
+
+def _project(path, files):
+    path.mkdir()
+    for i in range(files):
+        (path / f"mod{i}.py").write_text(SOURCE, encoding="utf-8")
+    return str(path)
+
+
+def _fetch(item):
+    """What the Java client does with each item: take every page, then evict the tree."""
+    while server.handle_get_object({'id': item['id'], 'sourceFileType': item['sourceFileType']})[-1]['state'] \
+            != 'END_OF_OBJECT':
+        pass
+    server.handle_evict({'id': item['id']})
+
+
+def test_the_server_holds_no_tree_between_the_files_it_hands_out(no_types, tmp_path):
+    single = _project(tmp_path / "single", 1)
+    # Untraced, so that the parser's first imports don't count as a tree
+    [_fetch(item) for item in server.handle_parse_project({'projectPath': single})]
+    tracemalloc.start()
+    try:
+        [item] = server.handle_parse_project({'projectPath': single})
+        while server.handle_get_object({'id': item['id'], 'sourceFileType': item['sourceFileType']})[-1]['state'] \
+                != 'END_OF_OBJECT':
+            pass
+        one_tree = tracemalloc.get_traced_memory()[0]
+        server.handle_evict({'id': item['id']})
+
+        project = _project(tmp_path / "project", FILES)
+        tracemalloc.reset_peak()
+        held = [tracemalloc.get_traced_memory()[0]]
+        for item in server.handle_parse_project({'projectPath': project}):
+            held.append(tracemalloc.get_traced_memory()[0])
+            _fetch(item)
+        held.append(tracemalloc.get_traced_memory()[0])
+    finally:
+        tracemalloc.stop()
+
+    # Holding every tree at once would take about FILES trees
+    assert max(held) - held[0] < 2 * one_tree, \
+        f"between the files of a {FILES}-file project the server held up to {max(held) - held[0]:,} " \
+        f"bytes, one tree takes {one_tree:,}"
