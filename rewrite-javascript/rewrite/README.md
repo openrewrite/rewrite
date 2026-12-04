@@ -102,6 +102,25 @@ The attempt has a `location` too, so a predicate can pick a line: `(tree, cursor
 
 In a terminal that shows colours, the mismatch is in inverse video rather than between 👉 and 👈. `FORCE_COLOR` and `NO_COLOR` choose explicitly. `pat.matchWithExplanation(node, cursor)` returns the attempt instead of printing it. Its `explanation` says why it failed, and its `report` holds what debug output would print, without the `[Pattern #N]` prefix and the `called from` line. A test can assert on either, or use `report` as an assertion message.
 
+### Checking scope before a rewrite
+
+Use `scopeOf(cursor).refersToGlobal(name)` when a rewrite requires a global value such as `Object`, `Boolean`, `Array`, `undefined`, `parseInt` or `Number`. It checks lexical value bindings and dynamic name resolution:
+
+```ts
+const scope = scopeOf(this.cursor);
+if (scope.refersToGlobal('Object')) {
+    return objectRule.tryOn(this.cursor, method);
+}
+```
+
+`scope.isDynamic()` reports positions inside a `with` body, including functions created there. The expression in the `with` head is evaluated in the surrounding scope. It also reports direct `eval` in the same function or an enclosing function, anywhere in that function's blocks, including parameter defaults. Top-level calls affect the file and functions nested in it. A call confined to a nested or sibling function does not make the surrounding position dynamic.
+
+A bare `eval(...)` and `(eval)(...)` are direct; `obj.eval(...)`, `(0, eval)(...)`, and `eval?.(...)` are indirect. A lexical value binding named `eval` excludes that call, unless an intervening `with` can supply the intrinsic `eval`. Strict-mode calls are conservatively dynamic too, even though they cannot introduce bindings into their caller. The analysis does not inspect the evaluated string or whether a call will execute.
+
+Before a rewrite that depends on static name resolution, guard with `!scope.isDynamic()`. Replace a global check such as `!scope.declares('Object', 'value') && !isInsideWith(cursor)` with `scope.refersToGlobal('Object')`. Replacing `isInsideWith(cursor)` with `scope.isDynamic()` also guards direct `eval`.
+
+`declares`, `declaringScope`, `resolve`, and the name/reference collectors still describe lexical syntax. `refersToGlobal` establishes that a value name is unshadowed; it does not establish that the global exists or is unchanged. `isDynamic` describes the cursor's execution scope, rather than searching every nested function for possible observers of an outer binding. When moving declarations or changing a binding that nested closures can read, also check those closures' scopes for dynamic access.
+
 ### When making changes to JavaScript code
 
 You can run this command from rewrite/ directory to build the JavaScript code. A

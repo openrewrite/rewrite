@@ -88,6 +88,12 @@ export interface Scope {
      */
     declares(name: string, meaning?: Meaning): boolean;
 
+    /** A value name is global only where lexical bindings, `with` and direct `eval` cannot shadow it. */
+    refersToGlobal(name: string): boolean;
+
+    /** Whether a `with` body encloses the position or its function or an enclosing one uses direct `eval`. */
+    isDynamic(): boolean;
+
     /**
      * The node owning the innermost scope that binds `name`, or undefined. A caller holding a
      * declaration compares this to the node it came from, since anything nearer shadows it.
@@ -101,22 +107,155 @@ export interface Scope {
  * counts it rather than miss it, so a name reported here may not truly reach the cursor.
  */
 export function scopeOf(cursor: Cursor): Scope {
-    return scopeAt(enclosingScopeCursor(cursor) ?? cursor);
+    return scopeAt(enclosingScopeCursor(cursor) ?? cursor, cursor);
 }
 
-function scopeAt(cursor: Cursor): Scope {
+function scopeAt(cursor: Cursor, position: Cursor = cursor): Scope {
     return {
         names: () => new Set(bindingsAt(cursor).keys()),
         walk: visit => {
             for (let c: Cursor | undefined = cursor; c; c = enclosingScopeCursor(c.parent)) {
-                if (!visit(scopeAt(c))) {
+                if (!visit(scopeAt(c, c === cursor ? position : c))) {
                     return;
                 }
             }
         },
         declares: (name, meaning) => declaringScopeOf(cursor, name, meaning) !== undefined,
+        refersToGlobal: name => declaringScopeOf(cursor, name, 'value') === undefined && !dynamicAt(position),
+        isDynamic: () => dynamicAt(position),
         declaringScope: (name, meaning) => declaringScopeOf(cursor, name, meaning)
     };
+}
+
+const functionKinds = new Set<string>([
+    J.Kind.MethodDeclaration, JS.Kind.ComputedPropertyMethodDeclaration, J.Kind.Lambda, JS.Kind.ArrowFunction
+]);
+const evalCalls = new WeakMap<Tree, readonly Tree[][]>();
+
+function executionScopes(path: readonly Tree[]): Tree[] {
+    return path.filter((node, i) => {
+        if (i === 0) {
+            return true;
+        }
+        if (node.kind === J.Kind.Lambda && path[i - 1].kind === JS.Kind.ArrowFunction) {
+            return false;
+        }
+        if (node.kind === J.Kind.Block && (node as J.Block).static.element) {
+            return true;
+        }
+        if (!functionKinds.has(node.kind) && node.kind !== JS.Kind.NamespaceDeclaration) {
+            return false;
+        }
+        return i === path.length - 1 || ['body', 'parameters', 'lambda'].includes(slotOf(node, path[i + 1])!);
+    });
+}
+
+function directEvalName(node: Tree): J.Identifier | undefined {
+    let callee: Tree | undefined;
+    if (node.kind === J.Kind.MethodInvocation) {
+        const method = node as J.MethodInvocation;
+        callee = method.select ? undefined : method.name;
+    } else if (node.kind === JS.Kind.FunctionCall) {
+        callee = (node as JS.FunctionCall).function?.element;
+    }
+    while (callee) {
+        if (callee.markers.markers.some(marker => marker.kind === JS.Markers.Optional)) {
+            return undefined;
+        }
+        switch (callee.kind) {
+            case J.Kind.Parentheses:
+                callee = (callee as J.Parentheses<J>).tree.element;
+                break;
+            case JS.Kind.As:
+                callee = (callee as JS.As).left.element;
+                break;
+            case J.Kind.TypeCast:
+                callee = (callee as J.TypeCast).expression;
+                break;
+            case JS.Kind.SatisfiesExpression:
+                callee = (callee as JS.SatisfiesExpression).expression;
+                break;
+            default:
+                return callee.kind === J.Kind.Identifier && (callee as J.Identifier).simpleName === 'eval'
+                    ? callee as J.Identifier : undefined;
+        }
+    }
+    return undefined;
+}
+
+function evalPaths(root: Tree): readonly Tree[][] {
+    let paths = evalCalls.get(root);
+    if (!paths) {
+        const found: Tree[][] = [];
+        const path: Tree[] = [];
+        const collect = (node: Tree): void => {
+            path.push(node);
+            if (directEvalName(node)) {
+                found.push([...path]);
+            }
+            for (const [key, value] of Object.entries(node)) {
+                if (key !== 'markers') {
+                    treesIn(value).forEach(collect);
+                }
+            }
+            path.pop();
+        };
+        collect(root);
+        evalCalls.set(root, paths = found);
+    }
+    return paths;
+}
+
+function evalCanBeDirect(path: readonly Tree[], regions: readonly Tree[]): boolean {
+    for (let i = path.length - 1; i >= 0; i--) {
+        const node = path[i];
+        const key = path[i + 1] ? slotOf(node, path[i + 1]) : undefined;
+        if (node.kind === JS.Kind.WithStatement && key === 'body') {
+            return true;
+        }
+        if (functionKinds.has(node.kind)) {
+            if (!regions.includes(node)) {
+                continue;
+            }
+            if (key === 'parameters' || node.kind === JS.Kind.ArrowFunction &&
+                path[i + 2] && slotOf(path[i + 1], path[i + 2]) === 'parameters') {
+                const parameters = node.kind === J.Kind.Lambda
+                    ? (node as J.Lambda).parameters.parameters
+                    : node.kind === JS.Kind.ArrowFunction
+                        ? (node as JS.ArrowFunction).lambda.parameters.parameters
+                        : (node as J.MethodDeclaration | JS.ComputedPropertyMethodDeclaration).parameters.elements;
+                const self = node.kind === J.Kind.MethodDeclaration && path[i - 1]?.kind === JS.Kind.StatementExpression
+                    ? declarationNames(node) : [];
+                if (binds(toBindings([...declaredNames(parameters), ...self]), 'eval', 'value')) {
+                    return false;
+                }
+                continue;
+            }
+        }
+        if (binds(frameBindings(node, path[i - 1]), 'eval', 'value')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function dynamicAt(cursor: Cursor): boolean {
+    const path = treePath(cursor);
+    if (path.some((node, i) => node.kind === JS.Kind.WithStatement && path[i + 1] &&
+        slotOf(node, path[i + 1]) === 'body')) {
+        return true;
+    }
+    if (path.length === 0) {
+        return false;
+    }
+    const scopes = new Set(executionScopes(path));
+    return evalPaths(path[0]).some(trail => {
+        const regions = executionScopes(trail);
+        if (!scopes.has(regions[regions.length - 1])) {
+            return false;
+        }
+        return evalCanBeDirect(trail, regions);
+    });
 }
 
 function enclosingScopeCursor(from: Cursor | undefined): Cursor | undefined {
