@@ -314,6 +314,11 @@ public class PythonRewriteRpc extends RewriteRpc {
                             e.getMessage(),
                             null
                     );
+                } finally {
+                    // Neither peer keeps a tree once it is received, so a project's trees never have to fit at once.
+                    // Checkpoints past every ref keep the refs, which later files cite. See #9767 for an evict(id) that
+                    // keeps them directly.
+                    evict(item.getId(), Integer.MAX_VALUE, Integer.MAX_VALUE);
                 }
                 action.accept(sourceFile);
                 return true;

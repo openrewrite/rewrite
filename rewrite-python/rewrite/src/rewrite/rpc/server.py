@@ -36,7 +36,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Any, Iterator, Optional, List, Callable, Set
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 try:
     import resource
@@ -797,7 +797,9 @@ def _walk_python_files(project_path: str, exclusions: List[str]) -> Iterator[str
 
 
 def handle_parse_project(params: dict) -> List[dict]:
-    """Handle a ParseProject RPC request."""
+    """Handle a ParseProject RPC request: list the project's files, each parsed only when it is
+    first fetched, so a caller gets its first tree without waiting on the rest and a peer that
+    evicts each tree it receives holds about one at a time."""
     project_path = params.get('projectPath', '.')
     exclusions = DEFAULT_PARSE_EXCLUSIONS + [
         excl for excl in (params.get('exclusions') or []) if excl not in DEFAULT_PARSE_EXCLUSIONS
@@ -818,8 +820,6 @@ def handle_parse_project(params: dict) -> List[dict]:
     project_language_level = detect_from_project(project_path)
     ty_version = ty_python_version(language_level, project_language_level)
 
-    results = []
-
     ty_client = None
     try:
         from rewrite.python.ty_client import TyTypesClient
@@ -831,30 +831,99 @@ def handle_parse_project(params: dict) -> List[dict]:
     except (ImportError, RuntimeError):
         pass
 
+    project = _ProjectParse(relative_to, ty_client, language_level, project_language_level, check_print)
+    results = []
     try:
         for path in _walk_python_files(project_path, exclusions):
             try:
                 oversize = os.path.getsize(path) > MAX_PARSEABLE_SIZE_BYTES
             except OSError:
-                oversize = False  # let the normal path surface the read error
+                oversize = False  # let the parse surface the read error
             if oversize:
                 results.append(_create_quark(path, relative_to))
                 continue
-            try:
-                result = parse_python_file(path, relative_to, ty_client,
-                                           language_level=language_level,
-                                           project_language_level=project_language_level,
-                                           check_print=check_print)
-                results.append(result)
-            except Exception as e:
-                logger.exception(f"Error parsing {path}: {e}")
-                # Every file the walk finds is accounted for in the response.
-                results.append(_create_parse_error(str(_source_path(path, relative_to)), str(e)))
-    finally:
-        if ty_client is not None:
-            ty_client.shutdown()
-
+            obj_id = str(uuid4())
+            local_objects[obj_id] = _PendingParse(project, path)
+            project.pending += 1
+            results.append({
+                'id': obj_id,
+                # The parse may yet fail, but the receiver decodes the tree by the type it carries.
+                'sourceFileType': 'org.openrewrite.python.tree.Py$CompilationUnit',
+                'sourcePath': str(_source_path(path, relative_to)),
+            })
+    except BaseException:
+        # The caller never learns these ids, so nothing would fetch them and end the ty session.
+        for result in results:
+            local_objects.pop(result['id'], None)
+        project.close()
+        raise
+    project.close_if_done()
     return results
+
+
+class _ProjectParse:
+    """The settings and ty session that one ParseProject's files are parsed with."""
+
+    def __init__(self, relative_to, ty_client, language_level, project_language_level, check_print):
+        self.relative_to = relative_to
+        self.ty_client = ty_client
+        self.language_level = language_level
+        self.project_language_level = project_language_level
+        self.check_print = check_print
+        self.pending = 0
+        if ty_client is not None:
+            _open_project_parses.add(self)
+
+    def parse(self, path: str, obj_id: str):
+        try:
+            result = parse_python_file(path, self.relative_to, self.ty_client,
+                                       language_level=self.language_level,
+                                       project_language_level=self.project_language_level,
+                                       check_print=self.check_print)
+        except Exception as e:
+            logger.exception(f"Error parsing {path}: {e}")
+            result = _create_parse_error(str(_source_path(path, self.relative_to)), str(e))
+        finally:
+            self.pending -= 1
+            self.close_if_done()
+        return local_objects.pop(result['id']).replace(id=UUID(obj_id))
+
+    def close_if_done(self) -> None:
+        if self.pending == 0:
+            self.close()
+
+    def forget(self) -> None:
+        """Account for a listed file that was evicted before anything fetched it."""
+        self.pending -= 1
+        self.close_if_done()
+
+    def close(self) -> None:
+        _open_project_parses.discard(self)
+        if self.ty_client is not None:
+            self.ty_client.shutdown()
+            self.ty_client = None
+
+
+class _PendingParse:
+    """A file ParseProject listed, parsed when its tree is first fetched."""
+
+    __slots__ = ('project', 'path')
+
+    def __init__(self, project: _ProjectParse, path: str):
+        self.project = project
+        self.path = path
+
+
+# Reset closes the ty sessions of callers that stopped taking files.
+_open_project_parses: Set[_ProjectParse] = set()
+
+
+def resolve_local_object(obj_id: str) -> Any:
+    """The object this side holds under ``obj_id``, parsing it first when ParseProject listed it."""
+    obj = local_objects.get(obj_id)
+    if isinstance(obj, _PendingParse):
+        obj = local_objects[obj_id] = obj.project.parse(obj.path, obj_id)
+    return obj
 
 
 def _richness(cls) -> int:
@@ -1283,7 +1352,7 @@ def handle_get_object(params: dict) -> List[dict]:
     source_file_type = params.get('sourceFileType')
     if obj_id is None:
         return [{'state': 'DELETE'}, {'state': 'END_OF_OBJECT'}]
-    obj = local_objects.get(obj_id)
+    obj = resolve_local_object(obj_id)
     logger.debug(f"handle_get_object: id={obj_id}, type={type(obj).__name__ if obj else 'None'}")
 
     if obj is None:
@@ -1409,6 +1478,8 @@ def handle_print(params: dict) -> str:
 def handle_reset(params: dict) -> bool:
     """Handle a Reset RPC request - clears all cached state."""
     global local_objects, remote_objects, remote_refs
+    for project in list(_open_project_parses):
+        project.close()
     local_objects.clear()
     remote_objects.clear()
     remote_refs.clear()
@@ -1451,7 +1522,8 @@ def handle_evict(params: dict) -> bool:
     obj_id = params.get('id')
     if obj_id is None:
         return True
-    local_objects.pop(obj_id, None)
+    if isinstance(evicted := local_objects.pop(obj_id, None), _PendingParse):
+        evicted.project.forget()
     remote_objects.pop(obj_id, None)
     checkpoint = _ref_checkpoints.pop(obj_id, None)
     if checkpoint is not None:
