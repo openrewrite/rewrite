@@ -2866,16 +2866,21 @@ def _hub_abort_child(bundle: str, obj_id: Optional[str]) -> bool:
 
 
 def _hub_pull_child_edit(children, bundle: str, obj_id: str, source_file_type: Optional[str],
-                         may_delete: bool = False) -> None:
+                         may_delete: bool = False, checkpoint: bool = True) -> None:
     """Pull a child's edit back as a diff against what it was served and apply it to the facade's
-    tree, so the next bundle starts from this bundle's result."""
+    tree, so the next bundle starts from this bundle's result.
+
+    ``checkpoint=False`` pulls a file the child generated. The child checkpoints a file's refs only
+    when it is visited, so the refs that carried the generated file survive its Evict there, and
+    must here too."""
     from rewrite.rpc.receive_queue import RpcReceiveQueue
 
     served = _hub_served.get((bundle, obj_id))
     # The child's send map spans its connection, so a bundle pulled twice — a BatchVisit whose
     # owners alternate, or a later file — cites on the second pull a ref it ADDed on the first.
     refs = _hub_recv_refs.setdefault(bundle, {})
-    _hub_recv_checkpoint.setdefault((bundle, obj_id), max(refs, default=-1))
+    if checkpoint:
+        _hub_recv_checkpoint.setdefault((bundle, obj_id), max(refs, default=-1))
     remaining = [children.request(bundle, 'GetObject',
                                   {'id': obj_id, 'sourceFileType': source_file_type})]
 
@@ -3068,7 +3073,8 @@ def handle_request(method: str, params: dict) -> Any:
             facade.set_data_table_store(params)
         elif method == 'Evict':
             obj_id = params.get('id')
-            # A child holds a file only once it has been served it, so only those children have anything to evict.
+            # A child holds a file only once it has been served it or generated it, so only those
+            # children have anything to evict. The facade adds the one that generated it.
             facade.evict({bundle for bundle, served in _hub_send_checkpoint if served == obj_id}, params)
             _hub_release(obj_id)
         elif method == 'Reset':
@@ -3096,6 +3102,9 @@ def handle_request(method: str, params: dict) -> Any:
             if method in ('Print', 'GetObject'):
                 obj_id = params.get('treeId') or params.get('id')
                 source_file_type = params.get('sourceFileType')
+                if method == 'GetObject' and obj_id is not None and obj_id not in _hub_tree \
+                        and obj_id not in _hub_deleted:
+                    facade.pull_generated(obj_id, source_file_type)
                 # Java fetches non-tree objects by id as well (the execution context, cursors).
                 # `GetObject.sourceFileType` is nullable and only set for trees, so it is what tells
                 # the two apart. Acquiring a non-tree would hand its property messages to a receiver

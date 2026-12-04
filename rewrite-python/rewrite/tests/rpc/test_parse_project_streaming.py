@@ -111,6 +111,8 @@ class _RoutingFacade:
 
     def evict(self, bundles, params): return True
 
+    def pull_generated(self, obj_id, source_file_type): ...
+
     prepare_recipe = visit = batch_visit = generate = None
 
 
