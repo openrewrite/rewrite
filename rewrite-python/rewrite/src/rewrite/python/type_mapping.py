@@ -313,12 +313,14 @@ class SessionTypeCache:
     declaring_by_type_id: Dict[int, JavaType.FullyQualified] = field(default_factory=dict)
     by_fqn: Dict[str, JavaType] = field(default_factory=dict)
     methods: Dict[tuple, JavaType.Method] = field(default_factory=dict)
+    variables: Dict[tuple, JavaType.Variable] = field(default_factory=dict)
 
     def clear(self) -> None:
         self.by_type_id.clear()
         self.declaring_by_type_id.clear()
         self.by_fqn.clear()
         self.methods.clear()
+        self.variables.clear()
 
 
 class _WithFallback(dict):
@@ -400,13 +402,14 @@ class PythonTypeMapping:
         self._node_index_by_start: Dict[int, List[Tuple[int, int, str]]] = {}  # start -> [(end, type_id, node_kind)]
         self._type_registry: Dict[int, Dict[str, Any]] = {}  # type_id -> TypeDescriptor
         self._call_signature_index: Dict[Tuple[int, int], Dict[str, Any]] = {}  # (start, end) -> callSignature
-        self._binding_index: Dict[Tuple[int, int], Dict[str, str]] = {}  # (start, end) -> BindingInfo
+        self._binding_index: Dict[Tuple[int, int], Dict[str, Any]] = {}  # (start, end) -> BindingInfo
         session_java_types = getattr(ty_client, 'java_types', None) or SessionTypeCache()
         self._type_cache: Dict[str, JavaType] = session_java_types.by_fqn
         self._type_id_cache: Dict[int, JavaType] = session_java_types.by_type_id
         self._declaring_type_id_cache: Dict[int, JavaType.FullyQualified] = \
             session_java_types.declaring_by_type_id
         self._method_cache: Dict[tuple, JavaType.Method] = session_java_types.methods
+        self._variable_cache: Dict[tuple, JavaType.Variable] = session_java_types.variables
         # Cycle detection tracks one file's in-progress resolutions, so unlike the
         # resolved types above it belongs to this instance rather than the session.
         self._resolving_type_ids: set = set()  # type_ids currently being resolved (cycle detection)
@@ -425,6 +428,9 @@ class PythonTypeMapping:
             and hasattr(ty_client, 'session_types') else {}
         )
         session_class_literals = getattr(ty_client, 'session_class_literals', None)
+        session_symbols = getattr(ty_client, 'session_symbols', None)
+        self._session_symbols: Dict[int, Dict[str, Any]] = \
+            session_symbols if session_symbols is not None else {}
         self._type_registry = _WithFallback(self._session_types)
         self._class_literal_index = _WithFallback(
             session_class_literals if session_class_literals is not None else {})
@@ -456,7 +462,7 @@ class PythonTypeMapping:
             return
 
         # Fetch all types in one call
-        result = client.get_types(actual_file, include_bindings=True)
+        result = client.get_types(actual_file, include_bindings=True, include_symbols=True)
         if result:
             self._build_index(result)
 
@@ -518,6 +524,8 @@ class PythonTypeMapping:
                 self._call_signature_index[(node['start'], node['end'])] = call_sig
 
             binding = node.get('binding')
+            if binding is not None and 'symbolId' in binding:
+                binding = self._session_symbols.get(binding['symbolId'])
             if binding is not None:
                 self._binding_index[(node['start'], node['end'])] = binding
 
@@ -1220,7 +1228,7 @@ class PythonTypeMapping:
         expr_type = self._resolve_type(type_id)
         descriptor = self._type_registry.get(type_id)
         if descriptor and self._is_variable_descriptor(descriptor):
-            return expr_type, JavaType.Variable(_name=node.id, _type=expr_type)
+            return expr_type, self._shared_variable(node, node.id, expr_type)
         return expr_type, None
 
     def param_type_info(self, node: ast.arg) -> Tuple[Optional[JavaType], Optional[JavaType.Variable]]:
@@ -1231,7 +1239,7 @@ class PythonTypeMapping:
         expr_type = self.type(node)
         if expr_type is None:
             return None, None
-        return expr_type, JavaType.Variable(_name=node.arg, _type=expr_type)
+        return expr_type, self._shared_variable(node, node.arg, expr_type)
 
     def attribute_type_info(self, node: ast.Attribute,
                             receiver_type: Optional[JavaType] = None
@@ -1247,8 +1255,26 @@ class PythonTypeMapping:
         expr_type = self._resolve_type(type_id)
         descriptor = self._type_registry.get(type_id)
         if descriptor and self._is_variable_descriptor(descriptor):
-            return expr_type, JavaType.Variable(_name=node.attr, _type=expr_type, _owner=receiver_type)
+            return expr_type, self._shared_variable(node, node.attr, expr_type, receiver_type)
         return expr_type, None
+
+    def _shared_variable(self, node: ast.AST, name: str, var_type: Optional[JavaType],
+                         owner: Optional[JavaType] = None) -> JavaType.Variable:
+        """The one Variable for the variable ``node`` refers to, typed as narrowed at ``node``.
+
+        ty's symbol id identifies a name's variable, and an owner identifies an attribute as a
+        class does a field. An owner of unknown type identifies nothing. Types are keyed by
+        identity, as in ``_shared_method``."""
+        binding = self._lookup_binding(node)
+        symbol_id = binding.get('symbolId') if binding is not None else None
+        if symbol_id is None and (owner is None or isinstance(owner, JavaType.Unknown)):
+            return JavaType.Variable(_name=name, _type=var_type, _owner=owner)
+        key = (symbol_id, id(owner), name, id(var_type))
+        variable = self._variable_cache.get(key)
+        if variable is None:
+            variable = JavaType.Variable(_name=name, _type=var_type, _owner=owner)
+            self._variable_cache[key] = variable
+        return variable
 
     def decorator_type(self, node: ast.expr) -> Optional[JavaType]:
         """The type naming the decorator ``node`` applies, the way Java names an
@@ -1292,7 +1318,7 @@ class PythonTypeMapping:
         # under a scope `qualifiedName` spells as ty does (`<locals of function 'f'>`).
         return (module, symbol) if '.' not in symbol else None
 
-    def _lookup_binding(self, node: ast.expr) -> Optional[Dict[str, str]]:
+    def _lookup_binding(self, node: ast.AST) -> Optional[Dict[str, Any]]:
         """The BindingInfo ty attached to ``node``, by byte range."""
         end_lineno = getattr(node, 'end_lineno', None)
         end_col_offset = getattr(node, 'end_col_offset', None)

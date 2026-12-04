@@ -221,3 +221,80 @@ def test_two_instantiations_of_a_generic_function_keep_their_own_method_types(tm
 
     assert ints.return_type is not strs.return_type
     assert ints is not strs
+
+
+def _variable_types(tmp_path, source, name):
+    """The variable type of every identifier spelling ``name`` in a parsed file, in source order."""
+    (tmp_path / 'm.py').write_text(source)
+    results = server.handle_parse_project(
+        {'projectPath': str(tmp_path), 'relativeTo': str(tmp_path)})
+
+    found = []
+
+    class Collect(PythonVisitor):
+        def visit_identifier(self, ident, p):
+            if ident.simple_name == name:
+                found.append(ident.field_type)
+            return super().visit_identifier(ident, p)
+
+    Collect().visit(server.resolve_local_object(results[0]['id']), None)
+    assert found and all(found), f"not every {name} carries a variable type: {found}"
+    return found
+
+
+@requires_ty_types_cli
+def test_a_parameter_and_its_uses_share_one_variable_type(tmp_path):
+    types = _variable_types(tmp_path, (
+        'def f(values: list[str]):\n'
+        '    values.append("a")\n'
+        '    values.append("b")\n'
+        '    return values\n'), 'values')
+
+    assert len(types) == 4
+    assert all(t is types[0] for t in types)
+
+
+@requires_ty_types_cli
+def test_same_named_locals_of_a_property_getter_and_setter_keep_their_own_variable_types(tmp_path):
+    getter_store, getter_read, setter_store, setter_read = _variable_types(tmp_path, (
+        'class C:\n'
+        '    @property\n'
+        '    def value(self):\n'
+        '        r = 1\n'
+        '        return r\n\n'
+        '    @value.setter\n'
+        '    def value(self, v):\n'
+        '        r = 1\n'
+        '        print(r)\n'), 'r')
+
+    assert getter_store is getter_read
+    assert setter_store is setter_read
+    assert getter_store is not setter_store
+
+
+@requires_ty_types_cli
+def test_a_class_body_assignment_reading_the_module_variable_of_its_name_keeps_both_apart(tmp_path):
+    module_x, class_x, read_x = _variable_types(tmp_path, 'x = 1\n\n\nclass C:\n    x = x\n', 'x')
+
+    assert read_x is module_x
+    assert class_x is not module_x
+
+
+@requires_ty_types_cli
+def test_attribute_uses_on_one_receiver_type_share_one_variable_type(tmp_path):
+    types = _variable_types(tmp_path, (
+        'class C:\n'
+        '    def __init__(self):\n'
+        '        self.n = 1\n'
+        '        print(self.n)\n'
+        '        print(self.n)\n'), 'n')
+
+    assert len(types) == 3
+    assert all(t is types[0] for t in types)
+
+
+@requires_ty_types_cli
+def test_attributes_of_receivers_of_unknown_type_keep_their_own_variable_types(tmp_path):
+    a_count, b_count = _variable_types(tmp_path, 'def f(a, b):\n    print(a.count)\n    print(b.count)\n', 'count')
+
+    assert a_count is not b_count
