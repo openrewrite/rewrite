@@ -20,12 +20,19 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.SocketAddress;
 import java.net.SocketTimeoutException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
@@ -68,6 +75,79 @@ class HttpUrlConnectionSenderTest {
     void aCustomSubclassIsNotReplacedWithABaseSender() {
         HttpUrlConnectionSender custom = new HttpUrlConnectionSender() { };
         assertThatThrownBy(() -> custom.withProxy(Proxy.NO_PROXY)).isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> custom.withProxySelector(ProxySelector.getDefault()))
+                .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void aSelectorChoosesTheRouteOfEachRequest() throws Exception {
+        HttpServer proxy = serverAnswering(200, "proxy");
+        HttpServer origin = serverAnswering(200, "origin");
+        try {
+            String url = "http://127.0.0.1:" + origin.getAddress().getPort();
+            Proxy route = new Proxy(Proxy.Type.HTTP, proxy.getAddress());
+            HttpSender sender = new HttpUrlConnectionSender(Duration.ofSeconds(2), Duration.ofSeconds(5))
+                    .withProxySelector(new ProxySelector() {
+                        @Override
+                        public List<Proxy> select(URI uri) {
+                            return List.of("/direct".equals(uri.getPath()) ? Proxy.NO_PROXY : route);
+                        }
+
+                        @Override
+                        public void connectFailed(URI uri, SocketAddress address, IOException e) {
+                        }
+                    });
+            try (HttpSender.Response direct = sender.send(sender.get(url + "/direct").build());
+                 HttpSender.Response proxied = sender.send(sender.get(url + "/proxied").build())) {
+                assertThat(new String(direct.getBodyAsBytes(), StandardCharsets.UTF_8)).isEqualTo("origin");
+                assertThat(new String(proxied.getBodyAsBytes(), StandardCharsets.UTF_8)).isEqualTo("proxy");
+            }
+        } finally {
+            proxy.stop(0);
+            origin.stop(0);
+        }
+    }
+
+    @Test
+    void aSelectorBoundSenderReturnsTheRedirect() throws Exception {
+        AtomicInteger targetRequests = new AtomicInteger();
+        HttpServer target = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        target.createContext("/", exchange -> {
+            targetRequests.incrementAndGet();
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        target.start();
+        HttpServer origin = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        origin.createContext("/", exchange -> {
+            exchange.getResponseHeaders().add("Location", "http://127.0.0.1:" + target.getAddress().getPort() + "/");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        origin.start();
+        try {
+            HttpSender sender = new HttpUrlConnectionSender(Duration.ofSeconds(2), Duration.ofSeconds(5))
+                    .withProxySelector(ProxySelector.of(null));
+            try (HttpSender.Response response = sender.send(sender.get("http://127.0.0.1:" + origin.getAddress().getPort()).build())) {
+                assertThat(response.getCode()).isEqualTo(302);
+            }
+            assertThat(targetRequests).hasValue(0);
+        } finally {
+            target.stop(0);
+            origin.stop(0);
+        }
+    }
+
+    private static HttpServer serverAnswering(int status, String body) throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(status, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        return server;
     }
 
 

@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import java.io.*;
 import java.net.MalformedURLException;
 import java.net.Proxy;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -51,6 +52,16 @@ public interface HttpSender {
      */
     default HttpSender withProxy(Proxy proxy) {
         throw new UnsupportedOperationException("This HttpSender cannot bind an explicit proxy route");
+    }
+
+    /**
+     * A sender which asks the selector for the route of every request. Implementations must preserve their other
+     * settings and must not silently ignore the selector. An implementation which follows redirects must consult the
+     * selector again for each hop; otherwise it must not follow them, so a redirect target cannot bypass its route.
+     * The default leaves existing senders unchanged and reports that this capability is unavailable.
+     */
+    default HttpSender withProxySelector(ProxySelector selector) {
+        throw new UnsupportedOperationException("This HttpSender cannot bind a proxy selector");
     }
 
     default Request.Builder post(String uri) {

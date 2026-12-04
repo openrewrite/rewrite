@@ -20,10 +20,14 @@ import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.ipc.http.HttpUrlConnectionSender;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
 
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.SocketAddress;
 import java.net.URI;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -227,40 +231,61 @@ public final class RegistryTransport {
         } catch (IllegalArgumentException e) {
             throw new CannotKnow("the registry request URL is invalid");
         }
-        String configured = "https".equalsIgnoreCase(target.getScheme()) ? httpsProxy : httpProxy;
+        String configured = configuredProxy(target);
         if (configured == null) {
             return sender;
         }
-        Proxy route;
-        if (bypasses(target.getHost())) {
-            route = Proxy.NO_PROXY;
-        } else {
-            URI proxy;
-            try {
-                proxy = URI.create(configured);
-            } catch (IllegalArgumentException e) {
-                throw new CannotKnow("the configured registry proxy URL is invalid");
+        route(target, configured); // refuse an invalid proxy before anything is bound
+        ProxySelector selector = new ProxySelector() {
+            @Override
+            public List<Proxy> select(URI uri) {
+                String hopProxy = configuredProxy(uri);
+                if (hopProxy != null) {
+                    return Collections.singletonList(route(uri, hopProxy));
+                }
+                ProxySelector fallback = ProxySelector.getDefault();
+                return fallback != null ? fallback.select(uri) : Collections.singletonList(Proxy.NO_PROXY);
             }
-            if (!"http".equalsIgnoreCase(proxy.getScheme()) || proxy.getHost() == null ||
-                proxy.getPort() == 0 || proxy.getPort() > 65535 || proxy.getRawQuery() != null ||
-                proxy.getRawFragment() != null ||
-                proxy.getRawPath() != null && !proxy.getRawPath().isEmpty() && !"/".equals(proxy.getRawPath())) {
-                throw new CannotKnow("the configured registry proxy requires an unsupported scheme or URL capability; " +
-                                     "only an HTTP proxy is supported");
+
+            @Override
+            public void connectFailed(URI uri, SocketAddress address, IOException e) {
             }
-            if (proxy.getRawUserInfo() != null) {
-                throw new CannotKnow("the configured registry proxy requires authentication; " +
-                                     "proxy credentials cannot be safely supplied by this transport");
-            }
-            route = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(proxy.getHost(),
-                    proxy.getPort() < 0 ? 80 : proxy.getPort()));
-        }
+        };
         try {
-            return sender.withProxy(route);
+            return sender.withProxySelector(selector);
         } catch (UnsupportedOperationException e) {
             throw new CannotKnow("the injected HttpSender cannot honor the configured registry proxy route; " +
-                                 "it must implement withProxy");
+                                 "it must implement withProxySelector");
         }
+    }
+
+    private @Nullable String configuredProxy(URI target) {
+        return "https".equalsIgnoreCase(target.getScheme()) ? httpsProxy : httpProxy;
+    }
+
+    private Proxy route(URI target, String configured) {
+        if (bypasses(target.getHost())) {
+            return Proxy.NO_PROXY;
+        }
+        URI proxy;
+        try {
+            proxy = URI.create(configured);
+        } catch (IllegalArgumentException e) {
+            throw new CannotKnow("the configured registry proxy URL is invalid");
+        }
+        if (!"http".equalsIgnoreCase(proxy.getScheme()) || proxy.getHost() == null ||
+            proxy.getPort() == 0 || proxy.getPort() > 65535 || proxy.getRawQuery() != null ||
+            proxy.getRawFragment() != null ||
+            proxy.getRawPath() != null && !proxy.getRawPath().isEmpty() && !"/".equals(proxy.getRawPath())) {
+            throw new CannotKnow("the configured registry proxy requires an unsupported scheme or URL capability; " +
+                                 "only an HTTP proxy is supported");
+        }
+        if (proxy.getRawUserInfo() != null) {
+            throw new CannotKnow("the configured registry proxy requires authentication; " +
+                                 "proxy credentials cannot be safely supplied by this transport");
+        }
+        return new Proxy(Proxy.Type.HTTP, new InetSocketAddress(proxy.getHost(),
+                proxy.getPort() < 0 ? 80 : proxy.getPort()));
     }
 
     // npm 11.19.1 @npmcli/agent and pnpm 11.10.0 checkNoProxy match hostname suffix segments.

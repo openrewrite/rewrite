@@ -15,9 +15,14 @@
  */
 package org.openrewrite.ipc.http;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.Map;
 
@@ -34,6 +39,7 @@ public class HttpUrlConnectionSender implements HttpSender {
     private final int connectTimeoutMs;
     private final int readTimeoutMs;
     private final Proxy proxy;
+    private final @Nullable ProxySelector proxySelector;
     private final boolean followRedirects;
 
     /**
@@ -55,11 +61,13 @@ public class HttpUrlConnectionSender implements HttpSender {
      * @since 1.2.0
      */
     public HttpUrlConnectionSender(Duration connectTimeout, Duration readTimeout, Proxy proxy) {
-        this(connectTimeout, readTimeout, proxy, true);
+        this(connectTimeout, readTimeout, proxy, null, true);
     }
 
-    private HttpUrlConnectionSender(Duration connectTimeout, Duration readTimeout, Proxy proxy, boolean followRedirects) {
+    private HttpUrlConnectionSender(Duration connectTimeout, Duration readTimeout, Proxy proxy,
+                                    @Nullable ProxySelector proxySelector, boolean followRedirects) {
         this.followRedirects = followRedirects;
+        this.proxySelector = proxySelector;
         this.connectTimeoutMs = (int) connectTimeout.toMillis();
         this.readTimeoutMs = (int) readTimeout.toMillis();
         this.proxy = proxy;
@@ -72,6 +80,7 @@ public class HttpUrlConnectionSender implements HttpSender {
         this.connectTimeoutMs = DEFAULT_CONNECT_TIMEOUT_MS;
         this.readTimeoutMs = DEFAULT_READ_TIMEOUT_MS;
         this.proxy = null;
+        this.proxySelector = null;
         this.followRedirects = true;
     }
 
@@ -81,14 +90,26 @@ public class HttpUrlConnectionSender implements HttpSender {
         if (getClass() != HttpUrlConnectionSender.class) {
             throw new UnsupportedOperationException("Custom HttpUrlConnectionSender must implement withProxy");
         }
-        return new HttpUrlConnectionSender(Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs), proxy, false);
+        return new HttpUrlConnectionSender(Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs), proxy, null, false);
+    }
+
+    @Override
+    public HttpUrlConnectionSender withProxySelector(ProxySelector selector) {
+        if (getClass() != HttpUrlConnectionSender.class) {
+            throw new UnsupportedOperationException("Custom HttpUrlConnectionSender must implement withProxySelector");
+        }
+        return new HttpUrlConnectionSender(Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs), null,
+                selector, false);
     }
 
     @Override
     public Response send(Request request) {
         HttpURLConnection con;
         try {
-            if (proxy != null) {
+            if (proxySelector != null) {
+                URI uri = request.getUrl().toURI();
+                con = (HttpURLConnection) request.getUrl().openConnection(proxySelector.select(uri).get(0));
+            } else if (proxy != null) {
                 con = (HttpURLConnection) request.getUrl().openConnection(proxy);
             } else {
                 con = (HttpURLConnection) request.getUrl().openConnection();
@@ -139,6 +160,8 @@ public class HttpUrlConnectionSender implements HttpSender {
             return new Response(status, is, con.getHeaderFields(), onClose);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException(e);
         }
     }
 }
