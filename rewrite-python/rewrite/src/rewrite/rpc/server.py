@@ -2814,9 +2814,6 @@ def _hub_acquire(obj_id: str, source_file_type: Optional[str], refresh: bool = F
     copy is authoritative, as a child's pulled edit puts it ahead of Java."""
     if obj_id is None:
         return None
-    # The facade routes Visit and BatchVisit past handle_visit, so this is the only place
-    # it sees a file early enough to checkpoint the facade<->Java tables.
-    _checkpoint_refs(obj_id)
     tree = None if refresh else _hub_tree.get(obj_id)
     if tree is None:
         tree = get_object_from_java(obj_id, source_file_type)
@@ -3085,6 +3082,8 @@ def handle_request(method: str, params: dict) -> Any:
                 # Refreshed on every request, as a Java recipe may have edited the file since the last
                 # one and Java evicts a file only after the cycle has run every recipe on it.
                 if method in ('Visit', 'BatchVisit'):
+                    # The facade routes these past handle_visit, which checkpoints a plain server's refs.
+                    _checkpoint_refs(params.get('treeId'))
                     _hub_acquire(params.get('treeId'), params.get('sourceFileType'), refresh=True)
                 return facade_handler(params)
             if method in ('Print', 'GetObject'):
@@ -3095,8 +3094,11 @@ def handle_request(method: str, params: dict) -> Any:
                 # the two apart. Acquiring a non-tree would hand its property messages to a receiver
                 # that has no codec for them, desynchronizing the queue for every later object.
                 # Acquiring a deleted file would hand Java back its own copy and undo the deletion.
+                # A tree this side holds and the hub does not is one this side produced, such as a
+                # parse result, so Java has no copy of it to acquire.
                 if (obj_id is not None and source_file_type and obj_id not in _hub_tree
-                        and obj_id not in _hub_deleted):
+                        and obj_id not in _hub_deleted
+                        and not (method == 'GetObject' and obj_id in local_objects)):
                     _hub_acquire(obj_id, source_file_type)
 
     handlers = {

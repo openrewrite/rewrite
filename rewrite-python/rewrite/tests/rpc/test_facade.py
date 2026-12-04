@@ -770,6 +770,38 @@ def test_facade_visit_checkpoints_its_own_ref_tables_so_evict_rolls_them_back(mo
     assert sorted(server.remote_refs) == [1]
 
 
+def test_a_tree_printed_outside_a_visit_keeps_its_refs_through_evict(monkeypatch, tmp_path):
+    import rewrite.rpc.server as server
+    from rewrite.rpc.reference import ReferenceMap
+
+    class _EvictingFacade:
+        def routes_to_children(self): return True
+
+        def evict(self, params): return True
+
+        prepare_recipe = visit = batch_visit = generate = None
+
+    monkeypatch.setattr(server, "_recipe_install_dir", tmp_path)  # facade mode on
+    monkeypatch.setattr(server, "_child_bundle", None)
+    monkeypatch.setattr(server, "_facade", _EvictingFacade())
+    _isolated_hub(monkeypatch, server)
+    monkeypatch.setattr(server, "local_refs", ReferenceMap())
+    monkeypatch.setattr(server, "remote_refs", {})
+
+    def _fake_get_object_from_java(obj_id, source_file_type):
+        server.remote_refs[1] = object()
+        return object()
+
+    monkeypatch.setattr(server, "get_object_from_java", _fake_get_object_from_java)
+    monkeypatch.setattr(server, "handle_print", lambda params: server.local_refs.create(object()))
+
+    server.handle_request("Print", {"treeId": "T", "sourceFileType": "py"})
+    server.handle_request("Evict", {"id": "T"})
+
+    assert server.local_refs.snapshot() == 1
+    assert sorted(server.remote_refs) == [1]
+
+
 def test_reset_clears_the_hub_tables_too(monkeypatch):
     import rewrite.rpc.server as server
     from rewrite.rpc.reference import ReferenceMap
