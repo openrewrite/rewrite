@@ -1987,9 +1987,12 @@ class SpacesTest implements RewriteTest {
               class Test {
                   static final int[] A = {1, 2, 3};
 
-                  public void foo() {
+                  void unchanged() {
                       int[] b = {1, 2, 3};
                       int[][] c = {{1}, {2}};
+                  }
+
+                  void changed() {
                       int[] d = new int[]{1, 2, 3};
                   }
               }
@@ -1998,9 +2001,12 @@ class SpacesTest implements RewriteTest {
               class Test {
                   static final int[] A = {1, 2, 3};
 
-                  public void foo() {
+                  void unchanged() {
                       int[] b = {1, 2, 3};
                       int[][] c = {{1}, {2}};
+                  }
+
+                  void changed() {
                       int[] d = new int[] {1, 2, 3};
                   }
               }
