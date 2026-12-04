@@ -103,6 +103,48 @@ class AnnotationServiceTest implements RewriteTest {
         );
     }
 
+    @SuppressWarnings("deprecation")
+    @Test
+    void variableDeclarationsGetAllAnnotationsAgreesWithService() {
+        rewriteRun(
+          java(
+            """
+              import java.lang.annotation.*;
+
+              import static java.lang.annotation.ElementType.*;
+
+              class T {
+                  final @A1 String leading;
+                  public @A1 Integer @A2 [] array;
+                  java.lang.@A1 String qualified;
+                  String @A1 [] dimension;
+              }
+
+              @Retention(RetentionPolicy.RUNTIME)
+              @Target({TYPE_USE, FIELD})
+              @interface A1 {}
+
+              @Retention(RetentionPolicy.RUNTIME)
+              @Target({TYPE_USE, FIELD})
+              @interface A2 {}
+              """,
+            spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<Integer>() {
+                @Override
+                public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, Integer p) {
+                    List<J.Annotation> fromService = service(AnnotationService.class).getAllAnnotations(getCursor());
+                    assertThat(multiVariable.getAllAnnotations()).containsExactlyElementsOf(fromService);
+                    assertThat(fromService).extracting(J.Annotation::getSimpleName).isEqualTo(
+                      switch (multiVariable.getVariables().getFirst().getSimpleName()) {
+                          case "array" -> List.of("A1", "A2");
+                          default -> List.of("A1");
+                      });
+                    return multiVariable;
+                }
+            }.visit(cu, 0))
+          )
+        );
+    }
+
     @Test
     void arrayTypeAnnotations() {
         rewriteRun(

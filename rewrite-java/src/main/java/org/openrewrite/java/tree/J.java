@@ -30,6 +30,7 @@ import org.openrewrite.java.JavadocVisitor;
 import org.openrewrite.java.internal.PackageNameUtils;
 import org.openrewrite.java.internal.TypesInUse;
 import org.openrewrite.java.search.FindTypes;
+import org.openrewrite.java.service.AnnotationService;
 import org.openrewrite.marker.Markers;
 
 import java.beans.Transient;
@@ -6292,16 +6293,8 @@ public interface J extends Tree {
          * @deprecated Use {@link org.openrewrite.java.service.AnnotationService#getAllAnnotations(Cursor)} instead.
          */
         @Deprecated
-        // gather annotations from everywhere they may occur
         public List<J.Annotation> getAllAnnotations() {
-            List<Annotation> allAnnotations = new ArrayList<>(leadingAnnotations);
-            for (J.Modifier modifier : modifiers) {
-                allAnnotations.addAll(modifier.getAnnotations());
-            }
-            if (typeExpression instanceof J.AnnotatedType) {
-                allAnnotations.addAll(((J.AnnotatedType) typeExpression).getAnnotations());
-            }
-            return allAnnotations;
+            return new AnnotationService().getAllAnnotations(new Cursor(null, this));
         }
 
         public JavaType.@Nullable FullyQualified getTypeAsFullyQualified() {
