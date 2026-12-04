@@ -139,7 +139,6 @@ public final class RegistryTransport {
         }
         String envHttp = env(env, "http_proxy");
         String envHttps = first(env(env, "https_proxy"), envHttp);
-        String noProxy = env(env, "no_proxy");
         boolean httpFromEnvironment = configuredHttp == null && !Boolean.FALSE.equals(http);
         boolean httpsFromEnvironment = configuredHttps == null && !Boolean.FALSE.equals(https);
         String httpRoute = httpFromEnvironment ? envHttp : configuredHttp;
@@ -147,8 +146,11 @@ public final class RegistryTransport {
         if (emptyToNull(httpRoute) == null && emptyToNull(httpsRoute) == null) {
             return DEFAULT;
         }
-        return new RegistryTransport(httpRoute, httpsRoute, httpFromEnvironment ? noProxy : null,
-                httpsFromEnvironment ? noProxy : null, false);
+        boolean httpBypassable = httpFromEnvironment && emptyToNull(httpRoute) != null;
+        boolean httpsBypassable = httpsFromEnvironment && emptyToNull(httpsRoute) != null;
+        String noProxy = httpBypassable || httpsBypassable ? env(env, "no_proxy") : null;
+        return new RegistryTransport(httpRoute, httpsRoute, httpBypassable ? noProxy : null,
+                httpsBypassable ? noProxy : null, false);
     }
 
     /**
@@ -168,9 +170,8 @@ public final class RegistryTransport {
     public static RegistryTransport bun(Map<String, String> env) {
         String http = env(env, "http_proxy");
         String https = env(env, "https_proxy");
-        String noProxy = env(env, "no_proxy");
         return emptyToNull(http) == null && emptyToNull(https) == null ? DEFAULT :
-                new RegistryTransport(http, https, noProxy);
+                new RegistryTransport(http, https, env(env, "no_proxy"));
     }
 
     public static RegistryTransport pnpm(Map<String, ?> config, Map<String, String> env) {
@@ -188,6 +189,9 @@ public final class RegistryTransport {
         String http = text(config.get("httpProxy"));
         if (http == null) {
             http = first(https, first(env(env, "http_proxy"), env(env, "proxy")));
+        }
+        if (emptyToNull(http) == null && emptyToNull(https) == null) {
+            return new RegistryTransport(null, null, null, customTls);
         }
         String bypass = text(config.get("noProxy"));
         if (bypass == null) {
@@ -313,7 +317,8 @@ public final class RegistryTransport {
         };
         try {
             return sender.withProxySelector(selector);
-        } catch (UnsupportedOperationException e) {
+        } catch (UnsupportedOperationException | NoSuchMethodError e) {
+            // The host may supply an older HttpSender than the one this class was compiled against.
             throw new CannotKnow("the injected HttpSender cannot honor the configured registry proxy route; " +
                                  "it must implement withProxySelector");
         }

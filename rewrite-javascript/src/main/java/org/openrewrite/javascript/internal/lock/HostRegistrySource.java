@@ -29,7 +29,7 @@ import java.util.function.BiFunction;
 
 /**
  * A port's requests through the host's client, with the Authorization header the port computes and the host's
- * transport settings for the url.
+ * transport settings for the url, including the manager's proxy settings, which are routed.
  */
 final class HostRegistrySource implements RegistrySource {
 
