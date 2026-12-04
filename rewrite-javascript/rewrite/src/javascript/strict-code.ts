@@ -66,7 +66,7 @@ export function isStrictCode(cursor: Cursor): boolean {
                 break;
             case JS.Kind.ComputedPropertyMethodDeclaration: {
                 const method = node as JS.ComputedPropertyMethodDeclaration;
-                if (child !== method.name && hasUseStrict(method.body)) {
+                if (child?.id !== method.name.id && hasUseStrict(method.body)) {
                     return true;
                 }
                 break;
