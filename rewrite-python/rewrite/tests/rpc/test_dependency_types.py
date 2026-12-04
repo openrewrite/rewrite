@@ -113,6 +113,26 @@ class TestResolveDistArtifacts:
         assert _resolve_dist_artifacts("tritonlike", "2.0", sp) == [
             str(pkg / "__init__.py"), str(pkg / "_auth.py")]
 
+    def test_record_keeps_files_linked_from_outside_site_packages(self, tmp_path):
+        store = tmp_path / "store"
+        (store / "wimport").mkdir(parents=True)
+        (store / "wimport" / "__init__.py").write_text("class W: ...\n")
+        (store / "wimport" / "__init__.pyi").write_text("class W: ...\n")
+        sp = self._site_packages(tmp_path)
+        (sp / "wimport").mkdir()
+        for name in ("__init__.py", "__init__.pyi"):
+            (sp / "wimport" / name).symlink_to(store / "wimport" / name)
+        (tmp_path / "env" / "bin").mkdir()
+        (tmp_path / "env" / "bin" / "wtool.py").write_text("")
+        di = sp / "weird_name-1.0.dist-info"
+        di.mkdir()
+        (di / "RECORD").write_text(
+            "wimport/__init__.py,,\n"
+            "wimport/__init__.pyi,,\n"
+            "../../../bin/wtool.py,,\n")
+        assert _resolve_dist_artifacts("weird-name", "1.0", sp) == [
+            str(sp / "wimport" / "__init__.pyi"), str(sp / "wimport" / "__init__.py")]
+
     def test_record_naming_no_existing_file_falls_back_to_top_level(self, tmp_path):
         sp = self._site_packages(tmp_path)
         pkg = sp / "greet_impl"
@@ -886,6 +906,21 @@ class TestExportedTypes:
         fqns, _ = self._read_path_dependency(tmp_path, "greetlib")
 
         assert fqns == {"greetlib.Greeter"}
+
+    def test_handler_types_path_dependency_whose_files_link_outside_it(self, tmp_path):
+        store = tmp_path / "store"
+        store.mkdir()
+        (store / "wimport.py").write_text("class W: ...\n")
+        site_packages = tmp_path / "site-packages"
+        (site_packages / "wimport").mkdir(parents=True)
+        (site_packages / "wimport" / "__init__.py").symlink_to(store / "wimport.py")
+        dist_info = site_packages / "weird_name-1.0.0.dist-info"
+        dist_info.mkdir()
+        (dist_info / "RECORD").write_text("wimport/__init__.py,,\n")
+
+        fqns, _ = self._read_path_dependency(site_packages, "weird-name")
+
+        assert fqns == {"wimport.W"}
 
     def test_handler_resolves_imports_through_search_paths(self, tmp_path):
         dependency = tmp_path / "dependency"
