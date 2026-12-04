@@ -338,10 +338,16 @@ class AnnotationTest implements RewriteTest {
                 AnnotationService service = cu.service(AnnotationService.class);
                 var field = (J.VariableDeclarations) cu.getClasses().get(0).getBody().getStatements().get(0);
                 assertThat(service.getAllAnnotations(new Cursor(null, field))).satisfiesExactly(
-                  leading -> assertThat(leading.getSimpleName()).isEqualTo("Leading")
+                  leading -> assertThat(leading.getSimpleName()).isEqualTo("Leading"),
+                  multi1 -> assertThat(multi1.getSimpleName()).isEqualTo("Multi1"),
+                  multi2 -> assertThat(multi2.getSimpleName()).isEqualTo("Multi2")
                 );
                 var fieldType = (J.ParameterizedType) field.getTypeExpression();
                 assertThat(fieldType).isNotNull();
+                assertThat(service.getAllAnnotations(new Cursor(null, fieldType))).satisfiesExactly(
+                  multi1 -> assertThat(multi1.getSimpleName()).isEqualTo("Multi1"),
+                  multi2 -> assertThat(multi2.getSimpleName()).isEqualTo("Multi2")
+                );
                 var annotatedType = (J.AnnotatedType) fieldType.getClazz();
                 assertThat(service.getAllAnnotations(new Cursor(null, annotatedType))).satisfiesExactly(
                   multi1 -> assertThat(multi1.getSimpleName()).isEqualTo("Multi1"),

@@ -192,6 +192,47 @@ class AnnotationServiceTest implements RewriteTest {
     }
 
     @Test
+    void parameterizedTypeAnnotations() {
+        rewriteRun(
+          java(
+            """
+              import java.lang.annotation.*;
+
+              import static java.lang.annotation.ElementType.*;
+
+              class T {
+                  java.util.@A2 List<String> arg;
+              }
+
+              @Retention(RetentionPolicy.RUNTIME)
+              @Target(value=TYPE_USE)
+              @interface A2 {}
+              """,
+            spec -> spec.afterRecipe(cu -> new JavaIsoVisitor<Integer>() {
+                @Override
+                public J.VariableDeclarations visitVariableDeclarations(J.VariableDeclarations multiVariable, Integer p) {
+                    AnnotationService service = service(AnnotationService.class);
+                    assertThat(service.getAllAnnotations(getCursor())).satisfiesExactly(
+                      ann -> assertThat(ann.getSimpleName()).isEqualTo("A2")
+                    );
+                    assertThat(service.isAnnotatedWith(multiVariable, "A2")).isTrue();
+                    return super.visitVariableDeclarations(multiVariable, p);
+                }
+
+                @Override
+                public J.ParameterizedType visitParameterizedType(J.ParameterizedType type, Integer p) {
+                    AnnotationService service = service(AnnotationService.class);
+                    assertThat(service.getAllAnnotations(getCursor())).satisfiesExactly(
+                      ann -> assertThat(ann.getSimpleName()).isEqualTo("A2")
+                    );
+                    return super.visitParameterizedType(type, p);
+                }
+            }.visit(cu, 0))
+          )
+        );
+    }
+
+    @Test
     void classAnnotationInheritance() {
         rewriteRun(
           java(

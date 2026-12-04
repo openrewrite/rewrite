@@ -137,6 +137,14 @@ public class GroovyParserVisitor {
 
     @SuppressWarnings("unused")
     public GroovyParserVisitor(Path sourcePath, @Nullable FileAttributes fileAttributes, EncodingDetectingInputStream source, JavaTypeCache typeCache, @Nullable JavaTypeFactory typeFactory, ExecutionContext ctx) {
+        this(sourcePath, fileAttributes, source, typeCache, typeFactory, ctx, null);
+    }
+
+    /**
+     * @param inputPath the path of the {@link org.openrewrite.Parser.Input} being mapped, which the type factory is
+     *                  given for each class the compiler read from its source
+     */
+    public GroovyParserVisitor(Path sourcePath, @Nullable FileAttributes fileAttributes, EncodingDetectingInputStream source, JavaTypeCache typeCache, @Nullable JavaTypeFactory typeFactory, ExecutionContext ctx, @Nullable Path inputPath) {
         this.sourcePath = sourcePath;
         this.fileAttributes = fileAttributes;
         this.source = source.readFully();
@@ -150,7 +158,7 @@ public class GroovyParserVisitor {
         this.charset = source.getCharset();
         this.charsetBomMarked = source.isCharsetBomMarked();
         JavaTypeFactory factory = typeFactory != null ? typeFactory : new org.openrewrite.java.internal.DefaultJavaTypeFactory(typeCache);
-        this.typeMapping = new GroovyTypeMapping(factory);
+        this.typeMapping = new GroovyTypeMapping(factory, inputPath);
     }
 
     private static int groovyMajorVersion() {

@@ -17,11 +17,13 @@ package org.openrewrite.java;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
 import java.util.Set;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.openrewrite.java.Assertions.java;
 
@@ -660,7 +662,7 @@ class InlineMethodCallsTest implements RewriteTest {
               null,
               null))
             // Without `classpathFromResources` holding `com.lib.Old`, the template can not attribute the new call
-            .afterTypeValidationOptions(TypeValidation.builder().constructorInvocations(false).build()),
+            .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.builder().constructorInvocations(false).build()).build()),
           java(
             """
               package com.lib;
@@ -692,6 +694,102 @@ class InlineMethodCallsTest implements RewriteTest {
               class Usage {
                   Object usage() {
                       return new Old("x", null);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void constructorNeedsNoImportOfConstructedClass() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "java.util.ArrayList <constructor>(int)",
+            "this()",
+            null,
+            null,
+            null)),
+          java(
+            """
+              import java.util.ArrayList;
+              import java.util.List;
+
+              class Test {
+                  List<String> list() {
+                      return new ArrayList<>(10);
+                  }
+              }
+              """,
+            """
+              import java.util.ArrayList;
+              import java.util.List;
+
+              class Test {
+                  List<String> list() {
+                      return new ArrayList<>();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void constructorOfNestedClassNeedsNoImportOfOuterClass() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "java.util.AbstractMap$SimpleEntry <constructor>(java.util.Map$Entry)",
+            "this(\"key\", \"value\")",
+            null,
+            null,
+            null)),
+          java(
+            """
+              import java.util.AbstractMap;
+              import java.util.Map;
+
+              class Test {
+                  Map.Entry<String, String> entry(Map.Entry<String, String> other) {
+                      return new AbstractMap.SimpleEntry<>(other);
+                  }
+              }
+              """,
+            """
+              import java.util.AbstractMap;
+              import java.util.Map;
+
+              class Test {
+                  Map.Entry<String, String> entry(Map.Entry<String, String> other) {
+                      return new AbstractMap.SimpleEntry<>("key", "value");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void fullyQualifiedConstructorStaysFullyQualified() {
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+            "java.util.ArrayList <constructor>(int)",
+            "this()",
+            null,
+            null,
+            null)),
+          java(
+            """
+              class Test {
+                  Object list() {
+                      return new java.util.ArrayList<String>(10);
+                  }
+              }
+              """,
+            """
+              class Test {
+                  Object list() {
+                      return new java.util.ArrayList<String>();
                   }
               }
               """
@@ -1451,5 +1549,27 @@ class InlineMethodCallsTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void instanceNameOfMethod() {
+        assertThat(instanceName("com.google.common.base.Preconditions checkNotNull(java.lang.Object, java.lang.String[])"))
+          .isEqualTo("Inline method calls to `Preconditions#checkNotNull(Object, String[])`");
+    }
+
+    @Test
+    void instanceNameOfConstructor() {
+        assertThat(instanceName("org.openrewrite.java.tree.J$MethodDeclaration <constructor>(java.util.UUID, org.openrewrite.java.tree.J$Block)"))
+          .isEqualTo("Inline method calls to `new J.MethodDeclaration(UUID, J.Block)`");
+    }
+
+    @Test
+    void instanceNameOfWildcardPattern() {
+        assertThat(instanceName("com.example..* foo(..)"))
+          .isEqualTo("Inline method calls to `com.example..*#foo(..)`");
+    }
+
+    private static String instanceName(String methodPattern) {
+        return new InlineMethodCalls(methodPattern, "bar()", null, null, null).getInstanceName();
     }
 }

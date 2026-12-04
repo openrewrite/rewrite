@@ -175,6 +175,8 @@ public class RewriteRpcServer
             "org.openrewrite.java.marker.NullSafe");
         RpcSendQueue.RegisterJavaTypeName(typeof(PrimaryConstructor),
             "org.openrewrite.csharp.marker.PrimaryConstructor");
+        RpcSendQueue.RegisterJavaTypeName(typeof(CalledMethod),
+            "org.openrewrite.csharp.marker.CalledMethod");
         RpcSendQueue.RegisterJavaTypeName(typeof(Implicit),
             "org.openrewrite.csharp.marker.Implicit");
         RpcSendQueue.RegisterJavaTypeName(typeof(Struct),
@@ -274,186 +276,350 @@ public class RewriteRpcServer
     [JsonRpcMethod("ParseSolution", UseSingleObjectParameterDeserialization = true)]
     public async Task<ParseSolutionResponse> ParseSolution(ParseSolutionRequest request)
     {
-        Log.Debug("RPC ParseSolution: received request path={Path} rootDir={RootDir}", request.Path, request.RootDir);
-        var solutionParser = new SolutionParser();
-        var path = ResolvePath(request.Path);
-        var rootDir = ResolvePath(request.RootDir);
-
-        // Remove any global.json SDK pin before running dotnet restore / loading the workspace,
-        // so the latest installed SDK is used regardless of the version the repo pins. The
-        // file(s) are restored verbatim when the guard is disposed at the end of this method
-        // (after all projects are parsed), and any global.json a prior crashed run left changed
-        // is recovered from git at that point too.
-        using var globalJsonGuard = GlobalJsonGuard.Neutralize(rootDir);
-
-        var requirePrintEqualsInput = true;
-        if (request.Options?.TryGetValue("org.openrewrite.requirePrintEqualsInput", out var val) == true)
+        Log.Debug("RPC ParseSolution: received request path={Path} rootDir={RootDir} stream={Stream}",
+            request.Path, request.RootDir, request.Stream);
+        var parse = await Task.Run(() => SolutionParse.StartAsync(this, request));
+        if (!request.Stream)
         {
-            // SystemTextJsonFormatter delivers object-typed option values as JsonElement.
-            requirePrintEqualsInput = val switch
+            using (parse)
             {
-                JsonElement { ValueKind: JsonValueKind.True } => true,
-                JsonElement { ValueKind: JsonValueKind.False } => false,
-                JsonElement { ValueKind: JsonValueKind.String } je => bool.Parse(je.GetString()!),
-                JsonElement je => Convert.ToBoolean(je.ToString()),
-                _ => Convert.ToBoolean(val),
+                var response = new ParseSolutionResponse { RestoreTimeMs = parse.RestoreTimeMs };
+                await OnDeepStack(() =>
+                {
+                    foreach (var item in parse.ProjectFiles().Concat(parse.SourceFiles()))
+                        response.Items.Add(Hand(item));
+                    return response;
+                });
+                Log.Debug("RPC ParseSolution: completed, {ItemCount} source files", response.Items.Count);
+                return response;
+            }
+        }
+
+        var id = Guid.NewGuid().ToString();
+        var first = new ParseSolutionResponse { RestoreTimeMs = parse.RestoreTimeMs, Next = id };
+        try
+        {
+            foreach (var item in parse.ProjectFiles())
+                first.Items.Add(Hand(item));
+        }
+        catch
+        {
+            parse.Dispose();
+            throw;
+        }
+        // Counted once nothing can fail before the client counts it too. No ref is issued for its files until the
+        // client takes them.
+        if (Interlocked.Increment(ref _streamedParses) == 1)
+            _streamedParsesRefHighWater = _localRefs.HighWater;
+        _parses[id] = parse;
+        parse.ConvertNext();
+        return first;
+    }
+
+    /// <summary>
+    /// The next source file of the parse a <see cref="ParseSolution"/> asked to stream, converted while the client
+    /// took the one before. The response that names no next parse is empty and ends it.
+    /// </summary>
+    [JsonRpcMethod("ParseSolutionNext", UseSingleObjectParameterDeserialization = true)]
+    public async Task<ParseSolutionResponse> ParseSolutionNext(ParseSolutionNextRequest request)
+    {
+        if (!_parses.TryGetValue(request.Id, out var parse))
+            throw new InvalidOperationException($"No parse {request.Id} is under way");
+        object? item;
+        try
+        {
+            item = await parse.TakeNext();
+        }
+        catch
+        {
+            EndParse(request.Id, completed: false);
+            throw;
+        }
+        if (item == null)
+        {
+            EndParse(request.Id, completed: true);
+            Log.Debug("RPC ParseSolutionNext: completed {Id}", request.Id);
+            return new ParseSolutionResponse();
+        }
+        var response = new ParseSolutionResponse { Next = request.Id };
+        response.Items.Add(Hand(item));
+        parse.ConvertNext();
+        return response;
+    }
+
+    /// <summary>
+    /// Runs work on a thread of its own, with a stack deep enough for the visitors that parse and send a deeply nested
+    /// expression, which overflow the stack of a thread pool thread.
+    /// </summary>
+    private static void OnDeepStack(Action work) =>
+        new Thread(() =>
+        {
+            try
+            {
+                work();
+            }
+            catch (Exception e)
+            {
+                // as a task on the thread pool would leave it, rather than ending the process
+                Log.Warning("Unobserved exception: {Exception}", e.ToString());
+            }
+        }, 256 * 1024 * 1024) { IsBackground = true }.Start();
+
+    private static Task<T> OnDeepStack<T>(Func<T> work)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        OnDeepStack(() =>
+        {
+            try
+            {
+                done.SetResult(work());
+            }
+            catch (Exception e)
+            {
+                done.SetException(e);
+            }
+        });
+        return done.Task;
+    }
+
+    /// <summary>The parses a client streams, by the id it continues each with.</summary>
+    private readonly ConcurrentDictionary<string, SolutionParse> _parses = new();
+
+    /// <summary>
+    /// How many streamed parses are under way, and the high water of the refs issued before the first of them
+    /// started. The refs issued while they ran are forgotten once the last ends, as the client forgets them, so
+    /// that the types of every parse a long-lived server ran are not held for as long as it runs.
+    /// </summary>
+    private int _streamedParses;
+
+    private int _streamedParsesRefHighWater;
+
+    private void EndParse(string id, bool completed)
+    {
+        if (!_parses.TryRemove(id, out var parse))
+            return;
+        parse.Dispose();
+        // One that failed leaves refs the client may still hold, so they are kept for good
+        if (completed && Interlocked.Decrement(ref _streamedParses) == 0)
+            _localRefs.RollbackTo(_streamedParsesRefHighWater);
+    }
+
+    /// <summary>
+    /// Makes a parsed file available to the client: a source file to fetch with GetObject, or a file too large
+    /// to parse, which the client builds as a Quark from its path alone.
+    /// </summary>
+    private ParseSolutionResponseItem Hand(object item)
+    {
+        if (item is SolutionParse.Oversize oversize)
+        {
+            return new ParseSolutionResponseItem
+            {
+                Id = Tree.RandomId().ToString(),
+                SourceFileType = "org.openrewrite.quark.Quark",
+                SourcePath = oversize.SourcePath
             };
         }
-
-        var restoreMsBefore = SolutionRestore.TotalRestoreMs;
-        var solution = await solutionParser.LoadAsync(path, CancellationToken.None);
-
-        var response = new ParseSolutionResponse
+        var sourceFile = (SourceFile)item;
+        var id = sourceFile.Id.ToString();
+        _localObjects[id] = sourceFile;
+        return new ParseSolutionResponseItem
         {
-            RestoreTimeMs = SolutionRestore.TotalRestoreMs - restoreMsBefore,
+            Id = id,
+            SourceFileType = sourceFile switch
+            {
+                ParseError => "org.openrewrite.tree.ParseError",
+                OpenRewrite.Xml.Document => "org.openrewrite.xml.tree.Xml$Document",
+                _ => "org.openrewrite.csharp.tree.Cs$CompilationUnit"
+            },
+            SourcePath = sourceFile.SourcePath
         };
-        var seenProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var projectList = solution.Projects.Where(p => p.FilePath != null).ToList();
-        Log.Debug("RPC ParseSolution: {ProjectCount} projects to parse", projectList.Count);
+    }
 
-        // Repository-relative paths already emitted, so a project recovered from disk after an
-        // MSBuild evaluation failure does not re-emit a file another project already contributed.
-        var emittedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var emittedProjectFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var projectsWithSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// One parse of a solution or project: the solution as loaded, which files it emits in which order, and the
+    /// <c>global.json</c> files it neutralized while it runs.
+    /// </summary>
+    private sealed class SolutionParse : IDisposable
+    {
+        /// <summary>A source file too large to parse, which is emitted as a Quark.</summary>
+        public sealed record Oversize(string SourcePath);
 
-        void EmitSourceFiles(List<SourceFile> sourceFiles)
+        private readonly RewriteRpcServer _server;
+        private readonly SolutionParser _solutionParser;
+        private readonly Microsoft.CodeAnalysis.Solution _solution;
+        private readonly SolutionParser.SolutionPlan _plan;
+        private readonly string _rootDir;
+        private readonly bool _requirePrintEqualsInput;
+        private readonly GlobalJsonGuard _globalJsonGuard;
+        private IEnumerator<object>? _sourceFiles;
+        private Task<object?>? _next;
+
+        public long RestoreTimeMs { get; }
+
+        private SolutionParse(RewriteRpcServer server, SolutionParser solutionParser, Microsoft.CodeAnalysis.Solution solution,
+            SolutionParser.SolutionPlan plan, string rootDir, bool requirePrintEqualsInput,
+            GlobalJsonGuard globalJsonGuard, long restoreTimeMs)
         {
-            foreach (var sourceFile in sourceFiles)
-            {
-                var id = sourceFile.Id.ToString();
-                var sourceFileType = sourceFile is ParseError
-                    ? "org.openrewrite.tree.ParseError"
-                    : "org.openrewrite.csharp.tree.Cs$CompilationUnit";
-
-                emittedPaths.Add(sourceFile.SourcePath);
-                _localObjects[id] = sourceFile;
-                response.Items.Add(new ParseSolutionResponseItem
-                {
-                    Id = id,
-                    SourceFileType = sourceFileType,
-                    SourcePath = sourceFile.SourcePath
-                });
-            }
-
-            // Oversize source files skipped during parsing are emitted as Quarks; the Java
-            // side builds each Quark from SourcePath locally, so they carry no content and
-            // are deliberately not registered in _localObjects (no GetObject round-trip).
-            foreach (var relPath in solutionParser.LastOversizePaths)
-            {
-                emittedPaths.Add(relPath);
-                response.Items.Add(new ParseSolutionResponseItem
-                {
-                    Id = Tree.RandomId().ToString(),
-                    SourceFileType = "org.openrewrite.quark.Quark",
-                    SourcePath = relPath
-                });
-            }
+            _server = server;
+            _solutionParser = solutionParser;
+            _solution = solution;
+            _plan = plan;
+            _rootDir = rootDir;
+            _requirePrintEqualsInput = requirePrintEqualsInput;
+            _globalJsonGuard = globalJsonGuard;
+            RestoreTimeMs = restoreTimeMs;
         }
 
-        // Parse the .csproj file itself as an Xml.Document LST with MSBuildProject marker.
-        // The in-process restore during solution loading produced the in-memory LockFile
-        // for each project; fall back to a fresh in-process resolve when absent.
-        void EmitProjectFile(string projectPath)
+        public static async Task<SolutionParse> StartAsync(RewriteRpcServer server, ParseSolutionRequest request)
         {
-            if (!emittedProjectFiles.Add(Path.GetFullPath(projectPath)))
-                return;
+            var solutionParser = new SolutionParser();
+            var path = ResolvePath(request.Path);
+            var rootDir = ResolvePath(request.RootDir);
+
+            // Remove any global.json SDK pin before running dotnet restore / loading the workspace,
+            // so the latest installed SDK is used regardless of the version the repo pins. The
+            // file(s) are restored verbatim when the parse is disposed (after all projects are
+            // parsed), and any global.json a prior crashed run left changed is recovered from git
+            // at that point too.
+            var globalJsonGuard = GlobalJsonGuard.Neutralize(rootDir);
             try
             {
-                var content = ReadFilePreservingBom(projectPath);
-                var relativePath = Path.GetRelativePath(rootDir, projectPath);
-                var xmlParser = new OpenRewrite.Xml.XmlParser();
-                var csprojDoc = xmlParser.Parse(content, relativePath);
-                var projectFullPath = Path.GetFullPath(projectPath);
-                var marker = solutionParser.RestoredLockFiles.TryGetValue(projectFullPath, out var lockFile)
-                    ? MSBuildProjectHelper.CreateMarker(csprojDoc, lockFile, Path.GetDirectoryName(projectFullPath)!)
-                    : MSBuildProjectHelper.CreateMarker(csprojDoc, rootDir);
-                if (marker != null)
-                    csprojDoc = csprojDoc.WithMarkers(csprojDoc.Markers.Add(marker));
-                _localObjects[csprojDoc.Id.ToString()] = csprojDoc;
-                response.Items.Add(new ParseSolutionResponseItem
+                var requirePrintEqualsInput = true;
+                if (request.Options?.TryGetValue("org.openrewrite.requirePrintEqualsInput", out var val) == true)
                 {
-                    Id = csprojDoc.Id.ToString(),
-                    SourceFileType = "org.openrewrite.xml.tree.Xml$Document",
-                    SourcePath = csprojDoc.SourcePath
-                });
-            }
-            catch (Exception ex)
-            {
-                Log.Debug("RPC ParseSolution: failed to parse csproj for {ProjectPath}: {ExType}: {ExMessage}",
-                    projectPath, ex.GetType().Name, ex.Message);
-            }
-        }
+                    // SystemTextJsonFormatter delivers object-typed option values as JsonElement.
+                    requirePrintEqualsInput = val switch
+                    {
+                        JsonElement { ValueKind: JsonValueKind.True } => true,
+                        JsonElement { ValueKind: JsonValueKind.False } => false,
+                        JsonElement { ValueKind: JsonValueKind.String } je => bool.Parse(je.GetString()!),
+                        JsonElement je => Convert.ToBoolean(je.ToString()),
+                        _ => Convert.ToBoolean(val),
+                    };
+                }
 
-        var projectIndex = 0;
-        foreach (var project in projectList)
-        {
-            if (!seenProjects.Add(project.FilePath!))
-                continue;
-
-            if (solutionParser.ProjectsNotParsed.Contains(Path.GetFullPath(project.FilePath!)))
-            {
-                EmitProjectFile(project.FilePath!);
-                continue;
+                var restoreMsBefore = SolutionRestore.TotalRestoreMs;
+                var solution = await solutionParser.LoadAsync(path, CancellationToken.None);
+                var plan = solutionParser.Plan(solution, rootDir);
+                Log.Debug("RPC ParseSolution: {ProjectCount} projects to parse", plan.Projects.Count);
+                return new SolutionParse(server, solutionParser, solution, plan, rootDir, requirePrintEqualsInput,
+                    globalJsonGuard, SolutionRestore.TotalRestoreMs - restoreMsBefore);
             }
-
-            projectIndex++;
-            Log.Debug("RPC ParseSolution: parsing project [{ProjectIndex}/{ProjectCount}] {ProjectName}",
-                projectIndex, projectList.Count, Path.GetFileNameWithoutExtension(project.FilePath));
-
-            List<SourceFile> sourceFiles;
-            try
+            catch
             {
-                sourceFiles = solutionParser.ParseProject(solution, project.FilePath!, rootDir,
-                    requirePrintEqualsInput);
-            }
-            catch (Exception ex)
-            {
-                Log.Debug("RPC ParseSolution: EXCEPTION parsing project {ProjectPath}: {ExType}: {ExMessage}",
-                    project.FilePath, ex.GetType().Name, ex.Message);
+                globalJsonGuard.Dispose();
                 throw;
             }
-
-            if (sourceFiles.Count > 0 || solutionParser.LastOversizePaths.Count > 0)
-                projectsWithSources.Add(Path.GetFullPath(project.FilePath!));
-            EmitSourceFiles(sourceFiles);
-            EmitProjectFile(project.FilePath!);
         }
 
-        // Projects MSBuild could not evaluate come back with no documents, which would silently
-        // drop every source file they own — a build-only task (a source-control/PDB <UsingTask>,
-        // say) must not make source code disappear from an analysis build. Recover their sources
-        // straight off disk instead: syntax-only LSTs, no type attestation, but present.
-        foreach (var (projectPath, reason) in solutionParser.UnevaluatedProjects)
+        /// <summary>
+        /// Each project file as an Xml.Document carrying an MSBuildProject marker. The in-process restore during
+        /// solution loading produced the in-memory LockFile for each project; a fresh in-process resolve stands in
+        /// where it is absent.
+        /// </summary>
+        public IEnumerable<object> ProjectFiles()
         {
-            // A diagnostic can name a project that nonetheless evaluated far enough to yield its
-            // documents (an unresolvable ProjectReference, say). Recovering from disk there would
-            // resurrect files the project deliberately excludes, so leave those projects alone.
-            if (projectsWithSources.Contains(Path.GetFullPath(projectPath)) ||
-                solutionParser.ProjectsNotParsed.Contains(Path.GetFullPath(projectPath)))
-                continue;
-
-            var recovered = solutionParser.ParseProjectWithoutMSBuild(projectPath, rootDir,
-                requirePrintEqualsInput, emittedPaths);
-            var oversize = solutionParser.LastOversizePaths.Count;
-            if (recovered.Count == 0 && oversize == 0)
-                continue;
-
-            Log.Warning("MSBuild could not evaluate {ProjectPath}, so it contributed no source files: {Reason}. " +
-                        "Recovered {FileCount} source file(s) from disk without type attestation; " +
-                        "recipes that match on type will not see them",
-                projectPath, reason, recovered.Count + oversize);
-
-            EmitSourceFiles(recovered);
-            EmitProjectFile(projectPath);
+            foreach (var projectPath in _plan.ProjectFiles)
+            {
+                OpenRewrite.Xml.Document csprojDoc;
+                try
+                {
+                    var content = ReadFilePreservingBom(projectPath);
+                    var relativePath = Path.GetRelativePath(_rootDir, projectPath);
+                    csprojDoc = new OpenRewrite.Xml.XmlParser().Parse(content, relativePath);
+                    var projectFullPath = Path.GetFullPath(projectPath);
+                    var marker = _solutionParser.RestoredLockFiles.TryGetValue(projectFullPath, out var lockFile)
+                        ? MSBuildProjectHelper.CreateMarker(csprojDoc, lockFile, Path.GetDirectoryName(projectFullPath)!)
+                        : MSBuildProjectHelper.CreateMarker(csprojDoc, _rootDir);
+                    if (marker != null)
+                        csprojDoc = csprojDoc.WithMarkers(csprojDoc.Markers.Add(marker));
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug("RPC ParseSolution: failed to parse csproj for {ProjectPath}: {ExType}: {ExMessage}",
+                        projectPath, ex.GetType().Name, ex.Message);
+                    continue;
+                }
+                yield return csprojDoc;
+            }
         }
 
-        // Capture build context files from disk for reattestation
-        _buildContext = new DotNetBuildContext();
-        _buildContext.CaptureFromDisk(rootDir);
+        /// <summary>
+        /// The source files of each project, parsed as they are asked for, each project's followed by those too
+        /// large to parse.
+        /// </summary>
+        public IEnumerable<object> SourceFiles()
+        {
+            var projectIndex = 0;
+            foreach (var planned in _plan.Projects)
+            {
+                if (planned.Variant != null)
+                {
+                    projectIndex++;
+                    Log.Debug("RPC ParseSolution: parsing project [{ProjectIndex}/{ProjectCount}] {ProjectName}",
+                        projectIndex, _plan.Projects.Count, Path.GetFileNameWithoutExtension(planned.ProjectPath));
+                }
+                var oversizePaths = new List<string>();
+                using (var sourceFiles = _solutionParser.Parse(_solution, planned, _rootDir, _requirePrintEqualsInput,
+                           oversizePaths).GetEnumerator())
+                {
+                    while (true)
+                    {
+                        try
+                        {
+                            if (!sourceFiles.MoveNext())
+                                break;
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Debug("RPC ParseSolution: EXCEPTION parsing project {ProjectPath}: {ExType}: {ExMessage}",
+                                planned.ProjectPath, ex.GetType().Name, ex.Message);
+                            throw;
+                        }
+                        yield return sourceFiles.Current;
+                    }
+                }
+                // Oversize source files skipped during parsing carry no content, and are built by the client from
+                // their path alone.
+                foreach (var relativePath in oversizePaths)
+                    yield return new Oversize(relativePath);
+            }
 
-        Log.Debug("RPC ParseSolution: completed, {ItemCount} source files", response.Items.Count);
-        return response;
+            // Capture build context files from disk for reattestation
+            _server._buildContext = new DotNetBuildContext();
+            _server._buildContext.CaptureFromDisk(_rootDir);
+        }
+
+        /// <summary>Starts converting the next source file, for the client's next request.</summary>
+        public void ConvertNext()
+        {
+            _sourceFiles ??= SourceFiles().GetEnumerator();
+            var sourceFiles = _sourceFiles;
+            _next = OnDeepStack(() => sourceFiles.MoveNext() ? sourceFiles.Current : null);
+        }
+
+        /// <summary>The source file converted for this request, or null when there are no more.</summary>
+        public Task<object?> TakeNext()
+        {
+            var next = _next ?? throw new InvalidOperationException("No source file is being converted");
+            _next = null;
+            return next;
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                // a conversion under way finishes before the solution it reads is let go
+                _next?.Wait();
+            }
+            catch (Exception)
+            {
+                // the client heard of it, or gave up on the parse
+            }
+            _sourceFiles?.Dispose();
+            _globalJsonGuard.Dispose();
+        }
     }
 
     /// <summary>
@@ -550,11 +716,23 @@ public class RewriteRpcServer
     /// <summary>
     /// Resolves a coordinate to assembly paths: a null version names a BCL assembly in this
     /// runtime's shared framework directory; otherwise the NuGet package's compile assemblies
-    /// for the target framework (<see cref="PackageCompileAssets"/>). References are always the
-    /// shared framework.
+    /// for the target framework (<see cref="PackageCompileAssets"/>), with this runtime's shared
+    /// framework as references. A null version with an assembly's path names an assembly of
+    /// another framework, such as a targeting pack's, which resolves against the assemblies beside it.
     /// </summary>
     private static (List<string> Own, List<string> References) ResolveDependency(DependencyRequest request)
     {
+        if (request.Version == null && Path.IsPathRooted(request.Id))
+        {
+            // This runtime's assemblies would hide the framework's of the same identity, such as
+            // a net10.0 System.Runtime or a .NET Framework mscorlib.
+            if (!File.Exists(request.Id))
+            {
+                throw new FileNotFoundException($"Assembly '{request.Id}' not found", request.Id);
+            }
+            return ([request.Id], Directory.GetFiles(Path.GetDirectoryName(request.Id)!, "*.dll").ToList());
+        }
+
         var bclDir = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         var bcl = Directory.GetFiles(bclDir, "*.dll").ToList();
         if (request.Version == null)
@@ -677,9 +855,10 @@ public class RewriteRpcServer
         var refHighWater = _localRefs.HighWater;
         _lastTransfer = new Transfer(id, refHighWater);
 
-        // On the thread pool because the drain blocks whenever the channel is full, and the
-        // thread that has to drain it is the one serving the next GetObject.
-        _ = Task.Run(() =>
+        // On a thread of its own because the drain blocks whenever the channel is full, and the
+        // thread that has to drain it is the one serving the next GetObject. Its deep stack is the
+        // one a deeply nested expression takes to send.
+        OnDeepStack(() =>
         {
             var sendQueue = new RpcSendQueue(
                 BatchSize,
@@ -2142,6 +2321,12 @@ public class RewriteRpcServer
 
     private void ClearLocalState()
     {
+        foreach (var id in _parses.Keys)
+        {
+            if (_parses.TryRemove(id, out var parse))
+                parse.Dispose();
+        }
+        _streamedParses = 0;
         _localObjects.Clear();
         _remoteObjects.Clear();
         _localRefs.Clear();
@@ -2480,11 +2665,27 @@ public class ParseSolutionRequest
     public string Path { get; set; } = "";
     public string RootDir { get; set; } = "";
     public Dictionary<string, object>? Options { get; set; }
+
+    /// <summary>
+    /// Whether the response holds the project files alone, and each source file follows from
+    /// <see cref="RewriteRpcServer.ParseSolutionNext"/>, parsed as it is asked for. A server that predates it
+    /// answers with every file, as it does when this is false.
+    /// </summary>
+    public bool Stream { get; set; }
+}
+
+public class ParseSolutionNextRequest
+{
+    /// <summary>The parse to continue, as <see cref="ParseSolutionResponse.Next"/> names it.</summary>
+    public string Id { get; set; } = "";
 }
 
 public class DependencyRequest
 {
-    /// <summary>NuGet package id, or a BCL assembly name when <see cref="Version"/> is null.</summary>
+    /// <summary>
+    /// NuGet package id, or a BCL assembly name when <see cref="Version"/> is null. With a null
+    /// version it may instead be an assembly's path, which is enumerated against the assemblies beside it.
+    /// </summary>
     public string Id { get; set; } = "";
 
     /// <summary>Package version; null names a BCL assembly in the runtime's shared framework.</summary>
@@ -2500,6 +2701,12 @@ public class ParseSolutionResponse
 
     /// <summary>Milliseconds spent restoring NuGet dependencies for this entry path.</summary>
     public long RestoreTimeMs { get; set; }
+
+    /// <summary>
+    /// The parse to ask <see cref="RewriteRpcServer.ParseSolutionNext"/> for more files of, or null when this
+    /// response ends it. Null is left out of the response, so a client that predates it reads the same response.
+    /// </summary>
+    public string? Next { get; set; }
 }
 
 public class ParseSolutionResponseItem
