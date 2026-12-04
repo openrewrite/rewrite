@@ -83,6 +83,60 @@ class RegistryProxyTest {
     }
 
     @Test
+    void yarnBerryBindsItsOwnVariable() {
+        BindableSender sender = new BindableSender();
+        regenerate("yarn4", sender, Map.of("YARN_HTTPS_PROXY", "http://127.0.0.1:3128", "NO_PROXY", "registry.invalid"),
+                "https://registry.invalid/");
+        assertThat(sender.routes).isNotEmpty().allSatisfy(route ->
+                assertThat(((InetSocketAddress) route.address()).getPort()).isEqualTo(3128));
+    }
+
+    @Test
+    void yarnBerryIgnoresTheStandardVariables() {
+        BindableSender sender = new BindableSender();
+        regenerate("yarn4", sender, WORKER, "https://registry.invalid/");
+        assertThat(sender.urls).isNotEmpty();
+        assertThat(sender.routes).isEmpty();
+    }
+
+    @Test
+    void yarnBerrySenderThatCannotBindIsRefusedBeforeAnyRequest() {
+        AtomicInteger sent = new AtomicInteger();
+        Result result = regenerate("yarn4", r -> {
+            sent.incrementAndGet();
+            throw new IllegalStateException("a direct request escaped the proxy");
+        }, Map.of("YARN_HTTPS_PROXY", "http://127.0.0.1:3128"), "https://registry.invalid/");
+        assertThat(sent).hasValue(0);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getErrorMessage()).contains("withProxySelector").doesNotContain("3128");
+    }
+
+    @Test
+    void yarnBerryStillRefusesPerHostNetworkSettings() {
+        AtomicInteger sent = new AtomicInteger();
+        Request request = Request.builder()
+                .packageJson("{\"name\":\"proxy-control\",\"version\":\"1.0.0\",\"dependencies\":{\"@proxy-control/synthetic\":\"1.0.0\"}}")
+                .packageJsonPath(Paths.get("package.json"))
+                .packageManagerFile(Paths.get(".yarnrc.yml"), "npmRegistryServer: https://registry.invalid/\n" +
+                                                              "networkSettings:\n  \"registry.invalid\":\n    httpsProxy: \"http://127.0.0.1:3128\"\n")
+                .lock("__metadata:\n  version: 8\n  cacheKey: 10c0\n").build();
+        Environment environment = new Environment() {
+            public String getenv(String name) { return null; }
+            public Path userHome() { return Paths.get("/nonexistent-registry-proxy-test"); }
+            public String osName() { return "Linux"; }
+        };
+        HostInputs host = HostInputs.builder().now(Instant.EPOCH).system(environment)
+                .packageManager(PackageManager.YarnBerry).packageManagerVersion("4.17.0").build();
+        Result result = YarnBerryInputs.PORT.regenerate(LockDirectory.of(request), host, new NpmRegistryClient(r -> {
+            sent.incrementAndGet();
+            throw new IllegalStateException("a direct request escaped the network policy");
+        }));
+        assertThat(sent).hasValue(0);
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getErrorMessage()).contains("network policy").doesNotContain("3128");
+    }
+
+    @Test
     void aProjectCannotExpandTheHostsProxyVariables() {
         BindableSender sender = new BindableSender();
         // Releases from 11.5.3 leave such a registry out whatever the environment holds, which would hide an expansion.
@@ -192,10 +246,11 @@ class RegistryProxyTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"})
-    void certificateVariablesAloneDoNotRefuse(String variable) {
+    @CsvSource({"yarn1,NODE_EXTRA_CA_CERTS", "yarn1,SSL_CERT_FILE", "yarn1,SSL_CERT_DIR",
+            "yarn4,NODE_EXTRA_CA_CERTS", "yarn4,SSL_CERT_FILE", "yarn4,SSL_CERT_DIR"})
+    void certificateVariablesAloneDoNotRefuse(String manager, String variable) {
         BindableSender sender = new BindableSender();
-        Result result = regenerate("yarn1", sender, Map.of(variable, "/nonexistent-synthetic-ca.pem"),
+        Result result = regenerate(manager, sender, Map.of(variable, "/nonexistent-synthetic-ca.pem"),
                 "https://registry.invalid/");
         assertThat(sender.urls).isNotEmpty();
         assertThat(result.getErrorMessage()).doesNotContain("network policy");

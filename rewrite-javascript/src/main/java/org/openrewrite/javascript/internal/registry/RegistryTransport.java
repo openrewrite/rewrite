@@ -151,6 +151,16 @@ public final class RegistryTransport {
                 httpsFromEnvironment ? noProxy : null, false);
     }
 
+    /**
+     * Yarn Berry reads neither {@code HTTP_PROXY} nor {@code NO_PROXY}: only {@code httpProxy} and
+     * {@code httpsProxy}, each for its own scheme, with no fallback and no bypass list.
+     */
+    public static RegistryTransport yarnBerry(Map<String, ?> settings) {
+        String http = text(settings.get("httpProxy"));
+        String https = text(settings.get("httpsProxy"));
+        return http == null && https == null ? DEFAULT : new RegistryTransport(http, https, null, null, false);
+    }
+
     public static RegistryTransport pnpm(Map<String, ?> config, Map<String, String> env) {
         // PnpmOptions passes only explicitly configured fetchTimeout, after release/source filtering.
         if (config.containsKey("fetchTimeout") && config.get("fetchTimeout") != null) {

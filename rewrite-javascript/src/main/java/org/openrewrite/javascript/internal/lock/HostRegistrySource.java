@@ -23,7 +23,6 @@ import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
 import org.openrewrite.javascript.internal.registry.RegistryTransport;
 
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.BiFunction;
@@ -41,20 +40,11 @@ final class HostRegistrySource implements RegistrySource {
     private final NpmRegistryClient client;
     private final Map<String, String> hostNetwork;
     private final Map<String, String> proxyEnvironment;
-    // null where the manager's proxy settings are not routed, which refuses them
-    private final @Nullable BiFunction<Map<String, ?>, Map<String, String>, RegistryTransport> routes;
-
-    HostRegistrySource(NodeRegistries registries, NpmRegistryClient client) {
-        this(registries, client, Collections.emptyMap());
-    }
-
-    HostRegistrySource(NodeRegistries registries, NpmRegistryClient client, Map<String, String> hostNetwork) {
-        this(registries, client, hostNetwork, Collections.emptyMap(), null);
-    }
+    private final BiFunction<Map<String, ?>, Map<String, String>, RegistryTransport> routes;
 
     HostRegistrySource(NodeRegistries registries, NpmRegistryClient client, Map<String, String> hostNetwork,
                        Map<String, String> proxyEnvironment,
-                       @Nullable BiFunction<Map<String, ?>, Map<String, String>, RegistryTransport> routes) {
+                       BiFunction<Map<String, ?>, Map<String, String>, RegistryTransport> routes) {
         this.registries = registries;
         this.client = client;
         this.hostNetwork = hostNetwork;
@@ -64,10 +54,6 @@ final class HostRegistrySource implements RegistrySource {
 
     @Override
     public RegistrySource withNetworkSettings(String manager, Map<String, ?> settings) {
-        if (routes == null) {
-            NetworkPolicy.requireDirect(manager, settings);
-            return this;
-        }
         Map<String, Object> unrouted = new LinkedHashMap<>(settings);
         unrouted.keySet().removeAll(Arrays.asList("proxy", "https-proxy", "httpProxy", "httpsProxy"));
         NetworkPolicy.requireDirect(manager, unrouted);

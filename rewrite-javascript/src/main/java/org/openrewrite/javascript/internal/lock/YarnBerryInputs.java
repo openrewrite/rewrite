@@ -22,8 +22,10 @@ import org.openrewrite.javascript.internal.lock.berry.Configuration;
 import org.openrewrite.javascript.internal.lock.berry.YarnBerryLockRegenerator;
 import org.openrewrite.javascript.internal.lock.berry.YarnBerryLockRegenerator.Inputs;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
+import org.openrewrite.javascript.internal.registry.RegistryTransport;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -74,8 +76,7 @@ final class YarnBerryInputs implements Port {
     @Override
     public Result regenerate(LockDirectory dir, HostInputs host, NpmRegistryClient client) {
         return new YarnBerryLockRegenerator(from(dir, host), new HostRegistrySource(host.transport(), client,
-                NetworkPolicy.environment(host.getSystem(),
-                        "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR")))
+                Collections.emptyMap(), Collections.emptyMap(), (settings, env) -> RegistryTransport.yarnBerry(settings)))
                 .regenerate();
     }
 
