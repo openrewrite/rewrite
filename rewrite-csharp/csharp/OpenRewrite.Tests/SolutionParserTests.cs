@@ -814,6 +814,57 @@ public class SolutionParserTests : IDisposable
         AssertWidgetExtends("Newtonsoft.Json.JsonException", Assert.IsType<CompilationUnit>(Assert.Single(results)));
     }
 
+    [Theory]
+    [InlineData("%OPENREWRITE_TEST_UNSET_FEED%", " protocolVersion=\"3\"")]
+    [InlineData("%OPENREWRITE_TEST_UNSET_FEED%", "")]
+    [InlineData("local-feed", " protocolVersion=\"3\"")]
+    public async Task LocalSourceNuGetCannotReadDoesNotStopTheRestore(string source, string protocol)
+    {
+        Directory.CreateDirectory(Path.Combine(_tempDir, "local-feed"));
+        WriteFile("NuGet.Config", $$"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <configuration>
+              <packageSources>
+                <clear />
+                <add key="nuget.org" value="https://api.nuget.org/v3/index.json" protocolVersion="3" />
+                <add key="private" value="{{source}}"{{protocol}} />
+              </packageSources>
+              <packageSourceMapping>
+                <packageSource key="nuget.org">
+                  <package pattern="*" />
+                </packageSource>
+                <packageSource key="private">
+                  <package pattern="Private.*" />
+                </packageSource>
+              </packageSourceMapping>
+            </configuration>
+            """);
+        WriteFile("src/App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+                <PackageReference Include="Private.Sdk" Version="[1.0.0]" />
+              </ItemGroup>
+            </Project>
+            """);
+        WriteFile("src/App/Widget.cs", "class Widget : Newtonsoft.Json.JsonException { }\n");
+        var sln = WriteFile("Test.slnx", """
+            <Solution>
+              <Project Path="src/App/App.csproj" />
+            </Solution>
+            """);
+
+        var parser = new SolutionParser();
+        var solution = await parser.LoadAsync(sln);
+
+        var app = Path.Combine(_tempDir, "src", "App", "App.csproj");
+        var results = parser.ParseProject(solution, app, _tempDir);
+        AssertWidgetExtends("Newtonsoft.Json.JsonException", Assert.IsType<CompilationUnit>(Assert.Single(results)));
+    }
+
     [Fact]
     public async Task ParseSolutionFile()
     {
