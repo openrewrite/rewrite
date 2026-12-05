@@ -1194,6 +1194,17 @@ describe('AddImport visitor', () => {
                     import {a} from 'm';
                     import {b} from 'm';
                     `
+                ),
+                typescript(
+                    `
+                    // @ts-ignore
+                    import {a} from 'm';
+                    `,
+                    `
+                    // @ts-ignore
+                    import {a} from 'm';
+                    import {b} from 'm';
+                    `
                 )
             );
         });
