@@ -11,7 +11,11 @@ class Probe {
     // upper bound; the binding is where that type is observable.
     void caught() {
         try {
-            throw new FirstFailure();
+            if (aTop == null) {
+                throw new FirstFailure();
+            } else {
+                throw new SecondFailure();
+            }
         } catch (FirstFailure | SecondFailure either) {
             var fromUnion = either;
         }

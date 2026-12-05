@@ -292,9 +292,9 @@ manufactured divergences would manufacture them here too.
 
 | | |
 |---|---|
-| Sources | 23 |
+| Sources | 24 |
 | Facts that differ | 3 — assignability 2, identity 1 |
-| Sources that agree completely | 20 of 23 |
+| Sources that agree completely | 22 of 24 |
 | Capabilities covered | 35 of 35 |
 | Oracle | `javax.lang.model.util.Types` through a `JavacTask`, in the same process |
 

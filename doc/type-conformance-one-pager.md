@@ -11,7 +11,7 @@ I took six of the languages — Go, Kotlin, C#, TypeScript, Python, Scala — an
 same questions each one's own compiler answers. 227 source files. Java went through the same harness
 as a control.
 
-Java against `javac`: **3 disagreements across 23 files.** The other six: **61 to 383 each.**
+Java against `javac`: **3 disagreements across 24 files.** The other six: **61 to 383 each.**
 
 And the six are the easy ones. They all have nominal types, interfaces and generics, which is what
 Java's model was built around. COBOL has PICTURE clauses, packed decimal, and fields aliased over
