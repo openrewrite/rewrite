@@ -44,11 +44,6 @@ public class CoalesceProperties extends Recipe {
             required = false)
     @Nullable List<String> applyTo;
 
-    @Deprecated
-    public CoalesceProperties() {
-        this(null, null);
-    }
-
     @JsonCreator
     public CoalesceProperties(@Nullable final List<String> exclusions, @Nullable final List<String> applyTo) {
         this.exclusions = exclusions == null ? emptyList() : exclusions;

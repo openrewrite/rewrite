@@ -75,7 +75,7 @@ public class LambdaTest implements RewriteTest {
           ruby(source, spec -> spec.afterRecipe(cu -> new RubyVisitor<Integer>() {
               @Override
               public J visitLambda(J.Lambda lambda, Integer p) {
-                  assertThat(lambda.getParameters().getPadding().getParams())
+                  assertThat(lambda.getParameters().getPadding().getParameters())
                     .filteredOn(parameter -> parameter.getMarkers().findFirst(Semicolon.class).isPresent())
                     .hasSize(1);
                   return super.visitLambda(lambda, p);
