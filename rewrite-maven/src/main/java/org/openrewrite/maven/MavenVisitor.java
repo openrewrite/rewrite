@@ -50,7 +50,7 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
     static final XPathMatcher PROJECT_MATCHER = new XPathMatcher("/project");
 
     // there are several implicitly defined version properties that we should never attempt to update
-    private static final Set<String> IMPLICITLY_DEFINED_VERSION_PROPERTIES = new HashSet<>(Arrays.asList(
+    static final Set<String> IMPLICITLY_DEFINED_VERSION_PROPERTIES = new HashSet<>(Arrays.asList(
             "${version}",
             "${project.version}",
             "${pom.version}",

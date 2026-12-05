@@ -284,20 +284,22 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
             private List<ResolvedDependency> existingOldDirectDependencies = new ArrayList<>();
             private final boolean configuredToOverrideManagedVersion = overrideManagedVersion != null && overrideManagedVersion; // False by default
             private final boolean configuredToChangeManagedDependency = changeManagedDependency == null || changeManagedDependency;  // True by default
+            // Old coordinates of the versionless dependencies changed in this pom, with the version their renamed
+            // managed entry gets, or null when that entry keeps its version
+            private final Map<GroupArtifact, @Nullable String> renamedVersionlessDependencies = new HashMap<>();
+            private final ChangeManagedDependencyGroupIdAndArtifactId managedDependencyChange =
+                    new ChangeManagedDependencyGroupIdAndArtifactId(oldGroupId, oldArtifactId, newGroupId, newArtifactId, newVersion, versionPattern);
 
             @Override
             public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
+                renamedVersionlessDependencies.clear();
                 if (dedupeEnabled) {
                     existingNewDirectDependencies = directDependencies(effectiveNewGroupId, effectiveNewArtifactId);
                     existingOldDirectDependencies = directDependencies(oldGroupId, oldArtifactId);
                 }
                 safeVersionPlaceholdersToChange = getSafeVersionPlaceholdersToChange(oldGroupId, oldArtifactId, ctx);
                 if (configuredToChangeManagedDependency) {
-                    doAfterVisit(new ChangeManagedDependencyGroupIdAndArtifactId(
-                            oldGroupId, oldArtifactId,
-                            newGroupId,
-                            newArtifactId,
-                            newVersion, versionPattern).getVisitor());
+                    doAfterVisit(managedDependencyChange.getVisitor());
                 }
                 // Without a direct dependency on the old coordinates the new ones are only reachable
                 // transitively, so excluding them could strip something the excluding dependency needs.
@@ -335,7 +337,35 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                         }
                     });
                 }
-                return super.visitDocument(document, ctx);
+                Xml.Document d = (Xml.Document) super.visitDocument(document, ctx);
+                // This pom's marker holds its local parents as they were parsed, so the model update would resolve
+                // a renamed versionless dependency against the old management of a parent and find no version for it
+                MavenResolutionResult mrr = getResolutionResult();
+                MavenResolutionResult parent = parentWithRenamedManagement(mrr);
+                if (parent != null) {
+                    d = d.withMarkers(d.getMarkers().computeByType(mrr, (original, ignored) -> mrr.withParent(parent)));
+                    maybeUpdateModel();
+                }
+                return d;
+            }
+
+            // The local parent as ChangeManagedDependencyGroupIdAndArtifactId leaves it once it changed the entries
+            // managing this pom's renamed versionless dependencies, or null when no local parent manages them
+            private @Nullable MavenResolutionResult parentWithRenamedManagement(MavenResolutionResult mrr) {
+                MavenResolutionResult parent = mrr.getParent();
+                if (renamedVersionlessDependencies.isEmpty() || parent == null || !mrr.parentPomIsProjectPom()) {
+                    return null;
+                }
+                MavenResolutionResult grandparent = parentWithRenamedManagement(parent);
+                if (grandparent != null) {
+                    parent = parent.withParent(grandparent);
+                }
+                ResolvedPom parentPom = parent.getPom();
+                Pom changed = managedDependencyChange.withChangedManagement(parentPom, renamedVersionlessDependencies);
+                if (changed == parentPom.getRequested()) {
+                    return grandparent == null ? null : parent;
+                }
+                return parent.withPom(parentPom.withRequested(changed));
             }
 
             @Override
@@ -381,6 +411,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 boolean isPluginDependency = isPluginDependencyTag(oldGroupId, oldArtifactId);
                 boolean isAnnotationProcessorPath = isAnnotationProcessorPathTag(oldGroupId, oldArtifactId);
                 boolean deferUpdate = false;
+                String renamedManagedVersion = null;
                 if (isOldDependencyTag || isPluginDependency || isAnnotationProcessorPath || isSurvivingNewDependencyTag) {
                     if (newVersion != null) {
                         String currentVersionValue = t.getChildValue("version").orElse(null);
@@ -406,6 +437,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                     if (newVersion != null) {
                         try {
                             String resolvedNewVersion = resolveSemverVersion(ctx, groupId, artifactId, currentVersion);
+                            renamedManagedVersion = resolvedNewVersion;
                             Optional<Xml.Tag> scopeTag = t.getChild("scope");
                             Scope scope = scopeTag.map(xml -> Scope.fromName(xml.getValue().orElse("compile"))).orElse(Scope.Compile);
                             Optional<Xml.Tag> versionTag = t.getChild("version");
@@ -445,6 +477,12 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
 
                     if (t != tag && !deferUpdate) {
                         maybeUpdateModel();
+                    }
+                    if (t != tag && isOldDependencyTag && configuredToChangeManagedDependency && !t.getChild("version").isPresent()) {
+                        ResolvedPom pom = getResolutionResult().getPom();
+                        renamedVersionlessDependencies.put(new GroupArtifact(
+                                pom.getValue(tag.getChildValue("groupId").orElse(null)),
+                                requireNonNull(pom.getValue(tag.getChildValue("artifactId").orElse(null)))), renamedManagedVersion);
                     }
                 }
 
