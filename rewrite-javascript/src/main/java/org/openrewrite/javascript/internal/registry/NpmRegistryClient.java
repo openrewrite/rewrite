@@ -56,6 +56,15 @@ public class NpmRegistryClient {
     }
 
     /**
+     * Whether the injected sender declares that it already applies the host's proxy and certificate variables
+     * ({@link HttpSender#appliesEnvironmentProxy()}). A manager-configured route it must still bind explicitly,
+     * through {@link RegistryTransport}.
+     */
+    public boolean sendsThroughHostNetwork() {
+        return httpSender.appliesEnvironmentProxy();
+    }
+
+    /**
      * A transport-bound client with its own credential and response caches. No response fetched on another route
      * can satisfy a request on this route, including one whose configuration must be refused.
      */
