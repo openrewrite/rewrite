@@ -1038,7 +1038,7 @@ export class AddImport<P> extends JavaScriptVisitor<P> {
 
             if (statement?.kind === JS.Kind.Import) {
                 const jsImport = statement as JS.Import;
-                if (!acceptsNamedMember(jsImport, this.module, this.typeOnly, this.attributes)) {
+                if (!acceptsNamedMember(compilationUnit, jsImport, this.module, this.typeOnly, this.attributes)) {
                     continue;
                 }
                 const importClause = jsImport.importClause!;
@@ -2224,6 +2224,7 @@ function importedModule(jsImport: JS.Import): string | undefined {
  * rather than adding a statement.
  */
 function acceptsNamedMember(
+    cu: JS.CompilationUnit,
     jsImport: JS.Import,
     module: string,
     typeOnly: boolean,
@@ -2232,13 +2233,27 @@ function acceptsNamedMember(
     const clause = jsImport.importClause;
     const specifier = jsImport.moduleSpecifier?.element;
     if (!clause || clause.typeOnly !== typeOnly || specifier?.kind !== J.Kind.Literal ||
-        !sameModule(moduleNameOf(specifier as J.Literal), module) || !sameAttributes(jsImport.attributes, attributes)) {
+        !sameModule(moduleNameOf(specifier as J.Literal), module) || !sameAttributes(jsImport.attributes, attributes) ||
+        errorsSuppressed(cu, jsImport)) {
         return false;
     }
     if (clause.typeOnly && clause.name !== undefined) {
         return false;
     }
     return clause.namedBindings ? clause.namedBindings.kind === JS.Kind.NamedImports : clause.name !== undefined;
+}
+
+/**
+ * Whether a `// @ts-ignore` or `// @ts-expect-error` comment sits above `jsImport`. The directive
+ * hides the errors of the statement below it, so a member joined into that statement would have its
+ * errors hidden too, such as the module not exporting it. The comments above the first statement
+ * belong to the prefix of `cu`.
+ */
+function errorsSuppressed(cu: JS.CompilationUnit, jsImport: JS.Import): boolean {
+    const comments = cu.statements[0]?.element === jsImport ?
+        [...cu.prefix.comments, ...jsImport.prefix.comments] : jsImport.prefix.comments;
+    return comments.some(comment => comment.kind === J.Kind.TextComment &&
+        /^\s*\*?\s*@ts-(ignore|expect-error)\b/.test((comment as TextComment).text));
 }
 
 /**
@@ -2508,7 +2523,7 @@ function replacesStatement(
     const shape = bindingShape(to.member);
     return shape !== bindingShape(from.member) || (shape === "named" && cu.statements.some(s =>
         s.element !== jsImport && s.element?.kind === JS.Kind.Import &&
-        acceptsNamedMember(s.element as JS.Import, to.module, typeOnly, jsImport.attributes)));
+        acceptsNamedMember(cu, s.element as JS.Import, to.module, typeOnly, jsImport.attributes)));
 }
 
 const esmStyle = {default: ImportStyle.ES6Default, namespace: ImportStyle.ES6Namespace, named: ImportStyle.ES6Named};
