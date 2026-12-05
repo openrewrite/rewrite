@@ -792,7 +792,7 @@ public static class NuGetResolver
                 return null;
             }
 
-            var dgSpec = WithoutUnresolvedPlatforms(DependencyGraphSpec.Load(outputPath));
+            var dgSpec = WithoutUnreadableFrameworks(WithoutUnresolvedPlatforms(DependencyGraphSpec.Load(outputPath)));
             return netCoreAppMaximum == null ? dgSpec : WithoutFrameworksNewerThan(dgSpec, netCoreAppMaximum);
         }
         catch (Exception ex)
@@ -914,6 +914,24 @@ public static class NuGetResolver
             if (unresolved.Count > 0)
                 Log.Debug("NuGetResolver: not restoring {Frameworks} of {Project}: no installed workload provides the platform",
                     string.Join(", ", unresolved.Select(f => f.TargetAlias)), spec.FilePath);
+        }
+        return dgSpec;
+    }
+
+    /// <summary>
+    /// Leaves out the target frameworks NuGet can't read, as a test fixture's <c>unknown</c> or a template's
+    /// <c>${CSHARP_APPLICATION_VERSION}</c> that its own build fills in. Restore refuses a graph holding one, and with
+    /// it every other project of the graph.
+    /// </summary>
+    private static DependencyGraphSpec WithoutUnreadableFrameworks(DependencyGraphSpec dgSpec)
+    {
+        foreach (var spec in dgSpec.Projects)
+        {
+            var unreadable = spec.TargetFrameworks.Where(tf => tf.FrameworkName.IsUnsupported).ToList();
+            RemoveTargetFrameworks(spec, unreadable);
+            if (unreadable.Count > 0)
+                Log.Debug("NuGetResolver: not restoring {Frameworks} of {Project}: NuGet does not read them as frameworks",
+                    string.Join(", ", unreadable.Select(f => f.TargetAlias)), spec.FilePath);
         }
         return dgSpec;
     }

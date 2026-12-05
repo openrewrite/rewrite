@@ -754,6 +754,66 @@ public class SolutionParserTests : IDisposable
         Assert.Equal(supertype, Assert.IsType<OpenRewrite.Java.JavaType.Class>(type.Supertype).FullyQualifiedName);
     }
 
+    [Theory]
+    // A test fixture that is never built, like sonar-fxcop's TestLibNoName.csproj.
+    [InlineData("unknown")]
+    // A template its own build fills in, like gdal's swig/csharp/exe_template.csproj.
+    [InlineData("${CSHARP_APPLICATION_VERSION}")]
+    public async Task ProjectWhoseFrameworkNuGetCannotReadIsParsed(string framework)
+    {
+        var csproj = WriteFile("Fixture.csproj", $$"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>{{framework}}</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """);
+        WriteFile("Widget.cs", "class Widget { }\n");
+
+        var parser = new SolutionParser();
+        var solution = await parser.LoadAsync(csproj);
+
+        var results = parser.ParseProject(solution, csproj, _tempDir);
+        var cu = Assert.IsType<CompilationUnit>(Assert.Single(results));
+        Assert.Equal("class Widget { }\n", new CSharpPrinter<int>().Print(cu));
+    }
+
+    [Fact]
+    public async Task ProjectWhoseFrameworkNuGetCannotReadDoesNotStopTheSolutionsRestore()
+    {
+        WriteFile("src/Fixture/Fixture.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>unknown</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """);
+        WriteFile("src/App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+              </ItemGroup>
+            </Project>
+            """);
+        WriteFile("src/App/Widget.cs", "class Widget : Newtonsoft.Json.JsonException { }\n");
+        var sln = WriteFile("Test.slnx", """
+            <Solution>
+              <Project Path="src/Fixture/Fixture.csproj" />
+              <Project Path="src/App/App.csproj" />
+            </Solution>
+            """);
+
+        var parser = new SolutionParser();
+        var solution = await parser.LoadAsync(sln);
+
+        var app = Path.Combine(_tempDir, "src", "App", "App.csproj");
+        var results = parser.ParseProject(solution, app, _tempDir);
+        AssertWidgetExtends("Newtonsoft.Json.JsonException", Assert.IsType<CompilationUnit>(Assert.Single(results)));
+    }
+
     [Fact]
     public async Task ParseSolutionFile()
     {
