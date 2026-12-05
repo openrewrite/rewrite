@@ -569,6 +569,30 @@ public class SolutionParserTests : IDisposable
         AssertWidgetExtendsException(Assert.IsType<CompilationUnit>(Assert.Single(results)));
     }
 
+    [Fact]
+    public async Task ProjectWhoseTargetFrameworkEvaluatesEmptyIsParsed()
+    {
+        // As a project reads whose target framework only its own build sets, or a test fixture that is never built.
+        var csproj = WriteFile("Hook.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>$(HookTargetFramework)</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """);
+        WriteFile("Widget.cs", "class Widget { }\n");
+
+        var parser = new SolutionParser();
+        var solution = await parser.LoadAsync(csproj);
+
+        var results = parser.ParseProject(solution, csproj, _tempDir);
+        var cu = Assert.IsType<CompilationUnit>(Assert.Single(results));
+        Assert.Equal("class Widget { }\n", new CSharpPrinter<int>().Print(cu));
+        var marker = cu.Markers.FindFirst<CSharpLanguageVersion>();
+        Assert.NotNull(marker);
+        Assert.False(marker.IsTargetFrameworkCoverageComplete);
+    }
+
     [Theory]
     [InlineData("TargetFramework", "net99.0")]
     [InlineData("TargetFrameworks", "net99.0")]
