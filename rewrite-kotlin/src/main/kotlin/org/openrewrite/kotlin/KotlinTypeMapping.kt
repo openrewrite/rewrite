@@ -257,11 +257,25 @@ class KotlinTypeMapping @JvmOverloads constructor(
         }
     }
 
+    /**
+     * The class named by an import such as `import a.b.Outer.Nested`, which resolves
+     * with `Outer` as its parent class just like an import of a member of `Outer` does.
+     */
+    fun nestedClassImportId(import: FirImport): ClassId? {
+        if (import.isAllUnder) {
+            return null
+        }
+        val parent = (import as? FirResolvedImport)?.resolvedParentClassId ?: return null
+        val name = import.importedName ?: return null
+        return parent.createNestedClassId(name).takeIf { it.toSymbol(firSession) != null }
+    }
+
     @OptIn(SymbolInternals::class)
     private fun resolveImport(type: FirImport, signature: String): JavaType? {
         if (type.importedFqName == null || type.importedFqName!!.isOneSegmentFQN()) {
             return null
         }
+        nestedClassImportId(type)?.let { return type(it, null) }
 
         // If the top-level symbol is not resolvable, synthesize a canonical
         // Class for the import's signature and populate its owningClass from

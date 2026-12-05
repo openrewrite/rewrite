@@ -339,6 +339,25 @@ class RemoveImportTest implements RewriteTest {
         );
     }
 
+    @Issue("https://github.com/openrewrite/rewrite/issues/10198")
+    @Test
+    void keepNestedTypeImportWhenRemovingOuterType() {
+        rewriteRun(
+          spec -> spec.recipe(removeTypeImportRecipe("java.util.AbstractMap")),
+          kotlin(
+            """
+              import java.util.AbstractMap
+              import java.util.AbstractMap.SimpleEntry
+
+              class A {
+                  val m: AbstractMap<String, String>? = null
+                  val e = SimpleEntry("a", "b")
+              }
+              """
+          )
+        );
+    }
+
     @Test
     void keepUsedNestedTypeImport() {
         rewriteRun(
