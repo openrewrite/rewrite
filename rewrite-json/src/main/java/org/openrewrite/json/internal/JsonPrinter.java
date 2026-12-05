@@ -57,6 +57,14 @@ public class JsonPrinter<P> extends JsonVisitor<PrintOutputCapture<P>> {
     }
 
     @Override
+    public Json visitLines(Json.Lines lines, PrintOutputCapture<P> p) {
+        beforeSyntax(lines, p);
+        visitRightPadded(lines.getPadding().getRecords(), "", p);
+        afterSyntax(lines, p);
+        return lines;
+    }
+
+    @Override
     public Json visitIdentifier(Json.Identifier ident, PrintOutputCapture<P> p) {
         beforeSyntax(ident, p);
         p.append(ident.getName());
