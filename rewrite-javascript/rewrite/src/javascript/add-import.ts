@@ -2232,13 +2232,24 @@ function acceptsNamedMember(
     const clause = jsImport.importClause;
     const specifier = jsImport.moduleSpecifier?.element;
     if (!clause || clause.typeOnly !== typeOnly || specifier?.kind !== J.Kind.Literal ||
-        !sameModule(moduleNameOf(specifier as J.Literal), module) || !sameAttributes(jsImport.attributes, attributes)) {
+        !sameModule(moduleNameOf(specifier as J.Literal), module) || !sameAttributes(jsImport.attributes, attributes) ||
+        errorsSuppressed(jsImport)) {
         return false;
     }
     if (clause.typeOnly && clause.name !== undefined) {
         return false;
     }
     return clause.namedBindings ? clause.namedBindings.kind === JS.Kind.NamedImports : clause.name !== undefined;
+}
+
+/**
+ * Whether a `// @ts-ignore` or `// @ts-expect-error` comment sits above `jsImport`. The directive
+ * hides the errors of the statement below it, so a member joined into that statement would have its
+ * errors hidden too, such as the module not exporting it.
+ */
+function errorsSuppressed(jsImport: JS.Import): boolean {
+    return jsImport.prefix.comments.some(comment => comment.kind === J.Kind.TextComment &&
+        /^\s*\*?\s*@ts-(ignore|expect-error)\b/.test((comment as TextComment).text));
 }
 
 /**

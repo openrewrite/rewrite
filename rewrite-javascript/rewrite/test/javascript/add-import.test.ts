@@ -1162,6 +1162,41 @@ describe('AddImport visitor', () => {
                 )
             );
         });
+
+        test('should not merge into an import below a @ts-ignore or @ts-expect-error comment', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = fromVisitor(new AddImport({module: 'm', member: 'b', onlyIfReferenced: false}));
+
+            //language=typescript
+            await spec.rewriteRun(
+                typescript(
+                    `
+                    import {x} from 'n';
+                    // @ts-ignore
+                    import {a} from 'm';
+                    `,
+                    `
+                    import {x} from 'n';
+                    // @ts-ignore
+                    import {a} from 'm';
+                    import {b} from 'm';
+                    `
+                ),
+                typescript(
+                    `
+                    import {x} from 'n';
+                    /* @ts-expect-error */
+                    import {a} from 'm';
+                    `,
+                    `
+                    import {x} from 'n';
+                    /* @ts-expect-error */
+                    import {a} from 'm';
+                    import {b} from 'm';
+                    `
+                )
+            );
+        });
     });
 
     describe('CommonJS require detection', () => {
