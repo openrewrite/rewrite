@@ -16,6 +16,7 @@
 package org.openrewrite.xml.tree;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 import lombok.experimental.NonFinal;
@@ -26,6 +27,7 @@ import org.openrewrite.*;
 import org.openrewrite.internal.CommentService;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
+import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.internal.TreeShapeValidationService;
 import org.openrewrite.internal.WhitespaceValidationService;
 import org.openrewrite.marker.Markers;
@@ -35,13 +37,19 @@ import org.openrewrite.xml.internal.WithPrefix;
 import org.openrewrite.xml.internal.XmlPrinter;
 import org.openrewrite.xml.internal.XmlTreeShapeValidationService;
 import org.openrewrite.xml.internal.XmlWhitespaceValidationService;
+import org.openrewrite.xml.marker.HtmlBooleanAttribute;
+import org.openrewrite.xml.marker.HtmlImpliedClose;
+import org.openrewrite.xml.marker.HtmlUnquotedAttributeValue;
 import org.openrewrite.xml.service.XmlCommentService;
 
 import java.lang.ref.SoftReference;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -213,9 +221,94 @@ public interface Xml extends Tree {
         @Nullable
         XmlDecl xmlDecl;
 
+        /// Everything before the root element, in source order, JSP directives and scriptlets included.
         List<Misc> misc;
 
+        /// Always empty. JSP directives are kept in order with the rest of [#misc], and directives in an LST
+        /// serialized before that are appended to [#misc] on construction, which is where they printed.
+        @Getter(AccessLevel.NONE)
+        @With(AccessLevel.NONE)
+        @Deprecated
+        @ToBeRemoved(after = "2027-05-29", reason = "JSP directives are kept in `misc`; LST serialization formats " +
+                                                    "must retire the field's id when it goes")
         List<JspDirective> jspDirectives;
+
+        @JsonCreator
+        public Prolog(UUID id, String prefixUnsafe, Markers markers, @Nullable XmlDecl xmlDecl, List<Misc> misc,
+                      @Nullable List<JspDirective> jspDirectives) {
+            this.id = id;
+            this.prefixUnsafe = prefixUnsafe;
+            this.markers = markers;
+            this.xmlDecl = xmlDecl;
+            this.misc = misc == null || jspDirectives == null || jspDirectives.isEmpty() ? misc :
+                    withLegacyJspDirectives(misc, jspDirectives);
+            this.jspDirectives = emptyList();
+        }
+
+        private static List<Misc> withLegacyJspDirectives(List<Misc> misc, List<JspDirective> jspDirectives) {
+            List<Misc> folded = new ArrayList<>(misc);
+            for (JspDirective directive : jspDirectives) {
+                if (misc.stream().noneMatch(m -> m.getId().equals(directive.getId()))) {
+                    folded.add(directive);
+                }
+            }
+            return folded.size() == misc.size() ? misc : folded;
+        }
+
+        /// The JSP directives among [#misc].
+        @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+        public List<JspDirective> getJspDirectives() {
+            return misc.stream()
+                    .filter(JspDirective.class::isInstance)
+                    .map(JspDirective.class::cast)
+                    .collect(toList());
+        }
+
+        /// Sets the JSP directives among [#misc], matching them to the ones there by id. A directive whose id is
+        /// still in the list keeps its place, and one whose id is not is removed. New directives follow the last of
+        /// those kept, or take the place of the first directive if none is kept, or else follow the rest of [#misc].
+        public Prolog withJspDirectives(List<JspDirective> jspDirectives) {
+            Map<UUID, JspDirective> remaining = new LinkedHashMap<>();
+            for (JspDirective directive : jspDirectives) {
+                remaining.put(directive.getId(), directive);
+            }
+            List<Misc> replaced = new ArrayList<>(misc.size() + jspDirectives.size());
+            int insertAt = -1;
+            String removedLeadingPrefix = null;
+            for (Misc m : misc) {
+                Misc kept = m;
+                if (m instanceof JspDirective) {
+                    if (insertAt < 0) {
+                        insertAt = replaced.size();
+                    }
+                    kept = remaining.remove(m.getId());
+                    if (kept == null) {
+                        if (replaced.isEmpty() && removedLeadingPrefix == null) {
+                            removedLeadingPrefix = m.getPrefix();
+                        }
+                        continue;
+                    }
+                }
+                if (removedLeadingPrefix != null) {
+                    kept = (Misc) kept.withPrefix(removedLeadingPrefix);
+                    removedLeadingPrefix = null;
+                }
+                replaced.add(kept);
+                if (kept instanceof JspDirective) {
+                    insertAt = replaced.size();
+                }
+            }
+            List<Misc> added = new ArrayList<>(remaining.values());
+            if (removedLeadingPrefix != null && !added.isEmpty()) {
+                added.set(0, (Misc) added.get(0).withPrefix(removedLeadingPrefix));
+            }
+            replaced.addAll(insertAt < 0 ? replaced.size() : insertAt, added);
+            boolean unchanged = replaced.size() == misc.size();
+            for (int i = 0; unchanged && i < misc.size(); i++) {
+                unchanged = replaced.get(i) == misc.get(i);
+            }
+            return unchanged ? this : withMisc(replaced);
+        }
 
         @Override
         public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
@@ -341,6 +434,12 @@ public interface Xml extends Tree {
             if (this.name.equals(name)) {
                 return this;
             }
+            if (closing == null && content != null && !this.name.equalsIgnoreCase(name) &&
+                markers.findFirst(HtmlImpliedClose.class).isPresent()) {
+                // HTML lets the end tag be left off for the old element, which need not hold for the new one
+                return new Tag(id, prefixUnsafe, markers.removeByType(HtmlImpliedClose.class), name, attributes, content,
+                        new Closing(randomId(), "", Markers.EMPTY, name, ""), beforeTagDelimiterPrefix);
+            }
             return new Tag(id, prefixUnsafe, markers, name, attributes, content,
                     closing == null ? null : closing.withName(name),
                     beforeTagDelimiterPrefix);
@@ -450,7 +549,7 @@ public interface Xml extends Tree {
             Tag tag = new Tag(id, prefixUnsafe, markers, name, attributes, content, closing,
                     beforeTagDelimiterPrefix);
 
-            if (closing == null) {
+            if (closing == null && !markers.findFirst(HtmlImpliedClose.class).isPresent()) {
                 if (content != null && !content.isEmpty()) {
                     // TODO test this
                     String indentedClosingTagPrefix = prefixUnsafe.substring(Math.max(0, prefixUnsafe.lastIndexOf('\n')));
@@ -556,6 +655,15 @@ public interface Xml extends Tree {
         String beforeEquals;
         Value value;
 
+        public Attribute withValue(Value value) {
+            if (this.value == value) {
+                return this;
+            }
+            Markers m = markers != null && value != null && value.getValue() != null && !value.getValue().isEmpty() ?
+                    markers.removeByType(HtmlBooleanAttribute.class) : markers;
+            return new Attribute(id, prefixUnsafe, m, key, beforeEquals, value);
+        }
+
         @Override
         public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
             return v.visitAttribute(this, p);
@@ -587,6 +695,15 @@ public interface Xml extends Tree {
             Markers markers;
             Quote quote;
             String value;
+
+            public Value withValue(String value) {
+                if (Objects.equals(this.value, value)) {
+                    return this;
+                }
+                Markers m = markers != null && value != null && !HtmlUnquotedAttributeValue.canHold(value) ?
+                        markers.removeByType(HtmlUnquotedAttributeValue.class) : markers;
+                return new Value(id, prefixUnsafe, m, quote, value);
+            }
 
             @Override
             public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
@@ -842,7 +959,7 @@ public interface Xml extends Tree {
 
     @Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    class JspDirective implements Xml, Content {
+    class JspDirective implements Xml, Content, Misc {
         @EqualsAndHashCode.Include
         @With
         UUID id;
@@ -899,7 +1016,7 @@ public interface Xml extends Tree {
 
     @Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    class JspScriptlet implements Xml, Content {
+    class JspScriptlet implements Xml, Content, Misc {
         @EqualsAndHashCode.Include
         @With
         UUID id;
@@ -936,7 +1053,7 @@ public interface Xml extends Tree {
 
     @Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    class JspExpression implements Xml, Content {
+    class JspExpression implements Xml, Content, Misc {
         @EqualsAndHashCode.Include
         @With
         UUID id;

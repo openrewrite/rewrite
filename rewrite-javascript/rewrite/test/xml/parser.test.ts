@@ -14,10 +14,11 @@
  * limitations under the License.
  */
 import {RecipeSpec} from "../../src/test";
-import {getAttributeValue, getChildren, getValue, isTag, unescapeXml, withValue, xml, Xml, XmlParser} from "../../src/xml";
+import {getAttributeValue, getChildren, getValue, isTag, unescapeXml, withAttributeValue, withName, withValue, xml, Xml, XmlParser} from "../../src/xml";
 import {ParseErrorKind} from "../../src/parse-error";
 import {TreePrinters} from "../../src/print";
 import {SourceFile} from "../../src/tree";
+import {randomId} from "../../src/uuid";
 
 async function parse(text: string, sourcePath: string = "file.xml"): Promise<SourceFile> {
     return new XmlParser().parseOne({text, sourcePath});
@@ -212,6 +213,147 @@ describe("XML parsing", () => {
             path: "index.jsp"
         }
     ));
+
+    test("a JSP prolog keeps directives in order with the rest of the prolog", async () => {
+        // given
+        const source = [
+            `<%@ page contentType="text/html" %>`,
+            `<%-- Page layout --%>`,
+            `<%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>`,
+            `<% String title = "Home"; %>`,
+            `<!DOCTYPE html>`,
+            `<html><body><%@ include file="header.jspf" %><h1><%= title %></h1></body></html>`,
+            ``
+        ].join("\n");
+
+        // when
+        const jsp = await parseDocument(source, "home.jsp");
+
+        // then
+        expect(jsp.prolog.misc.map(m => m.kind)).toEqual([
+            Xml.Kind.JspDirective, Xml.Kind.JspComment, Xml.Kind.JspDirective, Xml.Kind.JspScriptlet,
+            Xml.Kind.DocTypeDecl
+        ]);
+        expect(jsp.prolog.jspDirectives).toEqual([]);
+        const body = getChildren(jsp.root!)[0];
+        expect(body.content!.map(c => c.kind)).toContain(Xml.Kind.JspDirective);
+        expect(await TreePrinters.print(jsp)).toEqual(source);
+    });
+
+    test("a scriptlet may start with a minus, which does not make it a JSP comment", async () => {
+        // when
+        const jsp = await parseDocument(`<p><%-- note --%><%-offset; %></p>`, "index.jsp");
+
+        // then
+        expect(jsp.root!.content!.map(c => c.kind)).toEqual([Xml.Kind.JspComment, Xml.Kind.JspScriptlet]);
+        expect(await TreePrinters.print(jsp)).toEqual(`<p><%-- note --%><%-offset; %></p>`);
+    });
+
+    test("the markers of an HTML tree the Java parser built print the way the source was written", async () => {
+        // given
+        const document = await parseDocument(`<ul><li class="main">one</li><li>two</li><input disabled="" name="a"/></ul>`);
+        const marked = (x: Xml.Tag | Xml.Attribute | Xml.AttributeValue, kind: string) =>
+            ({...x, markers: {...x.markers, markers: [...x.markers.markers, {kind, id: randomId()}]}});
+        const [first, second, input] = getChildren(document.root!);
+        const items = [first, second].map(li => ({...marked(li, Xml.MarkersKind.HtmlImpliedClose), closing: undefined}) as Xml.Tag);
+        items[0] = {...items[0], attributes: [{...items[0].attributes[0],
+            value: marked(items[0].attributes[0].value, Xml.MarkersKind.HtmlUnquotedAttributeValue) as Xml.AttributeValue}]};
+        const unquoted = {...input.attributes[1],
+            value: marked(input.attributes[1].value, Xml.MarkersKind.HtmlUnquotedAttributeValue) as Xml.AttributeValue};
+        const boolean = marked(input.attributes[0], Xml.MarkersKind.HtmlBooleanAttribute) as Xml.Attribute;
+
+        // when
+        const printed = await TreePrinters.print({...document, root: {...document.root!,
+            content: [...items, {...input, attributes: [boolean, unquoted]}]}} as Xml.Document);
+
+        // then
+        expect(printed).toEqual(`<ul><li class=main>one<li>two<input disabled name=a/></ul>`);
+    });
+
+    test("a value that no longer fits the HTML way it was written is written the XML way", async () => {
+        // given
+        const document = await parseDocument(`<input disabled="" class="main"/>`);
+        const marked = (x: Xml.Attribute | Xml.AttributeValue, kind: string) =>
+            ({...x, markers: {...x.markers, markers: [...x.markers.markers, {kind, id: randomId()}]}});
+        const [disabled, cls] = document.root!.attributes;
+        const input = {...document.root!, attributes: [
+            marked(disabled, Xml.MarkersKind.HtmlBooleanAttribute) as Xml.Attribute,
+            {...cls, value: marked(cls.value, Xml.MarkersKind.HtmlUnquotedAttributeValue) as Xml.AttributeValue}
+        ]};
+
+        // when
+        const changed = withAttributeValue(withAttributeValue(input, "disabled", "disabled"), "class", "main wide");
+
+        // then
+        expect(await TreePrinters.print({...document, root: changed} as Xml.Document))
+            .toEqual(`<input disabled="disabled" class="main wide"/>`);
+    });
+
+    test("a value given to an element whose end tag was left off keeps it left off", () => {
+        // given
+        const li: Xml.Tag = {
+            kind: Xml.Kind.Tag, id: randomId(), prefix: "", name: "li", attributes: [], content: [],
+            beforeTagDelimiterPrefix: "",
+            markers: {kind: "org.openrewrite.marker.Markers", id: randomId(),
+                markers: [{kind: Xml.MarkersKind.HtmlImpliedClose, id: randomId()}]}
+        } as unknown as Xml.Tag;
+
+        // when
+        const changed = withValue(li, "one");
+
+        // then
+        expect(changed.closing).toBeUndefined();
+    });
+
+    test("renaming an element whose end tag was left off writes the end tag out", async () => {
+        // given
+        const document = await parseDocument(`<div><p>one</p></div>`);
+        const p = getChildren(document.root!)[0];
+        const implied = {...p, closing: undefined, markers: {...p.markers,
+            markers: [{kind: Xml.MarkersKind.HtmlImpliedClose, id: randomId()}]}} as Xml.Tag;
+
+        // when
+        const renamed = withName(implied, "section");
+
+        // then
+        expect(await TreePrinters.print({...document, root: {...document.root!, content: [renamed]}} as Xml.Document))
+            .toEqual(`<div><section>one</section></div>`);
+    });
+
+    test("a JSP fragment with several top-level elements is plain text", async () => {
+        // when
+        const sourceFile = await parse(`<div>a</div>\n<div>b</div>`, "fragment.jsp");
+
+        // then
+        expect(sourceFile.kind).toEqual("org.openrewrite.text.PlainText");
+        const failure = sourceFile.markers.markers.find(m => m.kind === "org.openrewrite.ParseExceptionResult") as any;
+        expect(failure?.parserType).toEqual("XmlParser");
+        expect(failure?.message).toContain("Content after the root element at line 2, column 1");
+    });
+
+    test("content after the root element of strict XML is a parse error", async () => {
+        // when
+        const sourceFile = await parse(`<a/>\ntrailing\n`);
+
+        // then
+        expect(sourceFile.kind).toEqual(ParseErrorKind);
+    });
+
+    test("a trailing Ctrl-Z is allowed", async () => {
+        // when
+        const document = await parseDocument(`<a/>\n\u001A`);
+
+        // then
+        expect(document.eof).toEqual(`\n\u001A`);
+    });
+
+    test("comments after the root element are allowed", async () => {
+        // when
+        const document = await parseDocument(`<a/>\n<!-- trailing -->\n`);
+
+        // then
+        expect(document.eof).toEqual(`\n<!-- trailing -->\n`);
+    });
 
     test("a realistic UI5 view", () => spec.rewriteRun(
         {
