@@ -56,8 +56,11 @@ class XmlPrinter extends XmlVisitor<PrintOutputCapture> {
         p.append("<").append(tag.name);
         await this.visitAll(tag.attributes, p);
         p.append(tag.beforeTagDelimiterPrefix);
-        if (tag.markers.markers.some(m => m.kind === Xml.MarkersKind.HtmlVoidElement)) {
+        if (hasMarker(tag, Xml.MarkersKind.HtmlVoidElement)) {
             p.append(">");
+        } else if (!tag.closing && hasMarker(tag, Xml.MarkersKind.HtmlImpliedClose)) {
+            p.append(">");
+            await this.visitAll(tag.content ?? [], p);
         } else if (!tag.closing) {
             p.append("/>");
         } else {
@@ -78,17 +81,22 @@ class XmlPrinter extends XmlVisitor<PrintOutputCapture> {
 
     protected async visitAttribute(attribute: Xml.Attribute, p: PrintOutputCapture): Promise<Xml | undefined> {
         this.beforeSyntax(attribute, p);
-        p.append(attribute.key.prefix)
-            .append(attribute.key.name)
-            .append(attribute.beforeEquals)
-            .append("=");
-        await this.visit(attribute.value, p);
+        p.append(attribute.key.prefix).append(attribute.key.name);
+        if (!hasMarker(attribute, Xml.MarkersKind.HtmlBooleanAttribute)) {
+            p.append(attribute.beforeEquals).append("=");
+            await this.visit(attribute.value, p);
+        }
         this.afterSyntax(attribute, p);
         return attribute;
     }
 
     protected async visitAttributeValue(value: Xml.AttributeValue, p: PrintOutputCapture): Promise<Xml | undefined> {
         this.beforeSyntax(value, p);
+        if (hasMarker(value, Xml.MarkersKind.HtmlUnquotedAttributeValue)) {
+            p.append(value.value);
+            this.afterSyntax(value, p);
+            return value;
+        }
         const delimiter = value.quote === "Double" ? '"' : "'";
         p.append(delimiter).append(value.value).append(delimiter);
         this.afterSyntax(value, p);
@@ -223,3 +231,7 @@ class XmlPrinter extends XmlVisitor<PrintOutputCapture> {
 }
 
 TreePrinters.register(Xml.Kind.Document, () => new XmlPrinter());
+
+function hasMarker(x: Xml, kind: string): boolean {
+    return x.markers.markers.some(m => m.kind === kind);
+}
