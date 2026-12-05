@@ -25,7 +25,6 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
-import static java.util.Collections.emptyList;
 import static java.util.Collections.newSetFromMap;
 
 public abstract class DynamicDispatchRpcCodec<T> implements RpcCodec<T> {
@@ -151,12 +150,19 @@ public abstract class DynamicDispatchRpcCodec<T> implements RpcCodec<T> {
         // classloaders that weren't visible when this class's static initializer ran.
         discoverFrom(Thread.currentThread().getContextClassLoader());
         discoverFrom(t.getClass().getClassLoader());
-        for (DynamicDispatchRpcCodec<?> codec : CODEC_BY_TYPE.getOrDefault(sourceFileType, emptyList())) {
-            if (codec.getType().isAssignableFrom(t.getClass())) {
-                return (RpcCodec<T>) codec;
+        List<DynamicDispatchRpcCodec<?>> keyed = CODEC_BY_TYPE.get(sourceFileType);
+        if (keyed != null) {
+            for (DynamicDispatchRpcCodec<?> codec : keyed) {
+                if (codec.getType().isAssignableFrom(t.getClass())) {
+                    return (RpcCodec<T>) codec;
+                }
             }
+            // The language has codecs, and none for this value, so the value's own codec applies.
+            // Another language's codec for a type they share, such as a marker, writes that
+            // language's comments and would desynchronize the queue.
+            return null;
         }
-        // Defense-in-depth: the keyed bucket missed. This happens when {@code sourceFileType}
+        // Defense-in-depth: no codec is keyed by this name. This happens when {@code sourceFileType}
         // is a proxy/subclass runtime class name rather
         // than the canonical registered type, including when such a string arrives from a
         // remote. Scan all registered codecs for one assignable from the instance's runtime

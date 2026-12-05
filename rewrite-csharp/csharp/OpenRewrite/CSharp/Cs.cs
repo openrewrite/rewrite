@@ -416,13 +416,13 @@ public sealed class Struct(
     public void RpcSend(Struct after, RpcSendQueue q)
     {
         q.GetAndSend(after, m => m.Id);
-        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new JavaSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
+        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new Rpc.CSharpSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
     }
 
     public Struct RpcReceive(Struct before, RpcReceiveQueue q) =>
         before
             .WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse))
-            .WithPrefix(q.Receive(before.Prefix, s => new JavaReceiver().VisitSpace(s, q)));
+            .WithPrefix(q.Receive(before.Prefix, s => new Rpc.CSharpReceiver().VisitSpace(s, q)));
 
     public bool Equals(Struct? other) => other is not null && Id == other.Id;
     public override bool Equals(object? obj) => Equals(obj as Struct);
@@ -451,13 +451,13 @@ public sealed class RecordClass(
     public void RpcSend(RecordClass after, RpcSendQueue q)
     {
         q.GetAndSend(after, m => m.Id);
-        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new JavaSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
+        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new Rpc.CSharpSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
     }
 
     public RecordClass RpcReceive(RecordClass before, RpcReceiveQueue q) =>
         before
             .WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse))
-            .WithPrefix(q.Receive(before.Prefix, s => new JavaReceiver().VisitSpace(s, q)));
+            .WithPrefix(q.Receive(before.Prefix, s => new Rpc.CSharpReceiver().VisitSpace(s, q)));
 
     public bool Equals(RecordClass? other) => other is not null && Id == other.Id;
     public override bool Equals(object? obj) => Equals(obj as RecordClass);
@@ -508,13 +508,13 @@ public sealed class SemicolonPrefix(
     public void RpcSend(SemicolonPrefix after, RpcSendQueue q)
     {
         q.GetAndSend(after, m => m.Id);
-        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new JavaSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
+        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new Rpc.CSharpSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
     }
 
     public SemicolonPrefix RpcReceive(SemicolonPrefix before, RpcReceiveQueue q) =>
         before
             .WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse))
-            .WithPrefix(q.Receive(before.Prefix, s => new JavaReceiver().VisitSpace(s, q)));
+            .WithPrefix(q.Receive(before.Prefix, s => new Rpc.CSharpReceiver().VisitSpace(s, q)));
 
     public bool Equals(SemicolonPrefix? other) => other is not null && Id == other.Id;
     public override bool Equals(object? obj) => Equals(obj as SemicolonPrefix);

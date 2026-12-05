@@ -17,8 +17,8 @@ package org.openrewrite.csharp.marker;
 
 import lombok.Value;
 import lombok.With;
-import org.openrewrite.java.internal.rpc.JavaReceiver;
-import org.openrewrite.java.internal.rpc.JavaSender;
+import org.openrewrite.csharp.rpc.CSharpReceiver;
+import org.openrewrite.csharp.rpc.CSharpSender;
 import org.openrewrite.java.tree.Space;
 import org.openrewrite.marker.Marker;
 import org.openrewrite.rpc.RpcCodec;
@@ -44,13 +44,13 @@ public class SemicolonPrefix implements Marker, RpcCodec<SemicolonPrefix> {
     @Override
     public void rpcSend(SemicolonPrefix after, RpcSendQueue q) {
         q.getAndSend(after, Marker::getId);
-        q.getAndSend(after, x -> spaceRef(x.getPrefix()), space -> new JavaSender().visitSpace(getValueNonNull(space), q));
+        q.getAndSend(after, x -> spaceRef(x.getPrefix()), space -> new CSharpSender().visitSpace(getValueNonNull(space), q));
     }
 
     @Override
     public SemicolonPrefix rpcReceive(SemicolonPrefix before, RpcReceiveQueue q) {
         return before
                 .withId(q.receiveAndGet(before.getId(), UUID::fromString))
-                .withPrefix(q.receive(before.getPrefix(), space -> new JavaReceiver().visitSpace(space, q)));
+                .withPrefix(q.receive(before.getPrefix(), space -> new CSharpReceiver().visitSpace(space, q)));
     }
 }
