@@ -987,6 +987,7 @@ public static class NuGetResolver
             .Select(p => Path.GetDirectoryName(p.RestoreMetadata?.ProjectPath ?? p.FilePath))
             .FirstOrDefault(d => d != null) ?? Directory.GetCurrentDirectory();
         var settings = LoadSettings(settingsRoot!);
+        LeaveOutUnreadableSources(restorable, settings);
 
         using var cacheContext = new SourceCacheContext { IgnoreFailedSources = true };
         var providerCache = new RestoreCommandProvidersCache();
@@ -1038,6 +1039,27 @@ public static class NuGetResolver
 
         Log.Debug("NuGetResolver: restored {Count} projects ({NoOp} up to date)", results.Count, noOpCount);
         return lockFiles;
+    }
+
+    /// <summary>
+    /// Leaves out of the restore the local package sources a nuget.config marks <c>protocolVersion="3"</c>, as one named
+    /// by a variable only the repository's own build sets, like Azure-Sentinel's <c>%VEEAM_NUGET_FEED%</c>. NuGet asks
+    /// such a source for a V3 service index, which only an HTTP source has, and the exception stops the restore of every
+    /// project. A package that only such a source has goes unresolved, as one that only an unreachable feed has does.
+    /// The protocol version comes from the settings, as NuGet takes it: the graph names each source by its path alone.
+    /// </summary>
+    private static void LeaveOutUnreadableSources(DependencyGraphSpec dgSpec, ISettings settings)
+    {
+        var unreadable = new PackageSourceProvider(settings).LoadPackageSources()
+            .Where(s => !s.IsHttp && s.ProtocolVersion == 3)
+            .Select(s => s.Source)
+            .ToHashSet(StringComparer.Ordinal);
+        if (unreadable.Count == 0)
+            return;
+        foreach (var metadata in dgSpec.Projects.Select(p => p.RestoreMetadata).OfType<ProjectRestoreMetadata>())
+            metadata.Sources = metadata.Sources.Where(s => !unreadable.Contains(s.Source)).ToList();
+        Log.Debug("NuGetResolver: not restoring from {Sources}: NuGet asks a local source marked protocolVersion 3 for a service index",
+            string.Join(", ", unreadable));
     }
 
     #endregion
