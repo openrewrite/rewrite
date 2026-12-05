@@ -1,27 +1,81 @@
 # Type conformance against a language's own compiler
 
-Every language OpenRewrite parses gets attributed with the type model written for Java. This
-document records where that model's answers differ from the answers the language's own compiler
-gives, what closing each difference would take, and how to measure the next language.
+## The short version
 
-Seven languages are measured: the six peers, and Java itself as a control. The findings come first
-and the method follows.
+A type model earns its keep by answering questions about how types relate. Can a value of this type
+go where that one is wanted? Are these two the same type? Does this pattern match that method? Which
+type declares this member? Recipes are built out of those answers, and a recipe is only as correct
+as the answers it gets.
+
+Nine languages in this repository share the type model written for Java: C#, ColdFusion, Go, Groovy,
+JavaScript and TypeScript, Kotlin, Python, Ruby and Scala. More share it from outside it — PHP,
+COBOL and others. The data formats are the exception: JSON, YAML, XML, TOML, HCL, properties
+and protobuf carry their own models, with no `JavaType` in them anywhere, so none of this reaches
+them.
+
+Six are measured here, and for those six the relational questions cannot be answered correctly. Not
+in the sense that some cases are buggy, but in the sense that the model has no way to hold the
+answer. The rest are unmeasured, and nothing here establishes anything about them.
+
+The six are also the easy cases, which is worth saying plainly. Each has nominal types, interfaces
+and generics, which is what Java's model was built around. COBOL shares the model and has none of
+those: PICTURE clauses, group items, packed decimal, REDEFINES aliasing one field over another. The
+measurements below cannot speak for it, and there is no reason to expect a better fit further from
+Java than the one measured close to it.
+
+`JavaType` has thirteen kinds, and not one of them records which language a type came from. The
+relation over those kinds — `isAssignableTo`, `isOfType`, `MethodMatcher` — implements the rules of
+the Java Language Specification. With no origin recorded on a type, the node is the only thing a
+rule has to key on. **Choosing a node is choosing its rules**, and the rules chosen are Java's.
+
+So the questions come back with Java's answers:
+
+| question | the model | the language |
+|---|---|---|
+| can a Kotlin `String?` go where a `String` is wanted? | yes | no |
+| is `nil` a value of a Go struct? | yes | no |
+| does Go's `[]Dog` convert to `[]Animal`? | yes, arrays are covariant | no |
+| does a Go type with the right methods satisfy an interface? | no, it declares no supertype | yes |
+| is a Scala `Int` a type with members? | no, it is a primitive | yes, a class below `Any` |
+| what type is a Scala `Any`? | `java.lang.Object` | `scala.Any` |
+
+Each of those is a relation the model gets wrong, and none of them can be fixed where it stands. One
+relation over a type with no origin has exactly one answer available for a given pair of nodes.
+Changing `isAssignableTo` so Kotlin's nullability works would break Java, and the Java control
+column measures the second half of that: against javac, over 23 sources, the model differs on 3
+facts. The six peers differ on between 61 and 383 each.
+
+The syntax model is in much better shape. `J` plus each language's own nodes has held what the peers
+write, and the corpus shows that rather than assuming it — though it is not flawless either, and the
+places it falls short are recorded below. The split matters because of where the information goes.
+Kotlin's `?` is parsed, and kept in the tree as a `J.NullableType`, which is why the source prints
+back exactly. It is then dropped at the door of the type system, where the rules live. The syntax
+knows; the relation cannot see.
+
+What this costs today is mostly not broken migrations. It is that anything needing real semantics
+rebuilds them from the syntax: `rewrite-nullability` is a path-sensitive null-flow analysis that
+re-derives from `?.`, `!!` and `?:` what the Kotlin type already said and the model did not keep.
+
+Everything below is the evidence, and it is not meant to be read end to end. The findings come next,
+then how it was measured. After that there is a column per language, which is reference material: go
+to the one you care about, or use it to check a claim above.
 
 ## The syntax model stretches; the semantic model does not
 
-The two halves of the model are in very different shape, and the measurements separate them.
+The two halves are in very different shape.
 
-The syntax model absorbs the peer grammars. `J`, plus a language's own `S`, `K` or `Py` nodes, has
-turned out able to hold what the peers write, and the corpus shows this rather than assuming it. C#
-declares `Holder<T>` and `Holder<T, U>` as two types under one name, and instantiates one of them at
-`int`. Java forbids both outright. The model stores them as distinct parameterized types, and Roslyn
-agrees they are distinct. Representing peer syntax is not the problem here.
+The syntax model copes. `J`, plus a language's own `S`, `K` or `Py` nodes, has turned out able to
+hold what the peers write — and the corpus shows that rather than assuming it. C# declares
+`Holder<T>` and `Holder<T, U>` as two types under one name, then instantiates one of them at `int`.
+Java forbids both outright. The model stores them as distinct parameterized types and Roslyn agrees
+they are distinct. Representing peer syntax is not the problem.
 
-The semantic model is another matter. `JavaType` has thirteen kinds and none of them carries the
-language a type came from. The relation over those kinds, `TypeUtils.isAssignableTo` and `isOfType`
-and `MethodMatcher`, applies the rules of the Java Language Specification. Since a type records no
-origin, the node is the only thing a rule can key on, so **choosing a node is choosing its rules**.
-The rules are not a layer sitting over the model that could be swapped out. They are what the model
+The semantic model is another matter. `JavaType` has thirteen kinds. None of them records the
+language a type came from, and the relation over them — `isAssignableTo`, `isOfType`,
+`MethodMatcher` — applies the rules of the Java Language Specification. With no origin on the type,
+the node is the only thing a rule can key on. **Choosing a node is choosing its rules.**
+
+Those rules are not a layer sitting on top that could be swapped out. They are what the model
 means.
 
 ### Erasure, as the worked example
@@ -54,7 +108,7 @@ Every difference measured so far is one of four consequences of sharing the sema
 - **Identity collapse.** Two of the language's distinct types land on one `JavaType`. No rule
   applied afterwards can separate them, so the relation answers trivially instead of wrongly, which
   is both harder to notice and harder to test for.
-- **A Java rule firing where the language rejects it.** Array covariance, the null type below every
+- **A Java rule firing where the language rejects it.** Array covariance, null admitted into every
   reference type, numeric widening. All of them keyed on a node a peer type now occupies.
 - **A peer relation with no Java edge to carry it.** Structural satisfaction, promotion through
   embedding, channel direction, a defined type's relation to its underlying type.
@@ -100,10 +154,9 @@ intended to land as-is.
 
 ## What was found
 
-Each of these is a place where the parse had the compiler's answer and did not keep it, or kept it
-on a node whose rules belong to Java. They come before the method because they are the point. The
-per-language columns below give each one its measurement, and `doc/type-conformance-cells.tsv` ties
-them back to the capability they belong to.
+In each of these the parse had the compiler's answer and dropped it, or kept it on a node whose
+rules belong to Java. They come first because they are the point. Each one gets its measurement in
+the per-language column below, and `doc/type-conformance-cells.tsv` ties it back to a capability.
 
 ### Nullability is dropped at the boundary into the type system
 
@@ -123,14 +176,20 @@ is nowhere to write the difference, and nowhere to write it per language. A patt
 `kotlin.Byte` or `scala.Int` reaches nothing at all, whether it uses the language's name or the one
 the parse stored.
 
-### Scala's top type is stored as Java's
+### Scala has two tops and a bottom; the model has one top and no bottom
 
-`scala.Any` is recorded as `java.lang.Object`. The language's own name for it reaches nothing, and
-Java's name reaches it.
+`scala.Any` is recorded as `java.lang.Object`, which is `AnyRef` — one level below where `Any`
+actually sits. Scala puts `Any` above both `AnyVal` and `AnyRef`, and the `tops-and-bottoms` golden
+records scalac holding `Int -> Any` true and `Int -> AnyRef` false. Collapsing the two tops into one
+node makes those the same question, and one node has one answer to give. `Nothing` fares worse. It is a type a signature can
+name and pass as a type argument, and scalac holds it below every other type: the golden records
+`nothing->anInt`, `->aString`, `->anyVal` and `->unit` all true and the model rejects every one.
+Java has nothing to map it to, because `null` is a value rather than a type. The language's own name for `Any` also reaches nothing,
+while Java's name reaches it.
 
 ### Go's nil is not Java's null
 
-Java's null type sits below every reference type. Go admits nil for a pointer, slice, map, channel,
+Java admits null into every reference type. Go admits nil for a pointer, slice, map, channel,
 function and interface, and refuses it everywhere else. 200 facts come from that, and the
 predicate quantifies over a different set rather than getting individual cases wrong.
 
@@ -276,8 +335,8 @@ distinctness of identically-shaped named types.
 ### What differs, by the change that would close it
 
 **Go's basic types are reference types in the model — 200 facts.** `int` maps to a `JavaType.Class`
-named `int` rather than a `JavaType.Primitive`, so Java's rule that the null type sits below every
-reference type admits `nil` as a value of `int`, of a defined type, and of an array. Go admits `nil`
+named `int` rather than a `JavaType.Primitive`, so Java's rule that every reference type admits
+null makes `nil` a value of `int`, of a defined type, and of an array. Go admits `nil`
 only for a pointer, slice, map, channel, function or interface. This is the largest single group and
 the narrowest change.
 
@@ -349,8 +408,8 @@ one won — no scope walk is needed to compare resolution.
 ### What differs, by the change that would close it
 
 **A non-null type admits null — 134 facts.** Every Kotlin type that is not marked nullable maps to a
-`JavaType.Class` or `Parameterized`, so Java's rule that the null type sits below every reference
-type admits `null` as a value of `String`, of `Array<Dog>`, of `List<String>`. Null safety is the
+`JavaType.Class` or `Parameterized`, so Java's rule that every reference type admits null makes
+`null` a value of `String`, of `Array<Dog>`, of `List<String>`. Null safety is the
 language's central guarantee and the model does not hold it. `JavaType` carries no nullability for a
 rule to consult, so this cannot be closed by choosing a different node.
 
@@ -363,7 +422,8 @@ nullable forms.
 **`Nothing` is below nothing.** Kotlin's bottom type is uninhabited and below every type, `Int`
 included. It maps to an ordinary class with no subtype edges, so every assignment from it is
 rejected. This is the inverse of the null case, and the two are unrelated: Java has no bottom type
-to lend — its null type is inhabited by one value and sits below reference types only — so
+to lend — `null` is a value, not a type a signature can name, and it reaches reference types
+only — so
 over-applying that rule and never applying Kotlin's are two gaps, not one with a sign error.
 
 **Java's numeric widening fires where Kotlin has none — 13 facts.** `Byte` to `Short` to `Int` to
@@ -397,7 +457,7 @@ guarantee C# offers under `#nullable enable`.
 
 ### What differs, by the change that would close it
 
-**A type a `#nullable enable` region declares non-nullable admits null — 18 facts.** The same mechanism as Go and Kotlin: the type maps to a `JavaType.Class`, which carries no nullability, so Java's rule that the null type sits below every reference type admits null as a value of it. Only 18 because a parse of a loose source runs with the nullable context disabled, where C# itself admits null into a reference type, and the corpus asks under the configuration the model actually parsed with.
+**A type a `#nullable enable` region declares non-nullable admits null — 18 facts.** The same mechanism as Go and Kotlin: the type maps to a `JavaType.Class`, which carries no nullability, so Java's rule that every reference type admits null makes null a value of it. Only 18 because a parse of a loose source runs with the nullable context disabled, where C# itself admits null into a reference type, and the corpus asks under the configuration the model actually parsed with.
 
 **Declaration-site variance is absent, and here it makes the model too strict — 38 facts.**
 `Dog[]` converts to `IEnumerable<Animal>`, `List<Dog>` to `IEnumerable<Animal>`, `Dog[]` to
@@ -997,8 +1057,12 @@ only such fact in all six peer columns.
 
 ## Fixed while measuring
 
-A sibling package's types resolved to `Unknown` whenever the module root was not the parse root, and
-on Windows for every multi-package module. An import path is derived from a source's path relative
-to the module root, and the parse passed a path relative to the parse root, carrying this platform's
-separator where the deriving code splits on a slash. Every `goProject` fixture hit the first; every
-Windows parse of a multi-package module hit the second.
+Two parser bugs, found because the corpus needed a multi-package Go parse and could not get one.
+
+A sibling package's types came out `Unknown` whenever the module root was not the parse root. The
+import path is derived from a source's path relative to the module root, and the parse was handing
+over a path relative to the parse root instead. Every `goProject` fixture hit it.
+
+The second only showed on Windows. The deriving code splits on a slash, and the path arrived
+carrying this platform's separator. So every Windows parse of a multi-package module lost its
+types, silently.

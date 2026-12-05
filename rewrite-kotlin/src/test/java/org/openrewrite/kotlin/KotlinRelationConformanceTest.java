@@ -203,8 +203,8 @@ class KotlinRelationConformanceTest {
             }
 
             // Whether null is a value of each type. Kotlin's type of null is Nothing?, so the
-            // question is subtyping like any other; Java's null type is below every reference type,
-            // which covers a different set.
+            // question is subtyping like any other; Java just admits null into every reference
+            // type, which covers a different set.
             ConeKotlinType nullType = nullTypeOf(context);
             for (Map.Entry<String, ConeKotlinType> each : compiler.entrySet()) {
                 JavaType modelType = model.get(each.getKey());
@@ -420,7 +420,7 @@ class KotlinRelationConformanceTest {
 
     /**
      * @return Kotlin's type of null, which is {@code Nothing?} and so takes part in subtyping like
-     * any other type, where Java has a null type that only its own rules refer to.
+     * any other type, where Java has no such type and only admits null as a value.
      */
     private static ConeKotlinType nullTypeOf(ConeInferenceContext context) {
         return FirTypeUtilsKt.getConeType(context.getSession().getBuiltinTypes().getNullableNothingType());

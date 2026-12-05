@@ -1,64 +1,105 @@
-# Our type system answers in Java, for every language
+# Our type system answers in Java, for every language built on it
 
 ## What I measured
 
-Every language we parse — Go, Kotlin, C#, TypeScript, Python, Scala — is attributed with the type
-model we wrote for Java. I asked that model the same questions each language's own compiler answers,
-over 227 source files, and compared.
+Nine languages in this repository are built on the type model we wrote for Java, and more are built
+on it outside — PHP and COBOL among them. Data formats are the exception: JSON, YAML, XML, TOML,
+HCL, properties and protobuf have their own models and no `JavaType` anywhere, so none of this
+touches them.
 
-Java against `javac`: **3 disagreements across 23 files.** Same harness, same questions, the other
-six languages: **61 to 383 disagreements each.**
+I took six of the languages — Go, Kotlin, C#, TypeScript, Python, Scala — and asked our model the
+same questions each one's own compiler answers. 227 source files. Java went through the same harness
+as a control.
+
+Java against `javac`: **3 disagreements across 23 files.** The other six: **61 to 383 each.**
+
+And the six are the easy ones. They all have nominal types, interfaces and generics, which is what
+Java's model was built around. COBOL has PICTURE clauses, packed decimal, and fields aliased over
+each other with REDEFINES. I would not expect the fit to improve further out.
 
 ## Why it matters
 
-Recipes are built out of relational answers. Can this value go where that one is wanted. Are these
-two the same type. Does this pattern match that method. A recipe is exactly as correct as the answers
-it gets.
+Recipes are built out of relational answers. Can this value go where that one is wanted? Are these
+two the same type? Does this pattern match that method? A recipe is exactly as correct as the
+answers it gets.
 
 For the six peers, those answers are Java's:
 
 | | our answer | the language |
 |---|---|---|
 | can a Kotlin `String?` go where a `String` is wanted? | yes | no |
-| is `nil` a value of a Go struct? | yes | no |
-| is a Scala `Int` a type with members? | no | yes |
+| does Go's `[]Dog` convert to `[]Animal`? | yes, arrays are covariant | no, slices are invariant |
+| does C#'s `IProducer<Dog>` convert to `IProducer<Animal>`? | no, generics are invariant | yes, `out P` makes it covariant |
+| can `(s: string) => Promise<number>` go where `() => number` is wanted? | yes, every function type matches | no |
+| can code outside a Go package satisfy an interface with an unexported method? | yes | no |
+| does a Go type with the right methods satisfy an interface? | no, it declares no supertype | yes |
+| does `class Bounded<T>(val held: T)` have a member named `held`? | no | yes |
+| is a C# `int` a struct deriving from `System.Object`? | no, we store a primitive | yes |
+| does a pattern for `scala.Any` find a Scala `Any`? | no, only `java.lang.Object` does | yes |
+| can a Scala `Int` go where an `AnyRef` is wanted? | yes | no, `Int` is below `Any` but not `AnyRef` |
 
-The directions matter. The first two are answers we give too freely; the third is one we withhold.
-Both happen, so there is no single dial to turn.
+I picked those to show the range rather than the worst of it. The counts at the top are the size of
+the real set.
 
-## Why we can't just fix them
+## Why we can't fix these one at a time
 
-A type in our model does not record which language it came from. One set of rules therefore serves
-all seven languages. Making Kotlin's nullability correct means changing the rule Java depends on —
-and the Java control column is the proof that Java currently depends on it and gets it right.
+Our syntax model captures every node of syntax in a source file, but our semantic model is Java's.
+As a consequence, we lose the semantics of every other language — sometimes ours happen to match
+theirs and sometimes we conflict outright.
 
-There is no version of this where we patch six languages into correctness one bug at a time. The
-answers are wrong because of where the information goes, not because anyone made a mistake: Kotlin's
-`?` is parsed and kept, which is why the source prints back perfectly, and then dropped at the door
-of the type system where the rules live.
+Kotlin's `?` shows an example of where the loss happens. We parse it into the tree, which is why the
+source prints back out exactly as written. Then we drop it at the door of the type system, where the
+rules live.
+
+A type in our model does not record which language it came from, so a rule cannot tell one language
+from another. Make Kotlin's nullability correct and you change the rule Java relies on. The control
+column proves Java relies on it and gets it right today.
+
+No single fix makes one semantic model correct for every language that shares it.
 
 ## What it costs today
 
-Mostly not broken migrations. It is duplicated work.
+One cost I can show you is duplicated work. Our users have been focused on migrations, and
+migrations have proven time and again that they can be made to succeed through changes to the
+syntax model alone. That is why none of this has bitten yet.
 
-We already ship `rewrite-nullability` — a path-sensitive null-flow analysis that recovers Kotlin's
-nullability by reading punctuation (`?.`, `!!`, `?:`) because the type model throws it away. That is
-a real library, built and maintained, doing work the type model could have made unnecessary. Every
-future capability that needs genuine semantics pays that cost again.
+It stops working when the question changes. "Rename this method" is a question about shape. "Find
+everywhere a null can reach" is a question about meaning, and the second kind is what gets asked
+for next — null-safety, dataflow, anything security-adjacent. We have run into that at least once
+already. Rather than extend the type model, we built a second analysis beside it.
+
+`rewrite-nullability` reads Kotlin call sites to work out whether a Java method can return null. It
+looks for `?.`, `!!` and `?:` in the source, because the type model does not carry the nullability
+the Kotlin compiler had already worked out. We maintain that to recover something we parsed and
+threw away, and every capability of that kind pays the same again.
 
 ## The decision in front of us
 
-Three options, in increasing cost:
+Two options:
 
-1. **Accept it.** Document the limits per language and be explicit with customers about which
-   recipes are trustworthy where. Cheapest, and the exposure grows with every language we add.
-2. **Give types an origin.** Record the language on the type and dispatch rules accordingly. Touches
-   the core model and everything built on it.
-3. **Per-language relations.** Each language supplies its own rules and the model asks the right one.
-   Most correct, largest change.
+1. **Accept it.** Say plainly that the losslessness is in the syntax and not the semantics,
+   document what each language's types can and cannot answer, and tell users which recipes they
+   can trust where. It is the cheapest thing to do today and the most expensive to keep doing,
+   because every language we add widens the gap.
 
-I am not arguing for one of these. The measurement is what I can offer; which to fund is the call I
-need from you.
+2. **Fix it.** Two parts, and both are needed.
+
+   1. **Make the distinctions representable.** Some of these are not wrong rules but differences
+      the model has nowhere to put — Kotlin's `String` and `String?` are one `JavaType`. Holding
+      them means changing a fundamental public type, and there is no version of that which avoids
+      the break.
+
+   2. **Make the rules language-aware.** Elsewhere the types are already distinct and only the
+      rule is wrong, as with Go's slices being invariant where Java's arrays are covariant. A
+      language-supplied rule fixes those without touching the model, through the service construct
+      we already use for `ImportService` and `ScopeService`.
+
+The complexity is not new either way. A recipe author calling `isAssignableTo` on Kotlin code
+today already gets a Java answer, and nothing in the result says so. The choice is not whether to
+take on nine type systems, because we have them already. It is whether their differences are
+written down somewhere a rule can reach.
+
+The measurement is done. Which of these to fund is the call I need from you.
 
 ---
 

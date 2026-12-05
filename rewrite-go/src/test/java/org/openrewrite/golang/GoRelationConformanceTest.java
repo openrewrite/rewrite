@@ -371,7 +371,7 @@ class GoRelationConformanceTest {
                 continue;
             }
             boolean goSays = golden.get("nilAssignable").get(name).asBoolean();
-            // Java's null type is below every reference type; Go admits nil for a pointer, slice,
+            // Java admits null into every reference type; Go admits nil for a pointer, slice,
             // map, channel, function and interface and refuses it everywhere else.
             if (TypeUtils.isAssignableTo(declared, JavaType.Primitive.Null) != goSays) {
                 divergences.add("  nil %s a value of %s to go, %s to the model%s%n      %s %s"
