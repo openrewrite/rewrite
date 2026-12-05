@@ -61,7 +61,7 @@
     "s": "aString"
   },
   "shapes": {
-    "anInt": "primitive",
+    "anInt": "struct",
     "anObject": "class",
     "anything": "class",
     "aString": "class"

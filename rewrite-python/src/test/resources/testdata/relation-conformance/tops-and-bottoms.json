@@ -8,8 +8,8 @@
     "nothing"
   ],
   "shapes": {
-    "a_str": "primitive",
-    "an_int": "primitive",
+    "a_str": "class",
+    "an_int": "class",
     "an_object": "class",
     "anything": "class",
     "nothing": "class"

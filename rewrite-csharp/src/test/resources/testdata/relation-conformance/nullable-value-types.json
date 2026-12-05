@@ -53,7 +53,7 @@
     "asValueType": "class",
     "boxed": "class",
     "nullableValue": "parameterized/1?",
-    "value": "primitive"
+    "value": "struct"
   },
   "names": {
     "asValueType": "System.ValueType",

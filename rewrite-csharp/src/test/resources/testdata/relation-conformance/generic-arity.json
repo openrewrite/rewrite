@@ -41,7 +41,7 @@
   },
   "locals": {},
   "shapes": {
-    "anInt": "primitive",
+    "anInt": "struct",
     "ofOne": "parameterized/1",
     "ofTwo": "parameterized/2"
   },

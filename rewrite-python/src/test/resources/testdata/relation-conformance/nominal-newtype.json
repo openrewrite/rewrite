@@ -9,10 +9,10 @@
     "user_id"
   ],
   "shapes": {
-    "an_int": "primitive",
+    "an_int": "class",
     "annotated": "parameterized/2",
     "constant": "parameterized/1",
-    "plain": "primitive",
+    "plain": "class",
     "user_id": "class"
   },
   "names": {

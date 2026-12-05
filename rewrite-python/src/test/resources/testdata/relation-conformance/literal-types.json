@@ -9,12 +9,12 @@
     "widened"
   ],
   "shapes": {
-    "a_str": "primitive",
-    "an_int": "primitive",
+    "a_str": "class",
+    "an_int": "class",
     "direction": "class",
     "literal_a": "literal",
     "literal_one": "literal",
-    "widened": "primitive"
+    "widened": "class"
   },
   "names": {
     "a_str": "str",

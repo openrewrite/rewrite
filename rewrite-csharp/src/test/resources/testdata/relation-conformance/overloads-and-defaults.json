@@ -60,7 +60,7 @@
   },
   "locals": {},
   "shapes": {
-    "byInt": "primitive",
+    "byInt": "struct",
     "byOther": "class",
     "byString": "class",
     "omitted": "class"

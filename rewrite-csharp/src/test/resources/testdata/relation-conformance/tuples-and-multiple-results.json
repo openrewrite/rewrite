@@ -66,7 +66,7 @@
   },
   "locals": {},
   "shapes": {
-    "anInt": "primitive",
+    "anInt": "struct",
     "named": "tuple/2",
     "referenceTuple": "parameterized/2",
     "reversed": "tuple/2",

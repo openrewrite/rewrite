@@ -11,7 +11,7 @@
     "a_date": "class",
     "a_datetime": "class",
     "a_dict": "parameterized/2",
-    "a_str": "primitive",
+    "a_str": "class",
     "ordered": "parameterized/2"
   },
   "names": {

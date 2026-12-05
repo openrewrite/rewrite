@@ -37,7 +37,7 @@
   },
   "locals": {},
   "shapes": {
-    "always": "primitive",
+    "always": "struct",
     "alwaysText": "class",
     "underRelease": "class"
   },

@@ -50,7 +50,7 @@
   },
   "locals": {},
   "shapes": {
-    "anInt": "primitive",
+    "anInt": "struct",
     "anObject": "class",
     "dynamicValue": "dynamic",
     "text": "class"

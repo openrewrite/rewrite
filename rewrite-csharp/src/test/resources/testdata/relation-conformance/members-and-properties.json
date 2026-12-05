@@ -85,9 +85,9 @@
   "locals": {},
   "shapes": {
     "holder": "class",
-    "throughField": "primitive",
+    "throughField": "struct",
     "throughIndexer": "class",
-    "throughMethod": "primitive",
+    "throughMethod": "struct",
     "throughProperty": "class"
   },
   "names": {

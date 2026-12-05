@@ -10,8 +10,8 @@
   ],
   "shapes": {
     "a_list": "parameterized/1",
-    "a_str": "primitive",
-    "an_int": "primitive",
+    "a_str": "class",
+    "an_int": "class",
     "homogeneous": "parameterized/2",
     "pair": "parameterized/2",
     "reversed_pair": "parameterized/2"

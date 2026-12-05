@@ -41,7 +41,7 @@
   },
   "locals": {},
   "shapes": {
-    "anInt": "primitive",
+    "anInt": "struct",
     "aString": "class",
     "partial": "class"
   },

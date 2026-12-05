@@ -326,7 +326,11 @@ public class RelationConformanceTests
                 TypeKind.Enum => "enum",
                 TypeKind.Interface => "interface",
                 TypeKind.Delegate => "delegate",
-                TypeKind.Struct => named.SpecialType != SpecialType.None ? "primitive" : "struct",
+                // A struct is a struct whether or not it is a special type. System.Int32
+                // derives from System.ValueType and System.Object and has members, and C#
+                // has no primitives at all. Reporting one here would be Java's split
+                // written into the oracle, which would hide the difference being measured.
+                TypeKind.Struct => "struct",
                 _ => "class"
             },
             _ => "other"

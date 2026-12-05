@@ -160,15 +160,15 @@
   },
   "locals": {},
   "shapes": {
-    "aChar": "primitive",
-    "aDecimal": "primitive",
-    "aDouble": "primitive",
-    "aLong": "primitive",
-    "anInt": "primitive",
-    "anUnsignedInt": "primitive",
-    "anUnsignedLong": "primitive",
-    "aSbyte": "primitive",
-    "aShort": "primitive"
+    "aChar": "struct",
+    "aDecimal": "struct",
+    "aDouble": "struct",
+    "aLong": "struct",
+    "anInt": "struct",
+    "anUnsignedInt": "struct",
+    "anUnsignedLong": "struct",
+    "aSbyte": "struct",
+    "aShort": "struct"
   },
   "names": {
     "aChar": "System.Char",

@@ -7,9 +7,9 @@
     "celsius"
   ],
   "shapes": {
-    "a_float": "primitive",
-    "by_int": "primitive",
-    "by_str": "primitive",
+    "a_float": "class",
+    "by_int": "class",
+    "by_str": "class",
     "celsius": "class"
   },
   "names": {

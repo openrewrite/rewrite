@@ -50,10 +50,10 @@
   },
   "locals": {},
   "shapes": {
-    "nativeInt": "primitive",
+    "nativeInt": "struct",
     "opaque": "pointer",
     "pointer": "pointer",
-    "value": "primitive"
+    "value": "struct"
   },
   "names": {
     "nativeInt": "nint",

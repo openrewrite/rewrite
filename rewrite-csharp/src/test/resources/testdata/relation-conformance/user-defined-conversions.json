@@ -41,9 +41,9 @@
   },
   "locals": {},
   "shapes": {
-    "anInt": "primitive",
+    "anInt": "struct",
     "celsius": "struct",
-    "degrees": "primitive"
+    "degrees": "struct"
   },
   "names": {
     "anInt": "System.Int32",

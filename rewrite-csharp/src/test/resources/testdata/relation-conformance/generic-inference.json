@@ -99,9 +99,9 @@
   },
   "locals": {},
   "shapes": {
-    "anInt": "primitive",
+    "anInt": "struct",
     "deeper": "parameterized/1",
-    "inferredInt": "primitive",
+    "inferredInt": "struct",
     "inferredString": "class",
     "nested": "parameterized/1",
     "variadic": "array"

@@ -88,9 +88,9 @@
     "frameworkString": "class",
     "fromCollections": "parameterized/1",
     "fromImmutable": "parameterized/1",
-    "internalField": "primitive",
+    "internalField": "struct",
     "keywordString": "class",
-    "privateField": "primitive"
+    "privateField": "struct"
   },
   "names": {
     "frameworkString": "System.String",

@@ -7,7 +7,7 @@
     "left"
   ],
   "shapes": {
-    "a_str": "primitive",
+    "a_str": "class",
     "base": "class",
     "diamond": "class",
     "left": "class"

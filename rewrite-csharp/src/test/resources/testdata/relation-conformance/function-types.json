@@ -115,7 +115,7 @@
   },
   "locals": {},
   "shapes": {
-    "anInt": "primitive",
+    "anInt": "struct",
     "aString": "class",
     "asynchronous": "parameterized/1",
     "differing": "parameterized/2",

@@ -8,11 +8,11 @@
     "an_int"
   ],
   "shapes": {
-    "a_bool": "primitive",
-    "a_bytes": "primitive",
-    "a_complex": "primitive",
-    "a_float": "primitive",
-    "an_int": "primitive"
+    "a_bool": "class",
+    "a_bytes": "class",
+    "a_complex": "class",
+    "a_float": "class",
+    "an_int": "class"
   },
   "names": {
     "a_bool": "bool",

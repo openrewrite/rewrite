@@ -122,7 +122,9 @@ def shape_of(annotation: Optional[str]) -> str:
     return _shape(node)
 
 
-_PRIMITIVES = {"int", "float", "bool", "str", "bytes", "complex"}
+# Python has no primitives. int, float, bool, str, bytes and complex are classes with methods —
+# (5).bit_length() is legal — so naming any of them a primitive here would write Java's split into
+# the oracle and hide the difference being measured.
 
 
 def _shape(node: ast.expr) -> str:
@@ -142,7 +144,7 @@ def _shape(node: ast.expr) -> str:
             return "literal"
         return "parameterized/%d" % arity
     if isinstance(node, ast.Name):
-        return "primitive" if node.id in _PRIMITIVES else "class"
+        return "class"
     if isinstance(node, ast.Attribute):
         return "class"
     if isinstance(node, ast.Constant):

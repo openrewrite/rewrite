@@ -7,10 +7,10 @@
     "through_property"
   ],
   "shapes": {
-    "an_int": "primitive",
+    "an_int": "class",
     "holder": "class",
-    "through_field": "primitive",
-    "through_property": "primitive"
+    "through_field": "class",
+    "through_property": "class"
   },
   "names": {
     "an_int": "int",
