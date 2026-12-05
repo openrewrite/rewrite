@@ -27,7 +27,7 @@ import static org.openrewrite.Tree.randomId;
 
 /**
  * Two languages registered in {@code META-INF/services}: one has a codec for a marker both use,
- * the other has codecs only for its own trees.
+ * which also has a codec of its own. The other has codecs only for its own trees.
  */
 class DynamicDispatchRpcCodecTest {
     private static final String WITH_SHARED_CODEC = "test.WithSharedCodec$SourceFile";
@@ -44,6 +44,14 @@ class DynamicDispatchRpcCodecTest {
         SharedMarker marker = new SharedMarker(randomId());
         assertThat(DynamicDispatchRpcCodec.<SharedMarker>getCodec(marker, WITHOUT_SHARED_CODEC)).isNull();
         assertThat(RpcCodec.forInstance(marker, WITHOUT_SHARED_CODEC)).isSameAs(marker);
+    }
+
+    @Test
+    void aTreeOfAnotherLanguageFindsThatLanguagesCodec() {
+        // such as a source a recipe converted to plain text
+        OwnTree tree = new OwnTree() {
+        };
+        assertThat(RpcCodec.forInstance(tree, WITH_SHARED_CODEC)).isInstanceOf(OwnTreeCodec.class);
     }
 
     @Test
