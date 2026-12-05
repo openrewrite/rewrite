@@ -65,6 +65,14 @@ public class JsonSender extends JsonVisitor<RpcSendQueue> {
     }
 
     @Override
+    public Json visitLines(Json.Lines lines, RpcSendQueue q) {
+        q.getAndSendList(lines, l -> l.getPadding().getRecords(),
+                j -> j.getElement().getId(),
+                j -> visitRightPadded(j, q));
+        return lines;
+    }
+
+    @Override
     public Json visitIdentifier(Json.Identifier identifier, RpcSendQueue q) {
         q.getAndSend(identifier, Json.Identifier::getName);
         return identifier;

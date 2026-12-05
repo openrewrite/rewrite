@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 the original author or authors.
+ * Copyright 2026 the original author or authors.
  * <p>
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -13,19 +13,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// Generated from ~/git/rewrite/rewrite-json/src/main/antlr/JSON5.g4 by ANTLR 4.13.2
+// Generated from rewrite-json/src/main/antlr/JSON5.g4 by ANTLR 4.13.2
 package org.openrewrite.json.internal.grammar;
-import org.antlr.v4.runtime.*;
-import org.antlr.v4.runtime.atn.ATN;
-import org.antlr.v4.runtime.atn.ATNDeserializer;
-import org.antlr.v4.runtime.atn.ParserATNSimulator;
-import org.antlr.v4.runtime.atn.PredictionContextCache;
+import org.antlr.v4.runtime.atn.*;
 import org.antlr.v4.runtime.dfa.DFA;
-import org.antlr.v4.runtime.tree.ParseTreeListener;
-import org.antlr.v4.runtime.tree.ParseTreeVisitor;
-import org.antlr.v4.runtime.tree.TerminalNode;
-
+import org.antlr.v4.runtime.*;
+import org.antlr.v4.runtime.misc.*;
+import org.antlr.v4.runtime.tree.*;
 import java.util.List;
+import java.util.Iterator;
+import java.util.ArrayList;
 
 @SuppressWarnings({"all", "warnings", "unchecked", "unused", "cast", "CheckReturnValue", "this-escape"})
 public class JSON5Parser extends Parser {
@@ -116,8 +113,11 @@ public class JSON5Parser extends Parser {
 	@SuppressWarnings("CheckReturnValue")
 	public static class Json5Context extends ParserRuleContext {
 		public TerminalNode EOF() { return getToken(JSON5Parser.EOF, 0); }
-		public ValueContext value() {
-			return getRuleContext(ValueContext.class,0);
+		public List<ValueContext> value() {
+			return getRuleContexts(ValueContext.class);
+		}
+		public ValueContext value(int i) {
+			return getRuleContext(ValueContext.class,i);
 		}
 		public Json5Context(ParserRuleContext parent, int invokingState) {
 			super(parent, invokingState);
@@ -145,17 +145,21 @@ public class JSON5Parser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(15);
+			setState(17);
 			_errHandler.sync(this);
 			_la = _input.LA(1);
-			if ((((_la) & ~0x3f) == 0 && ((1L << _la) & 15906L) != 0)) {
+			while ((((_la) & ~0x3f) == 0 && ((1L << _la) & 15906L) != 0)) {
+				{
 				{
 				setState(14);
 				value();
 				}
+				}
+				setState(19);
+				_errHandler.sync(this);
+				_la = _input.LA(1);
 			}
-
-			setState(17);
+			setState(20);
 			match(EOF);
 			}
 		}
@@ -203,54 +207,54 @@ public class JSON5Parser extends Parser {
 		int _la;
 		try {
 			int _alt;
-			setState(35);
+			setState(38);
 			_errHandler.sync(this);
 			switch ( getInterpreter().adaptivePredict(_input,3,_ctx) ) {
 			case 1:
 				enterOuterAlt(_localctx, 1);
 				{
-				setState(19);
+				setState(22);
 				match(T__0);
-				setState(20);
+				setState(23);
 				member();
-				setState(25);
+				setState(28);
 				_errHandler.sync(this);
 				_alt = getInterpreter().adaptivePredict(_input,1,_ctx);
 				while ( _alt!=2 && _alt!=org.antlr.v4.runtime.atn.ATN.INVALID_ALT_NUMBER ) {
 					if ( _alt==1 ) {
 						{
 						{
-						setState(21);
+						setState(24);
 						match(T__1);
-						setState(22);
+						setState(25);
 						member();
 						}
 						}
 					}
-					setState(27);
+					setState(30);
 					_errHandler.sync(this);
 					_alt = getInterpreter().adaptivePredict(_input,1,_ctx);
 				}
-				setState(29);
+				setState(32);
 				_errHandler.sync(this);
 				_la = _input.LA(1);
 				if (_la==T__1) {
 					{
-					setState(28);
+					setState(31);
 					match(T__1);
 					}
 				}
 
-				setState(31);
+				setState(34);
 				match(T__2);
 				}
 				break;
 			case 2:
 				enterOuterAlt(_localctx, 2);
 				{
-				setState(33);
+				setState(36);
 				match(T__0);
-				setState(34);
+				setState(37);
 				match(T__2);
 				}
 				break;
@@ -300,11 +304,11 @@ public class JSON5Parser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(37);
+			setState(40);
 			key();
-			setState(38);
+			setState(41);
 			match(T__3);
-			setState(39);
+			setState(42);
 			value();
 			}
 		}
@@ -349,7 +353,7 @@ public class JSON5Parser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(41);
+			setState(44);
 			_la = _input.LA(1);
 			if ( !(_la==STRING || _la==IDENTIFIER) ) {
 			_errHandler.recoverInline(this);
@@ -408,13 +412,13 @@ public class JSON5Parser extends Parser {
 		ValueContext _localctx = new ValueContext(_ctx, getState());
 		enterRule(_localctx, 8, RULE_value);
 		try {
-			setState(48);
+			setState(51);
 			_errHandler.sync(this);
 			switch (_input.LA(1)) {
 			case STRING:
 				enterOuterAlt(_localctx, 1);
 				{
-				setState(43);
+				setState(46);
 				match(STRING);
 				}
 				break;
@@ -423,28 +427,28 @@ public class JSON5Parser extends Parser {
 			case SYMBOL:
 				enterOuterAlt(_localctx, 2);
 				{
-				setState(44);
+				setState(47);
 				number();
 				}
 				break;
 			case T__0:
 				enterOuterAlt(_localctx, 3);
 				{
-				setState(45);
+				setState(48);
 				obj();
 				}
 				break;
 			case T__4:
 				enterOuterAlt(_localctx, 4);
 				{
-				setState(46);
+				setState(49);
 				arr();
 				}
 				break;
 			case LITERAL:
 				enterOuterAlt(_localctx, 5);
 				{
-				setState(47);
+				setState(50);
 				match(LITERAL);
 				}
 				break;
@@ -496,54 +500,54 @@ public class JSON5Parser extends Parser {
 		int _la;
 		try {
 			int _alt;
-			setState(66);
+			setState(69);
 			_errHandler.sync(this);
 			switch ( getInterpreter().adaptivePredict(_input,7,_ctx) ) {
 			case 1:
 				enterOuterAlt(_localctx, 1);
 				{
-				setState(50);
+				setState(53);
 				match(T__4);
-				setState(51);
+				setState(54);
 				value();
-				setState(56);
+				setState(59);
 				_errHandler.sync(this);
 				_alt = getInterpreter().adaptivePredict(_input,5,_ctx);
 				while ( _alt!=2 && _alt!=org.antlr.v4.runtime.atn.ATN.INVALID_ALT_NUMBER ) {
 					if ( _alt==1 ) {
 						{
 						{
-						setState(52);
+						setState(55);
 						match(T__1);
-						setState(53);
+						setState(56);
 						value();
 						}
 						}
 					}
-					setState(58);
+					setState(61);
 					_errHandler.sync(this);
 					_alt = getInterpreter().adaptivePredict(_input,5,_ctx);
 				}
-				setState(60);
+				setState(63);
 				_errHandler.sync(this);
 				_la = _input.LA(1);
 				if (_la==T__1) {
 					{
-					setState(59);
+					setState(62);
 					match(T__1);
 					}
 				}
 
-				setState(62);
+				setState(65);
 				match(T__5);
 				}
 				break;
 			case 2:
 				enterOuterAlt(_localctx, 2);
 				{
-				setState(64);
+				setState(67);
 				match(T__4);
-				setState(65);
+				setState(68);
 				match(T__5);
 				}
 				break;
@@ -591,17 +595,17 @@ public class JSON5Parser extends Parser {
 		try {
 			enterOuterAlt(_localctx, 1);
 			{
-			setState(69);
+			setState(72);
 			_errHandler.sync(this);
 			_la = _input.LA(1);
 			if (_la==SYMBOL) {
 				{
-				setState(68);
+				setState(71);
 				match(SYMBOL);
 				}
 			}
 
-			setState(71);
+			setState(74);
 			_la = _input.LA(1);
 			if ( !(_la==NUMBER || _la==NUMERIC_LITERAL) ) {
 			_errHandler.recoverInline(this);
@@ -625,52 +629,53 @@ public class JSON5Parser extends Parser {
 	}
 
 	public static final String _serializedATN =
-		"\u0004\u0001\u0010J\u0002\u0000\u0007\u0000\u0002\u0001\u0007\u0001\u0002"+
+		"\u0004\u0001\u0010M\u0002\u0000\u0007\u0000\u0002\u0001\u0007\u0001\u0002"+
 		"\u0002\u0007\u0002\u0002\u0003\u0007\u0003\u0002\u0004\u0007\u0004\u0002"+
-		"\u0005\u0007\u0005\u0002\u0006\u0007\u0006\u0001\u0000\u0003\u0000\u0010"+
-		"\b\u0000\u0001\u0000\u0001\u0000\u0001\u0001\u0001\u0001\u0001\u0001\u0001"+
-		"\u0001\u0005\u0001\u0018\b\u0001\n\u0001\f\u0001\u001b\t\u0001\u0001\u0001"+
-		"\u0003\u0001\u001e\b\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001\u0001"+
-		"\u0003\u0001$\b\u0001\u0001\u0002\u0001\u0002\u0001\u0002\u0001\u0002"+
-		"\u0001\u0003\u0001\u0003\u0001\u0004\u0001\u0004\u0001\u0004\u0001\u0004"+
-		"\u0001\u0004\u0003\u00041\b\u0004\u0001\u0005\u0001\u0005\u0001\u0005"+
-		"\u0001\u0005\u0005\u00057\b\u0005\n\u0005\f\u0005:\t\u0005\u0001\u0005"+
-		"\u0003\u0005=\b\u0005\u0001\u0005\u0001\u0005\u0001\u0005\u0001\u0005"+
-		"\u0003\u0005C\b\u0005\u0001\u0006\u0003\u0006F\b\u0006\u0001\u0006\u0001"+
-		"\u0006\u0001\u0006\u0000\u0000\u0007\u0000\u0002\u0004\u0006\b\n\f\u0000"+
-		"\u0002\u0002\u0000\n\n\u000e\u000e\u0001\u0000\u000b\fN\u0000\u000f\u0001"+
-		"\u0000\u0000\u0000\u0002#\u0001\u0000\u0000\u0000\u0004%\u0001\u0000\u0000"+
-		"\u0000\u0006)\u0001\u0000\u0000\u0000\b0\u0001\u0000\u0000\u0000\nB\u0001"+
-		"\u0000\u0000\u0000\fE\u0001\u0000\u0000\u0000\u000e\u0010\u0003\b\u0004"+
-		"\u0000\u000f\u000e\u0001\u0000\u0000\u0000\u000f\u0010\u0001\u0000\u0000"+
-		"\u0000\u0010\u0011\u0001\u0000\u0000\u0000\u0011\u0012\u0005\u0000\u0000"+
-		"\u0001\u0012\u0001\u0001\u0000\u0000\u0000\u0013\u0014\u0005\u0001\u0000"+
-		"\u0000\u0014\u0019\u0003\u0004\u0002\u0000\u0015\u0016\u0005\u0002\u0000"+
-		"\u0000\u0016\u0018\u0003\u0004\u0002\u0000\u0017\u0015\u0001\u0000\u0000"+
-		"\u0000\u0018\u001b\u0001\u0000\u0000\u0000\u0019\u0017\u0001\u0000\u0000"+
-		"\u0000\u0019\u001a\u0001\u0000\u0000\u0000\u001a\u001d\u0001\u0000\u0000"+
-		"\u0000\u001b\u0019\u0001\u0000\u0000\u0000\u001c\u001e\u0005\u0002\u0000"+
-		"\u0000\u001d\u001c\u0001\u0000\u0000\u0000\u001d\u001e\u0001\u0000\u0000"+
-		"\u0000\u001e\u001f\u0001\u0000\u0000\u0000\u001f \u0005\u0003\u0000\u0000"+
-		" $\u0001\u0000\u0000\u0000!\"\u0005\u0001\u0000\u0000\"$\u0005\u0003\u0000"+
-		"\u0000#\u0013\u0001\u0000\u0000\u0000#!\u0001\u0000\u0000\u0000$\u0003"+
-		"\u0001\u0000\u0000\u0000%&\u0003\u0006\u0003\u0000&\'\u0005\u0004\u0000"+
-		"\u0000\'(\u0003\b\u0004\u0000(\u0005\u0001\u0000\u0000\u0000)*\u0007\u0000"+
-		"\u0000\u0000*\u0007\u0001\u0000\u0000\u0000+1\u0005\n\u0000\u0000,1\u0003"+
-		"\f\u0006\u0000-1\u0003\u0002\u0001\u0000.1\u0003\n\u0005\u0000/1\u0005"+
-		"\t\u0000\u00000+\u0001\u0000\u0000\u00000,\u0001\u0000\u0000\u00000-\u0001"+
-		"\u0000\u0000\u00000.\u0001\u0000\u0000\u00000/\u0001\u0000\u0000\u0000"+
-		"1\t\u0001\u0000\u0000\u000023\u0005\u0005\u0000\u000038\u0003\b\u0004"+
-		"\u000045\u0005\u0002\u0000\u000057\u0003\b\u0004\u000064\u0001\u0000\u0000"+
-		"\u00007:\u0001\u0000\u0000\u000086\u0001\u0000\u0000\u000089\u0001\u0000"+
-		"\u0000\u00009<\u0001\u0000\u0000\u0000:8\u0001\u0000\u0000\u0000;=\u0005"+
-		"\u0002\u0000\u0000<;\u0001\u0000\u0000\u0000<=\u0001\u0000\u0000\u0000"+
-		"=>\u0001\u0000\u0000\u0000>?\u0005\u0006\u0000\u0000?C\u0001\u0000\u0000"+
-		"\u0000@A\u0005\u0005\u0000\u0000AC\u0005\u0006\u0000\u0000B2\u0001\u0000"+
-		"\u0000\u0000B@\u0001\u0000\u0000\u0000C\u000b\u0001\u0000\u0000\u0000"+
-		"DF\u0005\r\u0000\u0000ED\u0001\u0000\u0000\u0000EF\u0001\u0000\u0000\u0000"+
-		"FG\u0001\u0000\u0000\u0000GH\u0007\u0001\u0000\u0000H\r\u0001\u0000\u0000"+
-		"\u0000\t\u000f\u0019\u001d#08<BE";
+		"\u0005\u0007\u0005\u0002\u0006\u0007\u0006\u0001\u0000\u0005\u0000\u0010"+
+		"\b\u0000\n\u0000\f\u0000\u0013\t\u0000\u0001\u0000\u0001\u0000\u0001\u0001"+
+		"\u0001\u0001\u0001\u0001\u0001\u0001\u0005\u0001\u001b\b\u0001\n\u0001"+
+		"\f\u0001\u001e\t\u0001\u0001\u0001\u0003\u0001!\b\u0001\u0001\u0001\u0001"+
+		"\u0001\u0001\u0001\u0001\u0001\u0003\u0001\'\b\u0001\u0001\u0002\u0001"+
+		"\u0002\u0001\u0002\u0001\u0002\u0001\u0003\u0001\u0003\u0001\u0004\u0001"+
+		"\u0004\u0001\u0004\u0001\u0004\u0001\u0004\u0003\u00044\b\u0004\u0001"+
+		"\u0005\u0001\u0005\u0001\u0005\u0001\u0005\u0005\u0005:\b\u0005\n\u0005"+
+		"\f\u0005=\t\u0005\u0001\u0005\u0003\u0005@\b\u0005\u0001\u0005\u0001\u0005"+
+		"\u0001\u0005\u0001\u0005\u0003\u0005F\b\u0005\u0001\u0006\u0003\u0006"+
+		"I\b\u0006\u0001\u0006\u0001\u0006\u0001\u0006\u0000\u0000\u0007\u0000"+
+		"\u0002\u0004\u0006\b\n\f\u0000\u0002\u0002\u0000\n\n\u000e\u000e\u0001"+
+		"\u0000\u000b\fQ\u0000\u0011\u0001\u0000\u0000\u0000\u0002&\u0001\u0000"+
+		"\u0000\u0000\u0004(\u0001\u0000\u0000\u0000\u0006,\u0001\u0000\u0000\u0000"+
+		"\b3\u0001\u0000\u0000\u0000\nE\u0001\u0000\u0000\u0000\fH\u0001\u0000"+
+		"\u0000\u0000\u000e\u0010\u0003\b\u0004\u0000\u000f\u000e\u0001\u0000\u0000"+
+		"\u0000\u0010\u0013\u0001\u0000\u0000\u0000\u0011\u000f\u0001\u0000\u0000"+
+		"\u0000\u0011\u0012\u0001\u0000\u0000\u0000\u0012\u0014\u0001\u0000\u0000"+
+		"\u0000\u0013\u0011\u0001\u0000\u0000\u0000\u0014\u0015\u0005\u0000\u0000"+
+		"\u0001\u0015\u0001\u0001\u0000\u0000\u0000\u0016\u0017\u0005\u0001\u0000"+
+		"\u0000\u0017\u001c\u0003\u0004\u0002\u0000\u0018\u0019\u0005\u0002\u0000"+
+		"\u0000\u0019\u001b\u0003\u0004\u0002\u0000\u001a\u0018\u0001\u0000\u0000"+
+		"\u0000\u001b\u001e\u0001\u0000\u0000\u0000\u001c\u001a\u0001\u0000\u0000"+
+		"\u0000\u001c\u001d\u0001\u0000\u0000\u0000\u001d \u0001\u0000\u0000\u0000"+
+		"\u001e\u001c\u0001\u0000\u0000\u0000\u001f!\u0005\u0002\u0000\u0000 \u001f"+
+		"\u0001\u0000\u0000\u0000 !\u0001\u0000\u0000\u0000!\"\u0001\u0000\u0000"+
+		"\u0000\"#\u0005\u0003\u0000\u0000#\'\u0001\u0000\u0000\u0000$%\u0005\u0001"+
+		"\u0000\u0000%\'\u0005\u0003\u0000\u0000&\u0016\u0001\u0000\u0000\u0000"+
+		"&$\u0001\u0000\u0000\u0000\'\u0003\u0001\u0000\u0000\u0000()\u0003\u0006"+
+		"\u0003\u0000)*\u0005\u0004\u0000\u0000*+\u0003\b\u0004\u0000+\u0005\u0001"+
+		"\u0000\u0000\u0000,-\u0007\u0000\u0000\u0000-\u0007\u0001\u0000\u0000"+
+		"\u0000.4\u0005\n\u0000\u0000/4\u0003\f\u0006\u000004\u0003\u0002\u0001"+
+		"\u000014\u0003\n\u0005\u000024\u0005\t\u0000\u00003.\u0001\u0000\u0000"+
+		"\u00003/\u0001\u0000\u0000\u000030\u0001\u0000\u0000\u000031\u0001\u0000"+
+		"\u0000\u000032\u0001\u0000\u0000\u00004\t\u0001\u0000\u0000\u000056\u0005"+
+		"\u0005\u0000\u00006;\u0003\b\u0004\u000078\u0005\u0002\u0000\u00008:\u0003"+
+		"\b\u0004\u000097\u0001\u0000\u0000\u0000:=\u0001\u0000\u0000\u0000;9\u0001"+
+		"\u0000\u0000\u0000;<\u0001\u0000\u0000\u0000<?\u0001\u0000\u0000\u0000"+
+		"=;\u0001\u0000\u0000\u0000>@\u0005\u0002\u0000\u0000?>\u0001\u0000\u0000"+
+		"\u0000?@\u0001\u0000\u0000\u0000@A\u0001\u0000\u0000\u0000AB\u0005\u0006"+
+		"\u0000\u0000BF\u0001\u0000\u0000\u0000CD\u0005\u0005\u0000\u0000DF\u0005"+
+		"\u0006\u0000\u0000E5\u0001\u0000\u0000\u0000EC\u0001\u0000\u0000\u0000"+
+		"F\u000b\u0001\u0000\u0000\u0000GI\u0005\r\u0000\u0000HG\u0001\u0000\u0000"+
+		"\u0000HI\u0001\u0000\u0000\u0000IJ\u0001\u0000\u0000\u0000JK\u0007\u0001"+
+		"\u0000\u0000K\r\u0001\u0000\u0000\u0000\t\u0011\u001c &3;?EH";
 	public static final ATN _ATN =
 		new ATNDeserializer().deserialize(_serializedATN.toCharArray());
 	static {

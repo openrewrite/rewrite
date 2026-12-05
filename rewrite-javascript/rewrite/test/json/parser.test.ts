@@ -14,7 +14,9 @@
  * limitations under the License.
  */
 import {RecipeSpec} from "../../src/test";
-import {json, Json} from "../../src/json";
+import {emptySpace, json, Json, JsonParser} from "../../src/json";
+import {TreePrinters} from "../../src/print";
+import {ParseErrorKind} from "../../src/parse-error";
 
 describe('JSON parsing', () => {
     const spec = new RecipeSpec();
@@ -288,4 +290,36 @@ describe('JSON parsing', () => {
 }`
         )
     ));
+});
+
+describe('JSON Lines parsing', () => {
+    const parse = (sourcePath: string, text: string) => new JsonParser().parseOne({text, sourcePath});
+
+    test.each([
+        ["events.jsonl", `{"a": 1}\n`],
+        ["events.jsonl", `{"a": 1}\r\n\n// c\n{"a": 2} /* d */\n`],
+        ["events.jsonl", `{"a": 1}\n{"a": 2}`],
+        ["events.jsonl", `{"a": 1} /* a line break\n */ {"a": 2}\n`],
+        ["events.json", `{"a": 1}\n{"a": 2}\n`]
+    ])('parses %j %j as records and prints it back', async (sourcePath, text) => {
+        const doc = await parse(sourcePath, text) as Json.Document;
+
+        expect(doc.value.kind).toBe(Json.Kind.Lines);
+        expect(await TreePrinters.print(doc)).toBe(text);
+    });
+
+    test("a record's after ends with its line break", async () => {
+        const doc = await parse("events.jsonl", `{"a": 1} // c\r\n\n[2]`) as Json.Document;
+        const records = (doc.value as Json.Lines).records;
+
+        expect(records[0].after.comments[0].suffix).toBe("\r\n");
+        expect(records[1].element.prefix.whitespace).toBe("\n");
+        expect(records[1].after).toBe(emptySpace);
+    });
+
+    test('a record has to start on a new line', async () => {
+        const result = await parse("events.json", `{"a": 1}\n{"a": 2} /* c */ {"a": 3}\n`);
+
+        expect(result.kind).toBe(ParseErrorKind);
+    });
 });

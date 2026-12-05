@@ -18,7 +18,8 @@
 import {Cursor, JavaScript, Recipe, RecipeMarketplace, rootCursor} from "../../src";
 import {RewriteRpc} from "../../src/rpc/rewrite-rpc";
 import {PlainText, text} from "../../src/text";
-import {json, Json} from "../../src/json";
+import {emptySpace, json, Json, rightPadded, space} from "../../src/json";
+import {emptyMarkers, randomId} from "../../src";
 import {xml, Xml} from "../../src/xml";
 import {RecipeSpec} from "../../src/test";
 import {PassThrough} from "node:stream";
@@ -303,6 +304,24 @@ describe("Rewrite RPC", () => {
                 path: "package.json"
             }
         );
+    });
+
+    test("print JSON Lines sent over RPC", async () => {
+        const record = (prefix: string, source: string): Json.Literal => ({
+            kind: Json.Kind.Literal, id: randomId(), prefix: space(prefix), markers: emptyMarkers, source, value: source
+        });
+        const doc: Json.Document = {
+            kind: Json.Kind.Document, id: randomId(), prefix: emptySpace, markers: emptyMarkers,
+            sourcePath: "events.jsonl", eof: space("\n"),
+            value: {
+                kind: Json.Kind.Lines, id: randomId(), prefix: emptySpace, markers: emptyMarkers,
+                records: [
+                    rightPadded(record("", '"a"'), space("\r\n")),
+                    rightPadded(record("\n", '"b"'), emptySpace)
+                ]
+            }
+        };
+        expect(await client.print(doc)).toEqual('"a"\r\n\n"b"\n');
     });
 
     test("languages include XML", async () => {
