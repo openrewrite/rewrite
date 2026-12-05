@@ -36,7 +36,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
-import org.openrewrite.java.JavaPrinter;
+import org.openrewrite.java.internal.PackageNameUtils;
 import org.openrewrite.java.JavaStyle;
 import org.openrewrite.java.internal.ImportComments;
 import org.openrewrite.java.tree.*;
@@ -567,7 +567,7 @@ public class ImportLayoutStyle implements JavaStyle {
 
     public static boolean isPackageAlwaysFolded(List<Block> packagesToFold, J.Import checkImport) {
         boolean isPackageFolded = false;
-        String anImportName = checkImport.getQualid().printTrimmed(new JavaPrinter<>());
+        String anImportName = PackageNameUtils.getName(checkImport.getQualid());
         for (Block block : packagesToFold) {
             Block.ImportPackage importPackage = (Block.ImportPackage) block;
             if (checkImport.isStatic() == importPackage.isStatic()) {
@@ -860,8 +860,8 @@ public class ImportLayoutStyle implements JavaStyle {
 
             // VisibleForTesting
             final static Comparator<JRightPadded<J.Import>> IMPORT_SORTING = (i1, i2) -> {
-                String[] import1 = i1.getElement().getQualid().printTrimmed().split("\\.");
-                String[] import2 = i2.getElement().getQualid().printTrimmed().split("\\.");
+                String[] import1 = PackageNameUtils.getName(i1.getElement().getQualid()).split("\\.");
+                String[] import2 = PackageNameUtils.getName(i2.getElement().getQualid()).split("\\.");
 
                 for (int i = 0; i < Math.min(import1.length, import2.length); i++) {
                     int diff = import1[i].compareTo(import2[i]);
@@ -896,7 +896,7 @@ public class ImportLayoutStyle implements JavaStyle {
             public boolean accept(JRightPadded<J.Import> anImport) {
                 return accepts(
                         anImport.getElement().isStatic(),
-                        anImport.getElement().getQualid().printTrimmed());
+                        PackageNameUtils.getName(anImport.getElement().getQualid()));
             }
 
             boolean accepts(boolean isStatic, String qualifiedName) {
@@ -948,7 +948,7 @@ public class ImportLayoutStyle implements JavaStyle {
                         }
                     }
 
-                    Predicate<JRightPadded<J.Import>> predicate = distinctBy(t -> t.getElement().printTrimmed(new JavaPrinter<>()));
+                    Predicate<JRightPadded<J.Import>> predicate = distinctBy(t -> importKey(t.getElement()));
                     for (JRightPadded<J.Import> importJRightPadded : importGroup) {
                         if (predicate.test(importJRightPadded) || layoutState.importComments != null &&
                                 layoutState.importComments.hasTrailingComments(importJRightPadded.getElement())) {
@@ -1025,6 +1025,13 @@ public class ImportLayoutStyle implements JavaStyle {
         return s.toString();
     }
 
+    /** Identifies an import by what it names, ignoring formatting. */
+    private static String importKey(J.Import anImport) {
+        J.Identifier alias = anImport.getAlias();
+        return (anImport.isStatic() ? "static " : "") + PackageNameUtils.getName(anImport.getQualid()) +
+               (alias == null ? "" : " as " + alias.getSimpleName());
+    }
+
     private static String packageOrOuterClassName(JRightPadded<J.Import> anImport) {
         String typeName = anImport.getElement().getTypeName();
         if (anImport.getElement().isStatic()) {
@@ -1032,7 +1039,7 @@ public class ImportLayoutStyle implements JavaStyle {
             // Modifier.Keyword and Modifier.Keyword.* import from different owners.
             Expression owner = anImport.getElement().getQualid().getTarget();
             JavaType.FullyQualified ownerType = TypeUtils.asFullyQualified(owner.getType());
-            return ownerType == null ? owner.printTrimmed(new JavaPrinter<>()) : ownerType.getFullyQualifiedName();
+            return ownerType == null ? PackageNameUtils.getName(owner) : ownerType.getFullyQualifiedName();
         } else {
             if (typeName.contains("$")) {
                 return typeName.substring(0, typeName.lastIndexOf('$')).replace('$', '.');
