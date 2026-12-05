@@ -111,7 +111,7 @@ public static class RecipeScheduler
                 return s;
             }
 
-            var after = visitor.Visit(s, state.Ctx);
+            var after = LineEndings.Preserve(s, visitor.Visit(s, state.Ctx));
             return after == null ? null : after as SourceFile ?? s;
         });
     }
