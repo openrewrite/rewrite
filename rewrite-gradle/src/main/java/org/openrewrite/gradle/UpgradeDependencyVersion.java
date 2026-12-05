@@ -40,6 +40,7 @@ import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.table.DependencyVersionDecisions;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.properties.PropertiesVisitor;
@@ -64,6 +65,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
     @EqualsAndHashCode.Exclude
     MavenMetadataFailures metadataFailures = new MavenMetadataFailures(this);
+
+    @EqualsAndHashCode.Exclude
+    transient DependencyVersionDecisions dependencyVersionDecisions = new DependencyVersionDecisions(this);
 
     @Option(displayName = "Group",
             description = "The first part of a dependency coordinate `com.google.guava:guava:VERSION`. This can be a glob expression.",
@@ -665,11 +669,17 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         Map<String, String> declarations = catalog.getVersionDeclarations();
         Map<GroupArtifact, String> selected = new LinkedHashMap<>();
         List<MavenDownloadingException> failures = new ArrayList<>();
+        String sourcePath = sourcePath(catalog.getCursor());
         for (Map.Entry<GroupArtifact, VersionCatalog.Entry> library : catalog.getLibraryVersions().entrySet()) {
             GroupArtifact ga = library.getKey();
             String currentVersion = library.getValue().getResolvedVersion(declarations);
-            if (currentVersion == null || !dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId()) ||
-                    !scope.includesCatalogLibrary(ga)) {
+            if (!dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId()) || !scope.includesCatalogLibrary(ga)) {
+                continue;
+            }
+            if (currentVersion == null) {
+                if (library.getValue().getResolvedVersionVariable(catalog.getVersionDeclarationVariables()) == null) {
+                    report(ctx, sourcePath, ga, null, null, "catalog", "skipped", "no editable catalog version");
+                }
                 continue;
             }
             try {
@@ -677,12 +687,21 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 String selectedVersion = versionSelector.select(gav, null, newVersion, versionPattern, ctx);
                 if (selectedVersion != null && !selectedVersion.equals(currentVersion)) {
                     selected.put(ga, selectedVersion);
+                } else {
+                    report(ctx, sourcePath, ga, currentVersion, selectedVersion, "catalog", "unchanged", "no newer matching version");
                 }
             } catch (MavenDownloadingException e) {
                 failures.add(e);
+                report(ctx, sourcePath, ga, currentVersion, null, "catalog", "failed", "metadata lookup failed");
             }
         }
-        Tree t = catalog.withVersions(selected).getTree();
+        VersionCatalog updated = catalog.withVersions(selected);
+        selected.forEach((ga, target) -> {
+            boolean changed = target.equals(updated.getVersion(ga));
+            report(ctx, sourcePath, ga, catalog.getVersion(ga), target, "catalog",
+                    changed ? "changed" : "skipped", changed ? "version edited" : "catalog version could not be edited");
+        });
+        Tree t = updated.getTree();
         // Warn once: a later cycle reports the same failure differently, which would never stabilize
         if (!t.getMarkers().findFirst(Markup.Warn.class).isPresent()) {
             for (MavenDownloadingException failure : failures) {
@@ -718,7 +737,14 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     return entry;
                 }
                 Optional<String> finalVersion = versionComparator.upgrade(entry.getValue().getText(), singletonList(agreedVersion));
-                return finalVersion.map(v -> entry.withValue(entry.getValue().withText(v))).orElse(entry);
+                return finalVersion.map(v -> {
+                    Properties.Entry updated = entry.withValue(entry.getValue().withText(v));
+                    if (updated != entry) {
+                        reportOwnerEdit(ctx, getCursor(), dependencyMatcher, acc, entry.getKey(),
+                                entry.getValue().getText(), v, "gradle.properties");
+                    }
+                    return updated;
+                }).orElse(entry);
             }
             return entry;
         }
@@ -1025,12 +1051,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                 resolved.getGav(), configuration.getName(),
                                 newVersion, versionPattern, ctx);
                         if (selectedVersion == null || resolved.getVersion().equals(selectedVersion)) {
+                            report(ctx, sourceFile.getSourcePath().toString(), ga, resolved.getVersion(), selectedVersion,
+                                    "plugin", "unchanged", "no newer matching version");
                             continue;
                         }
 
                         // Find a declarable configuration to add the dependency to
                         GradleDependencyConfiguration depConfig = findDependencyConfiguration(configuration);
                         if (depConfig == null || !isOnSourceSetClasspath(depConfig)) {
+                            report(ctx, sourceFile.getSourcePath().toString(), ga, resolved.getVersion(), selectedVersion,
+                                    "plugin", "skipped", "no declarable source set configuration");
                             continue;
                         }
 
@@ -1066,6 +1096,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
                         JavaSourceFile before = sourceFile;
                         Tree result = addDepVisitor.visit(sourceFile, ctx);
+                        boolean changed = result instanceof JavaSourceFile && result != before;
+                        report(ctx, before.getSourcePath().toString(), ga, resolved.getVersion(), selectedVersion,
+                                "plugin", changed ? "changed" : "skipped",
+                                changed ? "explicit dependency declared" : "dependency declaration could not be added");
                         if (result instanceof JavaSourceFile) {
                             sourceFile = (JavaSourceFile) result;
                             // If the AST was modified, update the dependency model as well
@@ -1080,7 +1114,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                             }
                         }
                     } catch (MavenDownloadingException e) {
-                        // Ignore errors for plugin-provided dependencies
+                        report(ctx, sourceFile.getSourcePath().toString(), ga, resolved.getVersion(), null,
+                                "plugin", "failed", "dependency upgrade failed");
                     }
                 }
             }
@@ -1105,7 +1140,12 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 }
                 String version = safeUpdatedVersion(property, dependencyMatcher, acc, gradleProject, ctx);
                 if (version != null) {
+                    JavaSourceFile before = cu;
                     cu = SpringBomProperty.addDeclaration(new Cursor(getCursor(), cu), property, version);
+                    if (cu != before) {
+                        reportOwnerEdit(ctx, new Cursor(getCursor(), cu), dependencyMatcher, acc, property,
+                                null, version, "property");
+                    }
                 }
             }
             return cu;
@@ -1166,7 +1206,12 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                 if (selectedVersion == null) {
                                     return prop.getTree();
                                 }
-                                return prop.withValue(selectedVersion).getTree();
+                                J result = prop.withValue(selectedVersion).getTree();
+                                if (result != prop.getTree()) {
+                                    reportOwnerEdit(execCtx, prop.getCursor(), dependencyMatcher, acc, variableName,
+                                            prop.getValue(), selectedVersion, "property");
+                                }
+                                return result;
                             })
                             .visitNonNull(cu, ctx);
                 }
@@ -1190,6 +1235,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     }
                     Object scanResult = acc.gaToNewVersion.get(new GroupArtifact(dep.getGroupId(), dep.getArtifactId()));
                     if (scanResult instanceof Exception) {
+                        String current = dep.getVersionVariable() == null ? dep.getDeclaredVersion() : dep.getGav().getVersion();
+                        reportDependency(ctx, dep, current, null, "failed", "metadata lookup failed");
                         return Markup.warn(dep.getTree(), (Exception) scanResult);
                     }
                     return updateDependency(dep, ctx);
@@ -1203,6 +1250,20 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     .orElse(null);
             if (bomEntry != null && bomEntry.getVersionVariable() == null) {
                 m = updateBomEntry(bomEntry, ctx);
+            } else if (bomEntry != null) {
+                for (String artifact : bomEntry.getArtifacts()) {
+                    GroupArtifact ga = new GroupArtifact(bomEntry.getGroup(), artifact);
+                    if (!dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId())) {
+                        continue;
+                    }
+                    Object selected = acc.gaToNewVersion.get(ga);
+                    String current = bomEntry.getVersion();
+                    String target = selected instanceof String ? (String) selected : null;
+                    report(ctx, sourcePath(bomEntry.getCursor()), ga, current, target, "BOM",
+                            selected instanceof Exception ? "failed" : target == null || target.equals(current) ? "unchanged" : "selected",
+                            selected instanceof Exception ? "metadata lookup failed" : target == null || target.equals(current) ?
+                                    "no newer matching version" : "target selected for version property");
+                }
             }
 
 
@@ -1241,7 +1302,12 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         }
 
                         String quote = l.getValueSource() == null ? "\"" : l.getValueSource().substring(0, 1);
-                        return a.withAssignment(l.withValue(selectedVersion).withValueSource(quote + selectedVersion + quote));
+                        J.Assignment updated = a.withAssignment(l.withValue(selectedVersion).withValueSource(quote + selectedVersion + quote));
+                        if (updated != a) {
+                            reportOwnerEdit(executionContext, getCursor(), dependencyMatcher, acc, varName,
+                                    currentVersion, selectedVersion, "property");
+                        }
+                        return updated;
                     }
                 }.visitNonNull(m, ctx, getCursor().getParentTreeCursor());
             } else if ("ext".equals(m.getSimpleName())) {
@@ -1282,21 +1348,36 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             // Handle variable references
             String versionVariable = dependency.getVersionVariable();
             if (versionVariable != null) {
-                if (safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject, ctx) != null) {
-                    // Variable is safe to update — leave the call site referencing it; postVisit / UpdateProperties will rewrite the variable.
+                String safeVersion = safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject, ctx);
+                if (safeVersion != null) {
+                    // Selection at a reference does not confirm that its owner is available or edited.
+                    boolean unchanged = safeVersion.equals(dependency.getGav().getVersion());
+                    reportDependency(ctx, dependency, dependency.getGav().getVersion(), safeVersion,
+                            unchanged ? "unchanged" : "selected",
+                            unchanged ? "version already selected" : "target selected for version property");
                     return dependency.getTree();
                 }
                 // The variable is shared with another dependency that this upgrade does not target,
                 // or the new version does not resolve uniformly across all sharers. Detach this
                 // call site to a literal version so its neighbours stay on a working version.
                 if (scanResult instanceof String) {
-                    return dependency.withDeclaredVersion((String) scanResult).getTree();
+                    J.MethodInvocation updated = dependency.withDeclaredVersion((String) scanResult).getTree();
+                    boolean changed = updated != dependency.getTree();
+                    reportDependency(ctx, dependency, dependency.getGav().getVersion(), (String) scanResult,
+                            changed ? "changed" : "skipped",
+                            changed ? "version detached from shared or unavailable property" : "property reference could not be edited");
+                    return updated;
                 }
+                String resolvedVersion = dependency.getGav().getVersion();
+                reportDependency(ctx, dependency, resolvedVersion, null, resolvedVersion == null ? "skipped" : "unchanged",
+                        resolvedVersion == null ? "version property could not be resolved" : "no newer matching version");
                 return dependency.getTree();
             }
 
             // If version starts with $, it's a variable reference we can't handle directly
             if (currentVersion != null && currentVersion.startsWith("$")) {
+                reportDependency(ctx, dependency, dependency.getGav().getVersion(), scanResult instanceof String ? (String) scanResult : null,
+                        "skipped", "unsupported version expression");
                 return dependency.getTree();
             }
 
@@ -1308,6 +1389,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         projectsBlockRepositories(resolvingProject.getMavenRepositories(), block, acc));
             }
             String selectedVersion;
+            String reportCurrentVersion = currentVersion;
             try {
                 String configName = dependency.getConfigurationName();
 
@@ -1321,12 +1403,16 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         // One supplied by a constraint belongs to UpgradeTransitiveDependencyVersion.
                         String managedVersion = platformManagedVersion(ga, configName, ctx);
                         if (managedVersion == null) {
+                            reportDependency(ctx, dependency, dependency.getGav().getVersion(), scanResult instanceof String ? (String) scanResult : null,
+                                    "skipped", "no editable version or managing platform");
                             return dependency.getTree();
                         }
+                        reportCurrentVersion = managedVersion;
                         GroupArtifactVersion gav = new GroupArtifactVersion(declaredGroupId, declaredArtifactId, managedVersion);
                         selectedVersion = new DependencyVersionSelector(metadataFailures, resolvingProject, null)
                                 .select(gav, configName, newVersion, versionPattern, ctx);
                         if (managedVersion.equals(selectedVersion)) {
+                            reportDependency(ctx, dependency, managedVersion, selectedVersion, "unchanged", "no newer matching version");
                             return dependency.getTree();
                         }
                     }
@@ -1337,9 +1423,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 }
 
                 if (selectedVersion == null || (currentVersion != null && currentVersion.equals(selectedVersion))) {
+                    reportDependency(ctx, dependency, reportCurrentVersion, selectedVersion, "unchanged", "no newer matching version");
                     return dependency.getTree();
                 }
             } catch (MavenDownloadingException e) {
+                reportDependency(ctx, dependency, reportCurrentVersion, null, "failed", "metadata lookup failed");
                 return dependency.getTree();
             }
 
@@ -1370,7 +1458,24 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 // If we can't download the POM, we can still just upgrade the dependency version
             }
 
-            return dependency.withDeclaredVersion(selectedVersion).getTree();
+            J.MethodInvocation updated = dependency.withDeclaredVersion(selectedVersion).getTree();
+            boolean changed = updated != dependency.getTree();
+            reportDependency(ctx, dependency, reportCurrentVersion, selectedVersion, changed ? "changed" : "skipped",
+                    changed ? "version edited" : "dependency declaration could not be edited");
+            return updated;
+        }
+
+        private void reportDependency(ExecutionContext ctx, GradleDependency dependency, @Nullable String current,
+                                      @Nullable String target, String outcome, String reason) {
+            String variable = dependency.getVersionVariable();
+            String owner = dependency.isPlatform() ? "BOM" :
+                    variable != null ? acc.gradlePropertiesKeys.contains(variable) ? "gradle.properties" : "property" :
+                    dependency.getDeclaredVersion() == null ? "managed" : "literal";
+            String group = dependency.getGroupId();
+            String artifact = dependency.getArtifactId();
+            if (group != null && artifact != null) {
+                report(ctx, sourcePath(dependency.getCursor()), new GroupArtifact(group, artifact), current, target, owner, outcome, reason);
+            }
         }
 
         private @Nullable String platformManagedVersion(GroupArtifact ga, String configName, ExecutionContext ctx) {
@@ -1400,7 +1505,13 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 GroupArtifact ga = new GroupArtifact(entryGroup, entryArtifact);
                 Object scanResult = acc.gaToNewVersion.get(ga);
 
+                boolean matched = dependencyMatcher.matches(entryGroup, entryArtifact);
+                String owner = "mavenBom".equals(bomEntry.getTree().getSimpleName()) ? "BOM" : "literal";
+                String sourcePath = sourcePath(bomEntry.getCursor());
                 if (scanResult instanceof Exception) {
+                    if (matched) {
+                        report(ctx, sourcePath, ga, bomEntry.getVersion(), null, owner, "failed", "metadata lookup failed");
+                    }
                     return Markup.warn(bomEntry.getTree(), (Exception) scanResult);
                 }
 
@@ -1417,8 +1528,18 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     );
 
                     if (updated != null) {
+                        boolean changed = updated.getTree() != bomEntry.getTree();
+                        if (matched) {
+                            report(ctx, sourcePath, ga, bomEntry.getVersion(), selectedVersion, owner,
+                                    changed ? "changed" : "unchanged", changed ? "version edited" : "version already set");
+                        }
                         return updated.getTree();
                     }
+                    if (matched) {
+                        report(ctx, sourcePath, ga, bomEntry.getVersion(), selectedVersion, owner, "skipped", "BOM entry could not be edited");
+                    }
+                } else if (matched) {
+                    report(ctx, sourcePath, ga, bomEntry.getVersion(), null, owner, "unchanged", "no newer matching version");
                 }
             }
 
@@ -1426,6 +1547,35 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         }
     }
 
+
+    private static String sourcePath(Cursor cursor) {
+        return cursor.firstEnclosingOrThrow(SourceFile.class).getSourcePath().toString();
+    }
+
+    private void reportOwnerEdit(ExecutionContext ctx, Cursor cursor, DependencyMatcher matcher,
+                                 DependencyVersionState acc, String variable, @Nullable String current,
+                                 String target, String owner) {
+        if (ctx.getCycle() > 1) {
+            return;
+        }
+        Set<GroupArtifact> coordinates = new LinkedHashSet<>(acc.variableNames.getOrDefault(variable, emptyMap()).keySet());
+        coordinates.addAll(acc.versionPropNameToGA.getOrDefault(variable, emptyMap()).keySet());
+        for (GroupArtifact ga : coordinates) {
+            if (matcher.matches(ga.getGroupId(), ga.getArtifactId())) {
+                report(ctx, sourcePath(cursor), ga, current, target, owner, "changed", "version edited");
+            }
+        }
+    }
+
+    private void report(ExecutionContext ctx, String path, GroupArtifact ga, @Nullable String current,
+                        @Nullable String target, String owner, String outcome, String reason) {
+        if (ctx.getCycle() > 1) {
+            return;
+        }
+        dependencyVersionDecisions.insertRow(ctx, new DependencyVersionDecisions.Row(path, ga.getGroupId(),
+                ga.getArtifactId(), StringUtils.isBlank(newVersion) ? "latest.release" : newVersion,
+                current, target, owner, outcome, reason));
+    }
 
     static String getGradleProjectKey(GradleProject project) {
         if (StringUtils.isBlank(project.getGroup())) {

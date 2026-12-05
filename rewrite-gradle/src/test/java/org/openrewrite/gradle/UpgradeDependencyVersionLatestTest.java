@@ -16,6 +16,7 @@
 package org.openrewrite.gradle;
 
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.ExecutionContext;
@@ -25,6 +26,7 @@ import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.cache.InMemoryMavenPomCache;
+import org.openrewrite.maven.table.DependencyVersionDecisions;
 import org.openrewrite.maven.tree.Dependency;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
@@ -38,6 +40,7 @@ import java.util.List;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Collections.singletonMap;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.buildGradle;
 
 class UpgradeDependencyVersionLatestTest implements RewriteTest {
@@ -46,6 +49,51 @@ class UpgradeDependencyVersionLatestTest implements RewriteTest {
       .uri("https://repo.example.test/maven2")
       .knownToExist(true)
       .build();
+
+    @Test
+    void reportsSelectedTargetWhenPropertyOwnerIsUnavailable() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.example", "my-lib", "2.0.0", null))
+            .executionContext(repositoryContext())
+            .dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).singleElement().satisfies(row -> {
+                assertThat(row.getCurrentVersion()).isEqualTo("1.0.0");
+                assertThat(row.getTargetVersion()).isEqualTo("2.0.0");
+                assertThat(row.getVersionOwner()).isEqualTo("property");
+                assertThat(row.getOutcome()).isEqualTo("selected");
+            })),
+          buildGradle("""
+            dependencies {
+                implementation "com.example:my-lib:$externalVersion"
+            }
+            """, spec -> spec.markers(project()))
+        );
+    }
+
+    @Test
+    void unchangedDecisionDoesNotFetchLibraryPom() {
+        ExecutionContext ctx = repositoryContext();
+        HttpSenderExecutionContextView.view(ctx).setHttpSender(request -> {
+            assertThat(request.getUrl().getPath()).endsWith("/com/example/my-lib/maven-metadata.xml");
+            return new MockHttpSender(() -> new ByteArrayInputStream("""
+              <metadata><groupId>com.example</groupId><artifactId>my-lib</artifactId>
+                <versioning><versions><version>1.0.0</version></versions></versioning>
+              </metadata>
+              """.getBytes(UTF_8))).send(request);
+        });
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.example", "my-lib", "latest.release", null))
+            .executionContext(ctx)
+            .dataTable(DependencyVersionDecisions.Row.class, rows -> assertThat(rows).singleElement().satisfies(row -> {
+                assertThat(row.getCurrentVersion()).isEqualTo("1.0.0");
+                assertThat(row.getOutcome()).isEqualTo("unchanged");
+            })),
+          buildGradle("""
+            dependencies {
+                implementation 'com.example:my-lib:1.0.0'
+            }
+            """, spec -> spec.markers(project()))
+        );
+    }
 
     @ParameterizedTest
     @CsvSource({
