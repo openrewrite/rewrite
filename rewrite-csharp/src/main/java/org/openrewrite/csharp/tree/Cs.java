@@ -7328,6 +7328,7 @@ public interface Cs extends J {
          * get => value;
          *     ^^^^^^^^^
          * </pre>
+         * The space before the {@code ;} is in a {@link org.openrewrite.csharp.marker.SemicolonPrefix} on the accessor.
          */
         @Nullable
         JLeftPadded<Expression> expressionBody;

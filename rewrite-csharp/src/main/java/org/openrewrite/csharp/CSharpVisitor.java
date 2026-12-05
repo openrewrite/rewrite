@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.SourceFile;
 import org.openrewrite.csharp.marker.RecordClass;
+import org.openrewrite.csharp.marker.SemicolonPrefix;
 import org.openrewrite.csharp.marker.Struct;
 import org.openrewrite.csharp.tree.*;
 import org.openrewrite.internal.ListUtils;
@@ -1445,6 +1446,11 @@ public class CSharpVisitor<P> extends JavaVisitor<P>
             RecordClass recordClass = (RecordClass) marker;
             //noinspection unchecked
             return (M) recordClass.withPrefix(visitSpace(recordClass.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p));
+        }
+        if (marker instanceof SemicolonPrefix) {
+            SemicolonPrefix semicolonPrefix = (SemicolonPrefix) marker;
+            //noinspection unchecked
+            return (M) semicolonPrefix.withPrefix(visitSpace(semicolonPrefix.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p));
         }
         return super.visitMarker(marker, p);
     }

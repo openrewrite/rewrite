@@ -174,6 +174,10 @@ public class CSharpVisitor<P> : JavaVisitor<P>
         {
             return recordClass.WithPrefix(VisitSpace(recordClass.Prefix, p));
         }
+        if (marker is SemicolonPrefix semicolonPrefix)
+        {
+            return semicolonPrefix.WithPrefix(VisitSpace(semicolonPrefix.Prefix, p));
+        }
 
         return base.VisitMarker(marker, p);
     }
