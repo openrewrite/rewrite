@@ -820,6 +820,9 @@ public static class NuGetResolver
                 DisableInProcNode = false,
                 EnableNodeReuse = false,
                 MaxNodeCount = 1,
+                // Each build starts an in-proc node on a thread of its own, which by default waits for a next build
+                // that never reuses it. Every restore graph left a thread behind, until Linux refused the process one.
+                ShutdownInProcNodeOnBuildFinish = true,
                 Loggers = new Microsoft.Build.Framework.ILogger[] { buildLogger },
             };
             var requestData = new BuildRequestData(
