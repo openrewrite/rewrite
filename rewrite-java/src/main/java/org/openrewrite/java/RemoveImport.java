@@ -286,8 +286,11 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
                     visit(annotation, found);
                 }
                 // A name qualified by a package, as in `java.util.List`, may still be removed and added back by a later recipe
-                if (!(fieldAccess.getTarget().getType() instanceof JavaType.FullyQualified) &&
-                    fieldAccess.getName().getSimpleName().equals(name)) {
+                JavaType.FullyQualified accessed = TypeUtils.asFullyQualified(fieldAccess.getType());
+                boolean qualifiedByPackage = accessed != null ?
+                        accessed.getOwningClass() == null :
+                        !(fieldAccess.getTarget().getType() instanceof JavaType.FullyQualified);
+                if (qualifiedByPackage && fieldAccess.getName().getSimpleName().equals(name)) {
                     found.set(true);
                 }
                 return fieldAccess;

@@ -20,10 +20,13 @@ import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Issue;
 import org.openrewrite.Recipe;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.kotlin.Assertions.kotlin;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
@@ -354,6 +357,37 @@ class RemoveImportTest implements RewriteTest {
                   val e = SimpleEntry("a", "b")
               }
               """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10198")
+    @Test
+    void nestedTypeAliasImportStaysStatic() {
+        rewriteRun(
+          spec -> spec.recipe(removeTypeImportRecipe("java.util.ArrayList")),
+          kotlin(
+            """
+              package a
+
+              class Outer {
+                  typealias Alias = String
+              }
+              """
+          ),
+          kotlin(
+            """
+              import a.Outer.Alias
+
+              class A {
+                  val s: Alias? = null
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.Import imp = cu.getImports().get(0);
+                assertThat(imp.isStatic()).isTrue();
+                assertThat(String.valueOf(imp.getQualid().getType())).isEqualTo("a.Outer.Alias");
+            })
           )
         );
     }
