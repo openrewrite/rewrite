@@ -262,7 +262,7 @@ class KotlinTypeMapping(
         }
         val parent = (import as? FirResolvedImport)?.resolvedParentClassId ?: return null
         val name = import.importedName ?: return null
-        return parent.createNestedClassId(name).takeIf { it.toSymbol(firSession) != null }
+        return parent.createNestedClassId(name).takeIf { it.toSymbol(firSession) is FirClassSymbol<*> }
     }
 
     @OptIn(SymbolInternals::class)

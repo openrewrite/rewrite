@@ -270,7 +270,7 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
         }.reduce(cu, new HashSet<>());
     }
 
-    /// A name qualified like `Outer.Inner` does not rely on an import of `Inner`.
+    /// A name qualified by an outer class like `Outer.Inner` does not rely on an import of `Inner`.
     private static boolean usesUnqualifiedName(JavaSourceFile cu, String name) {
         return new JavaIsoVisitor<AtomicBoolean>() {
             @Override
@@ -281,6 +281,15 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
             @Override
             public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, AtomicBoolean found) {
                 visit(fieldAccess.getTarget(), found);
+                // A type-use annotation as in `Map.@Ann Entry` is written unqualified
+                for (J.Annotation annotation : fieldAccess.getName().getAnnotations()) {
+                    visit(annotation, found);
+                }
+                // A name qualified by a package, as in `java.util.List`, may still be removed and added back by a later recipe
+                if (!(fieldAccess.getTarget().getType() instanceof JavaType.FullyQualified) &&
+                    fieldAccess.getName().getSimpleName().equals(name)) {
+                    found.set(true);
+                }
                 return fieldAccess;
             }
 
