@@ -1235,6 +1235,11 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
                 VisitSpace(accessor.ExpressionBody.Before, p);
                 p.Append("=>");
                 Visit(accessor.ExpressionBody.Element, p);
+                var semicolonPrefix = accessor.Markers.FindFirst<SemicolonPrefix>();
+                if (semicolonPrefix != null)
+                {
+                    VisitSpace(semicolonPrefix.Prefix, p);
+                }
                 p.Append(';');
             }
         }

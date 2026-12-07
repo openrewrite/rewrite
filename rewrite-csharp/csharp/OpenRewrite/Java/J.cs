@@ -71,16 +71,17 @@ public sealed class NullSafe : Marker, IRpcCodec<NullSafe>, IEquatable<NullSafe>
     // NullCoalescing and dropping `?.`/`??` from printed C# so migration patches fail.
     public static NullSafe Instance { get; } = new(new Guid("1e5a0001-0000-4000-8000-000000000001"));
 
+    // The prefix goes as C# sends any space, so a /// comment in it travels as the tree it parses to.
     public void RpcSend(NullSafe after, RpcSendQueue q)
     {
         q.GetAndSend(after, m => m.Id);
-        q.GetAndSend(after, m => Rpc.JavaSender.SpaceRef(m.DotPrefix), s => new Rpc.JavaSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
+        q.GetAndSend(after, m => Rpc.JavaSender.SpaceRef(m.DotPrefix), s => new CSharp.Rpc.CSharpSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
     }
 
     public NullSafe RpcReceive(NullSafe before, RpcReceiveQueue q) =>
         before
             .WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse))
-            .WithDotPrefix(q.Receive(before.DotPrefix, s => new Rpc.JavaReceiver().VisitSpace(s, q)));
+            .WithDotPrefix(q.Receive(before.DotPrefix, s => new CSharp.Rpc.CSharpReceiver().VisitSpace(s, q)));
 
     public bool Equals(NullSafe? other) => other is not null && Id == other.Id;
     public override bool Equals(object? obj) => Equals(obj as NullSafe);

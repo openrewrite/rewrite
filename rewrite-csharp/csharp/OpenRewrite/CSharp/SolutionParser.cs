@@ -892,7 +892,7 @@ public class SolutionParser
             : frameworkProperties.TryGetValue("TargetFramework", out var singleTarget)
                 ? [singleTarget.Value.Trim()]
                 : frameworkProperties.TryGetValue("TargetFrameworkMoniker", out var legacyTarget)
-                    ? [NuGetFramework.Parse(legacyTarget.Value).GetShortFolderName()]
+                    ? FrameworkOfMoniker(legacyTarget.Value)
                     : Array.Empty<string>();
         var languageVersions = solution.Projects
             .Where(p => string.Equals(p.FilePath, projectPath, StringComparison.OrdinalIgnoreCase) &&
@@ -911,6 +911,17 @@ public class SolutionParser
         foreach (var sourceFile in ParseUnits(projectPath, rootDir, units, configSymbolSets, requirePrintEqualsInput,
                      oversizePaths, languageVersions, frameworkCoverageComplete))
             yield return sourceFile;
+    }
+
+    /// <summary>
+    /// The short name of the framework a TargetFrameworkMoniker names, as net48 for .NETFramework,Version=v4.8, or
+    /// none when it names none. An SDK-style project whose TargetFramework evaluates empty, as one set only by the
+    /// project's own build does, has the moniker _,Version=v0.0, which has no short name.
+    /// </summary>
+    private static string[] FrameworkOfMoniker(string moniker)
+    {
+        var framework = NuGetFramework.Parse(moniker);
+        return framework.Framework.Any(char.IsLetterOrDigit) ? [framework.GetShortFolderName()] : [];
     }
 
     /// <summary>

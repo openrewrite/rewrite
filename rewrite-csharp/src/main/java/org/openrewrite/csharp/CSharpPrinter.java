@@ -971,11 +971,15 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
         JLeftPadded<Expression> expressionBody = accessorDeclaration.getPadding().getExpressionBody();
         if (expressionBody != null) {
             // an auto-implemented accessor has an empty body whose prefix is the space before `;`
-            if (!(expressionBody.getElement() instanceof J.Empty)) {
+            if (expressionBody.getElement() instanceof J.Empty) {
+                visit(expressionBody.getElement(), p);
+            } else {
                 visitSpace(expressionBody.getBefore(), p);
                 p.append("=>");
+                visit(expressionBody.getElement(), p);
+                accessorDeclaration.getMarkers().findFirst(SemicolonPrefix.class)
+                        .ifPresent(semicolonPrefix -> visitSpace(semicolonPrefix.getPrefix(), p));
             }
-            visit(expressionBody.getElement(), p);
             p.append(';');
         } else if (accessorDeclaration.getBody() != null) {
             visitBlock(accessorDeclaration.getBody(), p);
