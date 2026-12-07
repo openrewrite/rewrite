@@ -56,7 +56,8 @@ public final class GradleProjectBuilder {
     }
 
     public static GradleProject gradleProject(Project project) {
-        Set<MavenRepository> pluginRepositories = new HashSet<>();
+        // Ordered as declared, as everything the marker holds is, so that the same build yields the same marker
+        Set<MavenRepository> pluginRepositories = new LinkedHashSet<>();
         if (GradleVersion.current().compareTo(GradleVersion.version("4.4")) >= 0) {
             Settings settings = ((DefaultGradle) project.getGradle()).getSettings();
             pluginRepositories.addAll(mapRepositories(settings.getPluginManagement().getRepositories()));
@@ -298,7 +299,8 @@ public final class GradleProjectBuilder {
     }
 
     static Map<String, GradleDependencyConfiguration> dependencyConfigurations(ConfigurationContainer configurationContainer) {
-        Map<String, GradleDependencyConfiguration> results = new HashMap<>();
+        // In the order the container lists them
+        Map<String, GradleDependencyConfiguration> results = new LinkedHashMap<>();
         List<Configuration> configurations = new ArrayList<>(configurationContainer);
         for (Configuration conf : configurations) {
             try {
@@ -308,7 +310,7 @@ public final class GradleProjectBuilder {
 
                 List<org.openrewrite.maven.tree.ResolvedDependency> resolved;
                 Map<GroupArtifact, org.openrewrite.maven.tree.Dependency> gaToRequested = requested.stream()
-                        .collect(toMap(GradleProjectBuilder::groupArtifact, dep -> dep, (a, b) -> a));
+                        .collect(toMap(GradleProjectBuilder::groupArtifact, dep -> dep, (a, b) -> a, LinkedHashMap::new));
                 String exceptionType = null;
                 String exceptionMessage = null;
                 List<String> detectedCycles = new ArrayList<>();
@@ -326,7 +328,7 @@ public final class GradleProjectBuilder {
                         }
                     }
                     Map<GroupArtifact, ResolvedDependency> gaToResolved = resolvedConf.getFirstLevelModuleDependencies().stream()
-                            .collect(toMap(GradleProjectBuilder::groupArtifact, dep -> dep, (a, b) -> a));
+                            .collect(toMap(GradleProjectBuilder::groupArtifact, dep -> dep, (a, b) -> a, LinkedHashMap::new));
                     resolved = resolved(gaToRequested, gaToResolved, detectedCycles);
                 } else {
                     resolved = emptyList();
@@ -374,7 +376,7 @@ public final class GradleProjectBuilder {
     private static List<org.openrewrite.gradle.marker.GradleDependencyConstraint> constraints(ConfigurationContainer configurations, Configuration conf) {
         // Discover the results of other resolution strategy manipulation
         // Model them as synthetic constraints so we have knowledge of them for later GradleProject updates
-        Set<GradleDependencyConstraint> inferredConstraints = new HashSet<>();
+        Set<GradleDependencyConstraint> inferredConstraints = new LinkedHashSet<>();
         if (conf.isCanBeResolved()) {
             try {
                 // If conf has already been resolved it is an error to attach a new resolutionStrategy to it
@@ -411,15 +413,16 @@ public final class GradleProjectBuilder {
                         constraint.getVersionConstraint().getBranch(),
                         constraint.getReason(),
                         constraint.getVersionConstraint().getRejectedVersions()))
-                .collect(toSet());
+                .collect(toCollection(LinkedHashSet::new));
 
         return GradleDependencyConfiguration.merge(inferredConstraints, configuredConstraints);
     }
 
     /**
-     * Shared by every configuration of every project. Keyed by attributes as well as coordinates: a project or
-     * platform dependency has the coordinates of what Gradle resolves it to, so whichever was seen first would
-     * otherwise give its attributes to all the rest.
+     * Shared by every configuration of every project. Keyed by everything a cached dependency holds, so that what a
+     * configuration gets does not depend on which configuration, or which project, was seen first, which is not the
+     * same from one Gradle run to the next. So it is keyed by attributes, since a project or platform dependency has
+     * the coordinates of what Gradle resolves it to, and by scope, the configuration the dependency is requested in.
      */
     private static final Map<RequestedKey, org.openrewrite.maven.tree.Dependency>
             requestedCache = new ConcurrentHashMap<>();
@@ -428,6 +431,7 @@ public final class GradleProjectBuilder {
     private static class RequestedKey {
         GroupArtifactVersion gav;
         Map<String, String> attributes;
+        String scope;
     }
 
     private static org.openrewrite.maven.tree.Dependency dependency(Dependency dep, Configuration configuration) {
@@ -459,7 +463,7 @@ public final class GradleProjectBuilder {
     private static org.openrewrite.maven.tree.Dependency cachedDependency(Dependency dep, Configuration configuration) {
         GroupArtifactVersion gav = groupArtifactVersion(dep);
         Map<String, String> attributes = attributes(dep);
-        return requestedCache.computeIfAbsent(new RequestedKey(gav, attributes), it -> {
+        return requestedCache.computeIfAbsent(new RequestedKey(gav, attributes, configuration.getName()), it -> {
                     String type = "jar";
                     if (Optional.ofNullable(Category.from(attributes.get(Category.key())))
                             .filter(cat -> cat == Category.REGULAR_PLATFORM || cat == Category.ENFORCED_PLATFORM)
@@ -482,7 +486,7 @@ public final class GradleProjectBuilder {
         if (!(maybeAttributed instanceof HasAttributes)) {
             return emptyMap();
         }
-        Map<String, String> result = new HashMap<>();
+        Map<String, String> result = new TreeMap<>();
         HasAttributes attributed = (HasAttributes) maybeAttributed;
         for (Attribute<?> attribute : attributed.getAttributes().keySet()) {
             Object attr = attributed.getAttributes().getAttribute(attribute);
@@ -565,7 +569,7 @@ public final class GradleProjectBuilder {
         // Both enforcedPlatform() and platform() appear the same in this context, so assume platform()
         boolean platform = dep.getConfiguration().startsWith("platform-");
         Map<String, String> attributes = platform ? singletonMap(Category.key(), "platform") : emptyMap();
-        return requestedCache.computeIfAbsent(new RequestedKey(gav, attributes), it ->
+        return requestedCache.computeIfAbsent(new RequestedKey(gav, attributes, dep.getConfiguration()), it ->
                 org.openrewrite.maven.tree.Dependency.builder()
                         .gav(gav)
                         // platform() dependencies are effectively BOMs, so their jar isn't actually used
