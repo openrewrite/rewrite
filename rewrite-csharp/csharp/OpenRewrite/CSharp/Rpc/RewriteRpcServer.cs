@@ -2162,6 +2162,23 @@ public class RewriteRpcServer
         string? metricsCsv = null,
         CancellationToken cancellationToken = default)
     {
+        using var inputStream = Console.OpenStandardInput();
+        using var outputStream = Console.OpenStandardOutput();
+        await RunAsync(inputStream, outputStream, marketplace, recipeInstallDir, metricsCsv, cancellationToken);
+    }
+
+    /// <summary>
+    /// Serves JSON-RPC requests read from <paramref name="inputStream"/>, writing the messages to
+    /// <paramref name="outputStream"/>, which is stdout when the server runs as its own process.
+    /// </summary>
+    internal static async Task RunAsync(Stream inputStream, Stream outputStream, RecipeMarketplace? marketplace,
+        string? recipeInstallDir, string? metricsCsv, CancellationToken cancellationToken)
+    {
+        // Only the JSON-RPC messages may go to stdout. Code that runs in this process and writes to Console.Out,
+        // such as a project's source generator while its compilation runs, would put stray lines between them,
+        // and the peer closes the connection at the first one.
+        Console.SetOut(new ConsoleOutputLog());
+
         marketplace ??= new RecipeMarketplace();
 
         // Scan current assembly for IRecipeActivator implementations
@@ -2173,9 +2190,6 @@ public class RewriteRpcServer
                 activator.Activate(marketplace);
             }
         }
-
-        using var inputStream = Console.OpenStandardInput();
-        using var outputStream = Console.OpenStandardOutput();
 
         // Stream the JSON-RPC envelope with System.Text.Json (Utf8JsonWriter/Utf8JsonReader)
         // instead of Newtonsoft's JToken-DOM formatter. The wire format stays JSON and matches
@@ -2202,6 +2216,8 @@ public class RewriteRpcServer
         }
 
         using var jsonRpc = new StringErrorDataJsonRpc(handler);
+        jsonRpc.Disconnected += (_, e) =>
+            Log.Information(e.Exception, "JSON-RPC disconnected: {Reason} {Description}", e.Reason, e.Description);
         _current = server;
         server.Connect(jsonRpc);
 
