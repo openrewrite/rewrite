@@ -612,7 +612,8 @@ class RegenerateLockFilesTest implements RewriteTest {
         // given
         String fixture = "yarn-classic/remove";
         routeRecordedResponses(fixture);
-        List<SourceFile> sources = yarnClassicWorkspace(workspace, member, resource(fixture + "/pkg-before"));
+        List<SourceFile> sources = yarnClassicWorkspace(workspace, member, PackageManager.YarnClassic,
+                resource(fixture + "/pkg-before"));
         sources.add(PlainText.builder().sourcePath(Paths.get("yarn.lock")).text(resource(fixture + "/before")).build());
 
         // when
@@ -632,7 +633,8 @@ class RegenerateLockFilesTest implements RewriteTest {
         String fixture = "yarn-classic/remove";
         routeRecordedResponses(fixture);
         String lock = resource(fixture + "/before");
-        List<SourceFile> sources = yarnClassicWorkspace("./webview", "webview", resource(fixture + "/pkg-before"));
+        List<SourceFile> sources = yarnClassicWorkspace("./webview", "webview", PackageManager.YarnClassic,
+                resource(fixture + "/pkg-before"));
         sources.add(PlainText.builder().sourcePath(Paths.get("yarn.lock")).text(lock).build());
         sources.add(PlainText.builder().sourcePath(Paths.get("webview/yarn.lock")).text(lock).build());
 
@@ -657,7 +659,28 @@ class RegenerateLockFilesTest implements RewriteTest {
                 .isEqualTo(Paths.get("webview", "package.json").toString());
     }
 
-    private List<SourceFile> yarnClassicWorkspace(String workspace, String member, String memberManifest) {
+    @Test
+    void regeneratesTheYarnClassicWorkspaceRootLockOfAMemberMarkedAsNpms() {
+        // given
+        String fixture = "yarn-classic/remove";
+        routeRecordedResponses(fixture);
+        List<SourceFile> sources = yarnClassicWorkspace("./webview", "webview", PackageManager.Npm,
+                resource(fixture + "/pkg-before"));
+        sources.add(PlainText.builder().sourcePath(Paths.get("yarn.lock")).text(resource(fixture + "/before")).build());
+
+        // when
+        RecipeRun run = new CompositeRecipe(Arrays.asList(new DeleteKey("$.dependencies.left-pad"),
+                new RegenerateLockFiles())).run(new InMemoryLargeSourceSet(sources), ctx);
+
+        // then
+        assertThat(run.getDataTableRows(NodeLockRegenerationFailures.class)).isEmpty();
+        Map<String, String> written = written(run);
+        assertThat(written).containsOnlyKeys("webview/package.json", "yarn.lock");
+        assertThat(written.get("yarn.lock")).doesNotContain("left-pad@").contains("is-number@");
+    }
+
+    private List<SourceFile> yarnClassicWorkspace(String workspace, String member, PackageManager memberPm,
+                                                  String memberManifest) {
         JsonParser parser = JsonParser.builder().build();
         Json.Document root = (Json.Document) parser.parse(ctx,
                         "{\"name\":\"root\",\"private\":true,\"workspaces\":[\"" + workspace + "\"]}")
@@ -666,7 +689,7 @@ class RegenerateLockFilesTest implements RewriteTest {
                 .withMarkers(root.getMarkers().add(markerOf(PackageManager.YarnClassic, root)));
         Json.Document memberDoc = (Json.Document) parser.parse(ctx, memberManifest).findFirst().orElseThrow();
         memberDoc = memberDoc.withSourcePath(Paths.get(member, "package.json"))
-                .withMarkers(memberDoc.getMarkers().add(markerOf(PackageManager.YarnClassic, memberDoc)));
+                .withMarkers(memberDoc.getMarkers().add(markerOf(memberPm, memberDoc)));
         return new ArrayList<>(Arrays.asList(root, memberDoc));
     }
 

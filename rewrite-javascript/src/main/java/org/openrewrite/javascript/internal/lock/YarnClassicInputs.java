@@ -77,12 +77,6 @@ final class YarnClassicInputs implements Port {
         return YarnClassicLockRegenerator.installRoot(project(dir).release(release).build());
     }
 
-    @Override
-    public @Nullable Set<String> workspaces(LockDirectory dir) {
-        return YarnClassicLockRegenerator.workspaces(project(dir)
-                .release(release(dir.packageManagerVersion(PackageManager.YarnClassic))).build());
-    }
-
     // the release the NodeRuntime marker records, none without one
     private static @Nullable YarnClassicRelease release(@Nullable String version) {
         return version == null ? null : YarnClassicReleases.installedAs(version);

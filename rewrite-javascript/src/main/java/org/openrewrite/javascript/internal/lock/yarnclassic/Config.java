@@ -274,15 +274,28 @@ final class Config {
      * list is when it is where yarn runs or that list matches the path from it to there, 0 the project's, else -1.
      */
     static int findWorkspaceRoot(Inputs inputs, boolean looseSemver) {
+        int depth = nearestWorkspaceManifest(inputs, looseSemver);
+        if (depth < 0) {
+            return -1;
+        }
         String cwd = inputs.getCwd();
+        Object globs = workspaceGlobs(Objects.requireNonNull(findManifest(inputs, depth, looseSemver)),
+                inputs.installsAs());
+        String relativePath = depth == 0 ? cwd : cwd.isEmpty() ? inputs.relativePath(depth) :
+                inputs.relativePath(depth) + "/" + cwd;
+        return relativePath.isEmpty() ||
+               !Micromatch.micromatch(singletonList(relativePath), globs).isEmpty() ? depth : -1;
+    }
+
+    /**
+     * How many directories above the project's the nearest manifest with a workspaces list is, which
+     * {@code findWorkspaceRoot} stops at; -1 where there is none.
+     */
+    static int nearestWorkspaceManifest(Inputs inputs, boolean looseSemver) {
         for (int depth = 0; depth <= inputs.reach(); depth++) {
             Manifest manifest = findManifest(inputs, depth, looseSemver);
-            Object globs = manifest == null ? null : workspaceGlobs(manifest, inputs.installsAs());
-            if (globs != null) {
-                String relativePath = depth == 0 ? cwd : cwd.isEmpty() ? inputs.relativePath(depth) :
-                        inputs.relativePath(depth) + "/" + cwd;
-                return relativePath.isEmpty() ||
-                       !Micromatch.micromatch(singletonList(relativePath), globs).isEmpty() ? depth : -1;
+            if (manifest != null && workspaceGlobs(manifest, inputs.installsAs()) != null) {
+                return depth;
             }
         }
         return -1;

@@ -188,8 +188,8 @@ public final class LockFileRegeneration {
      */
     @Value
     public static class InstallRoot {
-        public static final InstallRoot HERE = new InstallRoot(0, null);
-        public static final InstallRoot STOPS_HERE = new InstallRoot(0, Stop.WALK_FAILS);
+        public static final InstallRoot HERE = new InstallRoot(0, null, false);
+        public static final InstallRoot STOPS_HERE = new InstallRoot(0, Stop.WALK_FAILS, false);
 
         int depth;
 
@@ -198,12 +198,22 @@ public final class LockFileRegeneration {
          */
         @Nullable Stop stop;
 
+        /**
+         * Whether it installs the edited manifest {@code depth} directories above only when run there: run in the
+         * manifest's directory, it installs that alone.
+         */
+        boolean onlyWhenRunThere;
+
         public static InstallRoot at(int depth) {
-            return new InstallRoot(depth, null);
+            return new InstallRoot(depth, null, false);
+        }
+
+        public static InstallRoot whenRunAt(int depth) {
+            return new InstallRoot(depth, null, true);
         }
 
         public static InstallRoot stops(int depth, Stop why) {
-            return new InstallRoot(depth, why);
+            return new InstallRoot(depth, why, false);
         }
 
         public boolean isStopped() {
@@ -412,15 +422,5 @@ public final class LockFileRegeneration {
      */
     public InstallRoot installRoot(Request request) {
         return port.installRoot(LockDirectory.of(request));
-    }
-
-    /**
-     * The workspaces the package manager run in the edited manifest's directory installs, by location from it; null
-     * where that manifest makes no workspace root, or the package manager's port does not say.
-     *
-     * @throws RuntimeException where the package manager fails before it finds them, or the engine cannot know them
-     */
-    public @Nullable Set<String> workspaces(Request request) {
-        return port.workspaces(LockDirectory.of(request));
     }
 }
