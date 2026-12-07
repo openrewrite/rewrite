@@ -3765,7 +3765,9 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @ParameterizedTest
     @ValueSource(strings = {
       "dependency(\"io.netty:netty-codec-http:$nettyVersion\")",
-      "dependencySet(\"io.netty:$nettyVersion\") { entry(\"netty-codec-http\") }"
+      "dependency(\"io.netty:netty-codec-http:${nettyVersion}\")",
+      "dependencySet(\"io.netty:$nettyVersion\") { entry(\"netty-codec-http\") }",
+      "dependencySet(\"io.netty:${nettyVersion}\") { entry(\"netty-codec-http\") }"
     })
     void upgradesVariableOfSpringDependencyManagementEntryWithKotlinDSL(String entry) {
         rewriteRun(
