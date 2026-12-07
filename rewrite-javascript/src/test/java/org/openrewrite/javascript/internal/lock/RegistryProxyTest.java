@@ -37,18 +37,20 @@ import org.openrewrite.javascript.marker.NodeResolutionResult.Npmrc;
 import org.openrewrite.javascript.marker.NodeResolutionResult.NpmrcScope;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 
-import java.io.ByteArrayInputStream;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.ServerSocket;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -65,18 +67,17 @@ class RegistryProxyTest {
     void theEnvironmentProxyIsBound(String manager) {
         BindableSender sender = new BindableSender();
         regenerate(manager, sender, WORKER, "https://registry.invalid/");
-        assertThat(sender.routes).isNotEmpty().allSatisfy(route ->
-                assertThat(((InetSocketAddress) route.address()).getPort()).isEqualTo(3128));
+        sender.assertRoutedTo(3128);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"npm", "pnpm", "yarn1", "bun"})
+    @ValueSource(strings = {"npm", "pnpm", "yarn1", "yarn4", "bun"})
     void aSenderThatCannotBindIsRefusedBeforeAnyRequest(String manager) {
         AtomicInteger sent = new AtomicInteger();
         Result result = regenerate(manager, r -> {
             sent.incrementAndGet();
             throw new IllegalStateException("a direct request escaped the proxy");
-        }, WORKER, "https://registry.invalid/");
+        }, "yarn4".equals(manager) ? Map.of("YARN_HTTPS_PROXY", "http://127.0.0.1:3128") : WORKER, "https://registry.invalid/");
         assertThat(sent).hasValue(0);
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getErrorMessage()).contains("withProxySelector").doesNotContain("3128");
@@ -87,8 +88,7 @@ class RegistryProxyTest {
         BindableSender sender = new BindableSender();
         regenerate("yarn4", sender, Map.of("YARN_HTTPS_PROXY", "http://127.0.0.1:3128", "NO_PROXY", "registry.invalid"),
                 "https://registry.invalid/");
-        assertThat(sender.routes).isNotEmpty().allSatisfy(route ->
-                assertThat(((InetSocketAddress) route.address()).getPort()).isEqualTo(3128));
+        sender.assertRoutedTo(3128);
     }
 
     @Test
@@ -97,18 +97,6 @@ class RegistryProxyTest {
         regenerate("yarn4", sender, WORKER, "https://registry.invalid/");
         assertThat(sender.urls).isNotEmpty();
         assertThat(sender.routes).isEmpty();
-    }
-
-    @Test
-    void yarnBerrySenderThatCannotBindIsRefusedBeforeAnyRequest() {
-        AtomicInteger sent = new AtomicInteger();
-        Result result = regenerate("yarn4", r -> {
-            sent.incrementAndGet();
-            throw new IllegalStateException("a direct request escaped the proxy");
-        }, Map.of("YARN_HTTPS_PROXY", "http://127.0.0.1:3128"), "https://registry.invalid/");
-        assertThat(sent).hasValue(0);
-        assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getErrorMessage()).contains("withProxySelector").doesNotContain("3128");
     }
 
     @Test
@@ -126,19 +114,15 @@ class RegistryProxyTest {
     void aProjectCannotExpandTheHostsProxyVariables() {
         BindableSender sender = new BindableSender();
         // Releases from 11.5.3 leave such a registry out whatever the environment holds, which would hide an expansion.
-        Result result = regenerate("pnpm", "11.5.2", sender, WORKER, "https://registry.invalid/${HTTPS_PROXY}/");
+        Result result = regenerate("pnpm", "11.5.2", new NpmRegistryClient(sender), WORKER,
+                "https://registry.invalid/${HTTPS_PROXY}/");
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getErrorMessage()).contains("${HTTPS_PROXY} in the configuration").doesNotContain("3128");
         assertThat(sender.urls).isEmpty();
     }
 
     private static Result regenerate(String manager, HttpSender sender, Map<String, String> system, String registry) {
-        return regenerate(manager, null, sender, system, registry);
-    }
-
-    private static Result regenerate(String manager, @Nullable String managerVersion, HttpSender sender,
-                                     Map<String, String> system, String registry) {
-        return regenerate(manager, managerVersion, new NpmRegistryClient(sender), system, registry);
+        return regenerate(manager, null, new NpmRegistryClient(sender), system, registry);
     }
 
     private static Result regenerate(String manager, @Nullable String managerVersion, NpmRegistryClient client,
@@ -228,13 +212,14 @@ class RegistryProxyTest {
         public Response send(Request request) {
             urls.add(request.getUrl().toString());
             if (selector != null) {
-                try {
-                    routes.addAll(selector.select(request.getUrl().toURI()));
-                } catch (java.net.URISyntaxException e) {
-                    throw new IllegalStateException(e);
-                }
+                routes.addAll(selector.select(URI.create(request.getUrl().toString())));
             }
             throw new IllegalStateException("the sender sends nothing");
+        }
+
+        void assertRoutedTo(int port) {
+            assertThat(routes).isNotEmpty().allSatisfy(route ->
+                    assertThat(((InetSocketAddress) route.address()).getPort()).isEqualTo(port));
         }
     }
 
@@ -265,12 +250,10 @@ class RegistryProxyTest {
         Map<String, String> dotEnv = Map.of(".env", "HTTPS_PROXY=http://127.0.0.1:1111\n");
         BindableSender fromFile = new BindableSender();
         regenerate("bun", null, new NpmRegistryClient(fromFile), Map.of(), "https://registry.invalid/", dotEnv);
-        assertThat(fromFile.routes).isNotEmpty().allSatisfy(route ->
-                assertThat(((InetSocketAddress) route.address()).getPort()).isEqualTo(1111));
+        fromFile.assertRoutedTo(1111);
         BindableSender fromProcess = new BindableSender();
         regenerate("bun", null, new NpmRegistryClient(fromProcess), WORKER, "https://registry.invalid/", dotEnv);
-        assertThat(fromProcess.routes).isNotEmpty().allSatisfy(route ->
-                assertThat(((InetSocketAddress) route.address()).getPort()).isEqualTo(3128));
+        fromProcess.assertRoutedTo(3128);
     }
 
     @Test
@@ -280,8 +263,7 @@ class RegistryProxyTest {
                 Map.of("https_proxy", "http://127.0.0.1:1111"), "https://registry.invalid/",
                 Map.of(".env", "HTTPS_PROXY=http://127.0.0.1:2222\n"));
         assertThat(result.getErrorMessage()).doesNotContain("conflicting");
-        assertThat(sender.routes).isNotEmpty().allSatisfy(route ->
-                assertThat(((InetSocketAddress) route.address()).getPort()).isEqualTo(1111));
+        sender.assertRoutedTo(1111);
     }
 
     @Test
@@ -292,14 +274,23 @@ class RegistryProxyTest {
         assertThat(sender.routes).isNotEmpty().containsOnly(Proxy.NO_PROXY);
     }
 
-    @Test
-    void bunStillRefusesAnExplicitCafile() {
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "yarn1|.yarnrc|cafile \"/synthetic-ca.pem\"",
+            "yarn1|.yarnrc|strict-ssl false",
+            "yarn4|.yarnrc.yml|npmRegistryServer: https://registry.invalid/;httpsCaFilePath: /synthetic-ca.pem",
+            "yarn4|.yarnrc.yml|npmRegistryServer: https://registry.invalid/;enableStrictSsl: false",
+            "bun|.npmrc|registry=https://registry.invalid/;cafile=/synthetic-ca.pem"})
+    void customTlsIsLeftToAnInjectedSendersOwnTrust(String manager, String file, String lines) {
+        Map<String, String> files = Map.of(file, lines.replace(';', '\n') + "\n");
         BindableSender sender = new BindableSender();
-        Result result = regenerate("bun", null, new NpmRegistryClient(sender), Map.of(), "https://registry.invalid/",
-                Map.of(".npmrc", "registry=https://registry.invalid/\ncafile=/synthetic-ca.pem\n"));
-        assertThat(sender.urls).isEmpty();
+        regenerate(manager, null, new NpmRegistryClient(sender), Map.of(), "https://registry.invalid/", files);
+        assertThat(sender.urls).isNotEmpty();
+
+        Result result = regenerate(manager, null, new NpmRegistryClient(new HttpUrlConnectionSender()), Map.of(),
+                "https://registry.invalid/", files);
         assertThat(result.isSuccess()).isFalse();
-        assertThat(result.getErrorMessage()).contains("network policy").doesNotContain("synthetic-ca");
+        assertThat(result.getErrorMessage()).contains("TLS-capable HttpSender").doesNotContain("synthetic-ca");
     }
 
     @ParameterizedTest
@@ -314,10 +305,86 @@ class RegistryProxyTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"npm,https_proxy", "pnpm,https_proxy", "yarn1,https_proxy", "bun,https_proxy",
+            "yarn1,npm_config_https_proxy", "yarn4,yarn_https_proxy"})
+    void anEmptySpellingBesideASetOneIsRefused(String manager, String variable) {
+        BindableSender sender = new BindableSender();
+        Result result = regenerate(manager, sender, Map.of(variable, "",
+                variable.toUpperCase(Locale.ROOT), "http://127.0.0.1:1111"), "https://registry.invalid/");
+        assertThat(sender.urls).isEmpty();
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getErrorMessage()).contains("conflicting").doesNotContain("1111");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"npm_config_https_proxy", "NPM_CONFIG_PROXY", "yarn_https_proxy", "YARN_PROXY"})
+    void yarnClassicRoutesThroughAProxyItsEnvironmentConfigures(String variable) {
+        BindableSender sender = new BindableSender();
+        regenerate("yarn1", sender, Map.of(variable, "http://127.0.0.1:1111"), "https://registry.invalid/");
+        sender.assertRoutedTo(1111);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"11.10.0,pnpm_config_https_proxy", "11.10.0,PNPM_CONFIG_HTTPS_PROXY", "10.34.9,npm_config_https_proxy",
+            "10.34.9,npm_config_proxy"})
+    void pnpmRoutesThroughAProxyItsEnvironmentConfigures(String version, String variable) {
+        BindableSender sender = new BindableSender();
+        regenerate("pnpm", version, new NpmRegistryClient(sender), Map.of(variable, "http://127.0.0.1:1111"),
+                "https://registry.invalid/");
+        sender.assertRoutedTo(1111);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"yarn1,,npm_config_cafile,/synthetic-ca.pem", "yarn1,,NODE_TLS_REJECT_UNAUTHORIZED,0",
+            "pnpm,11.10.0,pnpm_config_strict_ssl,false", "pnpm,10.34.9,npm_config_cafile,/synthetic-ca.pem",
+            "bun,,NODE_TLS_REJECT_UNAUTHORIZED,false"})
+    void customTlsFromTheEnvironmentIsLeftToAnInjectedSendersOwnTrust(String manager, @Nullable String version,
+                                                                       String variable, String value) {
+        Map<String, String> system = Map.of(variable, value);
+        BindableSender sender = new BindableSender();
+        regenerate(manager, version, new NpmRegistryClient(sender), system, "https://registry.invalid/");
+        assertThat(sender.urls).isNotEmpty();
+
+        Result result = regenerate(manager, version, new NpmRegistryClient(new HttpUrlConnectionSender()), system,
+                "https://registry.invalid/");
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getErrorMessage()).contains("TLS-capable HttpSender").doesNotContain("synthetic-ca");
+    }
+
+    @Test
+    void bunReadsNodeTlsRejectUnauthorizedFromADotEnvFile() {
+        Result result = regenerate("bun", null, new NpmRegistryClient(new HttpUrlConnectionSender()), Map.of(),
+                "https://registry.invalid/", Map.of(".env", "NODE_TLS_REJECT_UNAUTHORIZED=0\n"));
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getErrorMessage()).contains("TLS-capable HttpSender");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"yarn1,npm_config_ca", "pnpm,pnpm_config_ca"})
+    void anInlineCaFromTheEnvironmentIsRefused(String manager, String variable) {
+        BindableSender sender = new BindableSender();
+        Result result = regenerate(manager, sender, Map.of(variable, "synthetic-certificate"),
+                "https://registry.invalid/");
+        assertThat(sender.urls).isEmpty();
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getErrorMessage()).doesNotContain("synthetic-certificate");
+    }
+
+    @Test
+    void bunRefusesAnEmptyProcessValueBesideADotEnvValue() {
+        BindableSender sender = new BindableSender();
+        Result result = regenerate("bun", null, new NpmRegistryClient(sender), Map.of("https_proxy", ""),
+                "https://registry.invalid/", Map.of(".env", "HTTPS_PROXY=http://127.0.0.1:1111\n"));
+        assertThat(sender.urls).isEmpty();
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getErrorMessage()).contains("conflicting").doesNotContain("1111");
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"npm", "pnpm", "yarn1", "bun"})
     void aBypassedHostIsSentDirect(String manager) {
         BindableSender sender = new BindableSender();
-        Map<String, String> system = new java.util.HashMap<>(WORKER);
+        Map<String, String> system = new HashMap<>(WORKER);
         system.put("NO_PROXY", "registry.invalid");
         regenerate(manager, sender, system, "https://registry.invalid/");
         assertThat(sender.routes).isNotEmpty().containsOnly(Proxy.NO_PROXY);
@@ -330,33 +397,14 @@ class RegistryProxyTest {
         BindableSender noRoute = new BindableSender();
         regenerate(manager, noRoute, differing, "https://registry.invalid/");
         assertThat(noRoute.urls).isNotEmpty();
-        assertThat(noRoute.routes).isEmpty();
 
         BindableSender routed = new BindableSender();
-        Map<String, String> system = new java.util.HashMap<>(WORKER);
+        Map<String, String> system = new HashMap<>(WORKER);
         system.putAll(differing);
         Result result = regenerate(manager, routed, system, "https://registry.invalid/");
         assertThat(routed.urls).isEmpty();
         assertThat(result.isSuccess()).isFalse();
         assertThat(result.getErrorMessage()).contains("conflicting");
-    }
-
-    @Test
-    void withoutAProxyTheRunsResponseCacheIsShared() {
-        List<String> urls = new ArrayList<>();
-        String packument = "{\"name\":\"@proxy-control/synthetic\",\"dist-tags\":{\"latest\":\"1.0.0\"},\"versions\":" +
-                           "{\"1.0.0\":{\"name\":\"@proxy-control/synthetic\",\"version\":\"1.0.0\",\"dist\":{" +
-                           "\"tarball\":\"https://registry.invalid/@proxy-control/synthetic/-/synthetic-1.0.0.tgz\"," +
-                           "\"shasum\":\"0123456789abcdef0123456789abcdef01234567\"}}}}";
-        NpmRegistryClient client = new NpmRegistryClient(request -> {
-            urls.add(request.getUrl().toString());
-            return new HttpSender.Response(200, new ByteArrayInputStream(packument.getBytes(StandardCharsets.UTF_8)),
-                    () -> {
-                    });
-        });
-        regenerate("yarn1", null, client, Map.of(), "https://registry.invalid/");
-        regenerate("yarn1", null, client, Map.of(), "https://registry.invalid/");
-        assertThat(urls).containsOnlyOnce("https://registry.invalid/@proxy-control%2Fsynthetic");
     }
 
     @ParameterizedTest

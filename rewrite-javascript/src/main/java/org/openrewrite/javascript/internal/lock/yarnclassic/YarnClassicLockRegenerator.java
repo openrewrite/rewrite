@@ -107,6 +107,10 @@ public final class YarnClassicLockRegenerator {
         @Nullable
         Map<String, String> env;
 
+        /** Host request settings only, which yarn's mergeEnv reads where the environment is unknown. */
+        @Builder.Default
+        Map<String, String> networkEnvironment = java.util.Collections.emptyMap();
+
         @Builder.Default
         Host host = Host.UNKNOWN;
 

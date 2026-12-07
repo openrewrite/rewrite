@@ -31,8 +31,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
@@ -81,8 +81,8 @@ class HttpUrlConnectionSenderTest {
 
     @Test
     void aSelectorChoosesTheRouteOfEachRequest() throws Exception {
-        HttpServer proxy = serverAnswering(200, "proxy");
-        HttpServer origin = serverAnswering(200, "origin");
+        HttpServer proxy = serverAnswering("proxy");
+        HttpServer origin = serverAnswering("origin");
         try {
             String url = "http://127.0.0.1:" + origin.getAddress().getPort();
             Proxy route = new Proxy(Proxy.Type.HTTP, proxy.getAddress());
@@ -109,40 +109,55 @@ class HttpUrlConnectionSenderTest {
     }
 
     @Test
-    void aSelectorBoundSenderReturnsTheRedirect() throws Exception {
-        AtomicInteger targetRequests = new AtomicInteger();
-        HttpServer target = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        target.createContext("/", exchange -> {
-            targetRequests.incrementAndGet();
-            exchange.sendResponseHeaders(200, -1);
+    void aSelectorBoundSenderRoutesEachRedirectHopAndKeepsCredentialsWithTheirOrigin() throws Exception {
+        List<String> proxiedAuthorization = new ArrayList<>();
+        HttpServer proxy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        proxy.createContext("/", exchange -> {
+            proxiedAuthorization.add(exchange.getRequestHeaders().getFirst("Authorization"));
+            byte[] bytes = "proxied".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
             exchange.close();
         });
-        target.start();
+        proxy.start();
         HttpServer origin = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         origin.createContext("/", exchange -> {
-            exchange.getResponseHeaders().add("Location", "http://127.0.0.1:" + target.getAddress().getPort() + "/");
+            // Unresolvable, so only the proxy can answer for it
+            exchange.getResponseHeaders().add("Location", "http://blobs.invalid/blob");
             exchange.sendResponseHeaders(302, -1);
             exchange.close();
         });
         origin.start();
         try {
+            Proxy route = new Proxy(Proxy.Type.HTTP, proxy.getAddress());
             HttpSender sender = new HttpUrlConnectionSender(Duration.ofSeconds(2), Duration.ofSeconds(5))
-                    .withProxySelector(ProxySelector.of(null));
-            try (HttpSender.Response response = sender.send(sender.get("http://127.0.0.1:" + origin.getAddress().getPort()).build())) {
-                assertThat(response.getCode()).isEqualTo(302);
+                    .withProxySelector(new ProxySelector() {
+                        @Override
+                        public List<Proxy> select(URI uri) {
+                            return List.of("blobs.invalid".equals(uri.getHost()) ? route : Proxy.NO_PROXY);
+                        }
+
+                        @Override
+                        public void connectFailed(URI uri, SocketAddress address, IOException e) {
+                        }
+                    });
+            String url = "http://127.0.0.1:" + origin.getAddress().getPort() + "/tarball";
+            try (HttpSender.Response response = sender.send(sender.get(url)
+                    .withHeader("Authorization", "Bearer synthetic").build())) {
+                assertThat(new String(response.getBodyAsBytes(), StandardCharsets.UTF_8)).isEqualTo("proxied");
             }
-            assertThat(targetRequests).hasValue(0);
+            assertThat(proxiedAuthorization).containsExactly((String) null);
         } finally {
-            target.stop(0);
+            proxy.stop(0);
             origin.stop(0);
         }
     }
 
-    private static HttpServer serverAnswering(int status, String body) throws IOException {
+    private static HttpServer serverAnswering(String body) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(status, bytes.length);
+            exchange.sendResponseHeaders(200, bytes.length);
             exchange.getResponseBody().write(bytes);
             exchange.close();
         });

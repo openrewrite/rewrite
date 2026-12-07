@@ -120,7 +120,7 @@ public final class BunOptions {
         options.release = release;
         options.apply(install, env);
         for (String key : Arrays.asList("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY",
-                "no_proxy", "NO_PROXY")) {
+                "no_proxy", "NO_PROXY", "NODE_TLS_REJECT_UNAUTHORIZED")) {
             options.networkSettings.put(key, env.setting(key));
         }
         for (String text : new String[]{userNpmrc, npmrc}) {

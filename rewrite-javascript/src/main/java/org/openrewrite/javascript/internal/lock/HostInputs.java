@@ -28,6 +28,7 @@ import org.openrewrite.javascript.NodeRegistryCredentials;
 import org.openrewrite.javascript.internal.registry.Environment;
 import org.openrewrite.javascript.internal.registry.NodeRegistries;
 import org.openrewrite.javascript.internal.registry.RegistryDiscovery;
+import org.openrewrite.javascript.internal.registry.RegistryTransport;
 import org.openrewrite.javascript.marker.NodeResolutionResult;
 import org.openrewrite.javascript.marker.NodeResolutionResult.Npmrc;
 import org.openrewrite.javascript.marker.NodeResolutionResult.NpmrcScope;
@@ -182,21 +183,18 @@ public class HostInputs {
     }
 
     /** Request policy only: these host variables do not become project placeholder values. */
-    public Map<String, String> pnpmRequestEnvironment() {
+    public Map<String, String> pnpmNetworkEnvironment() {
         if (environment.process() != null) {
             // An explicitly supplied environment has already been resolved by PnpmOptions.
             return Collections.emptyMap();
         }
-        Map<String, String> settings = new LinkedHashMap<>();
-        for (String key : Arrays.asList("pnpm_config_fetch_timeout", "PNPM_CONFIG_FETCH_TIMEOUT",
-                "npm_config_fetch_timeout", "NPM_CONFIG_FETCH_TIMEOUT",
-                "https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "proxy", "PROXY", "no_proxy", "NO_PROXY")) {
-            String value = system.getenv(key);
-            if (value != null) {
-                settings.put(key, value);
-            }
-        }
-        return settings;
+        return RegistryTransport.environment(system, "https_proxy", "http_proxy", "proxy", "no_proxy",
+                "pnpm_config_proxy", "pnpm_config_https_proxy", "pnpm_config_http_proxy", "pnpm_config_noproxy",
+                "pnpm_config_no_proxy", "pnpm_config_strict_ssl", "pnpm_config_ca", "pnpm_config_cafile",
+                "pnpm_config_cert", "pnpm_config_key", "pnpm_config_local_address", "pnpm_config_fetch_timeout",
+                "npm_config_proxy", "npm_config_https_proxy", "npm_config_http_proxy", "npm_config_noproxy",
+                "npm_config_no_proxy", "npm_config_strict_ssl", "npm_config_ca", "npm_config_cafile",
+                "npm_config_cert", "npm_config_key", "npm_config_local_address", "npm_config_fetch_timeout");
     }
 
     /** pnpm's network keys, in the trusted user/global file rather than the project's expansion context. */

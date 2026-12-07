@@ -92,14 +92,7 @@ final class YarnClassicInputs implements Port {
             return Result.failure(LockOnlyInstall.cannotKnow(e));
         }
         return new YarnClassicLockRegenerator(inputs, new HostRegistrySource(host.transport(), client,
-                NetworkPolicy.environment(host.getSystem(),
-                        "npm_config_proxy", "npm_config_https_proxy", "NPM_CONFIG_PROXY", "NPM_CONFIG_HTTPS_PROXY",
-                        "YARN_PROXY", "yarn_proxy", "YARN_HTTPS_PROXY", "yarn_https_proxy",
-                        "npm_config_cafile", "NPM_CONFIG_CAFILE", "npm_config_ca", "NPM_CONFIG_CA",
-                        "npm_config_cert", "NPM_CONFIG_CERT", "npm_config_key", "NPM_CONFIG_KEY"),
-                NetworkPolicy.environment(host.getSystem(),
-                        "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"),
-                RegistryTransport::yarnClassic)).regenerate();
+                settings -> RegistryTransport.yarnClassic(settings, inputs.getNetworkEnvironment()))).regenerate();
     }
 
     /**
@@ -110,10 +103,22 @@ final class YarnClassicInputs implements Port {
      * @throws CannotKnow where the yarn that built the LST is a release the engine does not reproduce
      */
     static Inputs from(LockDirectory dir, HostInputs host) {
+        Map<String, String> networkEnvironment = RegistryTransport.environment(host.getSystem(),
+                "http_proxy", "https_proxy", "no_proxy",
+                "yarn_proxy", "yarn_https_proxy", "yarn_strict_ssl", "yarn_ca", "yarn_cafile", "yarn_cert",
+                "yarn_key", "yarn_local_address", "npm_config_proxy", "npm_config_https_proxy",
+                "npm_config_strict_ssl", "npm_config_ca", "npm_config_cafile", "npm_config_cert",
+                "npm_config_key", "npm_config_local_address");
+        // Node's TLS reads this one by its upper-case name alone.
+        String rejectUnauthorized = host.getSystem().getenv("NODE_TLS_REJECT_UNAUTHORIZED");
+        if (rejectUnauthorized != null) {
+            networkEnvironment.put("NODE_TLS_REJECT_UNAUTHORIZED", rejectUnauthorized);
+        }
         return project(dir)
                 .release(release(host.packageManagerVersion(PackageManager.YarnClassic)))
                 .host(host.getHost())
                 .env(host.getEnvironment().process())
+                .networkEnvironment(networkEnvironment)
                 .homeFile(".npmrc", host.userNpmrcWithNetwork(HostInputs.GLOBAL_AND_USER))
                 .build();
     }

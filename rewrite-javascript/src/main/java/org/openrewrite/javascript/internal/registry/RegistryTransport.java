@@ -41,8 +41,7 @@ public final class RegistryTransport {
 
     private final @Nullable String httpProxy;
     private final @Nullable String httpsProxy;
-    private final @Nullable String httpNoProxy;
-    private final @Nullable String httpsNoProxy;
+    private final @Nullable String noProxy;
     private final boolean requiresCustomTls;
 
     public RegistryTransport(@Nullable String httpProxy, @Nullable String httpsProxy, @Nullable String noProxy) {
@@ -51,26 +50,21 @@ public final class RegistryTransport {
 
     private RegistryTransport(@Nullable String httpProxy, @Nullable String httpsProxy, @Nullable String noProxy,
                               boolean requiresCustomTls) {
-        this(httpProxy, httpsProxy, noProxy, noProxy, requiresCustomTls);
-    }
-
-    private RegistryTransport(@Nullable String httpProxy, @Nullable String httpsProxy, @Nullable String httpNoProxy,
-                              @Nullable String httpsNoProxy, boolean requiresCustomTls) {
         this.requiresCustomTls = requiresCustomTls;
         this.httpProxy = emptyToNull(httpProxy);
         this.httpsProxy = emptyToNull(httpsProxy);
-        this.httpNoProxy = httpNoProxy;
-        this.httpsNoProxy = httpsNoProxy;
+        this.noProxy = noProxy;
     }
 
-    /** Only transport variables, without projecting the host environment into a project's config. */
-    public static Map<String, String> environment(Environment environment) {
+    /**
+     * Only the named transport variables, without projecting the host environment into a project's config. Each is
+     * read in its lower- and upper-case spelling, under its own key and kept when empty, so that differing spellings
+     * are seen and refused.
+     */
+    public static Map<String, String> environment(Environment environment, String... names) {
         Map<String, String> values = new LinkedHashMap<>();
-        for (String key : Arrays.asList("https_proxy", "http_proxy", "proxy", "no_proxy",
-                "npm_config_https_proxy", "npm_config_proxy", "npm_config_noproxy", "npm_config_ca", "npm_config_cafile",
-                "npm_config_cert", "npm_config_key", "npm_config_local_address", "npm_config_strict_ssl",
-                "npm_config_offline", "npm_config_fetch_timeout")) {
-            for (String spelling : Arrays.asList(key, key.toUpperCase(java.util.Locale.ROOT))) {
+        for (String name : names) {
+            for (String spelling : Arrays.asList(name, name.toUpperCase(java.util.Locale.ROOT))) {
                 String value = environment.getenv(spelling);
                 if (value != null) {
                     values.put(spelling, value);
@@ -122,11 +116,14 @@ public final class RegistryTransport {
 
     /**
      * Yarn 1.22.22 passes a proxy from its own settings to {@code request} explicitly, so {@code NO_PROXY} applies
-     * only to a route taken from the environment. A {@code false} setting disables the environment for its scheme;
-     * an unset https proxy follows the http one, and {@code request} then falls back to {@code HTTP_PROXY} for https.
-     * Only {@code HTTP_PROXY}, {@code HTTPS_PROXY} and {@code NO_PROXY} (either case) are read.
+     * only to a route taken from the environment; here a proxy in the settings turns it off for both schemes. A
+     * {@code false} setting disables the environment for its scheme; an unset https proxy follows the http one, and
+     * {@code request} then falls back to {@code HTTP_PROXY} for https.
      */
     public static RegistryTransport yarnClassic(Map<String, ?> settings, Map<String, String> env) {
+        // request leaves rejectUnauthorized to Node, which reads NODE_TLS_REJECT_UNAUTHORIZED, unless strict-ssl is off
+        boolean customTls = text(settings.get("cafile")) != null || settings.containsKey("custom TLS") ||
+                            "0".equals(env.get("NODE_TLS_REJECT_UNAUTHORIZED"));
         Object http = settings.get("proxy");
         Object https = settings.get("httpsProxy");
         if (https == null || "".equals(https)) {
@@ -137,20 +134,15 @@ public final class RegistryTransport {
         if (configuredHttps == null && !Boolean.FALSE.equals(https)) {
             configuredHttps = configuredHttp;
         }
-        String envHttp = env(env, "http_proxy");
+        String envHttp = emptyToNull(env(env, "http_proxy"));
         String envHttps = first(env(env, "https_proxy"), envHttp);
-        boolean httpFromEnvironment = configuredHttp == null && !Boolean.FALSE.equals(http);
-        boolean httpsFromEnvironment = configuredHttps == null && !Boolean.FALSE.equals(https);
-        String httpRoute = httpFromEnvironment ? envHttp : configuredHttp;
-        String httpsRoute = httpsFromEnvironment ? envHttps : configuredHttps;
-        if (emptyToNull(httpRoute) == null && emptyToNull(httpsRoute) == null) {
-            return DEFAULT;
+        String httpRoute = configuredHttp == null && !Boolean.FALSE.equals(http) ? envHttp : configuredHttp;
+        String httpsRoute = configuredHttps == null && !Boolean.FALSE.equals(https) ? envHttps : configuredHttps;
+        if (httpRoute == null && httpsRoute == null) {
+            return customTls ? new RegistryTransport(null, null, null, true) : DEFAULT;
         }
-        boolean httpBypassable = httpFromEnvironment && emptyToNull(httpRoute) != null;
-        boolean httpsBypassable = httpsFromEnvironment && emptyToNull(httpsRoute) != null;
-        String noProxy = httpBypassable || httpsBypassable ? env(env, "no_proxy") : null;
-        return new RegistryTransport(httpRoute, httpsRoute, httpBypassable ? noProxy : null,
-                httpsBypassable ? noProxy : null, false);
+        return new RegistryTransport(httpRoute, httpsRoute,
+                configuredHttp == null && configuredHttps == null ? env(env, "no_proxy") : null, customTls);
     }
 
     /**
@@ -158,20 +150,24 @@ public final class RegistryTransport {
      * {@code httpsProxy}, each for its own scheme, with no fallback and no bypass list.
      */
     public static RegistryTransport yarnBerry(Map<String, ?> settings) {
+        boolean customTls = text(settings.get("httpsCaFilePath")) != null || settings.containsKey("custom TLS");
         String http = text(settings.get("httpProxy"));
         String https = text(settings.get("httpsProxy"));
-        return http == null && https == null ? DEFAULT : new RegistryTransport(http, https, null, null, false);
+        return http == null && https == null && !customTls ? DEFAULT :
+                new RegistryTransport(http, https, null, customTls);
     }
 
     /**
-     * Bun reads {@code http_proxy} for http and {@code https_proxy} for https, each over its upper-case spelling, with
-     * no fallback between the schemes; {@code no_proxy} applies to both.
+     * Bun reads {@code http_proxy} for http and {@code https_proxy} for https, with no fallback between the schemes;
+     * {@code no_proxy} applies to both.
      */
-    public static RegistryTransport bun(Map<String, String> env) {
-        String http = env(env, "http_proxy");
-        String https = env(env, "https_proxy");
-        return emptyToNull(http) == null && emptyToNull(https) == null ? DEFAULT :
-                new RegistryTransport(http, https, env(env, "no_proxy"));
+    public static RegistryTransport bun(Map<String, String> env, boolean customTls) {
+        String http = emptyToNull(env(env, "http_proxy"));
+        String https = emptyToNull(env(env, "https_proxy"));
+        if (http == null && https == null) {
+            return customTls ? new RegistryTransport(null, null, null, true) : DEFAULT;
+        }
+        return new RegistryTransport(http, https, env(env, "no_proxy"), customTls);
     }
 
     public static RegistryTransport pnpm(Map<String, ?> config, Map<String, String> env) {
@@ -295,11 +291,14 @@ public final class RegistryTransport {
         } catch (IllegalArgumentException e) {
             throw new CannotKnow("the registry request URL is invalid");
         }
-        String configured = configuredProxy(target);
-        if (configured == null) {
+        if (httpProxy == null && httpsProxy == null) {
             return sender;
         }
-        route(target, configured); // refuse an invalid proxy before anything is bound
+        // Bound even where this scheme has no route, so a redirect to the other scheme is routed.
+        String configured = configuredProxy(target);
+        if (configured != null) {
+            route(target, configured); // refuse an invalid proxy before anything is bound
+        }
         ProxySelector selector = new ProxySelector() {
             @Override
             public List<Proxy> select(URI uri) {
@@ -317,8 +316,7 @@ public final class RegistryTransport {
         };
         try {
             return sender.withProxySelector(selector);
-        } catch (UnsupportedOperationException | NoSuchMethodError e) {
-            // The host may supply an older HttpSender than the one this class was compiled against.
+        } catch (UnsupportedOperationException e) {
             throw new CannotKnow("the injected HttpSender cannot honor the configured registry proxy route; " +
                                  "it must implement withProxySelector");
         }
@@ -353,17 +351,22 @@ public final class RegistryTransport {
                 proxy.getPort() < 0 ? 80 : proxy.getPort()));
     }
 
-    // npm 11.19.1 @npmcli/agent and pnpm 11.10.0 checkNoProxy match hostname suffix segments.
-    // Neither interprets '*' or host:port as a wildcard/port rule. A leading dot also matches the host itself.
+    // npm 11.19.1 @npmcli/agent and pnpm 11.10.0 checkNoProxy match hostname suffix segments, and a leading dot also
+    // matches the host itself. As in the JDK's http.nonProxyHosts, entries match case-insensitively, a lone * bypasses
+    // every host, and a host:port entry never matches; npm and pnpm do neither of the first two.
     private boolean bypasses(URI target) {
         String hostname = target.getHost();
-        String noProxy = "https".equalsIgnoreCase(target.getScheme()) ? httpsNoProxy : httpNoProxy;
         if (hostname == null || noProxy == null) {
             return false;
         }
         hostname = hostname.toLowerCase(java.util.Locale.ROOT);
         for (String entry : noProxy.split(",")) {
-            String suffix = entry.trim().replaceAll("^\\.+|\\.+$", "").replaceAll("\\.{2,}", ".");
+            String trimmed = entry.trim();
+            if ("*".equals(trimmed)) {
+                return true;
+            }
+            String suffix = trimmed.toLowerCase(java.util.Locale.ROOT)
+                    .replaceAll("^\\.+|\\.+$", "").replaceAll("\\.{2,}", ".");
             if (!suffix.isEmpty() && (hostname.equals(suffix) || hostname.endsWith("." + suffix))) {
                 return true;
             }

@@ -25,11 +25,11 @@ import org.openrewrite.javascript.internal.registry.RegistryTransport;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.function.BiFunction;
+import java.util.function.Function;
 
 /**
  * A port's requests through the host's client, with the Authorization header the port computes and the host's
- * transport settings for the url, including the manager's proxy settings, which are routed.
+ * transport settings for the url, on the route the manager's proxy settings select.
  */
 final class HostRegistrySource implements RegistrySource {
 
@@ -38,27 +38,23 @@ final class HostRegistrySource implements RegistrySource {
 
     private final NodeRegistries registries;
     private final NpmRegistryClient client;
-    private final Map<String, String> hostNetwork;
-    private final Map<String, String> proxyEnvironment;
-    private final BiFunction<Map<String, ?>, Map<String, String>, RegistryTransport> routes;
+    private final Function<Map<String, ?>, RegistryTransport> routes;
 
-    HostRegistrySource(NodeRegistries registries, NpmRegistryClient client, Map<String, String> hostNetwork,
-                       Map<String, String> proxyEnvironment,
-                       BiFunction<Map<String, ?>, Map<String, String>, RegistryTransport> routes) {
+    HostRegistrySource(NodeRegistries registries, NpmRegistryClient client,
+                       Function<Map<String, ?>, RegistryTransport> routes) {
         this.registries = registries;
         this.client = client;
-        this.hostNetwork = hostNetwork;
-        this.proxyEnvironment = proxyEnvironment;
         this.routes = routes;
     }
 
     @Override
     public RegistrySource withNetworkSettings(String manager, Map<String, ?> settings) {
         Map<String, Object> unrouted = new LinkedHashMap<>(settings);
-        unrouted.keySet().removeAll(Arrays.asList("proxy", "https-proxy", "httpProxy", "httpsProxy"));
+        // Routed by the transport, which leaves a custom CA or lax TLS to an injected sender's own trust.
+        unrouted.keySet().removeAll(Arrays.asList("proxy", "https-proxy", "httpProxy", "httpsProxy",
+                "cafile", "httpsCaFilePath", "custom TLS"));
         NetworkPolicy.requireDirect(manager, unrouted);
-        return new HostRegistrySource(registries, client.withTransport(routes.apply(settings, proxyEnvironment)),
-                hostNetwork, proxyEnvironment, routes);
+        return new HostRegistrySource(registries, client.withTransport(routes.apply(settings)), routes);
     }
 
     @Override
@@ -87,7 +83,6 @@ final class HostRegistrySource implements RegistrySource {
     }
 
     private NodeRegistry request(String name, String url, @Nullable String authorization) {
-        NetworkPolicy.requireDirect("Yarn", hostNetwork);
         NodeRegistry host = registries.registryAt(name, url);
         String token = authorization != null && authorization.startsWith(BEARER) ?
                 authorization.substring(BEARER.length()) : null;

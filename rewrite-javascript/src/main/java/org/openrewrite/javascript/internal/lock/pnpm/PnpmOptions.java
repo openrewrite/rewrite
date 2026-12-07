@@ -67,9 +67,9 @@ public final class PnpmOptions {
      * The settings by name: the defaults, the .npmrc's, pnpm-workspace.yaml's, then the environment's.
      */
     private final Map<String, @Nullable Object> config;
-    private final Map<String, String> transportEnvironment;
+    private final Map<String, String> processEnvironment;
     private final boolean bootstrapTransport;
-    private final boolean workspaceFetchTimeout;
+    private final Set<String> workspaceSettings;
 
     /** Request routes after this release has filtered its config sources. */
     public RegistryTransport transport() {
@@ -77,11 +77,12 @@ public final class PnpmOptions {
     }
 
     /** Selected host request settings, kept out of project placeholder expansion. */
-    public RegistryTransport transport(Map<String, String> requestEnvironment) {
-        Map<String, String> environment = new LinkedHashMap<>(requestEnvironment);
-        environment.putAll(transportEnvironment);
+    public RegistryTransport transport(Map<String, String> networkEnvironment) {
+        // At most one is non-empty: the host selects network variables only when the process environment is unknown.
+        Map<String, String> transportEnvironment = new LinkedHashMap<>(networkEnvironment);
+        transportEnvironment.putAll(processEnvironment);
         if (bootstrapTransport) {
-            return RegistryTransport.pnpmBootstrap(trustedRegistryConfig, environment);
+            return RegistryTransport.pnpmBootstrap(trustedRegistryConfig, transportEnvironment);
         }
         // Defaults in the normalized config are not a request for a custom deadline.
         Map<String, @Nullable Object> transportConfig = new LinkedHashMap<>(config);
@@ -89,29 +90,39 @@ public final class PnpmOptions {
             transportConfig.remove("fetchTimeout");
         }
         if (release.readsSettingsFromNpmrc()) {
-            // npm-conf's environment precedes workspace settings in pnpm 10.
-            String key = envVarOf(requestEnvironment, "npm_config_", "fetch_timeout");
-            if (!workspaceFetchTimeout && key != null) {
-                Object value = parseValueByType(ConfigTypes.Type.NUMBER, requestEnvironment.get(key), requestEnvironment);
-                if (value != Js.UNDEFINED) {
-                    transportConfig.put("fetchTimeout", value);
+            // npm-conf's environment follows the .npmrc files and precedes workspace settings in pnpm 10.
+            for (String setting : NETWORK_SETTINGS) {
+                String key = camelcase(setting);
+                String variable = "npm_config_" + setting.replace('-', '_');
+                String lower = transportEnvironment.get(variable);
+                String upper = transportEnvironment.get(variable.toUpperCase(Locale.ROOT));
+                if (lower != null && upper != null && !lower.equals(upper)) {
+                    throw new CannotKnow("conflicting upper- and lower-case pnpm " + key + " environment settings");
+                }
+                String value = lower != null ? lower : upper;
+                Object schema = ConfigTypes.TYPES.get(setting);
+                if (value != null && schema != null && !workspaceSettings.contains(key)) {
+                    Object parsed = parseValueBySchema(schema, value, transportEnvironment);
+                    if (parsed != Js.UNDEFINED) {
+                        transportConfig.put(key, parsed);
+                    }
                 }
             }
         } else {
-            // pnpm 11's typed environment follows the workspace. Invalid numeric values are ignored.
-            Object previous = Js.UNDEFINED;
-            for (ConfigPair pair : parseEnvVars(ENV_TYPES, requestEnvironment, release)) {
-                if (!"fetchTimeout".equals(pair.key) || pair.value == Js.UNDEFINED) {
+            // pnpm 11's typed environment follows the workspace. Invalid values are ignored.
+            Map<String, @Nullable Object> fromEnv = new LinkedHashMap<>();
+            for (ConfigPair pair : parseEnvVars(ENV_TYPES, transportEnvironment, release)) {
+                if (!NETWORK_SETTINGS.contains(kebabCase(pair.key)) || pair.value == Js.UNDEFINED) {
                     continue;
                 }
-                if (previous != Js.UNDEFINED && !Js.strictEquals(previous, pair.value)) {
-                    throw new CannotKnow("conflicting upper- and lower-case pnpm fetchTimeout environment settings");
+                if (fromEnv.containsKey(pair.key) && !Js.strictEquals(fromEnv.get(pair.key), pair.value)) {
+                    throw new CannotKnow("conflicting upper- and lower-case pnpm " + pair.key + " environment settings");
                 }
-                transportConfig.put("fetchTimeout", pair.value);
-                previous = pair.value;
+                fromEnv.put(pair.key, pair.value);
+                transportConfig.put(pair.key, pair.value);
             }
         }
-        return RegistryTransport.pnpm(transportConfig, environment);
+        return RegistryTransport.pnpm(transportConfig, transportEnvironment);
     }
 
     private final Set<String> explicitlySetKeys;
@@ -164,11 +175,11 @@ public final class PnpmOptions {
                         @Nullable List<String> workspacePackagePatterns,
                         @Nullable WantedPackageManager wantedPackageManager, String packageManagerVersion,
                         PnpmRelease release, Map<String, @Nullable Object> registryConfig,
-                        Map<String, @Nullable Object> trustedRegistryConfig, Map<String, String> transportEnvironment, boolean bootstrapTransport,
-                        boolean workspaceFetchTimeout) {
-        this.workspaceFetchTimeout = workspaceFetchTimeout;
+                        Map<String, @Nullable Object> trustedRegistryConfig, Map<String, String> processEnvironment, boolean bootstrapTransport,
+                        Set<String> workspaceSettings) {
+        this.workspaceSettings = workspaceSettings;
         this.bootstrapTransport = bootstrapTransport;
-        this.transportEnvironment = transportEnvironment;
+        this.processEnvironment = processEnvironment;
         this.registryConfig = registryConfig;
         this.trustedRegistryConfig = trustedRegistryConfig;
         this.config = config;
@@ -188,7 +199,7 @@ public final class PnpmOptions {
      */
     PnpmOptions withPackageManagerVersion(String version) {
         return new PnpmOptions(config, explicitlySetKeys, catalogs, registries, packageManagerRegistries,
-                workspacePackagePatterns, wantedPackageManager, version, release, registryConfig, trustedRegistryConfig, transportEnvironment, bootstrapTransport, workspaceFetchTimeout);
+                workspacePackagePatterns, wantedPackageManager, version, release, registryConfig, trustedRegistryConfig, processEnvironment, bootstrapTransport, workspaceSettings);
     }
 
     /**
@@ -196,7 +207,7 @@ public final class PnpmOptions {
      */
     PnpmOptions withRelease(PnpmRelease release) {
         return new PnpmOptions(config, explicitlySetKeys, catalogs, registries, packageManagerRegistries,
-                workspacePackagePatterns, wantedPackageManager, packageManagerVersion, release, registryConfig, trustedRegistryConfig, transportEnvironment, bootstrapTransport, workspaceFetchTimeout);
+                workspacePackagePatterns, wantedPackageManager, packageManagerVersion, release, registryConfig, trustedRegistryConfig, processEnvironment, bootstrapTransport, workspaceSettings);
     }
 
     /**
@@ -214,7 +225,7 @@ public final class PnpmOptions {
         bootstrapConfig.put("registries", packageManagerRegistries);
         return new PnpmOptions(bootstrapConfig, explicitlySetKeys, catalogs, packageManagerRegistries,
                 packageManagerRegistries, workspacePackagePatterns, wantedPackageManager, packageManagerVersion,
-                release, trustedRegistryConfig, trustedRegistryConfig, transportEnvironment, true, workspaceFetchTimeout);
+                release, trustedRegistryConfig, trustedRegistryConfig, processEnvironment, true, workspaceSettings);
     }
 
     @Value
@@ -373,7 +384,7 @@ public final class PnpmOptions {
         Object npmrcGitBranchLockfile = config.get("gitBranchLockfile");
         Map<String, @Nullable Map<String, @Nullable Object>> catalogs = new LinkedHashMap<>();
         List<String> patterns = null;
-        boolean workspaceFetchTimeout = false;
+        Set<String> workspaceSettings = Collections.emptySet();
         if (workspaceManifest != null) {
             Map<String, @Nullable Object> manifest = WorkspaceManifest.readWorkspaceManifest(workspaceManifest,
                     release);
@@ -386,7 +397,7 @@ public final class PnpmOptions {
                 } else if (!release.readsEverySettingFromTheWorkspaceManifest()) {
                     newSettings.keySet().retainAll(PICKED_WORKSPACE_SETTINGS);
                 }
-                workspaceFetchTimeout = newSettings.containsKey("fetchTimeout");
+                workspaceSettings = new LinkedHashSet<>(newSettings.keySet());
                 for (String option : CLI_OPTIONS) {
                     newSettings.put(camelcase(option), true);
                 }
@@ -490,7 +501,7 @@ public final class PnpmOptions {
         WantedPackageManager wantedPackageManager = rootManifest == null ? null :
                 withPmOnFail(getWantedPackageManager(rootManifest, release), config.get("pmOnFail"));
         return new PnpmOptions(config, explicitlySetKeys, catalogs, registries, packageManagerRegistries, patterns,
-                wantedPackageManager, release.toString(), release, authConfig, trustedRegistryConfig, env == null ? Collections.emptyMap() : env, false, workspaceFetchTimeout);
+                wantedPackageManager, release.toString(), release, authConfig, trustedRegistryConfig, env == null ? Collections.emptyMap() : env, false, workspaceSettings);
     }
 
     private static final String CONFIG_PEER_DEPENDENCY_RULES = "config.peerDependencyRules";
@@ -1207,6 +1218,10 @@ public final class PnpmOptions {
 
     private static final List<String> NPM_AUTH_SETTINGS = Arrays.asList("ca", "cafile", "cert", "key", "registry",
             "_auth", "_authToken", "_password", "email", "keyfile", "username");
+    // The settings pnpm's requests read, which its environment variables can set
+    private static final List<String> NETWORK_SETTINGS = Arrays.asList("proxy", "https-proxy", "http-proxy",
+            "noproxy", "no-proxy", "strict-ssl", "ca", "cafile", "cert", "key", "local-address", "fetch-timeout");
+
     private static final List<String> NETWORK_INI_KEYS = Arrays.asList("https-proxy", "proxy", "no-proxy",
             "http-proxy", "local-address", "strict-ssl");
 

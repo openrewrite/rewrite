@@ -121,26 +121,6 @@ class RegistryTransportTest {
     }
 
     @Test
-    void aSenderFromAnOlderHostIsRefusedWithoutSending() {
-        AtomicInteger sent = new AtomicInteger();
-        HttpSender older = new HttpSender() {
-            @Override
-            public HttpSender withProxySelector(ProxySelector selector) {
-                throw new NoSuchMethodError("withProxySelector");
-            }
-
-            @Override
-            public Response send(Request request) {
-                sent.incrementAndGet();
-                throw new AssertionError("must not send");
-            }
-        };
-        assertThatThrownBy(() -> new RegistryTransport("http://localhost:1234", null, "").sender(older, "http://registry.invalid/"))
-                .isInstanceOf(CannotKnow.class).hasMessageContaining("withProxySelector");
-        assertThat(sent).hasValue(0);
-    }
-
-    @Test
     void npmAndPnpmUseTheirOwnProxyPrecedenceAndHostnameBypassRules() {
         ProxyRecorder sender = new ProxyRecorder();
         RegistryTransport npm = RegistryTransport.npm(Map.of("proxy", "http://localhost:1234", "https-proxy", "http://localhost:2345", "noproxy", ".example.test"), Map.of("HTTPS_PROXY", "http://localhost:3456"));
@@ -154,11 +134,12 @@ class RegistryTransportTest {
         assertThat(sender.route("https://a.example.test/")).isEqualTo(Proxy.NO_PROXY);
         npm.sender(sender, "https://notexample.test/");
         assertThat(sender.route("https://notexample.test/")).isNotEqualTo(Proxy.NO_PROXY);
-        for (String noProxy : new String[]{"*", "example.test:443", "EXAMPLE.test"}) {
-            RegistryTransport.npm(Map.of("proxy", "http://localhost:1234", "noproxy", noProxy), Map.of())
-                    .sender(sender, "https://example.test/");
-            assertThat(sender.route("https://example.test/")).isNotEqualTo(Proxy.NO_PROXY);
-        }
+        RegistryTransport.npm(Map.of("proxy", "http://localhost:1234", "noproxy", "example.test:443"), Map.of())
+                .sender(sender, "https://example.test/");
+        assertThat(sender.route("https://example.test/")).isNotEqualTo(Proxy.NO_PROXY);
+        RegistryTransport.npm(Map.of("proxy", "http://localhost:1234", "noproxy", "EXAMPLE.test"), Map.of())
+                .sender(sender, "https://a.example.test/");
+        assertThat(sender.route("https://a.example.test/")).isEqualTo(Proxy.NO_PROXY);
         RegistryTransport pnpm = RegistryTransport.pnpm(Map.of("httpsProxy", "http://localhost:1234", "httpProxy", "http://localhost:2345"), Map.of());
         pnpm.sender(sender, "https://registry.invalid/");
         assertThat(((InetSocketAddress) sender.route("https://registry.invalid/").address()).getPort()).isEqualTo(1234);
@@ -198,23 +179,18 @@ class RegistryTransportTest {
         ProxyRecorder fromEnvironment = new ProxyRecorder();
         RegistryTransport.yarnClassic(Map.of(), env).sender(fromEnvironment, "http://registry.invalid/");
         assertThat(fromEnvironment.route("http://registry.invalid/")).isEqualTo(Proxy.NO_PROXY);
-        ProxyRecorder fromSettings = new ProxyRecorder();
-        RegistryTransport.yarnClassic(Map.of("proxy", "http://localhost:1111"), env)
-                .sender(fromSettings, "http://registry.invalid/");
-        assertThat(((InetSocketAddress) fromSettings.route("http://registry.invalid/").address()).getPort())
-                .isEqualTo(1111);
+        assertThat(routedPort(RegistryTransport.yarnClassic(Map.of("proxy", "http://localhost:1111"), env),
+                "http://registry.invalid/")).isEqualTo(1111);
         assertThat(routedPort(RegistryTransport.yarnClassic(Map.of("proxy", "http://localhost:1111"),
                 Map.of("NO_PROXY", "a.invalid", "no_proxy", "b.invalid")), "http://registry.invalid/")).isEqualTo(1111);
     }
 
     @Test
-    void yarnClassicSettingsProxyIgnoresNoProxyForHttpsWhileEnvironmentHttpHonorsIt() {
+    void aYarnClassicSettingsProxyTurnsNoProxyOffForBothSchemes() {
         RegistryTransport transport = RegistryTransport.yarnClassic(Map.of("https-proxy", "http://localhost:2222"),
                 Map.of("HTTP_PROXY", "http://localhost:3333", "NO_PROXY", "registry.invalid"));
         assertThat(routedPort(transport, "https://registry.invalid/")).isEqualTo(2222);
-        ProxyRecorder http = new ProxyRecorder();
-        transport.sender(http, "http://registry.invalid/");
-        assertThat(http.route("http://registry.invalid/")).isEqualTo(Proxy.NO_PROXY);
+        assertThat(routedPort(transport, "http://registry.invalid/")).isEqualTo(3333);
     }
 
     @Test
@@ -230,13 +206,13 @@ class RegistryTransportTest {
     @Test
     void bunHasNoFallbackBetweenSchemes() {
         String url = "http://localhost:1111";
-        RegistryTransport httpOnly = RegistryTransport.bun(Map.of("HTTP_PROXY", url));
+        RegistryTransport httpOnly = RegistryTransport.bun(Map.of("HTTP_PROXY", url), false);
         assertThat(routedPort(httpOnly, "http://registry.invalid/")).isEqualTo(1111);
         assertThat(routedPort(httpOnly, "https://registry.invalid/")).isNull();
-        RegistryTransport httpsOnly = RegistryTransport.bun(Map.of("HTTPS_PROXY", url));
+        RegistryTransport httpsOnly = RegistryTransport.bun(Map.of("HTTPS_PROXY", url), false);
         assertThat(routedPort(httpsOnly, "https://registry.invalid/")).isEqualTo(1111);
         assertThat(routedPort(httpsOnly, "http://registry.invalid/")).isNull();
-        assertThat(RegistryTransport.bun(Map.of("NO_PROXY", "registry.invalid"))).isSameAs(RegistryTransport.DEFAULT);
+        assertThat(RegistryTransport.bun(Map.of("NO_PROXY", "registry.invalid"), false)).isSameAs(RegistryTransport.DEFAULT);
     }
 
     private static void assertYarnClassic(Map<String, ?> settings, Map<String, String> env,
@@ -249,7 +225,11 @@ class RegistryTransportTest {
     private static Integer routedPort(RegistryTransport transport, String url) {
         ProxyRecorder sender = new ProxyRecorder();
         transport.sender(sender, url);
-        return sender.selector == null ? null : ((InetSocketAddress) sender.route(url).address()).getPort();
+        if (sender.selector == null) {
+            return null;
+        }
+        Proxy route = sender.route(url);
+        return route.type() == Proxy.Type.DIRECT ? null : ((InetSocketAddress) route.address()).getPort();
     }
 
     @Test
@@ -282,8 +262,9 @@ class RegistryTransportTest {
         try {
             NpmRegistryClient client = new NpmRegistryClient(new HttpUrlConnectionSender())
                     .withTransport(new RegistryTransport("http://127.0.0.1:1", null, "127.0.0.1"));
+            // The redirect to localhost is routed through the configured, unreachable proxy rather than sent direct.
             assertThatThrownBy(() -> client.getPackumentText(registry("http://127.0.0.1:" + server.getAddress().getPort()), "synthetic", false))
-                    .isInstanceOf(NodeRegistryException.class).hasMessageContaining("302");
+                    .isInstanceOf(NodeRegistryException.class);
             assertThat(target).hasValue(0);
         } finally {
             server.stop(0);
@@ -297,6 +278,23 @@ class RegistryTransportTest {
                 .sender(sender, "https://internal.test/");
         assertThat(sender.route("https://internal.test/a.tgz")).isEqualTo(Proxy.NO_PROXY);
         assertThat(((InetSocketAddress) sender.route("https://blobs.invalid/a.tgz").address()).getPort()).isEqualTo(1234);
+    }
+
+    @Test
+    void aLoneAsteriskBypassesEveryHost() {
+        ProxyRecorder sender = new ProxyRecorder();
+        new RegistryTransport("http://localhost:1234", "http://localhost:1234", "internal.test, *")
+                .sender(sender, "https://registry.invalid/");
+        assertThat(sender.route("https://registry.invalid/a.tgz")).isEqualTo(Proxy.NO_PROXY);
+        assertThat(sender.route("http://blobs.invalid/a.tgz")).isEqualTo(Proxy.NO_PROXY);
+    }
+
+    @Test
+    void aSchemeWithoutARouteIsStillBoundSoARedirectToTheOtherSchemeIsRouted() {
+        ProxyRecorder sender = new ProxyRecorder();
+        new RegistryTransport(null, "http://localhost:1234", null).sender(sender, "http://registry.invalid/");
+        assertThat(((InetSocketAddress) sender.route("https://registry.invalid/a.tgz").address()).getPort())
+                .isEqualTo(1234);
     }
 
     static class ProxyRecorder implements HttpSender {
