@@ -88,10 +88,25 @@ final class Pnpm10Profile {
                     return switching;
                 }
             }
+            // before 9.7.0 reading each project's manifest splits its packageManager, which fails on no string
+            Object packageManager = manifest.get("packageManager");
+            if (!release.parsesThePackageManagerInGetConfig() && Js.truthy(packageManager) &&
+                !(packageManager instanceof String)) {
+                return reason(release, "a packageManager that is no string");
+            }
             Object pnpm = manifest.get("pnpm");
             if (pnpm instanceof Map) {
                 if (Js.jsonStringify(pnpm).contains("${")) {
                     return reason(release, "environment placeholders in manifest settings");
+                }
+                Object overrides = ((Map<?, ?>) pnpm).get("overrides");
+                if (!release.resolvesCatalogsInOverrides() && overrides instanceof Map) {
+                    for (Object value : ((Map<?, ?>) overrides).values()) {
+                        if (value instanceof String && ((String) value).startsWith("catalog:")) {
+                            return reason(release, "an override to a catalog, which pnpm " + release +
+                                                   " takes to the npm resolver");
+                        }
+                    }
                 }
                 String unsupported = settings((Map<String, @Nullable Object>) pnpm, release);
                 if (unsupported != null) {

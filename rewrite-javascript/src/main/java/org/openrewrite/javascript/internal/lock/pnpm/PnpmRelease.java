@@ -179,6 +179,50 @@ public final class PnpmRelease {
     }
 
     /**
+     * main checks the root's {@code packageManager}, which getConfig parses, from 9.7.0 (pnpm/pnpm#8363); before,
+     * reading a project's manifest checks its own, under package-manager-strict outside a workspace and with a warning
+     * for every project of one.
+     */
+    boolean parsesThePackageManagerInGetConfig() {
+        return atLeast(9, 7, 0);
+    }
+
+    /**
+     * parseOverrides resolves an override to {@code catalog:} from the catalog from 9.6.0 (pnpm/pnpm#8321); before,
+     * the lock records it as given and the overridden dependency takes it to the resolvers.
+     */
+    boolean resolvesCatalogsInOverrides() {
+        return atLeast(9, 6, 0);
+    }
+
+    /**
+     * An override whose selector does not parse fails with parseOverrides' own ERR_PNPM_INVALID_SELECTOR from 9.6.0
+     * (pnpm/pnpm#8321); before, createVersionsOverrider rethrows it as ERR_PNPM_INVALID_OVERRIDES_SELECTOR, its message
+     * followed by " in pnpm.overrides".
+     */
+    boolean failsAnOverrideSelectorAsParseOverridesDoes() {
+        return atLeast(9, 6, 0);
+    }
+
+    /**
+     * resolveRootDependencies repeats the hoisting of every importer's peers while one hoists an optional peer from
+     * 9.7.0 (pnpm/pnpm#8330), so that the peers of a hoisted optional peer are installed too; before, each importer
+     * hoists its optional peers once, after its required ones.
+     */
+    boolean installsThePeersOfHoistedOptionalPeers() {
+        return atLeast(9, 7, 0);
+    }
+
+    /**
+     * checkPlatform's checkList leaves out the entries of an os, cpu or libc list that are no string from 9.8.0
+     * (pnpm/pnpm#8431), and fails on one that is no list; before, it reads every entry, so that a null one fails, and
+     * finds no entry in what is no list.
+     */
+    boolean skipsPlatformEntriesThatAreNoString() {
+        return atLeast(9, 8, 0);
+    }
+
+    /**
      * A package's own name is no peer of it from 9.15.1 (pnpm/pnpm#8892); before, a package that names itself among
      * its peerDependencies keeps that peer, which its lock entry lists and its snapshot resolves to itself.
      */
@@ -422,6 +466,39 @@ public final class PnpmRelease {
      */
     boolean findsPeerCyclesAmongAliases() {
         return atLeast(9, 13, 1);
+    }
+
+    /**
+     * resolvePeersOfNode keeps the peer provider a node inherits where its own child matches it in version, alias and
+     * package name from 9.9.0 (pnpm/pnpm#8457); before, the child replaces it.
+     */
+    boolean keepsAnInheritedPeerProviderTheChildMatches() {
+        return atLeast(9, 9, 0);
+    }
+
+    /**
+     * calculateDepPath settles the path of a cyclic peer as its name and version from 9.12.0 (pnpm/pnpm#8584), for the
+     * nodes that wait on it too; before, it only takes that name and version itself, and the others wait for the
+     * peer's dependency path, which in some cycles from 9.9.0 is never settled.
+     */
+    boolean settlesACyclicPeersPathAsItsNameAndVersion() {
+        return atLeast(9, 12, 0);
+    }
+
+    /**
+     * The install command fetches full metadata where the root manifest's pnpm.supportedArchitectures sets libc from
+     * 9.12.0 (pnpm/pnpm#8569), so that the lock records a package's libc; before, abbreviated metadata, which has none.
+     */
+    boolean fetchesFullMetadataForTheRootManifestsLibc() {
+        return atLeast(9, 12, 0);
+    }
+
+    /**
+     * An override to {@code -} removes the dependency from 9.12.0 (pnpm/pnpm#8576); before, it is the dependency's
+     * specifier, a dist-tag the registry has not.
+     */
+    boolean removesADependencyAnOverrideSetsToADash() {
+        return atLeast(9, 12, 0);
     }
 
     /**

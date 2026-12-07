@@ -520,7 +520,9 @@ final class ReadPackageHook {
                 continue;
             }
             String targetName = versionOverride.override.getTargetPkg().getName();
-            if ("-".equals(versionOverride.override.getNewBareSpecifier())) {
+            // before 9.12.0 "-" is a specifier like any other (PnpmRelease#removesADependencyAnOverrideSetsToADash)
+            if ("-".equals(versionOverride.override.getNewBareSpecifier()) &&
+                release.removesADependencyAnOverrideSetsToADash()) {
                 if (peerDeps != null) {
                     peerDeps.remove(targetName);
                 } else {

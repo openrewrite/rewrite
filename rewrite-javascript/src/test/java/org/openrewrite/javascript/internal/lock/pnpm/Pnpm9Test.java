@@ -42,6 +42,11 @@ class Pnpm9Test {
      * ({@link #anAliasAnswersEveryQuestionAsItsRecording}).
      */
     private static final Map<String, String> RECORDED_AS = Map.ofEntries(
+      // v9.7.0..v9.7.1: npm-conf 2.3.1's environment hoist-pattern (refused), reporting
+      Map.entry("9.7.0", "9.7.1"),
+      // v9.9.0..v9.11.0: the peers cache shared across projects (no lock it changes), version-switch failures under
+      // manage-package-manager-versions (refused), semver 7.6.3 and micromatch 4.0.8 (alike for the lock), reporting
+      Map.entry("9.9.0", "9.10.0"), Map.entry("9.11.0", "9.10.0"),
       // v9.12.0..v9.12.2: cycles of workspace projects in a filtered lock (headless only), messages
       Map.entry("9.12.1", "9.12.0"), Map.entry("9.12.2", "9.12.0"),
       // v9.12.3..v9.13.0: a leaf's shared tree node, the parents of a missing peer (messages), the self-managed
@@ -104,6 +109,17 @@ class Pnpm9Test {
 
     @Test
     void anAliasAnswersEveryQuestionAsItsRecording() {
+        assertThat(Pnpm10Test.questionsTellingApart("9.5.0", "9.6.0"))
+          .containsExactlyInAnyOrder("resolvesCatalogsInOverrides", "failsAnOverrideSelectorAsParseOverridesDoes");
+        assertThat(Pnpm10Test.questionsTellingApart("9.6.0", "9.7.1"))
+          .containsExactlyInAnyOrder("parsesThePackageManagerInGetConfig", "installsThePeersOfHoistedOptionalPeers");
+        assertThat(Pnpm10Test.questionsTellingApart("9.7.1", "9.8.0"))
+          .containsExactly("skipsPlatformEntriesThatAreNoString");
+        assertThat(Pnpm10Test.questionsTellingApart("9.8.0", "9.10.0"))
+          .containsExactly("keepsAnInheritedPeerProviderTheChildMatches");
+        assertThat(Pnpm10Test.questionsTellingApart("9.11.0", "9.12.0")).containsExactlyInAnyOrder(
+          "settlesACyclicPeersPathAsItsNameAndVersion", "fetchesFullMetadataForTheRootManifestsLibc",
+          "removesADependencyAnOverrideSetsToADash");
         assertThat(Pnpm10Test.questionsTellingApart("9.12.2", "9.12.3"))
           .containsExactly("readsAPackageManagerWithoutAVersion");
         assertThat(Pnpm10Test.questionsTellingApart("9.13.0", "9.13.2"))
@@ -120,7 +136,7 @@ class Pnpm9Test {
         for (String version : pnpm9Releases().collect(Collectors.toList())) {
             assertThat(PnpmReleases.runs(version)).hasToString(version);
         }
-        for (String version : new String[]{"9.0.0", "9.11.0", "9.13.1", "^9.0.0"}) {
+        for (String version : new String[]{"9.0.0", "9.4.0", "9.13.1", "^9.0.0"}) {
             assertThatThrownBy(() -> PnpmReleases.installs(version)).isInstanceOf(CannotKnow.class);
         }
     }
@@ -195,13 +211,159 @@ class Pnpm9Test {
     }
 
     /**
-     * A packageManager that names no version, as pnpm read it: from 9.12.3 (pnpm/pnpm#8697) a name; before, a
-     * TypeError that fails every command.
+     * A packageManager that names no version, as pnpm read it: before 9.7.0 a project's manifest check reads it, from
+     * 9.7.0 (pnpm/pnpm#8363) getConfig, whose TypeError fails every command until 9.12.3 (pnpm/pnpm#8697) reads it as
+     * a name.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"9.12.0", "9.12.2", "9.12.3", "9.15.9"})
+    @ValueSource(strings = {"9.5.0", "9.6.0", "9.7.0", "9.12.0", "9.12.2", "9.12.3", "9.15.9"})
     void aPackageManagerWithoutAVersion(String version) {
         PnpmRecording.assertRecorded("pnpm9/package-manager-without-version", version);
+    }
+
+    /**
+     * Another package manager without a version: rejected before 9.7.0, a TypeError from 9.7.0 (pnpm/pnpm#8363).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.5.0", "9.6.0", "9.7.0", "9.12.0"})
+    void anotherPackageManagerWithoutAVersion(String version) {
+        PnpmRecording.assertRecorded("pnpm9/package-manager-yarn-without-version", version);
+    }
+
+    /**
+     * A workspace whose root pins another package manager: before 9.7.0 the projects of a workspace are read without
+     * package-manager-strict, so pnpm warns; from 9.7.0 (pnpm/pnpm#8363) it rejects the pin.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.5.0", "9.6.0", "9.7.0", "9.12.0"})
+    void anotherPackageManagerInAWorkspace(String version) {
+        PnpmRecording.assertRecorded("pnpm9/package-manager-other-in-a-workspace", version);
+    }
+
+    /**
+     * An optional peer hoisted from one project, whose own peer another project's dependency names: from 9.7.0
+     * (pnpm/pnpm#8330) pnpm installs the peers of a hoisted optional peer too; before, it hoists optional peers once.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.5.0", "9.6.0", "9.7.0", "9.12.0"})
+    void thePeersOfAHoistedOptionalPeer(String version) {
+        PnpmRecording.assertRecorded("pnpm9/optional-peer-peers", version);
+    }
+
+    /**
+     * A dependency whose cpu lists null: a TypeError before 9.8.0; from 9.8.0 (pnpm/pnpm#8431) pnpm skips the entries
+     * that are no string.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.5.0", "9.7.1", "9.8.0", "9.12.0"})
+    void aPlatformListWithNull(String version) {
+        PnpmRecording.assertRecorded("pnpm9/platform-null-entry", version);
+    }
+
+    /**
+     * An optional dependency whose os is an object: not installable before 9.8.0, so locked and skipped; from 9.8.0
+     * (pnpm/pnpm#8431) a failure the optional dependency is left out of the lock for.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.5.0", "9.7.1", "9.8.0", "9.12.0"})
+    void aPlatformThatIsNoList(String version) {
+        PnpmRecording.assertRecorded("pnpm9/platform-object", version);
+    }
+
+    /**
+     * An override whose selector does not parse: ERR_PNPM_INVALID_OVERRIDES_SELECTOR before 9.6.0;
+     * ERR_PNPM_INVALID_SELECTOR from 9.6.0 (pnpm/pnpm#8321).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.5.0", "9.6.0", "9.12.0"})
+    void anOverrideSelectorThatDoesNotParse(String version) {
+        PnpmRecording.assertRecorded("pnpm9/override-selector", version);
+    }
+
+    /**
+     * An override to {@code catalog:}, which pnpm resolves from the catalog from 9.6.0 (pnpm/pnpm#8321).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.6.0", "9.12.0"})
+    void anOverrideToTheCatalog(String version) {
+        PnpmRecording.assertRecorded("pnpm9/catalog-override", version);
+    }
+
+    /**
+     * An override to {@code catalog:} before 9.6.0, which the lock records as given and the overridden dependency takes
+     * to the resolvers, as cannot-know.
+     */
+    @Test
+    void refusesAnOverrideToTheCatalogBefore960() {
+        // when
+        Result result = PnpmRecording.of("pnpm9/catalog-override").regenerate("9.5.0");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).as(result.getFailure().getDetail()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("an override to a catalog");
+    }
+
+    /**
+     * A project whose packageManager is no string, which reading its manifest splits before 9.7.0, as cannot-know.
+     */
+    @ParameterizedTest
+    @CsvSource({"9.5.0, true", "9.6.0, true", "9.7.1, false"})
+    void refusesAPackageManagerThatIsNoStringBefore970(String version, boolean refused) {
+        // given
+        PnpmScenarios.Scenario scenario = upgrade(version);
+        PnpmLockRegenerator.Inputs inputs = PnpmScenarioTest.inputs(scenario, scenario.file("before"),
+          Collections.emptyMap(), version);
+        Map<String, String> manifests = new LinkedHashMap<>(pinnedTo(inputs, version).getManifests());
+        manifests.put("packages/a", "{\"name\": \"a\", \"packageManager\": 1}");
+
+        // when
+        Result result = new PnpmLockRegenerator(pinnedTo(inputs, version).toBuilder().clearManifests()
+          .manifests(manifests).build(), new ScenarioRegistry(scenario, "after")).regenerate();
+
+        // then
+        assertThat(result.getFailure() != null && result.getFailure().getDetail().contains("no string"))
+          .as(String.valueOf(result.getFailure())).isEqualTo(refused);
+    }
+
+    /**
+     * A dependency's child that matches the peer provider its parent inherited: from 9.9.0 (pnpm/pnpm#8457) the
+     * inherited provider stays; before, the child replaces it.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.5.0", "9.8.0", "9.9.0", "9.12.0"})
+    void aChildMatchingTheInheritedPeerProvider(String version) {
+        PnpmRecording.assertRecorded("pnpm9/inherited-peer-provider", version);
+    }
+
+    /**
+     * A package that is a peer of its own dependency through an alias: from 9.12.0 (pnpm/pnpm#8584) the nodes waiting
+     * on a cyclic peer take its name and version; before, its dependency path.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.5.0", "9.9.0", "9.11.0", "9.12.0"})
+    void aCyclicPeerThroughAnAlias(String version) {
+        PnpmRecording.assertRecorded("pnpm9/cyclic-peer-alias", version);
+    }
+
+    /**
+     * A dependency with libc under the root's supportedArchitectures.libc: from 9.12.0 (pnpm/pnpm#8569) pnpm fetches
+     * full metadata, whose libc it locks; before, abbreviated metadata, which has none.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.5.0", "9.11.0", "9.12.0"})
+    void libcUnderTheRootsSupportedArchitectures(String version) {
+        PnpmRecording.assertRecorded("pnpm9/libc-full-metadata", version);
+    }
+
+    /**
+     * An override to {@code -}: from 9.12.0 (pnpm/pnpm#8576) it removes the dependency; before, a dist-tag that does
+     * not exist.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.5.0", "9.11.0", "9.12.0"})
+    void anOverrideToADash(String version) {
+        PnpmRecording.assertRecorded("pnpm9/override-dash", version);
     }
 
     /**

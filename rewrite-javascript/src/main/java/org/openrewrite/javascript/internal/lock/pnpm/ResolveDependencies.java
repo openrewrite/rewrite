@@ -775,50 +775,65 @@ final class ResolveDependencies {
                                                    WorkspaceRootDeps workspaceRootDeps,
                                                    @Nullable Instant publishedBy) {
         List<Promise<Map<String, List<String>>>> byImporter = new ArrayList<>();
+        // before 9.7.0 each importer hoists its optional peers once, right after its required ones
+        // (PnpmRelease#installsThePeersOfHoistedOptionalPeers)
+        boolean once = !ctx.getRelease().installsThePeersOfHoistedOptionalPeers();
         for (int index = 0; index < byImporters.size(); index++) {
-            byImporter.add(hoistRequiredPeers(ctx, importers.get(index), byImporters.get(index), workspaceRootDeps,
-                    publishedBy, new LinkedHashMap<>()));
+            ImporterToResolve importer = importers.get(index);
+            PkgAddressesByImporter result = byImporters.get(index);
+            Promise<Map<String, List<String>>> required = hoistRequiredPeers(ctx, importer, result,
+                    workspaceRootDeps, publishedBy, new LinkedHashMap<>());
+            byImporter.add(once ? required.then(allMissingOptionalPeers -> hoistOptionalPeers(ctx, importer, result,
+                    allMissingOptionalPeers, publishedBy).then(hoisted -> Promise.resolved(ctx.getLoop(),
+                    Collections.<String, List<String>>emptyMap()))) : required);
         }
         return Promise.all(ctx.getLoop(), byImporter).then(allMissingOptionalPeersByImporters -> {
-            boolean[] hasNewMissingPeers = {false};
-            List<Promise<Void>> hoisting = new ArrayList<>();
-            for (int index = 0; index < allMissingOptionalPeersByImporters.size(); index++) {
-                Map<String, List<String>> allMissingOptionalPeers = allMissingOptionalPeersByImporters.get(index);
-                ImporterToResolve importer = importers.get(index);
-                PkgAddressesByImporter result = byImporters.get(index);
-                hoisting.add(Promise.async(ctx.getLoop(), () -> {
-                    if (allMissingOptionalPeers.isEmpty() || ctx.getAllPreferredVersions() == null) {
-                        return Promise.resolved(ctx.getLoop(), null);
-                    }
-                    Map<String, String> optionalDependencies = getHoistableOptionalPeers(allMissingOptionalPeers,
-                            ctx.getAllPreferredVersions(), ctx.getPnpmVersion());
-                    if (optionalDependencies.isEmpty()) {
-                        return Promise.resolved(ctx.getLoop(), null);
-                    }
-                    hasNewMissingPeers[0] = true;
-                    List<WantedDependency> wantedDependencies = getNonDevWantedDependencies(
-                            Collections.<String, @Nullable Object>singletonMap("optionalDependencies",
-                                    optionalDependencies), ctx.getRelease());
-                    ResolvedDependenciesOptions options = importer.getOptions().copy();
-                    options.setParentPkgAliases(importer.getParentPkgAliases());
-                    options.setPublishedBy(publishedBy);
-                    options.setUpdateToLatest(false);
-                    return resolveDependencies(ctx, importer.getPreferredVersions(), wantedDependencies, options)
-                            .then(resolved -> {
-                                result.getPkgAddresses().addAll(resolved.getPkgAddresses());
-                                return resolved.getResolvingPeers().then(peers -> {
-                                    PeersResolutionResult filtered = filterMissingPeers(peers,
-                                            importer.getParentPkgAliases());
-                                    result.setMissingPeers(filtered.getMissingPeers());
-                                    result.setResolvedPeers(filtered.getResolvedPeers());
-                                    return Promise.resolved(ctx.getLoop(), null);
-                                });
-                            });
-                }));
+            if (once) {
+                return Promise.resolved(ctx.getLoop(), null);
             }
-            return Promise.all(ctx.getLoop(), hoisting).then(done -> hasNewMissingPeers[0] ?
+            List<Promise<Boolean>> hoisting = new ArrayList<>();
+            for (int index = 0; index < allMissingOptionalPeersByImporters.size(); index++) {
+                hoisting.add(hoistOptionalPeers(ctx, importers.get(index), byImporters.get(index),
+                        allMissingOptionalPeersByImporters.get(index), publishedBy));
+            }
+            return Promise.all(ctx.getLoop(), hoisting).then(hoisted -> hoisted.contains(Boolean.TRUE) ?
                     hoistMissingPeers(ctx, importers, byImporters, workspaceRootDeps, publishedBy) :
                     Promise.resolved(ctx.getLoop(), null));
+        });
+    }
+
+    // the optional peers one importer hoists, and whether it hoisted any
+    private static Promise<Boolean> hoistOptionalPeers(ResolutionContext ctx, ImporterToResolve importer,
+                                                       PkgAddressesByImporter result,
+                                                       Map<String, List<String>> allMissingOptionalPeers,
+                                                       @Nullable Instant publishedBy) {
+        return Promise.async(ctx.getLoop(), () -> {
+            if (allMissingOptionalPeers.isEmpty() || ctx.getAllPreferredVersions() == null) {
+                return Promise.resolved(ctx.getLoop(), Boolean.FALSE);
+            }
+            Map<String, String> optionalDependencies = getHoistableOptionalPeers(allMissingOptionalPeers,
+                    ctx.getAllPreferredVersions(), ctx.getPnpmVersion());
+            if (optionalDependencies.isEmpty()) {
+                return Promise.resolved(ctx.getLoop(), Boolean.FALSE);
+            }
+            List<WantedDependency> wantedDependencies = getNonDevWantedDependencies(
+                    Collections.<String, @Nullable Object>singletonMap("optionalDependencies",
+                            optionalDependencies), ctx.getRelease());
+            ResolvedDependenciesOptions options = importer.getOptions().copy();
+            options.setParentPkgAliases(importer.getParentPkgAliases());
+            options.setPublishedBy(publishedBy);
+            options.setUpdateToLatest(false);
+            return resolveDependencies(ctx, importer.getPreferredVersions(), wantedDependencies, options)
+                    .then(resolved -> {
+                        result.getPkgAddresses().addAll(resolved.getPkgAddresses());
+                        return resolved.getResolvingPeers().then(peers -> {
+                            PeersResolutionResult filtered = filterMissingPeers(peers,
+                                    importer.getParentPkgAliases());
+                            result.setMissingPeers(filtered.getMissingPeers());
+                            result.setResolvedPeers(filtered.getResolvedPeers());
+                            return Promise.resolved(ctx.getLoop(), Boolean.TRUE);
+                        });
+                    });
         });
     }
 
