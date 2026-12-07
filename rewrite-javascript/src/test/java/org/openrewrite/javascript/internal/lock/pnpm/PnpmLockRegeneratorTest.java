@@ -354,11 +354,11 @@ class PnpmLockRegeneratorTest {
     void anotherPnpmReleaseTakesTheInstallOver() {
         assertThatThrownBy(() -> new PnpmLockRegenerator(PnpmLockRegenerator.Inputs.builder()
           .lock(LOCK)
-          .manifest("", WITH + "\"packageManager\":\"pnpm@9.14.4\"}")
+          .manifest("", WITH + "\"packageManager\":\"pnpm@9.13.1\"}")
           .env(Collections.singletonMap("pnpm_config_minimum_release_age", "0"))
           .now(Instant.parse("2026-10-08T00:00:00Z"))
           .build(), NO_REGISTRY).install())
-          .isInstanceOfSatisfying(CannotKnow.class, e -> assertThat(e.getSubject()).contains("9.14.4"));
+          .isInstanceOfSatisfying(CannotKnow.class, e -> assertThat(e.getSubject()).contains("9.13.1"));
         assertThat(withManifest(WITH + "\"packageManager\":\"pnpm@11.2.2+sha512.0000\"}").getWritten())
           .isEqualTo(LOCK);
         assertThat(withManifest(WITH + "\"packageManager\":\"pnpm@^9.0.0\"}").getWritten()).isEqualTo(LOCK);
