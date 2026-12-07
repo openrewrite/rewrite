@@ -70,6 +70,38 @@ class FindEmptyMethodsTest implements RewriteTest {
     }
 
     @Test
+    void localFunctionIgnoresOuterConstructor() {
+        rewriteRun(
+          kotlin(
+            """
+              class A {
+                  public constructor() {
+                  }
+                  fun outer(): Unit {
+                      fun local() {
+                          println()
+                      }
+                      local()
+                  }
+              }
+              """,
+            """
+              class A {
+                  /*~~(Empty public no-argument constructor)~~>*/public constructor() {
+                  }
+                  fun outer(): Unit {
+                      fun local() {
+                          println()
+                      }
+                      local()
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void topLevelFunction() {
         rewriteRun(
           kotlin(

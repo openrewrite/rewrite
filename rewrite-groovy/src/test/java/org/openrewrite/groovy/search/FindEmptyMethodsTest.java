@@ -70,6 +70,36 @@ class FindEmptyMethodsTest implements RewriteTest {
     }
 
     @Test
+    void anonymousClassMethodIgnoresOuterConstructor() {
+        rewriteRun(
+          groovy(
+            """
+              class A {
+                  public A() {
+                  }
+                  Runnable r = new Runnable() {
+                      def run() {
+                          println 1
+                      }
+                  }
+              }
+              """,
+            """
+              class A {
+                  /*~~(Empty public no-argument constructor)~~>*/public A() {
+                  }
+                  Runnable r = new Runnable() {
+                      def run() {
+                          println 1
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void scriptMethodOutsideClass() {
         rewriteRun(
           groovy(
