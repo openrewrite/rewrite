@@ -3341,7 +3341,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void upgradesSpringDependencyManagementEntryWithLiteralVersion() {
+    void upgradesSpringDependencyManagementEntryWithLiteralVersionWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
           buildGradle(
@@ -3375,6 +3375,41 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @Test
+    void upgradesSpringDependencyManagementEntryWithLiteralVersionWithKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:4.1.136.Final")
+                  }
+              }
+              """,
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:4.1.141.Final")
+                  }
+              }
+              """
+          )
+        );
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
       "dependency \"io.netty:netty-codec-http:${nettyVersion}\"",
@@ -3383,7 +3418,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
       "dependencySet(group: 'io.netty', version: \"${nettyVersion}\") { entry 'netty-codec-http' }",
       "dependencySet(\"io.netty:${nettyVersion}\") { entry 'netty-codec-http' }"
     })
-    void upgradesVariableOfSpringDependencyManagementEntry(String entry) {
+    void upgradesVariableOfSpringDependencyManagementEntryWithGroovyDSL(String entry) {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
           buildGradle(
@@ -3427,7 +3462,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
       "${property('nettyVersion')}",
       "${project.properties['nettyVersion']}"
     })
-    void upgradesGradlePropertyOfSpringDependencyManagementEntry(String versionRef) {
+    void upgradesGradlePropertyOfSpringDependencyManagementEntryWithGroovyDSL(String versionRef) {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
           buildGradle(
@@ -3457,6 +3492,39 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @Test
+    void upgradesGradlePropertyOfSpringDependencyManagementEntryWithKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val nettyVersion: String by project
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:$nettyVersion")
+                  }
+              }
+              """
+          ),
+          properties(
+            """
+              nettyVersion=4.1.136.Final
+              """,
+            """
+              nettyVersion=4.1.141.Final
+              """,
+            spec -> spec.path("gradle.properties")
+          )
+        );
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
       "ext { nettyVersion = '%s' }",
@@ -3464,7 +3532,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
       "ext['nettyVersion'] = '%s'",
       "ext { set('nettyVersion', '%s') }"
     })
-    void upgradesExtraPropertyOfSpringDependencyManagementEntry(String declaration) {
+    void upgradesExtraPropertyOfSpringDependencyManagementEntryWithGroovyDSL(String declaration) {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
           buildGradle(
@@ -3503,8 +3571,52 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {
+      "val nettyVersion by extra(\"%s\")",
+      "extra[\"nettyVersion\"] = \"%s\"\nval nettyVersion: String by extra",
+      "extra.set(\"nettyVersion\", \"%s\")\nval nettyVersion: String by extra"
+    })
+    void upgradesExtraPropertyOfSpringDependencyManagementEntryWithKotlinDSL(String declaration) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              %s
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:$nettyVersion")
+                  }
+              }
+              """.formatted(declaration.formatted("4.1.136.Final")),
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              %s
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:$nettyVersion")
+                  }
+              }
+              """.formatted(declaration.formatted("4.1.141.Final"))
+          )
+        );
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"latest.patch", "4.0.x"})
-    void upgradesVariableOfSpringDependencyManagementEntriesFromItsValue(String newVersion) {
+    void upgradesVariableOfSpringDependencyManagementEntriesFromItsValueWithGroovyDSL(String newVersion) {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", newVersion, null)),
           buildGradle(
@@ -3544,8 +3656,50 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"latest.patch", "4.0.x"})
+    void upgradesVariableOfSpringDependencyManagementEntriesFromItsValueWithKotlinDSL(String newVersion) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", newVersion, null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val nettyVersion = "4.0.36.Final"
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:$nettyVersion")
+                      dependency("io.netty:netty-handler:$nettyVersion")
+                  }
+              }
+              """,
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val nettyVersion = "4.0.56.Final"
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:$nettyVersion")
+                      dependency("io.netty:netty-handler:$nettyVersion")
+                  }
+              }
+              """
+          )
+        );
+    }
+
     @Test
-    void upgradesGradlePropertyOfSpringDependencyManagementEntryFromItsValue() {
+    void upgradesGradlePropertyOfSpringDependencyManagementEntryFromItsValueWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "latest.patch", null)),
           buildGradle(
@@ -3559,6 +3713,39 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               dependencyManagement {
                   dependencies {
                       dependency "io.netty:netty-codec-http:${nettyVersion}"
+                  }
+              }
+              """
+          ),
+          properties(
+            """
+              nettyVersion=4.0.36.Final
+              """,
+            """
+              nettyVersion=4.0.56.Final
+              """,
+            spec -> spec.path("gradle.properties")
+          )
+        );
+    }
+
+    @Test
+    void upgradesGradlePropertyOfSpringDependencyManagementEntryFromItsValueWithKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "latest.patch", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val nettyVersion: String by project
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:$nettyVersion")
                   }
               }
               """
@@ -3619,7 +3806,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void doesNotCorruptVariableSharedBySpringDependencyManagementEntries() {
+    void doesNotCorruptVariableSharedBySpringDependencyManagementEntriesWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
           buildGradle(
@@ -3701,7 +3888,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void doesNotCorruptVariableSharedWithImportedBom() {
+    void doesNotCorruptVariableSharedWithImportedBomWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
           buildGradle(
@@ -3746,7 +3933,52 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void pinsEntryKeepingItsExclusionsWhenAnotherEntryLacksTheNewVersion() {
+    void doesNotCorruptVariableSharedWithImportedBomWithKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val jacksonVersion = "2.17.3"
+
+              dependencyManagement {
+                  imports {
+                      mavenBom("com.fasterxml.jackson:jackson-bom:$jacksonVersion")
+                  }
+                  dependencies {
+                      dependency("com.fasterxml.jackson.core:jackson-annotations:$jacksonVersion")
+                  }
+              }
+              """,
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val jacksonVersion = "2.17.3"
+
+              dependencyManagement {
+                  imports {
+                      mavenBom("com.fasterxml.jackson:jackson-bom:$jacksonVersion")
+                  }
+                  dependencies {
+                      dependency("com.fasterxml.jackson.core:jackson-annotations:2.21")
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void pinsEntryKeepingItsExclusionsWhenAnotherEntryLacksTheNewVersionWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
           buildGradle(
@@ -3791,7 +4023,52 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void doesNotCorruptVariableSharedByConfiguredDependencySetEntry() {
+    void pinsEntryKeepingItsExclusionsWhenAnotherEntryLacksTheNewVersionWithKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val nettyVersion = "4.1.136.Final"
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:$nettyVersion") {
+                          exclude("io.netty:netty-common")
+                      }
+                      dependency("com.example:no-such-artifact:$nettyVersion")
+                  }
+              }
+              """,
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val nettyVersion = "4.1.136.Final"
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:4.1.141.Final") {
+                          exclude("io.netty:netty-common")
+                      }
+                      dependency("com.example:no-such-artifact:$nettyVersion")
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doesNotCorruptVariableSharedByConfiguredDependencySetEntryWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
           buildGradle(
@@ -3818,7 +4095,34 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void doesNotCorruptVariableSharedByPlainDependencyAndSpringDependencyManagementEntry() {
+    void doesNotCorruptVariableSharedByConfiguredDependencySetEntryWithKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val jacksonVersion = "2.17.3"
+
+              dependencyManagement {
+                  dependencies {
+                      dependencySet("com.fasterxml.jackson.core:$jacksonVersion") {
+                          entry("jackson-annotations")
+                          entry("jackson-core") { exclude("org.example:legacy") }
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doesNotCorruptVariableSharedByPlainDependencyAndSpringDependencyManagementEntryWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
           buildGradle(
@@ -3864,9 +4168,56 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @Test
+    void doesNotCorruptVariableSharedByPlainDependencyAndSpringDependencyManagementEntryWithKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val jacksonVersion = "2.17.3"
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("com.fasterxml.jackson.core:jackson-annotations:$jacksonVersion")
+                  }
+              }
+
+              dependencies {
+                  implementation("com.fasterxml.jackson.core:jackson-core:$jacksonVersion")
+              }
+              """,
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val jacksonVersion = "2.17.3"
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("com.fasterxml.jackson.core:jackson-annotations:2.21")
+                  }
+              }
+
+              dependencies {
+                  implementation("com.fasterxml.jackson.core:jackson-core:$jacksonVersion")
+              }
+              """
+          )
+        );
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"${project.version}", "$version", "${rootProject.version}"})
-    void doesNotUpgradeSpringDependencyManagementEntryOfTheBuildsOwnVersion(String versionRef) {
+    void doesNotUpgradeSpringDependencyManagementEntryOfTheBuildsOwnVersionWithGroovyDSL(String versionRef) {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "latest.patch", null)),
           buildGradle(
@@ -3894,8 +4245,37 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"${project.version}", "$version", "${rootProject.version}"})
+    void doesNotUpgradeSpringDependencyManagementEntryOfTheBuildsOwnVersionWithKotlinDSL(String versionRef) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "latest.patch", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:%s")
+                  }
+              }
+              """.formatted(versionRef)
+          ),
+          properties(
+            """
+              version=4.1.100.Final
+              """,
+            spec -> spec.path("gradle.properties")
+          )
+        );
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"4.1.141.Final", "4.1.139.Final"})
-    void doesNotDowngradeVariableOfSpringDependencyManagementEntry(String newVersion) {
+    void doesNotDowngradeVariableOfSpringDependencyManagementEntryWithGroovyDSL(String newVersion) {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", newVersion, null)),
           buildGradle(
@@ -3919,13 +4299,38 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"4.1.141.Final", "4.1.139.Final"})
+    void doesNotDowngradeVariableOfSpringDependencyManagementEntryWithKotlinDSL(String newVersion) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", newVersion, null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val nettyVersion = "4.1.141.Final"
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:$nettyVersion")
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {
       "dependency \"io.netty:netty-handler:${nettyVersion}\"",
       "dependency \"io.netty:netty-codec-http:${nettyVersion}-x\"",
       "dependency \"${nettyGroup}:netty-codec-http:${nettyVersion}\"",
       "dependency \"io.netty:netty-codec-http:4.1.${nettyPatch}\""
     })
-    void doesNotChangeVariableOfUntargetedOrPartlyInterpolatedSpringDependencyManagementEntry(String entry) {
+    void doesNotChangeVariableOfUntargetedOrPartlyInterpolatedSpringDependencyManagementEntryWithGroovyDSL(String entry) {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
           buildGradle(
@@ -3950,8 +4355,40 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "dependency(\"io.netty:netty-handler:$nettyVersion\")",
+      "dependency(\"io.netty:netty-codec-http:$nettyVersion-x\")",
+      "dependency(\"$nettyGroup:netty-codec-http:$nettyVersion\")",
+      "dependency(\"io.netty:netty-codec-http:4.1.$nettyPatch\")"
+    })
+    void doesNotChangeVariableOfUntargetedOrPartlyInterpolatedSpringDependencyManagementEntryWithKotlinDSL(String entry) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val nettyGroup = "io.netty"
+              val nettyVersion = "4.1.136.Final"
+              val nettyPatch = "136.Final"
+
+              dependencyManagement {
+                  dependencies {
+                      %s
+                  }
+              }
+              """.formatted(entry)
+          )
+        );
+    }
+
     @Test
-    void upgradesVariableSharedWithSpringDependencyManagementEntryOfAppliedScript() {
+    void upgradesVariableSharedWithSpringDependencyManagementEntryOfAppliedScriptWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("org.jetbrains.kotlin", "*", "latest.patch", null)),
           buildGradle(
@@ -3998,7 +4435,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void upgradesGradlePropertySharedWithSpringDependencyManagementEntryOfScriptNoProjectApplies() {
+    void upgradesGradlePropertySharedWithSpringDependencyManagementEntryOfScriptNoProjectAppliesWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("*", "*", "latest.patch", null)),
           properties(
@@ -4034,7 +4471,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void keepsVariableOfSpringDependencyManagementEntryAlreadyOnTheNewestPatch() {
+    void keepsVariableOfSpringDependencyManagementEntryAlreadyOnTheNewestPatchWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("log4j", "*", "latest.patch", null)),
           properties("log4jVersion=1.2.17", spec -> spec.path("gradle.properties")),
@@ -4067,7 +4504,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"1.1.0.Final", "latest.release"})
-    void leavesSpringDependencyManagementEntryOfSubprojectsBlockAlone(String newVersion) {
+    void leavesSpringDependencyManagementEntryOfSubprojectsBlockAloneWithGroovyDSL(String newVersion) {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("javax.validation", "validation-api", newVersion, null)),
           settingsGradle("include 'a'"),
@@ -4094,7 +4531,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void selectsFromManagedVersionForDeclarationWithoutVersion() {
+    void selectsFromManagedVersionForDeclarationWithoutVersionWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "*", "latest.patch", null)),
           buildGradle(
@@ -4143,7 +4580,56 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void selectsLiteralSpringDependencyManagementEntryFromItsOwnVersion() {
+    void selectsFromManagedVersionForDeclarationWithoutVersionWithKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "*", "latest.patch", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val nettyVersion = "4.0.36.Final"
+
+              dependencies {
+                  implementation("io.netty:netty-codec-http")
+              }
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:$nettyVersion")
+                      dependency("io.netty:netty-handler:$nettyVersion")
+                  }
+              }
+              """,
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              val nettyVersion = "4.0.56.Final"
+
+              dependencies {
+                  implementation("io.netty:netty-codec-http")
+              }
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:$nettyVersion")
+                      dependency("io.netty:netty-handler:$nettyVersion")
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void selectsLiteralSpringDependencyManagementEntryFromItsOwnVersionWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
           settingsGradle("include 'a', 'b'"),
@@ -4198,7 +4684,62 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void upgradesLiteralSpringDependencyManagementEntryAnotherProjectResolvesAbove() {
+    void selectsLiteralSpringDependencyManagementEntryFromItsOwnVersionWithKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
+          settingsGradle("include 'a', 'b'"),
+          buildGradleKts(""),
+          buildGradleKts(
+            """
+              plugins { java }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation(platform("org.springframework.boot:spring-boot-dependencies:2.4.13"))
+                  implementation("org.springframework.security:spring-security-core")
+              }
+              """,
+            """
+              plugins { java }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation(platform("org.springframework.boot:spring-boot-dependencies:2.4.13"))
+                  implementation("org.springframework.security:spring-security-core:5.4.11")
+              }
+              """,
+            spec -> spec.path("a/build.gradle.kts")
+          ),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  dependencies {
+                      dependency("org.springframework.security:spring-security-core:5.5.0")
+                  }
+              }
+              """,
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  dependencies {
+                      dependency("org.springframework.security:spring-security-core:5.5.8")
+                  }
+              }
+              """,
+            spec -> spec.path("b/build.gradle.kts")
+          )
+        );
+    }
+
+    @Test
+    void upgradesLiteralSpringDependencyManagementEntryAnotherProjectResolvesAboveWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.17.3", null)),
           settingsGradle("include 'a', 'b'"),
@@ -4245,7 +4786,54 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void ignoresPartlyInterpolatedSpringDependencyManagementEntryOfAnotherProject() {
+    void upgradesLiteralSpringDependencyManagementEntryAnotherProjectResolvesAboveWithKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.17.3", null)),
+          settingsGradle("include 'a', 'b'"),
+          buildGradleKts(""),
+          buildGradleKts(
+            """
+              plugins { java }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation(platform("org.springframework.boot:spring-boot-dependencies:3.4.0"))
+                  implementation("com.fasterxml.jackson.core:jackson-databind")
+              }
+              """,
+            spec -> spec.path("a/build.gradle.kts")
+          ),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  dependencies {
+                      dependency("com.fasterxml.jackson.core:jackson-databind:2.17.0")
+                  }
+              }
+              """,
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  dependencies {
+                      dependency("com.fasterxml.jackson.core:jackson-databind:2.17.3")
+                  }
+              }
+              """,
+            spec -> spec.path("b/build.gradle.kts")
+          )
+        );
+    }
+
+    @Test
+    void ignoresPartlyInterpolatedSpringDependencyManagementEntryOfAnotherProjectWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
           settingsGradle("include 'a', 'b'"),
@@ -4297,7 +4885,59 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void doesNotDowngradeSpringDependencyManagementEntryGivenALiteralVersion() {
+    void ignoresPartlyInterpolatedSpringDependencyManagementEntryOfAnotherProjectWithKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
+          settingsGradle("include 'a', 'b'"),
+          buildGradleKts(""),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+              val securityPatch = "0"
+              dependencyManagement {
+                  dependencies {
+                      dependency("org.springframework.security:spring-security-core:5.4.$securityPatch")
+                  }
+              }
+              """,
+            spec -> spec.path("a/build.gradle.kts")
+          ),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  dependencies {
+                      dependency("org.springframework.security:spring-security-core:5.5.0")
+                  }
+              }
+              """,
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+              dependencyManagement {
+                  dependencies {
+                      dependency("org.springframework.security:spring-security-core:5.5.8")
+                  }
+              }
+              """,
+            spec -> spec.path("b/build.gradle.kts")
+          )
+        );
+    }
+
+    @Test
+    void doesNotDowngradeSpringDependencyManagementEntryGivenALiteralVersionWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
           properties("springSecurityVersion=5.5.8", spec -> spec.path("gradle.properties")),
@@ -4340,7 +4980,52 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void detachesSpringDependencyManagementEntryWhoseVariableASubprojectsBlockEntryShares() {
+    void doesNotDowngradeSpringDependencyManagementEntryGivenALiteralVersionWithKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
+          properties("springSecurityVersion=5.5.8", spec -> spec.path("gradle.properties")),
+          settingsGradle("include 'a', 'b'"),
+          buildGradleKts(""),
+          buildGradleKts(
+            """
+              plugins { java }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation("org.springframework.security:spring-security-core:5.4.0")
+              }
+              """,
+            """
+              plugins { java }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation("org.springframework.security:spring-security-core:5.4.11")
+              }
+              """,
+            spec -> spec.path("a/build.gradle.kts")
+          ),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+              val springSecurityVersion: String by project
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("org.springframework.security:spring-security-core:$springSecurityVersion")
+                      dependency("org.springframework.security:spring-security-web:$springSecurityVersion")
+                  }
+              }
+              """,
+            spec -> spec.path("b/build.gradle.kts")
+          )
+        );
+    }
+
+    @Test
+    void detachesSpringDependencyManagementEntryWhoseVariableASubprojectsBlockEntrySharesWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
           properties("jacksonVersion=2.17.3", spec -> spec.path("gradle.properties")),
