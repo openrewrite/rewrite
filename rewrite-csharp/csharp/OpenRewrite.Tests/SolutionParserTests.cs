@@ -179,6 +179,59 @@ public class SolutionParserTests : IDisposable
         Assert.Equal(source, new CSharpPrinter<int>().Print(cu));
     }
 
+    [Fact]
+    public void AFileWithPreprocessorBranchesSharesTheProjectsTypes()
+    {
+        // given
+        var projectPath = WriteFile("Sample.csproj", "<Project />");
+        const string shape = "public class Shape { public int Area() => 1; }";
+        // A branch is attributed in a copy of the project's compilation that holds the branch's source
+        const string user = "class User\n{\n#if DEBUG\n    int M(Shape s) => s.Area();\n#else\n    int M(Shape s) => 0;\n#endif\n}\n";
+        var shapePath = WriteFile("Shape.cs", shape);
+        var userPath = WriteFile("User.cs", user);
+        using var workspace = new AdhocWorkspace();
+        var id = ProjectId.CreateNewId();
+        var solution = workspace.CurrentSolution.AddProject(ProjectInfo.Create(id, VersionStamp.Create(),
+                "Sample", "Sample", LanguageNames.CSharp, filePath: projectPath,
+                parseOptions: new CSharpParseOptions(LanguageVersion.Latest, preprocessorSymbols: ["DEBUG"]),
+                metadataReferences: [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]))
+            .AddDocument(DocumentId.CreateNewId(id), "Shape.cs", SourceText.From(shape), filePath: shapePath)
+            .AddDocument(DocumentId.CreateNewId(id), "User.cs", SourceText.From(user), filePath: userPath);
+
+        // when
+        var files = new SolutionParser().ParseProject(solution, projectPath, _tempDir);
+
+        // then the branch's call names the very method type Shape declares, not a copy of it
+        Assert.Equal(2, files.Count);
+        var shapeMethods = new MethodTypes();
+        shapeMethods.Visit(files[0], 0);
+        var userMethods = new MethodTypes();
+        userMethods.Visit(files[1], 0);
+        var area = Assert.Single(shapeMethods.Declared);
+        Assert.NotNull(area);
+        Assert.Same(area, Assert.Single(userMethods.Called));
+        var m = userMethods.Declared.Single(method => method != null)!;
+        Assert.Same(area.DeclaringType, Assert.Single(m.ParameterTypes!));
+    }
+
+    private sealed class MethodTypes : CSharpVisitor<int>
+    {
+        public readonly List<OpenRewrite.Java.JavaType.Method?> Declared = [];
+        public readonly List<OpenRewrite.Java.JavaType.Method?> Called = [];
+
+        public override OpenRewrite.Java.J VisitMethodDeclaration(OpenRewrite.Java.MethodDeclaration method, int p)
+        {
+            Declared.Add(method.MethodType);
+            return base.VisitMethodDeclaration(method, p);
+        }
+
+        public override OpenRewrite.Java.J VisitMethodInvocation(OpenRewrite.Java.MethodInvocation method, int p)
+        {
+            Called.Add(method.MethodType);
+            return base.VisitMethodInvocation(method, p);
+        }
+    }
+
     private string WriteFile(string relativePath, string content)
     {
         var fullPath = Path.Combine(_tempDir, relativePath);
@@ -516,6 +569,30 @@ public class SolutionParserTests : IDisposable
         AssertWidgetExtendsException(Assert.IsType<CompilationUnit>(Assert.Single(results)));
     }
 
+    [Fact]
+    public async Task ProjectWhoseTargetFrameworkEvaluatesEmptyIsParsed()
+    {
+        // As a project reads whose target framework only its own build sets, or a test fixture that is never built.
+        var csproj = WriteFile("Hook.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>$(HookTargetFramework)</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """);
+        WriteFile("Widget.cs", "class Widget { }\n");
+
+        var parser = new SolutionParser();
+        var solution = await parser.LoadAsync(csproj);
+
+        var results = parser.ParseProject(solution, csproj, _tempDir);
+        var cu = Assert.IsType<CompilationUnit>(Assert.Single(results));
+        Assert.Equal("class Widget { }\n", new CSharpPrinter<int>().Print(cu));
+        var marker = cu.Markers.FindFirst<CSharpLanguageVersion>();
+        Assert.NotNull(marker);
+        Assert.False(marker.IsTargetFrameworkCoverageComplete);
+    }
+
     [Theory]
     [InlineData("TargetFramework", "net99.0")]
     [InlineData("TargetFrameworks", "net99.0")]
@@ -675,6 +752,117 @@ public class SolutionParserTests : IDisposable
         var widget = Assert.IsType<OpenRewrite.Java.ClassDeclaration>(cu.Members[0].Element);
         var type = Assert.IsType<OpenRewrite.Java.JavaType.Class>(widget.Type);
         Assert.Equal(supertype, Assert.IsType<OpenRewrite.Java.JavaType.Class>(type.Supertype).FullyQualifiedName);
+    }
+
+    [Theory]
+    // A test fixture that is never built, like sonar-fxcop's TestLibNoName.csproj.
+    [InlineData("unknown")]
+    // A template its own build fills in, like gdal's swig/csharp/exe_template.csproj.
+    [InlineData("${CSHARP_APPLICATION_VERSION}")]
+    public async Task ProjectWhoseFrameworkNuGetCannotReadIsParsed(string framework)
+    {
+        var csproj = WriteFile("Fixture.csproj", $$"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>{{framework}}</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """);
+        WriteFile("Widget.cs", "class Widget { }\n");
+
+        var parser = new SolutionParser();
+        var solution = await parser.LoadAsync(csproj);
+
+        var results = parser.ParseProject(solution, csproj, _tempDir);
+        var cu = Assert.IsType<CompilationUnit>(Assert.Single(results));
+        Assert.Equal("class Widget { }\n", new CSharpPrinter<int>().Print(cu));
+    }
+
+    [Fact]
+    public async Task ProjectWhoseFrameworkNuGetCannotReadDoesNotStopTheSolutionsRestore()
+    {
+        WriteFile("src/Fixture/Fixture.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>unknown</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """);
+        WriteFile("src/App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+              </ItemGroup>
+            </Project>
+            """);
+        WriteFile("src/App/Widget.cs", "class Widget : Newtonsoft.Json.JsonException { }\n");
+        var sln = WriteFile("Test.slnx", """
+            <Solution>
+              <Project Path="src/Fixture/Fixture.csproj" />
+              <Project Path="src/App/App.csproj" />
+            </Solution>
+            """);
+
+        var parser = new SolutionParser();
+        var solution = await parser.LoadAsync(sln);
+
+        var app = Path.Combine(_tempDir, "src", "App", "App.csproj");
+        var results = parser.ParseProject(solution, app, _tempDir);
+        AssertWidgetExtends("Newtonsoft.Json.JsonException", Assert.IsType<CompilationUnit>(Assert.Single(results)));
+    }
+
+    [Theory]
+    [InlineData("%OPENREWRITE_TEST_UNSET_FEED%", " protocolVersion=\"3\"")]
+    [InlineData("%OPENREWRITE_TEST_UNSET_FEED%", "")]
+    [InlineData("local-feed", " protocolVersion=\"3\"")]
+    public async Task LocalSourceNuGetCannotReadDoesNotStopTheRestore(string source, string protocol)
+    {
+        Directory.CreateDirectory(Path.Combine(_tempDir, "local-feed"));
+        WriteFile("NuGet.Config", $$"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <configuration>
+              <packageSources>
+                <clear />
+                <add key="nuget.org" value="https://api.nuget.org/v3/index.json" protocolVersion="3" />
+                <add key="private" value="{{source}}"{{protocol}} />
+              </packageSources>
+              <packageSourceMapping>
+                <packageSource key="nuget.org">
+                  <package pattern="*" />
+                </packageSource>
+                <packageSource key="private">
+                  <package pattern="Private.*" />
+                </packageSource>
+              </packageSourceMapping>
+            </configuration>
+            """);
+        WriteFile("src/App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+                <PackageReference Include="Private.Sdk" Version="[1.0.0]" />
+              </ItemGroup>
+            </Project>
+            """);
+        WriteFile("src/App/Widget.cs", "class Widget : Newtonsoft.Json.JsonException { }\n");
+        var sln = WriteFile("Test.slnx", """
+            <Solution>
+              <Project Path="src/App/App.csproj" />
+            </Solution>
+            """);
+
+        var parser = new SolutionParser();
+        var solution = await parser.LoadAsync(sln);
+
+        var app = Path.Combine(_tempDir, "src", "App", "App.csproj");
+        var results = parser.ParseProject(solution, app, _tempDir);
+        AssertWidgetExtends("Newtonsoft.Json.JsonException", Assert.IsType<CompilationUnit>(Assert.Single(results)));
     }
 
     [Fact]

@@ -58,6 +58,7 @@ func TestBasicLitDecodedValue(t *testing.T) {
 		{"interpreted string", `"foo"`, "foo", `"foo"`},
 		{"string with escape", `"a\tb"`, "a\tb", `"a\tb"`},
 		{"raw string", "`foo`", "foo", "`foo`"},
+		{"raw string with carriage return", "`a\r\nb`", "a\nb", "`a\r\nb`"},
 		{"char", `'a'`, int64('a'), `'a'`},
 		{"char escape", `'\n'`, int64('\n'), `'\n'`},
 		{"char multibyte", `'π'`, int64('π'), `'π'`},
@@ -213,4 +214,52 @@ func TestByteCharLiteralRoundTripsAsByte(t *testing.T) {
 	if lit.Value != int64('^') {
 		t.Errorf("Value = %#v (%T), want %#v (int64)", lit.Value, lit.Value, int64('^'))
 	}
+}
+
+func TestLiteralValueFitsItsKeyword(t *testing.T) {
+	for _, tc := range []struct {
+		decl, source string
+		wantValue    any
+		wantKeyword  string // "" for no primitive
+	}{
+		// given
+		{"var v rune = '😀'", "'😀'", int64(0x1F600), "int"},
+		{"var v byte = 0xBF", "0xBF", int64(191), "short"},
+		{"var v Mode = 0o644", "0o644", int64(420), "int"},
+		{"var v uint64 = 0xFFFFFFFFFFFFFFFF", "0xFFFFFFFFFFFFFFFF", int64(-1), "long"},
+		{"const v = 18446744073709551615", "18446744073709551615", bigInt("18446744073709551615"), ""},
+		{"var v int64 = 1e9", "1e9", int64(1000000000), "long"},
+		{"var v uint64 = 1e19", "1e19", int64(-8446744073709551616), "long"},
+		{"var v float32 = 3.14159265358979", "3.14159265358979", float64(3.1415927), "float"},
+		{"var v float64 = 1", "1", float64(1), "double"},
+	} {
+		t.Run(tc.decl, func(t *testing.T) {
+			// when
+			src := "package main\n\ntype Mode uint32\n\nfunc main() {\n\t" + tc.decl + "\n\t_ = v\n}\n"
+			lit := literalWithSource(t, src, tc.source)
+
+			// then
+			assert.Equalf(t, tc.wantValue, lit.Value, "Value = %#v (%T)", lit.Value, lit.Value)
+			keyword := ""
+			if prim, ok := lit.Type.(*java.JavaTypePrimitive); ok {
+				keyword = prim.Keyword
+			}
+			assert.Equal(t, tc.wantKeyword, keyword)
+		})
+	}
+}
+
+func literalWithSource(t *testing.T, src, source string) *java.Literal {
+	t.Helper()
+	cu, err := parser.NewGoParser().Parse("g.go", src)
+	require.NoError(t, err, "parse")
+	var found *java.Literal
+	visitor.Walk(cu, func(n java.Tree) bool {
+		if lit, ok := n.(*java.Literal); ok && lit.Source == source {
+			found = lit
+		}
+		return found == nil
+	})
+	require.NotNilf(t, found, "no literal %s in tree", source)
+	return found
 }

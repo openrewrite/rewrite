@@ -22,6 +22,7 @@ import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.tree.*;
+import org.openrewrite.marker.SearchResult;
 
 import java.util.*;
 import java.util.regex.Matcher;
@@ -44,6 +45,11 @@ public class InlineMethodCalls extends Recipe {
             "|#\\{(?:(?<declared>" + IDENTIFIER + "):any\\([^}]*\\))?[^}]*}" +
             "|\\.\\s*" + IDENTIFIER +
             "|(?<reference>" + IDENTIFIER + ")");
+    private static final Pattern PACKAGE_QUALIFIER = Pattern.compile("\\b(?:[a-z_][\\w$]*\\.)+(?=[A-Z])");
+    private static final Pattern METHOD_PATTERN_PARTS = Pattern.compile("(\\S+)\\s+(\\S+?)\\s*\\((.*)\\)");
+    private static final Set<String> NON_CALL_KEYWORDS = new HashSet<>(Arrays.asList(
+            "assert", "case", "catch", "do", "else", "for", "if", "return", "switch", "synchronized", "throw",
+            "try", "while", "yield"));
 
     @Option(displayName = "Method pattern",
             description = "A method pattern that is used to find matching method invocations.",
@@ -78,17 +84,35 @@ public class InlineMethodCalls extends Recipe {
 
     String displayName = "Inline method calls";
 
+    @Override
+    public String getInstanceNameSuffix() {
+        String simplified = PACKAGE_QUALIFIER.matcher(methodPattern).replaceAll("").replace('$', '.');
+        Matcher parts = METHOD_PATTERN_PARTS.matcher(simplified);
+        if (!parts.matches()) {
+            return format("to `%s`", simplified);
+        }
+        String type = parts.group(1);
+        String method = parts.group(2);
+        String parameters = parts.group(3);
+        return "<constructor>".equals(method) ?
+                format("to `new %s(%s)`", type, parameters) :
+                format("to `%s#%s(%s)`", type, method, parameters);
+    }
+
     String description = "Inline method calls using a template replacement pattern. " +
                 "Supports both method invocations and constructor calls, with optional imports.";
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
         MethodMatcher matcher = new MethodMatcher(methodPattern, true);
-        return Preconditions.check(new UsesMethod<>(methodPattern), new JavaVisitor<ExecutionContext>() {
+        return Preconditions.check(Preconditions.and(new IsJavaSource(),new UsesMethod<>(methodPattern)), new JavaVisitor<ExecutionContext>() {
             @Override
             public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
                 if (matcher.matches(method)) {
-                    return replaceMethodCall(method, ctx);
+                    J replaced = replaceMethodCall(method, ctx);
+                    if (replaced != null) {
+                        return replaced;
+                    }
                 }
                 return super.visitMethodInvocation(method, ctx);
             }
@@ -96,17 +120,110 @@ public class InlineMethodCalls extends Recipe {
             @Override
             public J visitNewClass(J.NewClass newClass, ExecutionContext ctx) {
                 if (matcher.matches(newClass)) {
-                    return replaceMethodCall(newClass, ctx);
+                    J replaced = replaceMethodCall(newClass, ctx);
+                    if (replaced != null) {
+                        return replaced;
+                    }
                 }
                 return super.visitNewClass(newClass, ctx);
             }
 
-            private J replaceMethodCall(MethodCall methodCall, ExecutionContext ctx) {
+            private @Nullable J replaceMethodCall(MethodCall methodCall, ExecutionContext ctx) {
+                JavaType.Method methodType = requireNonNull(methodCall.getMethodType());
+                List<Expression> arguments = withoutEmpty(methodCall.getArguments());
+                int spreadVarargs = spreadVarargsCount(methodType, arguments);
+                if (spreadVarargs < 0 && arguments.size() != methodType.getParameterNames().size()) {
+                    return null;
+                }
+                String templateString = createTemplateString(methodCall, methodType, spreadVarargs);
+                if (templateString == null) {
+                    return null;
+                }
                 Set<String> importsSet = imports != null ? imports : emptySet();
                 Set<String> staticImportsSet = staticImports != null ? staticImports : emptySet();
+                Object[] parameters =
+                        createParameters(templateString, methodCall, methodType, arguments, spreadVarargs);
+                J applied = applyJavaTemplate(templateString, parameters, methodCall, getCursor(),
+                        withSpelledClass(methodCall, importsSet), staticImportsSet, ctx);
+                if (spreadVarargs >= 0 && !spreadsIntoVarargs(applied, methodCall, methodType, arguments,
+                        arguments.subList(arguments.size() - spreadVarargs, arguments.size()))) {
+                    return null;
+                }
                 removeAndAddImports(methodCall, importsSet, staticImportsSet);
-                J applied = applyJavaTemplate(methodCall, getCursor(), importsSet, staticImportsSet, ctx);
                 return avoidMethodSelfReferences(methodCall, keepAttributedClazz(methodCall, applied));
+            }
+
+            /// The original body passed the varargs array along, so each call now receiving its elements has to collect
+            /// them as its own varargs, of a type that array would have been accepted as, or it is another overload.
+            /// With no elements there is nothing to trace, so every varargs call of the template left without varargs
+            /// arguments is taken for one of them and their number has to match.
+            private boolean spreadsIntoVarargs(J applied, MethodCall original, JavaType.Method methodType,
+                                               List<Expression> arguments, List<Expression> spread) {
+                List<String> parameterNames = methodType.getParameterNames();
+                int references = countReferences(replacement, parameterNames.get(parameterNames.size() - 1));
+                List<JavaType> parameterTypes = methodType.getParameterTypes();
+                JavaType varargsType = parameterTypes.get(parameterTypes.size() - 1);
+                int receivers = 0;
+                Set<UUID> substituted = new HashSet<>();
+                for (Expression argument : arguments) {
+                    substituted.add(argument.getId());
+                }
+                if (original instanceof J.MethodInvocation && ((J.MethodInvocation) original).getSelect() != null) {
+                    substituted.add(requireNonNull(((J.MethodInvocation) original).getSelect()).getId());
+                }
+                for (MethodCall call : collectTemplateMethodCalls(applied, substituted)) {
+                    List<Expression> callArguments = withoutEmpty(call.getArguments());
+                    boolean receives = spread.isEmpty() ?
+                            collectsAsVarargs(call.getMethodType(), callArguments, spread, varargsType) :
+                            callArguments.stream().anyMatch(a -> a.getId().equals(spread.get(0).getId()));
+                    if (receives) {
+                        if (!collectsAsVarargs(call.getMethodType(), callArguments, spread, varargsType)) {
+                            return false;
+                        }
+                        receivers++;
+                    }
+                }
+                return receivers == references;
+            }
+
+            private boolean collectsAsVarargs(JavaType.@Nullable Method callType, List<Expression> callArguments,
+                                              List<Expression> spread, JavaType varargsType) {
+                if (callType == null || !callType.hasFlags(Flag.Varargs)) {
+                    return false;
+                }
+                int varargsIndex = callType.getParameterTypes().size() - 1;
+                JavaType callVarargsType = callType.getParameterTypes().get(varargsIndex);
+                return callArguments.size() - spread.size() == varargsIndex &&
+                       TypeUtils.isAssignableTo(callVarargsType, varargsType) &&
+                       (spread.isEmpty() || callArguments.get(varargsIndex).getId().equals(spread.get(0).getId())) &&
+                       (spread.size() != 1 || !TypeUtils.isAssignableTo(callVarargsType, spread.get(0).getType()));
+            }
+
+            private List<MethodCall> collectTemplateMethodCalls(J tree, Set<UUID> substituted) {
+                return new JavaVisitor<List<MethodCall>>() {
+                    @Override
+                    public J preVisit(J tree, List<MethodCall> calls) {
+                        if (substituted.contains(tree.getId())) {
+                            stopAfterPreVisit();
+                        } else if (tree instanceof MethodCall) {
+                            calls.add((MethodCall) tree);
+                        }
+                        return tree;
+                    }
+                }.reduce(tree, new ArrayList<>());
+            }
+
+            private int spreadVarargsCount(JavaType.Method methodType, List<Expression> arguments) {
+                List<JavaType> parameterTypes = methodType.getParameterTypes();
+                if (!methodType.hasFlags(Flag.Varargs) || parameterTypes.isEmpty()) {
+                    return -1;
+                }
+                int last = parameterTypes.size() - 1;
+                if (arguments.size() == parameterTypes.size() &&
+                        TypeUtils.isAssignableTo(parameterTypes.get(last), arguments.get(last).getType())) {
+                    return -1;
+                }
+                return Math.max(arguments.size() - last, -1);
             }
 
             /// The template can not attribute the class it constructs without a classpath that holds it, which
@@ -124,6 +241,32 @@ public class InlineMethodCalls extends Recipe {
 
             private boolean isConstructorToConstructor(MethodCall original) {
                 return original instanceof J.NewClass && replacement.startsWith("this(");
+            }
+
+            /// The template spells the constructed class as the original call does, so the type that spelling starts
+            /// with is one the file already imports, which only the template's own parser has to be told about.
+            private Set<String> withSpelledClass(MethodCall original, Set<String> templateImports) {
+                if (!isConstructorToConstructor(original)) {
+                    return templateImports;
+                }
+                JavaType.FullyQualified spelled = TypeUtils.asFullyQualified(
+                        firstNameType(((J.NewClass) original).getClazz()));
+                if (spelled == null || spelled.getPackageName().isEmpty()) {
+                    return templateImports;
+                }
+                Set<String> withClass = new LinkedHashSet<>(templateImports);
+                withClass.add(spelled.getFullyQualifiedName().replace('$', '.'));
+                return withClass;
+            }
+
+            private @Nullable JavaType firstNameType(@Nullable J clazz) {
+                if (clazz instanceof J.ParameterizedType) {
+                    return firstNameType(((J.ParameterizedType) clazz).getClazz());
+                }
+                if (clazz instanceof J.FieldAccess) {
+                    return firstNameType(((J.FieldAccess) clazz).getTarget());
+                }
+                return clazz instanceof J.Identifier ? ((J.Identifier) clazz).getType() : null;
             }
 
             private void removeAndAddImports(MethodCall method, Set<String> templateImports, Set<String> templateStaticImports) {
@@ -199,12 +342,9 @@ public class InlineMethodCalls extends Recipe {
                 }.reduce(method, new HashSet<>());
             }
 
-            J applyJavaTemplate(MethodCall methodCall, Cursor cursor, Set<String> importsSet, Set<String> staticImportsSet, ExecutionContext ctx) {
-                JavaType.Method methodType = requireNonNull(methodCall.getMethodType());
-                String string = createTemplateString(methodCall, methodType);
-                Object[] parameters = createParameters(string, methodCall);
-
-                JavaTemplate.Builder templateBuilder = JavaTemplate.builder(string)
+            J applyJavaTemplate(String templateString, Object[] parameters, MethodCall methodCall, Cursor cursor,
+                                Set<String> importsSet, Set<String> staticImportsSet, ExecutionContext ctx) {
+                JavaTemplate.Builder templateBuilder = JavaTemplate.builder(templateString)
                         .contextSensitive()
                         .imports(importsSet.toArray(new String[0]))
                         .staticImports(staticImportsSet.toArray(new String[0]));
@@ -216,7 +356,8 @@ public class InlineMethodCalls extends Recipe {
                         .apply(cursor, methodCall.getCoordinates().replace(), parameters);
             }
 
-            private String createTemplateString(MethodCall original, JavaType.Method methodType) {
+            private @Nullable String createTemplateString(MethodCall original, JavaType.Method methodType,
+                                                          int spreadVarargs) {
                 String templateString;
                 List<String> placeholders = methodType.getParameterNames();
                 if (isConstructorToConstructor(original)) {
@@ -235,12 +376,17 @@ public class InlineMethodCalls extends Recipe {
                     templateString = "#{this:any()}." + replacement;
                 } else {
                     templateString = replacement;
-                    placeholders = ListUtils.concat(placeholders, "this");
+                    if (original instanceof J.MethodInvocation && ((J.MethodInvocation) original).getSelect() != null) {
+                        placeholders = ListUtils.concat(placeholders, "this");
+                    }
                 }
-                return substituteParameters(templateString, placeholders);
+                List<String> parameterNames = methodType.getParameterNames();
+                String varargsName = spreadVarargs < 0 ? null : parameterNames.get(parameterNames.size() - 1);
+                return substituteParameters(templateString, placeholders, varargsName, spreadVarargs);
             }
 
-            private Object[] createParameters(String templateString, MethodCall original) {
+            private Object[] createParameters(String templateString, MethodCall original, JavaType.Method methodType,
+                                              List<Expression> arguments, int spreadVarargs) {
                 Map<String, Expression> lookup = new HashMap<>();
                 if (original instanceof J.MethodInvocation) {
                     Expression select = ((J.MethodInvocation) original).getSelect();
@@ -248,17 +394,25 @@ public class InlineMethodCalls extends Recipe {
                         lookup.put("this", select);
                     }
                 }
-                List<String> originalParameterNames = requireNonNull(original.getMethodType()).getParameterNames();
-                for (int i = 0; i < originalParameterNames.size(); i++) {
-                    String originalName = originalParameterNames.get(i);
-                    Expression originalValue = original.getArguments().get(i);
-                    lookup.put(originalName, originalValue);
+                List<String> originalParameterNames = methodType.getParameterNames();
+                int spreadFrom = spreadVarargs < 0 ? originalParameterNames.size() : originalParameterNames.size() - 1;
+                for (int i = 0; i < spreadFrom; i++) {
+                    lookup.put(originalParameterNames.get(i), arguments.get(i));
+                }
+                for (int i = 0; i < spreadVarargs; i++) {
+                    lookup.put(varargsPlaceholder(originalParameterNames.get(spreadFrom), i),
+                            arguments.get(spreadFrom + i));
                 }
                 List<Object> parameters = new ArrayList<>();
                 Matcher matcher = TEMPLATE_TOKEN.matcher(templateString);
                 while (matcher.find()) {
                     String declared = matcher.group("declared");
-                    if (declared != null && lookup.containsKey(declared)) {
+                    if (declared != null) {
+                        if (!lookup.containsKey(declared)) {
+                            throw new IllegalArgumentException(format(
+                                    "Placeholder `%s` in replacement `%s` matches no argument of `%s`.",
+                                    declared, replacement, original));
+                        }
                         parameters.add(lookup.get(declared));
                     }
                 }
@@ -293,21 +447,150 @@ public class InlineMethodCalls extends Recipe {
         });
     }
 
-    private static String substituteParameters(String template, List<String> parameterNames) {
+    /// The replacement is Java source applied with a [JavaTemplate], so other languages sharing the Java LST are out
+    /// of scope.
+    private static class IsJavaSource extends TreeVisitor<Tree, ExecutionContext> {
+        @Override
+        public @Nullable Tree visit(@Nullable Tree tree, ExecutionContext ctx) {
+            return tree instanceof J.CompilationUnit ? SearchResult.found(tree) : tree;
+        }
+    }
+
+    /// A spread varargs parameter becomes one placeholder per trailing argument, which only reads right where it stands
+    /// as a whole argument, so any other use of it yields `null`.
+    private static @Nullable String substituteParameters(String template, List<String> parameterNames,
+                                                         @Nullable String varargsName, int varargsCount) {
         StringBuilder result = new StringBuilder();
         Set<String> declared = new HashSet<>();
         Matcher matcher = TEMPLATE_TOKEN.matcher(template);
         int copied = 0;
         while (matcher.find()) {
             String reference = matcher.group("reference");
-            if (matcher.group("declared") != null) {
-                declared.add(matcher.group("declared"));
+            String declaredName = matcher.group("declared");
+            if (declaredName != null) {
+                if (declaredName.equals(varargsName)) {
+                    return null;
+                }
+                declared.add(declaredName);
             } else if (reference != null && parameterNames.contains(reference)) {
-                result.append(template, copied, matcher.start())
-                        .append(declared.add(reference) ? "#{" + reference + ":any()}" : "#{" + reference + "}");
+                result.append(template, copied, matcher.start());
                 copied = matcher.end();
+                if (reference.equals(varargsName)) {
+                    if (!isWholeArgument(template, matcher.start(), matcher.end())) {
+                        return null;
+                    }
+                    if (varargsCount == 0) {
+                        removePrecedingComma(result);
+                    }
+                    for (int i = 0; i < varargsCount; i++) {
+                        result.append(i == 0 ? "" : ", ")
+                                .append(placeholder(varargsPlaceholder(reference, i), declared));
+                    }
+                } else {
+                    result.append(placeholder(reference, declared));
+                }
             }
         }
         return result.append(template, copied, template.length()).toString();
+    }
+
+    private static List<Expression> withoutEmpty(List<Expression> arguments) {
+        return ListUtils.map(arguments, a -> a instanceof J.Empty ? null : a);
+    }
+
+    private static int countReferences(String template, String name) {
+        int count = 0;
+        Matcher matcher = TEMPLATE_TOKEN.matcher(template);
+        while (matcher.find()) {
+            if (name.equals(matcher.group("reference"))) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static String placeholder(String name, Set<String> declared) {
+        return declared.add(name) ? "#{" + name + ":any()}" : "#{" + name + "}";
+    }
+
+    private static String varargsPlaceholder(String varargsName, int index) {
+        return varargsName + "$" + index;
+    }
+
+    private static boolean isWholeArgument(String template, int start, int end) {
+        int before = skipWhitespaceBackwards(template, start - 1);
+        int after = skipWhitespace(template, end);
+        return before >= 0 && (template.charAt(before) == '(' || template.charAt(before) == ',') &&
+               after < template.length() && template.charAt(after) == ')' &&
+               opensArgumentList(template, enclosingOpener(template, before));
+    }
+
+    private static int enclosingOpener(String template, int from) {
+        int depth = 0;
+        for (int i = from; i >= 0; i--) {
+            char c = template.charAt(i);
+            if (c == '"' || c == '\'') {
+                i = template.lastIndexOf(c, i - 1);
+                if (i < 0) {
+                    return -1;
+                }
+            } else if (c == ')' || c == ']' || c == '}') {
+                depth++;
+            } else if (c == '(' || c == '[' || c == '{') {
+                if (depth == 0) {
+                    return i;
+                }
+                depth--;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean opensArgumentList(String template, int opener) {
+        if (opener < 0 || template.charAt(opener) != '(') {
+            return false;
+        }
+        int nameEnd = skipWhitespaceBackwards(template, opener - 1);
+        if (nameEnd < 0) {
+            return false;
+        }
+        if (template.charAt(nameEnd) == '>') {
+            return nameEnd == 0 || template.charAt(nameEnd - 1) != '-';
+        }
+        if (!Character.isJavaIdentifierPart(template.charAt(nameEnd))) {
+            return false;
+        }
+        int nameStart = nameEnd;
+        while (nameStart > 0 && Character.isJavaIdentifierPart(template.charAt(nameStart - 1))) {
+            nameStart--;
+        }
+        return Character.isJavaIdentifierStart(template.charAt(nameStart)) &&
+               !NON_CALL_KEYWORDS.contains(template.substring(nameStart, nameEnd + 1));
+    }
+
+    private static int skipWhitespaceBackwards(String s, int from) {
+        int i = from;
+        while (i >= 0 && Character.isWhitespace(s.charAt(i))) {
+            i--;
+        }
+        return i;
+    }
+
+    private static void removePrecedingComma(StringBuilder result) {
+        int end = result.length();
+        while (end > 0 && Character.isWhitespace(result.charAt(end - 1))) {
+            end--;
+        }
+        if (end > 0 && result.charAt(end - 1) == ',') {
+            result.setLength(end - 1);
+        }
+    }
+
+    private static int skipWhitespace(String s, int from) {
+        int i = from;
+        while (i < s.length() && Character.isWhitespace(s.charAt(i))) {
+            i++;
+        }
+        return i;
     }
 }

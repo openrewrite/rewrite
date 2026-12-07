@@ -26,7 +26,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 import static java.util.Collections.singletonList;
@@ -61,11 +61,14 @@ public final class YamlDocument {
     private static final Pattern SIGNED_DIGIT = Pattern.compile("^-?[0-9]");
 
     /**
-     * The yaml releases that write a number otherwise (stringifyNumber): 2.8.3 pads a float to the fraction digits it
-     * was read with only where its form starts with a digit, after an exponent too; 2.8.4 and 2.9.0 where it starts
-     * with {@code -} and a digit too, and never where it has an exponent.
+     * The yaml releases that write a document otherwise: 2.8.3 pads a float to the fraction digits it was read with
+     * only where its form starts with a digit, after an exponent too; 2.8.4 and 2.9.0 where it starts with {@code -}
+     * and a digit too, and never where it has an exponent (stringifyNumber). 2.8.1 writes as 2.8.3 does, but writes
+     * {@code -0} as {@code 0}, and a blank line after the key of an empty value with a blank line before it and no
+     * comment after it (stringifyPair).
      */
     public enum Release {
+        V2_8_1,
         V2_8_3,
         V2_9_0
     }
@@ -74,8 +77,8 @@ public final class YamlDocument {
     private @Nullable Node contents;
     private @Nullable String comment;
 
-    // the release that writes the document, asked only of a number the releases write otherwise
-    private Supplier<Release> release = () -> Release.V2_9_0;
+    // whether a release writes the document, asked only where the releases write otherwise
+    private Predicate<Release> release = r -> r == Release.V2_9_0;
 
     /**
      * The document yaml composes from {@code docs}; an {@link IllegalArgumentException} names what is not read here.
@@ -128,10 +131,10 @@ public final class YamlDocument {
     }
 
     /**
-     * Has {@code release} write the document, asked which yaml release it is only where a number of the document is
-     * written otherwise by the two; 2.9.0 until then.
+     * Has {@code release} write the document, asked whether it is a yaml release only where the document is written
+     * otherwise by that release; 2.9.0 until then.
      */
-    public void writtenBy(Supplier<Release> release) {
+    public void writtenBy(Predicate<Release> release) {
         this.release = release;
     }
 
@@ -253,9 +256,9 @@ public final class YamlDocument {
         final String indent;
         final boolean inFlow;
         final boolean implicitKey;
-        final Supplier<Release> release;
+        final Predicate<Release> release;
 
-        Context(String indent, boolean inFlow, boolean implicitKey, Supplier<Release> release) {
+        Context(String indent, boolean inFlow, boolean implicitKey, Predicate<Release> release) {
             this.indent = indent;
             this.inFlow = inFlow;
             this.implicitKey = implicitKey;
@@ -444,12 +447,13 @@ public final class YamlDocument {
             if (Double.isInfinite(d)) {
                 return d < 0 ? "-.inf" : ".inf";
             }
-            String n = d == 0 && 1 / d < 0 ? "-0" : EcmaScript.numberToString(d);
+            String n = d == 0 && 1 / d < 0 && !ctx.release.test(Release.V2_8_1) ? "-0" :
+                    EcmaScript.numberToString(d);
             boolean pads = !hex && !oct && minFractionDigits > 0 && SIGNED_DIGIT.matcher(n).find() && !n.contains("e");
             // 2.8.3 tests /^\d/ alone, so that it pads no negative number and pads one with an exponent after it,
             // asked only where the two differ
             boolean pads283 = !hex && !oct && minFractionDigits > 0 && Character.isDigit(n.charAt(0));
-            if (pads != pads283 && ctx.release.get() == Release.V2_8_3) {
+            if (pads != pads283 && !ctx.release.test(Release.V2_9_0)) {
                 pads = pads283;
             }
             if (pads) {
@@ -538,7 +542,7 @@ public final class YamlDocument {
                     ws += "\n" + indentComment(commentString(value.commentBefore), valueCtx.indent);
                 }
                 if (valueStr.isEmpty() && !ctx.inFlow) {
-                    if ("\n".equals(ws) && value.comment != null) {
+                    if ("\n".equals(ws) && (value.comment != null || ctx.release.test(Release.V2_8_1))) {
                         ws = "\n\n";
                     }
                 } else {

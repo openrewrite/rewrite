@@ -22,8 +22,10 @@ import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Issue;
 import org.openrewrite.Tree;
+import org.openrewrite.java.style.Autodetect;
 import org.openrewrite.java.style.ImportLayoutStyle;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.style.GeneralFormatStyle;
 import org.openrewrite.style.NamedStyles;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
@@ -37,6 +39,7 @@ import java.util.function.Consumer;
 import static java.util.Collections.emptySet;
 import static java.util.Collections.singletonList;
 import static java.util.stream.Collectors.joining;
+import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.java.Assertions.*;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
@@ -1400,6 +1403,112 @@ class AddImportTest implements RewriteTest {
     }
 
     @Test
+    void crlfFileKeepsCrlfWhenAutodetectedStyleSaysLf() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.List", null, false)))
+            .parser(JavaParser.fromJavaVersion().styles(autodetectedGeneralFormat(false))),
+          java(
+            """
+              package a;
+
+              import java.util.Set;
+
+              class A {}
+              """.replace("\n", "\r\n"),
+            """
+              package a;
+
+              import java.util.List;
+              import java.util.Set;
+
+              class A {}
+              """.replace("\n", "\r\n")
+          ),
+          java(
+            """
+              package a;
+              class B {}
+              """.replace("\n", "\r\n"),
+            """
+              package a;
+
+              import java.util.List;
+
+              class B {}
+              """.replace("\n", "\r\n")
+          )
+        );
+    }
+
+    @Test
+    void lfFileKeepsLfWhenAutodetectedStyleSaysCrlf() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.List", null, false)))
+            .parser(JavaParser.fromJavaVersion().styles(autodetectedGeneralFormat(true))),
+          java(
+            """
+              package a;
+
+              import java.util.Set;
+
+              class A {}
+              """,
+            """
+              package a;
+
+              import java.util.List;
+              import java.util.Set;
+
+              class A {}
+              """
+          ),
+          java(
+            """
+              package a;
+              class B {}
+              """,
+            """
+              package a;
+
+              import java.util.List;
+
+              class B {}
+              """
+          )
+        );
+    }
+
+    @Test
+    void configuredStyleWinsOverFileLineEndings() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.List", null, false)))
+            .parser(JavaParser.fromJavaVersion().styles(singletonList(new NamedStyles(randomId(), "test", "test", "test", emptySet(),
+              singletonList(new GeneralFormatStyle(true)))))),
+          java(
+            """
+              package a;
+
+              import java.util.Set;
+
+              class A {}
+              """,
+            """
+              package a;
+
+              import java.util.List;
+              import java.util.Set;
+
+              class A {}
+              """.replace("\n", "\r\n")
+          )
+        );
+    }
+
+    private static List<NamedStyles> autodetectedGeneralFormat(boolean useCRLF) {
+        return singletonList(new Autodetect(randomId(), singletonList(new GeneralFormatStyle(useCRLF))));
+    }
+
+    @Test
     void crlfNewLinesWithPreviousImportsNoPackage() {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.List", null, false))),
@@ -1911,4 +2020,897 @@ class AddImportTest implements RewriteTest {
         );
     }
 
+    @Test
+    void addImportToRecordWhenBlankLinesPrecedePackage() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.List", null, false))),
+          java(
+            """
+
+              package com.example;
+
+              import java.util.Map;
+
+              record Pair(String key, String value) {
+              }
+              """,
+            """
+
+              package com.example;
+
+              import java.util.List;
+              import java.util.Map;
+
+              record Pair(String key, String value) {
+              }
+              """,
+            SourceSpec::noTrim
+          )
+        );
+    }
+
+
+    @Language("java")
+    private static final String PAGE = """
+      package a;
+      public class Page {
+          public static class Name {}
+      }
+      """;
+    @Language("java")
+    private static final String OTHER_NAME = """
+      package b;
+      public class Name {}
+      """;
+
+    private void insertNameAndImport(String importArg) {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+                  maybeAddImport(importArg);
+                  return JavaTemplate.builder("Name inserted = null;")
+                    .javaParser(JavaParser.fromJavaVersion().dependsOn(PAGE))
+                    .imports("a.Page.Name")
+                    .build()
+                    .apply(getCursor(), method.getBody().getCoordinates().firstStatement());
+              }
+          }).withMaxCycles(1)).parser(JavaParser.fromJavaVersion().dependsOn(PAGE, OTHER_NAME)),
+          java(
+            """
+              import b.Name;
+
+              class Test {
+                  Name existing;
+                  void m() {
+                  }
+              }
+              """,
+            """
+              import b.Name;
+
+              class Test {
+                  Name existing;
+                  void m() {
+                      a.Page.Name inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void fullyQualifyNestedTypeClashingWithImport() {
+        insertNameAndImport("a.Page$Name");
+    }
+
+    @Test
+    void fullyQualifyDottedNestedTypeClashingWithImport() {
+        insertNameAndImport("a.Page.Name");
+    }
+
+    @Test
+    void fullyQualifyWhenSamePackageTypeOfSameNameIsUsed() {
+        @Language("java") String otherPe = """
+          package other;
+          public class ParseException {}
+          """;
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+                  maybeAddImport("other.ParseException");
+                  return JavaTemplate.builder("ParseException inserted = null;")
+                    .javaParser(JavaParser.fromJavaVersion().dependsOn(otherPe))
+                    .imports("other.ParseException")
+                    .build()
+                    .apply(getCursor(), method.getBody().getCoordinates().firstStatement());
+              }
+          }).withMaxCycles(1)).parser(JavaParser.fromJavaVersion().dependsOn(otherPe)),
+          java(
+            """
+              package app;
+              public class ParseException {}
+              """
+          ),
+          java(
+            """
+              package app;
+
+              class Test {
+                  ParseException existing;
+                  void m() {
+                  }
+              }
+              """,
+            """
+              package app;
+
+              class Test {
+                  ParseException existing;
+                  void m() {
+                      other.ParseException inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedTypeAlreadyImported() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+                  maybeAddImport("a.Page$Name");
+                  return JavaTemplate.builder("Name inserted = null;")
+                    .javaParser(JavaParser.fromJavaVersion().dependsOn(PAGE))
+                    .imports("a.Page.Name")
+                    .build()
+                    .apply(getCursor(), method.getBody().getCoordinates().firstStatement());
+              }
+          }).withMaxCycles(1)).parser(JavaParser.fromJavaVersion().dependsOn(PAGE)),
+          java(
+            """
+              import a.Page.Name;
+
+              class Test {
+                  Name existing;
+                  void m() {
+                  }
+              }
+              """,
+            """
+              import a.Page.Name;
+
+              class Test {
+                  Name existing;
+                  void m() {
+                      Name inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedTypeCoveredByStarImport() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+                  maybeAddImport("a.Page$Name");
+                  return JavaTemplate.builder("Name inserted = null;")
+                    .javaParser(JavaParser.fromJavaVersion().dependsOn(PAGE))
+                    .imports("a.Page.Name")
+                    .build()
+                    .apply(getCursor(), method.getBody().getCoordinates().firstStatement());
+              }
+          }).withMaxCycles(1)).parser(JavaParser.fromJavaVersion().dependsOn(PAGE)),
+          java(
+            """
+              import a.Page.*;
+
+              class Test {
+                  Name existing;
+                  void m() {
+                  }
+              }
+              """,
+            """
+              import a.Page.*;
+
+              class Test {
+                  Name existing;
+                  void m() {
+                      Name inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Language("java")
+    private static final String WRITER = """
+      package lib;
+      public class Writer {
+          public static class Job {}
+      }
+      """;
+
+    private void insertJob(String before, String after) {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+                  maybeAddImport("lib.Writer$Job");
+                  return JavaTemplate.builder("Job inserted = null;")
+                    .javaParser(JavaParser.fromJavaVersion().dependsOn(WRITER))
+                    .imports("lib.Writer.Job")
+                    .build()
+                    .apply(getCursor(), method.getBody().getCoordinates().firstStatement());
+              }
+          }).withMaxCycles(1)).parser(JavaParser.fromJavaVersion().dependsOn(WRITER)),
+          java(before, after)
+        );
+    }
+
+    @Test
+    void fullyQualifyWhenTypeParameterHasSameName() {
+        insertJob(
+          """
+            class Test<Job> {
+                void m() {
+                }
+            }
+            """,
+          """
+            class Test<Job> {
+                void m() {
+                    lib.Writer.Job inserted = null;
+                }
+            }
+            """
+        );
+    }
+
+    @Test
+    void fullyQualifyWhenNestedClassHasSameName() {
+        insertJob(
+          """
+            class Test {
+                static class Job {}
+                void m() {
+                }
+            }
+            """,
+          """
+            class Test {
+                static class Job {}
+                void m() {
+                    lib.Writer.Job inserted = null;
+                }
+            }
+            """
+        );
+    }
+
+    @Test
+    void typeParameterOfAnotherClassDoesNotStopImport() {
+        insertJob(
+          """
+            class Test {
+                void m() {
+                }
+            }
+            class Box<Job> {
+            }
+            """,
+          """
+            import lib.Writer.Job;
+
+            class Test {
+                void m() {
+                    Job inserted = null;
+                }
+            }
+            class Box<Job> {
+            }
+            """
+        );
+    }
+
+    @Test
+    void nestedClassOfAnotherClassDoesNotStopImport() {
+        insertJob(
+          """
+            class Test {
+                void m() {
+                }
+            }
+            class Other {
+                static class Job {}
+                Job own;
+            }
+            """,
+          """
+            import lib.Writer.Job;
+
+            class Test {
+                void m() {
+                    Job inserted = null;
+                }
+            }
+            class Other {
+                static class Job {}
+                Job own;
+            }
+            """
+        );
+    }
+
+    @Test
+    void topLevelClassOfSameNameInFileStopsImport() {
+        insertJob(
+          """
+            class Test {
+                void m() {
+                }
+            }
+            class Job {
+            }
+            """,
+          """
+            class Test {
+                void m() {
+                    lib.Writer.Job inserted = null;
+                }
+            }
+            class Job {
+            }
+            """
+        );
+    }
+
+    private void insertDate(SourceSpecs... sources) {
+        insertDate("Date inserted = null;", sources);
+    }
+
+    private void insertDate(String template, SourceSpecs... sources) {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+                  if (!"m".equals(method.getSimpleName())) {
+                      return method;
+                  }
+                  maybeAddImport("java.util.Date");
+                  return JavaTemplate.builder(template)
+                    .imports("java.util.Date")
+                    .build()
+                    .apply(getCursor(), method.getBody().getCoordinates().firstStatement());
+              }
+          }).withMaxCycles(1)),
+          sources
+        );
+    }
+
+    private static final String DATE_USES = """
+      Date a = new Date();
+      Date b = Date.from(java.time.Instant.EPOCH);
+      Class<?> c = Date.class;
+      java.util.function.Supplier<Date> d = Date::new;
+      java.util.function.Function<java.time.Instant, Date> e = Date::from;
+      """;
+
+    @Test
+    void enumConstantOfSameNameDoesNotStopImport() {
+        insertDate(
+          java(
+            """
+              class Test {
+                  void m() {
+                  }
+              }
+              enum Kind { Date }
+              """,
+            """
+              import java.util.Date;
+
+              class Test {
+                  void m() {
+                      Date inserted = null;
+                  }
+              }
+              enum Kind { Date }
+              """
+          )
+        );
+    }
+
+    @Test
+    void enumConstantWithArgumentsAndBodyDoesNotStopImport() {
+        insertDate(
+          java(
+            """
+              class Test {
+                  void m() {
+                  }
+              }
+              enum Kind {
+                  Date(1) {
+                  },
+                  Other(2);
+                  Kind(int i) {
+                  }
+              }
+              """,
+            """
+              import java.util.Date;
+
+              class Test {
+                  void m() {
+                      Date inserted = null;
+                  }
+              }
+              enum Kind {
+                  Date(1) {
+                  },
+                  Other(2);
+                  Kind(int i) {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void enumConstantInCaseLabelsDoesNotStopImport() {
+        insertDate(
+          java(
+            """
+              class Test {
+                  void m() {
+                  }
+                  int n(Kind k) {
+                      switch (k) {
+                          case Date:
+                              break;
+                          default:
+                      }
+                      int a = switch (k) {
+                          case Date -> 1;
+                          default -> 0;
+                      };
+                      return switch (k) {
+                          case Kind.Date -> 1;
+                          default -> a;
+                      };
+                  }
+              }
+              enum Kind { Date, Other }
+              """,
+            """
+              import java.util.Date;
+
+              class Test {
+                  void m() {
+                      Date inserted = null;
+                  }
+                  int n(Kind k) {
+                      switch (k) {
+                          case Date:
+                              break;
+                          default:
+                      }
+                      int a = switch (k) {
+                          case Date -> 1;
+                          default -> 0;
+                      };
+                      return switch (k) {
+                          case Kind.Date -> 1;
+                          default -> a;
+                      };
+                  }
+              }
+              enum Kind { Date, Other }
+              """
+          )
+        );
+    }
+
+    @Test
+    void qualifiedEnumConstantDoesNotStopImport() {
+        insertDate(
+          java(
+            """
+              class Test {
+                  Kind k = Kind.Date;
+                  void m() {
+                  }
+              }
+              enum Kind { Date }
+              """,
+            """
+              import java.util.Date;
+
+              class Test {
+                  Kind k = Kind.Date;
+                  void m() {
+                      Date inserted = null;
+                  }
+              }
+              enum Kind { Date }
+              """
+          )
+        );
+    }
+
+    @Test
+    void staticallyImportedEnumConstantDoesNotStopImport() {
+        insertDate(
+          java(
+            """
+              package app;
+              public enum Kind { Date }
+              """
+          ),
+          java(
+            """
+              package app;
+
+              import static app.Kind.Date;
+
+              class Test {
+                  Kind k = Date;
+                  void m() {
+                  }
+              }
+              """,
+            """
+              package app;
+
+              import java.util.Date;
+
+              import static app.Kind.Date;
+
+              class Test {
+                  Kind k = Date;
+                  void m() {
+                      Date inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void enumConstantFromStaticStarImportDoesNotStopImport() {
+        insertDate(
+          java(
+            """
+              package app;
+              public enum Kind { Date }
+              """
+          ),
+          java(
+            """
+              package app;
+
+              import static app.Kind.*;
+
+              class Test {
+                  Kind k = Date;
+                  void m() {
+                  }
+              }
+              """,
+            """
+              package app;
+
+              import java.util.Date;
+
+              import static app.Kind.*;
+
+              class Test {
+                  Kind k = Date;
+                  void m() {
+                      Date inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void insertingInsideEnumWithConstantOfSameName() {
+        insertDate(
+          java(
+            """
+              enum Kind {
+                  Date;
+                  void m() {
+                  }
+              }
+              """,
+            """
+              import java.util.Date;
+
+              enum Kind {
+                  Date;
+                  void m() {
+                      Date inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void dateUsesAreShortenedWithoutClash() {
+        insertDate(
+          DATE_USES,
+          java(
+            """
+              class Test {
+                  void m() {
+                  }
+              }
+              """,
+            """
+              import java.util.Date;
+
+              class Test {
+                  void m() {
+                      Date a = new Date();
+                      Date b = Date.from(java.time.Instant.EPOCH);
+                      Class<?> c = Date.class;
+                      java.util.function.Supplier<Date> d = Date::new;
+                      java.util.function.Function<java.time.Instant, Date> e = Date::from;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void dateAsQualifierInsideEnumWithConstantOfSameName() {
+        insertDate(
+          DATE_USES,
+          java(
+            """
+              enum Kind {
+                  Date;
+                  void m() {
+                  }
+              }
+              """,
+            """
+              import java.util.Date;
+
+              enum Kind {
+                  Date;
+                  void m() {
+                      Date a = new Date();
+                      Date b = java.util.Date.from(java.time.Instant.EPOCH);
+                      Class<?> c = Date.class;
+                      java.util.function.Supplier<Date> d = Date::new;
+                      java.util.function.Function<java.time.Instant, Date> e = java.util.Date::from;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void dateAsQualifierWithStaticallyImportedConstant() {
+        insertDate(
+          DATE_USES,
+          java(
+            """
+              package app;
+              public enum Kind { Date }
+              """
+          ),
+          java(
+            """
+              package app;
+
+              import static app.Kind.Date;
+
+              class Test {
+                  void m() {
+                  }
+              }
+              """,
+            """
+              package app;
+
+              import java.util.Date;
+
+              import static app.Kind.Date;
+
+              class Test {
+                  void m() {
+                      Date a = new Date();
+                      Date b = java.util.Date.from(java.time.Instant.EPOCH);
+                      Class<?> c = Date.class;
+                      java.util.function.Supplier<Date> d = Date::new;
+                      java.util.function.Function<java.time.Instant, Date> e = java.util.Date::from;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void dateAsQualifierWithStaticStarImportedConstant() {
+        insertDate(
+          DATE_USES,
+          java(
+            """
+              package app;
+              public enum Kind { Date }
+              """
+          ),
+          java(
+            """
+              package app;
+
+              import static app.Kind.*;
+
+              class Test {
+                  void m() {
+                  }
+              }
+              """,
+            """
+              package app;
+
+              import java.util.Date;
+
+              import static app.Kind.*;
+
+              class Test {
+                  void m() {
+                      Date a = new Date();
+                      Date b = java.util.Date.from(java.time.Instant.EPOCH);
+                      Class<?> c = Date.class;
+                      java.util.function.Supplier<Date> d = Date::new;
+                      java.util.function.Function<java.time.Instant, Date> e = java.util.Date::from;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void fullyQualifyWhenStaticImportBringsInMemberTypeOfSameName() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
+                  maybeAddImport("b.Name");
+                  return JavaTemplate.builder("Name inserted = null;")
+                    .javaParser(JavaParser.fromJavaVersion().dependsOn(OTHER_NAME))
+                    .imports("b.Name")
+                    .build()
+                    .apply(getCursor(), method.getBody().getCoordinates().firstStatement());
+              }
+          }).withMaxCycles(1)).parser(JavaParser.fromJavaVersion().dependsOn(PAGE, OTHER_NAME)),
+          java(
+            """
+              import static a.Page.Name;
+
+              class Test {
+                  Name existing;
+                  void m() {
+                  }
+              }
+              """,
+            """
+              import static a.Page.Name;
+
+              class Test {
+                  Name existing;
+                  void m() {
+                      b.Name inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedTypeAlreadyStaticallyImported() {
+        insertJob(
+          """
+            import static lib.Writer.Job;
+
+            class Test {
+                Job existing;
+                void m() {
+                }
+            }
+            """,
+          """
+            import static lib.Writer.Job;
+
+            class Test {
+                Job existing;
+                void m() {
+                    Job inserted = null;
+                }
+            }
+            """
+        );
+    }
+
+    @Test
+    void unreferencedImportThatWouldRebindSamePackageTypeIsNotAdded() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
+                  maybeAddImport("other.ParseException", false);
+                  return cu;
+              }
+          })).parser(JavaParser.fromJavaVersion().dependsOn(
+            """
+              package other;
+              public class ParseException {}
+              """
+          )),
+          java(
+            """
+              package app;
+              public class ParseException {}
+              """
+          ),
+          java(
+            """
+              package app;
+
+              class Test {
+                  ParseException existing;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void unreferencedImportClashingWithExistingImportIsNotAdded() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
+                  maybeAddImport("a.Page$Name", false);
+                  return cu;
+              }
+          })).parser(JavaParser.fromJavaVersion().dependsOn(PAGE, OTHER_NAME)),
+          java(
+            """
+              import b.Name;
+
+              class Test {
+                  Name existing;
+              }
+              """
+          )
+        );
+    }
 }

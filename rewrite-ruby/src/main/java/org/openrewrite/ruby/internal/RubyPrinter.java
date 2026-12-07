@@ -50,6 +50,8 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
 
     private final Queue<Rb.Heredoc> openHeredocs = new LinkedList<>();
 
+    private boolean omitImplicitValue;
+
     @Override
     public J visit(@Nullable Tree tree, PrintOutputCapture<P> p) {
         if (!(tree instanceof Rb)) {
@@ -83,6 +85,7 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             appendHeredocBody(requireNonNull(openHeredocs.poll()), p);
         }
         visit(compilationUnit.getDataSection(), p);
+        compilationUnit.getMarkers().findFirst(EndOfSource.class).ifPresent(end -> p.append(end.getText()));
         return compilationUnit;
     }
 
@@ -251,7 +254,7 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
         visit(method.getReceiver(), p);
         visitSpace(method.getPadding().getMethod().getBefore(), RubySpace.Location.CLASS_METHOD_NAME_PREFIX, p);
         visitMarkers(method.getPadding().getMethod().getMarkers(), p);
-        p.append(".");
+        p.append(method.getMarkers().findFirst(Colon2.class).isPresent() ? "::" : ".");
         visit(method.getMethod().getName(), p);
         boolean omitParentheses = method.getMethod().getPadding().getParameters()
                 .getMarkers().findFirst(OmitParentheses.class).isPresent();
@@ -391,12 +394,15 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
     }
 
     private void appendHeredocBody(Rb.Heredoc heredoc, PrintOutputCapture<P> p) {
-        J.Literal value = heredoc.getValue();
-        String body = value.getValueSource();
-        if (body == null) {
-            body = value.getValue() == null ? "" : value.getValue().toString();
+        int start = p.getOut().length();
+        Cursor previous = getCursor();
+        setCursor(new Cursor(previous, heredoc));
+        try {
+            visit(heredoc.getValue(), p);
+        } finally {
+            setCursor(previous);
         }
-        p.append(body);
+        String body = p.getOut().substring(start);
         if (!endsWithBlankLine(body)) {
             // a recipe rewrote the body without a trailing newline; the terminator still needs one
             p.append('\n');
@@ -427,9 +433,42 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
         p.append(keyValue.getSeparator() == Rb.Hash.KeyValue.Separator.Rocket ? "=>" : ":");
         afterSyntax(separator.getMarkers(), p);
 
-        visit(keyValue.getValue(), p);
+        Expression value = keyValue.getValue();
+        ImplicitValue implicit = keyValue.getMarkers().findFirst(ImplicitValue.class).orElse(null);
+        if (implicit != null && canOmitValue(keyValue, implicit)) {
+            // Visit search markers without printing the omitted identifier.
+            boolean previous = omitImplicitValue;
+            omitImplicitValue = true;
+            try {
+                visit(value, p);
+            } finally {
+                omitImplicitValue = previous;
+            }
+        } else {
+            visit(value, p);
+        }
         afterSyntax(keyValue, p);
         return keyValue;
+    }
+
+    private boolean canOmitValue(Rb.Hash.KeyValue pair, ImplicitValue implicit) {
+        if (pair.getSeparator() != Rb.Hash.KeyValue.Separator.Colon ||
+            !(pair.getKey() instanceof Rb.Symbol) ||
+            !(((Rb.Symbol) pair.getKey()).getName() instanceof J.Identifier)) {
+            return false;
+        }
+        Rb.Symbol symbol = (Rb.Symbol) pair.getKey();
+        String key = ((J.Identifier) symbol.getName()).getSimpleName();
+        Expression value = pair.getValue();
+        if (!value.getPrefix().isEmpty()) {
+            return false;
+        }
+        if (!symbol.getDelimiter().isEmpty()) {
+            return implicit.isQuoted() &&
+                   ("\"".equals(symbol.getDelimiter()) || "'".equals(symbol.getDelimiter())) &&
+                   value instanceof J.Identifier && key.equals(((J.Identifier) value).getSimpleName());
+        }
+        return value instanceof J.Identifier && key.equals(((J.Identifier) value).getSimpleName());
     }
 
     @Override
@@ -782,7 +821,7 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             visit(node.getElement(), p);
             visitSpace(node.getAfter(), location.getAfterLocation(), p);
             visitMarkers(node.getMarkers(), p);
-            if (i < nodes.size() - 1) {
+            if (i < nodes.size() - 1 && !node.getMarkers().findFirst(Semicolon.class).isPresent()) {
                 p.append(suffixBetween);
             } else {
                 for (Marker m : node.getMarkers().getMarkers()) {
@@ -827,21 +866,35 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
                 super.visitSpace(space, loc, p2);
                 String printed = p2.getOut();
 
-                if (printed.indexOf('\n') >= 0) {
-                    Queue<Rb.Heredoc> flushing = new LinkedList<>(openHeredocs);
-                    openHeredocs.clear();
-                    while (!flushing.isEmpty()) {
-                        int nextNewline = printed.indexOf('\n');
-                        p.append(printed.substring(0, nextNewline + 1));
-                        printed = printed.substring(nextNewline + 1);
-                        appendHeredocBody(requireNonNull(flushing.poll()), p);
-                    }
-                }
-
-                p.append(printed); // print remainder after last heredoc
+                appendWithHeredocs(printed, p);
                 return space;
             }
             return super.visitSpace(space, loc, p);
+        }
+
+        @Override
+        public J visitLiteral(J.Literal literal, PrintOutputCapture<P> p) {
+            if (!openHeredocs.isEmpty() && getCursor().firstEnclosing(Rb.Heredoc.class) != null) {
+                PrintOutputCapture<P> p2 = new PrintOutputCapture<>(p.getContext(), p.getMarkerPrinter());
+                super.visitLiteral(literal, p2);
+                appendWithHeredocs(p2.getOut(), p);
+                return literal;
+            }
+            return super.visitLiteral(literal, p);
+        }
+
+        private void appendWithHeredocs(String printed, PrintOutputCapture<P> p) {
+            if (printed.indexOf('\n') >= 0) {
+                Queue<Rb.Heredoc> flushing = new LinkedList<>(openHeredocs);
+                openHeredocs.clear();
+                while (!flushing.isEmpty()) {
+                    int nextNewline = printed.indexOf('\n');
+                    p.append(printed.substring(0, nextNewline + 1));
+                    printed = printed.substring(nextNewline + 1);
+                    appendHeredocBody(requireNonNull(flushing.poll()), p);
+                }
+            }
+            p.append(printed);
         }
 
         @Override
@@ -1037,6 +1090,9 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             if (isEndlessBody(block)) {
                 p.append("=");
             }
+            if (block.getMarkers().findFirst(ExplicitThen.class).isPresent()) {
+                p.append("then");
+            }
             visitStatements(block.getPadding().getStatements(), JRightPadded.Location.BLOCK_STATEMENT, p);
             visitSpace(block.getEnd(), Space.Location.BLOCK_END, p);
             afterSyntax(block, p);
@@ -1129,6 +1185,9 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             visitSpace(ctrl.getPrefix(), Space.Location.FOR_EACH_CONTROL_PREFIX, p);
             visitRightPadded(ctrl.getPadding().getVariable(), JRightPadded.Location.FOREACH_VARIABLE, "in", p);
             visitRightPadded(ctrl.getPadding().getIterable(), JRightPadded.Location.FOREACH_ITERABLE, "", p);
+            if (ctrl.getMarkers().findFirst(ExplicitDo.class).isPresent()) {
+                p.append("do");
+            }
             visitStatement(forEachLoop.getPadding().getBody(), JRightPadded.Location.FOR_BODY, p);
             p.append("end");
             afterSyntax(forEachLoop, p);
@@ -1142,7 +1201,9 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             if (ident.getMarkers().findFirst(KeywordRestArgument.class).isPresent()) {
                 p.append("**");
             }
-            p.append(ident.getSimpleName());
+            if (!omitImplicitValue) {
+                p.append(ident.getSimpleName());
+            }
             afterSyntax(ident, p);
             return ident;
         }
@@ -1182,10 +1243,22 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             p.append("->");
             if (!lambda.getParameters().getParameters().isEmpty()) {
                 beforeSyntax(lambda.getParameters(), Space.Location.LAMBDA_PARAMETERS_PREFIX, p);
-                p.append("(");
-                visitRightPadded(lambda.getParameters().getPadding().getParams(),
-                        JRightPadded.Location.LAMBDA_PARAM, ",", p);
-                p.append(")");
+                if (lambda.getParameters().isParenthesized()) {
+                    p.append("(");
+                }
+                List<JRightPadded<J>> params = lambda.getParameters().getPadding().getParameters();
+                for (int i = 0; i < params.size(); i++) {
+                    JRightPadded<J> param = params.get(i);
+                    visit(param.getElement(), p);
+                    visitSpace(param.getAfter(), JRightPadded.Location.LAMBDA_PARAM.getAfterLocation(), p);
+                    visitMarkers(param.getMarkers(), p);
+                    if (i < params.size() - 1 && !param.getMarkers().findFirst(Semicolon.class).isPresent()) {
+                        p.append(',');
+                    }
+                }
+                if (lambda.getParameters().isParenthesized()) {
+                    p.append(")");
+                }
                 afterSyntax(lambda.getParameters(), p);
             }
             J.Block body = (J.Block) lambda.getBody();
@@ -1221,16 +1294,26 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
         @Override
         public J visitMethodInvocation(J.MethodInvocation method, PrintOutputCapture<P> p) {
             beforeSyntax(method, Space.Location.METHOD_INVOCATION_PREFIX, p);
-            String suffix = (method.getMarkers().findFirst(SafeNavigation.class).isPresent() ? "&" : "") +
+            boolean bracketed = method.getSelect() != null && "[]".equals(method.getSimpleName()) &&
+                    method.getMarkers().findFirst(BracketCall.class).isPresent() &&
+                    method.getMarkers().findFirst(SafeNavigation.class).isEmpty() &&
+                    method.getMarkers().findFirst(Colon2.class).isEmpty();
+            String suffix = bracketed ? "" : (method.getMarkers().findFirst(SafeNavigation.class).isPresent() ? "&" : "") +
                             (method.getMarkers().findFirst(Colon2.class).isPresent() ? "::" : ".");
             visitRightPadded(method.getPadding().getSelect(),
                     JRightPadded.Location.METHOD_SELECT, suffix, p);
-            visit(method.getName(), p);
+            // `Foo.()` writes no message, but a recipe that renamed it has to write the new one
+            if (!bracketed && (!method.getMarkers().findFirst(ImplicitCall.class).isPresent() ||
+                !"call".equals(method.getSimpleName()))) {
+                visit(method.getName(), p);
+            }
 
             JContainer<Expression> args = method.getPadding().getArguments();
             AtomicReference<Rb.Block> blockArg = new AtomicReference<>();
             args = withoutBlock(args, blockArg);
-            if (args.getMarkers().findFirst(OmitParentheses.class).isPresent()) {
+            if (bracketed) {
+                visitContainer("[", args, JContainer.Location.METHOD_INVOCATION_ARGUMENTS, ",", "]", p);
+            } else if (args.getMarkers().findFirst(OmitParentheses.class).isPresent()) {
                 visitContainer("", args, JContainer.Location.METHOD_INVOCATION_ARGUMENTS, ",", "", p);
             } else {
                 visitContainer("(", args, JContainer.Location.METHOD_INVOCATION_ARGUMENTS, ",", ")", p);
@@ -1310,7 +1393,8 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             beforeSyntax(newClass, Space.Location.NEW_CLASS_PREFIX, p);
             visit(newClass.getClazz(), p);
             visitSpace(requireNonNull(newClass.getPadding().getEnclosing()).getAfter(), Space.Location.NEW_CLASS_ENCLOSING_SUFFIX, p);
-            p.append(newClass.getMarkers().findFirst(SafeNavigation.class).isPresent() ? "&." : ".");
+            p.append((newClass.getMarkers().findFirst(SafeNavigation.class).isPresent() ? "&" : "") +
+                     (newClass.getMarkers().findFirst(Colon2.class).isPresent() ? "::" : "."));
             visitSpace(newClass.getNew(), Space.Location.NEW_PREFIX, p);
             p.append("new");
             JContainer<Expression> args = newClass.getPadding().getArguments();
@@ -1332,7 +1416,8 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
         public J visitFieldAccess(J.FieldAccess fieldAccess, PrintOutputCapture<P> p) {
             beforeSyntax(fieldAccess, Space.Location.FIELD_ACCESS_PREFIX, p);
             visit(fieldAccess.getTarget(), p);
-            visitLeftPadded(fieldAccess.getMarkers().findFirst(SafeNavigation.class).isPresent() ? "&." : ".",
+            visitLeftPadded(fieldAccess.getMarkers().findFirst(SafeNavigation.class).isPresent() ? "&." :
+                    fieldAccess.getMarkers().findFirst(Colon2.class).isPresent() ? "::" : ".",
                     fieldAccess.getPadding().getName(), JLeftPadded.Location.FIELD_ACCESS_NAME, p);
             afterSyntax(fieldAccess, p);
             return fieldAccess;

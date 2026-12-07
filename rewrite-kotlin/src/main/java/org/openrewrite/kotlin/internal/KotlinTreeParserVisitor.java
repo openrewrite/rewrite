@@ -365,8 +365,14 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
 
     @Override
     public J visitClassInitializer(KtClassInitializer initializer, ExecutionContext data) {
-        J.Block staticInit = requireNonNull(initializer.getBody()).accept(this, data).withPrefix(deepPrefix(initializer));
-        return staticInit.getPadding().withStatic(padRight(true, prefix(initializer.getBody())));
+        ownerStack.push(initializer);
+        try {
+            J.Block staticInit = requireNonNull(initializer.getBody()).accept(this, data)
+                    .withPrefix(deepPrefix(initializer));
+            return staticInit.getPadding().withStatic(padRight(true, prefix(initializer.getBody())));
+        } finally {
+            ownerStack.pop();
+        }
     }
 
     @Override
@@ -789,7 +795,8 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                 padRight(element, prefix(expression.getOperationReference())),
                 clazz,
                 null,
-                type(expression)
+                type(expression),
+                null
         );
     }
 
@@ -967,7 +974,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                     .withPrefix(prefix(parameter));
         }
 
-        JavaType.Variable vt = variableType(parameter, owner(parameter));
+        JavaType.Variable vt = variableType(parameter, psiElementAssociations.localVariableOwner(parameter));
         J.Identifier name = createIdentifier(requireNonNull(parameter.getNameIdentifier()), vt, consumedSpaces);
 
         if (parameter.getTypeReference() != null) {
@@ -1586,7 +1593,8 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                 expr,
                 clazz,
                 null,
-                type(condition)
+                type(condition),
+                null
         );
     }
 
@@ -2176,8 +2184,15 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
         Object value;
         if (elementType == KtNodeTypes.INTEGER_CONSTANT || elementType == KtNodeTypes.FLOAT_CONSTANT) {
             value = ParseUtilsKt.parseNumericLiteral(expression.getText(), elementType);
-            if (type == JavaType.Primitive.Int && value instanceof Long) {
-                value = ((Long) value).intValue();
+            if (value instanceof Long) {
+                long l = (Long) value;
+                if (type == JavaType.Primitive.Byte) {
+                    value = (byte) l;
+                } else if (type == JavaType.Primitive.Short) {
+                    value = (short) l;
+                } else if (type == JavaType.Primitive.Int) {
+                    value = (int) l;
+                }
             }
         } else if (elementType == KtNodeTypes.BOOLEAN_CONSTANT) {
             value = ParseUtilsKt.parseBoolean(expression.getText());
@@ -2447,7 +2462,8 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                             .withPrefix(prefix(multiDeclaration.getInitializer())));
         }
 
-        JavaType.Variable vt = variableType(multiDeclaration, owner(multiDeclaration));
+        JavaType.Variable vt = variableType(multiDeclaration,
+                psiElementAssociations.localVariableOwner(multiDeclaration));
         J.VariableDeclarations.NamedVariable namedVariable = new J.VariableDeclarations.NamedVariable(
                 randomId(),
                 Space.EMPTY,
@@ -2990,7 +3006,8 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
         }
 
         Markers rpMarker = Markers.EMPTY;
-        JavaType.Variable vt = variableType(property, owner(property));
+        JavaType.Variable vt = variableType(property,
+                property.isLocal() ? psiElementAssociations.localVariableOwner(property) : owner(property));
         J.VariableDeclarations.NamedVariable namedVariable =
                 new J.VariableDeclarations.NamedVariable(
                         randomId(),
@@ -4221,7 +4238,8 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
     }
 
     private J mapDestructuringDeclaration(KtDestructuringDeclaration ktDestructuringDeclaration, ExecutionContext data) {
-        JavaType.Variable vt = variableType(ktDestructuringDeclaration, owner(ktDestructuringDeclaration));
+        JavaType.Variable vt = variableType(ktDestructuringDeclaration,
+                psiElementAssociations.localVariableOwner(ktDestructuringDeclaration));
         J.VariableDeclarations.NamedVariable namedVariable = new J.VariableDeclarations.NamedVariable(
                 randomId(),
                 Space.EMPTY,
@@ -4261,7 +4279,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                 }
             }
 
-            JavaType.Variable entryType = variableType(entry, owner(entry));
+            JavaType.Variable entryType = variableType(entry, psiElementAssociations.localVariableOwner(entry));
             J.Identifier name = createIdentifier(requireNonNull(entry.getNameIdentifier()), entryType);
             name = annotations.isEmpty() ? name.withPrefix(beforeEntry) : name.withAnnotations(annotations);
 

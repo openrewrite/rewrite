@@ -101,7 +101,7 @@ final class EnvLockfile {
          */
         String writeWantedLockfile(LockfileObject wantedLockfile, PnpmRelease release) {
             String existing = text();
-            String content = LockfileWriter.writeWantedLockfile(wantedLockfile, existing);
+            String content = LockfileWriter.writeWantedLockfile(wantedLockfile, existing, release);
             if (existing != null && !existing.equals(content) &&
                 StripBom.stripBom(existing).replace("\r\n", "\n").equals(content) &&
                 release.leavesAnUnchangedLockAsItIs()) {

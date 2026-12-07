@@ -113,20 +113,6 @@ public class AddManagedDependency extends ScanningRecipe<AddManagedDependency.Sc
     @Nullable
     String because;
 
-    @Deprecated
-    public AddManagedDependency(String groupId,
-                                String artifactId,
-                                String version,
-                                @Nullable String scope,
-                                @Nullable String type,
-                                @Nullable String classifier,
-                                @Nullable String versionPattern,
-                                @Nullable Boolean releasesOnly,
-                                @Nullable String onlyIfUsing,
-                                @Nullable Boolean addToRootPom) {
-        this(groupId, artifactId, version, scope, type, classifier, versionPattern, releasesOnly, onlyIfUsing, addToRootPom, null);
-    }
-
     @JsonCreator
     public AddManagedDependency(String groupId,
                                 String artifactId,

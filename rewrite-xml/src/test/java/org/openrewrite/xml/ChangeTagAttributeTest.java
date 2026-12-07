@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.xml.Assertions.xml;
 
 class ChangeTagAttributeTest implements RewriteTest {
@@ -169,5 +170,13 @@ class ChangeTagAttributeTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void instanceName() {
+        assertThat(new ChangeTagAttribute("bean", "class", "new.Bean", "old.Bean", null).getInstanceName())
+          .isEqualTo("Change XML attribute `class` of `bean` from `old.Bean` to `new.Bean`");
+        assertThat(new ChangeTagAttribute("bean", "id", "myBean", null, null).getInstanceName())
+          .isEqualTo("Change XML attribute `id` of `bean` to `myBean`");
     }
 }

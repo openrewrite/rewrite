@@ -139,6 +139,16 @@ public class AddDependency extends ScanningRecipe<NodeDependencyEdits> {
     private String targetScope() { return scope == null ? "dependencies" : scope; }
 
     @Override
+    public boolean causesAnotherCycle() {
+        return NodeDependencyEdits.deferredThisCycle();
+    }
+
+    @Override
+    public void onComplete(ExecutionContext ctx) {
+        NodeDependencyEdits.reportUnresolvedDeferrals(ctx);
+    }
+
+    @Override
     public NodeDependencyEdits getInitialValue(ExecutionContext ctx) {
         return new NodeDependencyEdits(NodeDependencyEdits.rows(lockRegenerationFailures, editsDeclined,
                 packageName));
@@ -203,7 +213,8 @@ public class AddDependency extends ScanningRecipe<NodeDependencyEdits> {
                 ManifestRules.DEPENDENCY_FIELDS);
     }
 
-    // what the release that runs writes, recorded: pnpm 9.15.9 the version, 10.34.6 and 11.2.2 by the catalogs
+    // what the release that runs writes, recorded: the version where pnpm add writes no catalog entry (pnpm 9.15.9,
+    // pnpm 10 before 10.12.0), 10.34.6 and 11.2.2 by the catalogs
     private @Nullable String added(NodeDependencyEdits.Decision decision, ExecutionContext ctx, ManifestRules rules,
                                    @Nullable NodeCatalogs catalogs) {
         PnpmRelease release;
@@ -218,7 +229,7 @@ public class AddDependency extends ScanningRecipe<NodeDependencyEdits> {
             declined(decision, ctx, packageName + "@" + version + " was not added: " + release.declined());
             return null;
         }
-        if (release != null && release.getMajor() == 9) {
+        if (release != null && !release.writesCatalogEntries()) {
             return version;
         }
         if (catalogs != null && catalogs.declined() != null) {

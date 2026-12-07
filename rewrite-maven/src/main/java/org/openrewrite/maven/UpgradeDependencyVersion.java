@@ -168,6 +168,13 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     if (!isProperty(requestedVersion)) {
                         continue;
                     }
+                    String propertyName = requestedVersion.substring(2, requestedVersion.length() - 1);
+                    Path declaringPom = pom.getRequested().getProperties().containsKey(propertyName) ?
+                            sourcePath :
+                            findParentPomDeclaringProperty(getResolutionResult().getParent(), propertyName);
+                    if (declaringPom == null) {
+                        continue;
+                    }
                     String newerVersion;
                     try {
                         newerVersion = MavenDependency.findNewerVersion(bom.getGroupId(), bom.getArtifactId(),
@@ -177,14 +184,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         // mark the LST, since edits made here are discarded.
                         continue;
                     }
-                    if (newerVersion == null) {
-                        continue;
-                    }
-                    String propertyName = requestedVersion.substring(2, requestedVersion.length() - 1);
-                    if (pom.getRequested().getProperties().containsKey(propertyName)) {
-                        accumulator.upgradeProperty(sourcePath, propertyName, newerVersion);
-                    } else {
-                        storeParentPomProperty(getResolutionResult().getParent(), propertyName, newerVersion);
+                    if (newerVersion != null) {
+                        accumulator.upgradeProperty(declaringPom, propertyName, newerVersion);
                     }
                 }
             }
@@ -193,53 +194,45 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             public Xml.Tag visitTag(final Xml.Tag tag, final ExecutionContext ctx) {
                 if (isDependencyTag(groupId, artifactId)) {
                     ResolvedDependency d = findDependency(tag);
-                    if (isExternalDependency(accumulator, d)) {
-                        // if the resolved dependency exists AND it does not represent an artifact that was parsed
-                        // as a source file (a module in this build, which has no released version to upgrade to),
-                        // attempt to find a new version.
-                        try {
-                            String newerVersion = MavenDependency.findNewerVersion(d.getGroupId(), d.getArtifactId(), d.getVersion(), getResolutionResult(), metadataFailures,
-                                    versionComparator, ctx);
-                            if (newerVersion != null) {
-                                Optional<Xml.Tag> version = tag.getChild("version");
-                                if (version.isPresent()) {
-                                    String requestedVersion = d.getRequested().getVersion();
-                                    if (isProperty(requestedVersion)) {
-                                        String propertyName = requestedVersion.substring(2, requestedVersion.length() - 1);
-                                        if (!getResolutionResult().getPom().getRequested().getProperties().containsKey(propertyName)) {
-                                            storeParentPomProperty(getResolutionResult().getParent(), propertyName, newerVersion);
+                    // A dependency that is a module in this build has no released version to upgrade to.
+                    if (isExternalDependency(accumulator, d) && tag.getChild("version").isPresent()) {
+                        String requestedVersion = d.getRequested().getVersion();
+                        if (isProperty(requestedVersion)) {
+                            String propertyName = requestedVersion.substring(2, requestedVersion.length() - 1);
+                            if (!getResolutionResult().getPom().getRequested().getProperties().containsKey(propertyName)) {
+                                Path declaringPom = findParentPomDeclaringProperty(getResolutionResult().getParent(), propertyName);
+                                if (declaringPom != null) {
+                                    try {
+                                        String newerVersion = MavenDependency.findNewerVersion(d.getGroupId(), d.getArtifactId(), d.getVersion(), getResolutionResult(), metadataFailures,
+                                                versionComparator, ctx);
+                                        if (newerVersion != null) {
+                                            accumulator.upgradeProperty(declaringPom, propertyName, newerVersion);
                                         }
+                                    } catch (MavenDownloadingException e) {
+                                        return e.warn(tag);
                                     }
                                 }
                             }
-                        } catch (MavenDownloadingException e) {
-                            return e.warn(tag);
                         }
                     }
                 }
                 return super.visitTag(tag, ctx);
             }
 
-            /**
-             * Recursively look for a parent POM that's still part of the sources, which contains the version property.
-             * If found, store the property in the accumulator, such that we can update that source file later.
-             * @param currentMavenResolutionResult the current Maven resolution result parent to search for the property
-             * @param propertyName the name of the property to update, if found in any the parent pom source file
-             * @param newerVersion the resolved newer version that any matching parent pom property should be updated to
-             */
-            private void storeParentPomProperty(@Nullable MavenResolutionResult currentMavenResolutionResult, String propertyName, String newerVersion) {
+            /// Recursively look for a parent POM that's still part of the sources, which declares the version property,
+            /// such that we can update that source file later.
+            private @Nullable Path findParentPomDeclaringProperty(@Nullable MavenResolutionResult currentMavenResolutionResult, String propertyName) {
                 if (currentMavenResolutionResult == null) {
-                    return; // No parent contained the property; might then be in the same source file, or an import BOM
+                    return null; // No parent contained the property; might then be in the same source file, or an import BOM
                 }
                 Pom pom = currentMavenResolutionResult.getPom().getRequested();
                 if (pom.getSourcePath() == null) {
-                    return; // Not a source file, so nothing to update
+                    return null; // Not a source file, so nothing to update
                 }
                 if (pom.getProperties().containsKey(propertyName)) {
-                    accumulator.upgradeProperty(pom.getSourcePath(), propertyName, newerVersion);
-                    return; // Property found, so no further searching is needed
+                    return pom.getSourcePath();
                 }
-                storeParentPomProperty(currentMavenResolutionResult.getParent(), propertyName, newerVersion);
+                return findParentPomDeclaringProperty(currentMavenResolutionResult.getParent(), propertyName);
             }
         };
 
@@ -302,7 +295,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                             String propertyValue = accumulator.pomProperties.get(new PomProperty(pomSourcePath, tag.getName()));
                             if (propertyValue != null) {
                                 Optional<String> value = tag.getValue();
-                                if (!value.isPresent() || !value.get().equals(propertyValue)) {
+                                // A module scanned against a stale parent model may record a version older than
+                                // what an earlier recipe in the same run already set.
+                                if (!value.isPresent() || isProperty(value.get()) ||
+                                    LATEST_RELEASE.compare(null, value.get(), propertyValue) < 0) {
                                     doAfterVisit(new ChangeTagValueVisitor<>(tag, propertyValue));
                                     maybeUpdateModel();
                                 }
@@ -342,10 +338,13 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         if (isManagedDependencyImportTag(groupId, artifactId)) {
                             TreeVisitor<Xml, ExecutionContext> upgradeManagedDependency = upgradeManagedDependency(tag, ctx, t);
                             if (upgradeManagedDependency != null) {
-                                doAfterVisit(new RemoveRedundantDependencyVersions(null, null, null, retainVersions).getVisitor());
+                                ResolvedPom pom = getResolutionResult().getPom();
+                                String bomGroupId = pom.getValue(t.getChildValue("groupId").orElse(groupId));
+                                String bomArtifactId = pom.getValue(t.getChildValue("artifactId").orElse(artifactId));
+                                doAfterVisit(RemoveRedundantDependencyVersions.versionsManagedByBom(bomGroupId, bomArtifactId, retainVersions));
                                 doAfterVisit(upgradeManagedDependency);
                                 maybeUpdateModel();
-                                doAfterVisit(new RemoveRedundantDependencyVersions(null, null, null, null).getVisitor());
+                                doAfterVisit(RemoveRedundantDependencyVersions.versionsManagedByBom(bomGroupId, bomArtifactId, null));
                             }
                         }
                     } catch (MavenDownloadingException e) {
@@ -362,7 +361,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 }
                 MavenResolutionResult mrr = getResolutionResult();
                 ResolvedPom pom = mrr.getPom();
-                boolean directVersionsPlanned = false;
+                boolean upgraded = false;
+                List<ResolvedManagedDependency> forModules = new ArrayList<>();
+                MavenDownloadingException failure = null;
                 for (ManagedDependency requested : pom.getRequested().getDependencyManagement()) {
                     if (!(requested instanceof ManagedDependency.Imported)) {
                         continue;
@@ -379,28 +380,32 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                             !Objects.equals(bomArtifact, oldBom.getArtifactId())) {
                             continue;
                         }
-                        String newerVersion = findNewerVersion(bomGroup, bomArtifact, oldBom.getVersion(), ctx);
-                        if (newerVersion != null) {
-                            // Plan against the old model before a version property's after-visitor can replace it.
-                            if (!directVersionsPlanned) {
-                                RetainVersions.plan(this, retainVersions).forEach(it -> doAfterVisit(it.getVisitor()));
-                                directVersionsPlanned = true;
-                            }
-                            if (!mrr.getModules().isEmpty()) {
-                                MavenPomDownloader downloader = new MavenPomDownloader(mrr.getProjectPoms(), ctx,
-                                        MavenExecutionContextView.view(ctx).effectiveSettings(mrr), mrr.getActiveProfiles());
-                                ResolvedPom newBom = downloader.download(new GroupArtifactVersion(bomGroup, bomArtifact, newerVersion),
-                                                null, pom, pom.getRepositories())
-                                        .resolve(emptyList(), downloader, ctx);
-                                for (ResolvedManagedDependency dependency : RetainVersions.planForModules(mrr, oldBom, newBom, retainVersions)) {
-                                    doAfterVisit(new AddManagedDependencyVisitor(dependency.getGroupId(), dependency.getArtifactId(),
-                                            requireNonNull(dependency.getVersion()), dependency.getScope() == null ? null :
-                                            dependency.getScope().toString().toLowerCase(), dependency.getType(), dependency.getClassifier(), null));
+                        // One BOM failing to download must not stop the others' versions being retained.
+                        try {
+                            String newerVersion = findNewerVersion(bomGroup, bomArtifact, oldBom.getVersion(), ctx);
+                            if (newerVersion != null) {
+                                upgraded = true;
+                                if (!mrr.getModules().isEmpty()) {
+                                    MavenPomDownloader downloader = new MavenPomDownloader(mrr.getProjectPoms(), ctx,
+                                            MavenExecutionContextView.view(ctx).effectiveSettings(mrr), mrr.getActiveProfiles());
+                                    ResolvedPom newBom = downloader.download(new GroupArtifactVersion(bomGroup, bomArtifact, newerVersion),
+                                                    null, pom, pom.getRepositories())
+                                            .resolve(emptyList(), downloader, ctx);
+                                    forModules.addAll(RetainVersions.planForModules(mrr, oldBom, newBom, retainVersions));
                                 }
                             }
+                        } catch (MavenDownloadingException e) {
+                            failure = e;
                         }
                         break;
                     }
+                }
+                if (upgraded) {
+                    // Plan against the old model before a version property's after-visitor can replace it.
+                    RetainVersions.plan(this, retainVersions, forModules).forEach(this::doAfterVisit);
+                }
+                if (failure != null) {
+                    throw failure;
                 }
             }
 

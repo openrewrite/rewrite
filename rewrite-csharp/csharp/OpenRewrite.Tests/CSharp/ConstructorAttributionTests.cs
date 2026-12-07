@@ -99,6 +99,35 @@ public class ConstructorAttributionTests
     }
 
     [Fact]
+    public async Task PrimaryConstructorBaseCallCarriesTheBaseConstructor()
+    {
+        const string source = """
+            class Base { protected Base(int x) { } }
+            class Derived(int x) : Base(x) { }
+            record BaseRec(int A);
+            record DerivedRec(int A, int B) : BaseRec(A);
+            """;
+        var refs = await Assemblies.Net90.ResolveAsync(LanguageNames.CSharp, CancellationToken.None);
+        var syntax = CSharpSyntaxTree.ParseText(source);
+        var compilation = CSharpCompilation.Create("BaseCalls", [syntax], refs,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+        var cu = new CSharpParser().Parse(source, semanticModel: compilation.GetSemanticModel(syntax));
+        Assert.Equal(source, new CSharpPrinter<object>().Print(cu));
+        var types = cu.Members.Select(m => Assert.IsType<ClassDeclaration>(m.Element)).ToList();
+
+        var baseConstructor = Assert.IsType<MethodDeclaration>(types[0].Body.Statements[0].Element).MethodType;
+        var baseCall = Assert.IsType<TypeWithArguments>(types[1].Extends!.Element);
+        Assert.NotNull(baseConstructor);
+        Assert.Same(baseConstructor, Assert.Single(baseCall.Markers.MarkerList.OfType<CalledMethod>()).MethodType);
+
+        var recordConstructor = Assert.IsType<MethodDeclaration>(types[2].Body.Statements[0].Element).MethodType;
+        var recordCall = Assert.IsType<TypeWithArguments>(types[3].Extends!.Element);
+        Assert.Equal(".ctor", recordConstructor!.Name);
+        Assert.Same(recordConstructor, Assert.Single(recordCall.Markers.MarkerList.OfType<CalledMethod>()).MethodType);
+    }
+
+    [Fact]
     public void WithoutSemanticModelDoesNotInventBindings()
     {
         const string source = "class C { C(ref Missing value) { } }";

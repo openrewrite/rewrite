@@ -2103,14 +2103,50 @@ class ChangePackageTest implements RewriteTest {
           xml(
             """
               <?xml version="1.0" encoding="UTF-8"?>
-              <beans xsi:schemaLocation="www.springframework.org/schema/beans">
+              <beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="www.springframework.org/schema/beans">
                 <bean id="abc" class="test.type.A"/>
               </beans>
               """,
             """
               <?xml version="1.0" encoding="UTF-8"?>
-              <beans xsi:schemaLocation="www.springframework.org/schema/beans">
+              <beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="www.springframework.org/schema/beans">
                 <bean id="abc" class="test.test.type.A"/>
+              </beans>
+              """
+          )
+        );
+    }
+
+    @Test
+    void changePackageInSpringXmlLeavesPomAndPropertyKeys() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("test.type", "test.test.type", true)),
+          xml(
+            """
+              <project>
+                <groupId>test.type</groupId>
+                <artifactId>app</artifactId>
+              </project>
+              """,
+            spec -> spec.path("pom.xml")
+          ),
+          xml(
+            """
+              <beans xmlns="http://www.springframework.org/schema/beans">
+                <bean class="test.type.A">
+                  <property name="delegate" value="test.type.B"/>
+                  <property name="messageKey" value="test.type.error.title"/>
+                  <property name="basename" value="test.type.Messages"/>
+                </bean>
+              </beans>
+              """,
+            """
+              <beans xmlns="http://www.springframework.org/schema/beans">
+                <bean class="test.test.type.A">
+                  <property name="delegate" value="test.test.type.B"/>
+                  <property name="messageKey" value="test.type.error.title"/>
+                  <property name="basename" value="test.type.Messages"/>
+                </bean>
               </beans>
               """
           )
@@ -2605,6 +2641,100 @@ class ChangePackageTest implements RewriteTest {
                   Other b;
               }
               """
+          )
+        );
+    }
+
+    @Test
+    void recursiveRenameToPackageNameThatIsAStringPrefix() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("com.acme.boot3", "com.acme.boot", true)),
+          java(
+            """
+              package com.acme.boot3.retry;
+              public class Retry {
+              }
+              """,
+            """
+              package com.acme.boot.retry;
+              public class Retry {
+              }
+              """
+          ),
+          java(
+            """
+              import com.acme.boot3.retry.Retry;
+              class A {
+                  Retry retry;
+              }
+              """,
+            """
+              import com.acme.boot.retry.Retry;
+              class A {
+                  Retry retry;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getTypesInUse().getTypesInUse())
+              .extracting(JavaType::toString)
+              .contains("com.acme.boot.retry.Retry")
+              .doesNotContain("com.acme.boot3.retry.Retry"))
+          )
+        );
+    }
+
+    @Test
+    void recursiveRenameKeepsSubpackageNamedLikeTheNewPackageTail() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("com.acme.boot3", "com.acme.boot", true)),
+          java(
+            """
+              package com.acme.boot3.boot;
+              public class Retry {
+              }
+              """,
+            """
+              package com.acme.boot.boot;
+              public class Retry {
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.findType("com.acme.boot.boot.Retry")).isNotEmpty())
+          )
+        );
+    }
+
+    @Test
+    void recursiveRenameToParentPackage() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("com.acme.boot.legacy", "com.acme.boot", true)),
+          java(
+            """
+              package com.acme.boot.legacy.retry;
+              public class Retry {
+              }
+              """,
+            """
+              package com.acme.boot.retry;
+              public class Retry {
+              }
+              """
+          ),
+          java(
+            """
+              import com.acme.boot.legacy.retry.Retry;
+              class A {
+                  Retry retry;
+              }
+              """,
+            """
+              import com.acme.boot.retry.Retry;
+              class A {
+                  Retry retry;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(cu.getTypesInUse().getTypesInUse())
+              .extracting(JavaType::toString)
+              .contains("com.acme.boot.retry.Retry")
+              .doesNotContain("com.acme.boot.legacy.retry.Retry"))
           )
         );
     }

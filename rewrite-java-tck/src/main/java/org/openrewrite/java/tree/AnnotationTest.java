@@ -15,6 +15,11 @@
  */
 package org.openrewrite.java.tree;
 
+import com.fasterxml.jackson.annotation.JsonAutoDetect;
+import com.fasterxml.jackson.databind.MapperFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.dataformat.smile.SmileFactory;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
@@ -26,11 +31,13 @@ import org.openrewrite.java.MinimumJava21;
 import org.openrewrite.java.service.AnnotationService;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.util.Collections.singletonList;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.openrewrite.java.Assertions.java;
@@ -331,10 +338,16 @@ class AnnotationTest implements RewriteTest {
                 AnnotationService service = cu.service(AnnotationService.class);
                 var field = (J.VariableDeclarations) cu.getClasses().get(0).getBody().getStatements().get(0);
                 assertThat(service.getAllAnnotations(new Cursor(null, field))).satisfiesExactly(
-                  leading -> assertThat(leading.getSimpleName()).isEqualTo("Leading")
+                  leading -> assertThat(leading.getSimpleName()).isEqualTo("Leading"),
+                  multi1 -> assertThat(multi1.getSimpleName()).isEqualTo("Multi1"),
+                  multi2 -> assertThat(multi2.getSimpleName()).isEqualTo("Multi2")
                 );
                 var fieldType = (J.ParameterizedType) field.getTypeExpression();
                 assertThat(fieldType).isNotNull();
+                assertThat(service.getAllAnnotations(new Cursor(null, fieldType))).satisfiesExactly(
+                  multi1 -> assertThat(multi1.getSimpleName()).isEqualTo("Multi1"),
+                  multi2 -> assertThat(multi2.getSimpleName()).isEqualTo("Multi2")
+                );
                 var annotatedType = (J.AnnotatedType) fieldType.getClazz();
                 assertThat(service.getAllAnnotations(new Cursor(null, annotatedType))).satisfiesExactly(
                   multi1 -> assertThat(multi1.getSimpleName()).isEqualTo("Multi1"),
@@ -536,6 +549,47 @@ class AnnotationTest implements RewriteTest {
         annotation = (JavaType.Annotation) mi.getMethodType().getAnnotations().get(0);
         assertEquals("java.lang.Deprecated", annotation.getType().getFullyQualifiedName());
         assertTrue(annotation.getValues().isEmpty());
+    }
+
+    @Test
+    void unpairedSurrogatesInAnnotationValuesAreEscaped() {
+        rewriteRun(
+          java(
+            """
+              @Ann(value = "a\\uD83Db", values = {"a\\uD83D", "\\uD83D\\uDE00"}, c = '\\uDE00')
+              class Test {
+              }
+
+              @interface Ann {
+                  String value();
+                  String[] values();
+                  char c();
+                  String d() default "\\uDE00\\uD83D";
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                var type = (JavaType.Class) cu.getClasses().get(0).getType();
+                var a = (JavaType.Annotation) type.getAnnotations().get(0);
+                assertThat(a.getValues()).extracting(JavaType.Annotation.ElementValue::getValue).containsExactly(
+                  "a\\ud83db",
+                  Arrays.asList("a\\ud83d", "😀"),
+                  "\\ude00"
+                );
+                assertThat(a.getMethods()).filteredOn(m -> "d".equals(m.getName()))
+                  .singleElement().extracting(JavaType.Method::getDefaultValue)
+                  .isEqualTo(singletonList("\\ude00\\ud83d"));
+
+                ObjectMapper smile = JsonMapper.builder(new SmileFactory())
+                  .configure(MapperFeature.PROPAGATE_TRANSIENT_MARKER, true)
+                  .build();
+                smile.setVisibility(smile.getSerializationConfig().getDefaultVisibilityChecker()
+                  .withGetterVisibility(JsonAutoDetect.Visibility.NONE)
+                  .withIsGetterVisibility(JsonAutoDetect.Visibility.NONE)
+                  .withFieldVisibility(JsonAutoDetect.Visibility.ANY));
+                assertThatCode(() -> smile.writeValueAsBytes(cu)).doesNotThrowAnyException();
+            })
+          )
+        );
     }
 
     @Test

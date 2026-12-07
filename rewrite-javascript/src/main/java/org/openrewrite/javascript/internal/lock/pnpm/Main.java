@@ -404,6 +404,17 @@ public final class Main {
             return current;
         }
         boolean underCorepack = inputs.getEnv() != null && inputs.getEnv().containsKey("COREPACK_ROOT");
+        if (!running().managesPackageManagerVersionsByDefault()) {
+            // before 9.7.0 a workspace's projects are read without package-manager-strict, which only warns
+            // (PnpmRelease#parsesThePackageManagerInGetConfig)
+            boolean strict = running().parsesThePackageManagerInGetConfig() ||
+                             options.getWorkspacePackagePatterns() == null;
+            if (!underCorepack && strict && Js.truthy(pm.getName()) && !"pnpm".equals(pm.getName())) {
+                throw new PnpmError("OTHER_PM_EXPECTED", "This project is configured to use " +
+                                                         Js.string(pm.getName()));
+            }
+            return current;
+        }
         EnvLockfile.OnDisk rootLockFile = lockFileOf(WORKSPACE_DIR);
         if ("pnpm".equals(pm.getName()) && "download".equals(pm.getOnFail()) && !underCorepack) {
             SwitchCliVersion.Switched switched = new SwitchCliVersion(envInstaller, stores, runs)

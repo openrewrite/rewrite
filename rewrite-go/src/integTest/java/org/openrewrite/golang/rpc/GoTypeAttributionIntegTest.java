@@ -26,6 +26,7 @@ import org.openrewrite.golang.GolangVisitor;
 import org.openrewrite.golang.marker.Builtin;
 import org.openrewrite.golang.tree.Go;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
@@ -71,6 +72,47 @@ class GoTypeAttributionIntegTest implements RewriteTest {
     public void defaults(RecipeSpec spec) {
         spec.typeValidationOptions(TypeValidation.builder()
                 .build());
+    }
+
+    @Test
+    void constantBindings() {
+        rewriteRun(
+                go(
+                        """
+                                package main
+                                const Answer = 42
+                                var x = true
+                                var y = Answer
+                                func f(true bool) { _ = true }
+                                """,
+                        spec -> spec.afterRecipe(cu -> {
+                            List<J.Identifier> booleans = new ArrayList<>();
+                            List<J.Identifier> constants = new ArrayList<>();
+                            new GolangVisitor<ExecutionContext>() {
+                                @Override
+                                public J visitIdentifier(J.Identifier identifier, ExecutionContext ctx) {
+                                    if ("true".equals(identifier.getSimpleName())) {
+                                        booleans.add(identifier);
+                                    }
+                                    if ("Answer".equals(identifier.getSimpleName())) {
+                                        constants.add(identifier);
+                                    }
+                                    return super.visitIdentifier(identifier, ctx);
+                                }
+                            }.visit(cu, new InMemoryExecutionContext());
+                            assertThat(booleans).hasSize(3);
+                            assertThat(booleans).allSatisfy(identifier ->
+                                    assertThat(identifier.getMarkers().findFirst(Builtin.class)).isEmpty());
+                            assertThat(booleans.get(0).getFieldType()).isNotNull();
+                            assertThat(TypeUtils.asFullyQualified(booleans.get(0).getFieldType().getOwner()))
+                                    .isNotNull().extracting(t -> t.getFullyQualifiedName()).isEqualTo("builtin");
+                            assertThat(constants).hasSize(2);
+                            assertThat(constants.get(0).getFieldType()).isNotNull();
+                            assertThat(constants.get(0).getFieldType().hasFlags(Flag.Final, Flag.Static)).isTrue();
+                            assertThat(constants.get(1).getFieldType()).isSameAs(constants.get(0).getFieldType());
+                        })
+                )
+        );
     }
 
     @Test
@@ -206,6 +248,42 @@ class GoTypeAttributionIntegTest implements RewriteTest {
 
                             assertThat(types.get(6)).as("(struct{ A int })(s)").isInstanceOfSatisfying(JavaType.Class.class,
                                     t -> assertThat(t.getMembers()).extracting(JavaType.Variable::getName).containsExactly("A"));
+                        })
+                )
+        );
+    }
+
+    @Test
+    void genericInstantiationIsParameterized() {
+        List<JavaType> types = new ArrayList<>();
+        rewriteRun(
+                go(
+                        """
+                                package main
+
+                                type Stack[T any] struct{ items []T }
+
+                                func f(s Stack[string]) {
+                                }
+                                """,
+                        spec -> spec.afterRecipe(cu -> {
+                            new JavaIsoVisitor<ExecutionContext>() {
+                                @Override
+                                public J.ParameterizedType visitParameterizedType(J.ParameterizedType type, ExecutionContext ctx) {
+                                    types.add(type.getType());
+                                    return super.visitParameterizedType(type, ctx);
+                                }
+                            }.visit(cu, new InMemoryExecutionContext());
+
+                            assertThat(types).singleElement().isInstanceOfSatisfying(JavaType.Parameterized.class, t -> {
+                                assertThat(t.getFullyQualifiedName()).isEqualTo("main.Stack");
+                                assertThat(t.getTypeParameters()).singleElement()
+                                        .extracting(TypeUtils::asFullyQualified)
+                                        .extracting(JavaType.FullyQualified::getFullyQualifiedName)
+                                        .isEqualTo("string");
+                                assertThat(t.getType().getTypeParameters()).singleElement()
+                                        .isInstanceOf(JavaType.GenericTypeVariable.class);
+                            });
                         })
                 )
         );
