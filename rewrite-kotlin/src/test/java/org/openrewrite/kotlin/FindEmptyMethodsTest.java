@@ -17,16 +17,61 @@ package org.openrewrite.kotlin;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.java.search.FindEmptyMethods;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.kotlin.Assertions.kotlin;
 
 class FindEmptyMethodsTest implements RewriteTest {
 
+    @Override
+    public void defaults(RecipeSpec spec) {
+        spec.recipe(new FindEmptyMethods(false));
+    }
+
+    @Test
+    void emptyPublicConstructor() {
+        rewriteRun(
+          kotlin(
+            """
+              class A {
+                  public constructor() {
+                  }
+              }
+              """,
+            """
+              class A {
+                  /*~~(Empty public no-argument constructor)~~>*/public constructor() {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void publicFunctionWithoutReturnTypeIsNotAConstructor() {
+        rewriteRun(
+          kotlin(
+            """
+              class A {
+                  public fun foo() {
+                  }
+              }
+              """,
+            """
+              class A {
+                  /*~~(Empty method)~~>*/public fun foo() {
+                  }
+              }
+              """
+          )
+        );
+    }
+
     @Test
     void topLevelFunction() {
         rewriteRun(
-          spec -> spec.recipe(new FindEmptyMethods(false)),
           kotlin(
             """
               fun greet() {

@@ -25,6 +25,7 @@ import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Statement;
 import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.marker.SearchResult;
@@ -72,13 +73,15 @@ public class FindEmptyMethods extends Recipe {
                 if (isEmptyMethod(method)) {
                     method = SearchResult.found(method, "Empty method");
                 } else if (method.isConstructor() && declaringClassHasEmptyConstructor()) {
-                    method = SearchResult.found(method, "Empty public no-argument constructor");
+                    JavaType.Method type = method.getMethodType();
+                    method = SearchResult.found(method, type != null && !type.isConstructor() ?
+                            "Empty method" : "Empty public no-argument constructor");
                 }
                 return super.visitMethodDeclaration(method, ctx);
             }
 
             // Only the class declaring this constructor counts, not one it is nested in. A Groovy or Kotlin
-            // function outside any class has no return type either, so it looks like a constructor with no class.
+            // function without a declared return type also passes `isConstructor()`, inside a class or outside one.
             private boolean declaringClassHasEmptyConstructor() {
                 for (Cursor c = getCursor().getParent(); c != null; c = c.getParent()) {
                     if (c.getValue() instanceof J.ClassDeclaration) {

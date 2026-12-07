@@ -30,6 +30,46 @@ class FindEmptyMethodsTest implements RewriteTest {
     }
 
     @Test
+    void emptyPublicConstructor() {
+        rewriteRun(
+          groovy(
+            """
+              class A {
+                  public A() {
+                  }
+              }
+              """,
+            """
+              class A {
+                  /*~~(Empty public no-argument constructor)~~>*/public A() {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void publicDefMethodIsNotAConstructor() {
+        rewriteRun(
+          groovy(
+            """
+              class A {
+                  public def foo() {
+                  }
+              }
+              """,
+            """
+              class A {
+                  /*~~(Empty method)~~>*/public def foo() {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void scriptMethodOutsideClass() {
         rewriteRun(
           groovy(
