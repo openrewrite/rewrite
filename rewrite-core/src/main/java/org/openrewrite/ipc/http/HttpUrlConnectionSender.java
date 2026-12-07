@@ -54,9 +54,9 @@ public class HttpUrlConnectionSender implements HttpSender {
 
     private HttpUrlConnectionSender(Duration connectTimeout, Duration readTimeout,
                                     @Nullable ProxySelector proxySelector) {
-        this.proxySelector = proxySelector;
         this.connectTimeoutMs = (int) connectTimeout.toMillis();
         this.readTimeoutMs = (int) readTimeout.toMillis();
+        this.proxySelector = proxySelector;
     }
 
     /**
