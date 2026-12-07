@@ -82,7 +82,7 @@ class XmlPrinter extends XmlVisitor<PrintOutputCapture> {
     protected async visitAttribute(attribute: Xml.Attribute, p: PrintOutputCapture): Promise<Xml | undefined> {
         this.beforeSyntax(attribute, p);
         p.append(attribute.key.prefix).append(attribute.key.name);
-        if (!hasMarker(attribute, Xml.MarkersKind.HtmlBooleanAttribute)) {
+        if (!hasMarker(attribute, Xml.MarkersKind.ImplicitTrue) || attribute.value.value !== "true") {
             p.append(attribute.beforeEquals).append("=");
             await this.visit(attribute.value, p);
         }

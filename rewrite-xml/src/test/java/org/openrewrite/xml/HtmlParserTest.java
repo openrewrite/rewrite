@@ -107,14 +107,14 @@ class HtmlParserTest implements RewriteTest {
     }
 
     @Test
-    void booleanAttributeIsAnAttributeWithAnEmptyValue() {
+    void booleanAttributeReadsAsTrue() {
         rewriteRun(
           html(
             "<input checked name=q>",
             spec -> spec.afterRecipe(doc -> {
                 List<Xml.Attribute> attributes = doc.getRoot().getAttributes();
                 assertThat(attributes).extracting(Xml.Attribute::getKeyAsString).containsExactly("checked", "name");
-                assertThat(attributes).extracting(Xml.Attribute::getValueAsString).containsExactly("", "q");
+                assertThat(attributes).extracting(Xml.Attribute::getValueAsString).containsExactly("true", "q");
             })
           )
         );

@@ -26,9 +26,9 @@ import org.openrewrite.internal.StringUtils;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.xml.internal.grammar.XMLParser;
 import org.openrewrite.xml.internal.grammar.XMLParserBaseVisitor;
-import org.openrewrite.xml.marker.HtmlVoidElement;
-import org.openrewrite.xml.marker.HtmlBooleanAttribute;
 import org.openrewrite.xml.marker.HtmlImpliedClose;
+import org.openrewrite.xml.marker.HtmlVoidElement;
+import org.openrewrite.xml.marker.ImplicitTrue;
 import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Misc;
 import org.openrewrite.xml.tree.Xml;
@@ -540,11 +540,10 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
             Xml.Ident key = convert(c.Name(), (t, p) -> new Xml.Ident(randomId(), p, Markers.EMPTY, t.getText()));
 
             if (booleanAttribute) {
-                // HTML allows an attribute without a value, such as `disabled`. Its value is an empty placeholder.
                 Xml.Attribute.Value value = new Xml.Attribute.Value(randomId(), "", Markers.EMPTY,
-                        Xml.Attribute.Value.Quote.Double, "");
+                        Xml.Attribute.Value.Quote.Double, "true");
                 return new Xml.Attribute(randomId(), prefix,
-                        Markers.build(singletonList(new HtmlBooleanAttribute(randomId()))), key, "", value);
+                        Markers.build(singletonList(new ImplicitTrue(randomId()))), key, "", value);
             }
 
             String beforeEquals = convert(c.EQUALS(), (e, p) -> p);

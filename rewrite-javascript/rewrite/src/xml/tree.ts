@@ -59,9 +59,10 @@ export namespace Xml {
          */
         HtmlImpliedClose: "org.openrewrite.xml.marker.HtmlImpliedClose",
         /**
-         * An HTML attribute written without a value, such as `disabled`, which prints neither `=` nor its empty value.
+         * An HTML attribute written without a value, such as `disabled`. Its value reads as `"true"`, but neither
+         * that value nor the `=` before it is printed.
          */
-        HtmlBooleanAttribute: "org.openrewrite.xml.marker.HtmlBooleanAttribute",
+        ImplicitTrue: "org.openrewrite.xml.marker.ImplicitTrue",
     } as const;
 
     /**
@@ -372,8 +373,8 @@ export function withAttributeValue(tag: Xml.Tag, key: string, value: string): Xm
     const attributes = [...tag.attributes];
     attributes[index] = {
         ...attribute,
-        markers: escaped !== "" && hasMarker(attribute, Xml.MarkersKind.HtmlBooleanAttribute) ?
-            withoutMarker(attribute.markers, Xml.MarkersKind.HtmlBooleanAttribute) : attribute.markers,
+        markers: escaped !== "true" && hasMarker(attribute, Xml.MarkersKind.ImplicitTrue) ?
+            withoutMarker(attribute.markers, Xml.MarkersKind.ImplicitTrue) : attribute.markers,
         value: {
             ...attribute.value,
             quote: attribute.value.quote === "None" && !UNQUOTABLE.test(escaped) ? "Double" : attribute.value.quote,

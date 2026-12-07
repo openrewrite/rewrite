@@ -37,8 +37,8 @@ import org.openrewrite.xml.internal.WithPrefix;
 import org.openrewrite.xml.internal.XmlPrinter;
 import org.openrewrite.xml.internal.XmlTreeShapeValidationService;
 import org.openrewrite.xml.internal.XmlWhitespaceValidationService;
-import org.openrewrite.xml.marker.HtmlBooleanAttribute;
 import org.openrewrite.xml.marker.HtmlImpliedClose;
+import org.openrewrite.xml.marker.ImplicitTrue;
 import org.openrewrite.xml.service.XmlCommentService;
 
 import java.lang.ref.SoftReference;
@@ -659,8 +659,8 @@ public interface Xml extends Tree {
             if (this.value == value) {
                 return this;
             }
-            Markers m = markers != null && value != null && value.getValue() != null && !value.getValue().isEmpty() ?
-                    markers.removeByType(HtmlBooleanAttribute.class) : markers;
+            Markers m = markers != null && (value == null || !"true".equals(value.getValue())) ?
+                    markers.removeByType(ImplicitTrue.class) : markers;
             return new Attribute(id, prefixUnsafe, m, key, beforeEquals, value);
         }
 

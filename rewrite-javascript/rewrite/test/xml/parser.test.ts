@@ -251,7 +251,7 @@ describe("XML parsing", () => {
 
     test("the markers of an HTML tree the Java parser built print the way the source was written", async () => {
         // given
-        const document = await parseDocument(`<ul><li class="main">one</li><li>two</li><input disabled="" name="a"/></ul>`);
+        const document = await parseDocument(`<ul><li class="main">one</li><li>two</li><input disabled="true" name="a"/></ul>`);
         const marked = (x: Xml.Tag | Xml.Attribute | Xml.AttributeValue, kind: string) =>
             ({...x, markers: {...x.markers, markers: [...x.markers.markers, {kind, id: randomId()}]}});
         const [first, second, input] = getChildren(document.root!);
@@ -259,7 +259,7 @@ describe("XML parsing", () => {
         items[0] = {...items[0], attributes: [{...items[0].attributes[0],
             value: {...items[0].attributes[0].value, quote: "None"}}]};
         const unquoted = {...input.attributes[1], value: {...input.attributes[1].value, quote: "None"}} as Xml.Attribute;
-        const boolean = marked(input.attributes[0], Xml.MarkersKind.HtmlBooleanAttribute) as Xml.Attribute;
+        const boolean = marked(input.attributes[0], Xml.MarkersKind.ImplicitTrue) as Xml.Attribute;
 
         // when
         const printed = await TreePrinters.print({...document, root: {...document.root!,
@@ -271,12 +271,12 @@ describe("XML parsing", () => {
 
     test("a value that no longer fits the HTML way it was written is written the XML way", async () => {
         // given
-        const document = await parseDocument(`<input disabled="" class="main"/>`);
+        const document = await parseDocument(`<input disabled="true" class="main"/>`);
         const marked = (x: Xml.Attribute | Xml.AttributeValue, kind: string) =>
             ({...x, markers: {...x.markers, markers: [...x.markers.markers, {kind, id: randomId()}]}});
         const [disabled, cls] = document.root!.attributes;
         const input = {...document.root!, attributes: [
-            marked(disabled, Xml.MarkersKind.HtmlBooleanAttribute) as Xml.Attribute,
+            marked(disabled, Xml.MarkersKind.ImplicitTrue) as Xml.Attribute,
             {...cls, value: {...cls.value, quote: "None"}} as Xml.Attribute
         ]};
 

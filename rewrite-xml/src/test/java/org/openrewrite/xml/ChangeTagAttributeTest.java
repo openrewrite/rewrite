@@ -185,6 +185,17 @@ class ChangeTagAttributeTest implements RewriteTest {
     }
 
     @Test
+    void htmlBooleanAttributeMatchesTrue() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagAttribute("//input", "disabled", "false", "true", null)),
+          html(
+            "<form><input disabled name=q></form>",
+            "<form><input disabled=\"false\" name=q></form>"
+          )
+        );
+    }
+
+    @Test
     void htmlUnquotedValueStaysUnquotedWhenItCan() {
         rewriteRun(
           spec -> spec.recipe(new ChangeTagAttribute("//div", "class", "sidebar", null, null)),

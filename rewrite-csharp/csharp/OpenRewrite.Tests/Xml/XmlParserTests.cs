@@ -39,13 +39,13 @@ public class XmlParserTests
     [Fact]
     public void HtmlMarkersOfAJavaParsedTreePrintTheWayTheSourceWasWritten()
     {
-        var document = _parser.Parse("<ul><li class=\"main\">one</li><li>two</li><input disabled=\"\" name=\"a b\"/><br/></ul>");
+        var document = _parser.Parse("<ul><li class=\"main\">one</li><li>two</li><input disabled=\"true\" name=\"a b\"/><br/></ul>");
         var children = document.Root.ContentList!.Cast<Tag>().ToList();
         var first = Marked(children[0], "HtmlImpliedClose").WithClosingTag(null);
         first = first.WithAttributes([first.Attributes[0].WithVal(first.Attributes[0].Val.WithQuoteStyle(OpenRewrite.Xml.Attribute.Value.Quote.None))]);
         var second = Marked(children[1], "HtmlImpliedClose").WithClosingTag(null);
         var input = children[2].WithAttributes([
-            Marked(children[2].Attributes[0], "HtmlBooleanAttribute"),
+            Marked(children[2].Attributes[0], "ImplicitTrue"),
             children[2].Attributes[1].WithVal(children[2].Attributes[1].Val.WithQuoteStyle(OpenRewrite.Xml.Attribute.Value.Quote.None))
         ]);
         var br = Marked(children[3], "HtmlVoidElement");

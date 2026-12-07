@@ -19,9 +19,9 @@ import org.openrewrite.Cursor;
 import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.marker.Marker;
 import org.openrewrite.xml.XmlVisitor;
-import org.openrewrite.xml.marker.HtmlBooleanAttribute;
 import org.openrewrite.xml.marker.HtmlImpliedClose;
 import org.openrewrite.xml.marker.HtmlVoidElement;
+import org.openrewrite.xml.marker.ImplicitTrue;
 import org.openrewrite.xml.tree.Xml;
 
 import java.util.function.UnaryOperator;
@@ -105,7 +105,8 @@ public class XmlPrinter<P> extends XmlVisitor<PrintOutputCapture<P>> {
         beforeSyntax(attribute, p);
         p.append(attribute.getKey().getPrefix())
                 .append(attribute.getKeyAsString());
-        if (!attribute.getMarkers().findFirst(HtmlBooleanAttribute.class).isPresent()) {
+        if (!attribute.getMarkers().findFirst(ImplicitTrue.class).isPresent() ||
+            !"true".equals(attribute.getValueAsString())) {
             p.append(attribute.getBeforeEquals())
                     .append('=');
             visit(attribute.getValue(), p);

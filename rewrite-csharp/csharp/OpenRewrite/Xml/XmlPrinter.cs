@@ -27,7 +27,7 @@ public class XmlPrinter<P> : XmlVisitor<PrintOutputCapture<P>>
     // The HTML markers of a Java-parsed tree, which have no type here and arrive as UnknownMarker
     private const string HtmlVoidElement = "org.openrewrite.xml.marker.HtmlVoidElement";
     private const string HtmlImpliedClose = "org.openrewrite.xml.marker.HtmlImpliedClose";
-    private const string HtmlBooleanAttribute = "org.openrewrite.xml.marker.HtmlBooleanAttribute";
+    private const string ImplicitTrue = "org.openrewrite.xml.marker.ImplicitTrue";
 
     // What the Java HTML lexer reads back as an unquoted attribute value
     private static readonly Regex UnquotedAttributeValue = new("\\A[^\"'=< \t\n\r\f>][^ \t\n\r\f>]*\\z");
@@ -116,7 +116,7 @@ public class XmlPrinter<P> : XmlVisitor<PrintOutputCapture<P>>
     {
         BeforeSyntax(attribute, p);
         p.Append(attribute.Key.Prefix).Append(attribute.Key.Name);
-        if (!HasMarker(attribute.Markers, HtmlBooleanAttribute) || attribute.Val.Val != "")
+        if (!HasMarker(attribute.Markers, ImplicitTrue) || attribute.Val.Val != "true")
         {
             p.Append(attribute.BeforeEquals).Append('=');
             Visit(attribute.Val, p);
