@@ -42,6 +42,14 @@ class Pnpm9Test {
      * ({@link #anAliasAnswersEveryQuestionAsItsRecording}).
      */
     private static final Map<String, String> RECORDED_AS = Map.ofEntries(
+      // v9.12.0..v9.12.2: cycles of workspace projects in a filtered lock (headless only), messages
+      Map.entry("9.12.1", "9.12.0"), Map.entry("9.12.2", "9.12.0"),
+      // v9.12.3..v9.13.0: a leaf's shared tree node, the parents of a missing peer (messages), the self-managed
+      // switch (refused), reporting
+      Map.entry("9.13.0", "9.12.3"),
+      // v9.13.2..v9.15.0: another package manager under managed versions (refused), tarball URLs (refused), reporting
+      Map.entry("9.13.2", "9.15.0"), Map.entry("9.14.0", "9.15.0"), Map.entry("9.14.1", "9.15.0"),
+      Map.entry("9.14.2", "9.15.0"), Map.entry("9.14.3", "9.15.0"), Map.entry("9.14.4", "9.15.0"),
       // v9.15.1..v9.15.9: update --latest, catalogs of a filtered install (refused), semver 7.7.0 and fast-glob 3.3.3
       // (alike for the lock), a packageManager version that is not clean under manage-package-manager-versions
       // (refused), reporting
@@ -96,6 +104,10 @@ class Pnpm9Test {
 
     @Test
     void anAliasAnswersEveryQuestionAsItsRecording() {
+        assertThat(Pnpm10Test.questionsTellingApart("9.12.2", "9.12.3"))
+          .containsExactly("readsAPackageManagerWithoutAVersion");
+        assertThat(Pnpm10Test.questionsTellingApart("9.13.0", "9.13.2"))
+          .containsExactly("findsPeerCyclesAmongAliases");
         assertThat(Pnpm10Test.questionsTellingApart("9.15.0", "9.15.1"))
           .containsExactly("leavesOutAPackageAsItsOwnPeer");
         for (Map.Entry<String, String> alias : RECORDED_AS.entrySet()) {
@@ -108,7 +120,7 @@ class Pnpm9Test {
         for (String version : pnpm9Releases().collect(Collectors.toList())) {
             assertThat(PnpmReleases.runs(version)).hasToString(version);
         }
-        for (String version : new String[]{"9.0.0", "9.14.4", "^9.0.0"}) {
+        for (String version : new String[]{"9.0.0", "9.11.0", "9.13.1", "^9.0.0"}) {
             assertThatThrownBy(() -> PnpmReleases.installs(version)).isInstanceOf(CannotKnow.class);
         }
     }
@@ -180,6 +192,26 @@ class Pnpm9Test {
     @ValueSource(strings = {"9.15.0", "9.15.9", "10.0.0"})
     void aProjectPeerThatIsNoRange(String version) {
         PnpmRecording.assertRecorded("pnpm9/project-peer-not-a-range", version);
+    }
+
+    /**
+     * A packageManager that names no version, as pnpm read it: from 9.12.3 (pnpm/pnpm#8697) a name; before, a
+     * TypeError that fails every command.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.12.0", "9.12.2", "9.12.3", "9.15.9"})
+    void aPackageManagerWithoutAVersion(String version) {
+        PnpmRecording.assertRecorded("pnpm9/package-manager-without-version", version);
+    }
+
+    /**
+     * A cycle of peers below a dependency, which pnpm cut alike whether it found its cycles among dependency tree
+     * nodes (before 9.13.1, pnpm/pnpm#8755) or aliases (from 9.13.2, pnpm/pnpm#8760).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.12.0", "9.12.3", "9.13.0", "9.13.2", "9.15.9"})
+    void aCycleOfPeers(String version) {
+        PnpmRecording.assertRecorded("pnpm9/peer-cycle", version);
     }
 
     /**

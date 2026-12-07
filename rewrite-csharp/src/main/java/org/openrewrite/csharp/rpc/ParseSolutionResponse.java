@@ -28,6 +28,7 @@ import java.util.List;
 class ParseSolutionResponse {
     private List<Item> items = new ArrayList<>();
     private long restoreTimeMs;
+    private @Nullable String next;
 
     public List<Item> getItems() {
         return items;
@@ -43,6 +44,18 @@ class ParseSolutionResponse {
 
     public void setRestoreTimeMs(long restoreTimeMs) {
         this.restoreTimeMs = restoreTimeMs;
+    }
+
+    /**
+     * The parse to ask {@link ParseSolutionNext} for more files of, or null when this response ends it, as every
+     * response of a server that predates streaming does.
+     */
+    public @Nullable String getNext() {
+        return next;
+    }
+
+    public void setNext(@Nullable String next) {
+        this.next = next;
     }
 
     /**

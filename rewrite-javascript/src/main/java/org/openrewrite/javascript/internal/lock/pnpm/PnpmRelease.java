@@ -170,6 +170,15 @@ public final class PnpmRelease {
     }
 
     /**
+     * getConfig reads a {@code packageManager} without an {@code @} as a name without a version from 9.12.3
+     * (pnpm/pnpm#8697); before, parsePackageManager reads the version after an {@code @} that is not there, and every
+     * command fails with a TypeError.
+     */
+    boolean readsAPackageManagerWithoutAVersion() {
+        return atLeast(9, 12, 3);
+    }
+
+    /**
      * A package's own name is no peer of it from 9.15.1 (pnpm/pnpm#8892); before, a package that names itself among
      * its peerDependencies keeps that peer, which its lock entry lists and its snapshot resolves to itself.
      */
@@ -404,6 +413,15 @@ public final class PnpmRelease {
      */
     boolean findsPeerCyclesUnderTheNameOfAnAlias() {
         return atLeast(10, 12, 4);
+    }
+
+    /**
+     * resolvePeersOfChildren finds the cycles of peers among the children's names from 9.13.1 (pnpm/pnpm#8755), and
+     * among their aliases from 9.13.2 (pnpm/pnpm#8760); before, among their dependency tree nodes, so that a cycle
+     * between two nodes and one between two aliases may cut other peers. The port has no 9.13.1 form.
+     */
+    boolean findsPeerCyclesAmongAliases() {
+        return atLeast(9, 13, 1);
     }
 
     /**

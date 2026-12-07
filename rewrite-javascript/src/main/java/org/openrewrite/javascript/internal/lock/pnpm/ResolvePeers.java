@@ -405,12 +405,19 @@ final class ResolvePeers {
         final Map<String, NodeId> resolvedPeers;
         final Map<String, MissingPeerInfo> missingPeers;
         final @Nullable Consumer<List<List<String>>> calculateDepPath;
+        final List<PendingPeer> pendingPeers;
 
         NodeResolution(Map<String, NodeId> resolvedPeers, Map<String, MissingPeerInfo> missingPeers,
                        @Nullable Consumer<List<List<String>>> calculateDepPath) {
+            this(resolvedPeers, missingPeers, calculateDepPath, Collections.emptyList());
+        }
+
+        NodeResolution(Map<String, NodeId> resolvedPeers, Map<String, MissingPeerInfo> missingPeers,
+                       @Nullable Consumer<List<List<String>>> calculateDepPath, List<PendingPeer> pendingPeers) {
             this.resolvedPeers = resolvedPeers;
             this.missingPeers = missingPeers;
             this.calculateDepPath = calculateDepPath;
+            this.pendingPeers = pendingPeers;
         }
     }
 
@@ -1023,11 +1030,11 @@ final class ResolvePeers {
                 allResolvedPeers, missingPeersOfChildren, resolvedPeers, children, isPure);
 
         Consumer<List<List<String>>> calculateDepPathIfNeeded = null;
+        List<PendingPeer> pendingPeers = new ArrayList<>();
         if (allResolvedPeers.isEmpty()) {
             addDepPathToGraph.accept(pkgIdWithPatchHash);
         } else {
             List<DepPath.PeerId> peerIds = new ArrayList<>();
-            List<PendingPeer> pendingPeers = new ArrayList<>();
             for (Map.Entry<String, NodeId> peer : allResolvedPeers.entrySet()) {
                 DepPath.PeerId peerId = peerNodeIdToPeerId(peer.getKey(), peer.getValue(), ctx);
                 if (peerId != null) {
@@ -1045,7 +1052,7 @@ final class ResolvePeers {
                         peerIds, pendingPeers, cycles, addDepPathToGraph);
             }
         }
-        return new NodeResolution(allResolvedPeers, allMissingPeers, calculateDepPathIfNeeded);
+        return new NodeResolution(allResolvedPeers, allMissingPeers, calculateDepPathIfNeeded, pendingPeers);
     }
 
     private static void calculateDepPath(Ctx ctx, NodeId nodeId, String currentAlias, String pkgIdWithPatchHash,
@@ -1401,6 +1408,9 @@ final class ResolvePeers {
         Map<String, List<String>> graph = new LinkedHashMap<>();
         Map<String, List<String>> aliasGraph = ctx.release.findsPeerCyclesUnderTheNameOfAnAlias() ? null :
                 new LinkedHashMap<>();
+        // before 9.13.1 the cycles are among the children's nodes (PnpmRelease#findsPeerCyclesAmongAliases)
+        Map<String, List<String>> nodeGraph = ctx.release.findsPeerCyclesAmongAliases() ? null : new LinkedHashMap<>();
+        Map<NodeId, List<PendingPeer>> pendingPeersOf = new LinkedHashMap<>();
         Map<String, ParentPkgInfo> parentDepPaths = new LinkedHashMap<>();
         for (Map.Entry<String, ParentRef> entry : parentPkgs.entrySet()) {
             if (!ctx.allPeerDepNames.contains(entry.getKey())) {
@@ -1428,6 +1438,14 @@ final class ResolvePeers {
             ctx.drain();
             if (resolution.calculateDepPath != null) {
                 calculateDepPaths.add(resolution.calculateDepPath);
+                pendingPeersOf.put(childNodeId, resolution.pendingPeers);
+            }
+            if (nodeGraph != null) {
+                List<String> nodeEdges = new ArrayList<>();
+                for (NodeId peerNodeId : resolution.resolvedPeers.values()) {
+                    nodeEdges.add(peerNodeId.toString());
+                }
+                addEdgesToGraph(nodeGraph, childNodeId.toString(), nodeEdges);
             }
             List<String> edges = new ArrayList<>();
             for (Map.Entry<String, NodeId> peer : resolution.resolvedPeers.entrySet()) {
@@ -1450,6 +1468,17 @@ final class ResolvePeers {
                 throw new CannotKnow("the lock pnpm writes where a cycle of peers runs through an npm alias's " +
                                      "package name, whose dependency paths pnpm before 10.12.4 waits for forever");
             }
+            if (nodeGraph != null) {
+                List<List<String>> nodeCycles = GraphCycles.cycles(nodeGraph);
+                for (Map.Entry<NodeId, List<PendingPeer>> pending : pendingPeersOf.entrySet()) {
+                    if (!cyclicPeers(pending.getValue(), cycles, aliasByNodeId.get(pending.getKey()), false)
+                            .equals(cyclicPeers(pending.getValue(), nodeCycles, pending.getKey().toString(), true))) {
+                        throw new CannotKnow("the lock pnpm before 9.13.1 writes where a cycle of peers between " +
+                                             "dependency tree nodes is not one between their aliases, whose " +
+                                             "dependency paths it may wait for forever");
+                    }
+                }
+            }
             for (Consumer<List<List<String>>> calculateDepPath : calculateDepPaths) {
                 calculateDepPath.accept(cycles);
             }
@@ -1461,6 +1490,25 @@ final class ResolvePeers {
             }
         }
         return new PeersResolution(unknownResolvedPeersOfChildren, allMissingPeers);
+    }
+
+    // the pending peers calculateDepPath takes as cyclic for the node or alias {@code key}: those whose alias, or
+    // node id byNodeId, is in a cycle with it
+    private static Set<PendingPeer> cyclicPeers(List<PendingPeer> pendingPeers, List<List<String>> cycles, String key,
+                                                boolean byNodeId) {
+        Set<String> cyclic = new HashSet<>();
+        for (List<String> cycle : cycles) {
+            if (cycle.contains(key)) {
+                cyclic.addAll(cycle);
+            }
+        }
+        Set<PendingPeer> peers = new LinkedHashSet<>();
+        for (PendingPeer peer : pendingPeers) {
+            if (cyclic.contains(byNodeId ? peer.getNodeId().toString() : peer.getAlias())) {
+                peers.add(peer);
+            }
+        }
+        return peers;
     }
 
     private static void addEdgesToGraph(Map<String, List<String>> graph, String pkgName, List<String> edges) {

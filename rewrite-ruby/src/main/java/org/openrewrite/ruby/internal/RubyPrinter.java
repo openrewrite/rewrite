@@ -85,6 +85,7 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
             appendHeredocBody(requireNonNull(openHeredocs.poll()), p);
         }
         visit(compilationUnit.getDataSection(), p);
+        compilationUnit.getMarkers().findFirst(EndOfSource.class).ifPresent(end -> p.append(end.getText()));
         return compilationUnit;
     }
 
@@ -1245,7 +1246,7 @@ public class RubyPrinter<P> extends RubyVisitor<PrintOutputCapture<P>> {
                 if (lambda.getParameters().isParenthesized()) {
                     p.append("(");
                 }
-                List<JRightPadded<J>> params = lambda.getParameters().getPadding().getParams();
+                List<JRightPadded<J>> params = lambda.getParameters().getPadding().getParameters();
                 for (int i = 0; i < params.size(); i++) {
                     JRightPadded<J> param = params.get(i);
                     visit(param.getElement(), p);

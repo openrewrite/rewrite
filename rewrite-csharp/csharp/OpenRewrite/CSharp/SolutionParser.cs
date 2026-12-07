@@ -715,28 +715,129 @@ public class SolutionParser
         bool requirePrintEqualsInput = true)
     {
         LastOversizePaths.Clear();
-        var projectName = Path.GetFileNameWithoutExtension(projectPath);
-        Log.Debug("ParseProject: starting {ProjectName}", projectName);
+        var project = FindProject(solution, projectPath);
+        return ParseDocuments(project, UserDocuments(project, rootDir), projectPath, rootDir, requirePrintEqualsInput,
+            LastOversizePaths).ToList();
+    }
 
-        var project = solution.Projects
+    /// <summary>
+    /// What a parse of the loaded solution emits, in the order it is emitted: the project files, then the source
+    /// files of each project MSBuild evaluated, then those of the projects it could not evaluate, recovered from disk.
+    /// It is decided before any file is parsed, so that the project files, which carry the resolved packages, can
+    /// be handed over first.
+    /// </summary>
+    public sealed class SolutionPlan
+    {
+        /// <summary>The project files to emit, in order.</summary>
+        public List<string> ProjectFiles { get; } = new();
+
+        /// <summary>The projects whose source files to parse, in order.</summary>
+        public List<PlannedProject> Projects { get; } = new();
+    }
+
+    /// <summary>
+    /// A project whose source files a parse emits: the documents of the variant MSBuild evaluated, or the files
+    /// recovered from disk when it could not evaluate the project, with the reason it gave.
+    /// </summary>
+    public sealed record PlannedProject(
+        string ProjectPath,
+        ProjectId? Variant,
+        IReadOnlyList<DocumentId> Documents,
+        IReadOnlyList<string> RecoveredFiles,
+        string? UnevaluatedReason);
+
+    public SolutionPlan Plan(Solution solution, string rootDir)
+    {
+        var plan = new SolutionPlan();
+        var seenProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var projectFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var projectsWithSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Repository-relative paths already emitted, so a project recovered from disk after an MSBuild evaluation
+        // failure does not emit a file another project already contributed.
+        var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddProjectFile(string projectPath)
+        {
+            if (projectFiles.Add(Path.GetFullPath(projectPath)))
+                plan.ProjectFiles.Add(projectPath);
+        }
+
+        foreach (var loaded in solution.Projects.Where(p => p.FilePath != null))
+        {
+            if (!seenProjects.Add(loaded.FilePath!))
+                continue;
+            var fullPath = Path.GetFullPath(loaded.FilePath!);
+            if (!_projectsNotParsed.Contains(fullPath))
+            {
+                var project = FindProject(solution, loaded.FilePath!);
+                var documents = UserDocuments(project, rootDir);
+                plan.Projects.Add(new PlannedProject(loaded.FilePath!, project.Id,
+                    documents.Select(d => d.Id).ToList(), [], null));
+                if (documents.Count > 0)
+                    projectsWithSources.Add(fullPath);
+                claimed.UnionWith(documents.Select(d => Path.GetRelativePath(rootDir, d.FilePath!)));
+            }
+            AddProjectFile(loaded.FilePath!);
+        }
+
+        // Projects MSBuild could not evaluate come back with no documents, which would silently drop every source
+        // file they own. Their sources are recovered straight off disk instead: syntax-only LSTs, but present.
+        foreach (var (projectPath, reason) in _unevaluatedProjects)
+        {
+            // A diagnostic can name a project that nonetheless evaluated far enough to yield its documents, and
+            // recovering from disk there would resurrect files the project deliberately excludes.
+            var fullPath = Path.GetFullPath(projectPath);
+            if (projectsWithSources.Contains(fullPath) || _projectsNotParsed.Contains(fullPath))
+                continue;
+            var files = RecoverableFiles(projectPath, rootDir, claimed);
+            if (files.Count == 0)
+                continue;
+            plan.Projects.Add(new PlannedProject(projectPath, null, [], files, reason));
+            claimed.UnionWith(files.Select(f => Path.GetRelativePath(rootDir, f)));
+            AddProjectFile(projectPath);
+        }
+        return plan;
+    }
+
+    /// <summary>
+    /// Parses one planned project a file at a time, as they are asked for, adding the paths of the files too large
+    /// to parse to <paramref name="oversizePaths"/>. It is compiled in a copy of <paramref name="solution"/>, so its
+    /// compilation goes with the copy rather than staying with <paramref name="solution"/> until it is let go.
+    /// </summary>
+    public IEnumerable<SourceFile> Parse(Solution solution, PlannedProject planned, string rootDir,
+        bool requirePrintEqualsInput, List<string> oversizePaths)
+    {
+        if (planned.Variant == null)
+        {
+            Log.Warning("MSBuild could not evaluate {ProjectPath}, so it contributed no source files: {Reason}. " +
+                        "Recovering {FileCount} source file(s) from disk without type attestation; " +
+                        "recipes that match on type will not see them",
+                planned.ProjectPath, planned.UnevaluatedReason, planned.RecoveredFiles.Count);
+            return ParseRecovered(planned.ProjectPath, rootDir, planned.RecoveredFiles, requirePrintEqualsInput,
+                oversizePaths);
+        }
+
+        var copyId = ProjectId.CreateNewId();
+        var copy = solution
+            .AddProject(ProjectInfo.Create(copyId, VersionStamp.Create(), "copy", "copy", LanguageNames.CSharp))
+            .RemoveProject(copyId);
+        var project = copy.GetProject(planned.Variant)!;
+        return ParseDocuments(project, planned.Documents.Select(id => project.GetDocument(id)!).ToList(),
+            planned.ProjectPath, rootDir, requirePrintEqualsInput, oversizePaths);
+    }
+
+    /// <summary>The variant of a project parsed: one MSBuild resolved references for, as other variants may lack them.</summary>
+    private Project FindProject(Solution solution, string projectPath) =>
+        solution.Projects
             .Where(p => string.Equals(p.FilePath, projectPath, StringComparison.OrdinalIgnoreCase) &&
                         !_unsupportedVariants.Contains(p.Id))
             .OrderByDescending(p => p.MetadataReferences.Any())
-            .FirstOrDefault();
+            .FirstOrDefault()
+        ?? throw new ArgumentException($"Project not found in solution: {projectPath}");
 
-        if (project == null)
-            throw new ArgumentException($"Project not found in solution: {projectPath}");
-
-        Compilation? compilation;
-        var compileSw = Stopwatch.StartNew();
-        Log.Debug(">> GetCompilation ({ProjectName})", projectName);
-        compilation = project.GetCompilationAsync().Result;
-        compileSw.Stop();
-        Log.Debug("<< GetCompilation ({ProjectName}) ({Elapsed})", projectName, compileSw.Elapsed);
-
-        // Get preprocessor symbols from all solution configurations
-        var configSymbolSets = GetConfigurationSymbolSets(solution, projectPath, _unsupportedVariants);
-
+    /// <summary>A project's own source files, without those outside it, generated or git-ignored.</summary>
+    private static List<Document> UserDocuments(Project project, string rootDir)
+    {
         var userDocs = project.Documents
             .Where(d => d.FilePath != null && IsUserSource(d, project))
             .ToList();
@@ -750,7 +851,26 @@ public class SolutionParser
             Log.Debug("ParseProject: excluded {ExcludedCount} git-ignored files", before - userDocs.Count);
         }
         Log.Debug("ParseProject: {ProjectName} has {UserDocCount} user source files (of {TotalDocCount} total)",
-            projectName, userDocs.Count, project.Documents.Count());
+            Path.GetFileNameWithoutExtension(project.FilePath), userDocs.Count, project.Documents.Count());
+        return userDocs;
+    }
+
+    private IEnumerable<SourceFile> ParseDocuments(Project project, IReadOnlyList<Document> userDocs,
+        string projectPath, string rootDir, bool requirePrintEqualsInput, List<string> oversizePaths)
+    {
+        var projectName = Path.GetFileNameWithoutExtension(projectPath);
+        Log.Debug("ParseProject: starting {ProjectName}", projectName);
+        var solution = project.Solution;
+
+        Compilation? compilation;
+        var compileSw = Stopwatch.StartNew();
+        Log.Debug(">> GetCompilation ({ProjectName})", projectName);
+        compilation = project.GetCompilationAsync().Result;
+        compileSw.Stop();
+        Log.Debug("<< GetCompilation ({ProjectName}) ({Elapsed})", projectName, compileSw.Elapsed);
+
+        // Get preprocessor symbols from all solution configurations
+        var configSymbolSets = GetConfigurationSymbolSets(solution, projectPath, _unsupportedVariants);
 
         var units = userDocs
             .Select(doc => new ParseUnit(
@@ -772,7 +892,7 @@ public class SolutionParser
             : frameworkProperties.TryGetValue("TargetFramework", out var singleTarget)
                 ? [singleTarget.Value.Trim()]
                 : frameworkProperties.TryGetValue("TargetFrameworkMoniker", out var legacyTarget)
-                    ? [NuGetFramework.Parse(legacyTarget.Value).GetShortFolderName()]
+                    ? FrameworkOfMoniker(legacyTarget.Value)
                     : Array.Empty<string>();
         var languageVersions = solution.Projects
             .Where(p => string.Equals(p.FilePath, projectPath, StringComparison.OrdinalIgnoreCase) &&
@@ -788,8 +908,20 @@ public class SolutionParser
             languageVersions.All(v => !string.IsNullOrEmpty(v.TargetFramework)) &&
             new HashSet<string>(frameworks, StringComparer.OrdinalIgnoreCase)
                 .SetEquals(languageVersions.Select(v => v.TargetFramework));
-        return ParseUnits(projectPath, rootDir, units, configSymbolSets, requirePrintEqualsInput,
-            languageVersions, frameworkCoverageComplete);
+        foreach (var sourceFile in ParseUnits(projectPath, rootDir, units, configSymbolSets, requirePrintEqualsInput,
+                     oversizePaths, languageVersions, frameworkCoverageComplete))
+            yield return sourceFile;
+    }
+
+    /// <summary>
+    /// The short name of the framework a TargetFrameworkMoniker names, as net48 for .NETFramework,Version=v4.8, or
+    /// none when it names none. An SDK-style project whose TargetFramework evaluates empty, as one set only by the
+    /// project's own build does, has the moniker _,Version=v0.0, which has no short name.
+    /// </summary>
+    private static string[] FrameworkOfMoniker(string moniker)
+    {
+        var framework = NuGetFramework.Parse(moniker);
+        return framework.Framework.Any(char.IsLetterOrDigit) ? [framework.GetShortFolderName()] : [];
     }
 
     /// <summary>
@@ -805,10 +937,19 @@ public class SolutionParser
         ISet<string>? alreadyParsed = null)
     {
         LastOversizePaths.Clear();
-        var projectName = Path.GetFileNameWithoutExtension(projectPath);
+        return ParseRecovered(projectPath, rootDir,
+            RecoverableFiles(projectPath, rootDir, alreadyParsed ?? new HashSet<string>()),
+            requirePrintEqualsInput, LastOversizePaths).ToList();
+    }
 
+    /// <summary>
+    /// The C# sources under a project MSBuild could not evaluate, without those in
+    /// <paramref name="alreadyParsed"/> (repository-relative) and those git ignores.
+    /// </summary>
+    private static List<string> RecoverableFiles(string projectPath, string rootDir, ISet<string> alreadyParsed)
+    {
         var filePaths = EnumerateProjectSourceFiles(projectPath);
-        if (alreadyParsed is { Count: > 0 })
+        if (alreadyParsed.Count > 0)
             filePaths = filePaths
                 .Where(p => !alreadyParsed.Contains(Path.GetRelativePath(rootDir, p)))
                 .ToList();
@@ -818,14 +959,19 @@ public class SolutionParser
             filePaths = filePaths.Where(p => !ignoredPaths.Contains(p)).ToList();
 
         Log.Debug("ParseProjectWithoutMSBuild: {ProjectName} recovered {FileCount} source files from disk",
-            projectName, filePaths.Count);
+            Path.GetFileNameWithoutExtension(projectPath), filePaths.Count);
+        return filePaths;
+    }
 
+    private IEnumerable<SourceFile> ParseRecovered(string projectPath, string rootDir, IReadOnlyList<string> filePaths,
+        bool requirePrintEqualsInput, List<string> oversizePaths)
+    {
         var units = filePaths
             .Select(filePath => new ParseUnit(filePath, () => ReadSource(filePath), () => null))
             .ToList();
 
         return ParseUnits(projectPath, rootDir, units, new List<HashSet<string>> { new() },
-            requirePrintEqualsInput);
+            requirePrintEqualsInput, oversizePaths);
     }
 
     /// <summary>
@@ -859,9 +1005,13 @@ public class SolutionParser
         }
     }
 
-    private List<SourceFile> ParseUnits(
+    /// <summary>
+    /// Parses each unit as it is asked for. The paths of the files too large to parse are added to
+    /// <paramref name="oversizePaths"/> as they are passed over.
+    /// </summary>
+    private IEnumerable<SourceFile> ParseUnits(
         string projectPath, string rootDir, IReadOnlyList<ParseUnit> units,
-        List<HashSet<string>> configSymbolSets, bool requirePrintEqualsInput,
+        List<HashSet<string>> configSymbolSets, bool requirePrintEqualsInput, List<string> oversizePaths,
         IList<CSharpLanguageVersion.TargetFrameworkVersion>? languageVersions = null,
         bool frameworkCoverageComplete = false)
     {
@@ -880,26 +1030,8 @@ public class SolutionParser
         // per project instead of re-serializing it for every referencing file.
         var projectTypeCache = new Dictionary<ISymbol, OpenRewrite.Java.JavaType>(SymbolEqualityComparer.Default);
 
-        var results = new List<SourceFile>();
-        var fileIndex = 0;
-        var projectSw = Stopwatch.StartNew();
-        foreach (var unit in units)
+        SourceFile Parse(ParseUnit unit, string source, int fileIndex)
         {
-            fileIndex++;
-
-            // Files too large to parse into a Roslyn tree/LST are recorded as Quarks
-            // (path only) by the RPC layer; skip the expensive parse entirely.
-            long docSize;
-            try { docSize = new FileInfo(unit.FilePath).Length; } catch { docSize = 0; }
-            if (docSize > MaxParseableSizeBytes)
-            {
-                LastOversizePaths.Add(Path.GetRelativePath(rootDir, unit.FilePath));
-                continue;
-            }
-
-            var source = unit.ReadSource();
-            if (source == null) continue;
-
             var relativePath = Path.GetRelativePath(rootDir, unit.FilePath);
 
             // Detect UTF-8 BOM — Roslyn's SourceText.ToString() strips the BOM character,
@@ -934,10 +1066,8 @@ public class SolutionParser
                         Log.Debug("  IDEMPOTENCY [{FileIndex}/{TotalFiles}] {RelativePath}",
                             fileIndex, units.Count, relativePath);
                         var diff = DiffUtils.UnifiedDiff(source, printed, relativePath);
-                        results.Add(ParseError.Build(relativePath, source,
-                            new InvalidOperationException(relativePath + " is not print idempotent. \n" + diff)));
-                        fileSw.Stop();
-                        continue;
+                        return ParseError.Build(relativePath, source,
+                            new InvalidOperationException(relativePath + " is not print idempotent. \n" + diff));
                     }
                 }
 
@@ -948,13 +1078,13 @@ public class SolutionParser
                             .WithTargetFrameworkCoverageComplete(frameworkCoverageComplete));
                 }
                 cu = cu.WithMarkers(cu.Markers.Add(dotNetProject));
-                results.Add(cu);
                 fileSw.Stop();
 
                 // Log every file with duration — slow files (>1s) get a warning prefix
                 var prefix = fileSw.Elapsed.TotalSeconds > 1.0 ? "SLOW " : "";
                 Log.Debug("  {Prefix}[{FileIndex}/{TotalFiles}] {RelativePath} ({ElapsedMs}ms)",
                     prefix, fileIndex, units.Count, relativePath, fileSw.Elapsed.TotalMilliseconds.ToString("F0"));
+                return cu;
             }
             catch (Exception ex)
             {
@@ -962,14 +1092,37 @@ public class SolutionParser
                 Log.Debug("  ERROR [{FileIndex}/{TotalFiles}] {RelativePath} ({ElapsedMs}ms): {ExType}: {ExMessage}",
                     fileIndex, units.Count, relativePath, fileSw.Elapsed.TotalMilliseconds.ToString("F0"),
                     ex.GetType().Name, ex.Message);
-                results.Add(ParseError.Build(relativePath, source, ex));
+                return ParseError.Build(relativePath, source, ex);
             }
+        }
+
+        var parsed = 0;
+        var fileIndex = 0;
+        var projectSw = Stopwatch.StartNew();
+        foreach (var unit in units)
+        {
+            fileIndex++;
+
+            // Files too large to parse into a Roslyn tree/LST are recorded as Quarks
+            // (path only) by the RPC layer; skip the expensive parse entirely.
+            long docSize;
+            try { docSize = new FileInfo(unit.FilePath).Length; } catch { docSize = 0; }
+            if (docSize > MaxParseableSizeBytes)
+            {
+                oversizePaths.Add(Path.GetRelativePath(rootDir, unit.FilePath));
+                continue;
+            }
+
+            var source = unit.ReadSource();
+            if (source == null) continue;
+
+            parsed++;
+            yield return Parse(unit, source, fileIndex);
         }
 
         projectSw.Stop();
         Log.Debug("ParseProject: {ProjectName} completed {ResultCount} files in {ElapsedSec}s",
-            projectName, results.Count, projectSw.Elapsed.TotalSeconds.ToString("F1"));
-        return results;
+            projectName, parsed, projectSw.Elapsed.TotalSeconds.ToString("F1"));
     }
 
     /// <summary>

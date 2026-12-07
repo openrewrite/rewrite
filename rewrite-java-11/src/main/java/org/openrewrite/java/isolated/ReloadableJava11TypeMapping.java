@@ -28,6 +28,7 @@ import org.openrewrite.java.tree.TypeUtils;
 
 import javax.lang.model.type.NullType;
 import javax.lang.model.type.TypeMirror;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -231,7 +232,7 @@ class ReloadableJava11TypeMapping implements JavaTypeMapping<Tree> {
         // completes an owner before its nested classes and a class before any of its members.
         boolean parameterized = classType.typarams_field != null && classType.typarams_field.length() > 0;
         // flags_field is empty until javac completes the symbol, so the initializer sets flags and kind again.
-        JavaType.Class clazz = typeFactory.computeClass(fqn, sym.flags_field, getKind(sym), c -> {
+        JavaType.Class clazz = typeFactory.computeClass(fqn, sym.flags_field, getKind(sym), source(sym), c -> {
             if (!sym.completer.isTerminal()) {
                 completeClassSymbol(sym);
             }
@@ -307,6 +308,15 @@ class ReloadableJava11TypeMapping implements JavaTypeMapping<Tree> {
             });
         }
         return clazz;
+    }
+
+    /**
+     * The path of the input that declares the class, which javac entered from that input's compilation unit, or null
+     * for a class it read from a class file.
+     */
+    private static @Nullable Path source(Symbol.ClassSymbol sym) {
+        return sym.sourcefile instanceof ReloadableJava11ParserInputFileObject ?
+                ((ReloadableJava11ParserInputFileObject) sym.sourcefile).getInput().getPath() : null;
     }
 
     private JavaType.Class.Kind getKind(Symbol.ClassSymbol sym) {

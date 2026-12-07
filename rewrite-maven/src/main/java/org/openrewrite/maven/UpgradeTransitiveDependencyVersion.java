@@ -127,20 +127,6 @@ public class UpgradeTransitiveDependencyVersion extends ScanningRecipe<UpgradeTr
     @Nullable
     String because;
 
-    @Deprecated
-    public UpgradeTransitiveDependencyVersion(String groupId,
-                                              String artifactId,
-                                              String version,
-                                              @Nullable String scope,
-                                              @Nullable String type,
-                                              @Nullable String classifier,
-                                              @Nullable String versionPattern,
-                                              @Nullable Boolean releasesOnly,
-                                              @Nullable String onlyIfUsing,
-                                              @Nullable Boolean addToRootPom) {
-        this(groupId, artifactId, version, scope, type, classifier, versionPattern, releasesOnly, onlyIfUsing, addToRootPom, null);
-    }
-
     @JsonCreator
     public UpgradeTransitiveDependencyVersion(String groupId,
                                               String artifactId,
