@@ -48,7 +48,7 @@ class FindEmptyMethodsTest implements RewriteTest {
               import java.util.Collection;
 
               class Test implements Collection<String> {
-                  /*~~>*/@Override
+                  /*~~(Empty method)~~>*/@Override
                   public boolean isEmpty() {
                   }
               }
@@ -145,7 +145,113 @@ class FindEmptyMethodsTest implements RewriteTest {
               """,
             """
               class Test {
-                  /*~~>*/public Test() {
+                  /*~~(Empty public no-argument constructor)~~>*/public Test() {
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void constructorOfNestedClass() {
+        rewriteRun(
+          java(
+            """
+              class Outer {
+                  public Outer() {
+                  }
+
+                  class Inner {
+                      final int x;
+
+                      Inner(int x) {
+                          this.x = x;
+                      }
+                  }
+              }
+              """,
+            """
+              class Outer {
+                  /*~~(Empty public no-argument constructor)~~>*/public Outer() {
+                  }
+
+                  class Inner {
+                      final int x;
+
+                      Inner(int x) {
+                          this.x = x;
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void emptyConstructorOfOuterAndNestedClass() {
+        rewriteRun(
+          java(
+            """
+              class Outer {
+                  public Outer() {
+                  }
+
+                  static class Nested {
+                      public Nested() {
+                      }
+                  }
+              }
+              """,
+            """
+              class Outer {
+                  /*~~(Empty public no-argument constructor)~~>*/public Outer() {
+                  }
+
+                  static class Nested {
+                      /*~~(Empty public no-argument constructor)~~>*/public Nested() {
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void constructorOfLocalClass() {
+        rewriteRun(
+          java(
+            """
+              class Outer {
+                  public Outer() {
+                  }
+
+                  void m() {
+                      class Local {
+                          final int x;
+
+                          Local(int x) {
+                              this.x = x;
+                          }
+                      }
+                  }
+              }
+              """,
+            """
+              class Outer {
+                  /*~~(Empty public no-argument constructor)~~>*/public Outer() {
+                  }
+
+                  void m() {
+                      class Local {
+                          final int x;
+
+                          Local(int x) {
+                              this.x = x;
+                          }
+                      }
                   }
               }
               """
@@ -165,7 +271,7 @@ class FindEmptyMethodsTest implements RewriteTest {
               """,
             """
               class Test {
-                  /*~~>*/void method() {
+                  /*~~(Empty method)~~>*/void method() {
                   }
               }
               """
@@ -202,7 +308,7 @@ class FindEmptyMethodsTest implements RewriteTest {
             """
               interface MyInterface {
                   void doSomething();
-                  /*~~>*/default Integer doSomethingElse(Integer i) {}
+                  /*~~(Empty method)~~>*/default Integer doSomethingElse(Integer i) {}
                   default Integer doSomethingElseAgain(Integer i) {
                       return i + 1;
                   }

@@ -18,6 +18,7 @@ package org.openrewrite.java.search;
 import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Option;
 import org.openrewrite.Recipe;
@@ -68,14 +69,23 @@ public class FindEmptyMethods extends Recipe {
 
             @Override
             public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, ExecutionContext ctx) {
-                Boolean checkConstructor = null;
-                if (method.isConstructor()) {
-                    checkConstructor = getCursor().getNearestMessage("CHECK_CONSTRUCTOR") != null;
-                }
-                if (checkConstructor != null && checkConstructor || isEmptyMethod(method)) {
-                    method = SearchResult.found(method);
+                if (isEmptyMethod(method)) {
+                    method = SearchResult.found(method, "Empty method");
+                } else if (method.isConstructor() && declaringClassHasEmptyConstructor()) {
+                    method = SearchResult.found(method, "Empty public no-argument constructor");
                 }
                 return super.visitMethodDeclaration(method, ctx);
+            }
+
+            // Only the class declaring this constructor counts, not one it is nested in. A Groovy or Kotlin
+            // function outside any class has no return type either, so it looks like a constructor with no class.
+            private boolean declaringClassHasEmptyConstructor() {
+                for (Cursor c = getCursor().getParent(); c != null; c = c.getParent()) {
+                    if (c.getValue() instanceof J.ClassDeclaration) {
+                        return c.getMessage("CHECK_CONSTRUCTOR") != null;
+                    }
+                }
+                return false;
             }
 
             private boolean hasEmptyBody(J.MethodDeclaration method) {
