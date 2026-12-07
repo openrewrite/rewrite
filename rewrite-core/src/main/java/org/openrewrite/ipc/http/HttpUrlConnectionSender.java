@@ -40,9 +40,7 @@ public class HttpUrlConnectionSender implements HttpSender {
 
     private final int connectTimeoutMs;
     private final int readTimeoutMs;
-    private final @Nullable Proxy proxy;
     private final @Nullable ProxySelector proxySelector;
-    private final boolean followRedirects;
 
     /**
      * Creates a sender with the specified timeouts but uses the default proxy settings.
@@ -54,25 +52,11 @@ public class HttpUrlConnectionSender implements HttpSender {
         this(connectTimeout, readTimeout, null);
     }
 
-    /**
-     * Creates a sender with the specified timeouts and proxy settings.
-     *
-     * @param connectTimeout connect timeout when establishing a connection
-     * @param readTimeout    read timeout when receiving a response
-     * @param proxy          proxy to use when establishing a connection
-     * @since 1.2.0
-     */
-    public HttpUrlConnectionSender(Duration connectTimeout, Duration readTimeout, @Nullable Proxy proxy) {
-        this(connectTimeout, readTimeout, proxy, null, true);
-    }
-
-    private HttpUrlConnectionSender(Duration connectTimeout, Duration readTimeout, @Nullable Proxy proxy,
-                                    @Nullable ProxySelector proxySelector, boolean followRedirects) {
-        this.followRedirects = followRedirects;
+    private HttpUrlConnectionSender(Duration connectTimeout, Duration readTimeout,
+                                    @Nullable ProxySelector proxySelector) {
         this.proxySelector = proxySelector;
         this.connectTimeoutMs = (int) connectTimeout.toMillis();
         this.readTimeoutMs = (int) readTimeout.toMillis();
-        this.proxy = proxy;
     }
 
     /**
@@ -81,33 +65,23 @@ public class HttpUrlConnectionSender implements HttpSender {
     public HttpUrlConnectionSender() {
         this.connectTimeoutMs = DEFAULT_CONNECT_TIMEOUT_MS;
         this.readTimeoutMs = DEFAULT_READ_TIMEOUT_MS;
-        this.proxy = null;
         this.proxySelector = null;
-        this.followRedirects = true;
-    }
-
-    @Override
-    public HttpUrlConnectionSender withProxy(Proxy proxy) {
-        // A subclass may carry TLS or request behavior which a base-class clone would discard.
-        if (getClass() != HttpUrlConnectionSender.class) {
-            throw new UnsupportedOperationException("Custom HttpUrlConnectionSender must implement withProxy");
-        }
-        return new HttpUrlConnectionSender(Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs), proxy, null, false);
     }
 
     @Override
     public HttpUrlConnectionSender withProxySelector(ProxySelector selector) {
+        // A subclass may carry TLS or request behavior which a base-class clone would discard.
         if (getClass() != HttpUrlConnectionSender.class) {
             throw new UnsupportedOperationException("Custom HttpUrlConnectionSender must implement withProxySelector");
         }
-        return new HttpUrlConnectionSender(Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs), null,
-                selector, false);
+        return new HttpUrlConnectionSender(Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs),
+                selector);
     }
 
     @Override
     public Response send(Request request) {
         if (proxySelector == null) {
-            return exchange(request, request.getUrl(), proxy, true);
+            return exchange(request, request.getUrl(), null, true);
         }
         // The withProxySelector contract: a redirect is followed only by asking the selector again for its target.
         URL url = request.getUrl();
@@ -167,7 +141,7 @@ public class HttpUrlConnectionSender implements HttpSender {
         HttpURLConnection con;
         try {
             con = (HttpURLConnection) (route != null ? url.openConnection(route) : url.openConnection());
-            con.setInstanceFollowRedirects(followRedirects);
+            con.setInstanceFollowRedirects(proxySelector == null);
             if (request.getConnectTimeout() != null) {
                 con.setConnectTimeout((int) request.getConnectTimeout().toMillis());
             } else {

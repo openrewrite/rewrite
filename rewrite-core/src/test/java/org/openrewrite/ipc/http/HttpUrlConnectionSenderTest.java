@@ -42,7 +42,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class HttpUrlConnectionSenderTest {
 
     @Test
-    void explicitRoutePreservesTimeoutsAndRequestOverrides() throws Exception {
+    void aBoundSenderPreservesTimeoutsAndRequestOverrides() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var executor = Executors.newCachedThreadPool();
         server.setExecutor(executor);
@@ -60,7 +60,7 @@ class HttpUrlConnectionSenderTest {
         try {
             String url = "http://127.0.0.1:" + server.getAddress().getPort();
             HttpSender sender = new HttpUrlConnectionSender(Duration.ofSeconds(2), Duration.ofMillis(30))
-                    .withProxy(Proxy.NO_PROXY);
+                    .withProxySelector(ProxySelector.of(null));
             assertThatThrownBy(() -> sender.send(sender.get(url).build())).hasRootCauseInstanceOf(SocketTimeoutException.class);
             try (HttpSender.Response response = sender.send(sender.get(url).withReadTimeout(Duration.ofSeconds(3)).build())) {
                 assertThat(response.getCode()).isEqualTo(200);
@@ -74,7 +74,6 @@ class HttpUrlConnectionSenderTest {
     @Test
     void aCustomSubclassIsNotReplacedWithABaseSender() {
         HttpUrlConnectionSender custom = new HttpUrlConnectionSender() { };
-        assertThatThrownBy(() -> custom.withProxy(Proxy.NO_PROXY)).isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(() -> custom.withProxySelector(ProxySelector.getDefault()))
                 .isInstanceOf(UnsupportedOperationException.class);
     }
