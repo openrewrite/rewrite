@@ -68,7 +68,7 @@ public final class LockDirectory {
     private final Set<String> paths;
 
     /**
-     * The edited manifest's directory, where the package manager runs.
+     * Where the package manager runs, relative to the lock.
      */
     private final String runsIn;
 
@@ -115,7 +115,7 @@ public final class LockDirectory {
                 paths.add(relative(path, normalize(held)));
             }
         }
-        return new LockDirectory(path, request.getLock(), manifests, files, paths, relative(path, editedDir),
+        return new LockDirectory(path, request.getLock(), manifests, files, paths, request.isRunAtLockRoot() ? "" : relative(path, editedDir),
                 request.getRuntime());
     }
 

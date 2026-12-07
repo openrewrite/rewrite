@@ -142,6 +142,6 @@ export function upgradeTransitiveDependencyVersion(
  * regenerating it, as a recipe editing `package.json` directly does. Place it after such recipes in a composite.
  * Delegates to the Java recipe `org.openrewrite.javascript.RegenerateLockFiles` via RPC.
  */
-export function regenerateLockFiles(): Promise<Recipe> {
-    return prepareJavaRecipe("org.openrewrite.javascript.RegenerateLockFiles");
+export function regenerateLockFiles(options?: {preferYarnClassicWorkspaceRoot?: boolean}): Promise<Recipe> {
+    return prepareJavaRecipe("org.openrewrite.javascript.RegenerateLockFiles", options);
 }

@@ -131,6 +131,11 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         this.reconcileNpmPeerDependencies = reconcileNpmPeerDependencies;
     }
 
+    public NodeDependencyEdits preferYarnClassicWorkspaceRoot(boolean prefer) {
+        scan.preferYarnClassicWorkspaceRoot = prefer;
+        return this;
+    }
+
     /**
      * Warn of a failed lock regeneration with {@code warning}, followed by the failure's detail, in place of saying
      * the dependency edits were not made.
@@ -884,7 +889,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         LockFileRegeneration.Result result = after == null || after == before && changed.isEmpty() ||
                                              ps.capturedLockContent == null ? null :
                 PackageJsonHelper.regenerateLockContent(PackageJsonHelper.refreshMarker(after),
-                        ps.capturedLockContent, files, changed, ctx, reconcileNpmPeerDependencies);
+                        ps.capturedLockContent, files, changed, ctx, reconcileNpmPeerDependencies,
+                        scan.yarnWorkspaceLocks.containsKey(importer));
         Set<Path> readFiles = new HashSet<>(files.getManifests().keySet());
         readFiles.addAll(files.getPackageManagerFiles().keySet());
         readFiles.addAll(edited.keySet());

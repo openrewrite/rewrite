@@ -15,8 +15,11 @@
  */
 package org.openrewrite.javascript;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.EqualsAndHashCode;
 import lombok.Value;
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.javascript.internal.NodeDependencyEdits;
 import org.openrewrite.javascript.internal.PackageJsonHelper;
@@ -36,6 +39,21 @@ public class RegenerateLockFiles extends ScanningRecipe<RegenerateLockFiles.Accu
 
     transient NodeLockRegenerationFailures lockRegenerationFailures = new NodeLockRegenerationFailures(this);
     transient NodeDependencyEditsDeclined editsDeclined = new NodeDependencyEditsDeclined(this);
+
+    @Option(displayName = "Prefer the Yarn Classic workspace root",
+            description = "Regenerate the root lock for workspace members explicitly listed with a leading ./, " +
+                          "even when Yarn run inside the member would use its own lock.",
+            required = false)
+    @Nullable Boolean preferYarnClassicWorkspaceRoot;
+
+    public RegenerateLockFiles() {
+        this(null);
+    }
+
+    @JsonCreator
+    public RegenerateLockFiles(@JsonProperty("preferYarnClassicWorkspaceRoot") @Nullable Boolean preferYarnClassicWorkspaceRoot) {
+        this.preferYarnClassicWorkspaceRoot = preferYarnClassicWorkspaceRoot;
+    }
 
     @Override
     public String getDisplayName() {
@@ -78,6 +96,7 @@ public class RegenerateLockFiles extends ScanningRecipe<RegenerateLockFiles.Accu
     public Accumulator getInitialValue(ExecutionContext ctx) {
         return new Accumulator(new NodeDependencyEdits(
                 NodeDependencyEdits.rows(lockRegenerationFailures, editsDeclined, null))
+                .preferYarnClassicWorkspaceRoot(Boolean.TRUE.equals(preferYarnClassicWorkspaceRoot))
                 .warningOnFailedRegeneration(
                         "lock regeneration failed; the lock still holds the previous dependencies"));
     }

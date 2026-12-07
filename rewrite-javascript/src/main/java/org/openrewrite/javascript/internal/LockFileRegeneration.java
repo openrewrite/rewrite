@@ -133,6 +133,7 @@ public final class LockFileRegeneration {
         Map<Path, String> manifests;
         Map<Path, String> packageManagerFiles;
         @Nullable Set<Path> projectPaths;
+        boolean runAtLockRoot;
 
         // editedFiles: the files the edit changes or creates beside the manifest, which the other fields then hold
         @Builder
@@ -140,12 +141,14 @@ public final class LockFileRegeneration {
                         @Nullable NodeRuntime runtime, @Nullable Path packageJsonPath,
                         @Singular("manifest") Map<Path, String> manifests,
                         @Singular("packageManagerFile") Map<Path, String> packageManagerFiles,
-                        @Singular("editedFile") Map<Path, String> editedFiles, @Nullable Set<Path> projectPaths) {
+                        @Singular("editedFile") Map<Path, String> editedFiles, @Nullable Set<Path> projectPaths,
+                        boolean runAtLockRoot) {
             this.packageJson = packageJson;
             this.lock = lock;
             this.marker = marker;
             this.runtime = runtime;
             this.packageJsonPath = packageJsonPath;
+            this.runAtLockRoot = runAtLockRoot;
             if (editedFiles.isEmpty()) {
                 this.manifests = manifests;
                 this.packageManagerFiles = packageManagerFiles;
@@ -370,7 +373,7 @@ public final class LockFileRegeneration {
             request = Request.builder().packageJson(request.packageJson).lock(failure.written)
                     .marker(request.marker).runtime(request.runtime).packageJsonPath(request.packageJsonPath)
                     .manifests(request.manifests).packageManagerFiles(request.packageManagerFiles)
-                    .projectPaths(request.projectPaths).build();
+                    .projectPaths(request.projectPaths).runAtLockRoot(request.runAtLockRoot).build();
             result = regenerate.apply(request);
         }
         return result;

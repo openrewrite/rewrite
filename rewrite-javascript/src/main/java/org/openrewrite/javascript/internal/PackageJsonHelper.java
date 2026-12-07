@@ -1121,6 +1121,18 @@ public class PackageJsonHelper {
             Map<Path, String> editedFiles,
             ExecutionContext ctx,
             boolean reconcileNpmPeerDependencies) {
+        return regenerateLockContent(packageJson, capturedLockContent, projectFiles, editedFiles, ctx,
+                reconcileNpmPeerDependencies, false);
+    }
+
+    public static LockFileRegeneration.@Nullable Result regenerateLockContent(
+            SourceFile packageJson,
+            @Nullable String capturedLockContent,
+            NodeDependencyScan.ProjectFiles projectFiles,
+            Map<Path, String> editedFiles,
+            ExecutionContext ctx,
+            boolean reconcileNpmPeerDependencies,
+            boolean runAtLockRoot) {
         NodeResolutionResult marker = packageJson.getMarkers()
                 .findFirst(NodeResolutionResult.class).orElse(null);
         if (marker == null) {
@@ -1142,6 +1154,7 @@ public class PackageJsonHelper {
                 .packageManagerFiles(projectFiles.getPackageManagerFiles())
                 .editedFiles(editedFiles)
                 .projectPaths(projectFiles.getPaths())
+                .runAtLockRoot(runAtLockRoot)
                 .build(), ctx, reconcileNpmPeerDependencies);
     }
 }

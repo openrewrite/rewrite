@@ -63,6 +63,8 @@ public final class NodeDependencyScan {
     public static final class Accumulator {
         public final Map<Path, ProjectState> projects = new TreeMap<>();
         public final Map<Path, Path> lockToPackage = new HashMap<>();
+        boolean preferYarnClassicWorkspaceRoot;
+        final Map<Path, Path> yarnWorkspaceLocks = new HashMap<>();
         public final Map<Path, String> locks = new HashMap<>();
         public final Map<Path, String> packageManagerFiles = new HashMap<>();
         /** Every file the scan visited: what the host holds of the repository. */
@@ -345,6 +347,15 @@ public final class NodeDependencyScan {
         acc.installRoots.clear();
         acc.packageManagers.clear();
         acc.importers = null;
+        acc.yarnWorkspaceLocks.clear();
+        if (acc.preferYarnClassicWorkspaceRoot) {
+            for (Path project : acc.projects.keySet()) {
+                Path rootLock = explicitYarnWorkspaceLock(acc, project);
+                if (rootLock != null) {
+                    acc.yarnWorkspaceLocks.put(project, rootLock);
+                }
+            }
+        }
         Set<Path> written = new HashSet<>();
         for (Map.Entry<Path, ProjectState> project : acc.projects.entrySet()) {
             Path lock = lockFor(acc, project.getKey());
@@ -361,11 +372,67 @@ public final class NodeDependencyScan {
         acc.besideLock.clear();
     }
 
+    // Yarn Classic discovers "./member" when installing from the workspace root, but its upward walk
+    // compares the path from the root without the "./". Select that root only when the recipe opts in
+    // and the nearest workspace manifest names this member explicitly.
+    private static @Nullable Path explicitYarnWorkspaceLock(Accumulator acc, Path member) {
+        if (packageManager(acc, member) != PackageManager.YarnClassic ||
+            lockBeside(acc, member, LockFileRegeneration.YARN_CLASSIC) == null) {
+            return null;
+        }
+        Path dir = directory(member);
+        int segments = dir.toString().isEmpty() ? 0 : dir.getNameCount();
+        for (int depth = 1; depth <= segments; depth++) {
+            Path ancestor = up(member, depth);
+            ProjectState state = acc.projects.get(ancestor);
+            if (state == null || state.capturedPackageJson == null) {
+                continue;
+            }
+            Json.Document document = PackageJsonHelper.parseJson(ancestor, state.capturedPackageJson.text);
+            if (document == null || !(document.getValue() instanceof Json.JsonObject)) {
+                continue;
+            }
+            Json.JsonObject root = (Json.JsonObject) document.getValue();
+            Json workspaces = objectMember(root, "workspaces");
+            if (workspaces == null) {
+                continue;
+            }
+            Json privateValue = objectMember(root, "private");
+            if (!(privateValue instanceof Json.Literal) || !Boolean.TRUE.equals(((Json.Literal) privateValue).getValue())) {
+                return null;
+            }
+            Json packages = workspaces instanceof Json.JsonObject ?
+                    objectMember((Json.JsonObject) workspaces, "packages") : workspaces;
+            String relative = "./" + directory(ancestor).relativize(dir).toString().replace('\\', '/');
+            if (packages instanceof Json.Array && ((Json.Array) packages).getValues().stream().anyMatch(value ->
+                    value instanceof Json.Literal && relative.equals(((Json.Literal) value).getValue())) &&
+                lockWriterBeside(acc, ancestor) == PackageManager.YarnClassic) {
+                return lockBeside(acc, ancestor, LockFileRegeneration.YARN_CLASSIC);
+            }
+            return null;
+        }
+        return null;
+    }
+
+    private static @Nullable Json objectMember(Json.JsonObject object, String name) {
+        for (Json entry : object.getMembers()) {
+            if (entry instanceof Json.Member && ((Json.Member) entry).getKey() instanceof Json.Literal &&
+                name.equals(((Json.Literal) ((Json.Member) entry).getKey()).getValue())) {
+                return ((Json.Member) entry).getValue();
+            }
+        }
+        return null;
+    }
+
     /**
      * The lock the package manager writes for an edit of {@code packageJsonPath}, by its own walk from there, if held;
      * a walk that stops goes to the lock it names, else the nearest, whose regeneration reports why.
      */
     public static @Nullable Path lockFor(Accumulator acc, Path packageJsonPath) {
+        Path preferred = acc.yarnWorkspaceLocks.get(packageJsonPath);
+        if (preferred != null) {
+            return preferred;
+        }
         ProjectState ps = acc.projects.get(packageJsonPath);
         LockFileRegeneration regeneration = LockFileRegeneration.forPackageManager(packageManager(acc,
                 packageJsonPath));

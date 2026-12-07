@@ -601,6 +601,39 @@ class RegenerateLockFilesTest implements RewriteTest {
         assertThat(written.get(lockPath).printAll()).isEqualTo(resource(fixture + "/after"));
     }
 
+    @ParameterizedTest
+    @CsvSource({"true, yarn.lock", "false, webview/yarn.lock"})
+    void regeneratesTheSelectedYarnClassicWorkspaceLock(boolean preferRoot, String updatedLock) {
+        String fixture = "yarn-classic/remove";
+        routeRecordedResponses(fixture);
+        String before = resource(fixture + "/before");
+        JsonParser parser = JsonParser.builder().build();
+        Json.Document root = (Json.Document) parser.parse(ctx,
+                "{\"name\":\"root\",\"private\":true,\"workspaces\":[\"./webview\"]}").findFirst().orElseThrow();
+        root = root.withSourcePath(Paths.get("package.json"));
+        root = root.withMarkers(root.getMarkers().add(markerOf(PackageManager.YarnClassic, root)));
+        Json.Document member = (Json.Document) parser.parse(ctx,
+                "{\"name\":\"webview\",\"version\":\"1.0.0\",\"dependencies\":{\"is-number\":\"^7.0.0\",\"left-pad\":\"^1.3.0\"}}")
+                .findFirst().orElseThrow();
+        member = member.withSourcePath(Paths.get("webview/package.json"));
+        member = member.withMarkers(member.getMarkers().add(markerOf(PackageManager.YarnClassic, member)));
+        PlainText rootLock = PlainText.builder().sourcePath(Paths.get("yarn.lock")).text(before).build();
+        PlainText nestedLock = PlainText.builder().sourcePath(Paths.get("webview/yarn.lock")).text(before).build();
+
+        RecipeRun run = new CompositeRecipe(Arrays.asList(new DeleteKey("$.dependencies.left-pad"),
+                new RegenerateLockFiles(preferRoot)))
+                .run(new InMemoryLargeSourceSet(Arrays.asList(root, member, rootLock, nestedLock)), ctx);
+
+        assertThat(run.getDataTableRows(NodeLockRegenerationFailures.class)).isEmpty();
+        Map<String, String> written = new HashMap<>();
+        for (Result result : run.getChangeset().getAllResults()) {
+            SourceFile after = Objects.requireNonNull(result.getAfter());
+            written.put(after.getSourcePath().toString().replace('\\', '/'), after.printAll());
+        }
+        assertThat(written).containsOnlyKeys("webview/package.json", updatedLock);
+        assertThat(written.get(updatedLock)).doesNotContain("left-pad@").contains("is-number@");
+    }
+
     private static SourceFile withoutWarnings(SourceFile sourceFile) {
         return sourceFile.withMarkers(sourceFile.getMarkers().removeByType(Markup.Warn.class));
     }
