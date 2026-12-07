@@ -179,6 +179,30 @@ public final class PnpmRelease {
     }
 
     /**
+     * createPeersDirSuffix hashes a peers suffix longer than peers-suffix-max-length from 9.3.0 (pnpm/pnpm#8177), a
+     * setting the lock records; before, every suffix is kept whole, and pnpm has no such setting.
+     */
+    boolean shortensAPeersSuffixLongerThanItsMaxLength() {
+        return atLeast(9, 3, 0);
+    }
+
+    /**
+     * pnpm reads the catalogs of pnpm-workspace.yaml and resolves a {@code catalog:} spec from them from 9.5.0
+     * (pnpm/pnpm#8122); before, it ignores them and takes such a spec to the resolvers, none of which supports it.
+     */
+    boolean readsCatalogs() {
+        return atLeast(9, 5, 0);
+    }
+
+    /**
+     * getContext takes the project installed outside a workspace as a workspace package from 9.5.0 (pnpm/pnpm#8248),
+     * which its own {@code workspace:} specs and its linked dependencies resolve to; before, there are none.
+     */
+    boolean takesTheProjectOutsideAWorkspaceAsAWorkspacePackage() {
+        return atLeast(9, 5, 0);
+    }
+
+    /**
      * main checks the root's {@code packageManager}, which getConfig parses, from 9.7.0 (pnpm/pnpm#8363); before,
      * reading a project's manifest checks its own, under package-manager-strict outside a workspace and with a warning
      * for every project of one.
