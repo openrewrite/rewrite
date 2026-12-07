@@ -177,6 +177,34 @@ class NpmLockRegeneratorTest {
           .isIn("legacy-consumer", "other-consumer");
     }
 
+    // ngx-bootstrap@19.0.2 in a workspace member against UpgradeToAngular20 at the root. Every @angular/animations after
+    // 20.1.8 is deprecated, so over the existing lock the forced install pins the set to two releases and the plain
+    // install that follows conflicts within the set alone; the conflict over the original lock names the blocker.
+    private static final String DEPRECATED_IN_SET_REGISTRY =
+      "{\"core\":{\"latest\":\"2.1.0\",\"versions\":{\"1.0.0\":{},\"2.0.0\":{},\"2.1.0\":{}}}" +
+      ",\"common\":{\"latest\":\"2.1.0\",\"versions\":{\"1.0.0\":{\"peerDependencies\":{\"core\":\"1.0.0\"}},\"2.0.0\":{\"peerDependencies\":{\"core\":\"2.0.0\"}},\"2.1.0\":{\"peerDependencies\":{\"core\":\"2.1.0\"}}}}" +
+      ",\"animations\":{\"latest\":\"2.1.0\",\"versions\":{\"1.0.0\":{\"peerDependencies\":{\"core\":\"1.0.0\",\"common\":\"1.0.0\"}},\"2.0.0\":{\"peerDependencies\":{\"core\":\"2.0.0\",\"common\":\"2.0.0\"}},\"2.1.0\":{\"peerDependencies\":{\"core\":\"2.1.0\"},\"deprecated\":\"deprecated\"}}}" +
+      ",\"platform-browser\":{\"latest\":\"2.1.0\",\"versions\":{\"1.0.0\":{\"peerDependencies\":{\"core\":\"1.0.0\",\"common\":\"1.0.0\",\"animations\":\"1.0.0\"},\"peerDependenciesMeta\":{\"animations\":{\"optional\":true}}},\"2.0.0\":{\"peerDependencies\":{\"core\":\"2.0.0\",\"common\":\"2.0.0\",\"animations\":\"2.0.0\"},\"peerDependenciesMeta\":{\"animations\":{\"optional\":true}}},\"2.1.0\":{\"peerDependencies\":{\"core\":\"2.1.0\",\"common\":\"2.1.0\",\"animations\":\"2.1.0\"},\"peerDependenciesMeta\":{\"animations\":{\"optional\":true}}}}}" +
+      ",\"forms\":{\"latest\":\"2.1.0\",\"versions\":{\"1.0.0\":{\"peerDependencies\":{\"core\":\"1.0.0\",\"common\":\"1.0.0\",\"platform-browser\":\"1.0.0\"}},\"2.0.0\":{\"peerDependencies\":{\"core\":\"2.0.0\",\"common\":\"2.0.0\",\"platform-browser\":\"2.0.0\"}},\"2.1.0\":{\"peerDependencies\":{\"core\":\"2.1.0\",\"common\":\"2.1.0\",\"platform-browser\":\"2.1.0\"}}}}" +
+      ",\"third-party\":{\"latest\":\"1.0.0\",\"versions\":{\"1.0.0\":{\"peerDependencies\":{\"core\":\"^1.0.0\",\"forms\":\"^1.0.0\",\"common\":\"^1.0.0\",\"animations\":\"^1.0.0\"}}}}}";
+
+    // npm 9 and earlier resolve this update
+    @ParameterizedTest
+    @ValueSource(strings = {"10.9.4", "11.19.1", "12.2.1"})
+    void coordinatedUpdateNamesTheBlockerWhenTheForcedLockConflictsWithinTheUpgradedSet(String release) {
+        String app = "{\"name\":\"app\",\"version\":\"1.0.0\",\"dependencies\":{\"third-party\":\"1.0.0\"}}";
+        Result result = blockedUpdate(release, DEPRECATED_IN_SET_REGISTRY,
+          Map.of("", upgradedSetRoot("^1.0.0"), "packages/app", app),
+          Map.of("", upgradedSetRoot("^2.0.0"), "packages/app", app));
+        assertThat(result.getFailure().getPackageName()).as(result.getErrorMessage()).isEqualTo("third-party");
+    }
+
+    private static String upgradedSetRoot(String range) {
+        return "{\"name\":\"root\",\"version\":\"1.0.0\",\"workspaces\":[\"packages/app\"],\"dependencies\":{" +
+          "\"animations\":\"" + range + "\",\"common\":\"" + range + "\",\"core\":\"" + range + "\"," +
+          "\"forms\":\"" + range + "\",\"platform-browser\":\"" + range + "\"}}";
+    }
+
     private static Result blockedUpdate(String release, String registryJson, Map<String, String> before,
                                         Map<String, String> after) {
         PackumentSource registry = localRegistry(registryJson);

@@ -202,7 +202,9 @@ public final class NpmLockRegenerator {
      * for the peer npm could not resolve: the package to upgrade alongside, rather than one the update replaces.
      */
     public Result regenerateForUpdate() {
-        Result original = regenerate();
+        Set<String> replaced = inputs.getLock() == null ? null : replaced(inputs);
+        NpmLockRegenerator update = new NpmLockRegenerator(inputs, registry, replaced);
+        Result original = update.regenerate();
         Failure failure = original.getFailure();
         if (inputs.getLock() == null || failure == null || failure.getKind() !=
                 Kind.PM_REJECTS ||
@@ -215,16 +217,33 @@ public final class NpmLockRegenerator {
             paths.remove("yarn.lock");
         }
         Inputs fresh = inputs.toBuilder().lock(null).yarnLock(null).paths(paths).build();
-        Result checked = new NpmLockRegenerator(fresh, registry, replaced(inputs)).stable(fresh, null, true);
+        Result checked = update.stable(fresh, null, true);
         if (!checked.isSuccess()) {
             return checked;
         }
-        Result forced = stable(inputs, true, false);
+        Result forced = update.stable(inputs, true, false);
         if (!forced.isSuccess()) {
-            return forced;
+            return namedAfter(forced, failure, replaced);
         }
-        return stable(inputs.toBuilder().lock(forced.getLockFileContent())
-                .yarnLock(forced.getFiles().getOrDefault("yarn.lock", inputs.getYarnLock())).build(), null, false);
+        return namedAfter(update.stable(inputs.toBuilder().lock(forced.getLockFileContent())
+                .yarnLock(forced.getFiles().getOrDefault("yarn.lock", inputs.getYarnLock())).build(), null, false),
+                failure, replaced);
+    }
+
+    /**
+     * A peer conflict over the forced lock can be between the replaced packages alone, the package that held them back
+     * having been forced past; it is named after the conflict over the original lock when only that one names a package
+     * the update leaves alone.
+     */
+    private static Result namedAfter(Result result, Failure original, @Nullable Set<String> replaced) {
+        Failure failure = result.getFailure();
+        if (failure == null || failure.getReason() != Reason.PEER_CONFLICT || replaced == null ||
+                !replaced.contains(failure.getPackageName()) || original.getPackageName() == null ||
+                replaced.contains(original.getPackageName())) {
+            return result;
+        }
+        return Result.failure(new Failure(failure.getKind(), failure.getReason(), original.getPackageName(),
+                failure.getDetail(), failure.getWritten()));
     }
 
     private Result stable(Inputs current, @Nullable Boolean force, boolean allowNoLock) {
@@ -616,15 +635,20 @@ public final class NpmLockRegenerator {
 
     /**
      * The direct dependency of the project or one of its workspaces, other than one {@code replaced}, that the
-     * dependent of the peer edge npm could not resolve is installed for, nearest first: the one whose upgrade the
-     * conflict waits on. Null when the edge is the project's own or no such dependency is among its dependents.
+     * dependent of the peer edge npm could not resolve, or the package already installed in its place, is installed
+     * for, nearest first: the one whose upgrade the conflict waits on. Null when no such dependency is among their
+     * dependents.
      */
     private static @Nullable String blocker(Map<String, Object> explanation, Set<String> replaced) {
         Map<String, Object> edge = asMap(explanation.get("edge"));
         Map<String, Object> from = edge == null ? null : asMap(edge.get("from"));
+        Map<String, Object> current = asMap(explanation.get("current"));
         Deque<Map<String, Object>> dependents = new ArrayDeque<>();
         if (from != null) {
             dependents.add(from);
+        }
+        if (current != null) {
+            dependents.add(current);
         }
         Set<Map<String, Object>> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         while (!dependents.isEmpty()) {
