@@ -92,7 +92,7 @@ class XmlPrinter extends XmlVisitor<PrintOutputCapture> {
 
     protected async visitAttributeValue(value: Xml.AttributeValue, p: PrintOutputCapture): Promise<Xml | undefined> {
         this.beforeSyntax(value, p);
-        if (hasMarker(value, Xml.MarkersKind.Unquoted)) {
+        if (value.quote === "None") {
             p.append(value.value);
             this.afterSyntax(value, p);
             return value;

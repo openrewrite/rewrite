@@ -42,11 +42,11 @@ public class XmlParserTests
         var document = _parser.Parse("<ul><li class=\"main\">one</li><li>two</li><input disabled=\"\" name=\"a b\"/><br/></ul>");
         var children = document.Root.ContentList!.Cast<Tag>().ToList();
         var first = Marked(children[0], "HtmlImpliedClose").WithClosingTag(null);
-        first = first.WithAttributes([first.Attributes[0].WithVal(Marked(first.Attributes[0].Val, "Unquoted"))]);
+        first = first.WithAttributes([first.Attributes[0].WithVal(first.Attributes[0].Val.WithQuoteStyle(OpenRewrite.Xml.Attribute.Value.Quote.None))]);
         var second = Marked(children[1], "HtmlImpliedClose").WithClosingTag(null);
         var input = children[2].WithAttributes([
             Marked(children[2].Attributes[0], "HtmlBooleanAttribute"),
-            children[2].Attributes[1].WithVal(Marked(children[2].Attributes[1].Val, "Unquoted"))
+            children[2].Attributes[1].WithVal(children[2].Attributes[1].Val.WithQuoteStyle(OpenRewrite.Xml.Attribute.Value.Quote.None))
         ]);
         var br = Marked(children[3], "HtmlVoidElement");
 
@@ -60,7 +60,7 @@ public class XmlParserTests
     {
         var document = _parser.Parse("<div class=\"main\"/>");
         var attribute = document.Root.Attributes[0];
-        var value = Marked(attribute.Val, "Unquoted").WithVal("main\n");
+        var value = attribute.Val.WithQuoteStyle(OpenRewrite.Xml.Attribute.Value.Quote.None).WithVal("main\n");
 
         var printed = XmlParser.Print(document.WithRoot(document.Root.WithAttributes([attribute.WithVal(value)])));
 
@@ -69,7 +69,6 @@ public class XmlParserTests
 
     private static Tag Marked(Tag tag, string marker) => tag.WithMarkers(tag.Markers.Add(Unknown(marker)));
     private static OpenRewrite.Xml.Attribute Marked(OpenRewrite.Xml.Attribute attribute, string marker) => attribute.WithMarkers(attribute.Markers.Add(Unknown(marker)));
-    private static OpenRewrite.Xml.Attribute.Value Marked(OpenRewrite.Xml.Attribute.Value value, string marker) => value.WithMarkers(value.Markers.Add(Unknown(marker)));
     private static UnknownMarker Unknown(string marker) => new(Guid.NewGuid(), "org.openrewrite.xml.marker." + marker);
 
     [Fact]

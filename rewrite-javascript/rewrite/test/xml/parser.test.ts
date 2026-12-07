@@ -257,9 +257,8 @@ describe("XML parsing", () => {
         const [first, second, input] = getChildren(document.root!);
         const items = [first, second].map(li => ({...marked(li, Xml.MarkersKind.HtmlImpliedClose), closing: undefined}) as Xml.Tag);
         items[0] = {...items[0], attributes: [{...items[0].attributes[0],
-            value: marked(items[0].attributes[0].value, Xml.MarkersKind.Unquoted) as Xml.AttributeValue}]};
-        const unquoted = {...input.attributes[1],
-            value: marked(input.attributes[1].value, Xml.MarkersKind.Unquoted) as Xml.AttributeValue};
+            value: {...items[0].attributes[0].value, quote: "None"}}]};
+        const unquoted = {...input.attributes[1], value: {...input.attributes[1].value, quote: "None"}} as Xml.Attribute;
         const boolean = marked(input.attributes[0], Xml.MarkersKind.HtmlBooleanAttribute) as Xml.Attribute;
 
         // when
@@ -278,7 +277,7 @@ describe("XML parsing", () => {
         const [disabled, cls] = document.root!.attributes;
         const input = {...document.root!, attributes: [
             marked(disabled, Xml.MarkersKind.HtmlBooleanAttribute) as Xml.Attribute,
-            {...cls, value: marked(cls.value, Xml.MarkersKind.Unquoted) as Xml.AttributeValue}
+            {...cls, value: {...cls.value, quote: "None"}} as Xml.Attribute
         ]};
 
         // when

@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 import static org.openrewrite.xml.Assertions.html;
 import static org.openrewrite.xml.Assertions.xml;
@@ -133,7 +134,13 @@ class HtmlParserTest implements RewriteTest {
                 <a href=https://example.com/>link</a>
                 <p class = spaced >text</p>
               </div>
-              """
+              """,
+            spec -> spec.afterRecipe(doc -> assertThat(doc.getRoot().getAttributes())
+              .extracting(a -> a.getValue().getQuote(), Xml.Attribute::getValueAsString)
+              .containsExactly(
+                tuple(Xml.Attribute.Value.Quote.None, "main"),
+                tuple(Xml.Attribute.Value.Quote.None, "x-1"),
+                tuple(Xml.Attribute.Value.Quote.None, "/a/b?c=d&e=f")))
           )
         );
     }

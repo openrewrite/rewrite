@@ -247,7 +247,10 @@ public sealed class Attribute : Xml
 
     public sealed class Value : Xml
     {
-        public enum Quote { Double, Single }
+        /// <summary>
+        /// None is an HTML attribute value written without quotes, such as the main in class=main.
+        /// </summary>
+        public enum Quote { Double, Single, None }
 
         public Guid Id { get; }
         public string Prefix { get; }

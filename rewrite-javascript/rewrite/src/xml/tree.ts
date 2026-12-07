@@ -62,10 +62,6 @@ export namespace Xml {
          * An HTML attribute written without a value, such as `disabled`, which prints neither `=` nor its empty value.
          */
         HtmlBooleanAttribute: "org.openrewrite.xml.marker.HtmlBooleanAttribute",
-        /**
-         * An HTML attribute value written without quotes, such as the `main` in `class=main`.
-         */
-        Unquoted: "org.openrewrite.xml.marker.Unquoted",
     } as const;
 
     /**
@@ -163,7 +159,10 @@ export namespace Xml {
         readonly value: AttributeValue
     }
 
-    export type Quote = "Double" | "Single";
+    /**
+     * `None` is an HTML attribute value written without quotes, such as the `main` in `class=main`.
+     */
+    export type Quote = "Double" | "Single" | "None";
 
     export interface AttributeValue extends Xml {
         readonly kind: typeof Kind.AttributeValue
@@ -371,15 +370,13 @@ export function withAttributeValue(tag: Xml.Tag, key: string, value: string): Xm
         return tag;
     }
     const attributes = [...tag.attributes];
-    const unquoted = hasMarker(attribute.value, Xml.MarkersKind.Unquoted);
     attributes[index] = {
         ...attribute,
         markers: escaped !== "" && hasMarker(attribute, Xml.MarkersKind.HtmlBooleanAttribute) ?
             withoutMarker(attribute.markers, Xml.MarkersKind.HtmlBooleanAttribute) : attribute.markers,
         value: {
             ...attribute.value,
-            markers: unquoted && !UNQUOTED_ATTRIBUTE_VALUE.test(escaped) ?
-                withoutMarker(attribute.value.markers, Xml.MarkersKind.Unquoted) : attribute.value.markers,
+            quote: attribute.value.quote === "None" && !UNQUOTABLE.test(escaped) ? "Double" : attribute.value.quote,
             value: escaped
         }
     };
@@ -387,9 +384,9 @@ export function withAttributeValue(tag: Xml.Tag, key: string, value: string): Xm
 }
 
 /**
- * What the Java HTML lexer reads back as an unquoted attribute value, mirroring `Unquoted.canHold`.
+ * What the Java HTML lexer reads back as an unquoted attribute value, mirroring `Xml.Attribute.Value.withValue`.
  */
-const UNQUOTED_ATTRIBUTE_VALUE = /^[^"'=< \t\n\r\f>][^ \t\n\r\f>]*$/;
+const UNQUOTABLE = /^[^"'=< \t\n\r\f>][^ \t\n\r\f>]*$/;
 
 function hasMarker(x: Xml, kind: string): boolean {
     return x.markers.markers.some(m => m.kind === kind);
@@ -485,7 +482,7 @@ const XML_ENTITIES: { [name: string]: string } = {
  * escaped, and a `>` is left as it is, as in a UI5 expression binding such as `{= ${a} > 1 }`.
  */
 export function escapeXml(text: string, quote?: Xml.Quote): string {
-    const pattern = quote === "Double" ? /[&<"]/g : quote === "Single" ? /[&<']/g : /[&<>]/g;
+    const pattern = quote === "Double" || quote === "None" ? /[&<"]/g : quote === "Single" ? /[&<']/g : /[&<>]/g;
     return text.replace(pattern, c => {
         switch (c) {
             case "&":

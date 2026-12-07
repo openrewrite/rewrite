@@ -39,7 +39,6 @@ import org.openrewrite.xml.internal.XmlTreeShapeValidationService;
 import org.openrewrite.xml.internal.XmlWhitespaceValidationService;
 import org.openrewrite.xml.marker.HtmlBooleanAttribute;
 import org.openrewrite.xml.marker.HtmlImpliedClose;
-import org.openrewrite.xml.marker.Unquoted;
 import org.openrewrite.xml.service.XmlCommentService;
 
 import java.lang.ref.SoftReference;
@@ -53,6 +52,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
@@ -674,8 +674,12 @@ public interface Xml extends Tree {
         @With
         public static class Value implements Xml {
             public enum Quote {
-                Double, Single
+                Double, Single,
+                /// An HTML attribute value written without quotes, such as the `main` in `<div class=main>`.
+                None
             }
+
+            private static final Pattern UNQUOTABLE = Pattern.compile("[^\"'=< \t\n\r\f>][^ \t\n\r\f>]*");
 
             @EqualsAndHashCode.Include
             UUID id;
@@ -696,13 +700,14 @@ public interface Xml extends Tree {
             Quote quote;
             String value;
 
+            /// Sets the value, quoting a value written without quotes once it no longer reads back the same that way.
             public Value withValue(String value) {
                 if (Objects.equals(this.value, value)) {
                     return this;
                 }
-                Markers m = markers != null && value != null && !Unquoted.canHold(value) ?
-                        markers.removeByType(Unquoted.class) : markers;
-                return new Value(id, prefixUnsafe, m, quote, value);
+                Quote q = quote == Quote.None && value != null && !UNQUOTABLE.matcher(value).matches() ?
+                        Quote.Double : quote;
+                return new Value(id, prefixUnsafe, markers, q, value);
             }
 
             @Override
