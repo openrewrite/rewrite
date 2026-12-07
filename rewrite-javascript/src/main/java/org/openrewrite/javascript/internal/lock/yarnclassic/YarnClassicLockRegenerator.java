@@ -304,9 +304,13 @@ public final class YarnClassicLockRegenerator {
         if (text == null || !inputs.getCwd().isEmpty()) {
             return null;
         }
+        Object json = Fs.readJson("package.json", text);
+        if (json instanceof Map && !Js.truthy(((Map<?, ?>) json).get("workspaces"))) {
+            return null;
+        }
         Config config = new Config(inputs, start(inputs));
-        Manifest root = NormalizeManifest.normalizeManifest(Config.manifest(Fs.readJson("package.json", text),
-                "_registry"), "", "", true, config.isLooseSemver(), config.getRelease());
+        Manifest root = NormalizeManifest.normalizeManifest(Config.manifest(json, "_registry"), "", "", true,
+                config.isLooseSemver(), config.getRelease());
         if (!Config.isWorkspaceRoot(root, config.getRelease())) {
             return null;
         }

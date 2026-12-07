@@ -650,7 +650,8 @@ class RegenerateLockFilesTest implements RewriteTest {
                 .findFirst().orElseThrow();
         assertThat(withoutWarnings(rootLock).printAll()).isEqualTo(lock);
         assertThat(rootLock.getMarkers().findAll(Markup.Warn.class)).singleElement()
-                .extracting(Markup.Warn::getMessage).asString().contains("webview/package.json");
+                .extracting(Markup.Warn::getMessage).asString()
+                .contains(Paths.get("webview", "package.json").toString());
         assertThat(run.getDataTableRows(NodeLockRegenerationFailures.class)).singleElement()
                 .extracting(NodeLockRegenerationFailures.Row::getSourcePath)
                 .isEqualTo(Paths.get("webview", "package.json").toString());

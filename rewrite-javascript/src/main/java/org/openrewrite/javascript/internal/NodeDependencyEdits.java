@@ -438,8 +438,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         } else {
             String beside = writtenBeside(ctx, p);
             out = beside == null || beside.equals(text) ? sf : PackageJsonHelper.reparseLock(sf, beside);
-            Path member = memberLeavingStale(p);
-            if (member != null) {
+            for (Path member : membersLeavingStale(p)) {
                 String why = p + " is left as it is: yarn run at its workspace root installs " + member +
                              " too, whose edit regenerates only the lock beside it";
                 failure(ctx, member, new LockFileRegeneration.Failure(LockFileRegeneration.Kind.CANNOT_KNOW,
@@ -451,15 +450,15 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         return out;
     }
 
-    // a manifest this cycle edits that regenerates its own lock, though its workspace root's install writes lock too
-    private @Nullable Path memberLeavingStale(Path lock) {
+    private List<Path> membersLeavingStale(Path lock) {
+        List<Path> members = new ArrayList<>();
         for (Decision decision : decisions.values()) {
             if (!decision.withdrawn && decision.edits() &&
                 lock.equals(NodeDependencyScan.workspaceLockLeftStale(scan, decision.path))) {
-                return decision.path;
+                members.add(decision.path);
             }
         }
-        return null;
+        return members;
     }
 
     // what the regeneration of the lock beside p writes at p besides that lock: npm's yarn.lock

@@ -506,7 +506,6 @@ public final class NodeDependencyScan {
         return null;
     }
 
-    // the workspaces Yarn classic run beside packageJsonPath installs, where the scan read it
     private static Workspaces workspaces(Accumulator acc, Path packageJsonPath) {
         ProjectState ps = acc.projects.get(packageJsonPath);
         if (ps == null || ps.capturedPackageJson == null) {
@@ -668,7 +667,6 @@ public final class NodeDependencyScan {
         return manifestsUnder(acc, before, root, rootPs);
     }
 
-    // the package.json of root and every package.json the scan read under its directory
     private static Map<Path, String> manifestsUnder(Accumulator acc, Function<Path, @Nullable String> before,
                                                     Path root, ProjectState rootPs) {
         Map<Path, String> manifests = new LinkedHashMap<>();
