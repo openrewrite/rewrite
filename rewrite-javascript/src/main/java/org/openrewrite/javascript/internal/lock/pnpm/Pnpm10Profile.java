@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.internal.lock.JsYaml;
 import org.openrewrite.javascript.internal.lock.Spec;
+import org.openrewrite.javascript.semver.NodeSemver;
 
 import java.util.Arrays;
 import java.util.Map;
@@ -27,7 +28,9 @@ import java.util.Locale;
 /**
  * The bounded pnpm 10 profile: registry dependencies, linked workspaces and catalogs. The 10.x modules predate
  * the port's patch format, runtime and config dependency handling, and parts of workspace resolution. Those inputs
- * remain cannot-know until their own upstream paths have been ported and recorded.
+ * remain cannot-know until their own upstream paths have been ported and recorded. The pnpm 9 releases share it, and
+ * also leave out what pnpm 9 reads otherwise: the package manager settings, NODE_ENV and COREPACK_ENABLE_STRICT,
+ * a lockfile v6 and a lock of injected workspace packages.
  */
 final class Pnpm10Profile {
     private Pnpm10Profile() {
@@ -60,7 +63,13 @@ final class Pnpm10Profile {
                 if ((key.startsWith("npm_config_") || key.startsWith("pnpm_config_")) &&
                     !key.endsWith("userconfig") && !key.endsWith("npmrc_auth_file") &&
                     !(key.equals("pnpm_config_minimum_release_age") && "0".equals(env.getValue()))) {
-                    return reason("environment configuration " + env.getKey());
+                    return reason(release, "environment configuration " + env.getKey());
+                }
+                // npm-conf 2 defaults production from NODE_ENV, and package-manager-strict from COREPACK_ENABLE_STRICT
+                if (!release.managesPackageManagerVersionsByDefault() &&
+                    ("COREPACK_ENABLE_STRICT".equals(env.getKey()) ||
+                     "NODE_ENV".equals(env.getKey()) && "production".equals(env.getValue()))) {
+                    return reason(release, "environment configuration " + env.getKey());
                 }
             }
         }
@@ -70,15 +79,36 @@ final class Pnpm10Profile {
                 Object engines = manifest.get(field);
                 if (engines instanceof Map && (((Map<?, ?>) engines).containsKey("runtime") ||
                     "devEngines".equals(field) && ((Map<?, ?>) engines).containsKey("packageManager"))) {
-                    return reason(field + " runtime or package manager fields");
+                    return reason(release, field + " runtime or package manager fields");
                 }
+            }
+            if (entry.getKey().isEmpty()) {
+                String switching = packageManagerSwitch(manifest.get("packageManager"), release);
+                if (switching != null) {
+                    return switching;
+                }
+            }
+            // before 9.7.0 reading each project's manifest splits its packageManager, which fails on no string
+            Object packageManager = manifest.get("packageManager");
+            if (!release.parsesThePackageManagerInGetConfig() && Js.truthy(packageManager) &&
+                !(packageManager instanceof String)) {
+                return reason(release, "a packageManager that is no string");
             }
             Object pnpm = manifest.get("pnpm");
             if (pnpm instanceof Map) {
                 if (Js.jsonStringify(pnpm).contains("${")) {
-                    return reason("environment placeholders in manifest settings");
+                    return reason(release, "environment placeholders in manifest settings");
                 }
-                String unsupported = settings((Map<String, @Nullable Object>) pnpm);
+                Object overrides = ((Map<?, ?>) pnpm).get("overrides");
+                if (!release.resolvesCatalogsInOverrides() && overrides instanceof Map) {
+                    for (Object value : ((Map<?, ?>) overrides).values()) {
+                        if (value instanceof String && ((String) value).startsWith("catalog:")) {
+                            return reason(release, "an override to a catalog, which pnpm " + release +
+                                                   " takes to the npm resolver");
+                        }
+                    }
+                }
+                String unsupported = settings((Map<String, @Nullable Object>) pnpm, release);
                 if (unsupported != null) {
                     return unsupported;
                 }
@@ -89,7 +119,7 @@ final class Pnpm10Profile {
                 if (deps instanceof Map) {
                     for (Object spec : ((Map<?, ?>) deps).values()) {
                         if (spec instanceof String && unsupportedSpecifier((String) spec)) {
-                            return reason("dependency protocol " + spec);
+                            return reason(release, "dependency protocol " + spec);
                         }
                     }
                 }
@@ -98,11 +128,15 @@ final class Pnpm10Profile {
         for (Map.Entry<String, String> file : inputs.getFiles().entrySet()) {
             if (file.getKey().endsWith("pnpm-workspace.yaml")) {
                 if (file.getValue().contains("${")) {
-                    return reason("environment placeholders in workspace settings");
+                    return reason(release, "environment placeholders in workspace settings");
                 }
                 Object workspace = JsYaml.load(file.getValue());
                 if (workspace instanceof Map) {
-                    String unsupported = settings((Map<String, @Nullable Object>) workspace);
+                    String unsupported = settings((Map<String, @Nullable Object>) workspace, release);
+                    if (unsupported == null) {
+                        unsupported = policy(((Map<?, ?>) workspace).get("minimumReleaseAge"),
+                                ((Map<?, ?>) workspace).get("trustPolicy"), release);
+                    }
                     if (unsupported != null) {
                         return unsupported;
                     }
@@ -113,7 +147,7 @@ final class Pnpm10Profile {
                                 String glob = (String) pattern;
                                 for (char c : new char[]{'{', '}', '(', ')', '[', ']'}) {
                                     if (glob.indexOf(c) >= 0) {
-                                        return reason("workspace patterns with braces, brackets or extglobs");
+                                        return reason(release, "workspace patterns with braces, brackets or extglobs");
                                     }
                                 }
                             }
@@ -123,29 +157,64 @@ final class Pnpm10Profile {
             }
             if (file.getKey().endsWith(".npmrc")) {
                 if (file.getValue().contains("${")) {
-                    return reason("environment placeholders in .npmrc");
+                    return reason(release, "environment placeholders in .npmrc");
                 }
                 // Advanced .npmrc settings use npm-conf/nopt in pnpm 10, rather than pnpm 11's schema parser.
                 for (String line : file.getValue().split("\n")) {
-                    String key = line.trim().split("=", 2)[0].trim();
+                    String[] pair = line.trim().split("=", 2);
+                    String key = pair[0].trim();
+                    String unsupported = pair.length < 2 ? null : policy(
+                            "minimum-release-age".equals(key) ? pair[1].trim() : null,
+                            "trust-policy".equals(key) ? pair[1].trim() : null, release);
+                    if (unsupported != null) {
+                        return unsupported;
+                    }
                     if (Arrays.asList("shared-workspace-lockfile", "global", "pnpmfile", "pnpmfiles",
                             "use-node-version", "node-version", "resolution-mode", "inject-workspace-packages",
                             "dedupe-peers").contains(key)) {
-                        return reason("advanced .npmrc setting " + key);
+                        return reason(release, "advanced .npmrc setting " + key);
+                    }
+                    // the file npm-conf then loads as the user's or global config is no input
+                    // (PnpmRelease#loadsTheUserAndGlobalConfigFromTrustedSettings)
+                    if (!release.managesPackageManagerVersionsByDefault() &&
+                        Arrays.asList("manage-package-manager-versions", "package-manager-strict",
+                                "package-manager-strict-version").contains(key)) {
+                        return reason(release, "advanced .npmrc setting " + key);
+                    }
+                    if (Arrays.asList("userconfig", "globalconfig", "prefix").contains(key) &&
+                        !release.loadsTheUserAndGlobalConfigFromTrustedSettings()) {
+                        String loaded = "userconfig".equals(key) ? "user's" : "global";
+                        return reason(release, "a project .npmrc naming " + key + ", which names the file loaded " +
+                                               "as the " + loaded + " config");
                     }
                 }
             }
         }
+        String pnpmfile = pnpmfile(inputs, release);
+        if (pnpmfile != null) {
+            return pnpmfile;
+        }
         String lock = inputs.getLock();
         if (lock != null) {
             if (lock.contains("\n---\n") || lock.startsWith("---\n")) {
-                return reason("environment lock documents");
+                return reason(release, "environment lock documents");
             }
             Object raw = JsYaml.load(lock);
             if (raw instanceof Map) {
                 Map<?, ?> object = (Map<?, ?>) raw;
                 if (object.containsKey("patchedDependencies") || object.containsKey("configDependencies")) {
-                    return reason("patches or config dependencies in the lock");
+                    return reason(release, "patches or config dependencies in the lock");
+                }
+                if (release.convertsALockfileV6() && (String.valueOf(object.get("lockfileVersion")).startsWith("6") ||
+                                                     !object.containsKey("importers"))) {
+                    return reason(release, "a lockfile v6 or a lock without importers, which pnpm " + release +
+                                           " converts");
+                }
+                Object settings = object.get("settings");
+                if (!release.checksTheLockInjectWorkspacePackagesSetting() && settings instanceof Map &&
+                    Js.truthy(((Map<?, ?>) settings).get("injectWorkspacePackages"))) {
+                    return reason(release, "a lock of injected workspace packages, a setting pnpm " + release +
+                                           " does not have");
                 }
                 Object packages = object.get("packages");
                 if (packages instanceof Map) {
@@ -155,7 +224,7 @@ final class Pnpm10Profile {
                             if (resolution instanceof Map && (((Map<?, ?>) resolution).containsKey("type") ||
                                 ((Map<?, ?>) resolution).containsKey("repo") ||
                                 ((Map<?, ?>) resolution).containsKey("commit"))) {
-                                return reason("non-registry locked packages");
+                                return reason(release, "non-registry locked packages");
                             }
                         }
                     }
@@ -165,22 +234,36 @@ final class Pnpm10Profile {
         return null;
     }
 
-    private static @Nullable String settings(Map<String, @Nullable Object> settings) {
+    // the release age and trust rules pnpm 10.16.0 to 10.32.x change (PnpmRelease#readsAReleaseAgeThePortDoesNot,
+    // PnpmRelease#readsATrustPolicyThePortDoesNot)
+    private static @Nullable String policy(@Nullable Object minimumReleaseAge, @Nullable Object trustPolicy,
+                                           PnpmRelease release) {
+        if (minimumReleaseAge != null && Js.toNumber(minimumReleaseAge) != 0 &&
+            release.readsAReleaseAgeThePortDoesNot()) {
+            return reason(release, "minimumReleaseAge, whose rules changed six times from 10.16.0 to 10.32.x");
+        }
+        if ("no-downgrade".equals(trustPolicy) && release.readsATrustPolicyThePortDoesNot()) {
+            return reason(release, "trustPolicy no-downgrade, whose rules changed five times from 10.21.0 to 10.32.x");
+        }
+        return null;
+    }
+
+    private static @Nullable String settings(Map<String, @Nullable Object> settings, PnpmRelease release) {
         for (String field : Arrays.asList("patchedDependencies", "configDependencies", "packageConfigs",
                 "useNodeVersion", "nodeVersion", "runtimeOnFail", "pnpmfile", "pnpmfiles", "globalPnpmfile",
                 "resolutionMode", "virtualStoreOnly")) {
             if (settings.containsKey(field)) {
-                return reason("setting " + field);
+                return reason(release, "setting " + field);
             }
         }
         for (String field : Arrays.asList("sharedWorkspaceLockfile", "enableModulesDir")) {
             if (Boolean.FALSE.equals(settings.get(field))) {
-                return reason("setting " + field + "=false");
+                return reason(release, "setting " + field + "=false");
             }
         }
         for (String field : Arrays.asList("injectWorkspacePackages", "dedupePeers", "global")) {
             if (Js.truthy(settings.get(field))) {
-                return reason("setting " + field);
+                return reason(release, "setting " + field);
             }
         }
         return null;
@@ -199,8 +282,58 @@ final class Pnpm10Profile {
         }
     }
 
-    static String reason(String feature) {
-        return "the pnpm 10 native profile for " + feature + " (only registry dependencies, linked workspaces " +
-               "and catalogs have been reproduced)";
+    // the default pnpmfile, whose hooks pnpm runs but where ignorePnpmfile is set where the release reads it:
+    // .npmrc, or pnpm-workspace.yaml from 10.6.0 (PnpmRelease#readsEverySettingFromTheWorkspaceManifest)
+    private static @Nullable String pnpmfile(PnpmLockRegenerator.Inputs inputs, PnpmRelease release) {
+        String found = null;
+        for (String name : new String[]{".pnpmfile.cjs", ".pnpmfile.mjs"}) {
+            if (inputs.getFiles().containsKey(name)) {
+                found = name;
+                break;
+            }
+        }
+        if (found == null) {
+            return null;
+        }
+        String npmrc = inputs.getFiles().get(".npmrc");
+        if (npmrc != null) {
+            for (String line : npmrc.split("\n")) {
+                String[] pair = line.trim().split("=", 2);
+                if (pair.length == 2 && "ignore-pnpmfile".equals(pair[0].trim()) && "true".equals(pair[1].trim())) {
+                    return null;
+                }
+            }
+        }
+        String workspaceManifest = inputs.getFiles().get("pnpm-workspace.yaml");
+        if (workspaceManifest != null && release.readsEverySettingFromTheWorkspaceManifest()) {
+            Object workspace = JsYaml.load(workspaceManifest);
+            if (workspace instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) workspace).get("ignorePnpmfile"))) {
+                return null;
+            }
+        }
+        return reason(release, "the hooks of " + found);
+    }
+
+    // switchCliVersion switches to a version that is not clean, as semver.valid cleans it from 10.2.1
+    // (pnpm/pnpm#9049), which the engine does not follow; from 10.4.0 the running release installs
+    private static @Nullable String packageManagerSwitch(@Nullable Object packageManager, PnpmRelease release) {
+        if (!(packageManager instanceof String) || !((String) packageManager).startsWith("pnpm@") ||
+            !release.managesPackageManagerVersionsByDefault() ||
+            release.keepsTheRunningReleaseForAPackageManagerVersionThatIsNotClean()) {
+            return null;
+        }
+        String version = ((String) packageManager).substring("pnpm@".length()).split("\\+", 2)[0];
+        String clean = release.underSemver(semver -> NodeSemver.valid(version,
+                NodeSemver.Options.DEFAULT.release(semver)));
+        if (clean == null || clean.equals(version) ||
+            release.atLeast(10, 2, 1) && clean.equals(release.toString())) {
+            return null;
+        }
+        return reason(release, "packageManager " + packageManager + ", which pnpm " + release + " switches to");
+    }
+
+    static String reason(PnpmRelease release, String feature) {
+        return "the pnpm " + (release.atLeast(10, 0, 0) ? 10 : 9) + " native profile for " + feature +
+               " (only registry dependencies, linked workspaces and catalogs have been reproduced)";
     }
 }

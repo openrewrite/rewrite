@@ -246,7 +246,8 @@ public sealed class AccessorDeclaration(
     public Block? Body { get; } = body;
     // For auto-implemented accessors (e.g. "get ;"), Element is a J.Empty whose Prefix
     // carries any whitespace between the keyword and the trailing ';'. For "get => x;" the
-    // Element is the body expression and Before is the space before '=>'.
+    // Element is the body expression and Before is the space before '=>'. The space before
+    // its ';' is in a SemicolonPrefix marker on the accessor.
     public JLeftPadded<Expression>? ExpressionBody { get; } = expressionBody;
 
     public AccessorDeclaration WithId(Guid id) =>
@@ -357,6 +358,42 @@ public sealed class PrimaryConstructor(
 }
 
 /// <summary>
+/// A method that a tree calls although its source names no method. A binary, unary or compound
+/// assignment calls a user-defined operator such as <c>op_Addition</c>. A cast or an implicitly converted
+/// expression calls a conversion operator such as <c>op_Implicit</c>. An element access calls an indexer's
+/// <c>get_Item</c> or <c>set_Item</c>. A query clause calls a method such as <c>Where</c>.
+/// A tree can carry more than one, such as an indexer's getter and setter in <c>a[i] += 1</c>.
+/// </summary>
+public sealed class CalledMethod(
+    Guid id,
+    JavaType.Method? methodType
+) : Marker, IRpcCodec<CalledMethod>, IEquatable<CalledMethod>
+{
+    public Guid Id { get; } = id;
+    public JavaType.Method? MethodType { get; } = methodType;
+
+    public CalledMethod WithId(Guid id) =>
+        id == Id ? this : new(id, MethodType);
+    public CalledMethod WithMethodType(JavaType.Method? methodType) =>
+        ReferenceEquals(methodType, MethodType) ? this : new(Id, methodType);
+
+    public void RpcSend(CalledMethod after, RpcSendQueue q)
+    {
+        q.GetAndSend(after, m => m.Id);
+        q.GetAndSend(after, m => Rewrite.Core.Rpc.Reference.AsRef(m.MethodType),
+            t => new JavaSender().VisitType(Rewrite.Core.Rpc.Reference.GetValueNonNull<JavaType>(t), q));
+    }
+
+    public CalledMethod RpcReceive(CalledMethod before, RpcReceiveQueue q) =>
+        before.WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse))
+            .WithMethodType(q.Receive(before.MethodType, t => (JavaType.Method)new JavaReceiver().VisitType(t, q)!));
+
+    public bool Equals(CalledMethod? other) => other is not null && Id == other.Id;
+    public override bool Equals(object? obj) => Equals(obj as CalledMethod);
+    public override int GetHashCode() => Id.GetHashCode();
+}
+
+/// <summary>
 /// Marker indicating a struct declaration.
 /// Applied to ClassDeclaration to distinguish structs from classes.
 /// The printer checks for this marker and prints "struct" instead of "class".
@@ -379,13 +416,13 @@ public sealed class Struct(
     public void RpcSend(Struct after, RpcSendQueue q)
     {
         q.GetAndSend(after, m => m.Id);
-        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new JavaSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
+        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new Rpc.CSharpSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
     }
 
     public Struct RpcReceive(Struct before, RpcReceiveQueue q) =>
         before
             .WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse))
-            .WithPrefix(q.Receive(before.Prefix, s => new JavaReceiver().VisitSpace(s, q)));
+            .WithPrefix(q.Receive(before.Prefix, s => new Rpc.CSharpReceiver().VisitSpace(s, q)));
 
     public bool Equals(Struct? other) => other is not null && Id == other.Id;
     public override bool Equals(object? obj) => Equals(obj as Struct);
@@ -414,13 +451,13 @@ public sealed class RecordClass(
     public void RpcSend(RecordClass after, RpcSendQueue q)
     {
         q.GetAndSend(after, m => m.Id);
-        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new JavaSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
+        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new Rpc.CSharpSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
     }
 
     public RecordClass RpcReceive(RecordClass before, RpcReceiveQueue q) =>
         before
             .WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse))
-            .WithPrefix(q.Receive(before.Prefix, s => new JavaReceiver().VisitSpace(s, q)));
+            .WithPrefix(q.Receive(before.Prefix, s => new Rpc.CSharpReceiver().VisitSpace(s, q)));
 
     public bool Equals(RecordClass? other) => other is not null && Id == other.Id;
     public override bool Equals(object? obj) => Equals(obj as RecordClass);
@@ -448,6 +485,39 @@ public sealed class ExpressionBodied(
 
     public bool Equals(ExpressionBodied? other) => other is not null && Id == other.Id;
     public override bool Equals(object? obj) => Equals(obj as ExpressionBodied);
+    public override int GetHashCode() => Id.GetHashCode();
+}
+
+/// <summary>
+/// The space before the <c>;</c> that ends an expression-bodied <see cref="AccessorDeclaration"/>, as in
+/// <c>get =&gt; _x ;</c>. An accessor without it prints the <c>;</c> right after its expression.
+/// </summary>
+public sealed class SemicolonPrefix(
+    Guid id,
+    Space prefix
+) : Marker, IRpcCodec<SemicolonPrefix>, IEquatable<SemicolonPrefix>
+{
+    public Guid Id { get; } = id;
+    public Space Prefix { get; } = prefix;
+
+    public SemicolonPrefix WithId(Guid id) =>
+        id == Id ? this : new(id, Prefix);
+    public SemicolonPrefix WithPrefix(Space prefix) =>
+        ReferenceEquals(prefix, Prefix) ? this : new(Id, prefix);
+
+    public void RpcSend(SemicolonPrefix after, RpcSendQueue q)
+    {
+        q.GetAndSend(after, m => m.Id);
+        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new Rpc.CSharpSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
+    }
+
+    public SemicolonPrefix RpcReceive(SemicolonPrefix before, RpcReceiveQueue q) =>
+        before
+            .WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse))
+            .WithPrefix(q.Receive(before.Prefix, s => new Rpc.CSharpReceiver().VisitSpace(s, q)));
+
+    public bool Equals(SemicolonPrefix? other) => other is not null && Id == other.Id;
+    public override bool Equals(object? obj) => Equals(obj as SemicolonPrefix);
     public override int GetHashCode() => Id.GetHashCode();
 }
 
@@ -1244,7 +1314,12 @@ public enum LineKind
 {
     Numeric,
     Hidden,
-    Default
+    Default,
+    /// <summary>
+    /// <c>#line (1,13)-(1,24) "file.razor"</c>, whose <see cref="LineDirective.Line"/> holds the span and any
+    /// character offset after it, as written.
+    /// </summary>
+    Span
 }
 
 /// <summary>
@@ -2222,7 +2297,7 @@ public sealed class TupleExpression(
 
 // ---- Keyword ----
 
-public enum KeywordKind { Ref, Out, Await, Base, This, Break, Return, Not, Default, Case, Checked, Unchecked, Operator }
+public enum KeywordKind { Ref, Out, Await, Base, This, Break, Return, Not, Default, Case, Checked, Unchecked, Operator, Extension }
 
 public sealed class Keyword(
     Guid id,
@@ -3459,6 +3534,60 @@ public sealed class DelegateDeclaration(
 
     public bool Equals(DelegateDeclaration? other) => other is not null && Id == other.Id;
     public override bool Equals(object? obj) => Equals(obj as DelegateDeclaration);
+    public override int GetHashCode() => Id.GetHashCode();
+}
+
+/// <summary>
+/// A C# 14 extension block in a static class, such as <c>extension(IShape shape) { ... }</c> or
+/// <c>extension&lt;T&gt;(IEnumerable&lt;T&gt; source) where T : class { ... }</c>. Its members extend the type of its
+/// receiver parameter. The compiler implements each of them with a static method of the enclosing class that takes
+/// the receiver as its first parameter, and their method types name that method, as a classic extension method's do.
+/// </summary>
+public sealed class ExtensionBlockDeclaration(
+    Guid id,
+    Space prefix,
+    Markers markers,
+    IList<AttributeList> attributeLists,
+    IList<Modifier> modifiers,
+    Keyword extensionKeyword,
+    JContainer<TypeParameter>? typeParameters,
+    JContainer<Statement> parameters,
+    Block body
+) : Cs, Statement, IEquatable<ExtensionBlockDeclaration>
+{
+    public Guid Id { get; } = id;
+    public Space Prefix { get; } = prefix;
+    public Markers Markers { get; } = markers;
+    public IList<AttributeList> AttributeLists { get; } = attributeLists;
+    public IList<Modifier> Modifiers { get; } = modifiers;
+    public Keyword ExtensionKeyword { get; } = extensionKeyword;
+    public JContainer<TypeParameter>? TypeParameters { get; } = typeParameters;
+    public JContainer<Statement> Parameters { get; } = parameters;
+    public Block Body { get; } = body;
+
+    public ExtensionBlockDeclaration WithId(Guid id) =>
+        id == Id ? this : new(id, Prefix, Markers, AttributeLists, Modifiers, ExtensionKeyword, TypeParameters, Parameters, Body);
+    public ExtensionBlockDeclaration WithPrefix(Space prefix) =>
+        ReferenceEquals(prefix, Prefix) ? this : new(Id, prefix, Markers, AttributeLists, Modifiers, ExtensionKeyword, TypeParameters, Parameters, Body);
+    public ExtensionBlockDeclaration WithMarkers(Markers markers) =>
+        ReferenceEquals(markers, Markers) ? this : new(Id, Prefix, markers, AttributeLists, Modifiers, ExtensionKeyword, TypeParameters, Parameters, Body);
+    public ExtensionBlockDeclaration WithAttributeLists(IList<AttributeList> attributeLists) =>
+        ReferenceEquals(attributeLists, AttributeLists) ? this : new(Id, Prefix, Markers, attributeLists, Modifiers, ExtensionKeyword, TypeParameters, Parameters, Body);
+    public ExtensionBlockDeclaration WithModifiers(IList<Modifier> modifiers) =>
+        ReferenceEquals(modifiers, Modifiers) ? this : new(Id, Prefix, Markers, AttributeLists, modifiers, ExtensionKeyword, TypeParameters, Parameters, Body);
+    public ExtensionBlockDeclaration WithExtensionKeyword(Keyword extensionKeyword) =>
+        ReferenceEquals(extensionKeyword, ExtensionKeyword) ? this : new(Id, Prefix, Markers, AttributeLists, Modifiers, extensionKeyword, TypeParameters, Parameters, Body);
+    public ExtensionBlockDeclaration WithTypeParameters(JContainer<TypeParameter>? typeParameters) =>
+        ReferenceEquals(typeParameters, TypeParameters) ? this : new(Id, Prefix, Markers, AttributeLists, Modifiers, ExtensionKeyword, typeParameters, Parameters, Body);
+    public ExtensionBlockDeclaration WithParameters(JContainer<Statement> parameters) =>
+        ReferenceEquals(parameters, Parameters) ? this : new(Id, Prefix, Markers, AttributeLists, Modifiers, ExtensionKeyword, TypeParameters, parameters, Body);
+    public ExtensionBlockDeclaration WithBody(Block body) =>
+        ReferenceEquals(body, Body) ? this : new(Id, Prefix, Markers, AttributeLists, Modifiers, ExtensionKeyword, TypeParameters, Parameters, body);
+
+    Tree Tree.WithId(Guid id) => WithId(id);
+
+    public bool Equals(ExtensionBlockDeclaration? other) => other is not null && Id == other.Id;
+    public override bool Equals(object? obj) => Equals(obj as ExtensionBlockDeclaration);
     public override int GetHashCode() => Id.GetHashCode();
 }
 

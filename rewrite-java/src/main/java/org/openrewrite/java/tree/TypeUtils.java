@@ -108,6 +108,34 @@ public class TypeUtils {
         return fqn.replace('$', '.');
     }
 
+    /**
+     * The name as C# source writes it. A .NET generic type's name ends in its arity, as in
+     * {@code System.Collections.Generic.List`1}, and so do the names of the generic types it is nested in. This leaves
+     * those out, so {@code N.Outer`1$Inner`2} becomes {@code N.Outer$Inner}. A JVM name has no arity and comes back as
+     * it is.
+     */
+    public static String withoutArity(String name) {
+        if (name.indexOf('`') < 0) {
+            return name;
+        }
+        StringBuilder source = new StringBuilder(name.length());
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            int end = i + 1;
+            if (c == '`') {
+                while (end < name.length() && Character.isDigit(name.charAt(end))) {
+                    end++;
+                }
+            }
+            if (end > i + 1 && (end == name.length() || name.charAt(end) == '.' || name.charAt(end) == '$')) {
+                i = end - 1;
+            } else {
+                source.append(c);
+            }
+        }
+        return source.toString();
+    }
+
     public static boolean fullyQualifiedNamesAreEqual(@Nullable String fqn1, @Nullable String fqn2) {
         if (fqn1 != null && fqn2 != null) {
             if (fqn1.equals(fqn2)) {
@@ -1072,7 +1100,14 @@ public class TypeUtils {
     }
 
     public static Optional<JavaType.Method> findDeclaredMethod(JavaType.@Nullable FullyQualified clazz, String name, List<JavaType> argumentTypes) {
-        if (clazz == null) {
+        return findDeclaredMethod(clazz, name, argumentTypes, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private static Optional<JavaType.Method> findDeclaredMethod(JavaType.@Nullable FullyQualified clazz, String name,
+                                                                List<JavaType> argumentTypes, Set<JavaType.FullyQualified> seen) {
+        // A type graph can reach the same type by many paths, and an incompletely attributed one can even be cyclic.
+        // Without this, the search is exponential in the depth of the hierarchy and does not terminate on a cycle.
+        if (clazz == null || !seen.add(clazz)) {
             return Optional.empty();
         }
         for (JavaType.Method method : clazz.getMethods()) {
@@ -1081,13 +1116,13 @@ public class TypeUtils {
             }
         }
 
-        Optional<JavaType.Method> methodResult = findDeclaredMethod(clazz.getSupertype(), name, argumentTypes);
+        Optional<JavaType.Method> methodResult = findDeclaredMethod(clazz.getSupertype(), name, argumentTypes, seen);
         if (methodResult.isPresent()) {
             return methodResult;
         }
 
         for (JavaType.FullyQualified i : clazz.getInterfaces()) {
-            methodResult = findDeclaredMethod(i, name, argumentTypes);
+            methodResult = findDeclaredMethod(i, name, argumentTypes, seen);
             if (methodResult.isPresent()) {
                 return methodResult;
             }

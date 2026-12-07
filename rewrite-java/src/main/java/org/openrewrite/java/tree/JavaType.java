@@ -30,7 +30,6 @@ import org.openrewrite.java.internal.DefaultJavaTypeSignatureBuilder;
 
 import java.util.*;
 import java.util.function.Function;
-import java.util.regex.Pattern;
 
 import static java.util.Collections.*;
 import static org.openrewrite.internal.ListUtils.arrayOrNullIfEmpty;
@@ -72,33 +71,6 @@ public interface JavaType {
             return primitive;
         }
         return ShallowClass.build(typeName);
-    }
-
-    @Deprecated
-    default boolean isAssignableFrom(Pattern pattern) {
-        if (this instanceof FullyQualified) {
-            FullyQualified fq = (FullyQualified) this;
-            if (pattern.matcher(fq.getFullyQualifiedName()).matches()) {
-                return true;
-            }
-            if (fq.getSupertype() != null && fq.getSupertype().isAssignableFrom(pattern)) {
-                return true;
-            }
-            for (FullyQualified anInterface : fq.getInterfaces()) {
-                if (anInterface.isAssignableFrom(pattern)) {
-                    return true;
-                }
-            }
-            return false;
-        } else if (this instanceof GenericTypeVariable) {
-            GenericTypeVariable generic = (GenericTypeVariable) this;
-            for (JavaType bound : generic.getBounds()) {
-                if (bound.isAssignableFrom(pattern)) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     default boolean isAssignableFrom(TypeNameMatcher matcher) {
@@ -346,12 +318,18 @@ public interface JavaType {
         public abstract @Nullable FullyQualified getSupertype();
 
         /**
-         * @return The class name without package qualification. If an inner class, outer/inner classes are separated by '.'.
+         * @return The class name without package qualification, as source writes it. If an inner class, outer/inner
+         * classes are separated by '.'. A .NET generic type's arity is left out, so the class name of
+         * {@code System.Collections.Generic.List`1} is {@code List}.
          */
         public String getClassName() {
-            return TypeUtils.toFullyQualifiedName(getRawClassName());
+            return TypeUtils.toFullyQualifiedName(TypeUtils.withoutArity(getRawClassName()));
         }
 
+        /**
+         * @return The class name without package qualification, with '$' between outer and inner classes and a .NET
+         * generic type's arity, as in {@code List`1}.
+         */
         public String getRawClassName() {
             String fqn = getFullyQualifiedName();
             return fqn.substring(fqn.lastIndexOf('.') + 1);
@@ -1913,12 +1891,6 @@ public interface JavaType {
         @Override
         public String toString() {
             return "Unknown";
-        }
-
-        @SuppressWarnings("deprecation")
-        @Override
-        public boolean isAssignableFrom(Pattern pattern) {
-            return false;
         }
 
         @Override

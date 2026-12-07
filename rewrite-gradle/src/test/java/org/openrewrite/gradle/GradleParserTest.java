@@ -29,6 +29,7 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.groovy.GroovyParser;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.internal.JavaTypeCache;
+import org.openrewrite.java.search.FindFields;
 import org.openrewrite.java.search.FindMethods;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
@@ -220,9 +221,24 @@ class GradleParserTest implements RewriteTest {
       task copyDocs(type: Copy) { from 'docs' }                      | org.gradle.api.tasks.AbstractCopyTask from(..)
       task report { dependsOn 'check' }                              | org.gradle.api.Task dependsOn(..)
       java { toolchain { } }                                         | org.gradle.api.plugins.JavaPluginExtension toolchain(..)
+      test { useTestNG() }                                           | org.gradle.api.tasks.testing.Test useTestNG(..)
+      test { testLogging { events 'failed' } }                       | org.gradle.api.tasks.testing.logging.TestLogging events(..)
+      tasks.test { useTestNG() }                                     | org.gradle.api.tasks.testing.Test useTestNG(..)
+      tasks.named('test') { useTestNG() }                            | org.gradle.api.tasks.testing.Test useTestNG(..)
+      tasks.getByName('test') { useTestNG() }                        | org.gradle.api.tasks.testing.Test useTestNG(..)
+      tasks.named('test').configure { useTestNG() }                  | org.gradle.api.tasks.testing.Test useTestNG(..)
+      tasks.named('jar') { manifest { attributes('a': 'b') } }       | org.gradle.api.java.archives.Manifest attributes(..)
       sourceSets { main { java { srcDirs 'src' } } }                 | org.gradle.api.file.SourceDirectorySet srcDirs(..)
       publishing { publications { maven(MavenPublication) { pom { } } } } | org.gradle.api.publish.maven.MavenPublication pom(..)
       dependencies { errorProne('a:b:1') { exclude group: 'c' } }    | org.gradle.api.artifacts.ModuleDependency exclude(..)
+      testing { suites { test { useJUnitJupiter() } } }              | org.gradle.api.plugins.jvm.JvmTestSuite useJUnitJupiter(..)
+      testing { suites { integrationTest(JvmTestSuite) { useJUnitJupiter() } } } | org.gradle.api.plugins.jvm.JvmTestSuite useJUnitJupiter(..)
+      testing { suites { register('integrationTest', JvmTestSuite) { useJUnitJupiter() } } } | org.gradle.api.plugins.jvm.JvmTestSuite useJUnitJupiter(..)
+      testing { suites { test { dependencies { implementation project() } } } } | org.gradle.api.plugins.jvm.JvmTestSuite dependencies(..)
+      testing { suites { test { targets { all { testTask.configure { useTestNG() } } } } } } | org.gradle.api.tasks.testing.Test useTestNG(..)
+      testing { suites { withType(JvmTestSuite).configureEach { useJUnitJupiter() } } } | org.gradle.api.plugins.jvm.JvmTestSuite useJUnitJupiter(..)
+      sourceSets { test { java { srcDirs 'src' } } }                 | org.gradle.api.file.SourceDirectorySet srcDirs(..)
+      subprojects { tasks { test { useTestNG() } } }                 | org.gradle.api.tasks.testing.Test useTestNG(..)
       """)
     void closureDelegatesToTheObjectGradleConfiguresWithIt(String script, String method) {
         rewriteRun(
@@ -260,6 +276,62 @@ class GradleParserTest implements RewriteTest {
                 assertThat(FindMethods.find(cu, "DependencyHandlerSpec implementation(..)")).isNotEmpty();
                 assertThat(FindMethods.find(cu, "org.gradle.api.tasks.testing.Test useJUnitPlatform(..)")).isNotEmpty();
             })
+          )
+        );
+    }
+
+    @ParameterizedTest(name = "Gradle {0}: {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+      6.9  | import org.gradle.kotlin.dsl.support.zipTo; zipTo(file("out.zip"), file("out"))         | zipTo
+      7.6  | import org.gradle.kotlin.dsl.support.zipTo; zipTo(file("out.zip"), file("out"))         | zipTo
+      8.14 | import org.gradle.kotlin.dsl.support.zipTo; zipTo(file("out.zip"), file("out"))         | zipTo
+      9.9  | import org.gradle.kotlin.dsl.support.zipTo; zipTo(file("out.zip"), file("out"))         | zipTo
+      9.9  | import org.gradle.kotlin.dsl.support.unzipTo; unzipTo(file("out"), file("out.zip"))     | unzipTo
+      9.9  | import org.gradle.kotlin.dsl.support.*; zipTo(file("out.zip"), file("out"))             | zipTo
+      9.9  | org.gradle.kotlin.dsl.support.unzipTo(file("out"), file("out.zip"))                     | unzipTo
+      9.9  | import org.gradle.kotlin.dsl.support.zipTo as zip; zip(file("out.zip"), file("out"))    | zip
+      """)
+    void kotlinDslZipFunctionsAreTypeAttributed(String gradleVersion, String script, String methodName) {
+        // A call through an aliased import has a method type named after the alias, as J.MethodInvocation#withName names it
+        String method = "org.gradle.kotlin.dsl.support.ZipKt " + methodName + "(java.io.File, java.io.File)";
+        rewriteRun(
+          spec -> spec.parser(GradleParser.builder().gradleVersion(gradleVersion)),
+          buildGradleKts(script, spec -> spec.afterRecipe(cu ->
+            assertThat(FindMethods.find(cu, method)).isNotEmpty())),
+          settingsGradleKts(script.replace("file(", "rootDir.resolve("), spec -> spec.afterRecipe(cu ->
+            assertThat(FindMethods.find(cu, method)).isNotEmpty()))
+        );
+    }
+
+    @Test
+    void kotlinDslSupportFunctionsAreTypeAttributed() {
+        rewriteRun(
+          buildGradleKts(
+            """
+              import org.gradle.kotlin.dsl.support.expectedKotlinDslPluginsVersion
+              import org.gradle.kotlin.dsl.support.listFilesOrdered
+              import org.gradle.kotlin.dsl.support.serviceOf
+              import org.gradle.process.ExecOperations
+              val projectOps = project.serviceOf<ExecOperations>()
+              val gradleOps = gradle.serviceOf<ExecOperations>()
+              val scripts = rootDir.listFilesOrdered { it.isFile }
+              val version = expectedKotlinDslPluginsVersion
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(FindMethods.find(cu, "org.gradle.kotlin.dsl.support.ProjectExtensionsKt serviceOf(org.gradle.api.Project)")).isNotEmpty();
+                assertThat(FindMethods.find(cu, "org.gradle.kotlin.dsl.support.GradleExtensionsKt serviceOf(org.gradle.api.invocation.Gradle)")).isNotEmpty();
+                assertThat(FindMethods.find(cu, "org.gradle.kotlin.dsl.support.IOKt listFilesOrdered(java.io.File, ..)")).isNotEmpty();
+                assertThat(FindFields.find(cu, "org.gradle.kotlin.dsl.support.KotlinDslPluginsKt", "expectedKotlinDslPluginsVersion")).isNotEmpty();
+            })
+          ),
+          settingsGradleKts(
+            """
+              import org.gradle.kotlin.dsl.support.serviceOf
+              import org.gradle.process.ExecOperations
+              val ops = settings.serviceOf<ExecOperations>()
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(FindMethods.find(cu,
+              "org.gradle.kotlin.dsl.support.SettingsExtensionsKt serviceOf(org.gradle.api.initialization.Settings)")).isNotEmpty())
           )
         );
     }

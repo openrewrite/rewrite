@@ -214,7 +214,7 @@ public class Substitutions {
     }
 
     protected String newPrimitiveParameter(String fqn, int index) {
-        return "__P__./*__p" + index + "__*/" + fqn + "p()";
+        return "__P__./*__p" + index + "__*/" + (JavaType.Primitive.Null.getKeyword().equals(fqn) ? "" : fqn) + "p()";
     }
 
     static String getTypeName(@Nullable JavaType type) {

@@ -347,7 +347,7 @@ public abstract class NodeCatalogs {
             if (!getRelease().cleanupKeepsOverrideReferences()) {
                 cleaned.remove("overrides");
             }
-            if (!WorkspaceManifestWriter.cleanupUnusedCatalogs(cleaned, projects)) {
+            if (!requireNonNull(getRelease().writer()).cleanupUnusedCatalogs(cleaned, projects)) {
                 return this;
             }
             if (isFlowStyle()) {
@@ -425,11 +425,11 @@ public abstract class NodeCatalogs {
             return singletonList("catalog");
         }
 
-        // pnpm 9 never writes the file, so its entry is the recipe's own edit
+        // a release that writes no catalog (pnpm 9, pnpm 10 before 10.12.0) leaves the entry to the recipe's own edit
         @Override
         @Nullable
         NodeCatalogs replaced(List<String> path, String key, String value) {
-            if (getRelease().writer() == null) {
+            if (!getRelease().writesCatalogEntries()) {
                 return super.replaced(path, key, value);
             }
             return inserted(path, key, value);
@@ -439,7 +439,7 @@ public abstract class NodeCatalogs {
         @Override
         @Nullable
         NodeCatalogs inserted(List<String> path, String key, String value) {
-            if (getRelease().writer() == null) {
+            if (!getRelease().writesCatalogEntries()) {
                 return null;
             }
             try {
@@ -483,6 +483,9 @@ public abstract class NodeCatalogs {
             if (writer == null) {
                 throw new IllegalArgumentException(getRelease() + " never writes pnpm-workspace.yaml");
             }
+            if (writer.rewritesTheFile()) {
+                return rewritten(writer, edit);
+            }
             YamlDocument document = YamlDocument.parse((Yaml.Documents) getDocument());
             Object read = document.toJs();
             if (read != null && !(read instanceof Map)) {
@@ -498,6 +501,19 @@ public abstract class NodeCatalogs {
             }
             writer.write(document, original, manifest);
             return reread(PackageJsonHelper.reparseYaml((Yaml.Documents) getDocument(), document.toString()));
+        }
+
+        // updateWorkspaceManifest before 10.31.0: the manifest as the release reads the file, as the edit leaves it,
+        // written anew
+        private NodeCatalogs rewritten(WorkspaceManifestWriter writer, Edit edit) {
+            Map<String, @Nullable Object> manifest = writer.read(print());
+            if (!edit.apply(manifest)) {
+                return this;
+            }
+            if (manifest.isEmpty()) {
+                throw new IllegalArgumentException("pnpm would delete pnpm-workspace.yaml, which it leaves empty");
+            }
+            return reread(PackageJsonHelper.reparseYaml((Yaml.Documents) getDocument(), writer.dump(manifest)));
         }
 
         // captureKeyOrder
