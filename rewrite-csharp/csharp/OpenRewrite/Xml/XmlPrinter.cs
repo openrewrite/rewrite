@@ -28,7 +28,7 @@ public class XmlPrinter<P> : XmlVisitor<PrintOutputCapture<P>>
     private const string HtmlVoidElement = "org.openrewrite.xml.marker.HtmlVoidElement";
     private const string HtmlImpliedClose = "org.openrewrite.xml.marker.HtmlImpliedClose";
     private const string HtmlBooleanAttribute = "org.openrewrite.xml.marker.HtmlBooleanAttribute";
-    private const string HtmlUnquotedAttributeValue = "org.openrewrite.xml.marker.HtmlUnquotedAttributeValue";
+    private const string Unquoted = "org.openrewrite.xml.marker.Unquoted";
 
     // What the Java HTML lexer reads back as an unquoted attribute value
     private static readonly Regex UnquotedAttributeValue = new("\\A[^\"'=< \t\n\r\f>][^ \t\n\r\f>]*\\z");
@@ -129,7 +129,7 @@ public class XmlPrinter<P> : XmlVisitor<PrintOutputCapture<P>>
     public override Xml VisitAttributeValue(Attribute.Value value, PrintOutputCapture<P> p)
     {
         BeforeSyntax(value, p);
-        if (HasMarker(value.Markers, HtmlUnquotedAttributeValue) && UnquotedAttributeValue.IsMatch(value.Val))
+        if (HasMarker(value.Markers, Unquoted) && UnquotedAttributeValue.IsMatch(value.Val))
         {
             p.Append(value.Val);
             AfterSyntax(value, p);

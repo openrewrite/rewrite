@@ -21,8 +21,8 @@ import org.openrewrite.marker.Marker;
 import org.openrewrite.xml.XmlVisitor;
 import org.openrewrite.xml.marker.HtmlBooleanAttribute;
 import org.openrewrite.xml.marker.HtmlImpliedClose;
-import org.openrewrite.xml.marker.HtmlUnquotedAttributeValue;
 import org.openrewrite.xml.marker.HtmlVoidElement;
+import org.openrewrite.xml.marker.Unquoted;
 import org.openrewrite.xml.tree.Xml;
 
 import java.util.function.UnaryOperator;
@@ -118,7 +118,7 @@ public class XmlPrinter<P> extends XmlVisitor<PrintOutputCapture<P>> {
     @Override
     public Xml visitAttributeValue(Xml.Attribute.Value value, PrintOutputCapture<P> p) {
         beforeSyntax(value, p);
-        if (value.getMarkers().findFirst(HtmlUnquotedAttributeValue.class).isPresent()) {
+        if (value.getMarkers().findFirst(Unquoted.class).isPresent()) {
             p.append(value.getValue());
             afterSyntax(value, p);
             return value;

@@ -42,11 +42,11 @@ public class XmlParserTests
         var document = _parser.Parse("<ul><li class=\"main\">one</li><li>two</li><input disabled=\"\" name=\"a b\"/><br/></ul>");
         var children = document.Root.ContentList!.Cast<Tag>().ToList();
         var first = Marked(children[0], "HtmlImpliedClose").WithClosingTag(null);
-        first = first.WithAttributes([first.Attributes[0].WithVal(Marked(first.Attributes[0].Val, "HtmlUnquotedAttributeValue"))]);
+        first = first.WithAttributes([first.Attributes[0].WithVal(Marked(first.Attributes[0].Val, "Unquoted"))]);
         var second = Marked(children[1], "HtmlImpliedClose").WithClosingTag(null);
         var input = children[2].WithAttributes([
             Marked(children[2].Attributes[0], "HtmlBooleanAttribute"),
-            children[2].Attributes[1].WithVal(Marked(children[2].Attributes[1].Val, "HtmlUnquotedAttributeValue"))
+            children[2].Attributes[1].WithVal(Marked(children[2].Attributes[1].Val, "Unquoted"))
         ]);
         var br = Marked(children[3], "HtmlVoidElement");
 
@@ -60,7 +60,7 @@ public class XmlParserTests
     {
         var document = _parser.Parse("<div class=\"main\"/>");
         var attribute = document.Root.Attributes[0];
-        var value = Marked(attribute.Val, "HtmlUnquotedAttributeValue").WithVal("main\n");
+        var value = Marked(attribute.Val, "Unquoted").WithVal("main\n");
 
         var printed = XmlParser.Print(document.WithRoot(document.Root.WithAttributes([attribute.WithVal(value)])));
 

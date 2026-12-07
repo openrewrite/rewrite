@@ -29,7 +29,7 @@ import org.openrewrite.xml.internal.grammar.XMLParserBaseVisitor;
 import org.openrewrite.xml.marker.HtmlVoidElement;
 import org.openrewrite.xml.marker.HtmlBooleanAttribute;
 import org.openrewrite.xml.marker.HtmlImpliedClose;
-import org.openrewrite.xml.marker.HtmlUnquotedAttributeValue;
+import org.openrewrite.xml.marker.Unquoted;
 import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Misc;
 import org.openrewrite.xml.tree.Xml;
@@ -555,7 +555,7 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                 if (htmlMode && !text.startsWith("'") && !text.startsWith("\"")) {
                     // HTML allows an attribute value without quotes, such as `class=main`
                     return new Xml.Attribute.Value(randomId(), p,
-                            Markers.build(singletonList(new HtmlUnquotedAttributeValue(randomId()))),
+                            Markers.build(singletonList(new Unquoted(randomId()))),
                             Xml.Attribute.Value.Quote.Double, text);
                 }
                 return new Xml.Attribute.Value(

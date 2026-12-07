@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
 /// [org.openrewrite.xml.tree.Xml.Attribute.Value#withValue(String)] drops it for a value that [#canHold] rejects.
 @Value
 @With
-public class HtmlUnquotedAttributeValue implements Marker {
+public class Unquoted implements Marker {
     private static final Pattern UNQUOTED = Pattern.compile("[^\"'=< \t\n\r\f>][^ \t\n\r\f>]*");
 
     UUID id;

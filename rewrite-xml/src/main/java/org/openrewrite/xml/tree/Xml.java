@@ -39,7 +39,7 @@ import org.openrewrite.xml.internal.XmlTreeShapeValidationService;
 import org.openrewrite.xml.internal.XmlWhitespaceValidationService;
 import org.openrewrite.xml.marker.HtmlBooleanAttribute;
 import org.openrewrite.xml.marker.HtmlImpliedClose;
-import org.openrewrite.xml.marker.HtmlUnquotedAttributeValue;
+import org.openrewrite.xml.marker.Unquoted;
 import org.openrewrite.xml.service.XmlCommentService;
 
 import java.lang.ref.SoftReference;
@@ -700,8 +700,8 @@ public interface Xml extends Tree {
                 if (Objects.equals(this.value, value)) {
                     return this;
                 }
-                Markers m = markers != null && value != null && !HtmlUnquotedAttributeValue.canHold(value) ?
-                        markers.removeByType(HtmlUnquotedAttributeValue.class) : markers;
+                Markers m = markers != null && value != null && !Unquoted.canHold(value) ?
+                        markers.removeByType(Unquoted.class) : markers;
                 return new Value(id, prefixUnsafe, m, quote, value);
             }
 

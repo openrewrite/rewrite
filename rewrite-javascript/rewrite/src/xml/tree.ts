@@ -65,7 +65,7 @@ export namespace Xml {
         /**
          * An HTML attribute value written without quotes, such as the `main` in `class=main`.
          */
-        HtmlUnquotedAttributeValue: "org.openrewrite.xml.marker.HtmlUnquotedAttributeValue",
+        Unquoted: "org.openrewrite.xml.marker.Unquoted",
     } as const;
 
     /**
@@ -371,7 +371,7 @@ export function withAttributeValue(tag: Xml.Tag, key: string, value: string): Xm
         return tag;
     }
     const attributes = [...tag.attributes];
-    const unquoted = hasMarker(attribute.value, Xml.MarkersKind.HtmlUnquotedAttributeValue);
+    const unquoted = hasMarker(attribute.value, Xml.MarkersKind.Unquoted);
     attributes[index] = {
         ...attribute,
         markers: escaped !== "" && hasMarker(attribute, Xml.MarkersKind.HtmlBooleanAttribute) ?
@@ -379,7 +379,7 @@ export function withAttributeValue(tag: Xml.Tag, key: string, value: string): Xm
         value: {
             ...attribute.value,
             markers: unquoted && !UNQUOTED_ATTRIBUTE_VALUE.test(escaped) ?
-                withoutMarker(attribute.value.markers, Xml.MarkersKind.HtmlUnquotedAttributeValue) : attribute.value.markers,
+                withoutMarker(attribute.value.markers, Xml.MarkersKind.Unquoted) : attribute.value.markers,
             value: escaped
         }
     };
@@ -387,7 +387,7 @@ export function withAttributeValue(tag: Xml.Tag, key: string, value: string): Xm
 }
 
 /**
- * What the Java HTML lexer reads back as an unquoted attribute value, mirroring `HtmlUnquotedAttributeValue.canHold`.
+ * What the Java HTML lexer reads back as an unquoted attribute value, mirroring `Unquoted.canHold`.
  */
 const UNQUOTED_ATTRIBUTE_VALUE = /^[^"'=< \t\n\r\f>][^ \t\n\r\f>]*$/;
 
