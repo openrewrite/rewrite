@@ -178,6 +178,29 @@ class GradleProjectTest {
               .hasSize(3);
         }
 
+        /**
+         * A dependency declared once appears in every configuration that inherits it. Each must name the
+         * configuration it is listed under, whichever configuration or project was seen first.
+         */
+        @Test
+        void requestedDependenciesNameTheirOwnConfiguration() {
+            for (GradleDependencyConfiguration configuration : gradleProject.getConfigurations()) {
+                assertThat(configuration.getRequested())
+                  .as("requested in %s", configuration.getName())
+                  .allSatisfy(dep -> assertThat(dep.getScope()).isEqualTo(configuration.getName()));
+                for (ResolvedDependency resolved : configuration.getDirectResolved()) {
+                    if (configuration.getRequested().stream().anyMatch(dep -> dep == resolved.getRequested())) {
+                        assertThat(resolved.getRequested().getScope())
+                          .as("%s resolved in %s", resolved.getGav(), configuration.getName())
+                          .isEqualTo(configuration.getName());
+                    }
+                }
+            }
+            assertThat(requireNonNull(gradleProject.getConfiguration("implementation")).getRequested())
+              .as("the fixture declares in implementation what the classpaths inherit")
+              .anyMatch(dep -> "rewrite-java".equals(dep.getArtifactId()));
+        }
+
         @Test
         void serializable() throws Exception {
             ObjectMapper m = new RecipeSerializer().getMapper();
