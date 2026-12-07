@@ -205,6 +205,29 @@ class NpmLockRegeneratorTest {
           "\"forms\":\"" + range + "\",\"platform-browser\":\"" + range + "\"}}";
     }
 
+    // react-beautiful-dnd@13.1.1 against React 19: the first install over the lock passes, and the second one rejects it
+    private static final String REJECTED_BY_SECOND_INSTALL_REGISTRY =
+      "{\"react\":{\"latest\":\"19.0.0\",\"versions\":{\"18.0.0\":{},\"19.0.0\":{}}}," +
+      "\"react-dom\":{\"latest\":\"19.0.0\",\"versions\":{" +
+      "\"18.0.0\":{\"peerDependencies\":{\"react\":\"^18.0.0\"}}," +
+      "\"19.0.0\":{\"peerDependencies\":{\"react\":\"^19.0.0\"}}}}," +
+      "\"dnd\":{\"latest\":\"1.0.0\",\"versions\":{" +
+      "\"1.0.0\":{\"peerDependencies\":{\"react\":\"^17.0.0 || ^18.0.0\",\"react-dom\":\"^17.0.0 || ^18.0.0\"}}}}}";
+
+    // npm 7 resolves this update
+    @ParameterizedTest
+    @ValueSource(strings = {"8.19.4", "9.9.4", "10.9.4", "11.19.1", "12.2.1"})
+    void coordinatedUpdateNamesTheBlockerWhenTheSecondInstallRejectsTheLock(String release) {
+        Result result = blockedUpdate(release, REJECTED_BY_SECOND_INSTALL_REGISTRY,
+          Map.of("", reactRoot("^18.0.0")), Map.of("", reactRoot("^19.0.0")));
+        assertThat(result.getFailure().getPackageName()).as(result.getErrorMessage()).isEqualTo("dnd");
+    }
+
+    private static String reactRoot(String range) {
+        return "{\"name\":\"root\",\"version\":\"1.0.0\",\"dependencies\":{" +
+          "\"dnd\":\"1.0.0\",\"react\":\"" + range + "\",\"react-dom\":\"" + range + "\"}}";
+    }
+
     private static Result blockedUpdate(String release, String registryJson, Map<String, String> before,
                                         Map<String, String> after) {
         PackumentSource registry = localRegistry(registryJson);

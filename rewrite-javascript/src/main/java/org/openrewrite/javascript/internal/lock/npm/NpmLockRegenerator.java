@@ -325,7 +325,7 @@ public final class NpmLockRegenerator {
             IdealTreeBuilder again = arborist(path, projectFiles(new LockFile(lock), manifestsAgain), options);
             again.buildIdealTree();
             return saveIdealTree(again, options);
-        }, NpmLockRegenerator::failure);
+        }, e -> failure(e, replaced));
         return yarnLock == null || !verified.isSuccess() ? verified :
                 Result.success(written, Collections.singletonMap("yarn.lock", yarnLock));
     }
