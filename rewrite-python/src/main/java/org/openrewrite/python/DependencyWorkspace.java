@@ -221,49 +221,95 @@ public class DependencyWorkspace {
     }
 
     /**
-     * A host's workspace is installed into in place. A default one is shared with other processes, so it is
-     * built aside and moved into place whole.
+     * Installs on the first of the {@link DependencyManifest#pythonVersions Pythons the project allows} that its
+     * requirements install on, or reuses an env an earlier install left for any of them. The failure reported is
+     * the first Python's. A host's workspace is installed into in place. A default one is shared with other
+     * processes, so it is built aside and moved into place whole.
      */
     private static Result install(Requirements requirements, Options options) {
-        String python = DependencyManifest.pythonVersion(requirements.getRequiresPython());
-        if (python == null) {
+        List<String> pythons = DependencyManifest.pythonVersions(requirements.getRequiresPython());
+        if (pythons.isEmpty()) {
             return failed(options, requirements.getManifest(), "No Python from 3.8 up satisfies " +
                                                                String.join(" and ", requirements.getRequiresPython()));
         }
-        String hash = hashContent(installedFrom(requirements, python));
+        Path hostWorkspace = options.getWorkspace();
+        Object lock = hostWorkspace == null ? new Object() :
+                WORKSPACE_LOCKS.computeIfAbsent(hostWorkspace.toAbsolutePath().normalize(), w -> new Object());
         try {
-            Path workspace = options.getWorkspace();
-            if (workspace != null) {
-                Object lock = WORKSPACE_LOCKS.computeIfAbsent(workspace.toAbsolutePath().normalize(), w -> new Object());
-                synchronized (lock) {
-                    String failure = isInstalled(workspace, hash) ? null :
-                            installInto(workspace, requirements, python, hash, options);
-                    if (failure != null) {
-                        return failed(options, requirements.getManifest(), failure);
+            synchronized (lock) {
+                for (String python : pythons) {
+                    if (isInstalled(workspace(requirements, python, options), hash(requirements, python))) {
+                        return installed(requirements, python, options);
                     }
                 }
-            } else {
-                workspace = WORKSPACE_BASE.resolve("env-" + hash);
-                if (!isInstalled(workspace, hash)) {
-                    Path built = Files.createTempDirectory(Files.createDirectories(WORKSPACE_BASE),
-                            "env-" + hash + ".tmp-");
-                    try {
-                        String failure = installInto(built, requirements, python, hash, options);
-                        if (failure != null) {
-                            return failed(options, requirements.getManifest(), failure);
-                        }
-                        moveIntoPlace(built, workspace, hash);
-                    } finally {
-                        cleanupDirectory(built);
+                String firstFailure = null;
+                for (int i = 0; i < pythons.size(); i++) {
+                    String failure = installOn(requirements, pythons.get(i), options);
+                    if (failure == null) {
+                        return installed(requirements, pythons.get(i), options);
+                    }
+                    if (firstFailure == null) {
+                        firstFailure = failure;
+                    }
+                    if (i + 1 < pythons.size() && !pastDeadline(options)) {
+                        log(options, "The " + requirements.getManifest().getDescription() + " do not install on Python " +
+                                     pythons.get(i) + ", so they are tried on Python " + pythons.get(i + 1));
+                    } else {
+                        break;
                     }
                 }
-                cache.put(workspace.getFileName().toString(), workspace);
+                return failed(options, requirements.getManifest(), requireNonNull(firstFailure));
             }
-            Path venv = workspace.resolve(".venv");
-            return new Result(venv, venvPython(venv, python), requirements.getManifest().getDescription(), null);
         } catch (IOException e) {
             return failed(options, requirements.getManifest(), e.toString());
         }
+    }
+
+    private static String hash(Requirements requirements, String python) {
+        return hashContent(installedFrom(requirements, python));
+    }
+
+    /**
+     * Where the env on {@code python} lives: in the host's workspace, or else in a shared one named for what it
+     * is installed from.
+     */
+    private static Path workspace(Requirements requirements, String python, Options options) {
+        Path hostWorkspace = options.getWorkspace();
+        return hostWorkspace != null ? hostWorkspace : WORKSPACE_BASE.resolve("env-" + hash(requirements, python));
+    }
+
+    /**
+     * Installs the env on {@code python} and returns why that failed, or null when it did not.
+     */
+    private static @Nullable String installOn(Requirements requirements, String python, Options options) throws IOException {
+        String hash = hash(requirements, python);
+        Path workspace = workspace(requirements, python, options);
+        if (options.getWorkspace() != null) {
+            return installInto(workspace, requirements, python, hash, options);
+        }
+        Path built = Files.createTempDirectory(Files.createDirectories(WORKSPACE_BASE), "env-" + hash + ".tmp-");
+        try {
+            String failure = installInto(built, requirements, python, hash, options);
+            if (failure == null) {
+                moveIntoPlace(built, workspace, hash);
+            }
+            return failure;
+        } finally {
+            cleanupDirectory(built);
+        }
+    }
+
+    private static Result installed(Requirements requirements, String python, Options options) {
+        Path workspace = workspace(requirements, python, options);
+        if (options.getWorkspace() == null) {
+            cache.put(workspace.getFileName().toString(), workspace);
+        }
+        Path venv = workspace.resolve(".venv");
+        return new Result(venv, venvPython(venv, python), requirements.getManifest().getDescription(), null);
+    }
+
+    private static boolean pastDeadline(Options options) {
+        return options.getDeadline() != null && Instant.now().isAfter(options.getDeadline());
     }
 
     private static void moveIntoPlace(Path built, Path workspace, String hash) throws IOException {

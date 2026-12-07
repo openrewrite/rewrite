@@ -22,10 +22,14 @@ import org.openrewrite.python.internal.InstalledEnvParser;
 import org.openrewrite.python.internal.PackageManagerExecutor;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toList;
@@ -126,6 +130,29 @@ class DependencyWorkspaceTest {
     }
 
     @Test
+    void requirementsThatDoNotInstallOnTheEnvPythonInstallOnAnOlderOne() throws IOException {
+        // Like many a pin written for an older Python, a package with a wheel for CPython 3.11 alone
+        Path wheels = dir.resolve("wheels");
+        wheel(wheels, "rewritebefore312", "1.0", "cp311-none-any");
+        write("app/requirements.txt", "rewritebefore312==1.0\n");
+        Path log = dir.resolve("uv.log");
+        DependencyWorkspace.Options options = options()
+          .withEnvironment(Map.of("UV_FIND_LINKS", wheels.toString()))
+          .withLog(log);
+
+        DependencyWorkspace.Result result = DependencyWorkspace.provision(dir.resolve("app"), options);
+
+        assertThat(result.getFailure()).isNull();
+        assertThat(result.getPythonVersion()).isEqualTo("3.11");
+        assertThat(installed(result)).containsExactly("rewritebefore312==1.0");
+
+        // The rebuild reuses the env on 3.11 and runs no uv command
+        long logged = Files.size(log);
+        assertThat(DependencyWorkspace.provision(dir.resolve("app"), options).getPythonVersion()).isEqualTo("3.11");
+        assertThat(Files.size(log)).isEqualTo(logged);
+    }
+
+    @Test
     void envThatInstallsNoPackagesIsReused() throws IOException {
         write("app/requirements.txt", "six ; python_version < '3.0'\n");
         Path log = dir.resolve("uv.log");
@@ -155,5 +182,28 @@ class DependencyWorkspaceTest {
         Path file = dir.resolve(path);
         Files.createDirectories(file.getParent());
         Files.writeString(file, content);
+    }
+
+    /**
+     * A wheel of one empty module, tagged for the Pythons it installs on.
+     */
+    private static void wheel(Path dir, String name, String version, String tag) throws IOException {
+        String module = name.replace('-', '_');
+        String distInfo = module + "-" + version + ".dist-info";
+        Files.createDirectories(dir);
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(
+          dir.resolve(module + "-" + version + "-" + tag + ".whl")))) {
+            entry(zip, module + "/__init__.py", "");
+            entry(zip, distInfo + "/METADATA", "Metadata-Version: 2.1\nName: " + name + "\nVersion: " + version + "\n");
+            entry(zip, distInfo + "/WHEEL", "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: " + tag + "\n");
+            entry(zip, distInfo + "/RECORD", module + "/__init__.py,,\n" + distInfo + "/METADATA,,\n" +
+                                              distInfo + "/WHEEL,,\n" + distInfo + "/RECORD,,\n");
+        }
+    }
+
+    private static void entry(ZipOutputStream zip, String name, String content) throws IOException {
+        zip.putNextEntry(new ZipEntry(name));
+        zip.write(content.getBytes(StandardCharsets.UTF_8));
+        zip.closeEntry();
     }
 }
