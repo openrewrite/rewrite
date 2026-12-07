@@ -42,6 +42,11 @@ class Pnpm9Test {
      * ({@link #anAliasAnswersEveryQuestionAsItsRecording}).
      */
     private static final Map<String, String> RECORDED_AS = Map.ofEntries(
+      // v9.0.0..v9.0.3: lockfile v6 conversion (refused), the dependency graph's installable flags (node_modules only),
+      // a hint to ERR_PNPM_BAD_PM_VERSION, reporting
+      Map.entry("9.0.1", "9.0.0"), Map.entry("9.0.2", "9.0.0"), Map.entry("9.0.3", "9.0.0"),
+      // v9.0.5..v9.0.6: an up-to-date lockfile v6 and git IDs (refused), tests
+      Map.entry("9.0.5", "9.0.6"),
       // v9.3.0..v9.4.0: package-manager-strict-version read (refused), the workspace patterns read in getConfig
       // (alike), braces 3.0.3 (brace patterns refused), the store's package content check (nothing fetched), reporting
       Map.entry("9.3.0", "9.4.0"),
@@ -106,12 +111,27 @@ class Pnpm9Test {
         for (String version : pnpm9Releases().collect(Collectors.toList())) {
             assertThat(PnpmScenarios.discover()).as(version)
               .filteredOn(s -> s.getName().startsWith("pnpm" + version.replace(".", "") + "-"))
-              .hasSize(RECORDED_AS.containsKey(version) ? 0 : PnpmRelease.of(version).readsCatalogs() ? 8 : 7);
+              .hasSize(RECORDED_AS.containsKey(version) ? 0 : nativeRecordings(version));
         }
     }
 
     @Test
     void anAliasAnswersEveryQuestionAsItsRecording() {
+        assertThat(Pnpm10Test.questionsTellingApart("9.0.0", "9.0.4")).containsExactlyInAnyOrder(
+          "ignoresTheEnginesPnpmOfDependencies", "replacesOnlyTheVersionOfALockedSpecifier");
+        assertThat(Pnpm10Test.questionsTellingApart("9.0.4", "9.0.6")).containsExactlyInAnyOrder(
+          "appendsTheLockedVersionToAnAliasWithoutOne", "hoistsAPrereleasePeerVersion");
+        assertThat(Pnpm10Test.questionsTellingApart("9.0.6", "9.1.0"))
+          .containsExactly("hoistsAnOptionalPeerInItsRanges");
+        assertThat(Pnpm10Test.questionsTellingApart("9.1.0", "9.1.1"))
+          .containsExactly("providesPeersUnderAnAliasedChildsName");
+        assertThat(Pnpm10Test.questionsTellingApart("9.1.1", "9.1.2"))
+          .containsExactly("readsALockedPackageFromItsSnapshot");
+        assertThat(Pnpm10Test.questionsTellingApart("9.1.2", "9.1.3"))
+          .containsExactly("resolvesTheRepeatedChildrenFirst");
+        assertThat(Pnpm10Test.questionsTellingApart("9.1.3", "9.1.4")).isEmpty();
+        assertThat(Pnpm10Test.questionsTellingApart("9.1.4", "9.2.0"))
+          .containsExactly("comparesThePinnedPnpmVersionOnlyUnderStrictVersion");
         assertThat(Pnpm10Test.questionsTellingApart("9.2.0", "9.4.0"))
           .containsExactly("shortensAPeersSuffixLongerThanItsMaxLength");
         assertThat(Pnpm10Test.questionsTellingApart("9.4.0", "9.5.0"))
@@ -143,7 +163,7 @@ class Pnpm9Test {
         for (String version : pnpm9Releases().collect(Collectors.toList())) {
             assertThat(PnpmReleases.runs(version)).hasToString(version);
         }
-        for (String version : new String[]{"9.0.0", "9.1.4", "9.13.1", "^9.0.0"}) {
+        for (String version : new String[]{"8.15.9", "9.13.1", "^9.0.0"}) {
             assertThatThrownBy(() -> PnpmReleases.installs(version)).isInstanceOf(CannotKnow.class);
         }
     }
@@ -164,7 +184,14 @@ class Pnpm9Test {
             assertThat(result.isSuccess()).as(scenario.getName() + ": " + result.getErrorMessage()).isTrue();
             assertThat(result.getLockFileContent()).as(scenario.getName()).isEqualTo(scenario.file("after"));
         }
-        assertThat(count).isGreaterThanOrEqualTo(PnpmRelease.of(version).readsCatalogs() ? 8 : 7);
+        assertThat(count).isGreaterThanOrEqualTo(nativeRecordings(version));
+    }
+
+    // the 8 native scenarios but catalog-workspace before catalogs (9.5.0), and registry-alias where its locked alias
+    // is requested by its own name (before 9.0.4), whose edits the release fails
+    private static int nativeRecordings(String version) {
+        PnpmRelease release = PnpmRelease.of(version);
+        return 8 - (release.readsCatalogs() ? 0 : 1) - (release.replacesOnlyTheVersionOfALockedSpecifier() ? 0 : 1);
     }
 
     /**
@@ -275,6 +302,147 @@ class Pnpm9Test {
     @ValueSource(strings = {"9.5.0", "9.7.1", "9.8.0", "9.12.0"})
     void aPlatformThatIsNoList(String version) {
         PnpmRecording.assertRecorded("pnpm9/platform-object", version);
+    }
+
+    /**
+     * A dependency whose engines.pnpm the running release does not satisfy, under engine-strict:
+     * ERR_PNPM_UNSUPPORTED_ENGINE before 9.0.4; installed from 9.0.4 (pnpm/pnpm#7968).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.0.0", "9.0.4", "9.5.0"})
+    void aDependencysEnginesPnpmUnderEngineStrict(String version) {
+        PnpmRecording.assertRecorded("pnpm9/engines-pnpm-strict", version);
+    }
+
+    /**
+     * An optional dependency whose engines.pnpm the running release does not satisfy, with a child no version
+     * satisfies: left out with its child before 9.0.4; ERR_PNPM_NO_MATCHING_VERSION from 9.0.4 (pnpm/pnpm#7968).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.0.0", "9.0.4", "9.5.0"})
+    void anOptionalDependencysEnginesPnpm(String version) {
+        PnpmRecording.assertRecorded("pnpm9/engines-pnpm-optional", version);
+    }
+
+    /**
+     * A locked npm: alias with a range, which before 9.0.4 takes the locked version as its whole specifier and so is
+     * requested by its alias: ERR_PNPM_FETCH_404; from 9.0.4 the aliased package (pnpm/pnpm#7967).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.0.0", "9.0.4", "9.5.0"})
+    void aLockedAlias(String version) {
+        PnpmRecording.assertRecorded("pnpm9/locked-alias", version);
+    }
+
+    /**
+     * A locked npm: alias without a version: ERR_PNPM_FETCH_404 before 9.0.5, whose replaceVersionInPref appends the
+     * locked version to it (pnpm/pnpm#7982).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.0.0", "9.0.4", "9.0.6", "9.5.0"})
+    void aLockedAliasWithoutAVersion(String version) {
+        PnpmRecording.assertRecorded("pnpm9/locked-alias-without-version", version);
+    }
+
+    /**
+     * A locked dist-tag that has moved, which stays at the locked version before 9.0.4 and follows the tag from 9.0.4
+     * (pnpm/pnpm#7967).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.0.0", "9.0.4", "9.5.0"})
+    void aLockedDistTag(String version) {
+        PnpmRecording.assertRecorded("pnpm9/locked-dist-tag", version);
+    }
+
+    /**
+     * A missing required peer whose only other version is a prerelease, which pnpm hoists at the highest stable version
+     * before 9.0.5 and at the prerelease from 9.0.5 (pnpm/pnpm#7981).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.0.0", "9.0.4", "9.0.6", "9.5.0"})
+    void aPrereleasePeer(String version) {
+        PnpmRecording.assertRecorded("pnpm9/prerelease-peer", version);
+    }
+
+    /**
+     * A missing optional peer whose only preferred version is outside its range, which pnpm hoists before 9.1.0 and
+     * leaves out from 9.1.0 (pnpm/pnpm#8028).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.0.0", "9.0.6", "9.1.0", "9.5.0"})
+    void anOptionalPeerOutsideItsRange(String version) {
+        PnpmRecording.assertRecorded("pnpm9/optional-peer-range", version);
+    }
+
+    /**
+     * A sibling aliased to a peer's name, which provides that peer before 9.1.1 and not from 9.1.1 (pnpm/pnpm#8060).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.0.0", "9.1.0", "9.1.1", "9.5.0"})
+    void anAliasedSiblingOfAPeersName(String version) {
+        PnpmRecording.assertRecorded("pnpm9/aliased-peer-provider", version);
+    }
+
+    /**
+     * A project outside a workspace pinning another pnpm version: ERR_PNPM_BAD_PM_VERSION before 9.2.0, which only
+     * compares it under package-manager-strict-version (pnpm/pnpm#8166); installed by the release it pins.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.0.0", "9.0.4", "9.1.4", "9.2.0", "9.5.0"})
+    void aPinOfAnotherPnpmVersion(String version) {
+        PnpmRecording.assertRecorded("pnpm9/pinned-pnpm-version", version);
+    }
+
+    /**
+     * A workspace pinning another pnpm version, which pnpm 9 only warns of.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.0.4", "9.1.4", "9.2.0"})
+    void aPinOfAnotherPnpmVersionInAWorkspace(String version) {
+        PnpmRecording.assertRecorded("pnpm9/pinned-pnpm-version-workspace", version);
+    }
+
+    /**
+     * A project pinning a range of pnpm versions, which before 9.2.0 no version equals: ERR_PNPM_BAD_PM_VERSION.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.0.0", "9.1.4", "9.2.0"})
+    void aPinOfARangeOfPnpmVersions(String version) {
+        PnpmRecording.assertRecorded("pnpm9/pinned-pnpm-range", version);
+    }
+
+    /**
+     * A packageManager of pnpm without a version, which before 9.2.0 fails with a TypeError, in a workspace or not.
+     */
+    @ParameterizedTest
+    @CsvSource({"pnpm9/pnpm-without-version, 9.0.0", "pnpm9/pnpm-without-version, 9.1.4",
+      "pnpm9/pnpm-without-version, 9.2.0", "pnpm9/pnpm-without-version-workspace, 9.0.0",
+      "pnpm9/pnpm-without-version-workspace, 9.2.0"})
+    void pnpmWithoutAVersion(String recording, String version) {
+        PnpmRecording.assertRecorded(recording, version);
+    }
+
+    /**
+     * A workspace project's packageManager of pnpm without a version, which reading its manifest splits before 9.2.0,
+     * as cannot-know.
+     */
+    @ParameterizedTest
+    @CsvSource({"9.1.4, true", "9.2.0, false"})
+    void refusesAProjectsPnpmWithoutAVersionBefore920(String version, boolean refused) {
+        // given
+        PnpmScenarios.Scenario scenario = upgrade(version);
+        PnpmLockRegenerator.Inputs inputs = PnpmScenarioTest.inputs(scenario, scenario.file("before"),
+          Collections.emptyMap(), version);
+        Map<String, String> manifests = new LinkedHashMap<>(pinnedTo(inputs, version).getManifests());
+        manifests.put("packages/a", "{\"name\": \"a\", \"packageManager\": \"pnpm\"}");
+
+        // when
+        Result result = new PnpmLockRegenerator(pinnedTo(inputs, version).toBuilder().clearManifests()
+          .manifests(manifests).build(), new ScenarioRegistry(scenario, "after")).regenerate();
+
+        // then
+        assertThat(result.getFailure() != null && result.getFailure().getDetail().contains("without a version"))
+          .as(String.valueOf(result.getFailure())).isEqualTo(refused);
     }
 
     /**

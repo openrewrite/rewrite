@@ -397,6 +397,28 @@ public final class Main {
                 installs + " || " + corepackStarts;
     }
 
+    // cli-utils' packageIsInstallable before 9.2.0 over the root's packageManager, which reading the manifest of a
+    // project outside a workspace fails on, and of one in a workspace warns
+    private void comparePinnedPnpmVersion(String current, boolean outsideAWorkspace) {
+        String text = inputs.getManifests().get(WORKSPACE_DIR);
+        Object packageManager = text == null ? null : rootManifest(text).get("packageManager");
+        if (!(packageManager instanceof String) || !Js.truthy(packageManager)) {
+            return;
+        }
+        String[] split = ((String) packageManager).split("@", -1);
+        if (Js.truthy(split[0]) && !"pnpm".equals(split[0])) {
+            return;
+        }
+        if (split.length < 2) {
+            throw new JsError(JsError.ERROR, "Cannot read properties of undefined (reading 'includes')");
+        }
+        String pmVersion = split[1].split("\\+", -1)[0];
+        if (outsideAWorkspace && !split[1].contains(":") && !pmVersion.isEmpty() && !pmVersion.equals(current)) {
+            throw new PnpmError("BAD_PM_VERSION", "This project is configured to use v" + pmVersion + " of pnpm. " +
+                                                  "Your current pnpm is v" + current);
+        }
+    }
+
     // main.ts' package manager block where pnpm is run directly, or under corepack where the environment says so
     private String installsAfterCheck(PnpmOptions.@Nullable WantedPackageManager pm, PnpmOptions options) {
         String current = running().version();
@@ -404,6 +426,9 @@ public final class Main {
             return current;
         }
         boolean underCorepack = inputs.getEnv() != null && inputs.getEnv().containsKey("COREPACK_ROOT");
+        if (!running().comparesThePinnedPnpmVersionOnlyUnderStrictVersion() && !underCorepack) {
+            comparePinnedPnpmVersion(current, options.getWorkspacePackagePatterns() == null);
+        }
         if (!running().managesPackageManagerVersionsByDefault()) {
             // before 9.7.0 a workspace's projects are read without package-manager-strict, which only warns
             // (PnpmRelease#parsesThePackageManagerInGetConfig)

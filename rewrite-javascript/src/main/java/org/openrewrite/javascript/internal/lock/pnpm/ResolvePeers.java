@@ -1406,10 +1406,12 @@ final class ResolvePeers {
             (parentPkgs.get(child.getKey()) != null ? repeated : notRepeated).add(child);
         }
         Set<NodeId> nodeIds = new LinkedHashSet<>();
-        for (Map.Entry<String, NodeId> child : repeated) {
+        // before 9.1.3 the repeated ones last (PnpmRelease#resolvesTheRepeatedChildrenFirst)
+        boolean repeatedFirst = ctx.release.resolvesTheRepeatedChildrenFirst();
+        for (Map.Entry<String, NodeId> child : repeatedFirst ? repeated : notRepeated) {
             nodeIds.add(child.getValue());
         }
-        for (Map.Entry<String, NodeId> child : notRepeated) {
+        for (Map.Entry<String, NodeId> child : repeatedFirst ? notRepeated : repeated) {
             nodeIds.add(child.getValue());
         }
         Map<NodeId, String> aliasByNodeId = new LinkedHashMap<>();

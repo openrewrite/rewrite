@@ -95,6 +95,12 @@ final class Pnpm10Profile {
                 !(packageManager instanceof String)) {
                 return reason(release, "a packageManager that is no string");
             }
+            // before 9.2.0 reading a workspace project's manifest splits a packageManager of pnpm without a version,
+            // which fails (PnpmRelease#comparesThePinnedPnpmVersionOnlyUnderStrictVersion); Main reads the root's
+            if (!release.comparesThePinnedPnpmVersionOnlyUnderStrictVersion() && !entry.getKey().isEmpty() &&
+                "pnpm".equals(packageManager)) {
+                return reason(release, "a workspace project's packageManager of pnpm without a version");
+            }
             Object pnpm = manifest.get("pnpm");
             if (pnpm instanceof Map) {
                 if (Js.jsonStringify(pnpm).contains("${")) {
