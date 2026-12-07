@@ -57,7 +57,7 @@ public interface HttpSender {
     /**
      * A sender which asks the selector for the route of every request. Implementations must preserve their other
      * settings and must not silently ignore the selector. An implementation which follows redirects must consult the
-     * selector again for each hop; otherwise it must not follow them, so a redirect target cannot bypass its route.
+     * selector again for each hop. Otherwise it must not follow them, so a redirect target cannot bypass its route.
      */
     default HttpSender withProxySelector(ProxySelector selector) {
         throw new UnsupportedOperationException("This HttpSender cannot bind a proxy selector");
