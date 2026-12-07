@@ -42,6 +42,9 @@ class Pnpm9Test {
      * ({@link #anAliasAnswersEveryQuestionAsItsRecording}).
      */
     private static final Map<String, String> RECORDED_AS = Map.ofEntries(
+      // v9.3.0..v9.4.0: package-manager-strict-version read (refused), the workspace patterns read in getConfig
+      // (alike), braces 3.0.3 (brace patterns refused), the store's package content check (nothing fetched), reporting
+      Map.entry("9.3.0", "9.4.0"),
       // v9.7.0..v9.7.1: npm-conf 2.3.1's environment hoist-pattern (refused), reporting
       Map.entry("9.7.0", "9.7.1"),
       // v9.9.0..v9.11.0: the peers cache shared across projects (no lock it changes), version-switch failures under
@@ -103,12 +106,16 @@ class Pnpm9Test {
         for (String version : pnpm9Releases().collect(Collectors.toList())) {
             assertThat(PnpmScenarios.discover()).as(version)
               .filteredOn(s -> s.getName().startsWith("pnpm" + version.replace(".", "") + "-"))
-              .hasSize(RECORDED_AS.containsKey(version) ? 0 : 8);
+              .hasSize(RECORDED_AS.containsKey(version) ? 0 : PnpmRelease.of(version).readsCatalogs() ? 8 : 7);
         }
     }
 
     @Test
     void anAliasAnswersEveryQuestionAsItsRecording() {
+        assertThat(Pnpm10Test.questionsTellingApart("9.2.0", "9.4.0"))
+          .containsExactly("shortensAPeersSuffixLongerThanItsMaxLength");
+        assertThat(Pnpm10Test.questionsTellingApart("9.4.0", "9.5.0"))
+          .containsExactlyInAnyOrder("readsCatalogs", "takesTheProjectOutsideAWorkspaceAsAWorkspacePackage");
         assertThat(Pnpm10Test.questionsTellingApart("9.5.0", "9.6.0"))
           .containsExactlyInAnyOrder("resolvesCatalogsInOverrides", "failsAnOverrideSelectorAsParseOverridesDoes");
         assertThat(Pnpm10Test.questionsTellingApart("9.6.0", "9.7.1"))
@@ -136,7 +143,7 @@ class Pnpm9Test {
         for (String version : pnpm9Releases().collect(Collectors.toList())) {
             assertThat(PnpmReleases.runs(version)).hasToString(version);
         }
-        for (String version : new String[]{"9.0.0", "9.4.0", "9.13.1", "^9.0.0"}) {
+        for (String version : new String[]{"9.0.0", "9.1.4", "9.13.1", "^9.0.0"}) {
             assertThatThrownBy(() -> PnpmReleases.installs(version)).isInstanceOf(CannotKnow.class);
         }
     }
@@ -157,7 +164,7 @@ class Pnpm9Test {
             assertThat(result.isSuccess()).as(scenario.getName() + ": " + result.getErrorMessage()).isTrue();
             assertThat(result.getLockFileContent()).as(scenario.getName()).isEqualTo(scenario.file("after"));
         }
-        assertThat(count).isGreaterThanOrEqualTo(8);
+        assertThat(count).isGreaterThanOrEqualTo(PnpmRelease.of(version).readsCatalogs() ? 8 : 7);
     }
 
     /**
@@ -268,6 +275,100 @@ class Pnpm9Test {
     @ValueSource(strings = {"9.5.0", "9.7.1", "9.8.0", "9.12.0"})
     void aPlatformThatIsNoList(String version) {
         PnpmRecording.assertRecorded("pnpm9/platform-object", version);
+    }
+
+    /**
+     * A peers suffix longer than 1000 characters, which pnpm hashes from 9.3.0 (pnpm/pnpm#8177); before, it keeps it
+     * whole.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.2.0", "9.3.0", "9.4.0", "9.5.0"})
+    void aLongPeersSuffix(String version) {
+        PnpmRecording.assertRecorded("pnpm9/long-peers-suffix", version);
+    }
+
+    /**
+     * A project outside a workspace that depends on itself as {@code workspace:*}: ERR_PNPM_WORKSPACE_PKG_NOT_FOUND
+     * before 9.5.0; a link to itself from 9.5.0 (pnpm/pnpm#8248).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.2.0", "9.4.0", "9.5.0"})
+    void aProjectOutsideAWorkspaceOnItself(String version) {
+        PnpmRecording.assertRecorded("pnpm9/workspace-self", version);
+    }
+
+    /**
+     * A project outside a workspace that depends on its own name under link-workspace-packages, which the registry
+     * resolves before 9.5.0 and the project itself from 9.5.0 (pnpm/pnpm#8248).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.2.0", "9.4.0", "9.5.0"})
+    void aProjectOutsideAWorkspaceLinkingItself(String version) {
+        PnpmRecording.assertRecorded("pnpm9/linked-self", version);
+    }
+
+    /**
+     * A {@code catalog:} dependency, which pnpm resolves from the workspace's catalog from 9.5.0 (pnpm/pnpm#8122).
+     */
+    @Test
+    void aCatalogDependency() {
+        PnpmRecording.assertRecorded("pnpm9/catalog-dependency", "9.5.0");
+    }
+
+    /**
+     * A {@code catalog:} dependency before 9.5.0, which pnpm takes to the resolvers, as cannot-know.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.2.0", "9.4.0"})
+    void refusesACatalogDependencyBefore950(String version) {
+        // when
+        Result result = PnpmRecording.of("pnpm9/catalog-dependency").regenerate(version);
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).as(result.getFailure().getDetail()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("a catalog: dependency");
+    }
+
+    /**
+     * What pnpm does not read before the release that brought it, as cannot-know: the workspace's catalogs and a lock
+     * of them before 9.5.0, peers-suffix-max-length and a lock of it before 9.3.0.
+     */
+    @ParameterizedTest
+    @CsvSource({
+      "9.2.0, catalogs, true", "9.4.0, catalogs, true", "9.5.0, catalogs, false",
+      "9.2.0, peersSuffixMaxLength, true", "9.4.0, peersSuffixMaxLength, false"
+    })
+    void refusesWhatThisReleaseDoesNotRead(String version, String setting, boolean refused) {
+        // given
+        PnpmScenarios.Scenario scenario = upgrade(version);
+        PnpmLockRegenerator.Inputs inputs = pinnedTo(PnpmScenarioTest.inputs(scenario, scenario.file("before"),
+          Collections.emptyMap(), version), version);
+        String lock = scenario.file("before");
+        PnpmLockRegenerator.Inputs[] read = "catalogs".equals(setting) ? new PnpmLockRegenerator.Inputs[]{
+          inputs.toBuilder().files(Map.of("pnpm-workspace.yaml", "packages: ['.']\ncatalog:\n  is-odd: ^3.0.0\n"))
+            .build(),
+          inputs.toBuilder().lock(lock + "\ncatalogs:\n  default:\n    is-odd:\n      specifier: ^3.0.0\n" +
+                                  "      version: 3.0.1\n").build()
+        } : new PnpmLockRegenerator.Inputs[]{
+          inputs.toBuilder().files(Map.of(".npmrc", "peers-suffix-max-length=1000\n")).build(),
+          inputs.toBuilder().lock(lock.replace("settings:\n", "settings:\n  peersSuffixMaxLength: 1000\n")).build()
+        };
+
+        for (PnpmLockRegenerator.Inputs each : read) {
+            // when
+            Result result = new PnpmLockRegenerator(each, new ScenarioRegistry(scenario, "after")).regenerate();
+
+            // then
+            if (refused) {
+                assertThat(result.getFailure()).isNotNull();
+                assertThat(result.getFailure().getKind()).as(result.getFailure().getDetail())
+                  .isEqualTo(Kind.CANNOT_KNOW);
+                assertThat(result.getFailure().getDetail()).contains("does not");
+            } else {
+                assertThat(result.getFailure()).isNull();
+            }
+        }
     }
 
     /**

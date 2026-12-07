@@ -30,7 +30,8 @@ import java.util.Locale;
  * the port's patch format, runtime and config dependency handling, and parts of workspace resolution. Those inputs
  * remain cannot-know until their own upstream paths have been ported and recorded. The pnpm 9 releases share it, and
  * also leave out what pnpm 9 reads otherwise: the package manager settings, NODE_ENV and COREPACK_ENABLE_STRICT,
- * a lockfile v6 and a lock of injected workspace packages.
+ * a lockfile v6 and a lock of injected workspace packages. Before 9.5.0 it leaves out catalogs, and before 9.3.0
+ * peers-suffix-max-length, which those releases do not read.
  */
 final class Pnpm10Profile {
     private Pnpm10Profile() {
@@ -118,6 +119,11 @@ final class Pnpm10Profile {
                 Object deps = manifest.get(field);
                 if (deps instanceof Map) {
                     for (Object spec : ((Map<?, ?>) deps).values()) {
+                        if (!release.readsCatalogs() && spec instanceof String &&
+                            ((String) spec).startsWith("catalog:")) {
+                            return reason(release, "a catalog: dependency, which pnpm " + release +
+                                                   " takes to the resolvers");
+                        }
                         if (spec instanceof String && unsupportedSpecifier((String) spec)) {
                             return reason(release, "dependency protocol " + spec);
                         }
@@ -139,6 +145,10 @@ final class Pnpm10Profile {
                     }
                     if (unsupported != null) {
                         return unsupported;
+                    }
+                    if (!release.readsCatalogs() && (((Map<?, ?>) workspace).containsKey("catalog") ||
+                                                     ((Map<?, ?>) workspace).containsKey("catalogs"))) {
+                        return reason(release, "workspace catalogs, which pnpm " + release + " does not read");
                     }
                     Object packages = ((Map<?, ?>) workspace).get("packages");
                     if (packages instanceof Iterable) {
@@ -181,6 +191,10 @@ final class Pnpm10Profile {
                                 "package-manager-strict-version").contains(key)) {
                         return reason(release, "advanced .npmrc setting " + key);
                     }
+                    if ("peers-suffix-max-length".equals(key) &&
+                        !release.shortensAPeersSuffixLongerThanItsMaxLength()) {
+                        return reason(release, "peers-suffix-max-length, a setting pnpm " + release + " does not have");
+                    }
                     if (Arrays.asList("userconfig", "globalconfig", "prefix").contains(key) &&
                         !release.loadsTheUserAndGlobalConfigFromTrustedSettings()) {
                         String loaded = "userconfig".equals(key) ? "user's" : "global";
@@ -210,7 +224,15 @@ final class Pnpm10Profile {
                     return reason(release, "a lockfile v6 or a lock without importers, which pnpm " + release +
                                            " converts");
                 }
+                if (!release.readsCatalogs() && object.containsKey("catalogs")) {
+                    return reason(release, "a lock of catalogs, which pnpm " + release + " does not read");
+                }
                 Object settings = object.get("settings");
+                if (!release.shortensAPeersSuffixLongerThanItsMaxLength() && settings instanceof Map &&
+                    ((Map<?, ?>) settings).containsKey("peersSuffixMaxLength")) {
+                    return reason(release, "a lock of peersSuffixMaxLength, a setting pnpm " + release +
+                                           " does not have");
+                }
                 if (!release.checksTheLockInjectWorkspacePackagesSetting() && settings instanceof Map &&
                     Js.truthy(((Map<?, ?>) settings).get("injectWorkspacePackages"))) {
                     return reason(release, "a lock of injected workspace packages, a setting pnpm " + release +

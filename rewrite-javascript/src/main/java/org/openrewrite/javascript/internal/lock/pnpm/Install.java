@@ -382,7 +382,9 @@ final class Install {
         ctx.setNamedRegistryPrefixes(options.getNamedRegistryPrefixes());
         Object resolutionMode = options.get("resolutionMode");
         ctx.setResolutionMode(resolutionMode == null ? null : Js.string(resolutionMode));
-        ctx.setWorkspacePackages(workspacePackages(install.getAllProjects()));
+        ctx.setWorkspacePackages(opts.getOpts().getAllProjects() != null ||
+                                 options.getRelease().takesTheProjectOutsideAWorkspaceAsAWorkspacePackage() ?
+                workspacePackages(install.getAllProjects()) : new LinkedHashMap<>());
         ctx.setHoistPeers(autoInstallPeers || options.isTrue("dedupePeerDependents"));
         ctx.setResolvePeersFromWorkspaceRoot(options.isTrue("resolvePeersFromWorkspaceRoot"));
         ctx.setBlockExoticSubdeps(options.isTrue("blockExoticSubdeps"));
@@ -425,7 +427,8 @@ final class Install {
                 options.isTrue("dedupeInjectedDeps"), options.isTrue("excludeLinksFromLockfile"),
                 options.isTrue("lockfileIncludeTarballUrl"),
                 options.isTrue("resolvePeersFromWorkspaceRoot"),
-                peersSuffixMaxLength instanceof Number ? ((Number) peersSuffixMaxLength).intValue() : 1000,
+                !options.getRelease().shortensAPeersSuffixLongerThanItsMaxLength() ? Integer.MAX_VALUE :
+                        peersSuffixMaxLength instanceof Number ? ((Number) peersSuffixMaxLength).intValue() : 1000,
                 registries, options.isTrue("allowUnusedPatches"), violations -> {
                     if (handler != null) {
                         handler.accept(violations);
