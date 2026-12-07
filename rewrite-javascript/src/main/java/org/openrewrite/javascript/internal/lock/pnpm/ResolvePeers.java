@@ -540,6 +540,10 @@ final class ResolvePeers {
             base.drain();
         }
         if (pending[0] != 0) {
+            if (!release.settlesACyclicPeersPathAsItsNameAndVersion()) {
+                throw new CannotKnow("the lock pnpm " + release + " writes where the dependency paths of a cycle " +
+                                     "of peers wait for each other, which it does forever");
+            }
             throw new IllegalStateException("peers of " + pending[0] + " dependency paths never settled");
         }
 
@@ -957,7 +961,14 @@ final class ResolvePeers {
             Map<String, ParentRef> newParentPkgs = toPkgByName(parentPkgNodes);
             for (Map.Entry<String, ParentRef> entry : newParentPkgs.entrySet()) {
                 ParentRef current = parentPkgs.get(entry.getKey());
-                if (current != null) {
+                if (current != null && !ctx.release.keepsAnInheritedPeerProviderTheChildMatches()) {
+                    // before 9.9.0 the child replaces the provider it inherits, a new occurrence where the versions
+                    // differ (PnpmRelease#keepsAnInheritedPeerProviderTheChildMatches)
+                    if (!Objects.equals(current.version, entry.getValue().version)) {
+                        entry.getValue().occurrence = current.occurrence + 1;
+                    }
+                    parentPkgs.put(entry.getKey(), entry.getValue());
+                } else if (current != null) {
                     if (!parentPkgsMatch(ctx.dependenciesTree, current, entry.getValue()) ||
                         inheritedParentPkgBreaksPeerDiamond(ctx, parentPkgs, current, entry.getValue(), children) &&
                         ctx.release.replacesAnInheritedParentThatBreaksAPeerDiamond()) {
@@ -1078,10 +1089,14 @@ final class ResolvePeers {
             if (cyclicPeerAliases.contains(alias)) {
                 ResolvedPackage peer = ctx.dependenciesTree.get(peerNodeId).getResolvedPackage();
                 String id = peer.getName() + "@" + peer.getVersion();
-                ctx.shared().cycleBrokenNodeIds.add(peerNodeId);
-                Deferred deferred = ctx.pathsByNodeIdPromises.get(peerNodeId);
-                if (deferred != null) {
-                    deferred.resolve(id);
+                // before 9.12.0 the nodes that wait on the peer get its dependency path
+                // (PnpmRelease#settlesACyclicPeersPathAsItsNameAndVersion)
+                if (ctx.release.settlesACyclicPeersPathAsItsNameAndVersion()) {
+                    ctx.shared().cycleBrokenNodeIds.add(peerNodeId);
+                    Deferred deferred = ctx.pathsByNodeIdPromises.get(peerNodeId);
+                    if (deferred != null) {
+                        deferred.resolve(id);
+                    }
                 }
                 ids[i] = DepPath.PeerId.of(id);
                 continue;

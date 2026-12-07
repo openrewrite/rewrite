@@ -405,7 +405,11 @@ public final class Main {
         }
         boolean underCorepack = inputs.getEnv() != null && inputs.getEnv().containsKey("COREPACK_ROOT");
         if (!running().managesPackageManagerVersionsByDefault()) {
-            if (!underCorepack && Js.truthy(pm.getName()) && !"pnpm".equals(pm.getName())) {
+            // before 9.7.0 a workspace's projects are read without package-manager-strict, which only warns
+            // (PnpmRelease#parsesThePackageManagerInGetConfig)
+            boolean strict = running().parsesThePackageManagerInGetConfig() ||
+                             options.getWorkspacePackagePatterns() == null;
+            if (!underCorepack && strict && Js.truthy(pm.getName()) && !"pnpm".equals(pm.getName())) {
                 throw new PnpmError("OTHER_PM_EXPECTED", "This project is configured to use " +
                                                          Js.string(pm.getName()));
             }

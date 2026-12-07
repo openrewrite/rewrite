@@ -803,7 +803,8 @@ public final class PnpmOptions {
             throw new CannotKnow("what pnpm makes of packageManager (" + Js.typeOf(packageManager) +
                                  ", where pnpm reads a string)");
         }
-        if (!((String) packageManager).contains("@") && !release.readsAPackageManagerWithoutAVersion()) {
+        if (!((String) packageManager).contains("@") && release.parsesThePackageManagerInGetConfig() &&
+            !release.readsAPackageManagerWithoutAVersion()) {
             throw new JsError(JsError.ERROR, "Cannot read properties of undefined (reading 'includes')");
         }
         // from 11.8.0 split at the first @ after a scope's, everything after it the reference
