@@ -179,6 +179,65 @@ public final class PnpmRelease {
     }
 
     /**
+     * package-requester checks a dependency's engines.pnpm no longer from 9.0.4 (pnpm/pnpm#7968); before, against the
+     * running pnpm, so that one it does not satisfy fails under engine-strict and leaves an optional dependency out.
+     */
+    boolean ignoresTheEnginesPnpmOfDependencies() {
+        return atLeast(9, 0, 4);
+    }
+
+    /**
+     * resolveDependency takes the locked version in place of a locked dependency's range, or of the version of its npm:
+     * alias, from 9.0.4 (pnpm/pnpm#7967); before, in place of the whole specifier, so that an alias is requested by its
+     * own name and a dist-tag stays at the locked version.
+     */
+    boolean replacesOnlyTheVersionOfALockedSpecifier() {
+        return atLeast(9, 0, 4);
+    }
+
+    /**
+     * replaceVersionInPref appends the locked version to an npm: alias that names none from 9.0.5 (pnpm/pnpm#7982);
+     * in 9.0.4 the version replaces what follows the alias's last {@code @}, the whole alias where it has none.
+     */
+    boolean appendsTheLockedVersionToAnAliasWithoutOne() {
+        return atLeast(9, 0, 5);
+    }
+
+    /**
+     * hoistPeers takes the highest preferred version of a missing required peer, prereleases included, from 9.0.5
+     * (pnpm/pnpm#7981); before, the highest stable one, none where there are only prereleases.
+     */
+    boolean hoistsAPrereleasePeerVersion() {
+        return atLeast(9, 0, 5);
+    }
+
+    /**
+     * resolveRootDependencies hoists an importer's missing optional peers once, after its required ones, at the
+     * highest preferred version their ranges take, from 9.1.0 (pnpm/pnpm#8028); before, with the required peers of
+     * each round, as every preferred version of them.
+     */
+    boolean hoistsAnOptionalPeerInItsRanges() {
+        return atLeast(9, 1, 0);
+    }
+
+    /**
+     * resolvePeersOfChildren resolves the children whose alias a parent already provides before the others from 9.1.3
+     * (pnpm/pnpm#8106); before, after them.
+     */
+    boolean resolvesTheRepeatedChildrenFirst() {
+        return atLeast(9, 1, 3);
+    }
+
+    /**
+     * Reading a project's manifest compares the pnpm version its packageManager pins only under
+     * package-manager-strict-version from 9.2.0 (pnpm/pnpm#8166); before, as a string with the running version, which
+     * fails outside a workspace on another, and a packageManager of pnpm without a version fails with a TypeError.
+     */
+    boolean comparesThePinnedPnpmVersionOnlyUnderStrictVersion() {
+        return atLeast(9, 2, 0);
+    }
+
+    /**
      * createPeersDirSuffix hashes a peers suffix longer than peers-suffix-max-length from 9.3.0 (pnpm/pnpm#8177), a
      * setting the lock records; before, every suffix is kept whole, and pnpm has no such setting.
      */
@@ -1516,11 +1575,11 @@ public final class PnpmRelease {
     /**
      * A locked package the install does not update, whose snapshot records no peers, is read from its snapshot under
      * the manifest: {@code hasBin} as the lock records it, no git {@code prepare}, from 11.5.2, whose
-     * getInfoFromLockfile names the package's dep path; before, the manifest decides, the lock's {@code hasBin} only
-     * where the manifest has no {@code bin}.
+     * getInfoFromLockfile names the package's dep path, as it does before 9.1.2 (pnpm/pnpm#8084); between, the
+     * manifest decides, the lock's {@code hasBin} only where the manifest has no {@code bin}.
      */
     boolean readsALockedPackageFromItsSnapshot() {
-        return atLeast(11, 5, 2);
+        return atLeast(11, 5, 2) || !atLeast(9, 1, 2);
     }
 
     /**
@@ -1694,10 +1753,10 @@ public final class PnpmRelease {
 
     /**
      * An npm-aliased child ({@code ts4: npm:typescript@4}) provides a peer of its real name to its siblings, from
-     * 11.8.0; before, only of its alias.
+     * 11.8.0 and before 9.1.1 (pnpm/pnpm#8060); between, only of its alias.
      */
     boolean providesPeersUnderAnAliasedChildsName() {
-        return atLeast(11, 8, 0);
+        return atLeast(11, 8, 0) || !atLeast(9, 1, 1);
     }
 
     /**

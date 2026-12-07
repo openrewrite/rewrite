@@ -1,0 +1,10 @@
+ ERROR  Cannot read properties of undefined (reading 'includes')
+
+pnpm: Cannot read properties of undefined (reading 'includes')
+    at packageIsInstallable (/Users/greg/tmp/pnpm9-audit/tools/9.1.4/lib/node_modules/pnpm/dist/pnpm.cjs:42821:33)
+    at tryReadProjectManifest (/Users/greg/tmp/pnpm9-audit/tools/9.1.4/lib/node_modules/pnpm/dist/pnpm.cjs:43242:55)
+    at async installDeps (/Users/greg/tmp/pnpm9-audit/tools/9.1.4/lib/node_modules/pnpm/dist/pnpm.cjs:193860:48)
+    at async /Users/greg/tmp/pnpm9-audit/tools/9.1.4/lib/node_modules/pnpm/dist/pnpm.cjs:229028:21
+    at async main (/Users/greg/tmp/pnpm9-audit/tools/9.1.4/lib/node_modules/pnpm/dist/pnpm.cjs:228991:34)
+    at async runPnpm (/Users/greg/tmp/pnpm9-audit/tools/9.1.4/lib/node_modules/pnpm/dist/pnpm.cjs:229242:5)
+    at async /Users/greg/tmp/pnpm9-audit/tools/9.1.4/lib/node_modules/pnpm/dist/pnpm.cjs:229234:7
