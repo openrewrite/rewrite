@@ -75,6 +75,23 @@ public final class NodeDependencyScan {
         @Nullable Map<Path, List<Path>> importers;
         /** The package manager that installs each manifest, by {@link #packageManager}, once asked for. */
         final Map<Path, Optional<PackageManager>> packageManagers = new HashMap<>();
+        /** The Yarn classic workspace root that lists each manifest yarn installs alone, by {@link #listingRoot}. */
+        final Map<Path, Optional<Path>> listingRoots = new HashMap<>();
+        /** The workspaces Yarn classic run beside each manifest installs, once asked for. */
+        final Map<Path, Workspaces> workspaces = new HashMap<>();
+    }
+
+    private static final class Workspaces {
+        static final Workspaces NONE = new Workspaces(null, true);
+        static final Workspaces UNKNOWN = new Workspaces(null, false);
+
+        final @Nullable Set<String> locations;
+        final boolean known;
+
+        Workspaces(@Nullable Set<String> locations, boolean known) {
+            this.locations = locations;
+            this.known = known;
+        }
     }
 
     /**
@@ -94,6 +111,26 @@ public final class NodeDependencyScan {
          * marker's.
          */
         @Nullable PackageManager packageManager;
+
+        /**
+         * Whether the package manager runs in the lock's directory rather than the edited manifest's, by
+         * {@link #listingRoot}.
+         */
+        boolean runAtLockRoot;
+
+        public ProjectFiles(Map<Path, String> manifests, Map<Path, String> packageManagerFiles,
+                            @Nullable Set<Path> paths, @Nullable PackageManager packageManager) {
+            this(manifests, packageManagerFiles, paths, packageManager, false);
+        }
+
+        ProjectFiles(Map<Path, String> manifests, Map<Path, String> packageManagerFiles, @Nullable Set<Path> paths,
+                     @Nullable PackageManager packageManager, boolean runAtLockRoot) {
+            this.manifests = manifests;
+            this.packageManagerFiles = packageManagerFiles;
+            this.paths = paths;
+            this.packageManager = packageManager;
+            this.runAtLockRoot = runAtLockRoot;
+        }
     }
 
     /**
@@ -345,6 +382,8 @@ public final class NodeDependencyScan {
         acc.installRoots.clear();
         acc.packageManagers.clear();
         acc.importers = null;
+        acc.listingRoots.clear();
+        acc.workspaces.clear();
         Set<Path> written = new HashSet<>();
         for (Map.Entry<Path, ProjectState> project : acc.projects.entrySet()) {
             Path lock = lockFor(acc, project.getKey());
@@ -375,6 +414,10 @@ public final class NodeDependencyScan {
         }
         LockFileRegeneration.InstallRoot walked = acc.installRoots.computeIfAbsent(packageJsonPath,
                 k -> installRoot(acc, packageJsonPath, ps, own, regeneration));
+        Path listing = own == null ? listingRoot(acc, packageJsonPath) : null;
+        if (listing != null) {
+            return lockBeside(acc, listing, regeneration);
+        }
         Path lock = lockBeside(acc, up(packageJsonPath, walked.getDepth()), regeneration);
         if (lock == null && walked.isStopped()) {
             lock = own != null ? own : nearestLockAbove(acc, packageJsonPath, regeneration);
@@ -397,11 +440,100 @@ public final class NodeDependencyScan {
                         lockBeside(acc, packageJsonPath, regeneration), regeneration)) :
                 installRoot(acc, packageJsonPath, ps, lockBeside(acc, packageJsonPath, regeneration), regeneration);
         if (!walked.isStopped()) {
-            return up(packageJsonPath, walked.getDepth());
+            Path listing = pm == packageManager(acc, packageJsonPath) &&
+                           lockBeside(acc, packageJsonPath, regeneration) == null ?
+                    listingRoot(acc, packageJsonPath) : null;
+            return listing != null ? listing : up(packageJsonPath, walked.getDepth());
         }
         Path lock = lockFor(acc, packageJsonPath);
         Path root = lock == null ? null : acc.lockToPackage.get(lock);
         return root == null ? packageJsonPath : root;
+    }
+
+    /**
+     * The lock of the Yarn classic workspace root that lists {@code packageJsonPath} though yarn run in its directory
+     * installs it alone, beside the lock it holds of its own: yarn run at the root writes that lock too, which no
+     * edit of the member regenerates. Null where there is none.
+     */
+    public static @Nullable Path workspaceLockLeftStale(Accumulator acc, Path packageJsonPath) {
+        if (lockBeside(acc, packageJsonPath, LockFileRegeneration.YARN_CLASSIC) == null) {
+            return null;
+        }
+        Path listing = listingRoot(acc, packageJsonPath);
+        return listing == null ? null : lockBeside(acc, listing, LockFileRegeneration.YARN_CLASSIC);
+    }
+
+    /**
+     * The Yarn classic workspace root above {@code packageJsonPath} whose install installs it, though yarn run in its
+     * directory installs it alone: findWorkspaceRoot matches the path from the nearest manifest with workspaces
+     * against its patterns as they are written, which {@code ./webview} does not match, while resolveWorkspaces at
+     * that root globs them without the {@code ./}. Only a root beside a lock Yarn classic writes; one whose
+     * workspaces the engine cannot know counts, as its regeneration reports why.
+     */
+    private static @Nullable Path listingRoot(Accumulator acc, Path packageJsonPath) {
+        return acc.listingRoots.computeIfAbsent(packageJsonPath,
+                k -> Optional.ofNullable(findListingRoot(acc, packageJsonPath))).orElse(null);
+    }
+
+    private static @Nullable Path findListingRoot(Accumulator acc, Path packageJsonPath) {
+        ProjectState ps = acc.projects.get(packageJsonPath);
+        LockFileRegeneration yarn = LockFileRegeneration.YARN_CLASSIC;
+        if (ps == null || ps.capturedPackageJson == null ||
+            packageManager(acc, packageJsonPath) != PackageManager.YarnClassic) {
+            return null;
+        }
+        LockFileRegeneration.InstallRoot walked = acc.installRoots.computeIfAbsent(packageJsonPath,
+                k -> installRoot(acc, packageJsonPath, ps, lockBeside(acc, packageJsonPath, yarn), yarn));
+        if (walked.isStopped() || walked.getDepth() != 0) {
+            return null;
+        }
+        Path dir = directory(packageJsonPath);
+        int segments = dir.toString().isEmpty() ? 0 : dir.getNameCount();
+        for (int depth = 0; depth <= segments; depth++) {
+            Path candidate = depth == 0 ? packageJsonPath : up(packageJsonPath, depth);
+            Workspaces workspaces = workspaces(acc, candidate);
+            if (workspaces == Workspaces.NONE) {
+                continue;
+            }
+            Path lock = depth == 0 ? null : lockBeside(acc, candidate, yarn);
+            String text = lock == null ? null : acc.locks.get(lock);
+            if (text == null || !yarn.writes(text)) {
+                return null;
+            }
+            String location = directory(candidate).relativize(dir).toString().replace('\\', '/');
+            return !workspaces.known || requireNonNull(workspaces.locations).contains(location) ? candidate : null;
+        }
+        return null;
+    }
+
+    // the workspaces Yarn classic run beside packageJsonPath installs, where the scan read it
+    private static Workspaces workspaces(Accumulator acc, Path packageJsonPath) {
+        ProjectState ps = acc.projects.get(packageJsonPath);
+        if (ps == null || ps.capturedPackageJson == null) {
+            return Workspaces.NONE;
+        }
+        return acc.workspaces.computeIfAbsent(packageJsonPath, k -> {
+            Manifest captured = requireNonNull(ps.capturedPackageJson);
+            Path lock = lockBeside(acc, packageJsonPath, LockFileRegeneration.YARN_CLASSIC);
+            ProjectFiles files = projectFiles(acc, p -> null, packageJsonPath,
+                    manifestsUnder(acc, p -> null, packageJsonPath, ps), PackageManager.YarnClassic);
+            try {
+                Set<String> locations = LockFileRegeneration.YARN_CLASSIC.workspaces(
+                        LockFileRegeneration.Request.builder()
+                                .packageJson(captured.getText())
+                                .lock(lock == null ? null : acc.locks.get(lock))
+                                .marker(captured.marker())
+                                .runtime(captured.getRuntime())
+                                .packageJsonPath(packageJsonPath)
+                                .manifests(files.getManifests())
+                                .packageManagerFiles(files.getPackageManagerFiles())
+                                .projectPaths(files.getPaths())
+                                .build());
+                return locations == null ? Workspaces.NONE : new Workspaces(locations, true);
+            } catch (RuntimeException e) {
+                return Workspaces.UNKNOWN;
+            }
+        });
     }
 
     /**
@@ -533,6 +665,12 @@ public final class NodeDependencyScan {
         if (rootPs == null || rootPs.capturedPackageJson == null) {
             return emptyMap();
         }
+        return manifestsUnder(acc, before, root, rootPs);
+    }
+
+    // the package.json of root and every package.json the scan read under its directory
+    private static Map<Path, String> manifestsUnder(Accumulator acc, Function<Path, @Nullable String> before,
+                                                    Path root, ProjectState rootPs) {
         Map<Path, String> manifests = new LinkedHashMap<>();
         manifests.put(root, print(before, root, rootPs));
         Set<Path> rootDir = Collections.singleton(directory(root));
@@ -550,8 +688,13 @@ public final class NodeDependencyScan {
      */
     public static ProjectFiles projectFiles(Accumulator acc, Function<Path, @Nullable String> before,
                                             Path packageJsonPath) {
-        return projectFiles(acc, before, packageJsonPath, projectManifests(acc, before, packageJsonPath),
-                packageManager(acc, packageJsonPath));
+        ProjectFiles files = projectFiles(acc, before, packageJsonPath,
+                projectManifests(acc, before, packageJsonPath), packageManager(acc, packageJsonPath));
+        boolean runAtLockRoot = files.getPackageManager() == PackageManager.YarnClassic &&
+                                lockBeside(acc, packageJsonPath, LockFileRegeneration.YARN_CLASSIC) == null &&
+                                listingRoot(acc, packageJsonPath) != null;
+        return runAtLockRoot ? new ProjectFiles(files.getManifests(), files.getPackageManagerFiles(),
+                files.getPaths(), files.getPackageManager(), true) : files;
     }
 
     private static ProjectFiles projectFiles(Accumulator acc, Function<Path, @Nullable String> before,

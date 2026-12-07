@@ -15,9 +15,12 @@
  */
 package org.openrewrite.javascript.internal.lock;
 
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.LockFileRegeneration.InstallRoot;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
+
+import java.util.Set;
 
 /**
  * What a regeneration asks one package manager's port: its lock, the project files it reads, where it installs, its
@@ -72,6 +75,16 @@ public interface Port {
      * Where the package manager installs when run in the edited manifest's directory, by its own walk.
      */
     InstallRoot installRoot(LockDirectory dir);
+
+    /**
+     * The workspaces the package manager run in the lock's directory installs there, by location from it; null where
+     * its manifest makes no workspace root, or the port does not say.
+     *
+     * @throws RuntimeException where the package manager fails before it finds them, or the engine cannot know them
+     */
+    default @Nullable Set<String> workspaces(LockDirectory dir) {
+        return null;
+    }
 
     /**
      * What the package manager reads of the files the dependency recipes edit.

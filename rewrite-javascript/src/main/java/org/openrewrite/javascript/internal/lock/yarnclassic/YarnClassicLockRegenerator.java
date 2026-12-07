@@ -33,6 +33,7 @@ import org.openrewrite.javascript.internal.lock.Rejected;
 import org.openrewrite.javascript.internal.lock.SharedError;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -289,6 +290,35 @@ public final class YarnClassicLockRegenerator {
         } catch (RuntimeException e) {
             return InstallRoot.STOPS_HERE;
         }
+    }
+
+    /**
+     * The workspaces yarn run in the project's directory installs, by location: {@code resolveWorkspaces} of the
+     * manifest there, which globs each pattern without its leading {@code ./}; none where yarn refuses the root's
+     * workspaces, and null where the manifest makes no workspace root.
+     *
+     * @throws RuntimeException where yarn fails before it finds them, or the engine cannot know them
+     */
+    public static @Nullable Set<String> workspaces(Inputs inputs) {
+        String text = inputs.getManifests().get("");
+        if (text == null || !inputs.getCwd().isEmpty()) {
+            return null;
+        }
+        Config config = new Config(inputs, start(inputs));
+        Manifest root = NormalizeManifest.normalizeManifest(Config.manifest(Fs.readJson("package.json", text),
+                "_registry"), "", "", true, config.isLooseSemver(), config.getRelease());
+        if (!Config.isWorkspaceRoot(root, config.getRelease())) {
+            return null;
+        }
+        Set<String> locations = new LinkedHashSet<>();
+        try {
+            for (WorkspaceLayout.Workspace workspace : config.resolveWorkspaces(root).values()) {
+                locations.add(workspace.getLoc());
+            }
+        } catch (MessageError e) {
+            return Collections.emptySet();
+        }
+        return locations;
     }
 
     private Failure failure(RuntimeException e) {

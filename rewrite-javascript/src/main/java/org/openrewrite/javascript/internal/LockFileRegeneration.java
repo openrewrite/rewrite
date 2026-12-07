@@ -134,18 +134,26 @@ public final class LockFileRegeneration {
         Map<Path, String> packageManagerFiles;
         @Nullable Set<Path> projectPaths;
 
+        /**
+         * Whether the package manager runs in the lock's directory rather than the edited manifest's: a workspace
+         * member that the install at the root installs, though run in the member's directory it installs it alone.
+         */
+        boolean runAtLockRoot;
+
         // editedFiles: the files the edit changes or creates beside the manifest, which the other fields then hold
         @Builder
         private Request(String packageJson, @Nullable String lock, @Nullable NodeResolutionResult marker,
                         @Nullable NodeRuntime runtime, @Nullable Path packageJsonPath,
                         @Singular("manifest") Map<Path, String> manifests,
                         @Singular("packageManagerFile") Map<Path, String> packageManagerFiles,
-                        @Singular("editedFile") Map<Path, String> editedFiles, @Nullable Set<Path> projectPaths) {
+                        @Singular("editedFile") Map<Path, String> editedFiles, @Nullable Set<Path> projectPaths,
+                        boolean runAtLockRoot) {
             this.packageJson = packageJson;
             this.lock = lock;
             this.marker = marker;
             this.runtime = runtime;
             this.packageJsonPath = packageJsonPath;
+            this.runAtLockRoot = runAtLockRoot;
             if (editedFiles.isEmpty()) {
                 this.manifests = manifests;
                 this.packageManagerFiles = packageManagerFiles;
@@ -370,7 +378,7 @@ public final class LockFileRegeneration {
             request = Request.builder().packageJson(request.packageJson).lock(failure.written)
                     .marker(request.marker).runtime(request.runtime).packageJsonPath(request.packageJsonPath)
                     .manifests(request.manifests).packageManagerFiles(request.packageManagerFiles)
-                    .projectPaths(request.projectPaths).build();
+                    .projectPaths(request.projectPaths).runAtLockRoot(request.runAtLockRoot).build();
             result = regenerate.apply(request);
         }
         return result;
@@ -404,5 +412,15 @@ public final class LockFileRegeneration {
      */
     public InstallRoot installRoot(Request request) {
         return port.installRoot(LockDirectory.of(request));
+    }
+
+    /**
+     * The workspaces the package manager run in the edited manifest's directory installs, by location from it; null
+     * where that manifest makes no workspace root, or the package manager's port does not say.
+     *
+     * @throws RuntimeException where the package manager fails before it finds them, or the engine cannot know them
+     */
+    public @Nullable Set<String> workspaces(Request request) {
+        return port.workspaces(LockDirectory.of(request));
     }
 }
