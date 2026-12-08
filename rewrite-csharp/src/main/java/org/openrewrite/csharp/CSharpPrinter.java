@@ -1082,6 +1082,8 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
             p.append("class");
         } else if (struct != null) {
             p.append("struct");
+        } else if (classDecl.getMarkers().findFirst(Union.class).isPresent()) {
+            p.append("union");
         } else {
             switch (classDecl.getKind()) {
                 case Interface:
@@ -1114,6 +1116,9 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
                 visitImplicitTypeParameter(typeParameter, p);
             }
         }
+
+        // a union's case types, the only permits a C# type has
+        visitContainer("(", classDecl.getPadding().getPermits(), ",", ")", p);
 
         for (Statement statement : classDecl.getBody().getStatements()) {
             if (isPrimaryConstructor(statement)) {

@@ -181,6 +181,8 @@ public class RewriteRpcServer
             "org.openrewrite.csharp.marker.Implicit");
         RpcSendQueue.RegisterJavaTypeName(typeof(Struct),
             "org.openrewrite.csharp.marker.Struct");
+        RpcSendQueue.RegisterJavaTypeName(typeof(Union),
+            "org.openrewrite.csharp.marker.Union");
         RpcSendQueue.RegisterJavaTypeName(typeof(RecordClass),
             "org.openrewrite.csharp.marker.RecordClass");
         RpcSendQueue.RegisterJavaTypeName(typeof(ExpressionBodied),

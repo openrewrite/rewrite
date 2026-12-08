@@ -746,6 +746,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     }
 
     /// <summary>
+    /// A C# 15 union: <c>union Pet(Cat, Dog) { members }</c>.
+    /// </summary>
+    public override J VisitUnionDeclaration(UnionDeclarationSyntax node)
+    {
+        return AddClassDeclMarker(VisitTypeDeclaration(node), new Union(Tree.RandomId()));
+    }
+
+    /// <summary>
     /// A C# 14 extension block: <c>extension&lt;T&gt;(IEnumerable&lt;T&gt; source) where T : class { members }</c>.
     /// </summary>
     public override J VisitExtensionBlockDeclaration(ExtensionBlockDeclarationSyntax node)
@@ -1098,7 +1106,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Parse primary constructor (C# 12)
         // Following Kotlin pattern: synthesize a MethodDeclaration and add it to the body
         MethodDeclaration? primaryConstructorMethod = null;
-        if (node.ParameterList != null)
+        JContainer<TypeTree>? unionCases = null;
+        if (node is UnionDeclarationSyntax { ParameterList: { } cases })
+        {
+            unionCases = ParseUnionCases(cases);
+        }
+        else if (node.ParameterList != null)
         {
             primaryConstructorMethod = ParsePrimaryConstructor(node.ParameterList);
         }
@@ -1253,7 +1266,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             null, // PrimaryConstructor (stored in body instead)
             extends,
             implements,
-            null, // Permits (Java-only)
+            unionCases, // Permits: the types a union's value can be, as the subtypes of a Java sealed class are
             body,
             _typeMapping?.ClassType(node)
         );
@@ -7953,6 +7966,28 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     }
 
     /// <summary>
+    /// The types a union's value can be, <c>(Cat, Dog)</c>, which Roslyn has as parameters without names.
+    /// </summary>
+    private JContainer<TypeTree> ParseUnionCases(ParameterListSyntax cases)
+    {
+        var before = ExtractSpaceBefore(cases.OpenParenToken);
+        _cursor = cases.OpenParenToken.Span.End;
+
+        var types = new List<JRightPadded<TypeTree>>();
+        for (var i = 0; i < cases.Parameters.Count; i++)
+        {
+            var type = VisitType(cases.Parameters[i].Type) ??
+                       throw new InvalidOperationException($"Unable to parse union case: {cases.Parameters[i]}");
+            var next = i < cases.Parameters.SeparatorCount ? cases.Parameters.GetSeparator(i) : cases.CloseParenToken;
+            types.Add(new JRightPadded<TypeTree>(type, ExtractSpaceBefore(next), Markers.Empty));
+            _cursor = next.Span.End;
+        }
+
+        _cursor = cases.CloseParenToken.Span.End;
+        return new JContainer<TypeTree>(before, types, Markers.Empty);
+    }
+
+    /// <summary>
     /// Parses an argument expression, handling ref/out/in modifiers and declaration expressions.
     /// </summary>
     private Expression ParseArgumentExpression(ArgumentSyntax arg)
@@ -10614,6 +10649,22 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         return new WithExpression(Tree.RandomId(), prefix, Markers.Empty,
             expression, new JLeftPadded<Expression>(withSpace, initializer), null);
+    }
+
+    /// <summary>
+    /// The arguments of a C# 15 collection expression, as <c>with(capacity: 4)</c> in <c>[with(capacity: 4), 1, 2]</c>:
+    /// a call of the constructor or the method that creates the collection.
+    /// </summary>
+    public override J VisitWithElement(WithElementSyntax node)
+    {
+        var prefix = ExtractPrefix(node);
+        _cursor = node.WithKeyword.Span.End;
+
+        var methodType = _typeMapping?.MethodType(node);
+        var name = new Identifier(Tree.RandomId(), Space.Empty, Markers.Empty, [], node.WithKeyword.Text, methodType, null);
+
+        return new MethodInvocation(Tree.RandomId(), prefix, Markers.Empty, null, name, null,
+            ParseArgumentList(node.ArgumentList), methodType);
     }
 
     public override J VisitSpreadElement(SpreadElementSyntax node)
