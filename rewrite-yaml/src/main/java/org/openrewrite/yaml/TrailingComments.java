@@ -122,6 +122,8 @@ final class TrailingComments {
         E previous = null;
         E previousRemoved = null;
         for (E entry : entries) {
+            boolean atLineStart = previous != null && endsWithBlockScalar(previous);
+            previous = entry;
             if (removed.test(entry)) {
                 if (previousRemoved == null) {
                     carried = inlineComment(entry.getPrefix());
@@ -129,12 +131,11 @@ final class TrailingComments {
                 if (kept.isEmpty() && firstPrefix == null) {
                     firstPrefix = entry.getPrefix();
                 }
-                moved.addAll(TemplateDirectives.survivors(entry, previous != null && endsWithBlockScalar(previous)));
-                previous = previousRemoved = entry;
+                moved.addAll(TemplateDirectives.survivors(entry, atLineStart));
+                previousRemoved = entry;
                 continue;
             }
             if (previousRemoved != null) {
-                boolean atLineStart = endsWithBlockScalar(previousRemoved);
                 String own = TemplateDirectives.insert(withoutInlineComment(entry.getPrefix()), atLineStart, moved);
                 if (kept.isEmpty()) {
                     String first = firstEntryPrefix(firstPrefix);
@@ -153,7 +154,6 @@ final class TrailingComments {
                 moved = new ArrayList<>();
             }
             kept.add(entry);
-            previous = entry;
             previousRemoved = null;
         }
         if (previousRemoved != null) {
