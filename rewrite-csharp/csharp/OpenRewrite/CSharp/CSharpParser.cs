@@ -5864,7 +5864,9 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             }
             else
             {
-                // SimpleNameSyntax (non-generic)
+                // SimpleNameSyntax (non-generic). A name that is a field, property, event, local or parameter
+                // holds a delegate the call invokes, as handler.Callback(x) does: it keeps that variable as its
+                // field type, as the name of a plain access would.
                 var simpleName = (SimpleNameSyntax)memberAccess.Name;
                 var namePrefix = ExtractSpaceBefore(simpleName.Identifier);
                 _cursor = simpleName.Identifier.Span.End;
@@ -5875,7 +5877,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     [],
                     simpleName.Identifier.Text,
                     invocationMethodType,
-                    null
+                    _typeMapping?.FieldType(simpleName)
                 );
             }
         }
@@ -5897,7 +5899,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (node.Expression is IdentifierNameSyntax identifierName)
         {
-            // Unqualified call: Bar()
+            // Unqualified call: Bar(), or callback() of a variable holding a delegate, which keeps the variable
+            // as its field type.
             var namePrefix = ExtractSpaceBefore(identifierName.Identifier);
             _cursor = identifierName.Identifier.Span.End;
             name = new Identifier(
@@ -5907,7 +5910,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 [],
                 identifierName.Identifier.Text,
                 invocationMethodType,
-                null
+                _typeMapping?.FieldType(identifierName)
             );
         }
         else
