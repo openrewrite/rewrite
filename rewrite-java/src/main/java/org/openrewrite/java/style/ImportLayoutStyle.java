@@ -1035,34 +1035,41 @@ public class ImportLayoutStyle implements JavaStyle {
                                                                     JRightPadded<J.Import> toAdd, int coveringStar) {
         String packageName = toAdd.getElement().getPackageName();
         Block blockOfToAdd = block(toAdd);
-        int insertPosition = coveringStar + 1;
-        while (insertPosition < imports.size() &&
-               isExplicitInPackage(imports.get(insertPosition), packageName, blockOfToAdd) &&
-               Block.ImportPackage.IMPORT_SORTING.compare(imports.get(insertPosition), toAdd) < 0) {
-            insertPosition++;
+        int position = coveringStar + 1;
+        while (position < imports.size() &&
+               isExplicitInPackage(imports.get(position), packageName, blockOfToAdd) &&
+               Block.ImportPackage.IMPORT_SORTING.compare(imports.get(position), toAdd) < 0) {
+            position++;
         }
-        Space prefix = Space.format("\n");
-        List<JRightPadded<J.Import>> withAdded = new ArrayList<>(imports);
-        if (insertPosition < imports.size()) {
-            JRightPadded<J.Import> after = imports.get(insertPosition);
-            Space followerPrefix = after.getElement().getPrefix();
-            List<Comment> comments = followerPrefix.getComments();
-            int onPreviousLine = ImportComments.endOfLineCommentCount(followerPrefix);
-            if (onPreviousLine > 0) {
-                Comment last = comments.get(onPreviousLine - 1);
-                String newline = last.getSuffix().contains("\r\n") ? "\r\n" : "\n";
-                prefix = followerPrefix.withComments(ListUtils.mapLast(comments.subList(0, onPreviousLine),
-                        comment -> comment.withSuffix(newline)));
-                withAdded.set(insertPosition, after.withElement(after.getElement().withPrefix(
-                        Space.build(last.getSuffix(), comments.subList(onPreviousLine, comments.size())))));
-            } else if (comments.isEmpty() && StringUtils.hasLineBreak(followerPrefix.getWhitespace()) &&
-                       isExplicitInPackage(after, packageName, blockOfToAdd)) {
-                prefix = followerPrefix;
-                withAdded.set(insertPosition, after.withElement(after.getElement().withPrefix(Space.format("\n"))));
-            }
+        if (position == imports.size()) {
+            return ListUtils.concat(imports, toAdd.withElement(toAdd.getElement().withPrefix(Space.format("\n"))));
         }
-        withAdded.add(insertPosition, toAdd.withElement(toAdd.getElement().withPrefix(prefix)));
-        return withAdded;
+
+        JRightPadded<J.Import> follower = imports.get(position);
+        Space followerPrefix = follower.getElement().getPrefix();
+        List<Comment> comments = followerPrefix.getComments();
+        int onPreviousLine = ImportComments.endOfLineCommentCount(followerPrefix);
+        Space prefix;
+        Space newFollowerPrefix;
+        if (onPreviousLine > 0) {
+            Comment last = comments.get(onPreviousLine - 1);
+            String newline = last.getSuffix().contains("\r\n") ? "\r\n" : "\n";
+            prefix = followerPrefix.withComments(ListUtils.mapLast(comments.subList(0, onPreviousLine),
+                    comment -> comment.withSuffix(newline)));
+            newFollowerPrefix = Space.build(last.getSuffix(), comments.subList(onPreviousLine, comments.size()));
+        } else if (comments.isEmpty() && StringUtils.hasLineBreak(followerPrefix.getWhitespace()) &&
+                   isExplicitInPackage(follower, packageName, blockOfToAdd)) {
+            prefix = followerPrefix;
+            newFollowerPrefix = Space.format("\n");
+        } else {
+            prefix = Space.format("\n");
+            newFollowerPrefix = followerPrefix;
+        }
+        JRightPadded<J.Import> newFollower = follower.withElement(follower.getElement().withPrefix(newFollowerPrefix));
+        return ListUtils.insert(
+                ListUtils.map(imports, anImport -> anImport == follower ? newFollower : anImport),
+                toAdd.withElement(toAdd.getElement().withPrefix(prefix)),
+                position);
     }
 
     private boolean isExplicitInPackage(JRightPadded<J.Import> anImport, String packageName, Block block) {
