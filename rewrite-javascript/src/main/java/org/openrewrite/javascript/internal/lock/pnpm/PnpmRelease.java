@@ -895,6 +895,14 @@ public final class PnpmRelease {
     }
 
     /**
+     * The {@code update} setting's githubActionsServer is read into updateConfig from 11.17.0 (pnpm/pnpm#13230), and
+     * one that is no string fails with {@code ERR_PNPM_INVALID_SETTING}; before, it is not read.
+     */
+    boolean readsTheGithubActionsServerSetting() {
+        return atLeast(11, 17, 0);
+    }
+
+    /**
      * The {@code packageManager} field is split at the first {@code @} after a scope's, everything after it the
      * reference ({@code @pnpm/exe@11.2.2} names @pnpm/exe), from 11.8.0; before, at each {@code @}, the first two
      * parts the name and the reference.

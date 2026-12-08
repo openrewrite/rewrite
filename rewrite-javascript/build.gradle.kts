@@ -472,6 +472,7 @@ extensions.configure<LicenseExtension> {
     // Real pnpm's recorded inputs and outcomes, compared byte for byte
     exclude("**/pnpm/pnpm9/**")
     exclude("**/pnpm/pnpm10/**")
+    exclude("**/pnpm/pnpm11/**")
 //    includePatterns.addAll(
 //        listOf("**/*.ts")
 //    )
