@@ -37,8 +37,10 @@ import org.openrewrite.style.NamedStyles;
 import org.openrewrite.style.Style;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -128,8 +130,8 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
                 return cu;
             }
 
-            // No need to add imports if the class to import is in java.lang
-            if ("java.lang".equals(packageName) && StringUtils.isBlank(member)) {
+            boolean javaLang = "java.lang".equals(packageName) && StringUtils.isBlank(member);
+            if (javaLang && explicitOnly) {
                 return cu;
             }
             // Nor if the classes are within the same package
@@ -151,13 +153,23 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
             }
 
             ImportStatus importStatus = checkImportsForType(cu.getImports());
+            if (javaLang && importStatus == ImportStatus.NOT_IMPORTED) {
+                importStatus = ImportStatus.IMPLICITLY_IMPORTED;
+            }
 
             if (importStatus == ImportStatus.EXPLICITLY_IMPORTED) {
                 return cu;
             }
 
-            if (!explicitOnly && !"Record".equals(typeName) && importStatus == ImportStatus.IMPLICITLY_IMPORTED) {
-                return cu;
+            if (!explicitOnly && (javaLang || !"Record".equals(typeName)) && importStatus == ImportStatus.IMPLICITLY_IMPORTED) {
+                if (member != null || !(typeReference.orElse(null) instanceof JavaType.FullyQualified)) {
+                    return cu;
+                }
+                // a type parameter or class of the same name in scope hides an implicitly imported type too
+                cu = (JavaSourceFile) new QualifyHiddenReferences((JavaType.FullyQualified) typeReference.get()).visitNonNull(cu, p);
+                if (!implicitImportIsHidden(cu, p)) {
+                    return cu;
+                }
             }
 
             if (importStatus == ImportStatus.IMPORT_AMBIGUITY && typeReference.isPresent()) {
@@ -254,6 +266,8 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
     private ImportStatus checkImportsForType(List<J.Import> imports) {
         String dottedName = dottedName();
         String simpleName = simpleName();
+        // a single-type import of the name outranks an on-demand import, wherever it appears
+        boolean onDemand = false;
         for (J.Import imp : imports) {
             String ending = imp.getQualid().getSimpleName();
             if (imp.isStatic() && member == null) {
@@ -288,7 +302,7 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
                 } else if ("*".equals(ending)) {
                     String prefix = impTypeName.substring(0, impTypeName.length() - 1);
                     if (dottedName.startsWith(prefix) && !dottedName.substring(prefix.length()).contains(".")) {
-                        return ImportStatus.IMPLICITLY_IMPORTED;
+                        onDemand = true;
                     }
                 }
                 if (!"*".equals(ending) && ending.equals(simpleName)) {
@@ -296,7 +310,64 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
                 }
             }
         }
-        return ImportStatus.NOT_IMPORTED;
+        return onDemand ? ImportStatus.IMPLICITLY_IMPORTED : ImportStatus.NOT_IMPORTED;
+    }
+
+    // A class of the same name in the file's package shadows an on-demand import, and another on-demand import or
+    // java.lang makes the name ambiguous. A single-type import outranks both.
+    private boolean implicitImportIsHidden(JavaSourceFile cu, P p) {
+        String dottedName = dottedName();
+        String simpleName = simpleName();
+        String container = dottedName.substring(0, dottedName.lastIndexOf('.'));
+        Set<String> otherOnDemand = new HashSet<>();
+        for (J.Import imp : cu.getImports()) {
+            if ("*".equals(imp.getQualid().getSimpleName())) {
+                otherOnDemand.add(qualifiedName(imp.getQualid().getTarget()));
+            }
+        }
+        otherOnDemand.remove(container);
+        otherOnDemand.remove("java.lang");
+        // as in ChangeType, a classpath made stale by a dependency change cannot prove the name is unclaimed
+        if (!otherOnDemand.isEmpty() && !"java.lang".equals(container) && p instanceof ExecutionContext &&
+                JavaSourceSet.isDirty((ExecutionContext) p, cu)) {
+            return true;
+        }
+
+        Set<String> candidates = new HashSet<>(otherOnDemand);
+        candidates.add("java.lang");
+        candidates.add(cu.getPackageDeclaration() == null ? "" : cu.getPackageDeclaration().getPackageName());
+        candidates.remove(container);
+
+        Optional<JavaSourceSet> sourceSet = cu.getMarkers().findFirst(JavaSourceSet.class);
+        if (!sourceSet.isPresent()) {
+            return false;
+        }
+        for (JavaType.FullyQualified type : sourceSet.get().getClasspath()) {
+            String fqn = type.getFullyQualifiedName();
+            if (!fqn.endsWith(simpleName)) {
+                continue;
+            }
+            int separator = fqn.length() - simpleName.length() - 1;
+            if (separator < 0) {
+                if (candidates.contains("")) {
+                    return true;
+                }
+                continue;
+            }
+            char c = fqn.charAt(separator);
+            if ((c == '.' || c == '$') && candidates.contains(fqn.substring(0, separator).replace('$', '.'))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String qualifiedName(Expression name) {
+        if (name instanceof J.FieldAccess) {
+            J.FieldAccess fieldAccess = (J.FieldAccess) name;
+            return qualifiedName(fieldAccess.getTarget()) + "." + fieldAccess.getSimpleName();
+        }
+        return name instanceof J.Identifier ? ((J.Identifier) name).getSimpleName() : "";
     }
 
     private static boolean hasFieldOrMethodNamed(JavaType.@Nullable FullyQualified type, String name) {
