@@ -8997,12 +8997,19 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     {
         // Build up the qualified name as nested FieldAccess
         // System.Collections.Generic becomes FieldAccess(FieldAccess(System, Collections), Generic)
+        // A generic name parameterizes the name it ends, as an unqualified one does: System.Collections.Generic.List<int>
+        // becomes ParameterizedType(FieldAccess(System.Collections.Generic, List), <int>), and Outer<int>.Inner becomes
+        // FieldAccess(ParameterizedType(Outer, <int>), Inner).
 
         // Get the left side (could be another qualified name or simple identifier)
         Expression left;
         if (qualified.Left is QualifiedNameSyntax leftQualified)
         {
             left = (Expression)VisitQualifiedName(leftQualified, Space.Empty);
+        }
+        else if (qualified.Left is GenericNameSyntax)
+        {
+            left = (Expression)VisitType(qualified.Left)!;
         }
         else if (qualified.Left is IdentifierNameSyntax leftIdent)
         {
@@ -9040,27 +9047,37 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         // Get the right side identifier
         var rightPrefix = ExtractPrefix(qualified.Right);
-        // For generic right side (e.g. List<int>), include full text including type args
-        var rightText = qualified.Right is GenericNameSyntax
-            ? qualified.Right.ToString().TrimStart()
-            : qualified.Right.Identifier.Text;
-        _cursor = qualified.Right.Span.End;
+        _cursor = qualified.Right.Identifier.Span.End;
+        var generic = qualified.Right as GenericNameSyntax;
+        var rightType = generic != null ? _typeMapping?.RawType(generic) : _typeMapping?.Type(qualified.Right);
         var right = new Identifier(
             Tree.RandomId(),
             rightPrefix,
             Markers.Empty,
             [],
-            rightText,
-            _typeMapping?.Type(qualified.Right),
+            qualified.Right.Identifier.Text,
+            rightType,
             null
         );
 
-        return new FieldAccess(
+        var access = new FieldAccess(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             left,
             new JLeftPadded<Identifier>(dotSpace, right),
+            generic != null ? rightType : _typeMapping?.Type(qualified)
+        );
+        if (generic == null)
+            return access;
+
+        var typeArguments = ParseTypeArgumentList(generic.TypeArgumentList);
+        return new ParameterizedType(
+            Tree.RandomId(),
+            Space.Empty,
+            Markers.Empty,
+            access,
+            typeArguments,
             _typeMapping?.Type(qualified)
         );
     }
