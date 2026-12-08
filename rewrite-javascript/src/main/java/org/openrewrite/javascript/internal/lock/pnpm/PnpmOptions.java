@@ -1778,7 +1778,7 @@ public final class PnpmOptions {
         }
         if ((pnpmSettings.containsKey("update") || pnpmSettings.containsKey("audit")) &&
             release.translatesTheUpdateAndAuditSettings()) {
-            translateUpdateSettings(pnpmSettings, settings);
+            translateUpdateSettings(pnpmSettings, settings, release);
             translateAuditSettings(pnpmSettings, settings);
         }
         return settings;
@@ -1789,7 +1789,7 @@ public final class PnpmOptions {
     // translateUpdateSettings (11.16.0): the update setting is an object, read into updateConfig, never update itself
     @SuppressWarnings("unchecked")
     private static void translateUpdateSettings(Map<String, @Nullable Object> pnpmSettings,
-                                                Map<String, @Nullable Object> settings) {
+                                                Map<String, @Nullable Object> settings, PnpmRelease release) {
         settings.remove("update");
         Object update = pnpmSettings.get("update");
         if (update == null || update == Js.UNDEFINED) {
@@ -1809,6 +1809,10 @@ public final class PnpmOptions {
         if (updateSetting.get("githubActions") != null) {
             assertBoolean(updateSetting.get("githubActions"), "update.githubActions");
             updateConfig.put("githubActions", updateSetting.get("githubActions"));
+        }
+        if (updateSetting.get("githubActionsServer") != null && release.readsTheGithubActionsServerSetting()) {
+            assertString(updateSetting.get("githubActionsServer"), "update.githubActionsServer");
+            updateConfig.put("githubActionsServer", updateSetting.get("githubActionsServer"));
         }
         settings.put("updateConfig", updateConfig);
     }
@@ -1859,6 +1863,13 @@ public final class PnpmOptions {
     private static void assertBoolean(@Nullable Object value, String settingName) {
         if (!(value instanceof Boolean)) {
             throw new PnpmError("INVALID_SETTING", "The \"" + settingName + "\" setting should be a boolean, but " +
+                                                   "got " + renderReceivedType(value));
+        }
+    }
+
+    private static void assertString(@Nullable Object value, String settingName) {
+        if (!(value instanceof String)) {
+            throw new PnpmError("INVALID_SETTING", "The \"" + settingName + "\" setting should be a string, but " +
                                                    "got " + renderReceivedType(value));
         }
     }
