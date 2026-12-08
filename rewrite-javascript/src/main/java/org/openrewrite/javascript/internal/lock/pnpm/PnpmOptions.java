@@ -1776,6 +1776,19 @@ public final class PnpmOptions {
                 settings.put("overrides", replaced);
             }
         }
+        Object packageExtensions = settings.get("packageExtensions");
+        if (packageExtensions != null && packageExtensions != Js.UNDEFINED) {
+            try {
+                assertValidPackageExtensions(packageExtensions);
+            } catch (PnpmError e) {
+                // before 11.22.0 such a value reaches the resolution, where it fails as whatever it meets first
+                if (!release.validatesThePackageExtensionsSetting()) {
+                    throw new CannotKnow("what pnpm " + release + " makes of packageExtensions that are no objects " +
+                                         "of strings (" + e.getMessage() + ")");
+                }
+                throw e;
+            }
+        }
         if ((pnpmSettings.containsKey("update") || pnpmSettings.containsKey("audit")) &&
             release.translatesTheUpdateAndAuditSettings()) {
             translateUpdateSettings(pnpmSettings, settings, release);
@@ -1844,6 +1857,49 @@ public final class PnpmOptions {
                                                        Js.jsonStringify(level));
             }
             settings.put("auditLevel", level);
+        }
+    }
+
+    private static final String[] PACKAGE_EXTENSION_DEPENDENCY_FIELDS = {"dependencies", "optionalDependencies",
+            "peerDependencies"};
+
+    // assertValidPackageExtensions (11.22.0): each extension an object of dependency objects of strings, and of
+    // peerDependenciesMeta objects whose optional is a boolean; a null field counts as absent
+    @SuppressWarnings("unchecked")
+    private static void assertValidPackageExtensions(Object packageExtensions) {
+        assertObjectSetting(packageExtensions, "packageExtensions");
+        Map<String, @Nullable Object> extensions = (Map<String, @Nullable Object>) packageExtensions;
+        for (String selector : Js.keys(extensions)) {
+            String extensionPath = "packageExtensions['" + selector + "']";
+            Object extension = extensions.get(selector);
+            assertObjectSetting(extension, extensionPath);
+            Map<String, @Nullable Object> extensionFields = (Map<String, @Nullable Object>) extension;
+            for (String field : PACKAGE_EXTENSION_DEPENDENCY_FIELDS) {
+                Object deps = extensionFields.get(field);
+                if (deps == null || deps == Js.UNDEFINED) {
+                    continue;
+                }
+                assertObjectSetting(deps, extensionPath + "." + field);
+                for (String depName : Js.keys((Map<String, @Nullable Object>) deps)) {
+                    assertString(((Map<String, @Nullable Object>) deps).get(depName),
+                            extensionPath + "." + field + "." + depName);
+                }
+            }
+            Object peerDependenciesMeta = extensionFields.get("peerDependenciesMeta");
+            if (peerDependenciesMeta == null || peerDependenciesMeta == Js.UNDEFINED) {
+                continue;
+            }
+            assertObjectSetting(peerDependenciesMeta, extensionPath + ".peerDependenciesMeta");
+            for (String depName : Js.keys((Map<String, @Nullable Object>) peerDependenciesMeta)) {
+                String metaPath = extensionPath + ".peerDependenciesMeta." + depName;
+                Object meta = ((Map<String, @Nullable Object>) peerDependenciesMeta).get(depName);
+                assertObjectSetting(meta, metaPath);
+                Object optional = ((Map<String, @Nullable Object>) meta).get("optional");
+                if (optional == null || optional == Js.UNDEFINED) {
+                    continue;
+                }
+                assertBoolean(optional, metaPath + ".optional");
+            }
         }
     }
 

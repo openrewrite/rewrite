@@ -56,6 +56,14 @@ final class TryFastUpdateOverrides {
         Map<String, String> registries;
         Requester requester;
         PnpmRelease release;
+
+        /**
+         * Whether the rewrite is 11.22.0's, composed with the other handlers
+         * ({@link PnpmRelease#composesTheLockUpdatesWithoutResolving}): an override of a range moves to the highest
+         * locked version it admits, a {@code parent>child} one moves only that parent's edges, and a cataloged package
+         * is left to the catalogs.
+         */
+        boolean composes;
     }
 
     @Value
@@ -72,6 +80,8 @@ final class TryFastUpdateOverrides {
         Set<String> peerNames;
         List<FastOverride> removals;
         Map<String, String> replacements;
+        List<FastOverride> moves;
+        boolean scopesMovesToTheirParents;
     }
 
     @Value
@@ -81,9 +91,9 @@ final class TryFastUpdateOverrides {
     }
 
     static boolean tryFastUpdateOverrides(LockfileObject lockfile, Options opts) {
-        List<FastOverride> fastOverrides = getFastOverrides(lockfile.getOverrides(), opts.getOverrides(),
-                opts.getParsedOverrides());
-        if (fastOverrides == null) {
+        List<FastOverride> fastOverrides = getFastOverrides(lockfile, lockfile.getOverrides(), opts.getOverrides(),
+                opts.getParsedOverrides(), opts.isComposes(), opts.getRelease());
+        if (fastOverrides == null || opts.isComposes() && movesACatalogedPackage(lockfile, fastOverrides)) {
             return false;
         }
         return applyFastRewrite(lockfile, fastOverrides, opts,
@@ -121,7 +131,14 @@ final class TryFastUpdateOverrides {
                 changedNames.add(override.getName());
             }
         }
-        RewriteContext rewriteContext = new RewriteContext(changedNames, peerNames, removals, replacements);
+        List<FastOverride> moves = new ArrayList<>();
+        for (FastOverride override : fastOverrides) {
+            if (override.getNewVersion() != null) {
+                moves.add(override);
+            }
+        }
+        RewriteContext rewriteContext = new RewriteContext(changedNames, peerNames, removals, replacements, moves,
+                opts.isComposes());
         Map<String, NewManifest> manifests = resolveNewManifests(fastOverrides, replacements, opts);
         if (manifests == null) {
             return false;
@@ -160,9 +177,11 @@ final class TryFastUpdateOverrides {
     }
 
     @SuppressWarnings("unchecked")
-    private static @Nullable List<FastOverride> getFastOverrides(@Nullable Object lockfileOverrides,
+    private static @Nullable List<FastOverride> getFastOverrides(LockfileObject lockfile,
+                                                                 @Nullable Object lockfileOverrides,
                                                                  Map<String, @Nullable Object> newOverrides,
-                                                                 List<ParseOverrides.VersionOverride> parsedOverrides) {
+                                                                 List<ParseOverrides.VersionOverride> parsedOverrides,
+                                                                 boolean composes, PnpmRelease release) {
         Map<String, @Nullable Object> oldOverrides = lockfileOverrides instanceof Map ?
                 (Map<String, @Nullable Object>) lockfileOverrides : Collections.emptyMap();
         for (String selector : oldOverrides.keySet()) {
@@ -192,12 +211,13 @@ final class TryFastUpdateOverrides {
             Object newValue = newOverrides.get(selector);
             Object oldVersion = oldOverrides.get(selector);
             boolean removesDependency = "-".equals(newValue);
+            String moveTo = removesDependency || override == null || !composes ? null :
+                    overriddenVersion(lockfile, override.getTargetPkg().getName(), Js.string(newValue), release);
             if (override == null ||
                 override.getTargetPkg().getBareSpecifier() != null ||
                 override.isConverge() ||
                 !removesDependency && (
-                        override.getParentPkg() != null ||
-                        !isValidVersion(newValue) ||
+                        (composes ? moveTo == null : override.getParentPkg() != null || !isValidVersion(newValue)) ||
                         present(oldVersion) && !isValidVersion(oldVersion)) ||
                 changedNames.contains(override.getTargetPkg().getName()) ||
                 hasAnotherOverrideOf(parsedOverrides, selector, override.getTargetPkg().getName())) {
@@ -205,11 +225,67 @@ final class TryFastUpdateOverrides {
             }
             changedNames.add(override.getTargetPkg().getName());
             result.add(new FastOverride(override.getTargetPkg().getName(),
-                    removesDependency ? null : (String) newValue,
+                    removesDependency ? null : composes ? moveTo : (String) newValue,
                     removesDependency || !present(oldVersion) ? null : (String) oldVersion,
                     override.getParentPkg()));
         }
         return result;
+    }
+
+    /**
+     * {@code overriddenVersion} (11.22.0): the version an override moves its target to, a range naming the highest
+     * locked version that satisfies it; null where it is neither, or the target is locked under a registry-qualified or
+     * peer-suffixed key.
+     */
+    private static @Nullable String overriddenVersion(LockfileObject lockfile, String name, String value,
+                                                      PnpmRelease release) {
+        if (NodeSemver.valid(value, NodeSemver.Options.DEFAULT) != null) {
+            return value;
+        }
+        if (release.underSemver(semver -> NodeSemver.validRange(value,
+                NodeSemver.Options.DEFAULT.release(semver))) == null) {
+            return null;
+        }
+        List<String> versions = new ArrayList<>();
+        if (lockfile.getPackages() != null) {
+            for (Map.Entry<String, PackageSnapshot> entry : lockfile.getPackages().entrySet()) {
+                String[] nameVer = ResolveDependencies.nameVerFromPkgSnapshot(entry.getKey(), entry.getValue(),
+                        release);
+                if (!name.equals(nameVer[0]) || nameVer[2] != null) {
+                    continue;
+                }
+                if (nameVer[3] != null || DepPath.indexOfDepPathSuffix(entry.getKey()).getPeersIndex() != -1) {
+                    return null;
+                }
+                String version = nameVer[1];
+                if (version != null && NodeSemver.valid(version, NodeSemver.Options.DEFAULT) != null &&
+                    release.underSemver(semver -> NodeSemver.satisfies(version, value,
+                            NodeSemver.Options.DEFAULT.release(semver)))) {
+                    versions.add(version);
+                }
+            }
+        }
+        versions.sort((a, b) -> NodeSemver.compare(b, a, NodeSemver.Options.DEFAULT));
+        return versions.isEmpty() ? null : versions.get(0);
+    }
+
+    // movesACatalogedPackage (11.22.0): an override without a parent moves a package a catalog entry records
+    @SuppressWarnings("unchecked")
+    private static boolean movesACatalogedPackage(LockfileObject lockfile, List<FastOverride> fastOverrides) {
+        Set<String> catalogedAliases = new HashSet<>();
+        if (lockfile.getCatalogs() instanceof Map) {
+            for (Object catalog : ((Map<String, @Nullable Object>) lockfile.getCatalogs()).values()) {
+                if (catalog instanceof Map) {
+                    catalogedAliases.addAll(((Map<String, @Nullable Object>) catalog).keySet());
+                }
+            }
+        }
+        for (FastOverride override : fastOverrides) {
+            if (override.getParent() == null && catalogedAliases.contains(override.getName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean hasAnotherOverrideOf(List<ParseOverrides.VersionOverride> parsedOverrides,
@@ -550,7 +626,7 @@ final class TryFastUpdateOverrides {
                 String lockedReference = lockedDependencies == null ? null : lockedDependencies.get(name);
                 String reference = lockedReference == null ?
                         findReusableReference(name, packages, range, rewriteContext, release) :
-                        rewriteReference(name, lockedReference, rewriteContext);
+                        rewriteReference(name, lockedReference, rewriteContext, parentDepPath, release);
                 if (reference == null) {
                     return null;
                 }
@@ -668,14 +744,21 @@ final class TryFastUpdateOverrides {
                 continue;
             }
             rewritten.put(entry.getKey(), entry.getValue() == null ? null :
-                    rewriteReference(entry.getKey(), entry.getValue(), rewriteContext));
+                    rewriteReference(entry.getKey(), entry.getValue(), rewriteContext, parentDepPath, release));
         }
         return rewritten.isEmpty() ? null : rewritten;
     }
 
     private static boolean shouldRemoveDependency(String alias, @Nullable String parentDepPath,
                                                   List<FastOverride> removals, PnpmRelease release) {
-        for (FastOverride removal : removals) {
+        return overrideApplies(alias, parentDepPath, removals, release);
+    }
+
+    // overrideApplies: an override of the alias without a parent names every edge, one with a parent the edges out of
+    // a package it matches, which an importer never is
+    private static boolean overrideApplies(String alias, @Nullable String parentDepPath, List<FastOverride> overrides,
+                                           PnpmRelease release) {
+        for (FastOverride removal : overrides) {
             if (!removal.getName().equals(alias)) {
                 continue;
             }
@@ -696,8 +779,13 @@ final class TryFastUpdateOverrides {
         return false;
     }
 
-    private static String rewriteReference(String alias, String reference, RewriteContext rewriteContext) {
+    private static String rewriteReference(String alias, String reference, RewriteContext rewriteContext,
+                                           @Nullable String parentDepPath, PnpmRelease release) {
         if (!rewriteContext.getChangedNames().contains(alias)) {
+            return reference;
+        }
+        if (rewriteContext.isScopesMovesToTheirParents() &&
+            !overrideApplies(alias, parentDepPath, rewriteContext.getMoves(), release)) {
             return reference;
         }
         String oldDepPath = DepPath.refToRelative(reference, alias);

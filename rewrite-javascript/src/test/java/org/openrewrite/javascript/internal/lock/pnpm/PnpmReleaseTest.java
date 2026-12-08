@@ -215,6 +215,20 @@ class PnpmReleaseTest {
     }
 
     /**
+     * lockfile/utils toLockfileResolution.ts (11.22.0, pnpm/pnpm#13748): a git resolution's integrity is left out;
+     * before, written back.
+     */
+    @Test
+    void dropsTheIntegrityOfAGitResolutionFrom11220() {
+        Map<String, @Nullable Object> git = obj("{'type':'git','repo':'https://github.com/a/b.git','commit':'abc'," +
+                                                "'integrity':'sha512-AAAA'}");
+        assertThat(json(LockfileUtils.toLockfileResolution("b", "1.0.0", git, REGISTRY, false, release("11.22.0"))))
+          .isEqualTo("{'type':'git','repo':'https://github.com/a/b.git','commit':'abc'}");
+        assertThat(json(LockfileUtils.toLockfileResolution("b", "1.0.0", git, REGISTRY, false, release("11.21.0"))))
+          .isEqualTo("{'type':'git','repo':'https://github.com/a/b.git','commit':'abc','integrity':'sha512-AAAA'}");
+    }
+
+    /**
      * deps/path src/index.ts parse (11.20.0, pnpm/pnpm#13528): a registry-qualified dependency path is its named
      * registry and version; before, a non-semver version.
      */

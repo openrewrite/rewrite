@@ -182,6 +182,11 @@ final class UpdateLockfile {
         }
         if (Js.truthy(info.get("deprecated"))) {
             result.setDeprecated(info.get("deprecated"));
+        } else if (prevSnapshot != null && prevSnapshot.getDeprecated() != null &&
+                   prevSnapshot.getDeprecated() != Js.UNDEFINED &&
+                   Js.equals(prevSnapshot.getResolution(), lockfileResolution) &&
+                   release.keepsTheRecordedDeprecationOfAnUnchangedResolution()) {
+            result.setDeprecated(prevSnapshot.getDeprecated());
         }
         if (resolved.isHasBin()) {
             result.setHasBin(true);

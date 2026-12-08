@@ -326,6 +326,7 @@ final class Verification {
             }
             if (!satisfiesPackageManifest(autoInstallPeers, excludeLinksFromLockfile, ignoredOptionalDependencies,
                     importer, project.getManifest(), release).isSatisfies() ||
+                !catalogResolutionsAreUpToDate(importer, wantedLockfile.getCatalogs(), release) ||
                 !localTarballDepsAreUpToDate(wantedLockfile.getPackages(), importer) ||
                 !linkedPackagesAreUpToDate(linkWorkspacePackages, manifestsByDir, workspacePackages,
                         wantedLockfile.getPackages(), project, importer, files, lockfileDir, release)) {
@@ -333,6 +334,57 @@ final class Verification {
             }
         }
         return true;
+    }
+
+    /**
+     * {@code catalogResolutionsAreUpToDate} (11.22.0): no {@code catalog:} dependency of the importer records another
+     * version than its catalog entry resolved to ({@link PnpmRelease#reResolvesAProjectTheCatalogEntryMovedPast}).
+     */
+    static boolean catalogResolutionsAreUpToDate(ProjectSnapshot importer, @Nullable Object catalogs,
+                                                 PnpmRelease release) {
+        for (Map.Entry<String, @Nullable String> specifier : importer.getSpecifiers().entrySet()) {
+            if (catalogResolutionIsStale(importer, catalogs, specifier.getKey(), specifier.getValue(), release)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * {@code catalogResolutionIsStale} (11.22.0): the importer's {@code catalog:} dependency records a version other
+     * than its catalog entry's; asked of the release where that is so.
+     */
+    static boolean catalogResolutionIsStale(ProjectSnapshot importer, @Nullable Object catalogs, String alias,
+                                            @Nullable String specifier, PnpmRelease release) {
+        if (specifier == null) {
+            return false;
+        }
+        String catalogName = Catalogs.parseCatalogProtocol(specifier);
+        if (catalogName == null) {
+            return false;
+        }
+        Object catalog = catalogs instanceof Map ? ((Map<?, ?>) catalogs).get(catalogName) : null;
+        Object entry = catalog instanceof Map ? ((Map<?, ?>) catalog).get(alias) : null;
+        Object catalogVersion = entry instanceof Map ? ((Map<?, ?>) entry).get("version") : null;
+        if (catalogVersion == null || catalogVersion == Js.UNDEFINED) {
+            return false;
+        }
+        String ref = null;
+        for (String depField : new String[]{"dependencies", "devDependencies", "optionalDependencies"}) {
+            Map<String, @Nullable String> refs = importer.field(depField);
+            if (refs != null && refs.get(alias) != null) {
+                ref = refs.get(alias);
+                break;
+            }
+        }
+        if (ref == null) {
+            return false;
+        }
+        String resolvedVersion = DepPath.removeSuffix(ref);
+        if (NodeSemver.valid(resolvedVersion, NodeSemver.Options.DEFAULT) == null) {
+            return false;
+        }
+        return !resolvedVersion.equals(catalogVersion) && release.reResolvesAProjectTheCatalogEntryMovedPast();
     }
 
     @SuppressWarnings("unchecked")

@@ -109,6 +109,10 @@ final class TryFastUpdateCatalogVersions {
                 if (!catalogEntryIsSoleReference(lockfile, catalogName, alias)) {
                     return CatalogVersionRewrite.UNSUPPORTED;
                 }
+                // 11.22.0: an override of the alias, not one of a parent's edge, has the last word on its version
+                if (opts.isComposes() && isOverridden(alias, opts.getParsedOverrides())) {
+                    return CatalogVersionRewrite.UNSUPPORTED;
+                }
                 fastOverrides.add(new TryFastUpdateOverrides.FastOverride(alias, wanted, (String) version, null));
                 entries.put(alias, catalogEntry(range, wanted));
             }
@@ -121,7 +125,16 @@ final class TryFastUpdateCatalogVersions {
                 CatalogVersionRewrite.APPLIED : CatalogVersionRewrite.UNSUPPORTED;
     }
 
-    private static Map<String, @Nullable Object> catalogEntry(String specifier, String version) {
+    private static boolean isOverridden(String alias, List<ParseOverrides.VersionOverride> parsedOverrides) {
+        for (ParseOverrides.VersionOverride override : parsedOverrides) {
+            if (override.getParentPkg() == null && override.getTargetPkg().getName().equals(alias)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+        private static Map<String, @Nullable Object> catalogEntry(String specifier, String version) {
         Map<String, @Nullable Object> entry = new LinkedHashMap<>();
         entry.put("specifier", specifier);
         entry.put("version", version);

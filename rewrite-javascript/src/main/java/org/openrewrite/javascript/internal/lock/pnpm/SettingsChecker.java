@@ -85,53 +85,64 @@ final class SettingsChecker {
      * {@link #getOutdatedLockfileSetting(LockfileObject, Settings)} as {@code release} compares the catalogs'
      * specifiers ({@link Verification#specifiersAreEqual}).
      */
-    @SuppressWarnings("unchecked")
     static @Nullable String getOutdatedLockfileSetting(LockfileObject lockfile, Settings settings,
                                                        PnpmRelease release) {
+        List<String> changed = getOutdatedLockfileSettings(lockfile, settings, release);
+        return changed.isEmpty() ? null : changed.get(0);
+    }
+
+    /**
+     * {@code getOutdatedLockfileSettings} (11.21.0): every setting the lock records that the configuration no longer
+     * matches, in {@link #getOutdatedLockfileSetting(LockfileObject, Settings, PnpmRelease)}'s order.
+     */
+    @SuppressWarnings("unchecked")
+    static List<String> getOutdatedLockfileSettings(LockfileObject lockfile, Settings settings,
+                                                    PnpmRelease release) {
+        List<String> changed = new ArrayList<>();
         if (!Verification.allCatalogsAreUpToDate(settings.getCatalogs(), lockfile.getCatalogs(), release)) {
-            return "catalogs";
+            changed.add("catalogs");
         }
         if (!Js.equals(orEmptyObject(lockfile.getOverrides()), orEmptyObject(settings.getOverrides()))) {
-            return "overrides";
+            changed.add("overrides");
         }
         if (!Js.strictEquals(undefinedToNull(lockfile.getPackageExtensionsChecksum()),
                 settings.getPackageExtensionsChecksum())) {
-            return "packageExtensionsChecksum";
+            changed.add("packageExtensionsChecksum");
         }
         if (!Js.equals(sorted(lockfile.getIgnoredOptionalDependencies()),
                 sorted(settings.getIgnoredOptionalDependencies()))) {
-            return "ignoredOptionalDependencies";
+            changed.add("ignoredOptionalDependencies");
         }
         if (!Js.equals(orEmptyObject(lockfile.getPatchedDependencies()),
                 orEmptyObject(settings.getPatchedDependencies()))) {
-            return "patchedDependencies";
+            changed.add("patchedDependencies");
         }
         Object lockSettings = lockfile.getSettings();
         Object autoInstallPeers = setting(lockSettings, "autoInstallPeers");
         if (autoInstallPeers != null && !Js.strictEquals(autoInstallPeers, settings.getAutoInstallPeers())) {
-            return "settings.autoInstallPeers";
+            changed.add("settings.autoInstallPeers");
         }
         if (Js.truthy(setting(lockSettings, "dedupePeers")) != Js.truthy(settings.getDedupePeers())) {
-            return "settings.dedupePeers";
+            changed.add("settings.dedupePeers");
         }
         Object excludeLinks = setting(lockSettings, "excludeLinksFromLockfile");
         if (excludeLinks != null && !Js.strictEquals(excludeLinks, settings.getExcludeLinksFromLockfile())) {
-            return "settings.excludeLinksFromLockfile";
+            changed.add("settings.excludeLinksFromLockfile");
         }
         Object peersSuffixMaxLength = setting(lockSettings, "peersSuffixMaxLength");
         if (peersSuffixMaxLength != null &&
             !Js.strictEquals(peersSuffixMaxLength, settings.getPeersSuffixMaxLength()) ||
             peersSuffixMaxLength == null && !Js.strictEquals(settings.getPeersSuffixMaxLength(), 1000.0)) {
-            return "settings.peersSuffixMaxLength";
+            changed.add("settings.peersSuffixMaxLength");
         }
         if (!Js.strictEquals(undefinedToNull(lockfile.getPnpmfileChecksum()), settings.getPnpmfileChecksum())) {
-            return "pnpmfileChecksum";
+            changed.add("pnpmfileChecksum");
         }
         if (Js.truthy(setting(lockSettings, "injectWorkspacePackages")) !=
             Js.truthy(settings.getInjectWorkspacePackages())) {
-            return "settings.injectWorkspacePackages";
+            changed.add("settings.injectWorkspacePackages");
         }
-        return null;
+        return changed;
     }
 
     @SuppressWarnings("unchecked")
