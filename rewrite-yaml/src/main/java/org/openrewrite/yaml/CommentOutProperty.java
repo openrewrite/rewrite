@@ -94,7 +94,8 @@ public class CommentOutProperty extends Recipe {
             @Override
             public Yaml.Sequence.Entry visitSequenceEntry(Yaml.Sequence.Entry entry,
                                                           ExecutionContext ctx) {
-                indentation = TemplateDirectives.withoutLines(entry.getPrefix(), false);
+                indentation = TemplateDirectives.withoutLines(entry.getPrefix(),
+                        TemplateDirectives.followsBlockScalar(getCursor()));
                 if (Boolean.FALSE.equals(commentOutProperty)) {
                     return addBockCommentIfNecessary(entry, ctx);
                 } else if (!comment.isEmpty()) {
@@ -109,7 +110,8 @@ public class CommentOutProperty extends Recipe {
             @Override
             public Yaml.Mapping.Entry visitMappingEntry(Yaml.Mapping.Entry entry, ExecutionContext ctx) {
                 String lastIndentation = indentation;
-                indentation = TemplateDirectives.withoutLines(entry.getPrefix(), false);
+                indentation = TemplateDirectives.withoutLines(entry.getPrefix(),
+                        TemplateDirectives.followsBlockScalar(getCursor()));
 
                 if (!comment.isEmpty() && !Boolean.FALSE.equals(commentOutProperty)) {
                     String newPrefix = indentation + "# " + commentText + comment + entry.getPrefix();
@@ -120,7 +122,8 @@ public class CommentOutProperty extends Recipe {
                 String prop = calculateCurrentKeyPath();
 
                 if (prop.equals(propertyKey)) {
-                    Yaml.Mapping.Entry commented = TemplateDirectives.withoutLines(entry);
+                    Yaml.Mapping.Entry commented = TemplateDirectives.withoutLines(entry,
+                            TemplateDirectives.followsBlockScalar(getCursor()));
 
                     if (indentation.contains("\n")) {
                         comment = commented.print(getCursor().getParentTreeCursor()).replace(indentation, indentation + "# ");

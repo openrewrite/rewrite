@@ -408,4 +408,96 @@ class CommentOutPropertyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void commentsOutAKeyWithAConditionalBlockAfterABlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.backend", "no longer supported", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                backend:
+                  script: |
+                    echo hi
+                  {{- if .Values.x }}
+                  name: x
+                  {{- end }}
+                  port: 80
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+              # no longer supported
+                # backend:
+                #   script: |
+                #     echo hi
+                #   name: x
+                #   port: 80
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentsOutAKeyWhoseBlockOpensAfterABlockScalarAndEndsOutsideIt() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.backend", "no longer supported", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                backend:
+                  script: |
+                    echo hi
+                  {{- if .Values.x }}
+                  name: x
+                extra: 1
+                {{- end }}
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                  {{- if .Values.x }}
+                # no longer supported
+                # backend:
+                #   script: |
+                #     echo hi
+                #   name: x
+                extra: 1
+                {{- end }}
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentsOutAConditionalKeyAfterABlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.backend", "no longer supported", null)),
+          yaml(
+            """
+              spec:
+                script: |
+                  echo hi
+                {{- if .Values.x }}
+                backend: 1
+                {{- end }}
+              status: ok
+              """,
+            """
+              spec:
+                script: |
+                  echo hi
+              # no longer supported
+                #  backend: 1
+              status: ok
+              """
+          )
+        );
+    }
 }

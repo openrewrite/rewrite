@@ -16,11 +16,14 @@
 package org.openrewrite.yaml;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.Cursor;
 import org.openrewrite.yaml.tree.Yaml;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+
+import static java.util.Collections.emptyList;
 
 /// The lines of a prefix that hold only template actions, such as Helm's `{{- if .Values.enabled }}` and
 /// `{{- end }}`. The parser keeps such a line in the prefix of whatever follows it, so the line goes with that element
@@ -211,14 +214,32 @@ final class TemplateDirectives {
 
     /// `tree` without the lines that hold only template actions in any of its prefixes, so it can be copied into a
     /// comment, which Helm would still render the actions of.
-    static <Y extends Yaml> Y withoutLines(Y tree) {
+    ///
+    /// @param atLineStart whether the prefix of `tree` itself starts a line
+    static <Y extends Yaml> Y withoutLines(Y tree, boolean atLineStart) {
         //noinspection unchecked
         return (Y) new YamlIsoVisitor<Integer>() {
             @Override
-            public Yaml preVisit(Yaml tree, Integer p) {
-                return tree.withPrefix(withoutLines(tree.getPrefix(), false));
+            public Yaml preVisit(Yaml node, Integer p) {
+                return node.withPrefix(withoutLines(node.getPrefix(),
+                        node == tree ? atLineStart : followsBlockScalar(getCursor())));
             }
         }.visitNonNull(tree, 0);
+    }
+
+    /// Whether the element at `cursor` is an entry after one that ends with a block scalar, so that its prefix starts
+    /// a line.
+    static boolean followsBlockScalar(Cursor cursor) {
+        Object parent = cursor.getParentTreeCursor().getValue();
+        List<?> siblings = parent instanceof Yaml.Mapping ? ((Yaml.Mapping) parent).getEntries() :
+                parent instanceof Yaml.Sequence ? ((Yaml.Sequence) parent).getEntries() :
+                        emptyList();
+        for (int i = 1; i < siblings.size(); i++) {
+            if (siblings.get(i) == cursor.getValue()) {
+                return TrailingComments.endsWithBlockScalar(siblings.get(i - 1));
+            }
+        }
+        return false;
     }
 
     /// Whether the first line of `prefix`, which starts a line, holds only template actions.
