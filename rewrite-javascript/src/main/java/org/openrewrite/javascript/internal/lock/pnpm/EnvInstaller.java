@@ -293,19 +293,39 @@ final class EnvInstaller {
      */
     static boolean isPackageManagerResolved(@Nullable EnvLockfile envLockfile, String pnpmVersion,
                                             PnpmRelease release) {
+        return isPackageManagerResolved(envLockfile, pnpmVersion, null, release);
+    }
+
+    /**
+     * {@link #isPackageManagerResolved(EnvLockfile, String, PnpmRelease)}, each entry also recording
+     * {@code specifier} from 11.25.0 ({@link PnpmRelease#recordsThePinAsTheEnvDocumentsSpecifier}), asked only where
+     * one does not.
+     */
+    static boolean isPackageManagerResolved(@Nullable EnvLockfile envLockfile, String pnpmVersion,
+                                            @Nullable String specifier, PnpmRelease release) {
         if (envLockfile == null) {
             return false;
         }
         Map<String, @Nullable Object> pmDeps = envLockfile.packageManagerDependencies();
-        return pmDeps != null && pnpmVersion.equals(lockedVersion(pmDeps, "pnpm")) &&
-               pnpmVersion.equals(lockedVersion(pmDeps, "@pnpm/exe")) &&
-               (Js.keys(pmDeps).size() == 2 || !release.resolvesAnEnvDocumentWithOtherPackageManagerEntries());
+        if (pmDeps == null || !pnpmVersion.equals(lockedVersion(pmDeps, "pnpm")) ||
+            !pnpmVersion.equals(lockedVersion(pmDeps, "@pnpm/exe")) ||
+            Js.keys(pmDeps).size() != 2 && release.resolvesAnEnvDocumentWithOtherPackageManagerEntries()) {
+            return false;
+        }
+        return specifier == null || specifier.equals(locked(pmDeps, "pnpm", "specifier")) &&
+                                    specifier.equals(locked(pmDeps, "@pnpm/exe", "specifier")) ||
+               !release.recordsThePinAsTheEnvDocumentsSpecifier();
+    }
+
+    static @Nullable Object lockedVersion(@Nullable Map<String, @Nullable Object> dependencies, String name) {
+        return locked(dependencies, name, "version");
     }
 
     @SuppressWarnings("unchecked")
-    static @Nullable Object lockedVersion(@Nullable Map<String, @Nullable Object> dependencies, String name) {
+    private static @Nullable Object locked(@Nullable Map<String, @Nullable Object> dependencies, String name,
+                                           String field) {
         Object dependency = dependencies == null ? null : dependencies.get(name);
-        return dependency instanceof Map ? ((Map<String, @Nullable Object>) dependency).get("version") : null;
+        return dependency instanceof Map ? ((Map<String, @Nullable Object>) dependency).get(field) : null;
     }
 
     /**
@@ -315,16 +335,31 @@ final class EnvInstaller {
     EnvLockfile resolvePackageManagerIntegrities(String pnpmVersion, @Nullable EnvLockfile envLockfile, boolean save,
                                                  EnvLockfile.OnDisk lockFile, NpmResolver storeController,
                                                  PnpmOptions options) {
+        return resolvePackageManagerIntegrities(pnpmVersion, null, envLockfile, save, lockFile, storeController,
+                options);
+    }
+
+    /**
+     * {@link #resolvePackageManagerIntegrities(String, EnvLockfile, boolean, EnvLockfile.OnDisk, NpmResolver,
+     * PnpmOptions)} for a pin, {@code specifier}, that {@code pnpmVersion} satisfies: from 11.25.0 the entries must
+     * record it, and are resolved from it ({@link PnpmRelease#recordsThePinAsTheEnvDocumentsSpecifier}).
+     */
+    EnvLockfile resolvePackageManagerIntegrities(String pnpmVersion, @Nullable String specifier,
+                                                 @Nullable EnvLockfile envLockfile, boolean save,
+                                                 EnvLockfile.OnDisk lockFile, NpmResolver storeController,
+                                                 PnpmOptions options) {
         EnvLockfile lockfileToUpdate = envLockfile != null ? envLockfile : save ? lockFile.readEnvLockfile() : null;
         if (lockfileToUpdate == null) {
             lockfileToUpdate = EnvLockfile.createEnvLockfile();
         }
-        if (isPackageManagerResolved(lockfileToUpdate, pnpmVersion, options.getRelease())) {
+        if (isPackageManagerResolved(lockfileToUpdate, pnpmVersion, specifier, options.getRelease())) {
             return lockfileToUpdate;
         }
+        String wanted = specifier != null && options.getRelease().recordsThePinAsTheEnvDocumentsSpecifier() ?
+                specifier : pnpmVersion;
         Map<String, @Nullable Object> dependencies = new LinkedHashMap<>();
-        dependencies.put("pnpm", pnpmVersion);
-        dependencies.put("@pnpm/exe", pnpmVersion);
+        dependencies.put("pnpm", wanted);
+        dependencies.put("@pnpm/exe", wanted);
         Map<String, @Nullable Object> manifest = new LinkedHashMap<>();
         manifest.put("dependencies", dependencies);
         LockfileObject lockfile = resolveManifestDependencies(manifest, storeController, options);

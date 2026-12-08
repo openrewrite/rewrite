@@ -118,6 +118,12 @@ final class SwitchCliVersion {
         EnvLockfile envLockfile = persistLockfile ? rootLockFile.readEnvLockfile() : null;
         Object pmVersion = EnvInstaller.lockedVersion(
                 envLockfile == null ? null : envLockfile.packageManagerDependencies(), "pnpm");
+        // from 11.25.0 the running release where the locked one does not satisfy the pin and the running one does
+        // (PnpmRelease#takesTheRunningReleaseForASatisfiedPin)
+        if (!(Js.truthy(pmVersion) && satisfies(pmVersion, version)) && satisfies(current, version) &&
+            running().takesTheRunningReleaseForASatisfiedPin()) {
+            pmVersion = current;
+        }
         NpmResolver storeToUse = null;
         // the release pnpm hands over to is the locked one, else one the registry has in range: when that cannot be
         // the release that runs, resolving it only names another
@@ -133,13 +139,13 @@ final class SwitchCliVersion {
                 // pnpm warns that it cannot resolve the release and goes on
                 return new Switched(current, null);
             }
-        } else if (!EnvInstaller.isPackageManagerResolved(envLockfile, Js.string(pmVersion), running())) {
+        } else if (!EnvInstaller.isPackageManagerResolved(envLockfile, Js.string(pmVersion), version, running())) {
             storeToUse = stores.createStoreController(bootstrap.get());
             if (!(current.equals(pmVersion) || follows(Js.string(pmVersion)) ||
                   refusesAsBroken(Js.string(pmVersion)))) {
                 throw switchesTo(Js.string(pmVersion));
             }
-            envLockfile = envInstaller.resolvePackageManagerIntegrities(Js.string(pmVersion), envLockfile,
+            envLockfile = envInstaller.resolvePackageManagerIntegrities(Js.string(pmVersion), version, envLockfile,
                     persistLockfile, rootLockFile, storeToUse, bootstrap.get());
         }
         if (current.equals(pmVersion)) {

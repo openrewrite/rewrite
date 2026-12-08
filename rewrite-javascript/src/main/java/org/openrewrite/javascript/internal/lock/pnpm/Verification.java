@@ -467,6 +467,18 @@ final class Verification {
                                         ") doesn't match \"publishConfig.directory\" in package.json (" +
                                         orUndefined(directory) + ")");
         }
+        // from 11.26.0 (PnpmRelease#recordsALinkDirectory)
+        boolean lockfileLinksPublishDirectory = importer.getPublishDirectory() != null &&
+                                                importer.getPublishDirectory() != Js.UNDEFINED &&
+                                                !Boolean.FALSE.equals(importer.getLinkDirectory());
+        boolean manifestLinksPublishDirectory = directory != null && directory != Js.UNDEFINED &&
+                                                !Boolean.FALSE.equals(((Map<String, @Nullable Object>) publishConfig)
+                                                        .get("linkDirectory"));
+        if (lockfileLinksPublishDirectory != manifestLinksPublishDirectory && release.recordsALinkDirectory()) {
+            return new Satisfies(false, "\"linkDirectory\" in the lockfile (" + lockfileLinksPublishDirectory +
+                                        ") doesn't match \"publishConfig.linkDirectory\" in package.json (" +
+                                        manifestLinksPublishDirectory + ")");
+        }
         Object dependenciesMeta = pkg.get("dependenciesMeta");
         if (!Js.equals(dependenciesMeta == null ? new LinkedHashMap<>() : dependenciesMeta,
                 importer.getDependenciesMeta() == null ? new LinkedHashMap<>() : importer.getDependenciesMeta())) {

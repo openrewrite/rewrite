@@ -16,6 +16,7 @@
 package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.DependenciesTreeNode;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.NodeId;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.PeerDependency;
@@ -31,8 +32,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.entry;
 
 /**
@@ -310,6 +313,50 @@ class ResolvePeersTest {
         assertThat(byProject.get("project1").get("foo")).isEqualTo(byProject.get("project2").get("foo"));
         assertThat(byProject.get("project1").get("foo")).isNotEqualTo(byProject.get("project3").get("foo"));
         assertThat(byProject.get("project3").get("foo")).isEqualTo(byProject.get("project4").get("foo"));
+    }
+
+    // a linked local package, a depth -1 node, shadowing a peer provider the consumer inherits (11.26.0's test)
+    private void linkedPackageShadowingAnInheritedPeerProvider() {
+        project(".", "typescript", ">typescript/1.0.0>", "parser", ">parser/1.0.0>", "umbrella", ">umbrella/1.0.0>");
+        node(">typescript/1.0.0>", pkg("typescript", "1.0.0", "typescript/1.0.0"), 0);
+        node(">parser/1.0.0>", pkg("parser", "1.0.0", "parser/1.0.0", "typescript", "*"), 0);
+        node(">umbrella/1.0.0>", pkg("umbrella", "1.0.0", "umbrella/1.0.0"), 0,
+          "plugin", ">umbrella/1.0.0>plugin/1.0.0>", "parser", "link:../parser");
+        node(">umbrella/1.0.0>plugin/1.0.0>", pkg("plugin", "1.0.0", "plugin/1.0.0", "parser", "*", "typescript", "*"),
+          1);
+        node("link:../parser", new ResolvedPackage("", "parser", "1.0.0"), -1);
+    }
+
+    @Test
+    void aLinkedLocalPackageShadowingAnInheritedPeerProvider() {
+        // given
+        linkedPackageShadowingAnInheritedPeerProvider();
+
+        // when
+        ResolvePeers.Result result = ResolvePeers.resolvePeers(new LinkedHashSet<>(Arrays.asList("typescript", "parser")),
+          projects, tree, false, false, false, false, 1000, "", new LinkedHashMap<>(), new LinkedHashSet<>(),
+          PnpmRelease.of("11.26.0"));
+
+        // then
+        assertThat(new TreeSet<>(result.getDependenciesGraph().keySet())).containsExactly(
+          "parser/1.0.0(typescript/1.0.0)",
+          "plugin/1.0.0(parser/1.0.0(typescript/1.0.0))(typescript/1.0.0)",
+          "typescript/1.0.0",
+          "umbrella/1.0.0(typescript/1.0.0)");
+    }
+
+    @Test
+    void aLinkedLocalPackageShadowingAnInheritedPeerProviderIsATypeErrorBefore11260() {
+        // given
+        linkedPackageShadowingAnInheritedPeerProvider();
+
+        // when
+        Throwable thrown = catchThrowable(() -> ResolvePeers.resolvePeers(
+          new LinkedHashSet<>(Arrays.asList("typescript", "parser")), projects, tree, false, false, false, false, 1000,
+          "", new LinkedHashMap<>(), new LinkedHashSet<>(), PnpmRelease.of("11.25.0")));
+
+        // then
+        assertThat(thrown).isInstanceOf(JsError.class).hasMessageContaining("Cannot convert undefined or null to object");
     }
 
     @Test

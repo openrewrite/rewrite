@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import org.openrewrite.javascript.semver.NodeSemver;
 
 /**
@@ -963,12 +964,27 @@ final class Install {
         String wanted = ParseWantedDependencies.bareSpecifier(alias, bareSpecifier, defaultCatalog);
         String saveCatalogName = saveCatalogName(workspace);
         if (!"manual".equals(catalogMode(workspace)) &&
-            !(wanted.startsWith("runtime:") && release.keepsARuntimeDependencyOutOfTheCatalog())) {
+            !(wanted.startsWith("runtime:") && release.keepsARuntimeDependencyOutOfTheCatalog()) &&
+            !(isProjectRelativePath(wanted) && release.keepsAProjectRelativePathOutOfTheCatalog())) {
             String perDepCatalogName = saveCatalogName == null ? DEFAULT_CATALOG : saveCatalogName;
             String catalogBareSpecifier = CATALOG_PROTOCOL + (DEFAULT_CATALOG.equals(perDepCatalogName) ? "" :
                     perDepCatalogName);
-            Catalogs.Resolution catalog = Catalogs.resolveFromCatalog(catalogs, alias, catalogBareSpecifier);
+            Catalogs.Resolution catalog = Catalogs.resolveFromCatalog(catalogs, alias, catalogBareSpecifier, release);
             String catalogDepSpecifier = "found".equals(catalog.getType()) ? catalog.getSpecifier() : null;
+            boolean covered = catalogDepSpecifier != null && !wanted.equals(catalogBareSpecifier) &&
+                              catalogCovers(catalogDepSpecifier, wanted) &&
+                              release.resolvesAWantedVersionTheCatalogCoversThroughIt();
+            if (covered) {
+                // from 11.22.0 the dependency resolves through the catalog, whose entry moves to the wanted version
+                if (NodeSemver.valid(catalogDepSpecifier, NodeSemver.Options.DEFAULT) == null) {
+                    throw Rejected.rejects(Reason.RESOLUTION_REQUIRED, alias, "pnpm resolves the catalog entry " +
+                                                                              alias + "@" + catalogDepSpecifier +
+                                                                              " to " + wanted + " from 11.22.0, " +
+                                                                              "which a lock-only install over the " +
+                                                                              "manifest does not");
+                }
+                return new Saved(catalogBareSpecifier, null);
+            }
             if (catalogDepSpecifier == null || wanted.equals(catalogBareSpecifier) || eq(alias, wanted,
                     catalogDepSpecifier, release)) {
                 saveCatalogName = perDepCatalogName;
@@ -982,6 +998,30 @@ final class Install {
                 ResolveDependencyTree.catalogLookup(alias, saveCatalogName, defaultCatalog);
         return lookup == null ? new Saved(wanted, null) : new Saved(lookup, saveCatalogName);
     }
+
+    // catalogCovers of 11.22.0: a concrete wanted version the catalog's range admits
+    private static boolean catalogCovers(String catalogSpecifier, String bareSpecifier) {
+        return NodeSemver.valid(bareSpecifier, NodeSemver.Options.DEFAULT) != null &&
+               NodeSemver.validRange(catalogSpecifier, NodeSemver.Options.DEFAULT) != null &&
+               NodeSemver.satisfies(bareSpecifier, catalogSpecifier, NodeSemver.Options.DEFAULT);
+    }
+
+    // isProjectRelativePath of 11.26.0: isLocalFilesystemSpecifier (POSIX) or isWorkspaceLocalPathSpecifier
+    private static boolean isProjectRelativePath(String specifier) {
+        if (specifier.startsWith("link:") || specifier.startsWith("file:") ||
+            LOCAL_FILESPEC.matcher(specifier).find()) {
+            return true;
+        }
+        if (specifier.startsWith("workspace:")) {
+            return WORKSPACE_LOCAL_PATH.matcher(specifier.substring("workspace:".length())).find();
+        }
+        return !specifier.contains(":") && !specifier.contains("#") && LOCAL_FILENAME.matcher(specifier).find();
+    }
+
+    private static final Pattern LOCAL_FILESPEC = Pattern.compile("^(?:[./]|~/|[a-z]:)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern LOCAL_FILENAME = Pattern.compile("\\.(?:tgz|tar.gz|tar)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern WORKSPACE_LOCAL_PATH = Pattern.compile("^(?:[./]|~/|[a-z]:)",
+            Pattern.CASE_INSENSITIVE);
 
     // semver.validRange of both, then semver.eq, which takes versions only; from 11.5.2 semver.valid of both
     private static boolean eq(String alias, String wanted, String catalogDepSpecifier, PnpmRelease release) {

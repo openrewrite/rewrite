@@ -20,8 +20,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Kind;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
+import org.openrewrite.javascript.internal.lock.LockOnlyInstall;
+import org.openrewrite.javascript.internal.lock.Rejected;
+
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 class Pnpm11Test {
 
@@ -494,5 +499,153 @@ class Pnpm11Test {
     @ValueSource(strings = {"11.22.0", "11.23.0"})
     void anIncompleteEnvDocumentIsRecordedAgain(String version) {
         PnpmRecording.assertRecorded("pnpm11/env-document-without-exe-" + version, version);
+    }
+
+    /**
+     * A range pin under onFail: download with no env document, which the running pnpm satisfies as the registry's
+     * highest: from 11.25.0 that release keeps running and the env document records it with the pin as specifier
+     * (pnpm/pnpm#14245).
+     */
+    @Test
+    void aSatisfiedRangePinKeepsTheRunningReleaseFrom11250() {
+        PnpmRecording.assertRecorded("pnpm11/range-pin-at-highest", "11.25.0");
+    }
+
+    /**
+     * Before 11.25.0 the registry resolves the same range pin, to a release pnpm then switches to.
+     */
+    @Test
+    void aSatisfiedRangePinSwitchesToTheRegistrysHighestBefore11250() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/range-pin-at-highest");
+
+        // when
+        Result result = recording.regenerate("11.24.0");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("pnpm 11.25.0, which pnpm 11.24.0 downloads");
+    }
+
+    /**
+     * The same pin with a higher release in the registry: 11.25.0 keeps running but records the pin resolved from the
+     * registry, so the next install hands over to that release.
+     */
+    @Test
+    void aRangePinBelowTheRegistrysHighestHandsTheNextInstallOver() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/range-pin-below-highest");
+
+        // when
+        Result result = recording.regenerate("11.25.0");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("pnpm 11.26.0, which pnpm 11.25.0 downloads")
+          .contains("second pnpm install");
+    }
+
+    /**
+     * An env document written under an exact pin, the pin widened to a range it satisfies: from 11.25.0 the entries
+     * are resolved again from the range, which they record as specifier (pnpm/pnpm#14245); before, the locked version
+     * is enough.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.24.0", "11.25.0"})
+    void aChangedPinRewritesTheEnvDocumentsSpecifier(String version) {
+        PnpmRecording.assertRecorded("pnpm11/range-pin-stale-spec-" + version, version);
+    }
+
+    /**
+     * A workspace package with {@code publishConfig: {directory: dist, linkDirectory: false}}, over a lock that has no
+     * {@code linkDirectory}, unchanged and with a dependency added: from 11.26.0 its importer records
+     * {@code linkDirectory: false}, the mismatch counting as drift (pnpm/pnpm#14517); before, the lock has no such
+     * field.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.25.0", "11.26.0"})
+    void aPublishDirectoryLinksOnlyWhereLinkDirectoryAllows(String version) {
+        PnpmRecording.assertRecorded("pnpm11/link-directory-unchanged", version);
+        PnpmRecording.assertRecorded("pnpm11/link-directory-added", version);
+    }
+
+    /**
+     * A {@code workspace:*} and a {@code workspace:^} catalog entry naming a workspace project another one takes
+     * through {@code catalog:}: from 11.26.0 the dependency links to the project, the catalog recording its version
+     * (pnpm/pnpm#14332); before, ERR_PNPM_CATALOG_ENTRY_INVALID_WORKSPACE_SPEC.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.25.0", "11.26.0"})
+    void aCatalogEntryMayUseTheWorkspaceProtocolFrom11260(String version) {
+        PnpmRecording.assertRecorded("pnpm11/catalog-workspace", version);
+        PnpmRecording.assertRecorded("pnpm11/catalog-workspace-caret", version);
+    }
+
+    /**
+     * A workspace root pinning date-fns 2.30.0, a project taking a package with an optional date-fns ^4.0.0 peer, and
+     * date-fns 4.4.0 elsewhere in the graph: from 11.26.0 the disjoint pin bounds nothing and the peer resolves to
+     * 4.4.0 (pnpm/pnpm#13869); before, to the root's 2.30.0.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.25.0", "11.26.0"})
+    void aDisjointRootPinBoundsNoOptionalPeerFrom11260(String version) {
+        PnpmRecording.assertRecorded("pnpm11/optional-peer-disjoint-root", version);
+    }
+
+    /**
+     * {@code pnpm add wrappy@1.0.1} under catalogMode strict with the catalog's {@code wrappy: ^1.0.0}: from 11.22.0
+     * pnpm saves {@code catalog:} and resolves the entry to 1.0.1 (pnpm/pnpm#13716, pnpm/pnpm#13841), which a
+     * lock-only install over the manifest would not, so the add is declined; before, ERR_PNPM_CATALOG_VERSION_MISMATCH.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.21.0", "11.22.0"})
+    void aWantedVersionTheCatalogsRangeCovers(String version) {
+        // given
+        Map<String, Object> workspace = Map.of("catalogMode", "strict", "catalog", Map.of("wrappy", "^1.0.0"));
+
+        // when
+        Throwable thrown = catchThrowable(() -> Install.installSome("wrappy", "1.0.1", workspace,
+          PnpmRelease.of(version)));
+
+        // then
+        assertThat(thrown).isInstanceOf(Rejected.class);
+        assertThat(LockOnlyInstall.PNPM.failure((Rejected) thrown).getDetail()).contains("11.21.0".equals(version) ?
+          "ERR_PNPM_CATALOG_VERSION_MISMATCH" : "resolves the catalog entry wrappy@^1.0.0 to 1.0.1");
+    }
+
+    /**
+     * {@code pnpm add wrappy@1.0.1} under catalogMode strict with the catalog's {@code wrappy: 1.0.1}: {@code catalog:}
+     * before 11.22.0 and from it.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.21.0", "11.22.0"})
+    void aWantedVersionTheCatalogNames(String version) {
+        // given
+        Map<String, Object> workspace = Map.of("catalogMode", "strict", "catalog", Map.of("wrappy", "1.0.1"));
+
+        // when
+        Install.Saved saved = Install.installSome("wrappy", "1.0.1", workspace, PnpmRelease.of(version));
+
+        // then
+        assertThat(saved).isEqualTo(new Install.Saved("catalog:", null));
+    }
+
+    /**
+     * {@code pnpm add file:./local} under catalogMode prefer: from 11.26.0 a project-relative path stays out of the
+     * catalog (pnpm/pnpm#14442); before, it is cataloged.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.25.0", "11.26.0"})
+    void aProjectRelativePathStaysOutOfTheCatalogFrom11260(String version) {
+        // given
+        Map<String, Object> workspace = Map.of("catalogMode", "prefer", "catalog", Map.of("keep", "1.0.0"));
+
+        // when
+        Install.Saved saved = Install.installSome("local", "file:./local", workspace, PnpmRelease.of(version));
+
+        // then
+        assertThat(saved.getCatalogName()).isEqualTo("11.25.0".equals(version) ? "default" : null);
     }
 }

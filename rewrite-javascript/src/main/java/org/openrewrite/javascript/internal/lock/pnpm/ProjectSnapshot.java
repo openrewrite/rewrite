@@ -44,6 +44,8 @@ final class ProjectSnapshot {
 
     private @Nullable Object publishDirectory;
 
+    private @Nullable Object linkDirectory;
+
     /**
      * {@code importer[depField]}.
      */
@@ -90,6 +92,7 @@ final class ProjectSnapshot {
         copy.dependenciesMeta = dependenciesMeta instanceof Map ?
                 ReadPackageHook.deepCopy((Map<String, @Nullable Object>) dependenciesMeta) : dependenciesMeta;
         copy.publishDirectory = publishDirectory;
+        copy.linkDirectory = linkDirectory;
         return copy;
     }
 }
