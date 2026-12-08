@@ -1,17 +1,17 @@
-# Our type system answers in Java, for every language built on it
+# Our semantic model answers in Java, for every language built on it
 
 ## What I measured
 
-Nine languages in this repository are built on the type model we wrote for Java, and more are built
-on it outside — PHP and COBOL among them. Data formats are the exception: JSON, YAML, XML, TOML,
-HCL, properties and protobuf have their own models and no `JavaType` anywhere, so none of this
-touches them.
+Nine languages in this repository are built on the semantic model we wrote for Java, and more are
+built on it outside — PHP and COBOL among them. Data formats are the exception: JSON, YAML, XML,
+TOML, HCL, properties and protobuf have their own models and no `JavaType` anywhere, so none of
+this touches them.
 
 I took six of the languages — Go, Kotlin, C#, TypeScript, Python, Scala — and asked our model the
-same questions each one's own compiler answers. 227 source files. Java went through the same harness
-as a control.
+same questions each one's own compiler answers. Java went through the same harness as a control:
+227 source files in all.
 
-Java against `javac`: **3 disagreements across 24 files.** The other six: **61 to 383 each.**
+Java against `javac`: **3 disagreements across 24 files.** The other six: **138 to 402 each.**
 
 And the six are the easy ones. They all have nominal types, interfaces and generics, which is what
 Java's model was built around. COBOL has PICTURE clauses, packed decimal, and fields aliased over
@@ -30,7 +30,7 @@ For the six peers, those answers are Java's:
 | can a Kotlin `String?` go where a `String` is wanted? | yes | no |
 | does Go's `[]Dog` convert to `[]Animal`? | yes, arrays are covariant | no, slices are invariant |
 | does C#'s `IProducer<Dog>` convert to `IProducer<Animal>`? | no, generics are invariant | yes, `out P` makes it covariant |
-| can `(s: string) => Promise<number>` go where `() => number` is wanted? | yes, every function type matches | no |
+| can `(s: string) => Promise<number>` go where `() => number` is wanted? | yes, every function type is one type to us | no |
 | can code outside a Go package satisfy an interface with an unexported method? | yes | no |
 | does a Go type with the right methods satisfy an interface? | no, it declares no supertype | yes |
 | does `class Bounded<T>(val held: T)` have a member named `held`? | no | yes |
@@ -38,8 +38,10 @@ For the six peers, those answers are Java's:
 | does a pattern for `scala.Any` find a Scala `Any`? | no, only `java.lang.Object` does | yes |
 | can a Scala `Int` go where an `AnyRef` is wanted? | yes | no, `Int` is below `Any` but not `AnyRef` |
 
-I picked those to show the range rather than the worst of it. The counts at the top are the size of
-the real set.
+I picked those to show the range rather than the worst of it. The counts are a minimum because we
+only catch a difference if one of our sources asks that question. This means the numbers climb as we
+add code. Nothing pushes them the other way — a harness bug would show up in Java, and Java comes
+back with three.
 
 ## Why we can't fix these one at a time
 
