@@ -835,6 +835,61 @@ public class SolutionParserTests : IDisposable
     }
 
     [Fact]
+    public async Task APackagesConfigBesideAProjectThatRestoresItsPackageReferencesIsNotRead()
+    {
+        var csproj = WriteFile("src/App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+              </ItemGroup>
+            </Project>
+            """);
+        // Left from before the project moved to PackageReference. Moq 4.1 runs on no .NET.
+        WriteFile("src/App/packages.config", """
+            <?xml version="1.0" encoding="utf-8"?>
+            <packages>
+              <package id="Moq" version="4.1.1309.1617" targetFramework="net40" />
+            </packages>
+            """);
+        WriteFile("src/App/Widget.cs", "class Widget : Newtonsoft.Json.JsonException { }\n");
+
+        var parser = new SolutionParser();
+        var solution = await parser.LoadAsync(csproj);
+
+        var lockFile = Assert.Single(parser.RestoredLockFiles, kv => kv.Key.EndsWith("App.csproj")).Value;
+        Assert.Contains(lockFile.Libraries, library => library.Name == "Newtonsoft.Json");
+        Assert.DoesNotContain(lockFile.Libraries, library => library.Name == "Moq");
+        var results = parser.ParseProject(solution, csproj, _tempDir);
+        AssertWidgetExtends("Newtonsoft.Json.JsonException", Assert.IsType<CompilationUnit>(Assert.Single(results)));
+    }
+
+    [Theory]
+    [InlineData("""<Project Sdk="Microsoft.NET.Sdk" />""", false)]
+    [InlineData("""<Project><Sdk Name="Microsoft.NET.Sdk" /></Project>""", false)]
+    [InlineData("""<Project><Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" /></Project>""", false)]
+    [InlineData("""<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003"><ItemGroup><Reference Include="System" /></ItemGroup></Project>""", true)]
+    [InlineData("""<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003"><ItemGroup><PackageReference Include="Serilog" Version="4.0.0" /></ItemGroup></Project>""", false)]
+    [InlineData("""<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003"><PropertyGroup><RestoreProjectStyle>PackageReference</RestoreProjectStyle></PropertyGroup></Project>""", false)]
+    [InlineData("""<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><RestoreProjectStyle>PackagesConfig</RestoreProjectStyle></PropertyGroup></Project>""", true)]
+    public void AProjectRestoresFromItsPackagesConfigAsNuGetDecides(string project, bool fromPackagesConfig)
+    {
+        Assert.Equal(fromPackagesConfig, SolutionParser.RestoresFromPackagesConfig(WriteFile("App.csproj", project)));
+    }
+
+    [Fact]
+    public void APackagesConfigWithoutAProjectBesideItIsRead()
+    {
+        WriteFile(".nuget/packages.config", "<packages />");
+        WriteFile("src/App/App.csproj", """<Project Sdk="Microsoft.NET.Sdk" />""");
+        WriteFile("src/App/packages.config", "<packages />");
+
+        Assert.Equal([Path.Combine(_tempDir, ".nuget", "packages.config")], SolutionParser.PackagesConfigsRead(_tempDir));
+    }
+
+    [Fact]
     public async Task ProjectWhoseFrameworkNuGetCannotReadDoesNotStopTheSolutionsRestore()
     {
         WriteFile("src/Fixture/Fixture.csproj", """
