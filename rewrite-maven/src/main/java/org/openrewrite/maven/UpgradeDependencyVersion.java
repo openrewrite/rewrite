@@ -288,10 +288,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     for (Map.Entry<ResolvedGroupArtifactVersion, Map<GroupArtifact, String>> entry : wantedByBom.entrySet()) {
                         if (bomsWithNewerVersion.contains(entry.getKey())) {
                             try {
-                                Xml.Document result = attemptBomUpgrade(document, entry.getKey(), entry.getValue(), ctx);
-                                if (result != document) {
-                                    return result;
-                                }
+                                document = attemptBomUpgrade(document, entry.getKey(), entry.getValue(), ctx);
                             } catch (MavenDownloadingException e) {
                                 document = e.warn(document);
                             }

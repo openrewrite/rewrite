@@ -5053,6 +5053,173 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         }
 
         @Test
+        void latestPatchMovesOnlyTheBomThatAgreesAndUpgradesUnmanagedDependency() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("*", "*", "latest.patch", null, true, null))
+                .cycles(1).expectedCyclesThatMakeChanges(1),
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <groupId>com.example</groupId>
+                      <artifactId>acme</artifactId>
+                      <version>0.0.1-SNAPSHOT</version>
+                      <dependencyManagement>
+                          <dependencies>
+                              <dependency>
+                                  <groupId>org.springframework.boot</groupId>
+                                  <artifactId>spring-boot-dependencies</artifactId>
+                                  <version>3.0.0</version>
+                                  <type>pom</type>
+                                  <scope>import</scope>
+                              </dependency>
+                              <dependency>
+                                  <groupId>org.testcontainers</groupId>
+                                  <artifactId>testcontainers-bom</artifactId>
+                                  <version>1.18.0</version>
+                                  <type>pom</type>
+                                  <scope>import</scope>
+                              </dependency>
+                          </dependencies>
+                      </dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>ch.qos.logback</groupId>
+                              <artifactId>logback-classic</artifactId>
+                          </dependency>
+                          <dependency>
+                              <groupId>org.testcontainers</groupId>
+                              <artifactId>testcontainers</artifactId>
+                          </dependency>
+                          <dependency>
+                              <groupId>joda-time</groupId>
+                              <artifactId>joda-time</artifactId>
+                              <version>2.12.0</version>
+                          </dependency>
+                      </dependencies>
+                  </project>
+                  """,
+                spec -> spec.after(actual -> {
+                    Matcher boot = Pattern.compile("<artifactId>spring-boot-dependencies</artifactId>\\s*<version>(3\\.0\\.\\d+(?:\\.\\d+)?)</version>").matcher(actual);
+                    assertThat(boot.find()).as("Boot BOM version:%n%s", actual).isTrue();
+                    return """
+                      <project>
+                          <modelVersion>4.0.0</modelVersion>
+                          <groupId>com.example</groupId>
+                          <artifactId>acme</artifactId>
+                          <version>0.0.1-SNAPSHOT</version>
+                          <dependencyManagement>
+                              <dependencies>
+                                  <dependency>
+                                      <groupId>org.springframework.boot</groupId>
+                                      <artifactId>spring-boot-dependencies</artifactId>
+                                      <version>%s</version>
+                                      <type>pom</type>
+                                      <scope>import</scope>
+                                  </dependency>
+                                  <dependency>
+                                      <groupId>org.testcontainers</groupId>
+                                      <artifactId>testcontainers-bom</artifactId>
+                                      <version>1.18.3</version>
+                                      <type>pom</type>
+                                      <scope>import</scope>
+                                  </dependency>
+                              </dependencies>
+                          </dependencyManagement>
+                          <dependencies>
+                              <dependency>
+                                  <groupId>ch.qos.logback</groupId>
+                                  <artifactId>logback-classic</artifactId>
+                                  <version>1.4.14</version>
+                              </dependency>
+                              <dependency>
+                                  <groupId>org.testcontainers</groupId>
+                                  <artifactId>testcontainers</artifactId>
+                              </dependency>
+                              <dependency>
+                                  <groupId>joda-time</groupId>
+                                  <artifactId>joda-time</artifactId>
+                                  <version>2.12.7</version>
+                              </dependency>
+                          </dependencies>
+                      </project>
+                      """.formatted(boot.group(1));
+                })
+              )
+            );
+        }
+
+        @Test
+        void unmanagedDependencyIsUpgradedAgainstTheUpgradedBomModel() {
+            rewriteRun(
+              spec -> spec.recipe(new UpgradeDependencyVersion("*", "*", "latest.patch", null, true, null))
+                .cycles(1).expectedCyclesThatMakeChanges(1),
+              pomXml(
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <groupId>com.example</groupId>
+                      <artifactId>acme</artifactId>
+                      <version>0.0.1-SNAPSHOT</version>
+                      <dependencyManagement>
+                          <dependencies>
+                              <dependency>
+                                  <groupId>org.testcontainers</groupId>
+                                  <artifactId>testcontainers-bom</artifactId>
+                                  <version>1.18.0</version>
+                                  <type>pom</type>
+                                  <scope>import</scope>
+                              </dependency>
+                          </dependencies>
+                      </dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.testcontainers</groupId>
+                              <artifactId>testcontainers</artifactId>
+                          </dependency>
+                          <dependency>
+                              <groupId>joda-time</groupId>
+                              <artifactId>joda-time</artifactId>
+                              <version>2.12.0</version>
+                          </dependency>
+                      </dependencies>
+                  </project>
+                  """,
+                """
+                  <project>
+                      <modelVersion>4.0.0</modelVersion>
+                      <groupId>com.example</groupId>
+                      <artifactId>acme</artifactId>
+                      <version>0.0.1-SNAPSHOT</version>
+                      <dependencyManagement>
+                          <dependencies>
+                              <dependency>
+                                  <groupId>org.testcontainers</groupId>
+                                  <artifactId>testcontainers-bom</artifactId>
+                                  <version>1.18.3</version>
+                                  <type>pom</type>
+                                  <scope>import</scope>
+                              </dependency>
+                          </dependencies>
+                      </dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.testcontainers</groupId>
+                              <artifactId>testcontainers</artifactId>
+                          </dependency>
+                          <dependency>
+                              <groupId>joda-time</groupId>
+                              <artifactId>joda-time</artifactId>
+                              <version>2.12.7</version>
+                          </dependency>
+                      </dependencies>
+                  </project>
+                  """
+              )
+            );
+        }
+
+        @Test
         void exactVersionStillMovesBom() {
             rewriteRun(
               spec -> spec.recipe(new UpgradeDependencyVersion("ch.qos.logback", "*", "1.4.14", null, true, null))
