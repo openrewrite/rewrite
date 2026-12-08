@@ -495,4 +495,61 @@ class Pnpm11Test {
     void anIncompleteEnvDocumentIsRecordedAgain(String version) {
         PnpmRecording.assertRecorded("pnpm11/env-document-without-exe-" + version, version);
     }
+
+    /**
+     * A range pin under onFail: download with no env document, which the running pnpm satisfies as the registry's
+     * highest: from 11.25.0 that release keeps running and the env document records it with the pin as specifier
+     * (pnpm/pnpm#14245).
+     */
+    @Test
+    void aSatisfiedRangePinKeepsTheRunningReleaseFrom11250() {
+        PnpmRecording.assertRecorded("pnpm11/range-pin-at-highest", "11.25.0");
+    }
+
+    /**
+     * Before 11.25.0 the registry resolves the same range pin, to a release pnpm then switches to.
+     */
+    @Test
+    void aSatisfiedRangePinSwitchesToTheRegistrysHighestBefore11250() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/range-pin-at-highest");
+
+        // when
+        Result result = recording.regenerate("11.24.0");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("pnpm 11.25.0, which pnpm 11.24.0 downloads");
+    }
+
+    /**
+     * The same pin with a higher release in the registry: 11.25.0 keeps running but records the pin resolved from the
+     * registry, so the next install hands over to that release.
+     */
+    @Test
+    void aRangePinBelowTheRegistrysHighestHandsTheNextInstallOver() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/range-pin-below-highest");
+
+        // when
+        Result result = recording.regenerate("11.25.0");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("pnpm 11.26.0, which pnpm 11.25.0 downloads")
+          .contains("second pnpm install");
+    }
+
+    /**
+     * An env document written under an exact pin, the pin widened to a range it satisfies: from 11.25.0 the entries
+     * are resolved again from the range, which they record as specifier (pnpm/pnpm#14245); before, the locked version
+     * is enough.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.24.0", "11.25.0"})
+    void aChangedPinRewritesTheEnvDocumentsSpecifier(String version) {
+        PnpmRecording.assertRecorded("pnpm11/range-pin-stale-spec-" + version, version);
+    }
 }

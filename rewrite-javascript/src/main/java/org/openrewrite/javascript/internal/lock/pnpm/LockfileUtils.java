@@ -63,6 +63,7 @@ final class LockfileUtils {
                                                               String registry,
                                                               @Nullable Boolean lockfileIncludeTarballUrl,
                                                               PnpmRelease release) {
+        refuseARevision(name + "@" + version, resolution, release);
         Object integrity = resolution.get("integrity");
         boolean typed = resolution.containsKey("type") && resolution.get("type") != Js.UNDEFINED;
         if (typed || !Js.truthy(integrity)) {
@@ -237,6 +238,19 @@ final class LockfileUtils {
         return (String) tarball;
     }
 
+    // a revision resolution, or a tarball URL addressed by its integrity, which from 11.25.0 a lock records as
+    // {integrity, revision} and resolves back to that URL (PnpmRelease#handlesRegistryRevisions)
+    private static void refuseARevision(String pkg, Map<String, @Nullable Object> resolution, PnpmRelease release) {
+        Object tarball = resolution.get("tarball");
+        boolean revision = !isNullish(resolution.get("revision"));
+        if ((revision || tarball instanceof String && ((String) tarball).contains("/-/tarballs/sha512/")) &&
+            release.handlesRegistryRevisions()) {
+            throw new CannotKnow("what pnpm records for " + (revision ? "the revision resolution" :
+                    "the integrity-addressed tarball") + " of " + pkg + " (pnpm handles registry revisions from " +
+                                 "11.25.0)");
+        }
+    }
+
     /**
      * {@link #pkgSnapshotToResolution(String, PackageSnapshot, Map, PnpmRelease)} as 11.2.2 runs it.
      */
@@ -273,6 +287,7 @@ final class LockfileUtils {
         if (resolution == null) {
             resolution = new LinkedHashMap<>();
         }
+        refuseARevision(depPath, resolution, release);
         Object tarball = resolution.get("tarball");
         // from 11.9.0 a tarball that is no string fails here, and a missing integrity is the lock's verification's to
         // find (PnpmRelease#verifiesALockedTarballsIntegrity)

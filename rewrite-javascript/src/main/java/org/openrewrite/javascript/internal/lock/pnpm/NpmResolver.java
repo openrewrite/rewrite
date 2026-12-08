@@ -16,6 +16,7 @@
 package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.RootRelativePath;
 import org.openrewrite.javascript.internal.lock.Ssri;
@@ -288,6 +289,7 @@ final class NpmResolver {
         ResolveResult result = new ResolveResult();
         result.id = pickedName + "@" + pickedVersion;
         Map<String, @Nullable Object> dist = ResolveDependencies.asMap(pickedPackage.get("dist"));
+        refuseARevision(pickedName, pickedVersion, dist);
         String integrity = getIntegrity(dist);
         if (integrity != null) {
             result.resolution.put("integrity", integrity);
@@ -532,6 +534,7 @@ final class NpmResolver {
         ResolveResult result = new ResolveResult();
         result.id = pickedName + "@" + pickedVersion;
         Map<String, @Nullable Object> dist = ResolveDependencies.asMap(pickedPackage.get("dist"));
+        refuseARevision(pickedName, pickedVersion, dist);
         String integrity = getIntegrity(dist);
         if (integrity != null) {
             result.resolution.put("integrity", integrity);
@@ -856,6 +859,16 @@ final class NpmResolver {
 
     private static final Pattern WORKSPACE_SPEC = Pattern.compile("^workspace:(?:([^._/][^@]*)@)?(.*)$",
             Pattern.DOTALL);
+
+    // createRegistryTarballResolution of 11.25.0 validates and records a revision the packument advertises
+    // (PnpmRelease#handlesRegistryRevisions)
+    private void refuseARevision(String name, String version, Map<String, @Nullable Object> dist) {
+        Object revision = dist.get("revision");
+        if (revision != null && revision != Js.UNDEFINED && release.handlesRegistryRevisions()) {
+            throw new CannotKnow("what pnpm records for revision " + Js.string(revision) + " of " + name + "@" +
+                                 version + " (pnpm handles registry revisions from 11.25.0)");
+        }
+    }
 
     private static @Nullable String getIntegrity(Map<String, @Nullable Object> dist) {
         if (Js.truthy(dist.get("integrity"))) {
