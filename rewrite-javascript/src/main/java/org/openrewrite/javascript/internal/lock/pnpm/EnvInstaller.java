@@ -263,15 +263,18 @@ final class EnvInstaller {
     }
 
     /**
-     * {@code isPackageManagerResolved}: the env document holds pnpm and @pnpm/exe at {@code pnpmVersion}.
+     * {@code isPackageManagerResolved}: the env document holds pnpm and @pnpm/exe at {@code pnpmVersion}, and from
+     * 11.20.0 nothing else ({@link PnpmRelease#resolvesAnEnvDocumentWithOtherPackageManagerEntries}).
      */
-    static boolean isPackageManagerResolved(@Nullable EnvLockfile envLockfile, String pnpmVersion) {
+    static boolean isPackageManagerResolved(@Nullable EnvLockfile envLockfile, String pnpmVersion,
+                                            PnpmRelease release) {
         if (envLockfile == null) {
             return false;
         }
         Map<String, @Nullable Object> pmDeps = envLockfile.packageManagerDependencies();
         return pmDeps != null && pnpmVersion.equals(lockedVersion(pmDeps, "pnpm")) &&
-               pnpmVersion.equals(lockedVersion(pmDeps, "@pnpm/exe"));
+               pnpmVersion.equals(lockedVersion(pmDeps, "@pnpm/exe")) &&
+               (Js.keys(pmDeps).size() == 2 || !release.resolvesAnEnvDocumentWithOtherPackageManagerEntries());
     }
 
     @SuppressWarnings("unchecked")
@@ -291,7 +294,7 @@ final class EnvInstaller {
         if (lockfileToUpdate == null) {
             lockfileToUpdate = EnvLockfile.createEnvLockfile();
         }
-        if (isPackageManagerResolved(lockfileToUpdate, pnpmVersion)) {
+        if (isPackageManagerResolved(lockfileToUpdate, pnpmVersion, options.getRelease())) {
             return lockfileToUpdate;
         }
         Map<String, @Nullable Object> dependencies = new LinkedHashMap<>();
@@ -348,9 +351,11 @@ final class EnvInstaller {
         ctx.setForceFullResolution(true);
         ctx.setRegistries(registries);
         ctx.setNamedRegistryPrefixes(options.getNamedRegistryPrefixes());
+        ctx.setNamedRegistries(NpmResolver.normalizeNamedRegistries(options.getNamedRegistries()));
         ctx.setWorkspacePackages(new LinkedHashMap<>());
         DepsResolver.Options resolverOptions = new DepsResolver.Options(false, false, false, false, false, false,
-                false, 1000, registries, true, violations -> {
+                false, 1000, registries, NpmResolver.normalizeNamedRegistries(options.getNamedRegistries()), true,
+                violations -> {
             throw new PnpmError("RESOLUTION_POLICY_VIOLATIONS_UNHANDLED", violations.size() +
                     " resolution-policy " + (violations.size() == 1 ? "violation was" : "violations were") +
                     " produced but no handleResolutionPolicyViolations callback was wired to react to them.");

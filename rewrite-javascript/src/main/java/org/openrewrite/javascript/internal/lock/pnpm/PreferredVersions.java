@@ -133,7 +133,7 @@ final class PreferredVersions {
                                                          PnpmRelease release) {
         Map<String, Set<String>> uniqueNameVersions = new LinkedHashMap<>();
         for (Map.Entry<String, PackageSnapshot> entry : snapshots.entrySet()) {
-            DepPath.DependencyPath pkgInfo = DepPath.parse(entry.getKey());
+            DepPath.DependencyPath pkgInfo = DepPath.parse(entry.getKey(), release);
             String name = Js.string(pkgInfo.getName() == null ? Js.UNDEFINED : pkgInfo.getName());
             // a lock package named after a member of Object.prototype ({@code constructor}) finds that member in
             // uniqueNameVersions before 11.10.0, which seeds it without a prototype

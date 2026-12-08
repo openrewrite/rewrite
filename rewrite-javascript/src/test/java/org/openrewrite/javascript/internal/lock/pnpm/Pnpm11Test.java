@@ -176,4 +176,53 @@ class Pnpm11Test {
     void anUntargetedInjectedWorkspaceDependencyKeepsItsLink(String version) {
         PnpmRecording.assertRecorded("pnpm11/injected-workspace-link-kept", version);
     }
+
+    /**
+     * A dependency from a named registry: from 11.20.0 its dependency path is {@code is-odd@work:1.1.0}
+     * (pnpm/pnpm#13528); before, {@code is-odd@1.1.0}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.19.0", "11.20.0"})
+    void aNamedRegistryPackageIsKeyedByItsRegistry(String version) {
+        PnpmRecording.assertRecorded("pnpm11/named-registry-package-key", version);
+    }
+
+    /**
+     * An aliased dependency from a named registry at another origin than the default one: from 11.20.0 keyed by the
+     * registry, its tarball URL checked against the named registry's; before, against the default one's.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.19.0", "11.20.0"})
+    void aNamedRegistryPackagesTarballIsCheckedAgainstItsRegistry(String version) {
+        PnpmRecording.assertRecorded("pnpm11/named-registry-other-origin", version);
+    }
+
+    /**
+     * A lock written before 11.20.0 with a named registry dependency, installed with another dependency added: from
+     * 11.20.0 the locked entry is keyed by its registry too.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.19.0", "11.20.0"})
+    void aNamedRegistryPackageOfAnOlderLockIsKeyedByItsRegistry(String version) {
+        PnpmRecording.assertRecorded("pnpm11/named-registry-old-lock", version);
+    }
+
+    /**
+     * A named registry called {@code file}: from 11.20.0 ERR_PNPM_RESERVED_NAMED_REGISTRY_NAME; before, taken.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.19.0", "11.20.0"})
+    void aNamedRegistryCalledAfterAReservedPrefix(String version) {
+        PnpmRecording.assertRecorded("pnpm11/named-registry-reserved-alias", version);
+    }
+
+    /**
+     * An env document that pins the release that runs, pnpm and @pnpm/exe, with another packageManagerDependencies
+     * entry beside them: from 11.20.0 resolved again without it (pnpm/pnpm#13599); before, taken as it is.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.19.0", "11.20.0"})
+    void anEnvDocumentWithAnotherPackageManagerEntry(String version) {
+        PnpmRecording.assertRecorded("pnpm11/env-document-extra-entry-" + version, version);
+    }
 }

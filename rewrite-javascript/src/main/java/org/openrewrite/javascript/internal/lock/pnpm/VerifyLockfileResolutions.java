@@ -61,6 +61,9 @@ final class VerifyLockfileResolutions {
         String nonSemverVersion;
 
         @Nullable
+        String registryName;
+
+        @Nullable
         Map<String, @Nullable Object> resolution;
     }
 
@@ -142,19 +145,23 @@ final class VerifyLockfileResolutions {
         }
         for (String depPath : Js.keys(packages)) {
             PackageSnapshot snapshot = packages.get(depPath);
-            DepPath.DependencyPath pkgInfo = DepPath.parse(depPath);
+            DepPath.DependencyPath pkgInfo = DepPath.parse(depPath, release);
             String name = pkgInfo.getName();
             String version = snapshot.getVersion() != null ? snapshot.getVersion() : pkgInfo.getVersion();
             if (name == null || name.isEmpty() || version == null || version.isEmpty()) {
                 continue;
             }
             String nonSemverVersion = pkgInfo.getNonSemverVersion();
-            // 11.5.2's key also names the non-semver version, which tells apart only entries that have one
+            String registryName = pkgInfo.getRegistryName();
+            // 11.5.2's key also names the non-semver version, and 11.20.0's the named registry, which tell apart only
+            // entries that have one
             String key = name + "@" + version + "@" +
                          (nonSemverVersion != null && release.bindsALockedTarballUrlToTheRegistry() ?
                                  nonSemverVersion + "@" : "") +
+                         (registryName != null ? registryName + "@" : "") +
                          (snapshot.getResolution() == null ? "undefined" : Js.jsonStringify(snapshot.getResolution()));
-            candidates.put(key, new Candidate(name, version, nonSemverVersion, snapshot.getResolution()));
+            candidates.put(key, new Candidate(name, version, nonSemverVersion, registryName,
+                    snapshot.getResolution()));
         }
         return candidates;
     }
@@ -217,7 +224,7 @@ final class VerifyLockfileResolutions {
         }
         for (String depPath : Js.keys(packages)) {
             PackageSnapshot snapshot = packages.get(depPath);
-            DepPath.DependencyPath pkgInfo = DepPath.parse(depPath);
+            DepPath.DependencyPath pkgInfo = DepPath.parse(depPath, release);
             String name = pkgInfo.getName();
             String version = snapshot.getVersion() != null ? snapshot.getVersion() : pkgInfo.getVersion();
             if (name == null || name.isEmpty() || version == null || version.isEmpty()) {
@@ -288,7 +295,7 @@ final class VerifyLockfileResolutions {
         for (Candidate candidate : candidates.values()) {
             for (ResolutionVerifier verifier : verifiers) {
                 ResolutionVerifier.Result result = verifier.verify(candidate.getResolution(), candidate.getName(),
-                        candidate.getVersion(), candidate.getNonSemverVersion());
+                        candidate.getVersion(), candidate.getNonSemverVersion(), candidate.getRegistryName());
                 if (!result.isOk()) {
                     violations.add(new ResolutionPolicyViolation(candidate.getName(), candidate.getVersion(),
                             candidate.getResolution(), result.getCode(), result.getReason()));

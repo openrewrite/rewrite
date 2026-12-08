@@ -163,6 +163,7 @@ final class ResolveDependencies {
         private final String id;
         private boolean isLeaf;
         private Map<String, @Nullable Object> resolution = new LinkedHashMap<>();
+        private @Nullable String resolvedVia;
         private boolean prod;
         private boolean dev;
         private boolean optional;
@@ -700,6 +701,12 @@ final class ResolveDependencies {
         private PnpmRelease release = PnpmRelease.PORTED;
 
         private Map<String, String> registries = new LinkedHashMap<>();
+
+        /**
+         * The configured named registries and {@code gh}, unchecked ({@code normalizeNamedRegistries}), whose
+         * registry-qualified locked packages resolve from them.
+         */
+        private Map<String, String> namedRegistries = NpmResolver.normalizeNamedRegistries(null);
         private List<String> namedRegistryPrefixes = new ArrayList<>();
         private @Nullable String resolutionMode;
         private @Nullable Map<String, Map<String, Verification.Project>> workspacePackages;
@@ -1007,7 +1014,8 @@ final class ResolveDependencies {
                         importer.getWantedDependencies(), ctx.getWantedLockfile(), ctx.getRegistries(),
                         importer.getOptions().getPreferredDependencies(),
                         importer.getOptions().isProceed() || ctx.isForceFullResolution(),
-                        importer.getOptions().getResolvedDependencies(), ctx.getRelease());
+                        importer.getOptions().getResolvedDependencies(), null, ctx.getNamedRegistries(),
+                        ctx.getRelease());
                 List<Promise<DependencyResolution>> dependencies = new ArrayList<>();
                 for (ExtendedWantedDependency extendedWantedDep : extendedWantedDeps) {
                     dependencies.add(Promise.async(ctx.getLoop(), () -> resolveDependenciesOfImporterDependency(ctx,
@@ -1227,7 +1235,7 @@ final class ResolveDependencies {
             List<ExtendedWantedDependency> extendedWantedDeps = getDepsToResolve(wantedDependencies,
                     ctx.getWantedLockfile(), ctx.getRegistries(), options.getPreferredDependencies(),
                     options.isProceed() || ctx.isForceFullResolution(), options.getResolvedDependencies(),
-                    preferredVersions, ctx.getRelease());
+                    preferredVersions, ctx.getNamedRegistries(), ctx.getRelease());
             List<Function<PostponedResolutionOpts, Promise<PeersResolutionResult>>> postponedResolutionsQueue =
                     new ArrayList<>();
             List<Function<ParentPkgAliases, Promise<PeersResolutionResult>>> postponedPeersResolutionQueue =
@@ -1855,7 +1863,7 @@ final class ResolveDependencies {
                                                            @Nullable Map<String, @Nullable String> resolvedDeps,
                                                            PnpmRelease release) {
         return getDepsToResolve(wantedDependencies, wantedLockfile, registries, preferredDeps, proceed, resolvedDeps,
-                null, release);
+                null, NpmResolver.normalizeNamedRegistries(null), release);
     }
 
     /**
@@ -1870,6 +1878,7 @@ final class ResolveDependencies {
                                                            boolean proceed,
                                                            @Nullable Map<String, @Nullable String> resolvedDeps,
                                                            PreferredVersions.@Nullable ByName preferredVersions,
+                                                           Map<String, String> namedRegistries,
                                                            PnpmRelease release) {
         Map<String, @Nullable String> resolvedDependencies = resolvedDeps == null ? Collections.emptyMap() :
                 resolvedDeps;
@@ -1889,7 +1898,7 @@ final class ResolveDependencies {
                         release) ||
                                             resolved.startsWith("file:"))) {
                     String[] pinned = resolved.startsWith("file:") ? null :
-                            getPinnedNameVer(wantedLockfile, resolved, alias);
+                            getPinnedNameVer(wantedLockfile, resolved, alias, release);
                     String higherDirectVersion = pinned == null ? null : findHigherDirectDepVersion(preferredVersions,
                             pinned[0], pinned[1], wantedDependency.getBareSpecifier(), release);
                     if (higherDirectVersion != null && release.movesAStalePinUpToADirectVersion()) {
@@ -1904,8 +1913,8 @@ final class ResolveDependencies {
                     reference = preferred;
                 }
             }
-            InfoFromLockfile infoFromLockfile = getInfoFromLockfile(wantedLockfile, registries, reference, alias,
-                    release);
+            InfoFromLockfile infoFromLockfile = getInfoFromLockfile(wantedLockfile, registries, namedRegistries,
+                    reference, alias, release);
             if (!proceedAll && (infoFromLockfile == null ||
                                 infoFromLockfile.getDependencyLockfile() != null &&
                                 (infoFromLockfile.getDependencyLockfile().getPeerDependencies() != null ||
@@ -1925,13 +1934,14 @@ final class ResolveDependencies {
     }
 
     // getPinnedNameVer (11.8.0): the name and version of the package a locked reference pins, null for none
-    private static String @Nullable [] getPinnedNameVer(LockfileObject lockfile, String reference, String alias) {
+    private static String @Nullable [] getPinnedNameVer(LockfileObject lockfile, String reference, String alias,
+                                                        PnpmRelease release) {
         String depPath = DepPath.refToRelative(reference, alias);
         if (depPath == null || lockfile.getPackages() == null) {
             return null;
         }
         PackageSnapshot pkgSnapshot = lockfile.getPackages().get(depPath);
-        return pkgSnapshot == null ? null : nameVerFromPkgSnapshot(depPath, pkgSnapshot);
+        return pkgSnapshot == null ? null : nameVerFromPkgSnapshot(depPath, pkgSnapshot, release);
     }
 
     // findHigherDirectDepVersion (11.8.0): the highest version a direct dependency names that is above the pinned one
@@ -1980,28 +1990,43 @@ final class ResolveDependencies {
         if (pkgSnapshot == null) {
             return false;
         }
-        String version = nameVerFromPkgSnapshot(depPath, pkgSnapshot)[1];
-        if (validRange(wantedDep.getBareSpecifier(), release) == null) {
+        String[] nameVer = nameVerFromPkgSnapshot(depPath, pkgSnapshot, release);
+        String version = nameVer[1];
+        String registryName = nameVer[3];
+        String bareSpecifier = wantedDep.getBareSpecifier();
+        // 11.20.0: a registry-qualified entry satisfies only a spec of its named registry, by the range after it
+        if (registryName != null) {
+            if (!bareSpecifier.startsWith(registryName + ":")) {
+                return false;
+            }
+            String body = bareSpecifier.substring(registryName.length() + 1);
+            int versionDelimiter = body.lastIndexOf('@');
+            bareSpecifier = versionDelimiter > 0 ? body.substring(versionDelimiter + 1) : body;
+        }
+        if (validRange(bareSpecifier, release) == null) {
             for (ProjectSnapshot importer : lockfile.getImporters().values()) {
                 if (wantedDep.getBareSpecifier().equals(importer.getSpecifiers().get(wantedDep.getAlias()))) {
                     return true;
                 }
             }
         }
-        return satisfiesLoose(version, wantedDep.getBareSpecifier(), release);
+        return satisfiesLoose(version, bareSpecifier, release);
     }
 
     /**
-     * {@code nameVerFromPkgSnapshot}: the name, and the version the snapshot records else the dependency path's.
+     * {@code nameVerFromPkgSnapshot}: the name, the version the snapshot records else the dependency path's, its
+     * non-semver version and, from 11.20.0, the named registry of a registry-qualified path.
      */
-    static @Nullable String[] nameVerFromPkgSnapshot(String depPath, PackageSnapshot pkgSnapshot) {
-        DepPath.DependencyPath pkgInfo = DepPath.parse(depPath);
+    static @Nullable String[] nameVerFromPkgSnapshot(String depPath, PackageSnapshot pkgSnapshot,
+                                                     PnpmRelease release) {
+        DepPath.DependencyPath pkgInfo = DepPath.parse(depPath, release);
         String version = pkgSnapshot.getVersion() != null ? pkgSnapshot.getVersion() : pkgInfo.getVersion();
-        return new String[]{pkgInfo.getName(), version, pkgInfo.getNonSemverVersion()};
+        return new String[]{pkgInfo.getName(), version, pkgInfo.getNonSemverVersion(), pkgInfo.getRegistryName()};
     }
 
     private static @Nullable InfoFromLockfile getInfoFromLockfile(LockfileObject lockfile,
                                                                  Map<String, String> registries,
+                                                                 Map<String, String> namedRegistries,
                                                                  @Nullable String reference,
                                                                  @Nullable String alias, PnpmRelease release) {
         if (!Js.truthy(reference) || !Js.truthy(alias)) {
@@ -2029,22 +2054,31 @@ final class ResolveDependencies {
                 dependencyLockfile = dependencyLockfile.copy();
                 dependencyLockfile.setDependencies(dependencies);
             }
-            String[] nameVer = nameVerFromPkgSnapshot(depPath, dependencyLockfile);
+            String[] nameVer = nameVerFromPkgSnapshot(depPath, dependencyLockfile, release);
             InfoFromLockfile info = new InfoFromLockfile(nameVer[2] != null ? nameVer[2] :
-                    nameVer[0] + "@" + nameVer[1]);
+                    nameVer[3] != null ? nameVer[0] + "@" + nameVer[3] + ":" + nameVer[1] :
+                            nameVer[0] + "@" + nameVer[1]);
             info.setDepPath(depPath);
             info.setName(nameVer[0]);
             info.setVersion(nameVer[1]);
             info.setDependencyLockfile(dependencyLockfile);
             info.setLockedPeerContext(lockedPeerContext);
             info.setResolution(dependencyLockfile.getResolution() == null ? null :
-                    LockfileUtils.pkgSnapshotToResolution(depPath, dependencyLockfile, registries, release));
+                    LockfileUtils.pkgSnapshotToResolution(depPath, dependencyLockfile, registries,
+                            namedRegistries, release));
             return info;
         }
-        DepPath.DependencyPath parsed = DepPath.parse(depPath);
-        String pkgId = parsed.getNonSemverVersion() != null ? parsed.getNonSemverVersion() :
-                parsed.getName() != null && parsed.getVersion() != null ? parsed.getName() + "@" + parsed.getVersion() :
-                        depPath;
+        DepPath.DependencyPath parsed = DepPath.parse(depPath, release);
+        String pkgId;
+        if (parsed.getNonSemverVersion() != null) {
+            pkgId = parsed.getNonSemverVersion();
+        } else if (parsed.getName() != null && parsed.getVersion() != null) {
+            pkgId = parsed.getRegistryName() != null ?
+                    parsed.getName() + "@" + parsed.getRegistryName() + ":" + parsed.getVersion() :
+                    parsed.getName() + "@" + parsed.getVersion();
+        } else {
+            pkgId = depPath;
+        }
         InfoFromLockfile info = new InfoFromLockfile(pkgId);
         info.setDepPath(depPath);
         return info;
@@ -2053,12 +2087,14 @@ final class ResolveDependencies {
     // {...nameVerFromPkgSnapshot(depPath, snapshot), ...omitDepsFields(snapshot), ...pkg} (11.5.2): the manifest over
     // what the lock records of the package, but its dependency fields
     private static Map<String, @Nullable Object> underSnapshot(String depPath, PackageSnapshot snapshot,
-                                                               Map<String, @Nullable Object> pkg) {
+                                                               Map<String, @Nullable Object> pkg,
+                                                               PnpmRelease release) {
         Map<String, @Nullable Object> merged = new LinkedHashMap<>();
-        String[] nameVer = nameVerFromPkgSnapshot(depPath, snapshot);
+        String[] nameVer = nameVerFromPkgSnapshot(depPath, snapshot, release);
         merged.put("name", nameVer[0] == null ? Js.UNDEFINED : nameVer[0]);
         merged.put("version", nameVer[1] == null ? Js.UNDEFINED : nameVer[1]);
         merged.put("nonSemverVersion", nameVer[2] == null ? Js.UNDEFINED : nameVer[2]);
+        putDefined(merged, "registryName", nameVer[3]);
         putDefined(merged, "id", snapshot.getId());
         putDefined(merged, "name", snapshot.getName());
         putDefined(merged, "version", snapshot.getVersion());
@@ -2212,7 +2248,7 @@ final class ResolveDependencies {
             return false;
         }
         for (String depPath : packages.keySet()) {
-            DepPath.DependencyPath parsed = DepPath.parse(depPath);
+            DepPath.DependencyPath parsed = DepPath.parse(depPath, release);
             String version = parsed.getVersion();
             if (pkgName.equals(parsed.getName()) && version != null && release.underSemver(semver -> {
                 try {
@@ -2227,12 +2263,21 @@ final class ResolveDependencies {
         return false;
     }
 
+    // pkgIdPinsVersion (11.20.0): the id pins the locked version as name@version, or name@registryName:version
+    private static boolean pkgIdPinsVersion(String pkgId, String version, PnpmRelease release) {
+        if (pkgId.endsWith("@" + version)) {
+            return true;
+        }
+        DepPath.DependencyPath parsed = DepPath.parse(pkgId, release);
+        return parsed.getRegistryName() != null && version.equals(parsed.getVersion());
+    }
+
     private static Promise<PackageRequester.PackageResponse> requestPackage(
             WantedDependency wantedDependency, ResolutionContext ctx, ResolveDependencyOptions options,
             @Nullable InfoFromLockfile currentPkg, PreferredVersions.ByName preferredVersions) {
         boolean calcSpecifier = options.currentDepth == 0;
         if (options.update == null && currentPkg != null && currentPkg.getVersion() != null &&
-            currentPkg.getPkgId().endsWith("@" + currentPkg.getVersion())) {
+            pkgIdPinsVersion(currentPkg.getPkgId(), currentPkg.getVersion(), ctx.getRelease())) {
             if (!ctx.getRelease().replacesOnlyTheVersionOfALockedSpecifier()) {
                 wantedDependency.setBareSpecifier(currentPkg.getVersion());
             } else if (!ctx.getRelease().appendsTheLockedVersionToAnAliasWithoutOne()) {
@@ -2404,7 +2449,7 @@ final class ResolveDependencies {
             // 11.5.2 names the dep path, which 11.2.2's getInfoFromLockfile left out, and so takes this branch
             prepare = false;
             hasBin = Boolean.TRUE.equals(dependencyLockfile.getHasBin());
-            pkg = underSnapshot(currentPkg.getDepPath(), dependencyLockfile, pkg);
+            pkg = underSnapshot(currentPkg.getDepPath(), dependencyLockfile, pkg, ctx.getRelease());
         } else {
             prepare = "git-repository".equals(pkgResponse.getResolvedVia()) &&
                       asMap(pkg.get("scripts")).get("prepare") instanceof String;
@@ -2452,6 +2497,7 @@ final class ResolveDependencies {
                     ctx.getRelease()));
         } else {
             ResolvedPackage existing = ctx.getResolvedPkgsById().get(pkgResponse.getId());
+            detectNamedRegistryCollision(existing, pkgResponse, ctx.getRelease());
             existing.setProd(existing.isProd() || !wantedDependency.isDev() && !wantedDependency.isOptional());
             existing.setDev(existing.isDev() || wantedDependency.isDev());
             existing.setOptional(existing.isOptional() && currentIsOptional);
@@ -2596,7 +2642,41 @@ final class ResolveDependencies {
         resolved.setPrepare(prepare);
         resolved.setProd(!wantedDependency.isDev() && !wantedDependency.isOptional());
         resolved.setResolution(pkgResponse.getResolution());
+        resolved.setResolvedVia(pkgResponse.getResolvedVia());
         return resolved;
+    }
+
+    /**
+     * {@code detectNamedRegistryCollision} (11.20.0): two artifacts of one id, a named registry's among them, that
+     * neither an equal integrity nor, without integrities, an equal tarball URL proves the same, fail the install.
+     */
+    private static void detectNamedRegistryCollision(ResolvedPackage resolved,
+                                                     PackageRequester.PackageResponse pkgResponse,
+                                                     PnpmRelease release) {
+        if (!"named-registry".equals(resolved.getResolvedVia()) &&
+            !"named-registry".equals(pkgResponse.getResolvedVia())) {
+            return;
+        }
+        Map<String, @Nullable Object> existing = resolved.getResolution();
+        Map<String, @Nullable Object> incoming = pkgResponse.getResolution();
+        Object existingIntegrity = existing == null ? null : existing.get("integrity");
+        Object incomingIntegrity = incoming == null ? null : incoming.get("integrity");
+        Object existingTarball = existing == null ? null : existing.get("tarball");
+        Object incomingTarball = incoming == null ? null : incoming.get("tarball");
+        if (existingIntegrity instanceof String && incomingIntegrity instanceof String) {
+            if (existingIntegrity.equals(incomingIntegrity)) {
+                return;
+            }
+        } else if (existingTarball instanceof String && incomingTarball instanceof String &&
+                   existingTarball.equals(incomingTarball)) {
+            return;
+        }
+        if (release.keysANamedRegistryPackageByItsRegistry()) {
+            throw new PnpmError("NAMED_REGISTRY_PACKAGE_COLLISION", "\"" + resolved.getName() + "@" +
+                    resolved.getVersion() + "\" resolved to two different artifacts under one identity.",
+                    "A registry served different content for the same package name and version. Continuing would " +
+                    "hand one dependency the other artifact's bytes, so the install stops here.");
+        }
     }
 
     private static Map<String, PeerDependency> peerDependenciesWithoutOwn(Map<String, @Nullable Object> pkg,
@@ -3226,9 +3306,17 @@ final class ResolveDependencies {
         return new String[]{value.substring(0, index), value.substring(index + 1)};
     }
 
-    // the named-registry prefixes the release reads (PnpmRelease#readsNamedRegistries): none before 11.1.0, which
-    // matters only to a spec that starts with one
+    // the named-registry prefixes the release reads (PnpmRelease#readsNamedRegistries): none before 11.1.0, and the
+    // built-in npmjs: from 11.20.0 (PnpmRelease#hasTheNpmjsNamedRegistry), which matters only to a spec that starts
+    // with one
     private static List<String> namedRegistryPrefixes(ResolutionContext ctx, @Nullable String bareSpecifier) {
+        String npmjs = NpmResolver.NPMJS_NAMED_REGISTRY + ":";
+        if (bareSpecifier != null && bareSpecifier.startsWith(npmjs) &&
+            !ctx.getNamedRegistryPrefixes().contains(npmjs) && ctx.getRelease().hasTheNpmjsNamedRegistry()) {
+            List<String> prefixes = new ArrayList<>(ctx.getNamedRegistryPrefixes());
+            prefixes.add(npmjs);
+            return prefixes;
+        }
         for (String prefix : ctx.getNamedRegistryPrefixes()) {
             if (bareSpecifier != null && bareSpecifier.startsWith(prefix)) {
                 return ctx.getRelease().readsNamedRegistries() ? ctx.getNamedRegistryPrefixes() :
