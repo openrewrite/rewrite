@@ -17,6 +17,7 @@ package org.openrewrite.javascript.internal;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
+import org.openrewrite.javascript.internal.lock.EcmaScript;
 import org.openrewrite.javascript.internal.lock.ManifestRules;
 import org.openrewrite.javascript.internal.lock.pnpm.PnpmReleases;
 import org.openrewrite.javascript.internal.lock.pnpm.WorkspaceManifestWriter;
@@ -198,6 +199,18 @@ public final class PnpmRelease {
      */
     public boolean cleansUpUnusedCatalogs() {
         return declined == null && cleansUpUnusedCatalogs;
+    }
+
+    /**
+     * Whether {@code settings} turn the catalog cleanup on: {@code catalogPrune}, else {@code cleanupUnusedCatalogs},
+     * from 11.22.0; before, {@code cleanupUnusedCatalogs} alone.
+     */
+    public boolean prunesCatalogs(Map<String, @Nullable Object> settings) {
+        Object cleanup = settings.get("cleanupUnusedCatalogs");
+        Object prune = settings.get("catalogPrune");
+        boolean byOldName = EcmaScript.truthy(cleanup);
+        boolean byNewName = prune == null || prune == EcmaScript.UNDEFINED ? byOldName : EcmaScript.truthy(prune);
+        return byOldName == byNewName || installs == null || !installs.readsCatalogPrune() ? byOldName : byNewName;
     }
 
     /**

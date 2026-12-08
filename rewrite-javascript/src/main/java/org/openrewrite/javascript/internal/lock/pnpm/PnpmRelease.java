@@ -877,6 +877,14 @@ public final class PnpmRelease {
     }
 
     /**
+     * The catalog cleanup after an install is turned on by {@code catalogPrune}, or by {@code cleanupUnusedCatalogs}
+     * where that is unset, from 11.22.0 (pnpm/pnpm#13653); before, by {@code cleanupUnusedCatalogs}.
+     */
+    public boolean readsCatalogPrune() {
+        return atLeast(11, 22, 0);
+    }
+
+    /**
      * {@code namedRegistries} (and the built-in {@code gh}) name registries an {@code <alias>:} spec resolves from,
      * whose URLs and those of {@code registries} take the environment's {@code ${VAR}}, from 11.1.0
      * (pnpm/pnpm#11324); before, no resolver claims such a spec, and neither setting is read.
@@ -961,6 +969,27 @@ public final class PnpmRelease {
      */
     boolean leavesIgnoredOptionalDependenciesOutOfTheImportersCheck() {
         return atLeast(11, 21, 0);
+    }
+
+    /**
+     * The lock is rewritten without resolving by composing every kind of drift it can absorb on one candidate
+     * (tryComposeFastUpdates, pnpm/pnpm#13766 and #13804): specifier changes, added and removed dependencies and
+     * projects, dependencies moved between groups, a changed range taking the highest locked version that satisfies it
+     * as resolution would (#13779), overrides of ranges and of {@code parent>child} selectors (#13792, #13797),
+     * catalogs, settings, ignored optional dependencies and patches together, a lock with a {@code time} field
+     * (#13777), declining where a patch would be left unused (#13828), from 11.22.0; before, one kind at a time
+     * (tryFastUpdateLockfile of 11.18.0 to 11.21.0).
+     */
+    boolean composesTheLockUpdatesWithoutResolving() {
+        return atLeast(11, 22, 0);
+    }
+
+    /**
+     * A project whose {@code catalog:} dependency records another version than its catalog entry resolved to is out of
+     * date and re-resolves that dependency (pnpm/pnpm#13860), from 11.22.0; before, it keeps it.
+     */
+    boolean reResolvesAProjectTheCatalogEntryMovedPast() {
+        return atLeast(11, 22, 0);
     }
 
     /**
@@ -1944,6 +1973,31 @@ public final class PnpmRelease {
         return atLeast(11, 19, 0);
     }
 
+    /**
+     * A package whose resolution equals its locked one keeps the lock's {@code deprecated} where the metadata it is
+     * rebuilt from has none (pnpm/pnpm#13878), from 11.22.0; before, it takes the metadata's.
+     */
+    boolean keepsTheRecordedDeprecationOfAnUnchangedResolution() {
+        return atLeast(11, 22, 0);
+    }
+
+    /**
+     * A git resolution's {@code integrity}, which nothing verifies, is left out of the lock (toLockfileResolution,
+     * pnpm/pnpm#13748), from 11.22.0; before, written back.
+     */
+    boolean dropsTheIntegrityOfAGitResolution() {
+        return atLeast(11, 22, 0);
+    }
+
+    /**
+     * A {@code packageExtensions} that is no object of extensions, each of objects of strings and a
+     * {@code peerDependenciesMeta} of objects with a boolean {@code optional}, is {@code ERR_PNPM_INVALID_SETTING} when
+     * the config is read (pnpm/pnpm#13856), from 11.22.0; before, it is taken as it is.
+     */
+    boolean validatesThePackageExtensionsSetting() {
+        return atLeast(11, 22, 0);
+    }
+
     // @pnpm/installing.deps-resolver src/index.ts
 
     /**
@@ -1953,6 +2007,14 @@ public final class PnpmRelease {
      */
     boolean keepsTheLinkOfAnUntargetedWorkspaceDependency() {
         return atLeast(11, 19, 0);
+    }
+
+    /**
+     * {@link #keepsTheLinkOfAnUntargetedWorkspaceDependency} only under {@code dedupeInjectedDeps}, from 11.22.0
+     * (pnpm/pnpm#13755); before, whatever it is.
+     */
+    boolean keepsTheLinkOfAnUntargetedWorkspaceDependencyOnlyWhenDedupingInjectedDeps() {
+        return atLeast(11, 22, 0);
     }
 
     // @pnpm/installing.deps-resolver src/dedupeInjectedDeps.ts

@@ -66,6 +66,13 @@ final class LockfileUtils {
         Object integrity = resolution.get("integrity");
         boolean typed = resolution.containsKey("type") && resolution.get("type") != Js.UNDEFINED;
         if (typed || !Js.truthy(integrity)) {
+            // from 11.22.0 a git resolution's integrity is left out (PnpmRelease#dropsTheIntegrityOfAGitResolution)
+            if ("git".equals(resolution.get("type")) && resolution.containsKey("integrity") &&
+                release.dropsTheIntegrityOfAGitResolution()) {
+                Map<String, @Nullable Object> withoutIntegrity = new LinkedHashMap<>(resolution);
+                withoutIntegrity.remove("integrity");
+                return withoutIntegrity;
+            }
             return resolution;
         }
         Map<String, @Nullable Object> lockfileResolution = toLockfileResolution(name, version, resolution, integrity,

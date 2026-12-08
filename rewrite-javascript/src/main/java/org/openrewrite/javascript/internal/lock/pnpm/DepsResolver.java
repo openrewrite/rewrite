@@ -191,7 +191,9 @@ final class DepsResolver {
                 String previousRef = previousDirectRefs.get(alias);
                 if (!updateTargetedAliases.contains(alias) && ref.startsWith("file:") && previousRef != null &&
                     previousRef.startsWith("link:") &&
-                    ctx.getRelease().keepsTheLinkOfAnUntargetedWorkspaceDependency()) {
+                    ctx.getRelease().keepsTheLinkOfAnUntargetedWorkspaceDependency() &&
+                    (opts.isDedupeInjectedDeps() ||
+                     !ctx.getRelease().keepsTheLinkOfAnUntargetedWorkspaceDependencyOnlyWhenDedupingInjectedDeps())) {
                     ref = previousRef;
                 }
                 if (truthy(newSnapshot.getDependencies(), alias)) {

@@ -58,10 +58,11 @@ class Pnpm11Test {
 
     /**
      * A widened range its locked version still satisfies, while another package locks a higher one: from 11.18.0 the
-     * specifier is written beside the locked version (pnpm/pnpm#13477); before, resolution moves it to the higher one.
+     * specifier is written beside the locked version (pnpm/pnpm#13477); before, and from 11.22.0, which reuses the
+     * highest locked version as resolution does (pnpm/pnpm#13779), it moves to the higher one.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"11.17.0", "11.18.0"})
+    @ValueSource(strings = {"11.17.0", "11.18.0", "11.22.0"})
     void aWidenedRangeKeepsItsLockedVersion(String version) {
         PnpmRecording.assertRecorded("pnpm11/fast-range-keeps-locked-version", version);
     }
@@ -301,5 +302,119 @@ class Pnpm11Test {
         PnpmRecording.assertRecorded("pnpm11/inert-setting-auto-install-peers", version);
         PnpmRecording.assertRecorded("pnpm11/patched-dependency-key", version);
         PnpmRecording.assertRecorded("pnpm11/ignored-own-optional-dependency", version);
+    }
+
+    /**
+     * A new {@code parent>child} override of a transitive package whose dependency is locked below a version another
+     * package locks: from 11.22.0 it is written without resolving, keeping the locked dependency (pnpm/pnpm#13797);
+     * before, resolution moves it to the higher one.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.21.0", "11.22.0"})
+    void aParentScopedOverrideKeepsTheLockedDependencies(String version) {
+        PnpmRecording.assertRecorded("pnpm11/override-parent-keeps-locked-deps", version);
+    }
+
+    /**
+     * An exact override together with a widened range, and an exact catalog move together with a removed dependency:
+     * from 11.22.0 both are composed on one candidate without resolving (pnpm/pnpm#13766, #13804), the moved package
+     * keeping its locked dependency; before, the second kind of change sends both to the resolver.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.21.0", "11.22.0"})
+    void changesOfTwoKindsAreComposed(String version) {
+        PnpmRecording.assertRecorded("pnpm11/override-and-widened-range", version);
+        PnpmRecording.assertRecorded("pnpm11/catalog-move-and-removal", version);
+    }
+
+    /**
+     * A new workspace project whose dependency is locked at two versions: from 11.22.0 its importer is written from the
+     * highest locked version that satisfies it (pnpm/pnpm#13803); before, resolution writes another one.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.21.0", "11.22.0"})
+    void aNewWorkspaceProjectTakesTheLockedVersions(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-project-added", version);
+    }
+
+    /**
+     * A removed workspace project, a dependency moved to devDependencies, an override of a range no locked version
+     * satisfies, and an override leaving a patch unused: the same lock or failure written without resolving as with
+     * resolution.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.21.0", "11.22.0"})
+    void otherChangesTheComposedUpdateAbsorbs(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-project-removed", version);
+        PnpmRecording.assertRecorded("pnpm11/dependency-group-move", version);
+        PnpmRecording.assertRecorded("pnpm11/override-range", version);
+        PnpmRecording.assertRecorded("pnpm11/patch-unused-after-override", version);
+    }
+
+    /**
+     * resolutionMode lowest-direct under the default minimumReleaseAge: from 11.22.0 the lowest mature version
+     * (pnpm/pnpm#13831); before, the highest.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.21.0", "11.22.0"})
+    void lowestDirectUnderTheReleaseAge(String version) {
+        PnpmRecording.assertRecorded("pnpm11/lowest-direct-under-release-age", version);
+    }
+
+    /**
+     * A project whose {@code catalog:} dependency records a version the catalog entry moved past: from 11.22.0 it
+     * re-resolves (pnpm/pnpm#13860); before, the lock is taken as up to date.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.21.0", "11.22.0"})
+    void aProjectTheCatalogEntryMovedPastReResolves(String version) {
+        PnpmRecording.assertRecorded("pnpm11/catalog-entry-moved-past", version);
+    }
+
+    /**
+     * An untargeted injected workspace dependency locked as {@code link:} under {@code dedupeInjectedDeps: false}: from
+     * 11.22.0 it takes the peer-suffixed {@code file:} reference (pnpm/pnpm#13755); 11.19.0 to 11.21.0 keep the link.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.18.0", "11.21.0", "11.22.0"})
+    void anInjectedLinkIsKeptOnlyWhenDedupingInjectedDeps(String version) {
+        PnpmRecording.assertRecorded("pnpm11/injected-link-without-dedupe", version);
+    }
+
+    /**
+     * A deprecation the registry no longer serves, the package re-resolved to the same version by an override edit:
+     * from 11.22.0 the lock keeps it (pnpm/pnpm#13878); before, it drops it.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.21.0", "11.22.0"})
+    void aRecordedDeprecationIsKept(String version) {
+        PnpmRecording.assertRecorded("pnpm11/deprecation-kept", version);
+    }
+
+    /**
+     * A packageExtensions range that is no string: from 11.22.0 ERR_PNPM_INVALID_SETTING when the config is read
+     * (pnpm/pnpm#13856).
+     */
+    @Test
+    void aPackageExtensionsRangeThatIsNoStringIsAnInvalidSetting() {
+        PnpmRecording.assertRecorded("pnpm11/package-extensions-invalid", "11.22.0");
+    }
+
+    /**
+     * Before 11.22.0 such a range reaches the resolution, where pnpm fails as whatever it meets first, which the
+     * engine does not follow.
+     */
+    @Test
+    void aPackageExtensionsRangeThatIsNoStringIsCannotKnowBefore11220() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/package-extensions-invalid");
+
+        // when
+        Result result = recording.regenerate("11.21.0");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("packageExtensions['a@1'].dependencies.b");
     }
 }

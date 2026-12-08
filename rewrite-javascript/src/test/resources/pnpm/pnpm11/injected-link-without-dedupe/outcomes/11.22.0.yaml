@@ -1,0 +1,71 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+  injectWorkspacePackages: true
+
+importers:
+
+  .:
+    dependencies:
+      foo:
+        specifier: 1.0.0
+        version: 1.0.0
+
+  consumer:
+    dependencies:
+      foo:
+        specifier: 1.1.0
+        version: 1.1.0
+      n:
+        specifier: workspace:*
+        version: file:n(foo@1.1.0)
+
+  n:
+    dependencies:
+      q:
+        specifier: workspace:^
+        version: file:q(foo@1.0.0)
+
+  q:
+    dependencies:
+      foo:
+        specifier: '*'
+        version: 1.0.0
+
+packages:
+
+  foo@1.0.0:
+    resolution: {integrity: sha512-vZgkWqn2bu0CiHgVvT3PmiU687OxJZPij395kEFQL9y7GrsS3t+TiM4SU+LTB0BCFl6LK4z3uGgN+GLUiiMl9A==}
+
+  foo@1.1.0:
+    resolution: {integrity: sha512-DV7IOFnvksC0wDjOJ5gP+oHslSs/TFTBjjEihEwOB6zIT0/33vaj5wyLIye03Zt1sEoTDL+qG9JiBwWi5wsCGw==}
+
+  n@file:n:
+    resolution: {directory: n, type: directory}
+
+  q@file:q:
+    resolution: {directory: q, type: directory}
+    peerDependencies:
+      foo: '*'
+
+snapshots:
+
+  foo@1.0.0: {}
+
+  foo@1.1.0: {}
+
+  n@file:n(foo@1.1.0):
+    dependencies:
+      q: file:q(foo@1.1.0)
+    transitivePeerDependencies:
+      - foo
+
+  q@file:q(foo@1.0.0):
+    dependencies:
+      foo: 1.0.0
+
+  q@file:q(foo@1.1.0):
+    dependencies:
+      foo: 1.1.0

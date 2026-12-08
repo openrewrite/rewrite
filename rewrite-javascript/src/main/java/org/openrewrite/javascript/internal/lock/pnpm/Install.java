@@ -26,6 +26,7 @@ import org.openrewrite.javascript.internal.lock.pnpm.ExtendInstallOptions.Strict
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -320,17 +321,148 @@ final class Install {
      * The rest of {@code _install} once the lock needs resolving: {@code _installInContext}'s resolution and write.
      */
     /**
-     * {@code _install}'s canTryFastUpdateLockfile of 11.18.0
+     * {@code _install}'s fast lockfile update: from 11.22.0 the drift composed on one candidate
+     * ({@link PnpmRelease#composesTheLockUpdatesWithoutResolving}), before one kind at a time; where the releases
+     * answer both ways, both run on copies and the release is asked only where they write different locks.
+     */
+    private boolean tryFastUpdateLockfile(@Nullable String changedSetting, PnpmContext ctx, StrictInstallOptions opts,
+                                          InstallOptions installOptions, SettingsChecker.Settings lockfileSettings,
+                                          @Nullable Map<String, Map<String, Verification.Project>> workspacePackages) {
+        PnpmRelease release = opts.getConfig().getRelease();
+        LockfileObject wantedLockfile = ctx.getWantedLockfile();
+        Boolean composes;
+        try {
+            composes = release.composesTheLockUpdatesWithoutResolving();
+        } catch (CannotKnow releases) {
+            composes = null;
+        }
+        if (composes != null) {
+            return composes ?
+                    tryComposeFastUpdateLockfile(wantedLockfile, ctx, opts, installOptions, lockfileSettings,
+                            workspacePackages) :
+                    tryFastUpdateLockfileOneKind(wantedLockfile, changedSetting, ctx, opts, installOptions,
+                            lockfileSettings, workspacePackages);
+        }
+        LockfileObject oneKind = wantedLockfile.copy();
+        LockfileObject composed = wantedLockfile.copy();
+        boolean updatedOneKind = tryFastUpdateLockfileOneKind(oneKind, changedSetting, ctx, opts, installOptions,
+                lockfileSettings, workspacePackages);
+        boolean updatedComposed = tryComposeFastUpdateLockfile(composed, ctx, opts, installOptions, lockfileSettings,
+                workspacePackages);
+        if (updatedOneKind != updatedComposed || updatedOneKind &&
+                                                 !LockfileWriter.writeWantedLockfile(oneKind, null, release)
+                                                         .equals(LockfileWriter.writeWantedLockfile(composed, null,
+                                                                 release))) {
+            release.composesTheLockUpdatesWithoutResolving();
+        }
+        if (updatedOneKind) {
+            wantedLockfile.setImporters(oneKind.getImporters());
+            wantedLockfile.setPackages(oneKind.getPackages());
+            wantedLockfile.setRest(oneKind.getRest());
+        }
+        return updatedOneKind;
+    }
+
+    /**
+     * {@code _install}'s canTryFastUpdateLockfile of 11.22.0 (tryComposeFastUpdates): every changed lockfile setting
+     * one the handlers absorb, and the projects' changed, added, moved or removed dependencies, rewritten on one
+     * candidate without resolving, true where that holds.
+     */
+    private boolean tryComposeFastUpdateLockfile(
+            LockfileObject target, PnpmContext ctx, StrictInstallOptions opts, InstallOptions installOptions,
+            SettingsChecker.Settings lockfileSettings,
+            @Nullable Map<String, Map<String, Verification.Project>> workspacePackages) {
+        PnpmOptions options = opts.getConfig();
+        PnpmRelease release = options.getRelease();
+        List<Verification.Project> projects = ctx.getProjects();
+        List<String> changed = SettingsChecker.getOutdatedLockfileSettings(target, lockfileSettings, release);
+        List<String> changedSettingsFields = new ArrayList<>();
+        for (String field : changed) {
+            if (field.startsWith("settings.")) {
+                changedSettingsFields.add(field);
+            }
+        }
+        Map<String, String> configuredOverrides = installOptions.getOverrides();
+        boolean overridesUseCatalogs = false;
+        for (String specifier : configuredOverrides.values()) {
+            overridesUseCatalogs |= Catalogs.parseCatalogProtocol(specifier) != null;
+        }
+        boolean hasAsyncDrift = changed.contains("catalogs") || changed.contains("overrides");
+        boolean allChangedFieldsAreComposable = !(hasAsyncDrift && overridesUseCatalogs);
+        for (String field : changed) {
+            allChangedFieldsAreComposable &= field.startsWith("settings.") ||
+                                             COMPOSABLE_CHANGED_FIELDS.contains(field);
+        }
+        boolean pruneLockfileImporters = installOptions.isPruneLockfileImporters();
+        boolean hasChangedSpecifiers = allChangedFieldsAreComposable &&
+                                       TryFastUpdateImporters.hasChangedProjectSpecifiers(target, projects,
+                                               pruneLockfileImporters);
+        boolean canTryFastUpdateLockfile = (hasChangedSpecifiers || !changed.isEmpty()) &&
+                                           allChangedFieldsAreComposable &&
+                                           !dryRun(options) &&
+                                           options.isTrue("preferFrozenLockfile") &&
+                                           !options.isTrue("updateChecksums") &&
+                                           !options.isTrue("force") &&
+                                           !ctx.isLockfileHadConflicts() &&
+                                           LockfileObject.LOCKFILE_VERSION.equals(target.getLockfileVersion()) &&
+                                           !LockfileWriter.isEmptyLockfile(target) &&
+                                           (target.getTime() == null || target.getTime() == Js.UNDEFINED ||
+                                            !hasAsyncDrift);
+        if (!canTryFastUpdateLockfile) {
+            return false;
+        }
+        Predicate<LockfileObject> isLockfileUpToDate = lockfile ->
+                Verification.allProjectsAreUpToDate(projects, options.getCatalogs(),
+                        options.isTrue("autoInstallPeers"), options.isTrue("excludeLinksFromLockfile"),
+                        options.getLinkWorkspacePackagesDepth() >= 0, lockfile, workspacePackages, inputs.getFiles(),
+                        lockDir, options.getIgnoredOptionalDependencies(), release);
+        TryFastUpdateOverrides.Options rewriteOptions = hasAsyncDrift ? new TryFastUpdateOverrides.Options(
+                options.isTrue("lockfileIncludeTarballUrl"), lockfileSettings.getOverrides(),
+                opts.getParsedOverrides(), isLockfileUpToDate, opts.getReadPackageHook(),
+                options.getRegistries(), overrideRequester(opts), release, true) : null;
+        TryComposeFastUpdates.Options composeOptions = TryComposeFastUpdates.Options.builder()
+                .drift(TryComposeFastUpdates.Drift.builder()
+                        .importers(hasChangedSpecifiers)
+                        .ignoredOptionalDependencies(changed.contains("ignoredOptionalDependencies"))
+                        .patchedDependencies(changed.contains("patchedDependencies"))
+                        .settings(!changedSettingsFields.isEmpty())
+                        .catalogs(changed.contains("catalogs"))
+                        .overrides(changed.contains("overrides"))
+                        .build())
+                .importers(new TryFastUpdateImporters.FastImportersUpdateOptions(projects, pruneLockfileImporters,
+                        workspacePackages, !"highest".equals(Js.string(options.get("resolutionMode"))), release))
+                .ignoredOptionalDependencies(options.getIgnoredOptionalDependencies())
+                .patchedDependencies(new TryFastUpdatePatchedDependencies.Options(
+                        lockfileSettings.getPatchedDependencies(), options.isTrue("allowUnusedPatches")))
+                .settings(new TryFastUpdateSettings.Options(changedSettingsFields, projects,
+                        options.getLockfileSettings(), workspacePackages))
+                .catalogs(options.getCatalogs())
+                .configuredOverrides(configuredOverrides)
+                .rewrite(rewriteOptions)
+                .release(release)
+                .build();
+        return TryFastUpdateLockfile.tryFastUpdateLockfile(target,
+                candidate -> TryComposeFastUpdates.tryComposeFastUpdates(candidate, composeOptions),
+                isLockfileUpToDate, verified -> VerifyLockfileResolutions.verifyLockfileResolutions(verified,
+                        Collections.emptyList(), release));
+    }
+
+    // COMPOSABLE_CHANGED_FIELDS (11.22.0)
+    private static final List<String> COMPOSABLE_CHANGED_FIELDS = Arrays.asList("catalogs",
+            "ignoredOptionalDependencies", "overrides", "patchedDependencies");
+
+    /**
+     * {@code _install}'s canTryFastUpdateLockfile of 11.18.0 to 11.21.0
      * ({@link PnpmRelease#updatesTheLockWithoutResolvingWhereItCan}): where the overrides or catalogs alone are
      * outdated, or the projects only changed specifiers, the lock rewritten without resolving, true where that holds.
      */
     @SuppressWarnings("unchecked")
-    private boolean tryFastUpdateLockfile(@Nullable String changedSetting, PnpmContext ctx, StrictInstallOptions opts,
-                                          InstallOptions installOptions, SettingsChecker.Settings lockfileSettings,
-                                          @Nullable Map<String, Map<String, Verification.Project>> workspacePackages) {
+    private boolean tryFastUpdateLockfileOneKind(
+            LockfileObject wantedLockfile, @Nullable String changedSetting, PnpmContext ctx, StrictInstallOptions opts,
+            InstallOptions installOptions, SettingsChecker.Settings lockfileSettings,
+            @Nullable Map<String, Map<String, Verification.Project>> workspacePackages) {
         PnpmOptions options = opts.getConfig();
         PnpmRelease release = options.getRelease();
-        LockfileObject wantedLockfile = ctx.getWantedLockfile();
         List<Verification.Project> projects = ctx.getProjects();
         boolean hasChangedSpecifiers = changedSetting == null &&
                                        TryFastUpdateImporters.hasChangedProjectSpecifiers(wantedLockfile, projects);
@@ -387,7 +519,7 @@ final class Install {
         TryFastUpdateOverrides.Options rewriteOptions = new TryFastUpdateOverrides.Options(
                 options.isTrue("lockfileIncludeTarballUrl"), lockfileSettings.getOverrides(),
                 opts.getParsedOverrides(), isLockfileUpToDate, opts.getReadPackageHook(),
-                options.getRegistries(), overrideRequester(opts), release);
+                options.getRegistries(), overrideRequester(opts), release, false);
         boolean catalogsInOverrides = overridesUseCatalogs;
         Predicate<LockfileObject> update = candidate -> {
             if ("catalogs".equals(changedSetting)) {
@@ -505,7 +637,7 @@ final class Install {
             ProjectSnapshot importer = wantedLockfile.getImporters().get(project.getId());
             if (importer != null) {
                 forgetResolutionsOfPrevWantedDeps(importer, wantedDependencies, wantedLockfile.getCatalogs(),
-                        catalogs);
+                        catalogs, options.getRelease());
             }
             importers.add(new ResolveDependencyTree.Importer(project.getId(), project.getRootDir(),
                     project.getManifest(), wantedDependencies));
@@ -627,10 +759,12 @@ final class Install {
         return written;
     }
 
-    // forgetResolutionsOfPrevWantedDeps: a specifier that changed re-resolves
+    // forgetResolutionsOfPrevWantedDeps: a specifier that changed re-resolves, and from 11.22.0 a catalog: one its
+    // entry moved past
     private static void forgetResolutionsOfPrevWantedDeps(
             ProjectSnapshot importer, List<ResolveDependencies.WantedDependency> wantedDeps,
-            @Nullable Object prevCatalogs, Map<String, @Nullable Map<String, @Nullable Object>> catalogs) {
+            @Nullable Object prevCatalogs, Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
+            PnpmRelease release) {
         if (importer.getDependencies() == null) {
             importer.setDependencies(new LinkedHashMap<>());
         }
@@ -642,8 +776,13 @@ final class Install {
         }
         for (ResolveDependencies.WantedDependency dep : wantedDeps) {
             String alias = dep.getAlias();
-            if (!Js.truthy(alias) || isWantedDepBareSpecifierSame(prevCatalogs, catalogs, alias,
-                    importer.getSpecifiers().get(alias), dep.getBareSpecifier())) {
+            if (!Js.truthy(alias)) {
+                continue;
+            }
+            String prevBareSpecifier = importer.getSpecifiers().get(alias);
+            if (isWantedDepBareSpecifierSame(prevCatalogs, catalogs, alias, prevBareSpecifier,
+                    dep.getBareSpecifier()) &&
+                !Verification.catalogResolutionIsStale(importer, prevCatalogs, alias, prevBareSpecifier, release)) {
                 continue;
             }
             String ref = importer.getDependencies().get(alias);
