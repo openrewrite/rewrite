@@ -8994,6 +8994,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (qualified.Left is IdentifierNameSyntax leftIdent)
         {
+            // A type that qualifies a nested type's name, as Outer in Outer.Inner, is a use of the type. A namespace
+            // has no type.
             _cursor = leftIdent.Identifier.Span.End;
             left = new Identifier(
                 Tree.RandomId(),
@@ -9001,7 +9003,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 leftIdent.Identifier.Text,
-                null,
+                _typeMapping?.Type(leftIdent),
                 null
             );
         }
