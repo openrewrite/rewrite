@@ -120,11 +120,10 @@ public class CommentOutProperty extends Recipe {
                 String prop = calculateCurrentKeyPath();
 
                 if (prop.equals(propertyKey)) {
-                    String prefix = indentation;
                     Yaml.Mapping.Entry commented = TemplateDirectives.withoutLines(entry);
 
-                    if (prefix.contains("\n")) {
-                        comment = commented.print(getCursor().getParentTreeCursor()).replace(prefix, prefix + "# ");
+                    if (indentation.contains("\n")) {
+                        comment = commented.print(getCursor().getParentTreeCursor()).replace(indentation, indentation + "# ");
                     } else {
                         // getCursor().getParent().getValue()
                         comment = lastIndentation + "#" + commented.print(getCursor().getParentTreeCursor());
@@ -132,7 +131,7 @@ public class CommentOutProperty extends Recipe {
 
                     if (Boolean.FALSE.equals(commentOutProperty)) {
                         if (!entry.getPrefix().contains(commentText) && !isBlockCommentExists) {
-                            return entry.withPrefix(TemplateDirectives.withoutLines(entry.getPrefix(), false) + "# " + commentText + (entry.getPrefix().contains("\n") ? entry.getPrefix() : "\n" + entry.getPrefix()));
+                            return entry.withPrefix(indentation + "# " + commentText + (entry.getPrefix().contains("\n") ? entry.getPrefix() : "\n" + entry.getPrefix()));
                         }
                     } else {
                         doAfterVisit(new DeleteProperty(propertyKey, null, null, null).getVisitor());
@@ -148,7 +147,7 @@ public class CommentOutProperty extends Recipe {
                 if (propertyExistsInSequence) {
                     isBlockCommentExists = true;
                     if (!entry.getPrefix().contains(commentText)) {
-                        return entry.withPrefix(TemplateDirectives.withoutLines(entry.getPrefix(), false) + "# " + commentText + (entry.getPrefix().contains("\n") ? entry.getPrefix() : "\n" + entry.getPrefix()));
+                        return entry.withPrefix(indentation + "# " + commentText + (entry.getPrefix().contains("\n") ? entry.getPrefix() : "\n" + entry.getPrefix()));
                     }
                 }
                 return super.visitSequenceEntry(entry, ctx);
