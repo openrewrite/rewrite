@@ -1,0 +1,751 @@
+/*
+ * Copyright 2026 the original author or authors.
+ * <p>
+ * Licensed under the Moderne Source Available License (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://docs.moderne.io/licensing/moderne-source-available-license
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.openrewrite.javascript.internal.lock.pnpm;
+
+import lombok.Value;
+import org.jspecify.annotations.Nullable;
+import org.openrewrite.javascript.semver.NodeSemver;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
+
+/**
+ * Port of pnpm11/installing/deps-installer/src/install/tryFastUpdateOverrides.ts (pnpm 11.18.0): a changed override
+ * of an exact version, or one removing a dependency, rewrites the locked packages it names in place, each new version's
+ * dependencies taken from the locked ones they still fit, without resolving anything else.
+ */
+final class TryFastUpdateOverrides {
+
+    private TryFastUpdateOverrides() {
+    }
+
+    /**
+     * {@code opts.requestPackage} of the override's name at its version, from the registry and without fetching.
+     */
+    interface Requester {
+        PackageRequester.PackageResponse requestPackage(String alias, String bareSpecifier);
+    }
+
+    @Value
+    static class Options {
+        boolean lockfileIncludeTarballUrl;
+        Map<String, @Nullable Object> overrides;
+        List<ParseOverrides.VersionOverride> parsedOverrides;
+        Predicate<LockfileObject> isLockfileUpToDate;
+        @Nullable ReadPackageHook readPackageHook;
+        Map<String, String> registries;
+        Requester requester;
+        PnpmRelease release;
+    }
+
+    @Value
+    private static class FastOverride {
+        String name;
+        @Nullable String newVersion;
+        @Nullable String oldVersion;
+        ParseOverrides.@Nullable PackageSelector parent;
+    }
+
+    @Value
+    private static class RewriteContext {
+        Set<String> changedNames;
+        Set<String> peerNames;
+        List<FastOverride> removals;
+        Map<String, String> replacements;
+    }
+
+    @Value
+    private static class NewManifest {
+        Map<String, @Nullable Object> manifest;
+        Map<String, @Nullable Object> resolution;
+    }
+
+    static boolean tryFastUpdateOverrides(LockfileObject lockfile, Options opts) {
+        List<FastOverride> fastOverrides = getFastOverrides(lockfile.getOverrides(), opts.getOverrides(),
+                opts.getParsedOverrides());
+        if (fastOverrides == null) {
+            return false;
+        }
+
+        List<FastOverride> removals = new ArrayList<>();
+        for (FastOverride override : fastOverrides) {
+            if (override.getNewVersion() == null) {
+                removals.add(override);
+            }
+        }
+        Set<String> peerNames = getPeerNames(lockfile);
+        for (FastOverride removal : removals) {
+            if (peerNames.contains(removal.getName())) {
+                return false;
+            }
+        }
+
+        Map<String, String> replacements = collectReplacements(lockfile, fastOverrides);
+        if (replacements == null) {
+            return false;
+        }
+
+        Set<String> changedNames = new LinkedHashSet<>();
+        for (FastOverride override : fastOverrides) {
+            if (override.getNewVersion() != null) {
+                changedNames.add(override.getName());
+            }
+        }
+        RewriteContext rewriteContext = new RewriteContext(changedNames, peerNames, removals, replacements);
+        Map<String, NewManifest> manifests = resolveNewManifests(fastOverrides, replacements, opts);
+        if (manifests == null) {
+            return false;
+        }
+
+        Map<String, PackageSnapshot> packages = rewritePackages(lockfile.getPackages() == null ?
+                new LinkedHashMap<>() : lockfile.getPackages(), manifests, rewriteContext, opts);
+        if (packages == null) {
+            return false;
+        }
+
+        Map<String, ProjectSnapshot> importers = new LinkedHashMap<>();
+        for (Map.Entry<String, ProjectSnapshot> entry : lockfile.getImporters().entrySet()) {
+            ProjectSnapshot importer = entry.getValue().copy();
+            importer.setDependencies(rewriteResolvedDependencies(entry.getValue().getDependencies(), rewriteContext,
+                    null, opts.getRelease()));
+            importer.setDevDependencies(rewriteResolvedDependencies(entry.getValue().getDevDependencies(),
+                    rewriteContext, null, opts.getRelease()));
+            importer.setOptionalDependencies(rewriteResolvedDependencies(entry.getValue().getOptionalDependencies(),
+                    rewriteContext, null, opts.getRelease()));
+            importers.put(entry.getKey(), importer);
+        }
+
+        LockfileObject updatedLockfile = new LockfileObject();
+        updatedLockfile.setRest(new LinkedHashMap<>(lockfile.getRest()));
+        updatedLockfile.setImporters(importers);
+        updatedLockfile.setPackages(pruneUnreachablePackages(importers, packages));
+        updatedLockfile.set("overrides", opts.getOverrides());
+        if (!opts.getIsLockfileUpToDate().test(updatedLockfile)) {
+            return false;
+        }
+        lockfile.setImporters(updatedLockfile.getImporters());
+        lockfile.setPackages(updatedLockfile.getPackages());
+        lockfile.set("overrides", updatedLockfile.getOverrides());
+        return true;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static @Nullable List<FastOverride> getFastOverrides(@Nullable Object lockfileOverrides,
+                                                                 Map<String, @Nullable Object> newOverrides,
+                                                                 List<ParseOverrides.VersionOverride> parsedOverrides) {
+        Map<String, @Nullable Object> oldOverrides = lockfileOverrides instanceof Map ?
+                (Map<String, @Nullable Object>) lockfileOverrides : Collections.emptyMap();
+        for (String selector : oldOverrides.keySet()) {
+            if (!present(newOverrides.get(selector))) {
+                return null;
+            }
+        }
+
+        List<String> changedSelectors = new ArrayList<>();
+        for (String selector : newOverrides.keySet()) {
+            if (!Js.strictEquals(orUndefined(oldOverrides.get(selector)), orUndefined(newOverrides.get(selector)))) {
+                changedSelectors.add(selector);
+            }
+        }
+        if (changedSelectors.isEmpty()) {
+            return null;
+        }
+
+        Map<String, ParseOverrides.VersionOverride> parsedBySelector = new LinkedHashMap<>();
+        for (ParseOverrides.VersionOverride override : parsedOverrides) {
+            parsedBySelector.put(override.getSelector(), override);
+        }
+        Set<String> changedNames = new LinkedHashSet<>();
+        List<FastOverride> result = new ArrayList<>();
+        for (String selector : changedSelectors) {
+            ParseOverrides.VersionOverride override = parsedBySelector.get(selector);
+            Object newValue = newOverrides.get(selector);
+            Object oldVersion = oldOverrides.get(selector);
+            boolean removesDependency = "-".equals(newValue);
+            if (override == null ||
+                override.getTargetPkg().getBareSpecifier() != null ||
+                override.isConverge() ||
+                !removesDependency && (
+                        override.getParentPkg() != null ||
+                        !isValidVersion(newValue) ||
+                        present(oldVersion) && !isValidVersion(oldVersion)) ||
+                changedNames.contains(override.getTargetPkg().getName()) ||
+                hasAnotherOverrideOf(parsedOverrides, selector, override.getTargetPkg().getName())) {
+                return null;
+            }
+            changedNames.add(override.getTargetPkg().getName());
+            result.add(new FastOverride(override.getTargetPkg().getName(),
+                    removesDependency ? null : (String) newValue,
+                    removesDependency || !present(oldVersion) ? null : (String) oldVersion,
+                    override.getParentPkg()));
+        }
+        return result;
+    }
+
+    private static boolean hasAnotherOverrideOf(List<ParseOverrides.VersionOverride> parsedOverrides,
+                                                String selector, String name) {
+        for (ParseOverrides.VersionOverride candidate : parsedOverrides) {
+            if (!candidate.getSelector().equals(selector) && candidate.getTargetPkg().getName().equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static @Nullable Map<String, String> collectReplacements(LockfileObject lockfile,
+                                                                     List<FastOverride> overrides) {
+        Map<String, FastOverride> overridesByName = new LinkedHashMap<>();
+        for (FastOverride override : overrides) {
+            overridesByName.put(override.getName(), override);
+        }
+        Map<String, String> replacements = new LinkedHashMap<>();
+        for (Map<String, @Nullable String> dependencies : allResolvedDependencyMaps(lockfile)) {
+            for (Map.Entry<String, @Nullable String> entry : dependencies.entrySet()) {
+                String alias = entry.getKey();
+                FastOverride override = overridesByName.get(alias);
+                if (override == null || override.getNewVersion() == null || entry.getValue() == null) {
+                    continue;
+                }
+                String oldDepPath = DepPath.refToRelative(entry.getValue(), alias);
+                if (oldDepPath == null) {
+                    return null;
+                }
+                DepPath.DependencyPath parsed = DepPath.parse(oldDepPath);
+                PackageSnapshot snapshot = lockfile.getPackages() == null ? null :
+                        lockfile.getPackages().get(oldDepPath);
+                if (!alias.equals(parsed.getName()) ||
+                    parsed.getVersion() == null ||
+                    parsed.getPeerDepGraphHash() != null ||
+                    parsed.getPatchHash() != null ||
+                    override.getOldVersion() != null && !parsed.getVersion().equals(override.getOldVersion()) ||
+                    snapshot == null ||
+                    Boolean.TRUE.equals(snapshot.getOptional()) ||
+                    present(snapshot.getPeerDependencies()) ||
+                    present(snapshot.getPeerDependenciesMeta()) ||
+                    !hasRegistryIntegrity(snapshot.getResolution())) {
+                    return null;
+                }
+                String newDepPath = alias + "@" + override.getNewVersion();
+                String previousReplacement = replacements.get(oldDepPath);
+                if (previousReplacement != null && !previousReplacement.equals(newDepPath)) {
+                    return null;
+                }
+                replacements.put(oldDepPath, newDepPath);
+            }
+        }
+        for (Map<String, @Nullable String> dependencies : allResolvedDependencyMaps(lockfile)) {
+            for (Map.Entry<String, @Nullable String> entry : dependencies.entrySet()) {
+                String depPath = entry.getValue() == null ? null :
+                        DepPath.refToRelative(entry.getValue(), entry.getKey());
+                if (depPath != null && replacements.containsKey(depPath) &&
+                    !overridesByName.containsKey(entry.getKey())) {
+                    return null;
+                }
+            }
+        }
+        return replacements;
+    }
+
+    // 'integrity' in resolution && typeof resolution.integrity === 'string' && resolution.type == null
+    private static boolean hasRegistryIntegrity(@Nullable Map<String, @Nullable Object> resolution) {
+        return resolution != null && resolution.get("integrity") instanceof String &&
+               !present(resolution.get("type"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Set<String> getPeerNames(LockfileObject lockfile) {
+        Set<String> result = new LinkedHashSet<>();
+        if (lockfile.getPackages() == null) {
+            return result;
+        }
+        for (PackageSnapshot snapshot : lockfile.getPackages().values()) {
+            if (snapshot.getPeerDependencies() instanceof Map) {
+                result.addAll(((Map<String, ?>) snapshot.getPeerDependencies()).keySet());
+            }
+            if (snapshot.getPeerDependenciesMeta() instanceof Map) {
+                result.addAll(((Map<String, ?>) snapshot.getPeerDependenciesMeta()).keySet());
+            }
+            if (snapshot.getTransitivePeerDependencies() != null) {
+                result.addAll(snapshot.getTransitivePeerDependencies());
+            }
+        }
+        return result;
+    }
+
+    private static List<Map<String, @Nullable String>> allResolvedDependencyMaps(LockfileObject lockfile) {
+        List<Map<String, @Nullable String>> result = new ArrayList<>();
+        for (ProjectSnapshot importer : lockfile.getImporters().values()) {
+            addIfPresent(result, importer.getDependencies());
+            addIfPresent(result, importer.getDevDependencies());
+            addIfPresent(result, importer.getOptionalDependencies());
+        }
+        if (lockfile.getPackages() != null) {
+            for (PackageSnapshot snapshot : lockfile.getPackages().values()) {
+                addIfPresent(result, snapshot.getDependencies());
+                addIfPresent(result, snapshot.getOptionalDependencies());
+            }
+        }
+        return result;
+    }
+
+    private static void addIfPresent(List<Map<String, @Nullable String>> maps,
+                                     @Nullable Map<String, @Nullable String> map) {
+        if (map != null) {
+            maps.add(map);
+        }
+    }
+
+    // Promise.all of one request per override, any of them unusable failing all
+    private static @Nullable Map<String, NewManifest> resolveNewManifests(List<FastOverride> overrides,
+                                                                         Map<String, String> replacements,
+                                                                         Options opts) {
+        Set<String> changedNames = new LinkedHashSet<>();
+        for (Map.Entry<String, String> replacement : replacements.entrySet()) {
+            if (!replacement.getKey().equals(replacement.getValue())) {
+                changedNames.add(DepPath.parse(replacement.getKey()).getName());
+            }
+        }
+        Map<String, NewManifest> manifests = new LinkedHashMap<>();
+        boolean unusable = false;
+        for (FastOverride override : overrides) {
+            String name = override.getName();
+            String newVersion = override.getNewVersion();
+            if (newVersion == null || !changedNames.contains(name)) {
+                continue;
+            }
+            PackageRequester.PackageResponse response = opts.getRequester().requestPackage(name, newVersion);
+            if (response.isLocal() ||
+                response.getManifest() == null ||
+                response.getPolicyViolation() != null ||
+                !"npm-registry".equals(response.getResolvedVia()) ||
+                !hasRegistryIntegrity(response.getResolution())) {
+                unusable = true;
+                continue;
+            }
+            Map<String, @Nullable Object> rawManifest = response.getManifest();
+            if (!name.equals(rawManifest.get("name")) ||
+                !newVersion.equals(rawManifest.get("version")) ||
+                present(rawManifest.get("deprecated")) ||
+                hasInvalidManifestMaps(rawManifest) ||
+                hasPeerDependencies(rawManifest) ||
+                present(field(rawManifest.get("engines"), "runtime")) ||
+                present(rawManifest.get("bundledDependencies")) ||
+                present(rawManifest.get("bundleDependencies"))) {
+                unusable = true;
+                continue;
+            }
+            Map<String, @Nullable Object> manifest = opts.getReadPackageHook() == null ? rawManifest :
+                    opts.getReadPackageHook().apply(ReadPackageHook.deepCopy(rawManifest), null);
+            if (hasPeerDependencies(manifest)) {
+                unusable = true;
+                continue;
+            }
+            manifests.put(name, new NewManifest(manifest, response.getResolution()));
+        }
+        return unusable ? null : manifests;
+    }
+
+    private static boolean hasInvalidManifestMaps(Map<String, @Nullable Object> manifest) {
+        for (String field : new String[]{"dependencies", "optionalDependencies", "peerDependencies",
+                "peerDependenciesMeta", "engines"}) {
+            Object value = manifest.get(field);
+            if (present(value) && !(value instanceof Map)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasPeerDependencies(Map<String, @Nullable Object> manifest) {
+        return keyCount(manifest.get("peerDependencies")) > 0 || keyCount(manifest.get("peerDependenciesMeta")) > 0;
+    }
+
+    // Object.keys(value ?? {}).length
+    private static int keyCount(@Nullable Object value) {
+        if (value instanceof Map) {
+            return ((Map<?, ?>) value).size();
+        }
+        if (value instanceof String) {
+            return ((String) value).length();
+        }
+        return value instanceof List ? ((List<?>) value).size() : 0;
+    }
+
+    private static @Nullable Map<String, PackageSnapshot> rewritePackages(
+            Map<String, PackageSnapshot> originalPackages, Map<String, NewManifest> manifests,
+            RewriteContext rewriteContext, Options opts) {
+        Map<String, PackageSnapshot> packages = new LinkedHashMap<>();
+        Set<String> created = new HashSet<>();
+        for (Map.Entry<String, PackageSnapshot> entry : originalPackages.entrySet()) {
+            PackageSnapshot snapshot = entry.getValue().copy();
+            snapshot.setDependencies(rewriteResolvedDependencies(entry.getValue().getDependencies(), rewriteContext,
+                    entry.getKey(), opts.getRelease()));
+            snapshot.setOptionalDependencies(rewriteResolvedDependencies(entry.getValue().getOptionalDependencies(),
+                    rewriteContext, entry.getKey(), opts.getRelease()));
+            packages.put(entry.getKey(), snapshot);
+        }
+
+        for (Map.Entry<String, String> replacement : rewriteContext.getReplacements().entrySet()) {
+            String oldDepPath = replacement.getKey();
+            String newDepPath = replacement.getValue();
+            if (oldDepPath.equals(newDepPath)) {
+                continue;
+            }
+            PackageSnapshot oldSnapshot = originalPackages.get(oldDepPath);
+            String name = DepPath.parse(oldDepPath).getName();
+            NewManifest resolved = manifests.get(name);
+            if (resolved == null) {
+                return null;
+            }
+            Map<String, @Nullable String> dependencies = validateAndRewriteDependencies(
+                    oldSnapshot.getDependencies(), effectiveDependencies(resolved.getManifest()), originalPackages,
+                    newDepPath, rewriteContext, opts.getRelease());
+            Map<String, @Nullable String> optionalDependencies = validateAndRewriteDependencies(
+                    oldSnapshot.getOptionalDependencies(),
+                    stringMap(resolved.getManifest().get("optionalDependencies")), originalPackages, newDepPath,
+                    rewriteContext, opts.getRelease());
+            if (dependencies == null || optionalDependencies == null) {
+                return null;
+            }
+
+            PackageSnapshot newSnapshot = createPackageSnapshot(oldSnapshot, orNull(dependencies),
+                    orNull(optionalDependencies), resolved, opts,
+                    DepPath.getRegistryByPackageName(opts.getRegistries(), name));
+            PackageSnapshot existingSnapshot = packages.get(newDepPath);
+            if (existingSnapshot != null &&
+                !jsObject(existingSnapshot, !created.contains(newDepPath)).equals(jsObject(newSnapshot, false))) {
+                return null;
+            }
+            packages.put(newDepPath, newSnapshot);
+            created.add(newDepPath);
+        }
+        return packages;
+    }
+
+    // the snapshot as the object ramda's equals compares: its keys, where the rewrite above sets both dependency
+    // fields, undefined or not
+    private static Map<String, @Nullable Object> jsObject(PackageSnapshot snapshot, boolean rewritten) {
+        Map<String, @Nullable Object> object = new LinkedHashMap<>();
+        putIfPresent(object, "id", snapshot.getId());
+        putIfPresent(object, "name", snapshot.getName());
+        putIfPresent(object, "version", snapshot.getVersion());
+        putIfPresent(object, "resolution", snapshot.getResolution());
+        putIfPresent(object, "engines", snapshot.getEngines());
+        putIfPresent(object, "cpu", snapshot.getCpu());
+        putIfPresent(object, "os", snapshot.getOs());
+        putIfPresent(object, "libc", snapshot.getLibc());
+        putIfPresent(object, "deprecated", snapshot.getDeprecated());
+        putIfPresent(object, "hasBin", snapshot.getHasBin());
+        putIfPresent(object, "bundledDependencies", snapshot.getBundledDependencies());
+        putIfPresent(object, "peerDependencies", snapshot.getPeerDependencies());
+        putIfPresent(object, "peerDependenciesMeta", snapshot.getPeerDependenciesMeta());
+        putIfPresent(object, "transitivePeerDependencies", snapshot.getTransitivePeerDependencies());
+        putIfPresent(object, "optional", snapshot.getOptional());
+        putIfPresent(object, "patched", snapshot.getPatched());
+        if (rewritten) {
+            object.put("dependencies", snapshot.getDependencies());
+            object.put("optionalDependencies", snapshot.getOptionalDependencies());
+        } else {
+            putIfPresent(object, "dependencies", snapshot.getDependencies());
+            putIfPresent(object, "optionalDependencies", snapshot.getOptionalDependencies());
+        }
+        return object;
+    }
+
+    private static void putIfPresent(Map<String, @Nullable Object> object, String key, @Nullable Object value) {
+        if (present(value)) {
+            object.put(key, value);
+        }
+    }
+
+    // the manifest's dependencies but its optional ones
+    private static @Nullable Map<String, @Nullable Object> effectiveDependencies(
+            Map<String, @Nullable Object> manifest) {
+        Map<String, @Nullable Object> dependencies = stringMap(manifest.get("dependencies"));
+        if (dependencies == null) {
+            return null;
+        }
+        Map<String, @Nullable Object> optional = stringMap(manifest.get("optionalDependencies"));
+        Map<String, @Nullable Object> effective = new LinkedHashMap<>();
+        for (Map.Entry<String, @Nullable Object> dependency : dependencies.entrySet()) {
+            if (optional == null || !optional.containsKey(dependency.getKey())) {
+                effective.put(dependency.getKey(), dependency.getValue());
+            }
+        }
+        return effective;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static @Nullable Map<String, @Nullable Object> stringMap(@Nullable Object value) {
+        return value instanceof Map ? (Map<String, @Nullable Object>) value : null;
+    }
+
+    /**
+     * {@code validateAndRewriteDependencies}: null where the new version's dependencies cannot be taken from the lock,
+     * else the references, empty for none.
+     */
+    private static @Nullable Map<String, @Nullable String> validateAndRewriteDependencies(
+            @Nullable Map<String, @Nullable String> lockedDependencies,
+            @Nullable Map<String, @Nullable Object> manifestDependencies,
+            Map<String, PackageSnapshot> packages, String parentDepPath, RewriteContext rewriteContext,
+            PnpmRelease release) {
+        if (lockedDependencies != null) {
+            for (String name : lockedDependencies.keySet()) {
+                if ((manifestDependencies == null || !present(manifestDependencies.get(name))) &&
+                    rewriteContext.getPeerNames().contains(name)) {
+                    return null;
+                }
+            }
+        }
+        Map<String, @Nullable String> result = new LinkedHashMap<>();
+        if (manifestDependencies != null) {
+            for (Map.Entry<String, @Nullable Object> entry : manifestDependencies.entrySet()) {
+                String name = entry.getKey();
+                if (shouldRemoveDependency(name, parentDepPath, rewriteContext.getRemovals(), release)) {
+                    continue;
+                }
+                if (!(entry.getValue() instanceof String) || release.underSemver(semver -> NodeSemver.validRange(
+                        (String) entry.getValue(), NodeSemver.Options.DEFAULT.release(semver))) == null) {
+                    return null;
+                }
+                String range = (String) entry.getValue();
+                String lockedReference = lockedDependencies == null ? null : lockedDependencies.get(name);
+                String reference = lockedReference == null ?
+                        findReusableReference(name, packages, range, rewriteContext, release) :
+                        rewriteReference(name, lockedReference, rewriteContext);
+                if (reference == null) {
+                    return null;
+                }
+                String depPath = DepPath.refToRelative(reference, name);
+                String version = depPath == null ? null : DepPath.parse(depPath).getVersion();
+                if (version == null || !release.underSemver(semver -> NodeSemver.satisfies(version, range,
+                        NodeSemver.Options.DEFAULT.release(semver)))) {
+                    return null;
+                }
+                result.put(name, reference);
+            }
+        }
+        return result;
+    }
+
+    private static @Nullable Map<String, @Nullable String> orNull(Map<String, @Nullable String> references) {
+        return references.isEmpty() ? null : references;
+    }
+
+    private static @Nullable String findReusableReference(String name, Map<String, PackageSnapshot> packages,
+                                                          String range, RewriteContext rewriteContext,
+                                                          PnpmRelease release) {
+        if (rewriteContext.getChangedNames().contains(name) || rewriteContext.getPeerNames().contains(name)) {
+            return null;
+        }
+        for (FastOverride removal : rewriteContext.getRemovals()) {
+            if (removal.getName().equals(name)) {
+                return null;
+            }
+        }
+        List<String> candidates = new ArrayList<>();
+        for (Map.Entry<String, PackageSnapshot> entry : packages.entrySet()) {
+            DepPath.DependencyPath parsed = DepPath.parse(entry.getKey());
+            PackageSnapshot snapshot = entry.getValue();
+            if (name.equals(parsed.getName()) &&
+                parsed.getVersion() != null &&
+                parsed.getPeerDepGraphHash() == null &&
+                parsed.getPatchHash() == null &&
+                release.underSemver(semver -> NodeSemver.satisfies(parsed.getVersion(), range,
+                        NodeSemver.Options.DEFAULT.release(semver))) &&
+                !Boolean.TRUE.equals(snapshot.getOptional()) &&
+                snapshot.getId() == null &&
+                !present(snapshot.getPeerDependencies()) &&
+                !present(snapshot.getPeerDependenciesMeta()) &&
+                snapshot.getTransitivePeerDependencies() == null &&
+                hasRegistryIntegrity(snapshot.getResolution())) {
+                candidates.add(entry.getKey());
+            }
+        }
+        if (candidates.size() != 1) {
+            return null;
+        }
+        String candidate = candidates.get(0);
+        return candidate.startsWith(name + "@") ? candidate.substring(name.length() + 1) : candidate;
+    }
+
+    private static PackageSnapshot createPackageSnapshot(PackageSnapshot oldSnapshot,
+                                                         @Nullable Map<String, @Nullable String> dependencies,
+                                                         @Nullable Map<String, @Nullable String> optionalDependencies,
+                                                         NewManifest resolved, Options opts, String registry) {
+        Map<String, @Nullable Object> manifest = resolved.getManifest();
+        PackageSnapshot snapshot = new PackageSnapshot();
+        snapshot.setResolution(LockfileUtils.toLockfileResolution(Js.string(manifest.get("name")),
+                Js.string(manifest.get("version")), resolved.getResolution(), registry,
+                opts.isLockfileIncludeTarballUrl(), opts.getRelease()));
+        snapshot.setDependencies(dependencies);
+        snapshot.setOptionalDependencies(optionalDependencies);
+        if (Boolean.TRUE.equals(oldSnapshot.getOptional())) {
+            snapshot.setOptional(true);
+        }
+        if (oldSnapshot.getTransitivePeerDependencies() != null) {
+            snapshot.setTransitivePeerDependencies(oldSnapshot.getTransitivePeerDependencies());
+        }
+        Map<String, @Nullable Object> engines = stringMap(manifest.get("engines"));
+        if (engines != null) {
+            Map<String, @Nullable Object> kept = new LinkedHashMap<>();
+            for (Map.Entry<String, @Nullable Object> engine : engines.entrySet()) {
+                if (!"*".equals(engine.getValue())) {
+                    kept.put(engine.getKey(), engine.getValue());
+                }
+            }
+            if (!kept.isEmpty()) {
+                snapshot.setEngines(kept);
+            }
+        }
+        if (present(manifest.get("cpu"))) {
+            snapshot.setCpu(manifest.get("cpu"));
+        }
+        if (present(manifest.get("os"))) {
+            snapshot.setOs(manifest.get("os"));
+        }
+        if (present(manifest.get("libc"))) {
+            snapshot.setLibc(manifest.get("libc"));
+        }
+        if (Js.truthy(manifest.get("deprecated"))) {
+            snapshot.setDeprecated(manifest.get("deprecated"));
+        }
+        Object bin = manifest.get("bin");
+        if (Js.truthy(bin) && !("".equals(bin) || keyCount(bin) == 0) ||
+            Js.truthy(field(manifest.get("directories"), "bin"))) {
+            snapshot.setHasBin(true);
+        }
+        return snapshot;
+    }
+
+    private static @Nullable Map<String, @Nullable String> rewriteResolvedDependencies(
+            @Nullable Map<String, @Nullable String> dependencies, RewriteContext rewriteContext,
+            @Nullable String parentDepPath, PnpmRelease release) {
+        if (dependencies == null) {
+            return null;
+        }
+        Map<String, @Nullable String> rewritten = new LinkedHashMap<>();
+        for (Map.Entry<String, @Nullable String> entry : dependencies.entrySet()) {
+            if (shouldRemoveDependency(entry.getKey(), parentDepPath, rewriteContext.getRemovals(), release)) {
+                continue;
+            }
+            rewritten.put(entry.getKey(), entry.getValue() == null ? null :
+                    rewriteReference(entry.getKey(), entry.getValue(), rewriteContext));
+        }
+        return rewritten.isEmpty() ? null : rewritten;
+    }
+
+    private static boolean shouldRemoveDependency(String alias, @Nullable String parentDepPath,
+                                                  List<FastOverride> removals, PnpmRelease release) {
+        for (FastOverride removal : removals) {
+            if (!removal.getName().equals(alias)) {
+                continue;
+            }
+            if (removal.getParent() == null) {
+                return true;
+            }
+            if (parentDepPath == null) {
+                continue;
+            }
+            DepPath.DependencyPath parent = DepPath.parse(parentDepPath);
+            String parentRange = removal.getParent().getBareSpecifier();
+            if (removal.getParent().getName().equals(parent.getName()) && parent.getVersion() != null &&
+                (parentRange == null || release.underSemver(semver -> NodeSemver.satisfies(parent.getVersion(),
+                        parentRange, NodeSemver.Options.DEFAULT.release(semver))))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String rewriteReference(String alias, String reference, RewriteContext rewriteContext) {
+        if (!rewriteContext.getChangedNames().contains(alias)) {
+            return reference;
+        }
+        String oldDepPath = DepPath.refToRelative(reference, alias);
+        if (oldDepPath == null) {
+            return reference;
+        }
+        String newDepPath = rewriteContext.getReplacements().get(oldDepPath);
+        if (newDepPath == null) {
+            return reference;
+        }
+        return newDepPath.startsWith(alias + "@") ? newDepPath.substring(alias.length() + 1) : newDepPath;
+    }
+
+    private static Map<String, PackageSnapshot> pruneUnreachablePackages(Map<String, ProjectSnapshot> importers,
+                                                                         Map<String, PackageSnapshot> packages) {
+        Set<String> reachable = new HashSet<>();
+        List<String> queue = new ArrayList<>();
+        for (ProjectSnapshot importer : importers.values()) {
+            enqueueDependencies(importer.getDependencies(), reachable, queue);
+            enqueueDependencies(importer.getDevDependencies(), reachable, queue);
+            enqueueDependencies(importer.getOptionalDependencies(), reachable, queue);
+        }
+        for (int index = 0; index < queue.size(); index++) {
+            PackageSnapshot snapshot = packages.get(queue.get(index));
+            if (snapshot == null) {
+                continue;
+            }
+            enqueueDependencies(snapshot.getDependencies(), reachable, queue);
+            enqueueDependencies(snapshot.getOptionalDependencies(), reachable, queue);
+        }
+        Map<String, PackageSnapshot> pruned = new LinkedHashMap<>();
+        for (Map.Entry<String, PackageSnapshot> entry : packages.entrySet()) {
+            if (reachable.contains(entry.getKey())) {
+                pruned.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return pruned;
+    }
+
+    private static void enqueueDependencies(@Nullable Map<String, @Nullable String> dependencies,
+                                            Set<String> reachable, List<String> queue) {
+        if (dependencies == null) {
+            return;
+        }
+        for (Map.Entry<String, @Nullable String> entry : dependencies.entrySet()) {
+            String depPath = entry.getValue() == null ? null : DepPath.refToRelative(entry.getValue(), entry.getKey());
+            if (depPath == null || !reachable.add(depPath)) {
+                continue;
+            }
+            queue.add(depPath);
+        }
+    }
+
+    private static boolean isValidVersion(@Nullable Object version) {
+        return version instanceof String && NodeSemver.valid((String) version, NodeSemver.Options.DEFAULT) != null;
+    }
+
+    private static @Nullable Object field(@Nullable Object object, String key) {
+        return object instanceof Map ? ((Map<?, ?>) object).get(key) : null;
+    }
+
+    private static boolean present(@Nullable Object value) {
+        return value != null && value != Js.UNDEFINED;
+    }
+
+    private static @Nullable Object orUndefined(@Nullable Object value) {
+        return value == null ? Js.UNDEFINED : value;
+    }
+}

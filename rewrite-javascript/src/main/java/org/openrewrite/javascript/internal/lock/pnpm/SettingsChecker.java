@@ -39,7 +39,7 @@ final class SettingsChecker {
      * What the configuration says for each setting the lock records.
      */
     @Value
-    @Builder
+    @Builder(toBuilder = true)
     static class Settings {
         Map<String, @Nullable Map<String, @Nullable Object>> catalogs;
 
