@@ -619,7 +619,62 @@ public interface Cs extends J {
             /**
              * false token
              */
-            False
+            False,
+
+            /**
+             * C# 14's compound assignment operator, as {@code void operator +=(int amount)}: += token
+             */
+            PlusEquals,
+
+            /**
+             * -= token
+             */
+            MinusEquals,
+
+            /**
+             * *= token
+             */
+            StarEquals,
+
+            /**
+             * /= token
+             */
+            DivisionEquals,
+
+            /**
+             * %= token
+             */
+            PercentEquals,
+
+            /**
+             * &= token
+             */
+            AmpersandEquals,
+
+            /**
+             * |= token
+             */
+            BarEquals,
+
+            /**
+             * ^= token
+             */
+            CaretEquals,
+
+            /**
+             * <<= token
+             */
+            LeftShiftEquals,
+
+            /**
+             * >>= token
+             */
+            RightShiftEquals,
+
+            /**
+             * >>>= token
+             */
+            UnsignedRightShiftEquals
         }
 
         @RequiredArgsConstructor
@@ -7328,6 +7383,7 @@ public interface Cs extends J {
          * get => value;
          *     ^^^^^^^^^
          * </pre>
+         * The space before the {@code ;} is in a {@link org.openrewrite.csharp.marker.SemicolonPrefix} on the accessor.
          */
         @Nullable
         JLeftPadded<Expression> expressionBody;

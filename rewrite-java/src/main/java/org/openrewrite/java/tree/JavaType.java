@@ -74,6 +74,7 @@ public interface JavaType {
         return ShallowClass.build(typeName);
     }
 
+    // Still called by the AWS SDK's own `software.amazon.awssdk:v2-migration` recipes, which are compiled against it.
     @Deprecated
     default boolean isAssignableFrom(Pattern pattern) {
         if (this instanceof FullyQualified) {

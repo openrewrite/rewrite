@@ -1142,6 +1142,7 @@ public class PackageJsonHelper {
                 .packageManagerFiles(projectFiles.getPackageManagerFiles())
                 .editedFiles(editedFiles)
                 .projectPaths(projectFiles.getPaths())
+                .runAtLockRoot(projectFiles.isRunAtLockRoot())
                 .build(), ctx, reconcileNpmPeerDependencies);
     }
 }

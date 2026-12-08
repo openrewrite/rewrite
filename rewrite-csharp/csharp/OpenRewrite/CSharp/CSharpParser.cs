@@ -1468,13 +1468,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             arguments = new JContainer<Expression>(openParenSpace, args, Markers.Empty);
         }
 
-        return new Annotation(
+        // The attribute names its type. The constructor its arguments choose is a method it calls though it names none.
+        return WithCalledMethod(new Annotation(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             annotationType!,
             arguments
-        );
+        ), _typeMapping?.MethodType(node));
     }
 
     public override J VisitMethodDeclaration(MethodDeclarationSyntax node)
@@ -2176,6 +2177,17 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             SyntaxKind.LessThanLessThanToken => OperatorDeclaration.OperatorKind.LeftShift,
             SyntaxKind.GreaterThanGreaterThanToken => OperatorDeclaration.OperatorKind.RightShift,
             SyntaxKind.GreaterThanGreaterThanGreaterThanToken => OperatorDeclaration.OperatorKind.UnsignedRightShift,
+            SyntaxKind.PlusEqualsToken => OperatorDeclaration.OperatorKind.PlusEquals,
+            SyntaxKind.MinusEqualsToken => OperatorDeclaration.OperatorKind.MinusEquals,
+            SyntaxKind.AsteriskEqualsToken => OperatorDeclaration.OperatorKind.StarEquals,
+            SyntaxKind.SlashEqualsToken => OperatorDeclaration.OperatorKind.DivisionEquals,
+            SyntaxKind.PercentEqualsToken => OperatorDeclaration.OperatorKind.PercentEquals,
+            SyntaxKind.AmpersandEqualsToken => OperatorDeclaration.OperatorKind.AmpersandEquals,
+            SyntaxKind.BarEqualsToken => OperatorDeclaration.OperatorKind.BarEquals,
+            SyntaxKind.CaretEqualsToken => OperatorDeclaration.OperatorKind.CaretEquals,
+            SyntaxKind.LessThanLessThanEqualsToken => OperatorDeclaration.OperatorKind.LeftShiftEquals,
+            SyntaxKind.GreaterThanGreaterThanEqualsToken => OperatorDeclaration.OperatorKind.RightShiftEquals,
+            SyntaxKind.GreaterThanGreaterThanGreaterThanEqualsToken => OperatorDeclaration.OperatorKind.UnsignedRightShiftEquals,
             _ => throw new InvalidOperationException($"Unsupported operator token: {node.OperatorToken.Kind()}")
         };
         var operatorToken = new JLeftPadded<OperatorDeclaration.OperatorKind>(opTokenPrefix, opKind);
@@ -2491,6 +2503,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Parse body, expression body, or auto-implemented (semicolon only)
         Block? body = null;
         JLeftPadded<Expression>? expressionBody = null;
+        var markers = Markers.Empty;
 
         if (node.ExpressionBody != null)
         {
@@ -2500,9 +2513,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             var expr = Visit(node.ExpressionBody.Expression);
             expressionBody = new JLeftPadded<Expression>(arrowSpace, (Expression)expr!);
 
-            // Consume semicolon
-            SkipTo(node.SemicolonToken.SpanStart);
-            SkipToken(node.SemicolonToken);
+            var semicolonPrefix = ExtractSpaceBefore(node.SemicolonToken);
+            _cursor = node.SemicolonToken.Span.End;
+            if (!semicolonPrefix.IsEmpty)
+            {
+                markers = Markers.Build([new SemicolonPrefix(Tree.RandomId(), semicolonPrefix)]);
+            }
         }
         else if (node.Body != null)
         {
@@ -2524,7 +2540,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         return new AccessorDeclaration(
             Tree.RandomId(),
             prefix,
-            Markers.Empty,
+            markers,
             attributeLists,
             modifiers,
             kind,
@@ -5860,7 +5876,9 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             }
             else
             {
-                // SimpleNameSyntax (non-generic)
+                // SimpleNameSyntax (non-generic). A name that is a field, property, event, local or parameter
+                // holds a delegate the call invokes, as handler.Callback(x) does: it keeps that variable as its
+                // field type, as the name of a plain access would.
                 var simpleName = (SimpleNameSyntax)memberAccess.Name;
                 var namePrefix = ExtractSpaceBefore(simpleName.Identifier);
                 _cursor = simpleName.Identifier.Span.End;
@@ -5871,7 +5889,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     [],
                     simpleName.Identifier.Text,
                     invocationMethodType,
-                    null
+                    _typeMapping?.FieldType(simpleName)
                 );
             }
         }
@@ -5893,7 +5911,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (node.Expression is IdentifierNameSyntax identifierName)
         {
-            // Unqualified call: Bar()
+            // Unqualified call: Bar(), or callback() of a variable holding a delegate, which keeps the variable
+            // as its field type.
             var namePrefix = ExtractSpaceBefore(identifierName.Identifier);
             _cursor = identifierName.Identifier.Span.End;
             name = new Identifier(
@@ -5903,7 +5922,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 [],
                 identifierName.Identifier.Text,
                 invocationMethodType,
-                null
+                _typeMapping?.FieldType(identifierName)
             );
         }
         else
@@ -8748,7 +8767,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (type is GenericNameSyntax genericName)
         {
-            // Handle generic types like List<int>, Dictionary<string, int>
+            // Handle generic types like List<int>, Dictionary<string, int>. A method group with type arguments, as
+            // Handler<int> passed as a delegate, names the method, as one without them does.
             _cursor = genericName.Identifier.Span.End;
             var clazz = new Identifier(
                 Tree.RandomId(),
@@ -8756,7 +8776,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 genericName.Identifier.Text,
-                _typeMapping?.RawType(genericName),
+                _typeMapping?.RawType(genericName) ?? _typeMapping?.MethodGroup(genericName),
                 null
             );
 
@@ -8978,6 +8998,9 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     {
         // Build up the qualified name as nested FieldAccess
         // System.Collections.Generic becomes FieldAccess(FieldAccess(System, Collections), Generic)
+        // A generic name parameterizes the name it ends, as an unqualified one does: System.Collections.Generic.List<int>
+        // becomes ParameterizedType(FieldAccess(System.Collections.Generic, List), <int>), and Outer<int>.Inner becomes
+        // FieldAccess(ParameterizedType(Outer, <int>), Inner).
 
         // Get the left side (could be another qualified name or simple identifier)
         Expression left;
@@ -8985,8 +9008,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         {
             left = (Expression)VisitQualifiedName(leftQualified, Space.Empty);
         }
+        else if (qualified.Left is GenericNameSyntax)
+        {
+            left = (Expression)VisitType(qualified.Left)!;
+        }
         else if (qualified.Left is IdentifierNameSyntax leftIdent)
         {
+            // A type that qualifies a nested type's name, as Outer in Outer.Inner, is a use of the type. A namespace
+            // has no type.
             _cursor = leftIdent.Identifier.Span.End;
             left = new Identifier(
                 Tree.RandomId(),
@@ -8994,7 +9023,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 leftIdent.Identifier.Text,
-                null,
+                _typeMapping?.Type(leftIdent),
                 null
             );
         }
@@ -9019,27 +9048,37 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         // Get the right side identifier
         var rightPrefix = ExtractPrefix(qualified.Right);
-        // For generic right side (e.g. List<int>), include full text including type args
-        var rightText = qualified.Right is GenericNameSyntax
-            ? qualified.Right.ToString().TrimStart()
-            : qualified.Right.Identifier.Text;
-        _cursor = qualified.Right.Span.End;
+        _cursor = qualified.Right.Identifier.Span.End;
+        var generic = qualified.Right as GenericNameSyntax;
+        var rightType = generic != null ? _typeMapping?.RawType(generic) : _typeMapping?.Type(qualified.Right);
         var right = new Identifier(
             Tree.RandomId(),
             rightPrefix,
             Markers.Empty,
             [],
-            rightText,
-            _typeMapping?.Type(qualified.Right),
+            qualified.Right.Identifier.Text,
+            rightType,
             null
         );
 
-        return new FieldAccess(
+        var access = new FieldAccess(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             left,
             new JLeftPadded<Identifier>(dotSpace, right),
+            generic != null ? rightType : _typeMapping?.Type(qualified)
+        );
+        if (generic == null)
+            return access;
+
+        var typeArguments = ParseTypeArgumentList(generic.TypeArgumentList);
+        return new ParameterizedType(
+            Tree.RandomId(),
+            Space.Empty,
+            Markers.Empty,
+            access,
+            typeArguments,
             _typeMapping?.Type(qualified)
         );
     }
@@ -10067,19 +10106,6 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         return new TypeWithArguments(Tree.RandomId(), jTree.Prefix, Markers.Empty,
             (TypeTree)((dynamic)typeTree).WithPrefix(Space.Empty),
             new JContainer<Expression>(argsPrefix, args, Markers.Empty));
-    }
-
-    private void SkipTo(int position)
-    {
-        if (position > _cursor)
-        {
-            _cursor = position;
-        }
-    }
-
-    private void SkipToken(SyntaxToken token)
-    {
-        _cursor = token.Span.End;
     }
 
     public override J VisitGotoStatement(GotoStatementSyntax node)

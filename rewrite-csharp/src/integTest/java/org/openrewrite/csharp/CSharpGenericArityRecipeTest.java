@@ -210,9 +210,8 @@ class CSharpGenericArityRecipeTest implements RewriteTest {
     }
 
     /**
-     * The parser writes the qualifier of {@code Outer<int>.Inner} as one identifier, {@code Outer<int>}, with no type,
-     * so ChangeType leaves its text, as it does a non-generic {@code Plain.Inner}'s. The nested type's name follows the
-     * outer type, arity and all.
+     * The qualifier of {@code Outer<int>.Inner} is the outer type with its type arguments, so ChangeType renames it as it
+     * does the declaration. The nested type's name follows the outer type, arity and all.
      */
     @Test
     void changeTypeOfGenericOuterTypeMovesItsNestedType() {
@@ -239,7 +238,7 @@ class CSharpGenericArityRecipeTest implements RewriteTest {
                       }
                   }
                   class Foo {
-                      void Test(Outer<int>.Inner inner) {
+                      void Test(Shell<int>.Inner inner) {
                       }
                   }
               }

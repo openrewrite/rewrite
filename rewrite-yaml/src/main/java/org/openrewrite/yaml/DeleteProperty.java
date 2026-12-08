@@ -110,7 +110,9 @@ public class DeleteProperty extends Recipe {
                 if (keyMatcher.matchesGlob(prop)) {
                     e = toBeRemoved(e);
                     if (Boolean.TRUE.equals(coalesce)) {
-                        maybeCoalesceProperties();
+                        if (getAfterVisit().stream().noneMatch(CoalescePropertiesVisitor.class::isInstance)) {
+                            doAfterVisit(new CoalescePropertiesVisitor<>(null, null));
+                        }
                     }
                 } else if (isToBeRemoved(e.getValue())) {
                     // a mapping or sequence emptied of its entries goes with its key

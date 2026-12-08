@@ -33,9 +33,11 @@ import org.openrewrite.javascript.internal.lock.Rejected;
 import org.openrewrite.javascript.internal.lock.SharedError;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -190,6 +192,40 @@ public final class YarnClassicLockRegenerator {
             return String.join("/", Arrays.asList(segments).subList(segments.length - depth, segments.length));
         }
 
+        /**
+         * The inputs of the directory {@code depth} levels above the project's, where yarn runs, without the
+         * project's lock.
+         */
+        Inputs rootedAt(int depth) {
+            String below = relativePath(depth);
+            String[] segments = Objects.requireNonNull(directory).split("/");
+            InputsBuilder rooted = toBuilder().lock(null).cwd("").clearManifests().clearConfigFiles()
+                    .directory(String.join("/", Arrays.asList(segments).subList(0, segments.length - depth)));
+            for (Map.Entry<String, String> manifest : manifests.entrySet()) {
+                String location = ProjectFiles.location(below, manifest.getKey());
+                if (location != null) {
+                    rooted.manifest(location, manifest.getValue());
+                }
+            }
+            for (Map.Entry<String, String> file : configFiles.entrySet()) {
+                String path = ProjectFiles.location(below, file.getKey());
+                if (path != null) {
+                    rooted.configFile(path, file.getValue());
+                }
+            }
+            if (paths != null) {
+                Set<String> rootedPaths = new LinkedHashSet<>();
+                for (String path : paths) {
+                    String location = ProjectFiles.location(below, path);
+                    if (location != null) {
+                        rootedPaths.add(location);
+                    }
+                }
+                rooted.paths(rootedPaths);
+            }
+            return rooted.build();
+        }
+
         // declared so that javadoc, which reads the source before Lombok, finds it
         public static class InputsBuilder {
         }
@@ -283,16 +319,57 @@ public final class YarnClassicLockRegenerator {
 
     /**
      * Where yarn run in the project's directory installs and writes its lock, a {@code --focus} install's too; a walk
-     * that fails, which {@link #regenerate()} reports, stops here.
+     * that fails, which {@link #regenerate()} reports, stops here. findWorkspaceRoot matches the path from the nearest
+     * manifest with workspaces against its patterns as written, which {@code ./webview} does not match, so yarn run
+     * there installs the project alone; resolveWorkspaces at that root globs them without the {@code ./} and installs
+     * the project there too, only when run there.
      */
     public static InstallRoot installRoot(Inputs inputs) {
         try {
             Map<String, @Nullable Object> flags = start(inputs);
-            int workspaceRoot = Config.findWorkspaceRoot(inputs, !Js.truthy(flags.get("strictSemver")));
-            return InstallRoot.at(Math.max(workspaceRoot, 0));
+            boolean looseSemver = !Js.truthy(flags.get("strictSemver"));
+            int workspaceRoot = Config.findWorkspaceRoot(inputs, looseSemver);
+            if (workspaceRoot >= 0) {
+                return InstallRoot.at(workspaceRoot);
+            }
+            int nearest = inputs.getCwd().isEmpty() ? Config.nearestWorkspaceManifest(inputs, looseSemver) : -1;
+            Set<String> listed = nearest > 0 ? workspaces(inputs.rootedAt(nearest)) : null;
+            return listed != null && listed.contains(inputs.relativePath(nearest)) ?
+                    InstallRoot.whenRunAt(nearest) : InstallRoot.HERE;
         } catch (RuntimeException e) {
             return InstallRoot.STOPS_HERE;
         }
+    }
+
+    /**
+     * The workspaces yarn run in the project's directory installs, by location: {@code resolveWorkspaces} of the
+     * manifest there, which globs each pattern without its leading {@code ./}; none where yarn refuses the root's
+     * workspaces, and null where the manifest makes no workspace root.
+     */
+    private static @Nullable Set<String> workspaces(Inputs inputs) {
+        String text = inputs.getManifests().get("");
+        if (text == null || !inputs.getCwd().isEmpty()) {
+            return null;
+        }
+        Object json = Fs.readJson("package.json", text);
+        if (json instanceof Map && !Js.truthy(((Map<?, ?>) json).get("workspaces"))) {
+            return null;
+        }
+        Config config = new Config(inputs, start(inputs));
+        Manifest root = NormalizeManifest.normalizeManifest(Config.manifest(json, "_registry"), "", "", true,
+                config.isLooseSemver(), config.getRelease());
+        if (!Config.isWorkspaceRoot(root, config.getRelease())) {
+            return null;
+        }
+        Set<String> locations = new LinkedHashSet<>();
+        try {
+            for (WorkspaceLayout.Workspace workspace : config.resolveWorkspaces(root).values()) {
+                locations.add(workspace.getLoc());
+            }
+        } catch (MessageError e) {
+            return Collections.emptySet();
+        }
+        return locations;
     }
 
     private Failure failure(RuntimeException e) {

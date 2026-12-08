@@ -1,0 +1,498 @@
+/*
+ * Copyright 2026 the original author or authors.
+ * <p>
+ * Licensed under the Moderne Source Available License (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://docs.moderne.io/licensing/moderne-source-available-license
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.openrewrite.javascript.internal.lock.pnpm;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.javascript.internal.LockFileRegeneration.Kind;
+import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class Pnpm11Test {
+
+    /**
+     * pnpm-workspace.yaml's update.githubActionsServer that is no string, which pnpm reads from 11.17.0
+     * (pnpm/pnpm#13230): ERR_PNPM_INVALID_SETTING; before, ignored.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.16.0", "11.17.0"})
+    void aGithubActionsServerThatIsNoString(String version) {
+        PnpmRecording.assertRecorded("pnpm11/github-actions-server", version);
+    }
+
+    /**
+     * A new exact override of a transitive package whose dependency is locked below a version another package locks:
+     * from 11.18.0 the override is written without resolving, the new version keeping the locked dependency
+     * (pnpm/pnpm#13464); before, resolution moves it to the higher one.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.17.0", "11.18.0"})
+    void aNewExactOverrideKeepsTheLockedDependencies(String version) {
+        PnpmRecording.assertRecorded("pnpm11/fast-override-keeps-locked-deps", version);
+    }
+
+    /**
+     * A new exact override of a transitive package, the registry newer than the lock: the same lock with the override
+     * written without resolving as with resolution.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.17.0", "11.18.0"})
+    void aNewExactOverride(String version) {
+        PnpmRecording.assertRecorded("pnpm11/fast-override-exact", version);
+    }
+
+    /**
+     * A widened range its locked version still satisfies, while another package locks a higher one: from 11.18.0 the
+     * specifier is written beside the locked version (pnpm/pnpm#13477); before, and from 11.22.0, which reuses the
+     * highest locked version as resolution does (pnpm/pnpm#13779), it moves to the higher one.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.17.0", "11.18.0", "11.22.0"})
+    void aWidenedRangeKeepsItsLockedVersion(String version) {
+        PnpmRecording.assertRecorded("pnpm11/fast-range-keeps-locked-version", version);
+    }
+
+    /**
+     * A widened catalog entry its locked version still satisfies, while another package locks a higher one: from
+     * 11.18.0 the catalog is written beside the locked version (pnpm/pnpm#13477); before, resolution moves it to the
+     * higher one.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.17.0", "11.18.0"})
+    void aWidenedCatalogEntryKeepsItsLockedVersion(String version) {
+        PnpmRecording.assertRecorded("pnpm11/fast-catalog-keeps-locked-version", version);
+    }
+
+    /**
+     * An optional peer nobody declares, while the workspace root pins it below the version another project has:
+     * from 11.18.0 it is hoisted at a version the root's specifier admits (pnpm/pnpm#13369); before, at the highest.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.17.0", "11.18.0"})
+    void anOptionalPeerIsBoundedByTheRootsSpecifier(String version) {
+        PnpmRecording.assertRecorded("pnpm11/optional-peer-bounded-by-root", version);
+    }
+
+    /**
+     * A peer the workspace root provides as {@code link:./p}: from 11.18.0 it is hoisted into a project at the linked
+     * package's version (pnpm/pnpm#13387); before, at the {@code link:} path relative to that project, a directory
+     * the inputs cannot tell missing.
+     */
+    @Test
+    void aLinkedRootDependencyIsHoistedByItsVersion() {
+        PnpmRecording.assertRecorded("pnpm11/link-root-dep-hoisted-by-version", "11.18.0");
+    }
+
+    /**
+     * An install through a pnpr server under {@code trustPolicy: no-downgrade}: before 11.18.0
+     * ERR_PNPM_TRUST_POLICY_INCOMPATIBLE_WITH_PNPR.
+     */
+    @Test
+    void aPnprServerRefusesTheTrustPolicyBefore11180() {
+        PnpmRecording.assertRecorded("pnpm11/pnpr-server-trust-policy", "11.17.0");
+    }
+
+    /**
+     * From 11.18.0 the pnpr server resolves under {@code trustPolicy: no-downgrade} (pnpm/pnpm#13279), which no input
+     * says.
+     */
+    @Test
+    void aPnprServerResolvesUnderTheTrustPolicyFrom11180() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/pnpr-server-trust-policy");
+
+        // when
+        Result result = recording.regenerate("11.18.0");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("pnpr server at http://localhost:9");
+    }
+
+    /**
+     * A {@code latest} tag the release age filters out, while a mature version of a higher major is older: from
+     * 11.19.0 the tag moves to the highest mature version at or below it (pnpm/pnpm#13044); before, to the higher
+     * major.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.18.0", "11.19.0"})
+    void anImmatureLatestFallsBackNoHigherThanItself(String version) {
+        PnpmRecording.assertRecorded("pnpm11/latest-fallback-bounded", version);
+    }
+
+    /**
+     * A package published with {@code "bundleDependencies": []}: from 11.19.0 its snapshot has no
+     * {@code bundledDependencies} (pnpm/pnpm#13148); before, {@code bundledDependencies: []}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.18.0", "11.19.0"})
+    void anEmptyBundledDependenciesArray(String version) {
+        PnpmRecording.assertRecorded("pnpm11/empty-bundled-dependencies", version);
+    }
+
+    /**
+     * vite-plugin-vue-devtools beside vue: from 11.19.0 the compatibility database (@yarnpkg/extensions 2.0.7) gives it
+     * vue as a peer; before, 2.0.6 gives it none.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.18.0", "11.19.0"})
+    void theCompatibilityDatabaseOf11190(String version) {
+        PnpmRecording.assertRecorded("pnpm11/compatibility-database-207", version);
+    }
+
+    /**
+     * Two projects depending on each other, one through {@code workspace:../b}, under {@code disallowWorkspaceCycles}:
+     * from 11.19.0 the relative spec is an edge (pnpm/pnpm#13189), so ERR_PNPM_DISALLOW_WORKSPACE_CYCLES; before, no
+     * cycle.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.18.0", "11.19.0"})
+    void aRelativeWorkspaceSpecIsAnEdgeOfTheGraph(String version) {
+        PnpmRecording.assertRecorded("pnpm11/relative-workspace-spec-cycle", version);
+    }
+
+    /**
+     * An injected workspace project locked as {@code link:}, whose peer another project's new dependency makes
+     * diverge: from 11.19.0 the untouched dependency keeps {@code link:} (pnpm/pnpm#13112); before, it becomes a
+     * peer-suffixed {@code file:}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.18.0", "11.19.0"})
+    void anUntargetedInjectedWorkspaceDependencyKeepsItsLink(String version) {
+        PnpmRecording.assertRecorded("pnpm11/injected-workspace-link-kept", version);
+    }
+
+    /**
+     * A dependency from a named registry: from 11.20.0 its dependency path is {@code is-odd@work:1.1.0}
+     * (pnpm/pnpm#13528); before, {@code is-odd@1.1.0}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.19.0", "11.20.0"})
+    void aNamedRegistryPackageIsKeyedByItsRegistry(String version) {
+        PnpmRecording.assertRecorded("pnpm11/named-registry-package-key", version);
+    }
+
+    /**
+     * An aliased dependency from a named registry at another origin than the default one: from 11.20.0 keyed by the
+     * registry, its tarball URL checked against the named registry's; before, against the default one's.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.19.0", "11.20.0"})
+    void aNamedRegistryPackagesTarballIsCheckedAgainstItsRegistry(String version) {
+        PnpmRecording.assertRecorded("pnpm11/named-registry-other-origin", version);
+    }
+
+    /**
+     * A lock written before 11.20.0 with a named registry dependency, installed with another dependency added: from
+     * 11.20.0 the locked entry is keyed by its registry too.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.19.0", "11.20.0"})
+    void aNamedRegistryPackageOfAnOlderLockIsKeyedByItsRegistry(String version) {
+        PnpmRecording.assertRecorded("pnpm11/named-registry-old-lock", version);
+    }
+
+    /**
+     * A named registry called {@code file}: from 11.20.0 ERR_PNPM_RESERVED_NAMED_REGISTRY_NAME; before, taken.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.19.0", "11.20.0"})
+    void aNamedRegistryCalledAfterAReservedPrefix(String version) {
+        PnpmRecording.assertRecorded("pnpm11/named-registry-reserved-alias", version);
+    }
+
+    /**
+     * An env document that pins the release that runs, pnpm and @pnpm/exe, with another packageManagerDependencies
+     * entry beside them: from 11.20.0 resolved again without it (pnpm/pnpm#13599); before, taken as it is.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.19.0", "11.20.0"})
+    void anEnvDocumentWithAnotherPackageManagerEntry(String version) {
+        PnpmRecording.assertRecorded("pnpm11/env-document-extra-entry-" + version, version);
+    }
+
+    /**
+     * A catalog entry moved to an exact version whose dependency another package locks higher: from 11.21.0 the move
+     * is written without resolving, keeping the locked dependency (pnpm/pnpm#13689); before, resolution moves it to the
+     * higher one.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.20.0", "11.21.0"})
+    void anExactCatalogMoveKeepsTheLockedDependencies(String version) {
+        PnpmRecording.assertRecorded("pnpm11/catalog-exact-move-keeps-locked-deps", version);
+    }
+
+    /**
+     * A catalog entry moved to an exact version, the registry newer than the lock: the same lock rewritten without
+     * resolving as with resolution.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.20.0", "11.21.0"})
+    void anExactCatalogMove(String version) {
+        PnpmRecording.assertRecorded("pnpm11/catalog-exact-move", version);
+    }
+
+    /**
+     * A removed dependency beside a widened range another package locks higher: from 11.21.0 both are written without
+     * resolving, the range keeping its locked version (pnpm/pnpm#13698); before, the removal sends both to the
+     * resolver.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.20.0", "11.21.0"})
+    void aRemovedDependencyBesideAWidenedRange(String version) {
+        PnpmRecording.assertRecorded("pnpm11/removed-dependency-and-widened-range", version);
+    }
+
+    /**
+     * A removed dependency, the registry newer than the lock, and one that held the higher version of another's
+     * dependency: the same lock dropped without resolving as with resolution.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.20.0", "11.21.0"})
+    void aRemovedDependency(String version) {
+        PnpmRecording.assertRecorded("pnpm11/removed-dependency", version);
+        PnpmRecording.assertRecorded("pnpm11/removed-dependency-held", version);
+    }
+
+    /**
+     * A custom dist-tag the release age filters out, while a mature version of its major above it is older: from
+     * 11.21.0 the tag moves to the highest mature version at or below it (pnpm/pnpm#13706); before, to the one above.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.20.0", "11.21.0"})
+    void anImmatureCustomTagFallsBackNoHigherThanItself(String version) {
+        PnpmRecording.assertRecorded("pnpm11/custom-tag-fallback-bounded", version);
+    }
+
+    /**
+     * @angular/build: from 11.21.0 pnpm's own compatibility entries give it tslib (pnpm/pnpm#13727); before, nothing.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.20.0", "11.21.0"})
+    void pnpmsOwnCompatibilityEntries(String version) {
+        PnpmRecording.assertRecorded("pnpm11/compatibility-pnpm-entries", version);
+    }
+
+    /**
+     * Settings and patches 11.21.0 records without resolving, the registry newer than the lock: a newly ignored
+     * optional dependency, dedupePeers and autoInstallPeers changed where no peer is, a patch's key changed, and a
+     * widened range beside the project's own ignored optional dependency, each the same lock as with resolution.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.20.0", "11.21.0"})
+    void settingsRecordedWithoutResolving(String version) {
+        PnpmRecording.assertRecorded("pnpm11/ignored-optional-dependency", version);
+        PnpmRecording.assertRecorded("pnpm11/inert-setting-dedupe-peers", version);
+        PnpmRecording.assertRecorded("pnpm11/inert-setting-auto-install-peers", version);
+        PnpmRecording.assertRecorded("pnpm11/patched-dependency-key", version);
+        PnpmRecording.assertRecorded("pnpm11/ignored-own-optional-dependency", version);
+    }
+
+    /**
+     * A new {@code parent>child} override of a transitive package whose dependency is locked below a version another
+     * package locks: from 11.22.0 it is written without resolving, keeping the locked dependency (pnpm/pnpm#13797);
+     * before, resolution moves it to the higher one.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.21.0", "11.22.0"})
+    void aParentScopedOverrideKeepsTheLockedDependencies(String version) {
+        PnpmRecording.assertRecorded("pnpm11/override-parent-keeps-locked-deps", version);
+    }
+
+    /**
+     * An exact override together with a widened range, and an exact catalog move together with a removed dependency:
+     * from 11.22.0 both are composed on one candidate without resolving (pnpm/pnpm#13766, #13804), the moved package
+     * keeping its locked dependency; before, the second kind of change sends both to the resolver.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.21.0", "11.22.0"})
+    void changesOfTwoKindsAreComposed(String version) {
+        PnpmRecording.assertRecorded("pnpm11/override-and-widened-range", version);
+        PnpmRecording.assertRecorded("pnpm11/catalog-move-and-removal", version);
+    }
+
+    /**
+     * A new workspace project whose dependency is locked at two versions: from 11.22.0 its importer is written from the
+     * highest locked version that satisfies it (pnpm/pnpm#13803); before, resolution writes another one.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.21.0", "11.22.0"})
+    void aNewWorkspaceProjectTakesTheLockedVersions(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-project-added", version);
+    }
+
+    /**
+     * A removed workspace project, a dependency moved to devDependencies, an override of a range no locked version
+     * satisfies, and an override leaving a patch unused: the same lock or failure written without resolving as with
+     * resolution.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.21.0", "11.22.0"})
+    void otherChangesTheComposedUpdateAbsorbs(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-project-removed", version);
+        PnpmRecording.assertRecorded("pnpm11/dependency-group-move", version);
+        PnpmRecording.assertRecorded("pnpm11/override-range", version);
+        PnpmRecording.assertRecorded("pnpm11/patch-unused-after-override", version);
+    }
+
+    /**
+     * resolutionMode lowest-direct under the default minimumReleaseAge: from 11.22.0 the lowest mature version
+     * (pnpm/pnpm#13831); before, the highest.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.21.0", "11.22.0"})
+    void lowestDirectUnderTheReleaseAge(String version) {
+        PnpmRecording.assertRecorded("pnpm11/lowest-direct-under-release-age", version);
+    }
+
+    /**
+     * A project whose {@code catalog:} dependency records a version the catalog entry moved past: from 11.22.0 it
+     * re-resolves (pnpm/pnpm#13860); before, the lock is taken as up to date.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.21.0", "11.22.0"})
+    void aProjectTheCatalogEntryMovedPastReResolves(String version) {
+        PnpmRecording.assertRecorded("pnpm11/catalog-entry-moved-past", version);
+    }
+
+    /**
+     * An untargeted injected workspace dependency locked as {@code link:} under {@code dedupeInjectedDeps: false}: from
+     * 11.22.0 it takes the peer-suffixed {@code file:} reference (pnpm/pnpm#13755); 11.19.0 to 11.21.0 keep the link.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.18.0", "11.21.0", "11.22.0"})
+    void anInjectedLinkIsKeptOnlyWhenDedupingInjectedDeps(String version) {
+        PnpmRecording.assertRecorded("pnpm11/injected-link-without-dedupe", version);
+    }
+
+    /**
+     * A deprecation the registry no longer serves, the package re-resolved to the same version by an override edit:
+     * from 11.22.0 the lock keeps it (pnpm/pnpm#13878); before, it drops it.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.21.0", "11.22.0"})
+    void aRecordedDeprecationIsKept(String version) {
+        PnpmRecording.assertRecorded("pnpm11/deprecation-kept", version);
+    }
+
+    /**
+     * A packageExtensions range that is no string: from 11.22.0 ERR_PNPM_INVALID_SETTING when the config is read
+     * (pnpm/pnpm#13856).
+     */
+    @Test
+    void aPackageExtensionsRangeThatIsNoStringIsAnInvalidSetting() {
+        PnpmRecording.assertRecorded("pnpm11/package-extensions-invalid", "11.22.0");
+    }
+
+    /**
+     * Before 11.22.0 such a range reaches the resolution, where pnpm fails as whatever it meets first, which the
+     * engine does not follow.
+     */
+    @Test
+    void aPackageExtensionsRangeThatIsNoStringIsCannotKnowBefore11220() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/package-extensions-invalid");
+
+        // when
+        Result result = recording.regenerate("11.21.0");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("packageExtensions['a@1'].dependencies.b");
+    }
+
+    /**
+     * An override change under an unchanged {@code catalog:} override, the overridden package's dependency locked
+     * below another's: from 11.23.0 the change is written without resolving, keeping the locked dependency
+     * (pnpm/pnpm#13979); before, the catalog override sends it to the resolver.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.22.0", "11.23.0"})
+    void anOverrideChangeUnderACatalogOverrideKeepsTheLockedDependencies(String version) {
+        PnpmRecording.assertRecorded("pnpm11/catalog-override-unchanged", version);
+    }
+
+    /**
+     * {@code minimumReleaseAgeExclude} as a single string, and a bare rule after an exact one: from 11.23.0 the string
+     * is one entry (pnpm/pnpm#13737) and the bare rule exempts every version (pnpm/pnpm#13738); before, the string's
+     * characters are entries and the exact version alone is exempt.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.22.0", "11.23.0"})
+    void releaseAgeExcludes(String version) {
+        PnpmRecording.assertRecorded("pnpm11/release-age-exclude-string", version);
+        PnpmRecording.assertRecorded("pnpm11/release-age-exclude-bare-after-exact", version);
+    }
+
+    /**
+     * A packument whose {@code time} lacks a version it lists: from 11.23.0 the map is dropped and the version picked
+     * (pnpm/pnpm#13750); before, the version without a time is immature.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.22.0", "11.23.0"})
+    void aPartialPublishTimeMapIsDropped(String version) {
+        PnpmRecording.assertRecorded("pnpm11/partial-publish-times", version);
+    }
+
+    /**
+     * A scoped package whose tarball URL encodes the scope slash, from a registry other than npmjs: from 11.23.0 the
+     * URL is kept in the lock (pnpm/pnpm#13541); before, it is taken as canonical and left out.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.22.0", "11.23.0"})
+    void anEncodedScopeSlashIsCanonicalOnlyOnNpmjs(String version) {
+        PnpmRecording.assertRecorded("pnpm11/encoded-scope-slash-tarball", version);
+    }
+
+    /**
+     * A config dependency of the old {@code <version>+<integrity>} form whose packument puts the tarball at another
+     * origin: from 11.23.0 the env document records the packument's URL (pnpm/pnpm#13767); before, the registry's.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.22.0", "11.23.0"})
+    void aMigratedConfigDependencyTakesItsTarballFromThePackument(String version) {
+        PnpmRecording.assertRecorded("pnpm11/migrated-config-dependency", version);
+    }
+
+    /**
+     * {@code virtualStoreType: bogus}, {@code pnpm_config_node_version} below a dependency's engines under
+     * engineStrict, and trustPolicy over a packument without {@code time}: from 11.23.0 ERR_PNPM_INVALID_SETTING
+     * (pnpm/pnpm#13945), ERR_PNPM_UNSUPPORTED_ENGINE (pnpm/pnpm#13874) and a skipped trust check (pnpm/pnpm#14019);
+     * before, a lock, a lock and ERR_PNPM_MISSING_TIME.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.22.0", "11.23.0"})
+    void configurationReadFrom11230(String version) {
+        PnpmRecording.assertRecorded("pnpm11/virtual-store-type-invalid", version);
+        PnpmRecording.assertRecorded("pnpm11/node-version-env", version);
+        PnpmRecording.assertRecorded("pnpm11/trust-policy-without-time", version);
+    }
+
+    /**
+     * An env document missing the @pnpm/exe entry of the release that runs, under devEngines.packageManager with
+     * onFail: error: from 11.23.0 syncEnvLockfile records the release again (pnpm/pnpm#14013); before, the locked pnpm
+     * satisfying the range is enough.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.22.0", "11.23.0"})
+    void anIncompleteEnvDocumentIsRecordedAgain(String version) {
+        PnpmRecording.assertRecorded("pnpm11/env-document-without-exe-" + version, version);
+    }
+}

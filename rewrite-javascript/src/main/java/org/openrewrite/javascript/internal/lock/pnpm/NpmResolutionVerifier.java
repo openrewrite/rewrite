@@ -99,6 +99,12 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
     private final @Nullable Function<String, Object> trustExcludePolicy;
     private final List<String> namedRegistryPrefixes;
 
+    /**
+     * The prefixes with the built-in {@code npmjs} of 11.20.0 where no configured one shadows it, else null.
+     */
+    private final @Nullable List<String> namedRegistryPrefixesWithNpmjs;
+    private final Map<String, String> namedRegistries;
+
     private final Map<String, @Nullable Map<String, @Nullable Object>> abbreviatedMetaCache = new HashMap<>();
     private final Map<String, RuntimeException> abbreviatedMetaErrors = new HashMap<>();
     private final Map<String, Lookup<@Nullable Object>> publishedAtCache = new HashMap<>();
@@ -118,7 +124,11 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
         this.trustExcludePolicy = opts.getTrustPolicyExclude() != null && !opts.getTrustPolicyExclude().isEmpty() ?
                 PackageVersionPolicy.createPackageVersionPolicyOrThrow(opts.getTrustPolicyExclude(),
                         "trustPolicyExclude", opts.getRelease()) : null;
-        this.namedRegistryPrefixes = namedRegistryPrefixes(opts.getNamedRegistries());
+        this.namedRegistryPrefixes = namedRegistryPrefixes(opts.getNamedRegistries(), false);
+        this.namedRegistryPrefixesWithNpmjs = opts.getNamedRegistries() != null &&
+                                              opts.getNamedRegistries().containsKey(NpmResolver.NPMJS_NAMED_REGISTRY) ?
+                null : namedRegistryPrefixes(opts.getNamedRegistries(), true);
+        this.namedRegistries = NpmResolver.normalizeNamedRegistries(opts.getNamedRegistries());
     }
 
     /**
@@ -137,8 +147,12 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
         return minimumReleaseAge != null && minimumReleaseAge != 0 && !minimumReleaseAge.isNaN();
     }
 
-    private static List<String> namedRegistryPrefixes(@Nullable Map<String, @Nullable Object> namedRegistries) {
+    private static List<String> namedRegistryPrefixes(@Nullable Map<String, @Nullable Object> namedRegistries,
+                                                      boolean npmjs) {
         Map<String, @Nullable Object> all = new LinkedHashMap<>(BUILTIN_NAMED_REGISTRIES);
+        if (npmjs) {
+            all.put(NpmResolver.NPMJS_NAMED_REGISTRY, PickPackageFromMeta.NPMJS_REGISTRY);
+        }
         if (namedRegistries != null) {
             for (String key : Js.keys(namedRegistries)) {
                 all.put(key, namedRegistries.get(key));
@@ -165,6 +179,12 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
     @Override
     public Result verify(@Nullable Object resolution, String name, String version,
                          @Nullable String nonSemverVersion) {
+        return verify(resolution, name, version, nonSemverVersion, null);
+    }
+
+    @Override
+    public Result verify(@Nullable Object resolution, String name, String version,
+                         @Nullable String nonSemverVersion, @Nullable String registryName) {
         if (!isNpmRegistryResolution(resolution, opts.getRelease())) {
             return Result.OK;
         }
@@ -194,9 +214,21 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
             return new Result(false, TARBALL_URL_MISMATCH_VIOLATION_CODE,
                     "has a non-string \"tarball\" field, so its URL cannot be verified");
         }
+        String registry;
+        // from 11.20.0 a registry-qualified entry is checked against its named registry, which must be configured
+        // (PnpmRelease#keysANamedRegistryPackageByItsRegistry)
+        if (registryName != null) {
+            String namedRegistry = NpmResolver.namedRegistry(namedRegistries, registryName, release);
+            if (!Js.truthy(namedRegistry)) {
+                return new Result(false, MISSING_NAMED_REGISTRY_VIOLATION_CODE, "was resolved from the named " +
+                        "registry '" + registryName + ":', which is not present in the namedRegistries setting");
+            }
+            registry = namedRegistry;
+        } else {
+            registry = pickRegistryForVersion(name, tarballUrl);
+        }
         if (tarballUrl instanceof String && release.bindsALockedTarballUrlToTheRegistry()) {
-            Result urlViolation = runTarballUrlCheck(pickRegistryForVersion(name, tarballUrl), name, version,
-                    (String) tarballUrl);
+            Result urlViolation = runTarballUrlCheck(registry, name, version, (String) tarballUrl);
             if (urlViolation != null) {
                 return urlViolation;
             }
@@ -207,7 +239,6 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
         if (!ageApplies && !trustApplies) {
             return Result.OK;
         }
-        String registry = pickRegistryForVersion(name, tarballUrl);
         if (ageApplies) {
             Result ageViolation = runAgeCheck(registry, name, version);
             if (ageViolation != null) {
@@ -224,6 +255,7 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
     }
 
     static final String TARBALL_URL_MISMATCH_VIOLATION_CODE = "TARBALL_URL_MISMATCH";
+    static final String MISSING_NAMED_REGISTRY_VIOLATION_CODE = "MISSING_NAMED_REGISTRY";
     static final String MISSING_TARBALL_INTEGRITY_VIOLATION_CODE = "MISSING_TARBALL_INTEGRITY";
 
     // runTarballUrlCheck (11.5.2): the lock's tarball URL is the one the registry's metadata lists for the version
@@ -272,7 +304,11 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
                     uncheckable("minimumReleaseAge", Js.message(e)));
         }
         if (!Js.truthy(published)) {
-            if (opts.isIgnoreMissingTimeField()) {
+            // from 11.23.0 only a packument without time is skipped
+            // (PnpmRelease#scopesTheMissingTimeToleranceToAnUndatedPackument)
+            if (opts.isIgnoreMissingTimeField() && (fetchFullMetaTime(registry, name) == null ||
+                                                    !opts.getRelease()
+                                                            .scopesTheMissingTimeToleranceToAnUndatedPackument())) {
                 return null;
             }
             return new Result(false, MINIMUM_RELEASE_AGE_VIOLATION_CODE,
@@ -310,7 +346,7 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
         }
         try {
             TrustChecks.failIfTrustDowngraded(meta, version, trustExcludePolicy, opts.getTrustPolicyIgnoreAfter(),
-                    opts.getNow(), opts.getRelease());
+                    opts.getNow(), opts.isIgnoreMissingTimeField(), opts.getRelease());
         } catch (PnpmError e) {
             return new Result(false, TRUST_DOWNGRADE_VIOLATION_CODE, e.getMessage());
         }
@@ -392,7 +428,7 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
 
     private @Nullable Object fetchFullMetaTime(String registry, String name) {
         return fullMetaCache.computeIfAbsent(registry + "\0" + name, k -> Lookup.of(() -> {
-            Map<String, @Nullable Object> meta = fetchMetadata(registry, name, true, TIME, Collections.emptySet());
+            Map<String, @Nullable Object> meta = fetchMetadata(registry, name, true, TIME, VERSIONS);
             if (meta == null) {
                 throw new JsError(JsError.ERROR, "Cannot read properties of null (reading 'time')");
             }
@@ -418,11 +454,16 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
             throw new PnpmError("FETCH_404", "GET " + PnpmError.requestUrl(uri, opts.getRelease()) +
                                              ": Not Found - 404");
         }
+        Map<String, @Nullable Object> meta;
         try {
-            return Manifests.parseMembers(text, uri, whole, keysOnly);
+            meta = Manifests.parseMembers(text, uri, whole, keysOnly);
         } catch (PnpmError e) {
             throw new PnpmError("BROKEN_METADATA_JSON", e.getMessage());
         }
+        if (meta != null) {
+            PickPackage.dropIncompletePublishTimes(meta, opts.getRelease());
+        }
+        return meta;
     }
 
     @SuppressWarnings("unchecked")
@@ -442,6 +483,7 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
         if (!(meta instanceof Map)) {
             throw new CannotKnow("what pnpm makes of the document at " + uri + " (JSON, but not an object)");
         }
+        PickPackage.dropIncompletePublishTimes((Map<String, @Nullable Object>) meta, opts.getRelease());
         return (Map<String, @Nullable Object>) meta;
     }
 
@@ -521,7 +563,22 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
         return seconds;
     }
 
+    /**
+     * {@code pickRegistryForVersion}: the named registry whose URL the tarball's starts with, else the package's; from
+     * 11.20.0 the built-in {@code npmjs} among them ({@link PnpmRelease#hasTheNpmjsNamedRegistry}), asked where it
+     * routes the tarball elsewhere.
+     */
     private String pickRegistryForVersion(String name, @Nullable Object tarballUrl) {
+        String registry = pickRegistryForVersion(name, tarballUrl, namedRegistryPrefixes);
+        if (namedRegistryPrefixesWithNpmjs == null) {
+            return registry;
+        }
+        String withNpmjs = pickRegistryForVersion(name, tarballUrl, namedRegistryPrefixesWithNpmjs);
+        return withNpmjs.equals(registry) || !opts.getRelease().hasTheNpmjsNamedRegistry() ? registry : withNpmjs;
+    }
+
+    private String pickRegistryForVersion(String name, @Nullable Object tarballUrl,
+                                          List<String> namedRegistryPrefixes) {
         if (Js.truthy(tarballUrl) && opts.getRelease().bindsALockedTarballUrlToTheRegistry()) {
             // 11.5.2 compares the canonical URLs, scheme and %2f aside
             String normalized = canonicalTarballUrl(Js.string(tarballUrl));

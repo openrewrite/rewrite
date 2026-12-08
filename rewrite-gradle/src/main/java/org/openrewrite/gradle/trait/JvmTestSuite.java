@@ -97,7 +97,7 @@ public class JvmTestSuite implements Trait<Statement> {
             return new JavaIsoVisitor<ExecutionContext>() {
                 @Override
                 public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
-                    J j = new AddDependencyVisitor(resolvedConfiguration, groupId, artifactId, version, classifier, extension, JvmTestSuite.this::isScope, dependencyModifier, isKotlinDsl)
+                    J j = new AddDependencyVisitor(resolvedConfiguration, groupId, artifactId, resolvedVersion, classifier, extension, JvmTestSuite.this::isScope, dependencyModifier, isKotlinDsl)
                             .visit(tree, ctx, getCursor());
 
                     if (j instanceof JavaSourceFile && j != tree) {

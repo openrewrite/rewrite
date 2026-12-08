@@ -1,0 +1,312 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      many-peers:
+        specifier: 1.0.0
+        version: 1.0.0(e5gexapintl2gvb2b7f47rwnkm)
+      other:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  many-peers@1.0.0:
+    resolution: {integrity: sha512-aPSZ3IlIecVKSyKvjBtkl2bgHjQqqKFrkEP9lz0Yvw9Naxy8oVdCgNXzRGP+K8Hwkd2lF53yWbMUnEMIhHprag==}
+    peerDependencies:
+      peer-with-a-long-name-for-suffix-00: 1.0.0
+      peer-with-a-long-name-for-suffix-01: 1.0.0
+      peer-with-a-long-name-for-suffix-02: 1.0.0
+      peer-with-a-long-name-for-suffix-03: 1.0.0
+      peer-with-a-long-name-for-suffix-04: 1.0.0
+      peer-with-a-long-name-for-suffix-05: 1.0.0
+      peer-with-a-long-name-for-suffix-06: 1.0.0
+      peer-with-a-long-name-for-suffix-07: 1.0.0
+      peer-with-a-long-name-for-suffix-08: 1.0.0
+      peer-with-a-long-name-for-suffix-09: 1.0.0
+      peer-with-a-long-name-for-suffix-10: 1.0.0
+      peer-with-a-long-name-for-suffix-11: 1.0.0
+      peer-with-a-long-name-for-suffix-12: 1.0.0
+      peer-with-a-long-name-for-suffix-13: 1.0.0
+      peer-with-a-long-name-for-suffix-14: 1.0.0
+      peer-with-a-long-name-for-suffix-15: 1.0.0
+      peer-with-a-long-name-for-suffix-16: 1.0.0
+      peer-with-a-long-name-for-suffix-17: 1.0.0
+      peer-with-a-long-name-for-suffix-18: 1.0.0
+      peer-with-a-long-name-for-suffix-19: 1.0.0
+      peer-with-a-long-name-for-suffix-20: 1.0.0
+      peer-with-a-long-name-for-suffix-21: 1.0.0
+      peer-with-a-long-name-for-suffix-22: 1.0.0
+      peer-with-a-long-name-for-suffix-23: 1.0.0
+      peer-with-a-long-name-for-suffix-24: 1.0.0
+      peer-with-a-long-name-for-suffix-25: 1.0.0
+      peer-with-a-long-name-for-suffix-26: 1.0.0
+      peer-with-a-long-name-for-suffix-27: 1.0.0
+      peer-with-a-long-name-for-suffix-28: 1.0.0
+      peer-with-a-long-name-for-suffix-29: 1.0.0
+      peer-with-a-long-name-for-suffix-30: 1.0.0
+      peer-with-a-long-name-for-suffix-31: 1.0.0
+      peer-with-a-long-name-for-suffix-32: 1.0.0
+      peer-with-a-long-name-for-suffix-33: 1.0.0
+      peer-with-a-long-name-for-suffix-34: 1.0.0
+      peer-with-a-long-name-for-suffix-35: 1.0.0
+      peer-with-a-long-name-for-suffix-36: 1.0.0
+      peer-with-a-long-name-for-suffix-37: 1.0.0
+      peer-with-a-long-name-for-suffix-38: 1.0.0
+      peer-with-a-long-name-for-suffix-39: 1.0.0
+
+  other@1.0.0:
+    resolution: {integrity: sha512-wOX2brBZd1sUhZ4oD7pMJG63yJhG2A0D+5lfooJf+Cv5OIsEiPBiFdkuSfAqqCDC/kATZr0GL5p7Wihea7Hr9w==}
+
+  peer-with-a-long-name-for-suffix-00@1.0.0:
+    resolution: {integrity: sha512-EavYLEc63OUgT5A14N7xe9c60yvOW3+/2HS9iJnZ3sY4+RLvQcWFqfXNZmV14N7cMODlCzoVuZ4taAtnmalQ6A==}
+
+  peer-with-a-long-name-for-suffix-01@1.0.0:
+    resolution: {integrity: sha512-ebz1w5yFMYyjoPK0gNE3FQFXg+cpo/zbj3jPyryA4YZVjerGfCYXBv5/kBOWWSzU/0HIneHB3UDeiXA2GJcHCQ==}
+
+  peer-with-a-long-name-for-suffix-02@1.0.0:
+    resolution: {integrity: sha512-bDPCXlH1xoBpKPXs+tue/JunIyUL1a8q46j75S6AbT5YBRVz0fD4gP0k/9S9ywVQ94C7E848oTIHKNqz0RmobA==}
+
+  peer-with-a-long-name-for-suffix-03@1.0.0:
+    resolution: {integrity: sha512-CDgUA0ls1wzytdoucfeWxW/O35Snl91C5UKLGSz7sOtezcUXjK8pqeBhlekp8IxP0cejZH/4ECcABX2pTWGjNg==}
+
+  peer-with-a-long-name-for-suffix-04@1.0.0:
+    resolution: {integrity: sha512-Jj0bO5t3I2Fw121CZ5fBFKDXvxZzINnB6KeblXLoTaRHlvVirvShqmyqLnhd6BcZpjV5NkO8R3/Z6PhaR9q48Q==}
+
+  peer-with-a-long-name-for-suffix-05@1.0.0:
+    resolution: {integrity: sha512-7bugAhNcWExk3zE9PVSpIdbwm2DczJBmqYx0dGaReLk+eNuQ6NyhYTPkZQXdYnx/HqxIWzTx+2L6abgXzK8tAA==}
+
+  peer-with-a-long-name-for-suffix-06@1.0.0:
+    resolution: {integrity: sha512-KaPPAJod4fQ+BqCwY7h5EXqtMhwLQYfTUDO8i2vSEFSlm8cxNnHwWoI8edhypFG+EcFp7eaBvbn4BSpH4zAFwg==}
+
+  peer-with-a-long-name-for-suffix-07@1.0.0:
+    resolution: {integrity: sha512-AanloSVtcuMPHHpb4m7KgIHBGltcIejAHDtggvVFFhZQ2wlXV54O0cbtCGBRbpp5icgXcCFnmE7cR/XtIVL/PA==}
+
+  peer-with-a-long-name-for-suffix-08@1.0.0:
+    resolution: {integrity: sha512-1z6rfNl/BS72achVrm2AUOwc/zsMqeXv+eFbUPb7U22Jom3DbLonHVwsfhsCfaOnwm5eMjXcqLrKso9AzmdlSw==}
+
+  peer-with-a-long-name-for-suffix-09@1.0.0:
+    resolution: {integrity: sha512-RDTsK9Sbi8gMx5FmUsofOO5ywCi1R8b3wvNjgV4vqNLpHU4d0w6aPzOf4rVxgke0Zra6vYkTftao5EK/b5OpRA==}
+
+  peer-with-a-long-name-for-suffix-10@1.0.0:
+    resolution: {integrity: sha512-igQL2dCIR0JgePEYGWr+WHmxXVxWNmtcMhXQNGZAlJIv9tSS9PRI8t2CsRP2W8wRisiHzD4Cyu5eWdwfaxkr9g==}
+
+  peer-with-a-long-name-for-suffix-11@1.0.0:
+    resolution: {integrity: sha512-AlNK11jv06IHjHXtdSi7xnmE7NrfrD9SgGbwwNKehBTTeDsh+y6nhQ+kUs+VzADMPS/Uqzxh8Xd17L+NIXwUDA==}
+
+  peer-with-a-long-name-for-suffix-12@1.0.0:
+    resolution: {integrity: sha512-mH7trY0PDW4YgDB+afHjl0oo5knymGqw7njMe9gQsBsl5eqnhLgpiMNO/SU0Xrlf4hFQmSeLef2d7Yr5D4bcww==}
+
+  peer-with-a-long-name-for-suffix-13@1.0.0:
+    resolution: {integrity: sha512-RhXFUv3sg02a4jikGN/PzdMSZUnyj0Hg/Ut+aWBF2P1fPame8EFx5m2ITFEUUJJOtwCsAMQQV247AbZDJbDgew==}
+
+  peer-with-a-long-name-for-suffix-14@1.0.0:
+    resolution: {integrity: sha512-D6rYuMXKFejjErVmbJ6rEc6CcPLi16iOZ/tSuOzX+oxuhgh/eQZvM1V2f1RZ0kqBfsXlqjhVIc9BabJlERVCfg==}
+
+  peer-with-a-long-name-for-suffix-15@1.0.0:
+    resolution: {integrity: sha512-PiNyaUDO1TjthnnalxuqQH+pB41T5WQU3GKkXwRtK4EUoFT7QuClRAIDhsxoIRudo9qyk7hRto7NSR3HEofWZg==}
+
+  peer-with-a-long-name-for-suffix-16@1.0.0:
+    resolution: {integrity: sha512-Q+lNF3KGqEDm+cbaObj2B6f+mWTxk36abHpyyfe8I5Szm0QJnd2ILFeBQxlZeodEf0GOOV5VouUVJbTcNIjFwQ==}
+
+  peer-with-a-long-name-for-suffix-17@1.0.0:
+    resolution: {integrity: sha512-fVdO1/SULYyjWPrUhi4DYSz0zUZ+01hSmJSzYd2Er21/NIFXAq/Qjl60pxhq8PLpYx6z/bQfSorvwS2fuy7h3w==}
+
+  peer-with-a-long-name-for-suffix-18@1.0.0:
+    resolution: {integrity: sha512-tqOEDeB2FjF1mKpb5+nuxn7VF2e5yxleTQaNE4xeH/8EztmItLaafN390qM9z+teR0RefDfNcVQ7oki5MxXKjw==}
+
+  peer-with-a-long-name-for-suffix-19@1.0.0:
+    resolution: {integrity: sha512-r7oJu6wsk14ExBJfR754LASSthxjOEcZxRaxBI72oejpx+zaavugbwo4wOY4t5KFwS/Y9AXBTmkJ4CdACP3j8g==}
+
+  peer-with-a-long-name-for-suffix-20@1.0.0:
+    resolution: {integrity: sha512-dHmvZKqBh+Hls8cFNFWVfOEvSq8/epzcE5RAxjGxqMFV0lG1TmzHQIfPUEt43Gcd1IvybVTZGul76Pkz9giVlA==}
+
+  peer-with-a-long-name-for-suffix-21@1.0.0:
+    resolution: {integrity: sha512-IaXKMAnnHdBsvmVGWgeaqXoUJZCvs6haWP7cw/wjOfnrM1Yu7xtsHRsL+48pXif8/KolP40rQmEE7hcnlj910g==}
+
+  peer-with-a-long-name-for-suffix-22@1.0.0:
+    resolution: {integrity: sha512-QdE/KbtCoS/6ZLtABRShL6hC4oFPQFm9YeZyOB55SO5fed4asbtMQD+/dTwZmYYCXZEN770odhdWIPVeLSl7GQ==}
+
+  peer-with-a-long-name-for-suffix-23@1.0.0:
+    resolution: {integrity: sha512-ajXXGQInoUBDfMXwFuFeRgztmGXbT+s8w84UYjhJ84/eJVROmeZriso/M/Yoddw3EjXGpJa7HM8yMlSCcliqvQ==}
+
+  peer-with-a-long-name-for-suffix-24@1.0.0:
+    resolution: {integrity: sha512-Nw3G7OIVhfNRTbAuTR2YI1Zv8/6JGYP/JCk7NZUSEPJXXFvlxgchYzgfRfEm3udvuXJ2Xix437YgI24kExYG5Q==}
+
+  peer-with-a-long-name-for-suffix-25@1.0.0:
+    resolution: {integrity: sha512-3r66YRYEz51QyRYNZVJDJZed+DEoElE/nmglBF/wmg6K36lBs0+3Q0j7WOYgt8gzkBUPDjDrSwj/9cuOYbnZug==}
+
+  peer-with-a-long-name-for-suffix-26@1.0.0:
+    resolution: {integrity: sha512-aY1fpeoa9ff7/trqLaFWDel+kDQH62iApwZgSAV8gPns+7b7CKVwuhew4bZevRNYMpXbbF7dGtQMAhYwHsSCJQ==}
+
+  peer-with-a-long-name-for-suffix-27@1.0.0:
+    resolution: {integrity: sha512-xQdRCBcuhwVGO8dkeKRt4xU3UiDlRhcm6coFSan/0BLruJGCY4btj/H/3tHFjMimNB26QUh30PGp2Ro3OlVQ9A==}
+
+  peer-with-a-long-name-for-suffix-28@1.0.0:
+    resolution: {integrity: sha512-E1kb3y8xlIFc9kH9DrdtENDxvVXrVTbDdYKcRNH/cUOG91wOCDj0sKqzlNbWztD3TYVqN1GJ62kZ4NvCw7arHw==}
+
+  peer-with-a-long-name-for-suffix-29@1.0.0:
+    resolution: {integrity: sha512-jFk6XZLaaT/phK7v1BpWHF8x4hx1La+XaVCyPKpe6xO7xklfffQgvhh4HdxDzRCAmPC9R5+jwoRI9+lev0ENSQ==}
+
+  peer-with-a-long-name-for-suffix-30@1.0.0:
+    resolution: {integrity: sha512-5Psv0CVVAtCclgsqejg/zx7BRtTVyQo8cfCOjUc1iXJiw0iax28UV8pYXuRtiq2NDpIbAihanDEDWgIOMTsSNA==}
+
+  peer-with-a-long-name-for-suffix-31@1.0.0:
+    resolution: {integrity: sha512-ltmZcGCAxNZfT0HBMut7Uf2uFaOkb909QxioBI6F1kOIYwXtglSsoEcs/Va4xxhh5KJF5DZflsOWzfR0Oz/Lrw==}
+
+  peer-with-a-long-name-for-suffix-32@1.0.0:
+    resolution: {integrity: sha512-IjIxylYHw+4Gjc2TxoVXcS6aIRJVj2m4nWqi7NZeghOVshBaTie84jvtqXYKIMUo3kR/Cilt1sHTuwtbC/EbWQ==}
+
+  peer-with-a-long-name-for-suffix-33@1.0.0:
+    resolution: {integrity: sha512-Ui1jdKOOY1b5nlmZ4yPuGFrkSi3vflfTztqtHUv9RFJpfZ8nEe1OMiELuGX1l+xKZz+lydGZZOtQJCxAfr4NDg==}
+
+  peer-with-a-long-name-for-suffix-34@1.0.0:
+    resolution: {integrity: sha512-wa7TQ2/N+lSSh0LAnhum8XrFIeqAut5k7/FQnneFH8Zfb3qK5F7drqbASNKse7IKYvWaa67IDMcn7FIv73pI2g==}
+
+  peer-with-a-long-name-for-suffix-35@1.0.0:
+    resolution: {integrity: sha512-fU+DXFAuQwzA8mYoHhJL8Awpcu1Xaq0DnibAs33VMLbFoREfKTvIa2dxd5s27xCQoyO1GifkdjyF+M/mBXAv3Q==}
+
+  peer-with-a-long-name-for-suffix-36@1.0.0:
+    resolution: {integrity: sha512-J5EfHTe37AMFXnVuf/9ViGwENflA0mniW4mwP+2Q2Fxf9h8gjCVtHeIU358F+9MyK7Rs63iYea+62njPczvZdQ==}
+
+  peer-with-a-long-name-for-suffix-37@1.0.0:
+    resolution: {integrity: sha512-j6mezHs1QrrgkcfYVDxI3pc19gsJnjVgRoPLy4ek/AX95NQsa4viH24S7IUFyceSs/xG0EGrK8plbD/NOgOD2A==}
+
+  peer-with-a-long-name-for-suffix-38@1.0.0:
+    resolution: {integrity: sha512-tJOjdTWOyv6VzcMeV+RZ8qndSvnlAndZDKVGE1ACbUO8CN2MfBsZqbeqaBGgbiHVBXLsg7E9843kWgTUekirMA==}
+
+  peer-with-a-long-name-for-suffix-39@1.0.0:
+    resolution: {integrity: sha512-imvzdaJXoPd0Z3fyOHIQmYd68iQcoVk9dJ0gPhn/tZPGb4+d+gI8nNTy4kUhFRN7LYhfe7EDcre7X5TgzQlygQ==}
+
+snapshots:
+
+  many-peers@1.0.0(e5gexapintl2gvb2b7f47rwnkm):
+    dependencies:
+      peer-with-a-long-name-for-suffix-00: 1.0.0
+      peer-with-a-long-name-for-suffix-01: 1.0.0
+      peer-with-a-long-name-for-suffix-02: 1.0.0
+      peer-with-a-long-name-for-suffix-03: 1.0.0
+      peer-with-a-long-name-for-suffix-04: 1.0.0
+      peer-with-a-long-name-for-suffix-05: 1.0.0
+      peer-with-a-long-name-for-suffix-06: 1.0.0
+      peer-with-a-long-name-for-suffix-07: 1.0.0
+      peer-with-a-long-name-for-suffix-08: 1.0.0
+      peer-with-a-long-name-for-suffix-09: 1.0.0
+      peer-with-a-long-name-for-suffix-10: 1.0.0
+      peer-with-a-long-name-for-suffix-11: 1.0.0
+      peer-with-a-long-name-for-suffix-12: 1.0.0
+      peer-with-a-long-name-for-suffix-13: 1.0.0
+      peer-with-a-long-name-for-suffix-14: 1.0.0
+      peer-with-a-long-name-for-suffix-15: 1.0.0
+      peer-with-a-long-name-for-suffix-16: 1.0.0
+      peer-with-a-long-name-for-suffix-17: 1.0.0
+      peer-with-a-long-name-for-suffix-18: 1.0.0
+      peer-with-a-long-name-for-suffix-19: 1.0.0
+      peer-with-a-long-name-for-suffix-20: 1.0.0
+      peer-with-a-long-name-for-suffix-21: 1.0.0
+      peer-with-a-long-name-for-suffix-22: 1.0.0
+      peer-with-a-long-name-for-suffix-23: 1.0.0
+      peer-with-a-long-name-for-suffix-24: 1.0.0
+      peer-with-a-long-name-for-suffix-25: 1.0.0
+      peer-with-a-long-name-for-suffix-26: 1.0.0
+      peer-with-a-long-name-for-suffix-27: 1.0.0
+      peer-with-a-long-name-for-suffix-28: 1.0.0
+      peer-with-a-long-name-for-suffix-29: 1.0.0
+      peer-with-a-long-name-for-suffix-30: 1.0.0
+      peer-with-a-long-name-for-suffix-31: 1.0.0
+      peer-with-a-long-name-for-suffix-32: 1.0.0
+      peer-with-a-long-name-for-suffix-33: 1.0.0
+      peer-with-a-long-name-for-suffix-34: 1.0.0
+      peer-with-a-long-name-for-suffix-35: 1.0.0
+      peer-with-a-long-name-for-suffix-36: 1.0.0
+      peer-with-a-long-name-for-suffix-37: 1.0.0
+      peer-with-a-long-name-for-suffix-38: 1.0.0
+      peer-with-a-long-name-for-suffix-39: 1.0.0
+
+  other@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-00@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-01@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-02@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-03@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-04@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-05@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-06@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-07@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-08@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-09@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-10@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-11@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-12@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-13@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-14@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-15@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-16@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-17@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-18@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-19@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-20@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-21@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-22@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-23@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-24@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-25@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-26@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-27@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-28@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-29@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-30@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-31@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-32@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-33@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-34@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-35@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-36@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-37@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-38@1.0.0: {}
+
+  peer-with-a-long-name-for-suffix-39@1.0.0: {}

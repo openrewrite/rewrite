@@ -792,7 +792,7 @@ public static class NuGetResolver
                 return null;
             }
 
-            var dgSpec = WithoutUnresolvedPlatforms(DependencyGraphSpec.Load(outputPath));
+            var dgSpec = WithoutUnreadableFrameworks(WithoutUnresolvedPlatforms(DependencyGraphSpec.Load(outputPath)));
             return netCoreAppMaximum == null ? dgSpec : WithoutFrameworksNewerThan(dgSpec, netCoreAppMaximum);
         }
         catch (Exception ex)
@@ -820,6 +820,9 @@ public static class NuGetResolver
                 DisableInProcNode = false,
                 EnableNodeReuse = false,
                 MaxNodeCount = 1,
+                // Each build starts an in-proc node on a thread of its own, which by default waits for a next build
+                // that never reuses it. Every restore graph left a thread behind, until Linux refused the process one.
+                ShutdownInProcNodeOnBuildFinish = true,
                 Loggers = new Microsoft.Build.Framework.ILogger[] { buildLogger },
             };
             var requestData = new BuildRequestData(
@@ -918,6 +921,24 @@ public static class NuGetResolver
         return dgSpec;
     }
 
+    /// <summary>
+    /// Leaves out the target frameworks NuGet can't read, as a test fixture's <c>unknown</c> or a template's
+    /// <c>${CSHARP_APPLICATION_VERSION}</c> that its own build fills in. Restore refuses a graph holding one, and with
+    /// it every other project of the graph.
+    /// </summary>
+    private static DependencyGraphSpec WithoutUnreadableFrameworks(DependencyGraphSpec dgSpec)
+    {
+        foreach (var spec in dgSpec.Projects)
+        {
+            var unreadable = spec.TargetFrameworks.Where(tf => tf.FrameworkName.IsUnsupported).ToList();
+            RemoveTargetFrameworks(spec, unreadable);
+            if (unreadable.Count > 0)
+                Log.Debug("NuGetResolver: not restoring {Frameworks} of {Project}: NuGet does not read them as frameworks",
+                    string.Join(", ", unreadable.Select(f => f.TargetAlias)), spec.FilePath);
+        }
+        return dgSpec;
+    }
+
 
     #endregion
 
@@ -969,6 +990,7 @@ public static class NuGetResolver
             .Select(p => Path.GetDirectoryName(p.RestoreMetadata?.ProjectPath ?? p.FilePath))
             .FirstOrDefault(d => d != null) ?? Directory.GetCurrentDirectory();
         var settings = LoadSettings(settingsRoot!);
+        LeaveOutUnreadableSources(restorable, settings);
 
         using var cacheContext = new SourceCacheContext { IgnoreFailedSources = true };
         var providerCache = new RestoreCommandProvidersCache();
@@ -1020,6 +1042,27 @@ public static class NuGetResolver
 
         Log.Debug("NuGetResolver: restored {Count} projects ({NoOp} up to date)", results.Count, noOpCount);
         return lockFiles;
+    }
+
+    /// <summary>
+    /// Leaves out of the restore the local package sources a nuget.config marks <c>protocolVersion="3"</c>, as one named
+    /// by a variable only the repository's own build sets, like Azure-Sentinel's <c>%VEEAM_NUGET_FEED%</c>. NuGet asks
+    /// such a source for a V3 service index, which only an HTTP source has, and the exception stops the restore of every
+    /// project. A package that only such a source has goes unresolved, as one that only an unreachable feed has does.
+    /// The protocol version comes from the settings, as NuGet takes it: the graph names each source by its path alone.
+    /// </summary>
+    private static void LeaveOutUnreadableSources(DependencyGraphSpec dgSpec, ISettings settings)
+    {
+        var unreadable = new PackageSourceProvider(settings).LoadPackageSources()
+            .Where(s => !s.IsHttp && s.ProtocolVersion == 3)
+            .Select(s => s.Source)
+            .ToHashSet(StringComparer.Ordinal);
+        if (unreadable.Count == 0)
+            return;
+        foreach (var metadata in dgSpec.Projects.Select(p => p.RestoreMetadata).OfType<ProjectRestoreMetadata>())
+            metadata.Sources = metadata.Sources.Where(s => !unreadable.Contains(s.Source)).ToList();
+        Log.Debug("NuGetResolver: not restoring from {Sources}: NuGet asks a local source marked protocolVersion 3 for a service index",
+            string.Join(", ", unreadable));
     }
 
     #endregion

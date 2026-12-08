@@ -1753,6 +1753,51 @@ class CSharpPrinterParityTest {
         }
         """,
 
+      "accessorSpaceBeforeSemicolon", """
+        class Accessors
+        {
+            int _value;
+            int[] _values = new int[2];
+            Action _handler;
+
+            int Property
+            {
+                get => _value
+                    ;
+                set => _value = value /* set */ ;
+            }
+
+            int InitOnly
+            {
+                get => _value ;
+                init => _value = value
+                    // init
+                    ;
+            }
+
+            int this[int i]
+            {
+                get => _values[i]
+                    ;
+                set => _values[i] = value ;
+            }
+
+            int this[long i]
+            {
+                get => _values[i] /* get */ ;
+                init => _values[i] = value
+                    ;
+            }
+
+            event Action Changed
+            {
+                add => _handler += value
+                    ;
+                remove => _handler -= value /* remove */ ;
+            }
+        }
+        """,
+
       "crlf", STATEMENTS.replace("\n", "\r\n"),
 
       "tabs", STATEMENTS.replace("    ", "\t"),
@@ -1900,6 +1945,30 @@ class CSharpPrinterParityTest {
         #endif
                     3);
             }
+        }
+        """,
+
+      "beforeAccessorSemicolon", """
+        public class Ambient
+        {
+            private static Ambient? _current;
+            private static Ambient? _fallback;
+
+            public Ambient? Test => _current;
+
+            public static Ambient? Current
+            {
+                get => _current?.Test
+        #if NET
+                    ?? Fallback()
+        #endif
+                    ;
+                internal set => _current = value;
+            }
+
+        #if NET
+            private static Ambient? Fallback() => _fallback;
+        #endif
         }
         """,
 

@@ -26,9 +26,11 @@ import org.openrewrite.javascript.semver.NodeSemver;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -44,6 +46,8 @@ final class NpmResolver {
     private static final Pattern SEMVER_RANGE = Pattern.compile(
             "\\s*((\\|\\||-)|(((?:(?:~?[<>]?)|\\^?)=?)\\s*(v)?([0-9]+)(\\.(x|\\*|[0-9]+))?(\\.(x|\\*|[0-9]+))?" +
             "(([-+])([a-zA-Z0-9.-]+))?))\\s*");
+
+    static final String NPMJS_NAMED_REGISTRY = "npmjs";
 
     private final RegistryMetadata registry;
     private final Map<String, String> registries;
@@ -95,14 +99,35 @@ final class NpmResolver {
     }
 
     /**
-     * {@code mergeNamedRegistries}: the built-in {@code gh} alias under the configured ones, each an http(s) URL.
+     * {@code mergeNamedRegistries}: the built-in {@code gh} alias under the configured ones, each an http(s) URL; the
+     * built-in {@code npmjs} of 11.20.0 is {@link #namedRegistry}'s.
      */
     static Map<String, String> mergeNamedRegistries(@Nullable Map<String, @Nullable Object> userDefined) {
+        return mergeNamedRegistries(userDefined, PnpmRelease.PORTED);
+    }
+
+    /**
+     * {@link #mergeNamedRegistries(Map)} as {@code release} merges: from 11.20.0 an alias that is a reserved version
+     * prefix or not well formed is {@code ERR_PNPM_RESERVED_NAMED_REGISTRY_NAME}
+     * ({@link PnpmRelease#rejectsAReservedNamedRegistryName}).
+     */
+    static Map<String, String> mergeNamedRegistries(@Nullable Map<String, @Nullable Object> userDefined,
+                                                    PnpmRelease release) {
         Map<String, String> merged = new LinkedHashMap<>(PickPackageFromMeta.BUILTIN_NAMED_REGISTRIES);
         if (userDefined == null) {
             return merged;
         }
         for (String alias : Js.keys(userDefined)) {
+            boolean reserved = DepPath.RESERVED_VERSION_PREFIXES.contains(alias);
+            if ((reserved || !DepPath.isWellFormedRegistryName(alias)) &&
+                release.rejectsAReservedNamedRegistryName()) {
+                throw new PnpmError("RESERVED_NAMED_REGISTRY_NAME", reserved ?
+                        "'" + alias + "' cannot be used as a named registry alias: it is a reserved dependency " +
+                        "specifier prefix." :
+                        "'" + alias + "' cannot be used as a named registry alias: aliases must start with a letter " +
+                        "and contain only letters, digits, \".\", \"_\", and \"-\".",
+                        "Rename the entry in the namedRegistries setting.");
+            }
             Object url = userDefined.get(alias);
             if (!(url instanceof String) || !isValidHttpUrl((String) url)) {
                 throw new PnpmError("INVALID_NAMED_REGISTRY_URL", "The named registry alias '" + alias +
@@ -112,6 +137,20 @@ final class NpmResolver {
             merged.put(alias, (String) url);
         }
         return merged;
+    }
+
+    /**
+     * {@code normalizeNamedRegistries} (11.20.0): {@code gh} under the configured named registries, as they are; the
+     * built-in {@code npmjs} is {@link #namedRegistry}'s.
+     */
+    static Map<String, String> normalizeNamedRegistries(@Nullable Map<String, @Nullable Object> userDefined) {
+        Map<String, String> normalized = new LinkedHashMap<>(PickPackageFromMeta.BUILTIN_NAMED_REGISTRIES);
+        if (userDefined != null) {
+            for (String alias : Js.keys(userDefined)) {
+                normalized.put(alias, Js.string(userDefined.get(alias)));
+            }
+        }
+        return normalized;
     }
 
     private static boolean isValidHttpUrl(String url) {
@@ -223,7 +262,7 @@ final class NpmResolver {
         }
         if ("no-downgrade".equals(opts.trustPolicy)) {
             TrustChecks.failIfTrustDowngraded(meta, Js.string(pickedPackage.get("version")), opts.trustPolicyExclude,
-                    opts.trustPolicyIgnoreAfter, now, release);
+                    opts.trustPolicyIgnoreAfter, now, ignoreMissingTimeField, release);
         }
         String pickedName = Js.string(pickedPackage.get("name"));
         String pickedVersion = Js.string(pickedPackage.get("version"));
@@ -402,12 +441,12 @@ final class NpmResolver {
         }
         PickPackageFromMeta.NamedRegistryPackageSpec spec =
                 PickPackageFromMeta.parseNamedRegistrySpecifierToRegistryPackageSpec(
-                        wantedDependency.getBareSpecifier(), namedRegistries.keySet(), wantedDependency.getAlias(),
-                        opts.defaultTag == null ? "latest" : opts.defaultTag, release);
+                        wantedDependency.getBareSpecifier(), knownNamedRegistries(wantedDependency.getBareSpecifier()),
+                        wantedDependency.getAlias(), opts.defaultTag == null ? "latest" : opts.defaultTag, release);
         if (spec == null) {
             return null;
         }
-        String registryUrl = namedRegistries.get(spec.getRegistryName());
+        String registryUrl = namedRegistry(spec.getRegistryName());
         if (!Js.truthy(registryUrl)) {
             return null;
         }
@@ -419,7 +458,39 @@ final class NpmResolver {
         }
         picked.resolvedVia = "named-registry";
         picked.alias = spec.getSpec().getName();
+        if (release.keysANamedRegistryPackageByItsRegistry()) {
+            picked.id = Js.string(picked.manifest == null ? null : picked.manifest.get("name")) + "@" +
+                        spec.getRegistryName() + ":" + versionOf(picked);
+        }
         return picked;
+    }
+
+    // the aliases a named registry spec may name: from 11.20.0 the built-in npmjs too, asked only of a spec naming it
+    private Set<String> knownNamedRegistries(String bareSpecifier) {
+        if (!namedRegistries.containsKey(NPMJS_NAMED_REGISTRY) &&
+            bareSpecifier.startsWith(NPMJS_NAMED_REGISTRY + ":") && release.hasTheNpmjsNamedRegistry()) {
+            Set<String> known = new LinkedHashSet<>(namedRegistries.keySet());
+            known.add(NPMJS_NAMED_REGISTRY);
+            return known;
+        }
+        return namedRegistries.keySet();
+    }
+
+    /**
+     * The URL of a named registry: a configured one or {@code gh}, and from 11.20.0 {@code npmjs}
+     * ({@link PnpmRelease#hasTheNpmjsNamedRegistry}).
+     */
+    @Nullable
+    String namedRegistry(String alias) {
+        return namedRegistry(namedRegistries, alias, release);
+    }
+
+    static @Nullable String namedRegistry(Map<String, String> namedRegistries, String alias, PnpmRelease release) {
+        String url = namedRegistries.get(alias);
+        if (url == null && NPMJS_NAMED_REGISTRY.equals(alias) && release.hasTheNpmjsNamedRegistry()) {
+            return PickPackageFromMeta.NPMJS_REGISTRY;
+        }
+        return url;
     }
 
     private static String versionOf(ResolveResult picked) {

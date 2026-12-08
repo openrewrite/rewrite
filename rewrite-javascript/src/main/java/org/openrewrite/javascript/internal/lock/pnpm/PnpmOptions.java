@@ -111,7 +111,7 @@ public final class PnpmOptions {
         } else {
             // pnpm 11's typed environment follows the workspace. Invalid values are ignored.
             Map<String, @Nullable Object> fromEnv = new LinkedHashMap<>();
-            for (ConfigPair pair : parseEnvVars(ENV_TYPES, transportEnvironment, release)) {
+            for (ConfigPair pair : parseEnvVars(envTypes(release), transportEnvironment, release)) {
                 if (!NETWORK_SETTINGS.contains(kebabCase(pair.key)) || pair.value == Js.UNDEFINED) {
                     continue;
                 }
@@ -458,7 +458,7 @@ public final class PnpmOptions {
         }
 
         Map<String, String> fromEnv = new LinkedHashMap<>();
-        for (ConfigPair pair : parseEnvVars(ENV_TYPES, env, release)) {
+        for (ConfigPair pair : parseEnvVars(envTypes(release), env, release)) {
             if (pair.value == Js.UNDEFINED ||
                 "fetchTimeout".equals(pair.key) && release.readsSettingsFromNpmrc()) {
                 continue;
@@ -815,6 +815,10 @@ public final class PnpmOptions {
         if (!(packageManager instanceof String)) {
             throw new CannotKnow("what pnpm makes of packageManager (" + Js.typeOf(packageManager) +
                                  ", where pnpm reads a string)");
+        }
+        if (!((String) packageManager).contains("@") && release.parsesThePackageManagerInGetConfig() &&
+            !release.readsAPackageManagerWithoutAVersion()) {
+            throw new JsError(JsError.ERROR, "Cannot read properties of undefined (reading 'includes')");
         }
         // from 11.8.0 split at the first @ after a scope's, everything after it the reference
         // (PnpmRelease#splitsThePackageManagerAtItsVersionsAt); before, at each @
@@ -1544,9 +1548,13 @@ public final class PnpmOptions {
         }
     }
 
-    // the types config/reader parses the environment with: all but those whose schema its parser cannot read
-    private static final Function<String, @Nullable Object> ENV_TYPES = key ->
-            Arrays.asList("init-version", "node-version", "umask").contains(key) ? null : ConfigTypes.TYPES.get(key);
+    // the types config/reader parses the environment with: all but init-version and umask, and before 11.23.0
+    // node-version (PnpmRelease#readsTheNodeVersionFromTheEnvironment)
+    private static Function<String, @Nullable Object> envTypes(PnpmRelease release) {
+        return key -> "init-version".equals(key) || "umask".equals(key) ||
+                      "node-version".equals(key) && !release.readsTheNodeVersionFromTheEnvironment() ? null :
+                ConfigTypes.TYPES.get(key);
+    }
 
     /**
      * src/env.ts {@code parseEnvVars}: the {@code pnpm_config_} variables by camelCase key, {@link Js#UNDEFINED}
@@ -1789,20 +1797,54 @@ public final class PnpmOptions {
                 settings.put("overrides", replaced);
             }
         }
+        Object packageExtensions = settings.get("packageExtensions");
+        if (packageExtensions != null && packageExtensions != Js.UNDEFINED) {
+            try {
+                assertValidPackageExtensions(packageExtensions);
+            } catch (PnpmError e) {
+                // before 11.22.0 such a value reaches the resolution, where it fails as whatever it meets first
+                if (!release.validatesThePackageExtensionsSetting()) {
+                    throw new CannotKnow("what pnpm " + release + " makes of packageExtensions that are no objects " +
+                                         "of strings (" + e.getMessage() + ")");
+                }
+                throw e;
+            }
+        }
         if ((pnpmSettings.containsKey("update") || pnpmSettings.containsKey("audit")) &&
             release.translatesTheUpdateAndAuditSettings()) {
-            translateUpdateSettings(pnpmSettings, settings);
+            translateUpdateSettings(pnpmSettings, settings, release);
             translateAuditSettings(pnpmSettings, settings);
+        }
+        if (pnpmSettings.containsKey("virtualStoreType") && release.readsTheVirtualStoreType()) {
+            translateVirtualStoreType(pnpmSettings, settings);
         }
         return settings;
     }
 
-    private static final List<String> AUDIT_LEVELS = Arrays.asList("info", "low", "moderate", "high", "critical");
+    private static final List<String> VIRTUAL_STORE_TYPES = Arrays.asList("global", "project");
+
+    // translateVirtualStoreType (11.23.0): virtualStoreType read into enableGlobalVirtualStore, never itself
+    private static void translateVirtualStoreType(Map<String, @Nullable Object> pnpmSettings,
+                                                  Map<String, @Nullable Object> settings) {
+        settings.remove("virtualStoreType");
+        Object virtualStoreType = pnpmSettings.get("virtualStoreType");
+        if (virtualStoreType == null || virtualStoreType == Js.UNDEFINED) {
+            return;
+        }
+        if (!VIRTUAL_STORE_TYPES.contains(virtualStoreType)) {
+            throw new PnpmError("INVALID_SETTING", "The \"virtualStoreType\" setting should be one of " +
+                                                   String.join(", ", VIRTUAL_STORE_TYPES) + ", but got " +
+                                                   Js.jsonStringify(virtualStoreType));
+        }
+        settings.put("enableGlobalVirtualStore", "global".equals(virtualStoreType));
+    }
+
+        private static final List<String> AUDIT_LEVELS = Arrays.asList("info", "low", "moderate", "high", "critical");
 
     // translateUpdateSettings (11.16.0): the update setting is an object, read into updateConfig, never update itself
     @SuppressWarnings("unchecked")
     private static void translateUpdateSettings(Map<String, @Nullable Object> pnpmSettings,
-                                                Map<String, @Nullable Object> settings) {
+                                                Map<String, @Nullable Object> settings, PnpmRelease release) {
         settings.remove("update");
         Object update = pnpmSettings.get("update");
         if (update == null || update == Js.UNDEFINED) {
@@ -1822,6 +1864,10 @@ public final class PnpmOptions {
         if (updateSetting.get("githubActions") != null) {
             assertBoolean(updateSetting.get("githubActions"), "update.githubActions");
             updateConfig.put("githubActions", updateSetting.get("githubActions"));
+        }
+        if (updateSetting.get("githubActionsServer") != null && release.readsTheGithubActionsServerSetting()) {
+            assertString(updateSetting.get("githubActionsServer"), "update.githubActionsServer");
+            updateConfig.put("githubActionsServer", updateSetting.get("githubActionsServer"));
         }
         settings.put("updateConfig", updateConfig);
     }
@@ -1856,6 +1902,49 @@ public final class PnpmOptions {
         }
     }
 
+    private static final String[] PACKAGE_EXTENSION_DEPENDENCY_FIELDS = {"dependencies", "optionalDependencies",
+            "peerDependencies"};
+
+    // assertValidPackageExtensions (11.22.0): each extension an object of dependency objects of strings, and of
+    // peerDependenciesMeta objects whose optional is a boolean; a null field counts as absent
+    @SuppressWarnings("unchecked")
+    private static void assertValidPackageExtensions(Object packageExtensions) {
+        assertObjectSetting(packageExtensions, "packageExtensions");
+        Map<String, @Nullable Object> extensions = (Map<String, @Nullable Object>) packageExtensions;
+        for (String selector : Js.keys(extensions)) {
+            String extensionPath = "packageExtensions['" + selector + "']";
+            Object extension = extensions.get(selector);
+            assertObjectSetting(extension, extensionPath);
+            Map<String, @Nullable Object> extensionFields = (Map<String, @Nullable Object>) extension;
+            for (String field : PACKAGE_EXTENSION_DEPENDENCY_FIELDS) {
+                Object deps = extensionFields.get(field);
+                if (deps == null || deps == Js.UNDEFINED) {
+                    continue;
+                }
+                assertObjectSetting(deps, extensionPath + "." + field);
+                for (String depName : Js.keys((Map<String, @Nullable Object>) deps)) {
+                    assertString(((Map<String, @Nullable Object>) deps).get(depName),
+                            extensionPath + "." + field + "." + depName);
+                }
+            }
+            Object peerDependenciesMeta = extensionFields.get("peerDependenciesMeta");
+            if (peerDependenciesMeta == null || peerDependenciesMeta == Js.UNDEFINED) {
+                continue;
+            }
+            assertObjectSetting(peerDependenciesMeta, extensionPath + ".peerDependenciesMeta");
+            for (String depName : Js.keys((Map<String, @Nullable Object>) peerDependenciesMeta)) {
+                String metaPath = extensionPath + ".peerDependenciesMeta." + depName;
+                Object meta = ((Map<String, @Nullable Object>) peerDependenciesMeta).get(depName);
+                assertObjectSetting(meta, metaPath);
+                Object optional = ((Map<String, @Nullable Object>) meta).get("optional");
+                if (optional == null || optional == Js.UNDEFINED) {
+                    continue;
+                }
+                assertBoolean(optional, metaPath + ".optional");
+            }
+        }
+    }
+
     private static void assertStringArray(@Nullable Object value, String settingName) {
         boolean strings = value instanceof List;
         if (strings) {
@@ -1872,6 +1961,13 @@ public final class PnpmOptions {
     private static void assertBoolean(@Nullable Object value, String settingName) {
         if (!(value instanceof Boolean)) {
             throw new PnpmError("INVALID_SETTING", "The \"" + settingName + "\" setting should be a boolean, but " +
+                                                   "got " + renderReceivedType(value));
+        }
+    }
+
+    private static void assertString(@Nullable Object value, String settingName) {
+        if (!(value instanceof String)) {
+            throw new PnpmError("INVALID_SETTING", "The \"" + settingName + "\" setting should be a string, but " +
                                                    "got " + renderReceivedType(value));
         }
     }
@@ -2172,6 +2268,20 @@ public final class PnpmOptions {
     @Nullable
     List<String> getStrings(String name) {
         return strings(config.get(name), name);
+    }
+
+    /**
+     * {@code minimumReleaseAgeExclude} or {@code trustPolicyExclude} as createPackageVersionPolicy reads it: from
+     * 11.23.0 a single string is one entry ({@link PnpmRelease#readsASingleStringExcludeAsOneEntry}); before, its
+     * characters are.
+     */
+    @Nullable
+    List<String> getVersionPolicyPatterns(String name) {
+        Object value = config.get(name);
+        if (value instanceof String && release.readsASingleStringExcludeAsOneEntry()) {
+            return Collections.singletonList((String) value);
+        }
+        return strings(value, name);
     }
 
     private static @Nullable List<String> strings(@Nullable Object value, String name) {
