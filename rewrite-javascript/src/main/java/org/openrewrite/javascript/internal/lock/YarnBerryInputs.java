@@ -22,6 +22,7 @@ import org.openrewrite.javascript.internal.lock.berry.Configuration;
 import org.openrewrite.javascript.internal.lock.berry.YarnBerryLockRegenerator;
 import org.openrewrite.javascript.internal.lock.berry.YarnBerryLockRegenerator.Inputs;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
+import org.openrewrite.javascript.internal.registry.RegistryTransport;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 
 import java.util.LinkedHashMap;
@@ -74,9 +75,7 @@ final class YarnBerryInputs implements Port {
     @Override
     public Result regenerate(LockDirectory dir, HostInputs host, NpmRegistryClient client) {
         return new YarnBerryLockRegenerator(from(dir, host), new HostRegistrySource(host.transport(), client,
-                NetworkPolicy.environment(host.getSystem(),
-                        "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR")))
-                .regenerate();
+                RegistryTransport::yarnBerry)).regenerate();
     }
 
     /**
@@ -87,25 +86,13 @@ final class YarnBerryInputs implements Port {
     static Inputs from(LockDirectory dir, HostInputs host) {
         return project(dir, host).toBuilder()
                 .env(host.getEnvironment().process())
-                .networkEnvironment(networkEnvironment(host))
+                .networkEnvironment(RegistryTransport.environment(host.getSystem(), "yarn_http_proxy",
+                        "yarn_https_proxy", "yarn_https_ca_file_path", "yarn_https_cert_file_path",
+                        "yarn_https_key_file_path", "yarn_enable_network", "yarn_enable_offline_mode",
+                        "yarn_enable_strict_ssl", "yarn_http_timeout"))
                 .homeFile(DEFAULT_RC_FILENAME, host.userYarnrc())
                 .release(host.packageManagerVersion(PackageManager.YarnBerry))
                 .build();
-    }
-
-    private static Map<String, String> networkEnvironment(HostInputs host) {
-        String[] names = {"YARN_HTTP_PROXY", "YARN_HTTPS_PROXY", "YARN_HTTPS_CA_FILE_PATH",
-                "YARN_HTTPS_CERT_FILE_PATH", "YARN_HTTPS_KEY_FILE_PATH", "YARN_ENABLE_NETWORK",
-                "YARN_ENABLE_OFFLINE_MODE", "YARN_ENABLE_STRICT_SSL", "YARN_HTTP_TIMEOUT"};
-        Map<String, String> values = NetworkPolicy.environment(host.getSystem(), names);
-        for (String name : names) {
-            String lower = name.toLowerCase(java.util.Locale.ROOT);
-            String value = host.getSystem().getenv(lower);
-            if (value != null) {
-                values.put(lower, value);
-            }
-        }
-        return values;
     }
 
     private static Inputs project(LockDirectory dir, HostInputs host) {

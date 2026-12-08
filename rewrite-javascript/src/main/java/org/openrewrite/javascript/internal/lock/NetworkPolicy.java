@@ -15,8 +15,6 @@
  */
 package org.openrewrite.javascript.internal.lock;
 
-import org.openrewrite.javascript.internal.registry.Environment;
-
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -37,18 +35,6 @@ public final class NetworkPolicy {
                                      ", which this registry adapter cannot safely apply");
             }
         }
-    }
-
-    /** Capture only named host settings, without copying credentials or changing the host environment. */
-    static Map<String, String> environment(Environment environment, String... names) {
-        Map<String, String> settings = new LinkedHashMap<>();
-        for (String name : names) {
-            String value = environment.getenv(name);
-            if (value != null && !value.isEmpty()) {
-                settings.put(name, value);
-            }
-        }
-        return settings;
     }
 
     /** Defaults such as strict SSL must be normalized by the manager before this boundary. */
