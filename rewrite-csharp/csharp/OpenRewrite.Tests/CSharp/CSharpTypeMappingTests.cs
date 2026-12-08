@@ -82,6 +82,28 @@ public class CSharpTypeMappingTests : RewriteTest
     }
 
     [Fact]
+    public async Task DynamicIsObject()
+    {
+        var cu = await ParseWithSemanticModelAsync("""
+            class Test
+            {
+                void M(dynamic value)
+                {
+                    System.Collections.Generic.List<dynamic> list = null;
+                }
+            }
+            """);
+
+        var value = Assert.IsType<JavaType.Variable>(FindVariableDeclaration(cu, "value")!.Variables[0].Element.Type);
+        Assert.Equal("System.Object", TypeUtils.GetFullyQualifiedName(value.Type));
+        var method = Assert.IsType<JavaType.Method>(value.Owner);
+        Assert.Equal("System.Object", TypeUtils.GetFullyQualifiedName(Assert.Single(method.ParameterTypes)));
+        var list = Assert.IsType<JavaType.Parameterized>(
+            Assert.IsType<JavaType.Variable>(FindVariableDeclaration(cu, "list")!.Variables[0].Element.Type).Type);
+        Assert.Equal("System.Object", TypeUtils.GetFullyQualifiedName(Assert.Single(list.TypeParameters)));
+    }
+
+    [Fact]
     public async Task GenericTypesAreNamedWithTheirArity()
     {
         var cu = await ParseWithSemanticModelAsync("""
