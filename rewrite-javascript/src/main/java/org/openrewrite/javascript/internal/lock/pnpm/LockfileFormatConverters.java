@@ -56,8 +56,12 @@ final class LockfileFormatConverters {
         }
     }
 
-    @SuppressWarnings("unchecked")
     static Map<String, @Nullable Object> convertToLockfileFile(LockfileObject lockfile) {
+        return convertToLockfileFile(lockfile, PnpmRelease.PORTED);
+    }
+
+    @SuppressWarnings("unchecked")
+    static Map<String, @Nullable Object> convertToLockfileFile(LockfileObject lockfile, PnpmRelease release) {
         Map<String, @Nullable Object> packages = new LinkedHashMap<>();
         Map<String, @Nullable Object> snapshots = new LinkedHashMap<>();
         if (lockfile.getPackages() != null) {
@@ -93,11 +97,12 @@ final class LockfileFormatConverters {
                 s.remove("injectWorkspacePackages");
             }
         }
-        return normalizeLockfile(newLockfile);
+        return normalizeLockfile(newLockfile, release);
     }
 
     @SuppressWarnings("unchecked")
-    private static Map<String, @Nullable Object> normalizeLockfile(Map<String, @Nullable Object> lockfile) {
+    private static Map<String, @Nullable Object> normalizeLockfile(Map<String, @Nullable Object> lockfile,
+                                                                   PnpmRelease release) {
         Map<String, @Nullable Object> importers = new LinkedHashMap<>();
         Object fileImporters = lockfile.get("importers");
         for (String importerId : Js.keys((Map<String, @Nullable Object>) fileImporters)) {
@@ -116,6 +121,10 @@ final class LockfileFormatConverters {
             }
             if (Js.truthy(importer.get("publishDirectory"))) {
                 normalized.put("publishDirectory", importer.get("publishDirectory"));
+            }
+            // from 11.26.0 (PnpmRelease#recordsALinkDirectory)
+            if (Boolean.FALSE.equals(importer.get("linkDirectory")) && release.recordsALinkDirectory()) {
+                normalized.put("linkDirectory", false);
             }
             importers.put(importerId, normalized);
         }
@@ -325,6 +334,9 @@ final class LockfileFormatConverters {
         if (projectSnapshot.getPublishDirectory() != null) {
             rest.put("publishDirectory", projectSnapshot.getPublishDirectory());
         }
+        if (projectSnapshot.getLinkDirectory() != null) {
+            rest.put("linkDirectory", projectSnapshot.getLinkDirectory());
+        }
         Map<String, @Nullable String> specifiers = projectSnapshot.getSpecifiers();
         rest.put("dependencies", inline(projectSnapshot.getDependencies(), specifiers));
         rest.put("optionalDependencies", inline(projectSnapshot.getOptionalDependencies(), specifiers));
@@ -365,6 +377,9 @@ final class LockfileFormatConverters {
         }
         if (map.containsKey("publishDirectory")) {
             snapshot.setPublishDirectory(nullToAbsent(map.get("publishDirectory"), path + ".publishDirectory"));
+        }
+        if (map.containsKey("linkDirectory")) {
+            snapshot.setLinkDirectory(nullToAbsent(map.get("linkDirectory"), path + ".linkDirectory"));
         }
         return snapshot;
     }

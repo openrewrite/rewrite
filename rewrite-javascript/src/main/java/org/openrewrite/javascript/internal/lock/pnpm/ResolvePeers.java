@@ -20,6 +20,7 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.internal.lock.YarnpkgSemverUtils;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.DependenciesTreeNode;
@@ -1232,6 +1233,11 @@ final class ResolvePeers {
         ResolvedPackage parentPkg = parentNode == null ? null : parentNode.getResolvedPackage();
         if (parentPkg == null) {
             return false;
+        }
+        // a linked local package carries no peerDependencies, read unguarded before 11.26.0
+        // (PnpmRelease#guardsALinkedPackageInThePeerDiamondCheck)
+        if (parentNode.getDepth() == -1 && !ctx.release.guardsALinkedPackageInThePeerDiamondCheck()) {
+            throw new JsError(JsError.TYPE_ERROR, "Cannot convert undefined or null to object");
         }
         Set<String> conflictingPeers = new LinkedHashSet<>();
         for (String peerName : parentPkg.getPeerDependencies().keySet()) {

@@ -1180,7 +1180,7 @@ final class ResolveDependencies {
             ExtendedWantedDependency extendedWantedDep) {
         WantedDependency wanted = extendedWantedDep.getWantedDependency();
         Catalogs.Resolution catalogResult = Catalogs.resolveFromCatalog(ctx.getCatalogs(), wanted.getAlias(),
-                wanted.getBareSpecifier());
+                wanted.getBareSpecifier(), ctx.getRelease());
         if ("misconfiguration".equals(catalogResult.getType())) {
             throw catalogResult.getError();
         }
@@ -1441,7 +1441,7 @@ final class ResolveDependencies {
         if ("workspace".equals(parentPkg.getResolvedVia()) && parentPkg.getPkgId().startsWith("file:") &&
             ctx.getRelease().replacesTheCatalogProtocolOfAnInjectedWorkspacePackage()) {
             Catalogs.Resolution catalogResult = Catalogs.resolveFromCatalog(ctx.getCatalogs(), wanted.getAlias(),
-                    wanted.getBareSpecifier());
+                    wanted.getBareSpecifier(), ctx.getRelease());
             if ("misconfiguration".equals(catalogResult.getType())) {
                 throw catalogResult.getError();
             }
@@ -3259,7 +3259,12 @@ final class ResolveDependencies {
             if (preferred == null) {
                 continue;
             }
-            String rootRange = rootRangeOf.apply(peer.getKey());
+            String rootSpecifierRange = rootRangeOf.apply(peer.getKey());
+            // from 11.26.0 a pin disjoint from one of the peer's ranges bounds nothing
+            // (PnpmRelease#boundsAnOptionalPeerOnlyByAnIntersectingRootPin)
+            String rootRange = rootSpecifierRange != null &&
+                               !intersectsEvery(rootSpecifierRange, peer.getValue(), release) &&
+                               release.boundsAnOptionalPeerOnlyByAnIntersectingRootPin() ? null : rootSpecifierRange;
             String maxSatisfyingVersion = null;
             for (Map.Entry<String, PreferredVersions.Selector> entry : preferred.entrySet()) {
                 // compared itself, a weighted selector is an object, never the string 'version'
@@ -3419,6 +3424,17 @@ final class ResolveDependencies {
         } catch (IllegalArgumentException e) {
             return false;
         }
+    }
+
+    private static boolean intersectsEvery(String rootRange, List<String> ranges, PnpmRelease release) {
+        for (String range : ranges) {
+            if (!release.underSemver(semver -> NodeSemver.validRange(range,
+                    NodeSemver.Options.DEFAULT.release(semver)) != null &&
+                    NodeSemver.intersects(rootRange, range, NodeSemver.Options.DEFAULT.release(semver)))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean satisfies(String version, String range) {

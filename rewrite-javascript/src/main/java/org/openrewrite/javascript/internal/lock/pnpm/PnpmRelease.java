@@ -1261,6 +1261,60 @@ public final class PnpmRelease {
         return atLeast(11, 25, 0);
     }
 
+    /**
+     * An importer whose {@code publishConfig} has a {@code directory} and {@code linkDirectory: false} records
+     * {@code linkDirectory: false} beside its {@code publishDirectory}, and a mismatch with the manifest is drift
+     * (pnpm/pnpm#14517), from 11.26.0; before, the lock has no such field.
+     */
+    boolean recordsALinkDirectory() {
+        return atLeast(11, 26, 0);
+    }
+
+    /**
+     * A catalog entry may use the workspace protocol (pnpm/pnpm#14332), from 11.26.0; before, it fails with
+     * {@code ERR_PNPM_CATALOG_ENTRY_INVALID_WORKSPACE_SPEC}.
+     */
+    boolean allowsAWorkspaceCatalogEntry() {
+        return atLeast(11, 26, 0);
+    }
+
+    /**
+     * The peer diamond check of a node that inherits a peer provider skips a linked local package of the same name
+     * and version among its children (pnpm/pnpm#14130), from 11.26.0; before, reading that package's absent
+     * peerDependencies is a TypeError.
+     */
+    boolean guardsALinkedPackageInThePeerDiamondCheck() {
+        return atLeast(11, 26, 0);
+    }
+
+    /**
+     * The workspace root's specifier bounds a missing optional peer's hoisted version only where it intersects every
+     * range declared for the peer ({@code getHoistableOptionalPeers}, pnpm/pnpm#13869), from 11.26.0; before, from
+     * 11.18.0, a disjoint one bounds the candidates down to none.
+     */
+    boolean boundsAnOptionalPeerOnlyByAnIntersectingRootPin() {
+        return atLeast(11, 26, 0);
+    }
+
+    /**
+     * Under {@code catalogMode} strict or prefer, {@code pnpm add} of a concrete version the catalog entry's range
+     * admits saves {@code catalog:} and resolves the entry to that version ({@code catalogCovers},
+     * {@code resolveCatalogEntryTo}, pnpm/pnpm#13716, pnpm/pnpm#13841), from 11.22.0; before, only an equal version
+     * keeps the catalog, and strict mode rejects the rest.
+     */
+    boolean resolvesAWantedVersionTheCatalogCoversThroughIt() {
+        return atLeast(11, 22, 0);
+    }
+
+    /**
+     * Under {@code catalogMode} strict or prefer, {@code pnpm add} of a project-relative path (a {@code link:} or
+     * {@code file:} specifier, a path, a tarball file name or a {@code workspace:} directory) leaves it out of the
+     * catalogs (pnpm/pnpm#14442), from 11.26.0; before, it is cataloged as any other.
+     */
+    boolean keepsAProjectRelativePathOutOfTheCatalog() {
+        return atLeast(11, 26, 0);
+    }
+
     // @pnpm/installing.commands src/installDeps.ts, verifyPacquetIdentity.ts
 
     /**

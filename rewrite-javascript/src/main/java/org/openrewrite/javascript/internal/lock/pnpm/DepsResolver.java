@@ -177,7 +177,7 @@ final class DepsResolver {
             }
             ProjectSnapshot newSnapshot = addDirectDependenciesToLockfile(updatedManifest, projectSnapshot,
                     resolvedImporter.getLinkedDependencies(), resolvedImporter.getDirectDependencies(),
-                    opts.isExcludeLinksFromLockfile());
+                    opts.isExcludeLinksFromLockfile(), ctx.getRelease());
             wantedLockfile.getImporters().put(project.getId(), newSnapshot);
 
             for (Map.Entry<String, String> dep : peers.getDependenciesByProjectId().get(project.getId()).entrySet()) {
@@ -262,7 +262,8 @@ final class DepsResolver {
                                                                    ProjectSnapshot projectSnapshot,
                                                                    List<ResolvedDirectDependency> linkedPackages,
                                                                    List<ResolvedDirectDependency> directDependencies,
-                                                                   boolean excludeLinksFromLockfile) {
+                                                                   boolean excludeLinksFromLockfile,
+                                                                   PnpmRelease release) {
         ProjectSnapshot newProjectSnapshot = new ProjectSnapshot();
         newProjectSnapshot.setDependencies(new LinkedHashMap<>());
         newProjectSnapshot.setDevDependencies(new LinkedHashMap<>());
@@ -270,6 +271,11 @@ final class DepsResolver {
         Object publishConfig = newManifest.get("publishConfig");
         if (publishConfig instanceof Map && Js.truthy(((Map<?, ?>) publishConfig).get("directory"))) {
             newProjectSnapshot.setPublishDirectory(((Map<?, ?>) publishConfig).get("directory"));
+            // from 11.26.0 (PnpmRelease#recordsALinkDirectory)
+            if (Boolean.FALSE.equals(((Map<?, ?>) publishConfig).get("linkDirectory")) &&
+                release.recordsALinkDirectory()) {
+                newProjectSnapshot.setLinkDirectory(false);
+            }
         }
         for (ResolvedDirectDependency linkedPkg : linkedPackages) {
             newProjectSnapshot.getSpecifiers().put(linkedPkg.getAlias(),
