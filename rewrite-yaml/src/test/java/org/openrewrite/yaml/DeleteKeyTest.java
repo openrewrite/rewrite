@@ -1006,4 +1006,160 @@ class DeleteKeyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void deletesTheLastItemOfAFlowSequence() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.a[?(@ == 'z')]", null)),
+          yaml(
+            """
+              a: [x, y, z]
+              """,
+            """
+              a: [x, y]
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesTheLastItemOfAFlowSequenceWithSpaces() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.a[?(@ == 'z')]", null)),
+          yaml(
+            """
+              a: [ x , y , z ]
+              """,
+            """
+              a: [ x , y ]
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesTheLastItemOfAFlowSequenceOverSeveralLines() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.a[?(@ == 'y')]", null)),
+          yaml(
+            """
+              a: [
+                x,
+                y
+              ]
+              """,
+            """
+              a: [
+                x
+              ]
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsATrailingCommaOfAFlowSequence() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.a[?(@ == 'y')]", null)),
+          yaml(
+            """
+              a: [x, y, ]
+              """,
+            """
+              a: [x, ]
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesTheFirstItemOfAFlowSequence() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.a[?(@ == 'x')]", null)),
+          yaml(
+            """
+              a: [x, y, z]
+              """,
+            """
+              a: [y, z]
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesTheFirstEntryOfAFlowMapping() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.a.x", null)),
+          yaml(
+            """
+              a: { x: 1, y: 2 }
+              """,
+            """
+              a: { y: 2 }
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesAFirstSinglePairItemOfAFlowSequence() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.a[0].x", null)),
+          yaml(
+            """
+              a: [ x: 1, y: 2 ]
+              """,
+            """
+              a: [ y: 2 ]
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsTheSpaceAfterTheBracketWhenDeletingAFirstSinglePairItem() {
+        rewriteRun(
+          // $.a[0] matches the item now first in a second cycle
+          spec -> spec.recipe(new DeleteKey("$.a[0]", null)).cycles(1).expectedCyclesThatMakeChanges(1),
+          yaml(
+            """
+              a: [ x: 1, y: 2 ]
+              """,
+            """
+              a: [ y: 2 ]
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesAMiddleSinglePairItemOfAFlowSequence() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.a[1].y", null)),
+          yaml(
+            """
+              a: [x: 1, y: 2, z: 3]
+              """,
+            """
+              a: [x: 1, z: 3]
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesALastSinglePairItemOfAFlowSequence() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.a[1].y", null)),
+          yaml(
+            """
+              a: [ x: 1, y: 2 ]
+              """,
+            """
+              a: [ x: 1 ]
+              """
+          )
+        );
+    }
 }
