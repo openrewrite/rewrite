@@ -460,6 +460,52 @@ guarantee C# offers under `#nullable enable`.
 | Sources that agree completely | 4 of 27 |
 | Capabilities covered | 52 of 52 |
 
+Measured and **matching** where nothing is guarded, and the one place here where the direction
+reverses: a type whose declaration is split across files, which C# writes with `partial`. That is
+the form code generation produces — a WinForms form beside its designer file, a XAML class beside
+its generated `.g.cs`, and the hand-written half of every source generator added since C# 9. Java
+cannot state it, so there is no Java rule to inherit, and the model is right. Each file's
+`J.ClassDeclaration` holds only the half its own file wrote, which is what that file says, while the
+`JavaType.Class` all of them point at carries the members of both. Everywhere else here the syntax
+is faithful and the semantics are Java's; here the semantics are the language's own, assembled
+across compilation units, and no single tree holds the whole declaration.
+
+**Guarded, the model holds two configurations at once — not in the counts above.** Conditional
+compilation is covered by parsing the `2^N` permutations of the preprocessor symbols a file
+mentions, so within one file a member behind an undefined `#if` stays reachable. That is per file,
+and assembling a partial type is across files, and the two do not compose. Put one member of the
+hand-written half behind `#if FEATURE` and leave the generated half plain, and the model gives
+`Widget` three members read through the hand-written file and two read through the generated one, in
+the same parse.
+
+Neither answer is wrong on its own, which is what makes it hard to see. Both are roslyn's: three
+members is what roslyn reports with `FEATURE` defined, two is what it reports with no symbols
+defined, and it compiles clean either way. What roslyn cannot do is answer differently depending on
+which file asks, because it binds one symbol per compilation. So a member set that varies by file is
+not a wrong answer to the question — it is an answer to a question the compiler has no form for, and
+the model is reporting one configuration to one half of a type and a different configuration to the
+other.
+
+Go meets the same pressure and lands the other way, for a reason that is structural rather than a
+difference in care. `//go:build` selects whole files, and the unit of the model is the file, so "this
+configuration is not in play" is sayable exactly: `BuildConstrainedAttributionTest` shows the
+excluded half of a cross-platform package sitting in the tree with no type on any identifier in it,
+which is why build-constraint selection is in Go's matching list above. `#if` selects regions inside
+a file, and a file has to print back whole, so there is no file to leave unattributed and no way to
+hold one configuration without discarding text the model is required to keep. Go is sound and
+incomplete, passing over the other platform's half; C# is complete and unsound, showing every branch
+under a configuration no build used. Both are silent about it, which is the part a recipe author
+would want surfaced.
+
+Nothing about the type's shape differs between those two files. What differs is what the model says
+the type means, which is the line this document draws when it says the syntax model stretches and
+the semantic model does not.
+
+`OneTypeFromManyFilesTest` records what the model holds, and `PartialGuardOracleTests` records
+roslyn's two answers and that they do not vary by file. Neither result is among the 130 facts, since
+the relation corpus reaches only the same-file form — a case there is one file by construction — so
+the cross-file form is counted nowhere above.
+
 ### What differs, by the change that would close it
 
 **A type a `#nullable enable` region declares non-nullable admits null — 18 facts.** The same mechanism as Go and Kotlin: the type maps to a `JavaType.Class`, which carries no nullability, so Java's rule that every reference type admits null makes null a value of it. Only 18 because a parse of a loose source runs with the nullable context disabled, where C# itself admits null into a reference type, and the corpus asks under the configuration the model actually parsed with.
