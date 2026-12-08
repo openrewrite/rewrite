@@ -19,6 +19,7 @@ import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.json.JsonReadFeature;
 import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.MapperFeature;
@@ -160,6 +161,8 @@ class VarargsAnnotationsSerializationTest implements RewriteTest {
      */
     private static ObjectMapper mapper() {
         ObjectMapper mapper = JsonMapper.builder()
+          // the fixture starts with the repository's license header
+          .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
           .constructorDetector(ConstructorDetector.USE_PROPERTIES_BASED)
           .configure(MapperFeature.PROPAGATE_TRANSIENT_MARKER, true)
           .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
