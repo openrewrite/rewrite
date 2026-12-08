@@ -406,6 +406,11 @@ final class TryFastUpdateImporters {
                 .get("directory") : null;
         if (directory != null && directory != Js.UNDEFINED) {
             importer.setPublishDirectory(directory);
+            // from 11.26.0 (PnpmRelease#recordsALinkDirectory)
+            if (Boolean.FALSE.equals(((Map<String, @Nullable Object>) publishConfig).get("linkDirectory")) &&
+                release.recordsALinkDirectory()) {
+                importer.setLinkDirectory(false);
+            }
         }
         lockfile.getImporters().put(project.getId(), importer);
         return true;
