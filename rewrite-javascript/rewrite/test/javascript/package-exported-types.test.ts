@@ -238,6 +238,22 @@ export interface Closeable {
         }, {unsafeCleanup: true});
     }, 60000);
 
+    test("types an optional or nullable member as its declared type, as the parser does", async () => {
+        await withDir(async (root) => {
+            const {pkg, nodeModules} = writeFiles(root.path, "nullable-fixture", {
+                "package.json": JSON.stringify({name: "nullable-fixture", version: "1.0.0", types: "index.d.ts"}),
+                "index.d.ts": `export interface Config { optional?: string; nullable: string | null; }\n`,
+            });
+
+            const config = exportedTypes([pkg], [nodeModules])
+                .find(t => Type.FullyQualified.getFullyQualifiedName(t) === "nullable-fixture.Config") as Type.Class;
+            expect(config.members.map(m => [m.name, m.type])).toEqual([
+                ["optional", Type.Primitive.String],
+                ["nullable", Type.Primitive.String],
+            ]);
+        }, {unsafeCleanup: true});
+    }, 60000);
+
     test("isolates a throwing export and continues with the rest", async () => {
         await withDir(async (root) => {
             const {pkg, nodeModules} = writeFiles(root.path, "isolation-fixture", {

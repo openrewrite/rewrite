@@ -89,9 +89,47 @@ public class CsDocCommentPrinter<P> : CsDocCommentVisitor<PrintOutputCapture<P>>
     {
         BeforeSyntax(attribute.Markers, p);
         p.Append("cref");
-        PrintAttributeValue(attribute.SpaceBeforeEquals, attribute.Value, p);
+        if (attribute.Value != null)
+        {
+            if (attribute.SpaceBeforeEquals != null)
+            {
+                VisitAll(attribute.SpaceBeforeEquals, p);
+            }
+            p.Append('=');
+            // The reference is not printed, as the value is its text: its markers go around the value
+            var reference = Subtree(attribute.Reference);
+            foreach (var tree in reference)
+            {
+                BeforeSyntax(tree.Markers, p);
+            }
+            VisitAll(attribute.Value, p);
+            for (var i = reference.Count - 1; i >= 0; i--)
+            {
+                AfterSyntax(reference[i].Markers, p);
+            }
+        }
         AfterSyntax(attribute.Markers, p);
         return attribute;
+    }
+
+    /// <summary>The trees of <paramref name="reference"/>, each before the trees it holds.</summary>
+    private static List<J> Subtree(J? reference)
+    {
+        var trees = new List<J>();
+        if (reference != null)
+        {
+            new SubtreeCollector(trees).Visit(reference, 0);
+        }
+        return trees;
+    }
+
+    private sealed class SubtreeCollector(List<J> trees) : CSharpVisitor<int>
+    {
+        public override J? PreVisit(J tree, int p)
+        {
+            trees.Add(tree);
+            return tree;
+        }
     }
 
     public override CsDocComment VisitXmlNameAttribute(CsDocComment.XmlNameAttribute attribute, PrintOutputCapture<P> p)

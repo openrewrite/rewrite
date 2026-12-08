@@ -22,6 +22,7 @@ import org.openrewrite.Issue;
 import org.openrewrite.Recipe;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.Statement;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
 
 import java.util.ArrayList;
@@ -270,6 +271,59 @@ class RenameVariableTest implements RewriteTest {
                   }
                   // v is scoped to classDeclaration regardless of statement order.
                   public int v = 1;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotChangeToLiteral() {
+        rewriteRun(
+          spec -> spec.recipe(renameVariableTest("v", "null", false)),
+          java(
+            """
+              public class A {
+                  public int v = 1;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void changeToUnderscoreForUnnamedVariable() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new JavaIsoVisitor<>() {
+              @Override
+              public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, ExecutionContext ctx) {
+                  if ("unused".equals(variable.getSimpleName())) {
+                      doAfterVisit(new RenameVariable<>(variable, "_"));
+                  }
+                  return super.visitVariable(variable, ctx);
+              }
+          }))
+            // The Java 21 parser names an unnamed variable `` rather than `_`
+            .recipeQualityValidation(RecipeQualityValidation.builder().parserShapedTrees(false).parserTypedTrees(false).build()),
+          java(
+            """
+              class A {
+                  void m(Runnable r) {
+                      try {
+                          r.run();
+                      } catch (RuntimeException unused) {
+                      }
+                  }
+              }
+              """,
+            """
+              class A {
+                  void m(Runnable r) {
+                      try {
+                          r.run();
+                      } catch (RuntimeException _) {
+                      }
+                  }
               }
               """
           )

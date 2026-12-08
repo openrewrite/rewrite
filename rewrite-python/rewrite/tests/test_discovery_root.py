@@ -1,3 +1,5 @@
+import pytest
+
 import rewrite.discovery as discovery
 from rewrite import CategoryDescriptor, RecipeMarketplace, Recipe
 
@@ -123,3 +125,50 @@ def test_flat_discovery_supports_attribute_form_entry_points(monkeypatch):
     assert _names(marketplace) == {"org.example.A", "org.example.B"}   # both forms activate
     assert attribution.package_for("org.example.A") == "pkg-a"
     assert attribution.package_for("org.example.B") == "pkg-b"
+
+
+class _FailingEP:
+    """An entry point whose ``activate`` installs one recipe and then raises."""
+
+    def __init__(self, dist_name, recipe_name):
+        self.dist = _Dist(dist_name)
+        self._recipe_name = recipe_name
+
+    def load(self):
+        rn = self._recipe_name
+
+        def activate(marketplace):
+            marketplace.install(_recipe(rn), [CategoryDescriptor(display_name="Test")])
+            raise RuntimeError("second recipe failed to load")
+
+        return activate
+
+
+def test_a_root_entry_point_that_fails_partway_registers_nothing_and_raises(monkeypatch):
+    # given
+    monkeypatch.setattr(discovery, "entry_points", lambda group: [_FailingEP("root-pkg", "org.example.Partial")])
+    marketplace = RecipeMarketplace()
+    attribution = discovery.RecipeAttribution()
+
+    # when
+    with pytest.raises(RuntimeError, match="second recipe failed to load"):
+        discovery.discover_root_recipes("root-pkg", marketplace, attribution)
+
+    # then
+    assert marketplace.all_recipes() == []
+    assert attribution.recipes_for("root-pkg") == set()
+
+
+def test_ambient_discovery_skips_an_entry_point_that_fails_partway(monkeypatch):
+    # given
+    eps = [_FailingEP("broken-pkg", "org.example.Partial"), _EP("good-pkg", "org.example.Good")]
+    monkeypatch.setattr(discovery, "entry_points", lambda group: eps)
+    attribution = discovery.RecipeAttribution()
+
+    # when
+    marketplace = discovery.discover_recipes(attribution=attribution)
+
+    # then
+    assert _names(marketplace) == {"org.example.Good"}
+    assert attribution.recipes_for("broken-pkg") == set()
+    assert attribution.package_for("org.example.Good") == "good-pkg"

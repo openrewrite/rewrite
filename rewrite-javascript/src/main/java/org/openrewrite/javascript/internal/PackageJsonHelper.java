@@ -40,6 +40,7 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 
 import static java.util.Collections.emptyList;
+import static java.util.Collections.emptyMap;
 import static java.util.Collections.singletonList;
 
 /**
@@ -187,7 +188,7 @@ public class PackageJsonHelper {
     }
 
     /**
-     * Re-derive the declared-dependency lists on the marker from the modified document;
+     * Re-derive the declared-dependency lists and {@code engines} on the marker from the modified document;
      * {@code resolvedDependencies} and other fields carry over unchanged.
      */
     public static SourceFile refreshMarker(SourceFile packageJson) {
@@ -216,8 +217,113 @@ public class PackageJsonHelper {
                 .withDevDependencies(devDeps)
                 .withPeerDependencies(peerDeps)
                 .withOptionalDependencies(optDeps)
-                .withBundledDependencies(bundledDeps);
+                .withBundledDependencies(bundledDeps)
+                .withEngines(engines(root, existing.getEngines()));
         return doc.withMarkers(doc.getMarkers().setByType(updated));
+    }
+
+    private static @Nullable Map<String, String> engines(Json.JsonObject root, @Nullable Map<String, String> previous) {
+        Map<String, String> declared = declaredEngines(root);
+        if (declared.isEmpty()) {
+            return previous == null || previous.isEmpty() ? previous : null;
+        }
+        return declared.equals(previous) ? previous : declared;
+    }
+
+    // as the parser normalizes them: string constraints only, and the legacy ["node >=0.10"] array form by name
+    private static Map<String, String> declaredEngines(Json.JsonObject root) {
+        Map<String, String> engines = new LinkedHashMap<>();
+        for (Json m : root.getMembers()) {
+            if (!(m instanceof Json.Member) || !"engines".equals(literalString(((Json.Member) m).getKey()))) {
+                continue;
+            }
+            Json value = ((Json.Member) m).getValue();
+            engines.clear();
+            if (value instanceof Json.JsonObject) {
+                for (Json e : ((Json.JsonObject) value).getMembers()) {
+                    if (e instanceof Json.Member) {
+                        String name = literalString(((Json.Member) e).getKey());
+                        Json constraint = ((Json.Member) e).getValue();
+                        if (name != null && constraint instanceof Json.Literal &&
+                            ((Json.Literal) constraint).getValue() instanceof String) {
+                            engines.put(name, (String) ((Json.Literal) constraint).getValue());
+                        }
+                    }
+                }
+            } else if (value instanceof Json.Array) {
+                for (Json e : ((Json.Array) value).getValues()) {
+                    if (e instanceof Json.Literal && ((Json.Literal) e).getValue() instanceof String) {
+                        String entry = (String) ((Json.Literal) e).getValue();
+                        int space = entry.indexOf(' ');
+                        if (space > 0) {
+                            engines.put(entry.substring(0, space), entry.substring(space + 1));
+                        } else {
+                            engines.put(entry, "*");
+                        }
+                    }
+                }
+            }
+        }
+        return engines;
+    }
+
+    private static Map<String, String> stringMembers(Json.@Nullable JsonObject object) {
+        Map<String, String> members = new LinkedHashMap<>();
+        if (object != null) {
+            for (Json m : object.getMembers()) {
+                if (m instanceof Json.Member) {
+                    String key = literalString(((Json.Member) m).getKey());
+                    String value = literalString(((Json.Member) m).getValue());
+                    if (key != null && value != null) {
+                        members.put(key, value);
+                    }
+                }
+            }
+        }
+        return members;
+    }
+
+    /**
+     * The dependency maps and {@code engines} of a package.json, by field then name, read from the document: the
+     * values as written; empty when it is no JSON object.
+     */
+    public static Map<String, Map<String, String>> lockedFields(SourceFile packageJson) {
+        Map<String, Map<String, String>> fields = new LinkedHashMap<>();
+        if (!(packageJson instanceof Json.Document) ||
+            !(((Json.Document) packageJson).getValue() instanceof Json.JsonObject)) {
+            return fields;
+        }
+        Json.JsonObject root = (Json.JsonObject) ((Json.Document) packageJson).getValue();
+        for (String field : Arrays.asList("dependencies", "devDependencies", "peerDependencies",
+                "optionalDependencies")) {
+            fields.put(field, stringMembers(findObjectMember(root, field)));
+        }
+        fields.put("engines", declaredEngines(root));
+        return fields;
+    }
+
+    /**
+     * The dependency maps and {@code engines} a {@link NodeResolutionResult} records, shaped as
+     * {@link #lockedFields(SourceFile)} reads them from the package.json it was made from.
+     */
+    public static Map<String, Map<String, String>> lockedFields(NodeResolutionResult marker) {
+        Map<String, Map<String, String>> fields = new LinkedHashMap<>();
+        fields.put("dependencies", constraints(marker.getDependencies()));
+        fields.put("devDependencies", constraints(marker.getDevDependencies()));
+        fields.put("peerDependencies", constraints(marker.getPeerDependencies()));
+        fields.put("optionalDependencies", constraints(marker.getOptionalDependencies()));
+        fields.put("engines", marker.getEngines() == null ? emptyMap() : new LinkedHashMap<>(marker.getEngines()));
+        return fields;
+    }
+
+    private static Map<String, String> constraints(@Nullable List<Dependency> dependencies) {
+        Map<String, String> constraints = new LinkedHashMap<>();
+        if (dependencies != null) {
+            for (Dependency d : dependencies) {
+                constraints.put(d.getName(), d.getVersionConstraint());
+            }
+        }
+        return constraints;
     }
 
     private static List<Dependency> readScope(Json.JsonObject root, String scopeName,
@@ -1036,6 +1142,7 @@ public class PackageJsonHelper {
                 .packageManagerFiles(projectFiles.getPackageManagerFiles())
                 .editedFiles(editedFiles)
                 .projectPaths(projectFiles.getPaths())
+                .runAtLockRoot(projectFiles.isRunAtLockRoot())
                 .build(), ctx, reconcileNpmPeerDependencies);
     }
 }

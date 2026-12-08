@@ -56,6 +56,13 @@ public class ChangeTagValue extends Recipe {
 
     String displayName = "Change XML tag value";
 
+    @Override
+    public String getInstanceNameSuffix() {
+        return oldValue == null ?
+                String.format("`%s` to `%s`", elementName, newValue) :
+                String.format("`%s` from `%s` to `%s`", elementName, oldValue, newValue);
+    }
+
     String description = "Alters the value of XML tags matching the provided expression. " +
                 "When regex is enabled the replacement happens only for text nodes provided the pattern matches.";
 

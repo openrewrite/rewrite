@@ -202,4 +202,21 @@ class PickPackageFromMetaTest {
                                 "'2.9.9':'2020-03-01T00:00:00.000Z','3.0.0':'2020-05-01T00:00:00.000Z'}," +
                                 "'versions':{" + version("2.9.9", "") + "}}"));
     }
+
+    private static @Nullable Object latest(String versions, String release) {
+        return ((Map<?, ?>) PickPackageFromMeta.filterPkgMetadataByPublishDate(obj(
+          "{'name':'latest-fallback','versions':{" + versions + "},'dist-tags':{'latest':'3.0.1'},'time':{" +
+          "'3.0.0':'2026-07-01T00:00:00.000Z','3.0.1':'2026-07-15T12:00:00.000Z','4.0.0':'2025-10-10T00:00:00.000Z'}}"),
+          Instant.parse("2026-07-15T00:00:00.000Z"), null, PnpmRelease.of(release)).get("dist-tags")).get("latest");
+    }
+
+    @Test
+    void latestFallbackDoesNotExceedTheOriginalDistTagTarget() {
+        String all = version("3.0.0", "") + "," + version("3.0.1", "") + "," + version("4.0.0", "");
+        String withoutSafeFallback = version("3.0.1", "") + "," + version("4.0.0", "");
+        assertThat(latest(all, "11.19.0")).isEqualTo("3.0.0");
+        assertThat(latest(withoutSafeFallback, "11.19.0")).isNull();
+        assertThat(latest(all, "11.18.0")).isEqualTo("4.0.0");
+        assertThat(latest(withoutSafeFallback, "11.18.0")).isEqualTo("4.0.0");
+    }
 }

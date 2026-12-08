@@ -30,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,9 +45,12 @@ import java.util.zip.GZIPInputStream;
 final class ReadPackageHook {
 
     private static final String COMPAT_DB = "compat-db.json.gz";
+    private static final String COMPAT_DB_207 = "compat-db-2.0.7.json.gz";
     private static @Nullable Map<String, @Nullable Object> compatPackageExtensions;
-    private static @Nullable Map<String, @Nullable Object> compat203PackageExtensions;
+    private static final Map<String, Map<String, @Nullable Object>> olderCompatPackageExtensions = new HashMap<>();
     private static @Nullable List<Map.Entry<String, @Nullable Object>> compatPackageExtensionEntries;
+    private static @Nullable List<Map.Entry<String, @Nullable Object>> compatPackageExtensionEntries207;
+    private static @Nullable Set<@Nullable String> compatPackageNamesChangedIn207;
 
     private final List<Hook> hooks;
 
@@ -83,15 +87,13 @@ final class ReadPackageHook {
         Map<String, @Nullable Object> userExtensions = packageExtensions instanceof Map &&
                                                        !((Map<?, ?>) packageExtensions).isEmpty() ?
                 (Map<String, @Nullable Object>) packageExtensions : null;
-        List<Hook> extenders = new ArrayList<>();
-        if (!ignoreCompatibilityDb) {
-            extenders.add(createPackageExtender(compatPackageExtensions(release), release));
+        Hook extender = packageExtender(ignoreCompatibilityDb, userExtensions, release, false);
+        if (extender != null && !ignoreCompatibilityDb && release.usesCompatibilityDatabase206()) {
+            extender = compatibilityDatabaseOfTheRelease(extender,
+                    packageExtender(false, userExtensions, release, true), release);
         }
-        if (userExtensions != null) {
-            extenders.add(createPackageExtender(userExtensions, release));
-        }
-        if (!extenders.isEmpty()) {
-            hooks.add(mergedPackageExtender(extenders, ignoreCompatibilityDb, userExtensions, release));
+        if (extender != null) {
+            hooks.add(extender);
         }
         if (!overrides.isEmpty()) {
             hooks.add(createVersionsOverrider(overrides, lockfileDir, release));
@@ -109,6 +111,41 @@ final class ReadPackageHook {
     private static final String[] PACKAGE_EXTENSION_FIELDS = {"dependencies", "optionalDependencies",
             "peerDependencies", "peerDependenciesMeta"};
 
+    private static @Nullable Hook packageExtender(boolean ignoreCompatibilityDb,
+                                                  @Nullable Map<String, @Nullable Object> userExtensions,
+                                                  PnpmRelease release, boolean compatibilityDatabase207) {
+        List<Hook> extenders = new ArrayList<>();
+        if (!ignoreCompatibilityDb) {
+            extenders.add(createPackageExtender(compatibilityDatabase207 ?
+                    toMap(compatPackageExtensionEntries(true)) : compatPackageExtensions(release), release));
+        }
+        if (userExtensions != null) {
+            extenders.add(createPackageExtender(userExtensions, release));
+        }
+        return extenders.isEmpty() ? null : mergedPackageExtender(extenders, ignoreCompatibilityDb, userExtensions,
+                release, compatibilityDatabase207);
+    }
+
+    /**
+     * The extender of @yarnpkg/extensions 2.0.6 or, from 11.19.0, 2.0.7
+     * ({@link PnpmRelease#usesCompatibilityDatabase207}), the release asked only for a package a selector 2.0.7
+     * changed names, where the two extend it differently.
+     */
+    private static Hook compatibilityDatabaseOfTheRelease(Hook extender206, @Nullable Hook extender207,
+                                                          PnpmRelease release) {
+        Set<@Nullable String> changedNames = compatPackageNamesChangedIn207();
+        return (manifest, dir) -> {
+            Object name = manifest.get("name");
+            if (extender207 == null || !changedNames.contains(name instanceof String ? (String) name : null)) {
+                return extender206.apply(manifest, dir);
+            }
+            Map<String, @Nullable Object> via206 = extender206.apply(deepCopy(manifest), dir);
+            Map<String, @Nullable Object> via207 = extender207.apply(deepCopy(manifest), dir);
+            return Js.jsonStringify(via206).equals(Js.jsonStringify(via207)) ||
+                   release.usesCompatibilityDatabase207() ? via207 : via206;
+        };
+    }
+
     /**
      * The package extensions' hook: 11.2.2's compatibility database extender (its last entry of a selector) and the
      * project's after it; from 11.7.0 one extender over getEffectivePackageExtensions, which merges the entries of a
@@ -118,7 +155,7 @@ final class ReadPackageHook {
     @SuppressWarnings("unchecked")
     private static Hook mergedPackageExtender(List<Hook> extenders, boolean ignoreCompatibilityDb,
                                               @Nullable Map<String, @Nullable Object> userExtensions,
-                                              PnpmRelease release) {
+                                              PnpmRelease release, boolean compatibilityDatabase207) {
         if (!release.usesCompatibilityDatabase206()) {
             return (manifest, dir) -> {
                 Map<String, @Nullable Object> extended = manifest;
@@ -130,7 +167,7 @@ final class ReadPackageHook {
         }
         List<Map.Entry<String, @Nullable Object>> entries = new ArrayList<>();
         if (!ignoreCompatibilityDb) {
-            entries.addAll(compatPackageExtensionEntries());
+            entries.addAll(compatPackageExtensionEntries(compatibilityDatabase207));
         }
         if (userExtensions != null) {
             for (String selector : Js.keys(userExtensions)) {
@@ -284,49 +321,88 @@ final class ReadPackageHook {
         if (release.usesCompatibilityDatabase206()) {
             return compatPackageExtensions();
         }
-        if (compat203PackageExtensions == null) {
+        String resource = release.usesCompatibilityDatabase203() ? "compat-db-2.0.3.json.gz" :
+                "compat-db-2.0.1.json.gz";
+        return olderCompatPackageExtensions.computeIfAbsent(resource, name -> {
             Map<String, @Nullable Object> extensions = new LinkedHashMap<>();
-            String resource = "compat-db-2.0.3.json.gz";
-            for (Object entry : (List<Object>) Manifests.parseValue(readResource(resource), resource)) {
+            for (Object entry : (List<Object>) Manifests.parseValue(readResource(name), name)) {
                 List<Object> pair = (List<Object>) entry;
                 extensions.put((String) pair.get(0), pair.get(1));
             }
-            compat203PackageExtensions = extensions;
-        }
-        return compat203PackageExtensions;
+            return extensions;
+        });
     }
 
-    @SuppressWarnings("unchecked")
     static synchronized Map<String, @Nullable Object> compatPackageExtensions() {
         if (compatPackageExtensions == null) {
-            Map<String, @Nullable Object> extensions = new LinkedHashMap<>();
-            for (Map.Entry<String, @Nullable Object> entry : compatPackageExtensionEntries()) {
-                extensions.put(entry.getKey(), entry.getValue());
-            }
-            compatPackageExtensions = extensions;
+            compatPackageExtensions = toMap(compatPackageExtensionEntries());
         }
         return compatPackageExtensions;
+    }
+
+    private static Map<String, @Nullable Object> toMap(List<Map.Entry<String, @Nullable Object>> entries) {
+        Map<String, @Nullable Object> extensions = new LinkedHashMap<>();
+        for (Map.Entry<String, @Nullable Object> entry : entries) {
+            extensions.put(entry.getKey(), entry.getValue());
+        }
+        return extensions;
     }
 
     /**
      * The compatibility database's entries as @yarnpkg/extensions lists them, a selector more than once among them.
      */
-    @SuppressWarnings("unchecked")
     static synchronized List<Map.Entry<String, @Nullable Object>> compatPackageExtensionEntries() {
         if (compatPackageExtensionEntries == null) {
-            List<Map.Entry<String, @Nullable Object>> list = new ArrayList<>();
-            Object entries = Manifests.parseValue(readResource(), COMPAT_DB);
-            for (Object entry : (List<Object>) entries) {
-                List<Object> pair = (List<Object>) entry;
-                list.add(new AbstractMap.SimpleImmutableEntry<>((String) pair.get(0), pair.get(1)));
-            }
-            compatPackageExtensionEntries = Collections.unmodifiableList(list);
+            compatPackageExtensionEntries = readEntries(COMPAT_DB);
         }
         return compatPackageExtensionEntries;
     }
 
-    private static String readResource() {
-        return readResource(COMPAT_DB);
+    static synchronized List<Map.Entry<String, @Nullable Object>> compatPackageExtensionEntries(
+            boolean compatibilityDatabase207) {
+        if (!compatibilityDatabase207) {
+            return compatPackageExtensionEntries();
+        }
+        if (compatPackageExtensionEntries207 == null) {
+            compatPackageExtensionEntries207 = readEntries(COMPAT_DB_207);
+        }
+        return compatPackageExtensionEntries207;
+    }
+
+    // the package names of the selectors whose entries 2.0.6 and 2.0.7 do not share
+    private static synchronized Set<@Nullable String> compatPackageNamesChangedIn207() {
+        if (compatPackageNamesChangedIn207 == null) {
+            Set<String> entries206 = new HashSet<>();
+            for (Map.Entry<String, @Nullable Object> entry : compatPackageExtensionEntries(false)) {
+                entries206.add(entry.getKey() + " " + Js.jsonStringify(entry.getValue()));
+            }
+            Set<String> entries207 = new HashSet<>();
+            Set<@Nullable String> names = new HashSet<>();
+            for (Map.Entry<String, @Nullable Object> entry : compatPackageExtensionEntries(true)) {
+                String key = entry.getKey() + " " + Js.jsonStringify(entry.getValue());
+                entries207.add(key);
+                if (!entries206.contains(key)) {
+                    names.add(ParseOverrides.parseWantedDependency(entry.getKey()).getAlias());
+                }
+            }
+            for (Map.Entry<String, @Nullable Object> entry : compatPackageExtensionEntries(false)) {
+                if (!entries207.contains(entry.getKey() + " " + Js.jsonStringify(entry.getValue()))) {
+                    names.add(ParseOverrides.parseWantedDependency(entry.getKey()).getAlias());
+                }
+            }
+            compatPackageNamesChangedIn207 = names;
+        }
+        return compatPackageNamesChangedIn207;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map.Entry<String, @Nullable Object>> readEntries(String resource) {
+        List<Map.Entry<String, @Nullable Object>> list = new ArrayList<>();
+        for (Object entry : (List<Object>) Manifests.parseValue(readResource(resource), resource)) {
+            List<Object> pair = (List<Object>) entry;
+            list.add(new AbstractMap.SimpleImmutableEntry<>((String) pair.get(0), pair.get(1)));
+        }
+        return Collections.unmodifiableList(list);
     }
 
     private static String readResource(String resource) {
@@ -500,6 +576,52 @@ final class ReadPackageHook {
         };
     }
 
+    /**
+     * createVersionsOverrider.ts' {@code DependencyOverrider} (11.18.0): the specifier an override imposes on one
+     * dependency edge no manifest declares, {@code "-"} removing it, null where none claims it.
+     */
+    interface DependencyOverrider {
+        @Nullable
+        String overrideBareSpecifier(String name, String bareSpecifier, @Nullable String dir);
+    }
+
+    /**
+     * createVersionsOverrider.ts' {@code createDependencyOverrider} (11.18.0): null where no override could claim an
+     * undeclared dependency, the parent-scoped ones never doing.
+     */
+    static @Nullable DependencyOverrider createDependencyOverrider(List<ParseOverrides.VersionOverride> overrides,
+                                                                   String rootDir, PnpmRelease release) {
+        List<VersionOverride> genericVersionOverrides = new ArrayList<>();
+        Map<String, String> convergeVersions = new LinkedHashMap<>();
+        for (ParseOverrides.VersionOverride override : overrides) {
+            if (override.isConverge()) {
+                convergeVersions.put(override.getTargetPkg().getName(), override.getNewBareSpecifier());
+            } else if (override.getParentPkg() == null) {
+                genericVersionOverrides.add(new VersionOverride(override, rootDir));
+            }
+        }
+        if (genericVersionOverrides.isEmpty() && convergeVersions.isEmpty()) {
+            return null;
+        }
+        return (name, bareSpecifier, dir) -> {
+            VersionOverride versionOverride = pickMostSpecificVersionOverride(
+                    matching(genericVersionOverrides, name, bareSpecifier, release), release);
+            if (versionOverride != null) {
+                return "-".equals(versionOverride.override.getNewBareSpecifier()) ? "-" :
+                        versionOverride.protocol != null ?
+                                versionOverride.protocol + resolveLocalOverride(versionOverride, dir) :
+                                versionOverride.override.getNewBareSpecifier();
+            }
+            String convergeVersion = convergeVersions.get(name);
+            if (convergeVersion == null || release.underSemver(semver -> NodeSemver.validRange(bareSpecifier,
+                    NodeSemver.Options.LOOSE.release(semver))) == null) {
+                return null;
+            }
+            return release.underSemver(semver -> NodeSemver.satisfies(convergeVersion, bareSpecifier,
+                    NodeSemver.Options.LOOSE.release(semver))) ? convergeVersion : null;
+        };
+    }
+
     private static void overrideDeps(List<VersionOverride> versionOverrides,
                                      List<VersionOverride> genericVersionOverrides,
                                      Map<String, String> convergeVersions,
@@ -519,7 +641,9 @@ final class ReadPackageHook {
                 continue;
             }
             String targetName = versionOverride.override.getTargetPkg().getName();
-            if ("-".equals(versionOverride.override.getNewBareSpecifier())) {
+            // before 9.12.0 "-" is a specifier like any other (PnpmRelease#removesADependencyAnOverrideSetsToADash)
+            if ("-".equals(versionOverride.override.getNewBareSpecifier()) &&
+                release.removesADependencyAnOverrideSetsToADash()) {
                 if (peerDeps != null) {
                     peerDeps.remove(targetName);
                 } else {

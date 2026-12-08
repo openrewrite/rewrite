@@ -310,7 +310,7 @@ final class PickPackageFromMeta {
                 if (meta.get("time") != null) {
                     assertMetaHasTime(meta);
                     meta = filterPkgMetadataByPublishDate(meta, publishedBy,
-                            excludeResult instanceof List ? (List<String>) excludeResult : null);
+                            excludeResult instanceof List ? (List<String>) excludeResult : null, release);
                 } else {
                     Instant modifiedDate = parseModifiedDate(meta.get("modified"));
                     // pnpm 10 reads no modified (PnpmRelease#readsTheModifiedDateOfAnAbbreviatedPackument)
@@ -535,10 +535,21 @@ final class PickPackageFromMeta {
      * @pnpm/resolving.registry.pkg-metadata-filter {@code filterPkgMetadataByPublishDate}: the versions published at
      * or before the cutoff (or trusted), each dist-tag kept or moved to the best version left.
      */
-    @SuppressWarnings("unchecked")
     static Map<String, @Nullable Object> filterPkgMetadataByPublishDate(Map<String, @Nullable Object> pkgDoc,
                                                                        Instant publishedBy,
                                                                        @Nullable List<String> trustedVersions) {
+        return filterPkgMetadataByPublishDate(pkgDoc, publishedBy, trustedVersions, PnpmRelease.PORTED);
+    }
+
+    /**
+     * {@link #filterPkgMetadataByPublishDate(Map, Instant, List)} as {@code release} filters: from 11.19.0 a
+     * {@code latest} tag moves to no version above its own ({@link PnpmRelease#boundsTheLatestFallbackByItsTarget}).
+     */
+    @SuppressWarnings("unchecked")
+    static Map<String, @Nullable Object> filterPkgMetadataByPublishDate(Map<String, @Nullable Object> pkgDoc,
+                                                                       Instant publishedBy,
+                                                                       @Nullable List<String> trustedVersions,
+                                                                       PnpmRelease release) {
         Map<String, Object> versions = pkgDoc.get("versions") instanceof Map ?
                 (Map<String, Object>) pkgDoc.get("versions") : new LinkedHashMap<>();
         Map<String, Object> time = (Map<String, Object>) pkgDoc.get("time");
@@ -570,6 +581,8 @@ final class PickPackageFromMeta {
             for (String candidate : Js.keys(versionsWithinDate)) {
                 String parsed = NodeSemver.valid(candidate, NodeSemver.Options.LOOSE);
                 if (parsed == null ||
+                    "latest".equals(tag) && NodeSemver.compare(parsed, original, NodeSemver.Options.LOOSE) > 0 &&
+                    release.boundsTheLatestFallbackByItsTarget() ||
                     !"latest".equals(tag) &&
                     Long.parseLong(parsed.substring(0, parsed.indexOf('.'))) != originalMajor ||
                     parsed.contains("-") != originalIsPrerelease) {

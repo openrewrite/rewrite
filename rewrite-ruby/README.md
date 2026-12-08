@@ -32,7 +32,7 @@ Any Ruby syntax the visitor has not been taught reaches `defaultVisit`, which th
 | Splat | `Rb.Splat` | `*args`, `**opts`, `**nil` | Spreading an array or a hash into a list, with the operator distinguishing which. |
 | `%w`/`%i` array | `Rb.DelimitedArray` | `%w[a b]`, `%i[a b]`, `%W(#{x})` | The elements are whitespace-separated with no commas, and the delimiter is part of the literal. |
 | Interpolated string, regex, `%x` | `Rb.ComplexString` | `"hi #{name}"`, `/ab#{c}/i`, `` `ls` `` | These have internal structure (literal parts plus real expressions) and regex options, so they cannot be a `J.Literal`. |
-| Heredoc | `Rb.Heredoc` | `<<~SQL ... SQL` | The value lives outside the node's own span and the terminator has to round-trip. |
+| Heredoc | `Rb.Heredoc` | `<<~SQL ... SQL` | The body is a `J.Literal` or an interpolated `Rb.ComplexString` with an empty delimiter; it prints after the opener's line. |
 | Ruby-only binary operators | `Rb.Binary` | `a <=> b`, `2 ** 8`, `1..5`, `1...5`, `s =~ /a/`, `s !~ /a/`, `r === x`, `if a..b`, `"a" "b"`, `in :x \| :y` | `J.Binary.Type` has no `<=>`, `**`, range, flip-flop, match, `===`, implicit concatenation or pattern-alternation operator. |
 | Ruby-only unary operators | `Rb.Unary` | `defined?(x)`, `in ^expected` | `J.Unary.Type` has neither `defined?` nor the pattern pin `^`. |
 | `\|\|=` / `&&=` | `Rb.AssignmentOperation` | `x \|\|= 1`, `@memo &&= v` | `J.AssignmentOperation.Type` has no short-circuiting assignment operators. |
@@ -41,7 +41,7 @@ Any Ruby syntax the visitor has not been taught reaches `defaultVisit`, which th
 | Rational / imaginary literal | `Rb.NumericDomain` | `3r`, `2i` | A numeric literal with a domain suffix. |
 | Module | `Rb.Module` | `module Api::V1 ... end` | Not a class: it has no superclass and prints `module`. Its name is an `Expression` so a compact name keeps every segment. |
 | Eigenclass | `Rb.OpenEigenclass` | `class << self ... end` | Reopening an object's singleton class has no `J` shape. |
-| Singleton method | `Rb.ClassMethod` | `def self.create`, `def Point.sum` | A method definition qualified by a receiver, which `J.MethodDeclaration` cannot express. |
+| Singleton method | `Rb.ClassMethod` | `def self.create`, `def self::create`, `def Point.sum` | A method definition qualified by a receiver, which `J.MethodDeclaration` cannot express. |
 | `alias` | `Rb.Alias` | `alias new old`, `alias :new :old`, `alias $new $old` | A declaration of its own. |
 | `undef` | `Rb.Undef` | `undef foo`, `undef :foo, :bar` | Removes method definitions; a list of names with no `J` equivalent. |
 | `begin`/`rescue`/`else`/`ensure` | `Rb.Rescue` | `begin ... rescue => e ... end`, `x = f rescue nil` | Wraps a `J.Try` because Ruby's rescue can also borrow the enclosing `def`/block/class `end`, or be a postfix modifier. |
@@ -61,13 +61,15 @@ Any Ruby syntax the visitor has not been taught reaches `defaultVisit`, which th
 
 | Ruby syntax | LST element + marker | Example(s) | Why a marker? |
 |---|---|---|---|
+| Omitted hash, keyword argument or pattern value | `Rb.Hash.KeyValue` + `ImplicitValue` | `{x:}`, `f(x:)`, `in "x":` | The value remains a traversable identifier, omitted while it still matches its key. |
 | `unless` | `J.If` / `Rb.PatternGuard` + `Unless` | `unless x then a end`, `in [x] unless x.zero?` | Structurally an `if` with the condition inverted in spelling only. |
 | Statement modifiers | `J.If` + `IfModifier`, `J.WhileLoop` + `WhileModifier` | `do_it if cond`, `step while more?` | The same conditional written with the body first. |
 | `until` | `J.WhileLoop` + `Until` | `until done? ... end` | A `while` printed with the opposite keyword. |
 | `and` / `or` / `not` | `J.Binary`, `J.Unary` + `EnglishOperator` | `a and b`, `not x` | Spelled-out forms of `&&`, `\|\|` and `!`. |
+| Bracket call with block | `J.MethodInvocation` + `BracketCall` | `a[0] { ... }`, `a[0, &block]` | Keeps bracket syntax around arguments when a call carries a block. |
 | Safe navigation | `J.MethodInvocation`, `J.FieldAccess` + `SafeNavigation` | `obj&.m`, `user&.profile = p`, `config&.timeout \|\|= 30` | A `.` printed as `&.`. |
-| `::` as a call separator | `J.MethodInvocation` + `Colon2` | `Nokogiri::XML(body)` | The same call as `Nokogiri.XML(body)`, spelled differently. |
-| Optional `then` / `do` | `J.ControlParentheses`, `JContainer` + `ExplicitThen`, `ExplicitDo` | `if c then a end`, `while c do a end` | Keywords Ruby allows but does not require. |
+| `::` as a separator | `J.MethodInvocation`, `J.FieldAccess`, `Rb.ClassMethod` + `Colon2` | `Nokogiri::XML(body)`, `object::value, other = values`, `def self::create` | The same call, attribute or singleton method as with `.`, spelled differently. |
+| Optional `then` / `do` | `J.ControlParentheses`, `JContainer`, `J.ForEachLoop.Control`, rescue `J.Block` + `ExplicitThen`, `ExplicitDo` | `if c then a end`, `while c do a end`, `for x in xs do a end`, `rescue Error then recover` | Keywords Ruby allows but does not require. |
 | `case ... in` | `J.Case` + `PatternCase` | `case x in Integer then ... end` | A `J.Case` printed with `in` instead of `when`. |
 | Explicit `begin` around a rescue | `Rb.Rescue` + `ExplicitBegin` | `begin ... rescue ... end` | Distinguishes a rescue with its own `begin` from one borrowing a `def`/block/class `end`. |
 | `rescue` modifier | `Rb.Rescue` + `RescueModifier` | `value = Integer(s) rescue nil` | A postfix rescue on a single expression. |
@@ -102,7 +104,7 @@ Markers from `org.openrewrite.java.marker` are reused rather than duplicated: `S
 | Return | `J.Return` | `return 42`, and every method's last expression |
 | Block / body | `J.Block` | a `def`, `class` or block body |
 | Variable declaration | `J.VariableDeclarations` | parameters, rescue exception names |
-| Empty | `J.Empty` | an omitted hash value (`{x:}`), a bare `;` |
+| Empty | `J.Empty` | a bare `;` |
 
 ## Printing differences
 

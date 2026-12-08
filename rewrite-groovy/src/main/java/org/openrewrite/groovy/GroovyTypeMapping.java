@@ -27,6 +27,7 @@ import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 
 import java.lang.reflect.Modifier;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -40,9 +41,18 @@ class GroovyTypeMapping implements JavaTypeMapping<ASTNode> {
     private final JavaTypeFactory typeFactory;
     private final JavaReflectionTypeMapping reflectionTypeMapping;
 
+    // The path of the input being mapped, which declares every class the compiler read from source, since each
+    // input is compiled on its own
+    private final @Nullable Path source;
+
     GroovyTypeMapping(JavaTypeFactory typeFactory) {
+        this(typeFactory, null);
+    }
+
+    GroovyTypeMapping(JavaTypeFactory typeFactory, @Nullable Path source) {
         this.typeFactory = typeFactory;
         this.reflectionTypeMapping = new JavaReflectionTypeMapping(typeFactory);
+        this.source = source;
     }
 
     @Override
@@ -89,8 +99,9 @@ class GroovyTypeMapping implements JavaTypeMapping<ASTNode> {
             JavaType type = reflectionTypeMapping.type(node.getTypeClass());
             return (JavaType.FullyQualified) (type instanceof JavaType.Parameterized ? ((JavaType.Parameterized) type).getType() : type);
         } catch (GroovyBugError | NoClassDefFoundError ignored1) {
+            // A primary class node is one the compiler read from the input's source
             return typeFactory.computeClass(node.getName(), Flag.Public.getBitMask(),
-                    JavaType.Class.Kind.Class, stub -> {
+                    JavaType.Class.Kind.Class, node.isPrimaryClassNode() ? source : null, stub -> {
                 JavaType.FullyQualified supertype = TypeUtils.asFullyQualified(type(node.getSuperClass()));
                 JavaType.FullyQualified owner = TypeUtils.asFullyQualified(type(node.getOuterClass()));
 

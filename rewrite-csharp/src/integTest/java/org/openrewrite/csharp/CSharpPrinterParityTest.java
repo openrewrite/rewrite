@@ -620,6 +620,13 @@ class CSharpPrinterParityTest {
                 String kind = tree.getClass().getSimpleName() + " in " +
                               getCursor().getParentTreeCursor().getValue().getClass().getSimpleName();
 
+                // The reference a cref names is in a documentation comment, whose nodes are no trees on the
+                // native side, which cannot rebuild a cursor through them: it prints the reference on its own
+                if (getCursor().firstEnclosing(CsDocComment.class) != null) {
+                    compare(tree, sourceFileOnly, kind + " in a documentation comment");
+                    return tree;
+                }
+
                 String java = compare(tree, parent, kind);
                 if (!tree.print(sourceFileOnly).equals(java)) {
                     ancestorDependent.add(kind);
@@ -1066,6 +1073,17 @@ class CSharpPrinterParityTest {
         }
         """,
 
+      "abstractOperators", """
+        interface IArithmetic<TSelf> where TSelf : IArithmetic<TSelf>
+        {
+            static abstract TSelf operator +(TSelf left, TSelf right);
+            static virtual TSelf operator checked +(TSelf left, TSelf right) => left + right;
+            static abstract TSelf operator -(TSelf value) ;
+            static abstract explicit operator TSelf(int value);
+            static abstract implicit operator long(TSelf value) ;
+        }
+        """,
+
       "methods", """
         abstract class Methods : IMethods
         {
@@ -1090,6 +1108,27 @@ class CSharpPrinterParityTest {
                 ref int y = ref Find();
                 const int Limit = 10;
                 Local(1);
+                scoped Span<int> span = stackalloc int[2];
+                scoped ref int z = ref y;
+                using scoped var r = Open();
+                for (scoped ref int i = ref y; i < Limit; i++) { }
+                foreach (scoped ref int item in span) { }
+            }
+        }
+        """,
+
+      "externMembers", """
+        class Handle
+        {
+            [MethodImpl(MethodImplOptions.InternalCall)]
+            public extern Handle(char[]? value);
+            public extern Handle(int length) ;
+            extern ~Handle();
+
+            void M()
+            {
+                [DllImport("native")] static extern int Native(int x);
+                Native(1);
             }
         }
         """,
@@ -1586,6 +1625,43 @@ class CSharpPrinterParityTest {
         }
         """,
 
+      "extensionBlocks", """
+        static class Extensions
+        {
+            extension(string text)
+            {
+                public bool IsBlank => text.Trim().Length == 0;
+
+                public string Twice() => text + text;
+            }
+
+            extension<T>( IEnumerable<T> items ) where T : class
+            {
+                public static T? None => null;
+            }
+
+            extension (int) { }
+
+            extension(long value) { } ;
+        }
+        """,
+
+      "memberAttributes", """
+        class Annotated
+        {
+            [IndexerName("Cell")] public int this[int i] => i;
+
+            [Obsolete] ~Annotated() { }
+
+            [Obsolete] public static implicit operator int(Annotated a) => 0;
+
+            void M()
+            {
+                [Obsolete] static T Echo<T>(T value) where T : class => value;
+            }
+        }
+        """,
+
       "types", """
         unsafe class Types
         {
@@ -1677,6 +1753,51 @@ class CSharpPrinterParityTest {
         }
         """,
 
+      "accessorSpaceBeforeSemicolon", """
+        class Accessors
+        {
+            int _value;
+            int[] _values = new int[2];
+            Action _handler;
+
+            int Property
+            {
+                get => _value
+                    ;
+                set => _value = value /* set */ ;
+            }
+
+            int InitOnly
+            {
+                get => _value ;
+                init => _value = value
+                    // init
+                    ;
+            }
+
+            int this[int i]
+            {
+                get => _values[i]
+                    ;
+                set => _values[i] = value ;
+            }
+
+            int this[long i]
+            {
+                get => _values[i] /* get */ ;
+                init => _values[i] = value
+                    ;
+            }
+
+            event Action Changed
+            {
+                add => _handler += value
+                    ;
+                remove => _handler -= value /* remove */ ;
+            }
+        }
+        """,
+
       "crlf", STATEMENTS.replace("\n", "\r\n"),
 
       "tabs", STATEMENTS.replace("    ", "\t"),
@@ -1708,6 +1829,9 @@ class CSharpPrinterParityTest {
                 int x;
         #line hidden
                 x = 1;
+        #line default
+        #line (1,13)-(1,24) 5 "Component.razor"
+                x = 2;
         #line default
         #nullable restore
         #warning Fix this later
@@ -1824,6 +1948,30 @@ class CSharpPrinterParityTest {
         }
         """,
 
+      "beforeAccessorSemicolon", """
+        public class Ambient
+        {
+            private static Ambient? _current;
+            private static Ambient? _fallback;
+
+            public Ambient? Test => _current;
+
+            public static Ambient? Current
+            {
+                get => _current?.Test
+        #if NET
+                    ?? Fallback()
+        #endif
+                    ;
+                internal set => _current = value;
+            }
+
+        #if NET
+            private static Ambient? Fallback() => _fallback;
+        #endif
+        }
+        """,
+
       "withOtherDirectives", """
         #define LOCAL
         #nullable enable
@@ -1859,6 +2007,40 @@ class CSharpPrinterParityTest {
                 Skip();
                   #endif // CHECKED
             }
+        }
+        """,
+
+      "untakenBranches", """
+        static class Untaken
+        {
+        #if NET
+            internal static int TryReadAll(this Stream stream, Span<byte> buffer)
+        #if NET
+                => stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+        #else
+            {
+                return stream.Read(buffer);
+            }
+        #endif
+        #endif
+
+        #if A
+        #if B
+            const int Size = 1;
+        #elif C
+        #if D
+            const int Size = 2;
+        #else
+            const int Size = 3;
+        #endif
+        #elif E
+            const int Size = 4;
+        #elif F
+            const int Size = 5;
+        #elif G
+            const int Size = 6;
+        #endif
+        #endif
         }
         """
     );

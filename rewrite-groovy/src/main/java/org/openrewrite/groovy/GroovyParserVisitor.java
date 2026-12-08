@@ -57,6 +57,7 @@ import org.openrewrite.marker.Markers;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.util.*;
@@ -136,6 +137,14 @@ public class GroovyParserVisitor {
 
     @SuppressWarnings("unused")
     public GroovyParserVisitor(Path sourcePath, @Nullable FileAttributes fileAttributes, EncodingDetectingInputStream source, JavaTypeCache typeCache, @Nullable JavaTypeFactory typeFactory, ExecutionContext ctx) {
+        this(sourcePath, fileAttributes, source, typeCache, typeFactory, ctx, null);
+    }
+
+    /**
+     * @param inputPath the path of the {@link org.openrewrite.Parser.Input} being mapped, which the type factory is
+     *                  given for each class the compiler read from its source
+     */
+    public GroovyParserVisitor(Path sourcePath, @Nullable FileAttributes fileAttributes, EncodingDetectingInputStream source, JavaTypeCache typeCache, @Nullable JavaTypeFactory typeFactory, ExecutionContext ctx, @Nullable Path inputPath) {
         this.sourcePath = sourcePath;
         this.fileAttributes = fileAttributes;
         this.source = source.readFully();
@@ -149,7 +158,7 @@ public class GroovyParserVisitor {
         this.charset = source.getCharset();
         this.charsetBomMarked = source.isCharsetBomMarked();
         JavaTypeFactory factory = typeFactory != null ? typeFactory : new org.openrewrite.java.internal.DefaultJavaTypeFactory(typeCache);
-        this.typeMapping = new GroovyTypeMapping(factory);
+        this.typeMapping = new GroovyTypeMapping(factory, inputPath);
     }
 
     private static int groovyMajorVersion() {
@@ -1889,7 +1898,7 @@ public class GroovyParserVisitor {
                 } else if (instanceOf) {
                     return new J.InstanceOf(randomId(), fmt, Markers.EMPTY,
                             JRightPadded.build(left).withAfter(opPrefix), right, null,
-                            typeMapping.type(binary.getType()));
+                            typeMapping.type(binary.getType()), null);
                 } else if (assignOp != null) {
                     return new J.AssignmentOperation(randomId(), fmt, Markers.EMPTY,
                             left, JLeftPadded.build(assignOp).withBefore(opPrefix),
@@ -2318,6 +2327,15 @@ public class GroovyParserVisitor {
                     // TODO: Proper support for BigDecimal literals
                     jType = JavaType.Primitive.Double;
                     value = ((BigDecimal) value).doubleValue();
+                } else if (type == ClassHelper.BigInteger_TYPE) {
+                    // A long holds a BigInteger within 64 bits, and no primitive holds a wider one.
+                    BigInteger bigInteger = (BigInteger) value;
+                    if (bigInteger.bitLength() < 64) {
+                        jType = JavaType.Primitive.Long;
+                        value = bigInteger.longValue();
+                    } else {
+                        jType = JavaType.Primitive.None;
+                    }
                 } else if (type == ClassHelper.boolean_TYPE) {
                     jType = JavaType.Primitive.Boolean;
                 } else if (type == ClassHelper.byte_TYPE) {
@@ -2353,7 +2371,8 @@ public class GroovyParserVisitor {
                 }
 
                 // Get the string literal from the source, as numeric literals may have a unary operator, underscores, dots and can be followed by "L", "f", or "d"
-                if (jType == JavaType.Primitive.Int || jType == JavaType.Primitive.Long || jType == JavaType.Primitive.Float || jType == JavaType.Primitive.Double) {
+                if (jType == JavaType.Primitive.Int || jType == JavaType.Primitive.Long || jType == JavaType.Primitive.Float || jType == JavaType.Primitive.Double ||
+                    type == ClassHelper.BigInteger_TYPE) {
                     int i = cursor;
                     if (source.charAt(cursor) == '-' || source.charAt(cursor) == '+') {
                         i = indexOfNextNonWhitespace(cursor + 1, source);

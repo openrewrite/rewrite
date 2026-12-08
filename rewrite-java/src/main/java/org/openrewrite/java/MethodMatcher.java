@@ -75,11 +75,6 @@ public class MethodMatcher {
                     "`*(..)` matches any method name with any number of arguments. <br/><br/>" +
                     "For more specific queries, like Guava's `ImmutableMap`, use " +
                     "`com.google.common.collect.ImmutableMap#*(..)` to narrow down the results.";
-    /**
-     * @deprecated Use {@link #METHOD_PATTERN_INVOCATIONS_DESCRIPTION} instead.
-     */
-    @Deprecated
-    public static final String METHOD_PATTERN_DESCRIPTION = METHOD_PATTERN_INVOCATIONS_DESCRIPTION;
 
     private TypeMatcher typeMatcher;
     private MethodNameMatcher methodNameMatcher;

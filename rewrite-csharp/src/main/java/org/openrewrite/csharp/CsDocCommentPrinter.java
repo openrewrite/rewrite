@@ -19,9 +19,11 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.csharp.tree.CsDocComment;
+import org.openrewrite.java.tree.J;
 import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.Markers;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.UnaryOperator;
 
@@ -89,9 +91,40 @@ public class CsDocCommentPrinter<P> extends CsDocCommentVisitor<PrintOutputCaptu
     public CsDocComment visitXmlCrefAttribute(CsDocComment.XmlCrefAttribute attribute, PrintOutputCapture<P> p) {
         beforeSyntax(attribute, p);
         p.append("cref");
-        printAttributeValue(attribute.getSpaceBeforeEquals(), attribute.getValue(), p);
+        if (attribute.getValue() != null) {
+            if (attribute.getSpaceBeforeEquals() != null) {
+                visit(attribute.getSpaceBeforeEquals(), p);
+            }
+            p.append('=');
+            // The reference is not printed, as the value is its text: its markers go around the value
+            List<J> reference = subtree(attribute.getReference());
+            for (J tree : reference) {
+                beforeSyntax(tree.getMarkers(), p, MARKER_WRAPPER);
+            }
+            visit(attribute.getValue(), p);
+            for (int i = reference.size() - 1; i >= 0; i--) {
+                afterSyntax(reference.get(i).getMarkers(), p);
+            }
+        }
         afterSyntax(attribute, p);
         return attribute;
+    }
+
+    /**
+     * The trees of {@code reference}, each before the trees it holds.
+     */
+    private static List<J> subtree(@Nullable J reference) {
+        List<J> trees = new ArrayList<>();
+        if (reference != null) {
+            new CSharpVisitor<Integer>() {
+                @Override
+                public J preVisit(J tree, Integer p) {
+                    trees.add(tree);
+                    return tree;
+                }
+            }.visit(reference, 0);
+        }
+        return trees;
     }
 
     @Override
