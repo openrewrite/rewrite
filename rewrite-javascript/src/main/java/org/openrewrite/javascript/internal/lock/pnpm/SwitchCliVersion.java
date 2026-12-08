@@ -133,7 +133,7 @@ final class SwitchCliVersion {
                 // pnpm warns that it cannot resolve the release and goes on
                 return new Switched(current, null);
             }
-        } else if (!EnvInstaller.isPackageManagerResolved(envLockfile, Js.string(pmVersion))) {
+        } else if (!EnvInstaller.isPackageManagerResolved(envLockfile, Js.string(pmVersion), running())) {
             storeToUse = stores.createStoreController(bootstrap.get());
             if (!(current.equals(pmVersion) || follows(Js.string(pmVersion)) ||
                   refusesAsBroken(Js.string(pmVersion)))) {
@@ -160,7 +160,7 @@ final class SwitchCliVersion {
         // from 11.5.3 the env document's packageManagerDependencies must be registry packages that record only an
         // integrity, ahead of the store controller (PnpmRelease#checksTheEnvDocumentBeforeSwitching)
         if (envLockfile != null && running().checksTheEnvDocumentBeforeSwitching()) {
-            assertPackageManagerLockfileUsesRegistryResolutions(envLockfile);
+            assertPackageManagerLockfileUsesRegistryResolutions(envLockfile, running());
         }
         if (storeToUse == null) {
             stores.createStoreController(bootstrap.get());
@@ -202,7 +202,7 @@ final class SwitchCliVersion {
      * pnpm/src packageManagerLockfile.ts (11.5.3): each package the env document's packageManagerDependencies reach is
      * a registry package whose resolution is an integrity alone.
      */
-    static void assertPackageManagerLockfileUsesRegistryResolutions(EnvLockfile envLockfile) {
+    static void assertPackageManagerLockfileUsesRegistryResolutions(EnvLockfile envLockfile, PnpmRelease release) {
         Map<String, @Nullable Object> packageManagerDependencies = envLockfile.packageManagerDependencies();
         if (packageManagerDependencies == null) {
             throw new PnpmError("INVALID_PACKAGE_MANAGER_LOCKFILE",
@@ -220,13 +220,13 @@ final class SwitchCliVersion {
             if (depPath == null) {
                 throw invalidPackageManagerLockfile(name);
             }
-            assertRegistryPackageManagerDependency(envLockfile, depPath, visited);
+            assertRegistryPackageManagerDependency(envLockfile, depPath, visited, release);
         }
     }
 
     @SuppressWarnings("unchecked")
     private static void assertRegistryPackageManagerDependency(EnvLockfile envLockfile, String depPath,
-                                                               Set<String> visited) {
+                                                               Set<String> visited, PnpmRelease release) {
         if (!visited.add(depPath)) {
             return;
         }
@@ -239,7 +239,7 @@ final class SwitchCliVersion {
             throw new CannotKnow("what pnpm makes of the env document's " + depPath + " (no mapping)");
         }
         Map<String, @Nullable Object> info = (Map<String, @Nullable Object>) packageInfo;
-        DepPath.DependencyPath parsed = DepPath.parse(depPath);
+        DepPath.DependencyPath parsed = DepPath.parse(depPath, release);
         if (parsed.getName() == null || parsed.getVersion() == null || parsed.getNonSemverVersion() != null ||
             info.get("id") != null ||
             info.get("name") != null && !Js.strictEquals(info.get("name"), parsed.getName()) ||
@@ -268,7 +268,7 @@ final class SwitchCliVersion {
             if (nextDepPath == null) {
                 throw invalidPackageManagerLockfile(depPath);
             }
-            assertRegistryPackageManagerDependency(envLockfile, nextDepPath, visited);
+            assertRegistryPackageManagerDependency(envLockfile, nextDepPath, visited, release);
         }
     }
 

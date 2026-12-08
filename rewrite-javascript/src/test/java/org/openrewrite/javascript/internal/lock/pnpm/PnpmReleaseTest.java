@@ -215,6 +215,55 @@ class PnpmReleaseTest {
     }
 
     /**
+     * deps/path src/index.ts parse (11.20.0, pnpm/pnpm#13528): a registry-qualified dependency path is its named
+     * registry and version; before, a non-semver version.
+     */
+    @Test
+    void parsesARegistryQualifiedDepPathFrom11200() {
+        assertThat(DepPath.parse("is-odd@work:1.1.0(foo@1.0.0)", release("11.20.0")))
+          .isEqualTo(new DepPath.DependencyPath("is-odd", "(foo@1.0.0)", "1.1.0", null, null, "work"));
+        assertThat(DepPath.parse("is-odd@work:1.1.0(foo@1.0.0)", release("11.19.0")))
+          .isEqualTo(new DepPath.DependencyPath("is-odd", "(foo@1.0.0)", null, "work:1.1.0", null));
+        assertThat(DepPath.parse("is-odd@file:1.1.0", release("11.20.0")).getRegistryName()).isNull();
+    }
+
+    /**
+     * lockfile/utils pkgSnapshotToResolution.ts (11.20.0, pnpm/pnpm#13528): a registry-qualified package's tarball URL
+     * is its named registry's, ERR_PNPM_MISSING_NAMED_REGISTRY where none is configured.
+     */
+    @Test
+    void resolvesARegistryQualifiedPackageFromItsNamedRegistryFrom11200() {
+        PackageSnapshot snapshot = new PackageSnapshot();
+        snapshot.setResolution(obj("{'integrity':'sha512-AAAA'}"));
+        Map<String, String> registries = Collections.singletonMap("default", REGISTRY);
+        assertThatThrownBy(() -> LockfileUtils.pkgSnapshotToResolution("is-odd@work:1.1.0", snapshot, registries,
+          NpmResolver.normalizeNamedRegistries(null), release("11.20.0")))
+          .isInstanceOfSatisfying(PnpmError.class, e -> {
+              assertThat(e.getCode()).isEqualTo("ERR_PNPM_MISSING_NAMED_REGISTRY");
+              assertThat(e.getMessage()).isEqualTo("Cannot install package \"is-odd@work:1.1.0\": it was resolved " +
+                                                   "from the named registry 'work:', which is not present in the " +
+                                                   "namedRegistries setting.");
+          });
+        assertThat(json(LockfileUtils.pkgSnapshotToResolution("is-odd@work:1.1.0", snapshot, registries,
+          NpmResolver.normalizeNamedRegistries(obj("{'work':'https://npm.work.example/'}")), release("11.20.0"))))
+          .isEqualTo("{'integrity':'sha512-AAAA','tarball':'https://npm.work.example/is-odd/-/is-odd-1.1.0.tgz'}");
+    }
+
+    /**
+     * core/constants BUILTIN_NAMED_REGISTRIES (11.20.0, pnpm/pnpm#13528): npmjs is a named registry beside gh, which a
+     * configured one shadows; before, only gh.
+     */
+    @Test
+    void hasTheNpmjsNamedRegistryFrom11200() {
+        Map<String, String> builtIn = NpmResolver.normalizeNamedRegistries(null);
+        assertThat(NpmResolver.namedRegistry(builtIn, "npmjs", release("11.20.0")))
+          .isEqualTo("https://registry.npmjs.org/");
+        assertThat(NpmResolver.namedRegistry(builtIn, "npmjs", release("11.19.0"))).isNull();
+        assertThat(NpmResolver.namedRegistry(NpmResolver.normalizeNamedRegistries(
+          obj("{'npmjs':'https://proxy.example/'}")), "npmjs", release("11.19.0"))).isEqualTo("https://proxy.example/");
+    }
+
+    /**
      * lockfile/fs yamlDocuments.ts (11.1.3, pnpm/pnpm#11612): a lock with CRLF line ends reads its env document;
      * before, the document separator is not found.
      */
@@ -1129,8 +1178,9 @@ class PnpmReleaseTest {
         PackageSnapshot locked = new PackageSnapshot();
         locked.setResolution(obj("{'tarball':'" + XLSX + "','integrity':'" + XLSX_INTEGRITY + "'}"));
         lockfile.setPackages(new LinkedHashMap<>(Collections.singletonMap(depPath, locked)));
-        return UpdateLockfile.updateLockfile(graph, lockfile, Collections.singletonMap("default", REGISTRY), false,
-          release(release)).getPackages().get(depPath).getResolution();
+        return UpdateLockfile.updateLockfile(graph, lockfile, Collections.singletonMap("default", REGISTRY),
+          NpmResolver.normalizeNamedRegistries(null), false, release(release)).getPackages().get(depPath)
+          .getResolution();
     }
 
     /**
@@ -1632,7 +1682,8 @@ class PnpmReleaseTest {
             ResolveDependencies.ExtendedWantedDependency dep = ResolveDependencies.getDepsToResolve(
               Collections.singletonList(new ResolveDependencies.WantedDependency("wrappy", "1", false, false)),
               lockfile, Collections.singletonMap("default", REGISTRY), null, false,
-              Collections.singletonMap("wrappy", "1.0.1"), preferred, release(release)).get(0);
+              Collections.singletonMap("wrappy", "1.0.1"), preferred, NpmResolver.normalizeNamedRegistries(null),
+              release(release)).get(0);
             if ("11.8.0".equals(release)) {
                 assertThat(dep.getPreferredVersion()).isEqualTo("1.0.2");
                 assertThat(dep.getInfoFromLockfile()).isNull();

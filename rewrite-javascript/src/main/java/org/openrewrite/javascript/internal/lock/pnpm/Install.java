@@ -516,6 +516,7 @@ final class Install {
         ctx.setRelease(options.getRelease());
         ctx.setRegistries(registries);
         ctx.setNamedRegistryPrefixes(options.getNamedRegistryPrefixes());
+        ctx.setNamedRegistries(NpmResolver.normalizeNamedRegistries(options.getNamedRegistries()));
         Object resolutionMode = options.get("resolutionMode");
         ctx.setResolutionMode(resolutionMode == null ? null : Js.string(resolutionMode));
         ctx.setWorkspacePackages(opts.getOpts().getAllProjects() != null ||
@@ -565,7 +566,8 @@ final class Install {
                 options.isTrue("resolvePeersFromWorkspaceRoot"),
                 !options.getRelease().shortensAPeersSuffixLongerThanItsMaxLength() ? Integer.MAX_VALUE :
                         peersSuffixMaxLength instanceof Number ? ((Number) peersSuffixMaxLength).intValue() : 1000,
-                registries, options.isTrue("allowUnusedPatches"), violations -> {
+                registries, NpmResolver.normalizeNamedRegistries(options.getNamedRegistries()),
+                options.isTrue("allowUnusedPatches"), violations -> {
                     if (handler != null) {
                         handler.accept(violations);
                     }

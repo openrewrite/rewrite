@@ -100,7 +100,7 @@ final class TryFastUpdateOverrides {
             }
         }
 
-        Map<String, String> replacements = collectReplacements(lockfile, fastOverrides);
+        Map<String, String> replacements = collectReplacements(lockfile, fastOverrides, opts.getRelease());
         if (replacements == null) {
             return false;
         }
@@ -213,7 +213,8 @@ final class TryFastUpdateOverrides {
     }
 
     private static @Nullable Map<String, String> collectReplacements(LockfileObject lockfile,
-                                                                     List<FastOverride> overrides) {
+                                                                     List<FastOverride> overrides,
+                                                                     PnpmRelease release) {
         Map<String, FastOverride> overridesByName = new LinkedHashMap<>();
         for (FastOverride override : overrides) {
             overridesByName.put(override.getName(), override);
@@ -230,11 +231,12 @@ final class TryFastUpdateOverrides {
                 if (oldDepPath == null) {
                     return null;
                 }
-                DepPath.DependencyPath parsed = DepPath.parse(oldDepPath);
+                DepPath.DependencyPath parsed = DepPath.parse(oldDepPath, release);
                 PackageSnapshot snapshot = lockfile.getPackages() == null ? null :
                         lockfile.getPackages().get(oldDepPath);
                 if (!alias.equals(parsed.getName()) ||
                     parsed.getVersion() == null ||
+                    parsed.getRegistryName() != null ||
                     parsed.getPeerDepGraphHash() != null ||
                     parsed.getPatchHash() != null ||
                     override.getOldVersion() != null && !parsed.getVersion().equals(override.getOldVersion()) ||
@@ -537,7 +539,7 @@ final class TryFastUpdateOverrides {
                     return null;
                 }
                 String depPath = DepPath.refToRelative(reference, name);
-                String version = depPath == null ? null : DepPath.parse(depPath).getVersion();
+                String version = depPath == null ? null : DepPath.parse(depPath, release).getVersion();
                 if (version == null || !release.underSemver(semver -> NodeSemver.satisfies(version, range,
                         NodeSemver.Options.DEFAULT.release(semver)))) {
                     return null;
@@ -565,7 +567,7 @@ final class TryFastUpdateOverrides {
         }
         List<String> candidates = new ArrayList<>();
         for (Map.Entry<String, PackageSnapshot> entry : packages.entrySet()) {
-            DepPath.DependencyPath parsed = DepPath.parse(entry.getKey());
+            DepPath.DependencyPath parsed = DepPath.parse(entry.getKey(), release);
             PackageSnapshot snapshot = entry.getValue();
             if (name.equals(parsed.getName()) &&
                 parsed.getVersion() != null &&
@@ -667,7 +669,7 @@ final class TryFastUpdateOverrides {
             if (parentDepPath == null) {
                 continue;
             }
-            DepPath.DependencyPath parent = DepPath.parse(parentDepPath);
+            DepPath.DependencyPath parent = DepPath.parse(parentDepPath, release);
             String parentRange = removal.getParent().getBareSpecifier();
             if (removal.getParent().getName().equals(parent.getName()) && parent.getVersion() != null &&
                 (parentRange == null || release.underSemver(semver -> NodeSemver.satisfies(parent.getVersion(),

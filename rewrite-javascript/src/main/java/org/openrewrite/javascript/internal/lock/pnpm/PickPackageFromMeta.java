@@ -162,6 +162,11 @@ final class PickPackageFromMeta {
     static final Map<String, String> BUILTIN_NAMED_REGISTRIES =
             Collections.singletonMap("gh", "https://npm.pkg.github.com/");
 
+    /**
+     * The URL of the built-in {@code npmjs} named registry of 11.20.0.
+     */
+    static final String NPMJS_REGISTRY = "https://registry.npmjs.org/";
+
     @Value
     static class JsrRegistryPackageSpec {
         RegistryPackageSpec spec;

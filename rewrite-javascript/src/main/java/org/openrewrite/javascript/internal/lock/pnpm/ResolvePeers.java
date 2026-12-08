@@ -1088,7 +1088,7 @@ final class ResolvePeers {
             NodeId peerNodeId = pendingPeerNodes.get(i).getNodeId();
             if (cyclicPeerAliases.contains(alias)) {
                 ResolvedPackage peer = ctx.dependenciesTree.get(peerNodeId).getResolvedPackage();
-                String id = peer.getName() + "@" + peer.getVersion();
+                String id = peer.getName() + "@" + peerVersionOfResolvedPackage(peer, ctx.release);
                 // before 9.12.0 the nodes that wait on the peer get its dependency path
                 // (PnpmRelease#settlesACyclicPeersPathAsItsNameAndVersion)
                 if (ctx.release.settlesACyclicPeersPathAsItsNameAndVersion()) {
@@ -1105,7 +1105,7 @@ final class ResolvePeers {
                 DependenciesTreeNode peerNode = ctx.dependenciesTree.get(peerNodeId);
                 if (peerNode != null) {
                     ids[i] = DepPath.PeerId.of(peerNode.getResolvedPackage().getName(),
-                            peerNode.getResolvedPackage().getVersion());
+                            peerVersionOfResolvedPackage(peerNode.getResolvedPackage(), ctx.release));
                     continue;
                 }
             }
@@ -1637,11 +1637,20 @@ final class ResolvePeers {
             DependenciesTreeNode peerNode = ctx.dependenciesTree.get(peerNodeId);
             if (peerNode != null) {
                 return DepPath.PeerId.of(peerNode.getResolvedPackage().getName(),
-                        peerNode.getResolvedPackage().getVersion());
+                        peerVersionOfResolvedPackage(peerNode.getResolvedPackage(), ctx.release));
             }
         }
         String depPath = ctx.pathsByNodeId.get(peerNodeId);
         return depPath == null ? null : DepPath.PeerId.of(depPath);
+    }
+
+    /**
+     * {@code peerIdOfResolvedPackage}'s version (11.20.0): a package resolved from a named registry keeps its
+     * {@code registryName:} in a peer suffix ({@link PnpmRelease#keysANamedRegistryPackageByItsRegistry}).
+     */
+    private static String peerVersionOfResolvedPackage(ResolvedPackage resolvedPackage, PnpmRelease release) {
+        String registryName = DepPath.parse(resolvedPackage.getId(), release).getRegistryName();
+        return registryName == null ? resolvedPackage.getVersion() : registryName + ":" + resolvedPackage.getVersion();
     }
 
     /**

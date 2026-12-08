@@ -51,6 +51,11 @@ final class DepsResolver {
         boolean resolvePeersFromWorkspaceRoot;
         int peersSuffixMaxLength;
         Map<String, String> registries;
+
+        /**
+         * The configured named registries and {@code gh}, unchecked ({@code normalizeNamedRegistries}).
+         */
+        Map<String, String> namedRegistries;
         boolean allowUnusedPatches;
         Consumer<List<ResolveDependencies.PolicyViolation>> handleResolutionPolicyViolations;
     }
@@ -200,7 +205,8 @@ final class DepsResolver {
         }
 
         LockfileObject newLockfile = UpdateLockfile.updateLockfile(dependenciesGraph, wantedLockfile,
-                opts.getRegistries(), opts.isLockfileIncludeTarballUrl(), ctx.getRelease());
+                opts.getRegistries(), opts.getNamedRegistries(), opts.isLockfileIncludeTarballUrl(),
+                ctx.getRelease());
         if (tree.getTime() != null) {
             Map<String, @Nullable Object> time = new LinkedHashMap<>();
             Object previous = wantedLockfile.getTime();

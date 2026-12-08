@@ -1131,6 +1131,14 @@ public final class PnpmRelease {
         return atLeast(11, 14, 0);
     }
 
+    /**
+     * The env document holds the release only where its packageManagerDependencies are exactly pnpm and @pnpm/exe,
+     * from 11.20.0 (pnpm/pnpm#13599); before, another entry beside them is taken too.
+     */
+    boolean resolvesAnEnvDocumentWithOtherPackageManagerEntries() {
+        return atLeast(11, 20, 0);
+    }
+
     // @pnpm/installing.commands src/installDeps.ts, verifyPacquetIdentity.ts
 
     /**
@@ -1429,6 +1437,33 @@ public final class PnpmRelease {
      */
     boolean validatesANamedRegistryPackageName() {
         return atLeast(11, 10, 0);
+    }
+
+    /**
+     * A package resolved from a named registry has the id, and so the dependency path, {@code name@alias:version}, a
+     * qualified path parses to its registry and version, its snapshot has no {@code version} field and its tarball
+     * is canonical for the named registry, and a locked one satisfies only a spec of that registry, from 11.20.0
+     * (pnpm/pnpm#13528); before, {@code name@version}, and a qualified path is a non-semver version.
+     */
+    boolean keysANamedRegistryPackageByItsRegistry() {
+        return atLeast(11, 20, 0);
+    }
+
+    /**
+     * {@code npmjs} is a built-in named registry beside {@code gh}, https://registry.npmjs.org/, from 11.20.0
+     * (pnpm/pnpm#13528); before, only {@code gh}.
+     */
+    boolean hasTheNpmjsNamedRegistry() {
+        return atLeast(11, 20, 0);
+    }
+
+    /**
+     * A named registry called after a reserved version prefix ({@code file}, {@code npm}, {@code workspace}, ...) or
+     * not starting with a letter followed by letters, digits, {@code .}, {@code _} and {@code -} is
+     * {@code ERR_PNPM_RESERVED_NAMED_REGISTRY_NAME}, from 11.20.0 (pnpm/pnpm#13528); before, it is taken.
+     */
+    boolean rejectsAReservedNamedRegistryName() {
+        return atLeast(11, 20, 0);
     }
 
     /**

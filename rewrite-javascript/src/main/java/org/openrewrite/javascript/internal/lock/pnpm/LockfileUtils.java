@@ -231,12 +231,21 @@ final class LockfileUtils {
         return pkgSnapshotToResolution(depPath, pkgSnapshot, registries, PnpmRelease.PORTED);
     }
 
-    /**
-     * {@code pkgSnapshotToResolution}: the resolution a snapshot records, its tarball URL filled in for a registry
-     * package.
-     */
     static Map<String, @Nullable Object> pkgSnapshotToResolution(String depPath, PackageSnapshot pkgSnapshot,
                                                                  Map<String, String> registries, PnpmRelease release) {
+        return pkgSnapshotToResolution(depPath, pkgSnapshot, registries, NpmResolver.normalizeNamedRegistries(null),
+                release);
+    }
+
+    /**
+     * {@code pkgSnapshotToResolution}: the resolution a snapshot records, its tarball URL filled in for a registry
+     * package, from 11.20.0 that of a registry-qualified dependency path from its named registry, which must be
+     * configured ({@link PnpmRelease#keysANamedRegistryPackageByItsRegistry}).
+     */
+    static Map<String, @Nullable Object> pkgSnapshotToResolution(String depPath, PackageSnapshot pkgSnapshot,
+                                                                 Map<String, String> registries,
+                                                                 Map<String, String> namedRegistries,
+                                                                 PnpmRelease release) {
         // pnpm 10 checks a registry dep path's resolution here from 10.34.2
         // (PnpmRelease#rejectsARegistryDepPathWithANonRegistryResolutionOnRead)
         if (!isRegistryShapedResolutionOf(depPath, pkgSnapshot.getResolution()) &&
@@ -275,7 +284,7 @@ final class LockfileUtils {
         if (Js.truthy(resolution.get("type")) || fileTarball || gitHosted) {
             return resolution;
         }
-        DepPath.DependencyPath parsed = DepPath.parse(depPath);
+        DepPath.DependencyPath parsed = DepPath.parse(depPath, release);
         String nonSemverVersion = parsed.getNonSemverVersion();
         if (nonSemverVersion != null && nonSemverVersion.startsWith("file:")) {
             Map<String, @Nullable Object> out = new LinkedHashMap<>(resolution);
@@ -285,7 +294,17 @@ final class LockfileUtils {
         String name = parsed.getName();
         String version = pkgSnapshot.getVersion() != null ? pkgSnapshot.getVersion() : parsed.getVersion();
         String registry = "";
-        if (name != null && !name.isEmpty() && name.charAt(0) == '@') {
+        String registryName = parsed.getRegistryName();
+        if (registryName != null) {
+            String named = NpmResolver.namedRegistry(namedRegistries, registryName, release);
+            if (!Js.truthy(named)) {
+                throw new PnpmError("MISSING_NAMED_REGISTRY", "Cannot install package \"" + depPath + "\": it " +
+                                    "was resolved from the named registry '" + registryName + ":', which is not " +
+                                    "present in the namedRegistries setting.",
+                        "Add '" + registryName + "' to the namedRegistries setting in pnpm-workspace.yaml.");
+            }
+            registry = named;
+        } else if (name != null && !name.isEmpty() && name.charAt(0) == '@') {
             String scoped = registries.get(name.split("/", -1)[0]);
             registry = scoped == null ? "" : scoped;
         }
