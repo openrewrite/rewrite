@@ -287,9 +287,6 @@ class GradleProjectTest {
         }
     }
 
-    /**
-     * jackson-databind brings jackson-core in at the same version jackson-core is declared at, and is declared first.
-     */
     @Nested
     @DisabledIf("org.openrewrite.gradle.marker.GradleProjectTest#gradleOlderThan8")
     class directDependencyReachedTransitivelyFirst {
@@ -358,11 +355,13 @@ class GradleProjectTest {
             for (GradleDependencyConfiguration configuration : gradleProject.getConfigurations()) {
                 for (ResolvedDependency resolved : configuration.getDirectResolved()) {
                     configuration.getRequested().stream()
-                      .filter(dep -> Objects.equals(dep.getGroupId(), resolved.getGroupId()) && Objects.equals(dep.getArtifactId(), resolved.getArtifactId()))
+                      .filter(dep -> Objects.equals(dep.getGroupId(), resolved.getGroupId()) &&
+                                     Objects.equals(dep.getArtifactId(), resolved.getArtifactId()))
                       .findFirst()
                       .ifPresent(declared -> {
-                          assertThat(resolved.getRequested()).as("%s in %s", resolved.getGav(), configuration.getName()).isEqualTo(declared);
-                          assertThat(resolved.getDepth()).as("%s in %s", resolved.getGav(), configuration.getName()).isZero();
+                          String description = resolved.getGav() + " in " + configuration.getName();
+                          assertThat(resolved.getRequested()).as(description).isEqualTo(declared);
+                          assertThat(resolved.getDepth()).as(description).isZero();
                       });
                 }
             }

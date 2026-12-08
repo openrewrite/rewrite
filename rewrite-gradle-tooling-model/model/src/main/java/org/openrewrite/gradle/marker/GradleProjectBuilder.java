@@ -639,7 +639,8 @@ public final class GradleProjectBuilder {
                     // Add current child to the path before recursing
                     ancestorPath.add(childGav);
                     try {
-                        dependencies.add(resolved(child, depth + 1, resolvedCache, detectedCycles, ancestorPath, firstLevelRequested));
+                        dependencies.add(resolved(child, depth + 1, resolvedCache, detectedCycles, ancestorPath,
+                                firstLevelRequested));
                     } finally {
                         // Remove from path after processing (backtrack)
                         ancestorPath.remove(ancestorPath.size() - 1);
