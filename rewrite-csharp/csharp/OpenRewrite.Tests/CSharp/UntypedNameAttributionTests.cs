@@ -23,7 +23,8 @@ namespace OpenRewrite.Tests.CSharp;
 
 /// <summary>
 /// Names the compiler binds that the LST left without a type: a type that qualifies a nested type's name, as
-/// <c>Outer</c> in <c>Outer.Inner</c>, and a method group inside <c>nameof</c>.
+/// <c>Outer</c> in <c>Outer.Inner</c>, and a method group inside <c>nameof</c> or with type arguments, as
+/// <c>Handle&lt;int&gt;</c> passed as a delegate.
 /// </summary>
 public class UntypedNameAttributionTests
 {
@@ -83,6 +84,26 @@ public class UntypedNameAttributionTests
         Assert.Equal("Twice", Assert.IsType<JavaType.Method>(twice.Type).Name);
         var run = Collect<FieldAccess>(cu).Single(fa => fa.Name.Element.SimpleName == "Run");
         Assert.Equal("Run", Assert.IsType<JavaType.Method>(run.Name.Element.Type).Name);
+    }
+
+    [Fact]
+    public async Task AMethodGroupWithTypeArgumentsNamesTheMethod()
+    {
+        var cu = await ParseAsync("""
+            class Use
+            {
+                static void Handle<T>(T value) { }
+                static void Run(System.Action<int> handler) { }
+
+                void M()
+                {
+                    Run(Handle<int>);
+                }
+            }
+            """);
+
+        var group = Collect<ParameterizedType>(cu).Single(p => p.Clazz is Identifier { SimpleName: "Handle" });
+        Assert.Equal("Handle", Assert.IsType<JavaType.Method>(((Identifier)group.Clazz).Type).Name);
     }
 
     private static List<T> Collect<T>(J tree) where T : J

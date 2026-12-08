@@ -8767,7 +8767,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (type is GenericNameSyntax genericName)
         {
-            // Handle generic types like List<int>, Dictionary<string, int>
+            // Handle generic types like List<int>, Dictionary<string, int>. A method group with type arguments, as
+            // Handler<int> passed as a delegate, names the method, as one without them does.
             _cursor = genericName.Identifier.Span.End;
             var clazz = new Identifier(
                 Tree.RandomId(),
@@ -8775,7 +8776,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 genericName.Identifier.Text,
-                _typeMapping?.RawType(genericName),
+                _typeMapping?.RawType(genericName) ?? _typeMapping?.MethodGroup(genericName),
                 null
             );
 
