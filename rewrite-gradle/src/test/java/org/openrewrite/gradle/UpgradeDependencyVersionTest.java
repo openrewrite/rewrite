@@ -4929,6 +4929,82 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
+    void updatesModelOfPinnedDependencyMatchedAlongsideAnotherWithGroovyDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "*", "2.17.3", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.0')
+                  implementation 'com.fasterxml.jackson.core:jackson-annotations'
+                  implementation 'com.fasterxml.jackson.core:jackson-core:2.17.0'
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.0')
+                  implementation 'com.fasterxml.jackson.core:jackson-annotations:2.17.3'
+                  implementation 'com.fasterxml.jackson.core:jackson-core:2.17.3'
+              }
+              """,
+            spec -> spec.afterRecipe(after -> {
+                Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
+                assertThat(maybeGp).isPresent();
+                GradleDependencyConfiguration implementation = maybeGp.get().getConfiguration("implementation");
+                assertThat(implementation).isNotNull();
+                assertThat(implementation.getRequested())
+                  .as("the model should follow the version the declaration was pinned to")
+                  .anySatisfy(dep -> {
+                      assertThat(dep.getArtifactId()).isEqualTo("jackson-annotations");
+                      assertThat(dep.getVersion()).isEqualTo("2.17.3");
+                  });
+            })
+          )
+        );
+    }
+
+    @Test
+    void selectsPatchOfPlatformManagedVersionForDependencyWithoutVersionWithGroovyDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "latest.patch", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.0')
+                  implementation 'com.fasterxml.jackson.core:jackson-annotations'
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.3.0')
+                  implementation 'com.fasterxml.jackson.core:jackson-annotations:2.17.3'
+              }
+              """,
+            spec -> spec.afterRecipe(after -> {
+                Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
+                assertThat(maybeGp).isPresent();
+                GradleDependencyConfiguration implementation = maybeGp.get().getConfiguration("implementation");
+                assertThat(implementation).isNotNull();
+                assertThat(implementation.getRequested())
+                  .as("the model should stay on the patch line the platform manages")
+                  .anySatisfy(dep -> {
+                      assertThat(dep.getArtifactId()).isEqualTo("jackson-annotations");
+                      assertThat(dep.getVersion()).isEqualTo("2.17.3");
+                  });
+            })
+          )
+        );
+    }
+
+    @Test
     void ignoresPartlyInterpolatedSpringDependencyManagementEntryOfAnotherProjectWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.security", "*", "latest.patch", null)),
