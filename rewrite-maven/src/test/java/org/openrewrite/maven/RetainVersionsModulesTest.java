@@ -125,28 +125,524 @@ class RetainVersionsModulesTest implements RewriteTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void parentAndChildImportingSameBomRetainRemovedManagement(boolean childFirst) {
-        String childWithImport = CHILD.replace("  <dependencies>", """
-            <dependencyManagement>
-              <dependencies>
-                <dependency>
-                  <groupId>org.springframework.boot</groupId>
-                  <artifactId>spring-boot-dependencies</artifactId>
-                  <version>4.1.0</version>
-                  <type>pom</type>
-                  <scope>import</scope>
-                </dependency>
-              </dependencies>
-            </dependencyManagement>
-            <dependencies>""");
-        SourceSpecs parent = pomXml(PARENT, upgradedParent("3.1.12"));
+    void childImportingSameBomRetainsItsOwnVersion(boolean childFirst) {
+        SourceSpecs parent = pomXml(PARENT, PARENT.replace("4.1.0", "4.2.0-RC1"));
         SourceSpecs child = mavenProject("child",
-          pomXml(childWithImport, childWithImport.replace("4.1.0", "4.2.0-RC1")));
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-dependencies</artifactId>
+                      <version>4.1.0</version>
+                      <type>pom</type>
+                      <scope>import</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.codehaus.janino</groupId>
+                    <artifactId>janino</artifactId>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-dependencies</artifactId>
+                      <version>4.2.0-RC1</version>
+                      <type>pom</type>
+                      <scope>import</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.codehaus.janino</groupId>
+                    <artifactId>janino</artifactId>
+                    <version>3.1.12</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          )
+        );
         rewriteRun(
-          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies",
-            "4.2.0-RC1", null, true, singletonList("org.codehaus.janino:*"))),
+          spec -> spec.recipe(retainJanino()),
           childFirst ? new SourceSpecs[]{child, parent} : new SourceSpecs[]{parent, child}
         );
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void childImportingSameBomAtParentPropertyRetainsItsOwnVersion(boolean childFirst) {
+        SourceSpecs parent = pomXml(
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <spring-boot.version>4.1.0</spring-boot.version>
+              </properties>
+              <dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-dependencies</artifactId>
+                    <version>${spring-boot.version}</version>
+                    <type>pom</type>
+                    <scope>import</scope>
+                  </dependency>
+                </dependencies>
+              </dependencyManagement>
+            </project>
+            """,
+          """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>org.example</groupId>
+              <artifactId>parent</artifactId>
+              <version>1.0</version>
+              <packaging>pom</packaging>
+              <properties>
+                <spring-boot.version>4.2.0-RC1</spring-boot.version>
+              </properties>
+              <dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-dependencies</artifactId>
+                    <version>${spring-boot.version}</version>
+                    <type>pom</type>
+                    <scope>import</scope>
+                  </dependency>
+                </dependencies>
+              </dependencyManagement>
+            </project>
+            """
+        );
+        SourceSpecs child = mavenProject("child",
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-dependencies</artifactId>
+                      <version>${spring-boot.version}</version>
+                      <type>pom</type>
+                      <scope>import</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.codehaus.janino</groupId>
+                    <artifactId>janino</artifactId>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-dependencies</artifactId>
+                      <version>${spring-boot.version}</version>
+                      <type>pom</type>
+                      <scope>import</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.codehaus.janino</groupId>
+                    <artifactId>janino</artifactId>
+                    <version>3.1.12</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          )
+        );
+        rewriteRun(
+          spec -> spec.recipe(retainJanino()),
+          childFirst ? new SourceSpecs[]{child, parent} : new SourceSpecs[]{parent, child}
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void siblingImportingAnotherBomKeepsItsVersion(boolean childrenFirst) {
+        SourceSpecs parent = pomXml(PARENT, PARENT.replace("4.1.0", "4.2.0-RC1"));
+        SourceSpecs child = mavenProject("child",
+          pomXml(
+            CHILD,
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0</version>
+                </parent>
+                <artifactId>child</artifactId>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.codehaus.janino</groupId>
+                    <artifactId>janino</artifactId>
+                    <version>3.1.12</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          )
+        );
+        SourceSpecs sibling = mavenProject("sibling",
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0</version>
+                </parent>
+                <artifactId>sibling</artifactId>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>ch.qos.logback</groupId>
+                      <artifactId>logback-parent</artifactId>
+                      <version>1.5.18</version>
+                      <type>pom</type>
+                      <scope>import</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.codehaus.janino</groupId>
+                    <artifactId>janino</artifactId>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          )
+        );
+        rewriteRun(
+          spec -> spec.recipe(retainJanino()),
+          childrenFirst ? new SourceSpecs[]{sibling, child, parent} : new SourceSpecs[]{parent, child, sibling}
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void grandchildImportingAnotherBomKeepsItsVersion(boolean grandchildrenFirst) {
+        SourceSpecs parent = pomXml(PARENT, PARENT.replace("4.1.0", "4.2.0-RC1"));
+        SourceSpecs middle = mavenProject("middle",
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0</version>
+                </parent>
+                <artifactId>middle</artifactId>
+                <packaging>pom</packaging>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-dependencies</artifactId>
+                      <version>4.1.0</version>
+                      <type>pom</type>
+                      <scope>import</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+              </project>
+              """,
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0</version>
+                </parent>
+                <artifactId>middle</artifactId>
+                <packaging>pom</packaging>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-dependencies</artifactId>
+                      <version>4.2.0-RC1</version>
+                      <type>pom</type>
+                      <scope>import</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+              </project>
+              """
+          )
+        );
+        SourceSpecs grandchild = mavenProject("middle/grandchild",
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.example</groupId>
+                  <artifactId>middle</artifactId>
+                  <version>1.0</version>
+                </parent>
+                <artifactId>grandchild</artifactId>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.codehaus.janino</groupId>
+                    <artifactId>janino</artifactId>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.example</groupId>
+                  <artifactId>middle</artifactId>
+                  <version>1.0</version>
+                </parent>
+                <artifactId>grandchild</artifactId>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.codehaus.janino</groupId>
+                    <artifactId>janino</artifactId>
+                    <version>3.1.12</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          )
+        );
+        SourceSpecs other = mavenProject("middle/other",
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.example</groupId>
+                  <artifactId>middle</artifactId>
+                  <version>1.0</version>
+                </parent>
+                <artifactId>other</artifactId>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>ch.qos.logback</groupId>
+                      <artifactId>logback-parent</artifactId>
+                      <version>1.5.18</version>
+                      <type>pom</type>
+                      <scope>import</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.codehaus.janino</groupId>
+                    <artifactId>janino</artifactId>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          )
+        );
+        rewriteRun(
+          spec -> spec.recipe(retainJanino()),
+          grandchildrenFirst ?
+            new SourceSpecs[]{other, grandchild, middle, parent} :
+            new SourceSpecs[]{parent, middle, grandchild, other}
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void inheritedDependencyKeepsGrandchildOnAnotherBom(boolean grandchildFirst) {
+        SourceSpecs parent = pomXml(PARENT, PARENT.replace("4.1.0", "4.2.0-RC1"));
+        SourceSpecs middle = mavenProject("middle",
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0</version>
+                </parent>
+                <artifactId>middle</artifactId>
+                <packaging>pom</packaging>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-dependencies</artifactId>
+                      <version>4.1.0</version>
+                      <type>pom</type>
+                      <scope>import</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.codehaus.janino</groupId>
+                    <artifactId>janino</artifactId>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0</version>
+                </parent>
+                <artifactId>middle</artifactId>
+                <packaging>pom</packaging>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>org.codehaus.janino</groupId>
+                      <artifactId>janino</artifactId>
+                      <version>3.1.12</version>
+                    </dependency>
+                    <dependency>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-dependencies</artifactId>
+                      <version>4.2.0-RC1</version>
+                      <type>pom</type>
+                      <scope>import</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.codehaus.janino</groupId>
+                    <artifactId>janino</artifactId>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          )
+        );
+        SourceSpecs other = mavenProject("middle/other",
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.example</groupId>
+                  <artifactId>middle</artifactId>
+                  <version>1.0</version>
+                </parent>
+                <artifactId>other</artifactId>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>ch.qos.logback</groupId>
+                      <artifactId>logback-parent</artifactId>
+                      <version>1.5.18</version>
+                      <type>pom</type>
+                      <scope>import</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+              </project>
+              """,
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <parent>
+                  <groupId>org.example</groupId>
+                  <artifactId>middle</artifactId>
+                  <version>1.0</version>
+                </parent>
+                <artifactId>other</artifactId>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>org.codehaus.janino</groupId>
+                      <artifactId>janino</artifactId>
+                      <version>3.1.8</version>
+                    </dependency>
+                    <dependency>
+                      <groupId>ch.qos.logback</groupId>
+                      <artifactId>logback-parent</artifactId>
+                      <version>1.5.18</version>
+                      <type>pom</type>
+                      <scope>import</scope>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+              </project>
+              """
+          )
+        );
+        rewriteRun(
+          spec -> spec.recipe(retainJanino()),
+          grandchildFirst ? new SourceSpecs[]{other, middle, parent} : new SourceSpecs[]{parent, middle, other}
+        );
+    }
+
+    private static UpgradeDependencyVersion retainJanino() {
+        return new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies",
+          "4.2.0-RC1", null, true, singletonList("org.codehaus.janino:*"));
     }
 
     @ParameterizedTest

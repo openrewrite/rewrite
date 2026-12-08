@@ -342,7 +342,20 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                 ResolvedManagedDependency managed = getResolutionResult().getPom().getManagedDependency(d.getGroupId(),
                         d.getArtifactId(), d.getRequested().getType(), d.getRequested().getClassifier());
                 ResolvedGroupArtifactVersion bomGav = managed == null ? null : managed.getBomGav();
-                return bomGav != null && managedByBom.equals(new GroupArtifact(bomGav.getGroupId(), bomGav.getArtifactId()));
+                if (bomGav == null || !managedByBom.equals(new GroupArtifact(bomGav.getGroupId(), bomGav.getArtifactId()))) {
+                    return false;
+                }
+                // An ancestor importing the same BOM may not have been upgraded yet, depending on which pom is
+                // visited first, so only this pom's own import of the BOM counts
+                ResolvedPom pom = getResolutionResult().getPom();
+                for (ManagedDependency requested : pom.getRequested().getDependencyManagement()) {
+                    if (requested instanceof ManagedDependency.Imported &&
+                        managedByBom.getGroupId().equals(pom.getValue(requested.getGroupId())) &&
+                        managedByBom.getArtifactId().equals(pom.getValue(requested.getArtifactId()))) {
+                        return bomGav.getVersion().equals(pom.getValue(requested.getVersion()));
+                    }
+                }
+                return true;
             }
 
             private boolean matchesVersion(ResolvedDependency d) {
