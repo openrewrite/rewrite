@@ -662,6 +662,26 @@ describe("NodeResolutionResult marker", () => {
         }, {unsafeCleanup: true});
     });
 
+    test("records the overrides and resolutions package.json declares", () => {
+        const marker = createNodeResolutionResultMarker("package.json", {
+            name: "app",
+            dependencies: {debug: "2.6.9"},
+            overrides: {ms: "2.1.3", debug: {".": "2.6.9", ms: "2.1.2"}},
+            resolutions: {"**/ms": "2.1.3"}
+        });
+
+        expect(marker.overrides).toEqual({
+            overrides: {ms: "2.1.3", debug: {".": "2.6.9", ms: "2.1.2"}},
+            resolutions: {"**/ms": "2.1.3"}
+        });
+    });
+
+    test("records no overrides for a package.json declaring none", () => {
+        const marker = createNodeResolutionResultMarker("package.json", {name: "app"});
+
+        expect(marker.overrides).toEqual({});
+    });
+
     test("getAllResolvedVersions should return multiple versions of same package", () => {
         // Test the marker creation directly without npm install since we need fake packages
         const packageJsonContent = {

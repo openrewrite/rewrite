@@ -44,10 +44,11 @@ public class RegenerateLockFiles extends ScanningRecipe<RegenerateLockFiles.Accu
 
     @Override
     public String getDescription() {
-        return "Regenerate the lock file of each `package.json` whose dependencies or `engines` an earlier recipe " +
-                "changed without regenerating it, natively and without executing the package manager. A " +
-                "`package.json` counts as changed when its dependency maps or `engines` differ from those its " +
-                "`NodeResolutionResult` marker records. Run it after recipes that edit `package.json` directly. A " +
+        return "Regenerate the lock file of each `package.json` whose dependencies, `engines`, `overrides` or " +
+                "`resolutions` an earlier recipe changed without regenerating it, natively and without executing " +
+                "the package manager. A `package.json` counts as changed when its dependency maps, `engines`, " +
+                "`overrides` or `resolutions` differ from those its `NodeResolutionResult` marker records; an edit " +
+                "of their formatting alone is no change. Run it after recipes that edit `package.json` directly. A " +
                 "lock that cannot be regenerated is left as it is, with a warning and a row in the lock regeneration " +
                 "failures table. Not safe to use as a precondition: consults the package registry over the network " +
                 "and publishes per-project state shared with other dependency recipes.";
@@ -68,6 +69,8 @@ public class RegenerateLockFiles extends ScanningRecipe<RegenerateLockFiles.Accu
         final NodeDependencyEdits edits;
 
         final Map<Path, Map<String, Map<String, String>>> locked = new HashMap<>();
+
+        final Map<Path, Map<String, Object>> lockedOverrides = new HashMap<>();
 
         Accumulator(NodeDependencyEdits edits) {
             this.edits = edits;
@@ -95,6 +98,10 @@ public class RegenerateLockFiles extends ScanningRecipe<RegenerateLockFiles.Accu
                     NodeResolutionResult marker = sf.getMarkers().findFirst(NodeResolutionResult.class).orElse(null);
                     if (sf instanceof Json.Document && marker != null) {
                         acc.locked.put(sf.getSourcePath(), PackageJsonHelper.lockedFields(marker));
+                        Map<String, Object> overrides = PackageJsonHelper.lockedOverrides(marker);
+                        if (overrides != null) {
+                            acc.lockedOverrides.put(sf.getSourcePath(), overrides);
+                        }
                     }
                 }
                 return tree;
@@ -115,7 +122,13 @@ public class RegenerateLockFiles extends ScanningRecipe<RegenerateLockFiles.Accu
     // the manifest is left as it is; refreshing its marker is the edit the engine regenerates the lock for
     private static void decide(Accumulator acc, NodeDependencyEdits.Decision decision) {
         Map<String, Map<String, String>> locked = acc.locked.get(decision.getPath());
-        if (locked != null && !locked.equals(PackageJsonHelper.lockedFields(decision.getManifest()))) {
+        if (locked == null) {
+            return;
+        }
+        Map<String, Object> lockedOverrides = acc.lockedOverrides.get(decision.getPath());
+        if (!locked.equals(PackageJsonHelper.lockedFields(decision.getManifest())) ||
+            lockedOverrides != null &&
+            !lockedOverrides.equals(PackageJsonHelper.lockedOverrides(decision.getManifest()))) {
             decision.editManifest(doc -> (Json.Document) PackageJsonHelper.refreshMarker(doc));
         }
     }
