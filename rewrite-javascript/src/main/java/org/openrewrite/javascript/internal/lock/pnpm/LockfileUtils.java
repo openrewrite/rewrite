@@ -141,6 +141,13 @@ final class LockfileUtils {
         if (canonical != canonicalInAnyCase && release.unescapesAnyCaseSlashInATarballUrl()) {
             canonical = canonicalInAnyCase;
         }
+        // from 11.23.0 the %2f is unescaped for registry.npmjs.org alone
+        // (PnpmRelease#keepsAnEncodedSlashOfAnotherRegistrysTarballUrl)
+        boolean canonicalOnTheNpmRegistry = removeHttpProtocol(expectedTarball).equals(removeHttpProtocol(url)) ||
+                                            isPublicNpmRegistry(registry) && canonicalInAnyCase;
+        if (canonical != canonicalOnTheNpmRegistry && release.keepsAnEncodedSlashOfAnotherRegistrysTarballUrl()) {
+            canonical = canonicalOnTheNpmRegistry;
+        }
         if (!canonical) {
             return preservingGitHosted(integrity, url, gitHosted);
         }
@@ -576,7 +583,11 @@ final class LockfileUtils {
     }
 
     // url.split('://')[1]
-    private static final Pattern ANY_CASE_ESCAPED_SLASH = Pattern.compile("%2f", Pattern.CASE_INSENSITIVE);
+    private static boolean isPublicNpmRegistry(String registry) {
+        return removeHttpProtocol(registry.endsWith("/") ? registry : registry + "/").equals("registry.npmjs.org/");
+    }
+
+        private static final Pattern ANY_CASE_ESCAPED_SLASH = Pattern.compile("%2f", Pattern.CASE_INSENSITIVE);
     private static final Pattern HTTP_PROTOCOL = Pattern.compile("^https?://", Pattern.CASE_INSENSITIVE);
 
     // tarball-url's removeProtocol (11.9.0)

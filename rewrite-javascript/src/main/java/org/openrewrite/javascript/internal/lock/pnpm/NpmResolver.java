@@ -262,7 +262,7 @@ final class NpmResolver {
         }
         if ("no-downgrade".equals(opts.trustPolicy)) {
             TrustChecks.failIfTrustDowngraded(meta, Js.string(pickedPackage.get("version")), opts.trustPolicyExclude,
-                    opts.trustPolicyIgnoreAfter, now, release);
+                    opts.trustPolicyIgnoreAfter, now, ignoreMissingTimeField, release);
         }
         String pickedName = Js.string(pickedPackage.get("name"));
         String pickedVersion = Js.string(pickedPackage.get("version"));

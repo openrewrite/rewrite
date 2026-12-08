@@ -313,7 +313,30 @@ final class PickPackage {
         if (!(meta instanceof Map)) {
             throw new CannotKnow("what pnpm makes of the packument of " + name + " (JSON, but not an object)");
         }
+        dropIncompletePublishTimes((Map<String, @Nullable Object>) meta, release);
         return (Map<String, @Nullable Object>) meta;
+    }
+
+    /**
+     * publishTimes.ts {@code dropIncompletePublishTimes} (11.23.0): a {@code time} that lacks a version the packument
+     * lists, or dates one with an empty string, is dropped ({@link PnpmRelease#dropsAnIncompletePublishTimeMap}).
+     */
+    @SuppressWarnings("unchecked")
+    static void dropIncompletePublishTimes(Map<String, @Nullable Object> meta, PnpmRelease release) {
+        Object time = meta.get("time");
+        Object versions = meta.get("versions");
+        if (!(time instanceof Map) || !(versions instanceof Map)) {
+            return;
+        }
+        Map<String, @Nullable Object> times = (Map<String, @Nullable Object>) time;
+        for (String version : Js.keys((Map<String, @Nullable Object>) versions)) {
+            if (!times.containsKey(version) || !Js.truthy(times.get(version))) {
+                if (release.dropsAnIncompletePublishTimeMap()) {
+                    meta.remove("time");
+                }
+                return;
+            }
+        }
     }
 
     // the registry path of a name, a scoped name's slash escaped

@@ -417,4 +417,82 @@ class Pnpm11Test {
         assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(result.getFailure().getDetail()).contains("packageExtensions['a@1'].dependencies.b");
     }
+
+    /**
+     * An override change under an unchanged {@code catalog:} override, the overridden package's dependency locked
+     * below another's: from 11.23.0 the change is written without resolving, keeping the locked dependency
+     * (pnpm/pnpm#13979); before, the catalog override sends it to the resolver.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.22.0", "11.23.0"})
+    void anOverrideChangeUnderACatalogOverrideKeepsTheLockedDependencies(String version) {
+        PnpmRecording.assertRecorded("pnpm11/catalog-override-unchanged", version);
+    }
+
+    /**
+     * {@code minimumReleaseAgeExclude} as a single string, and a bare rule after an exact one: from 11.23.0 the string
+     * is one entry (pnpm/pnpm#13737) and the bare rule exempts every version (pnpm/pnpm#13738); before, the string's
+     * characters are entries and the exact version alone is exempt.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.22.0", "11.23.0"})
+    void releaseAgeExcludes(String version) {
+        PnpmRecording.assertRecorded("pnpm11/release-age-exclude-string", version);
+        PnpmRecording.assertRecorded("pnpm11/release-age-exclude-bare-after-exact", version);
+    }
+
+    /**
+     * A packument whose {@code time} lacks a version it lists: from 11.23.0 the map is dropped and the version picked
+     * (pnpm/pnpm#13750); before, the version without a time is immature.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.22.0", "11.23.0"})
+    void aPartialPublishTimeMapIsDropped(String version) {
+        PnpmRecording.assertRecorded("pnpm11/partial-publish-times", version);
+    }
+
+    /**
+     * A scoped package whose tarball URL encodes the scope slash, from a registry other than npmjs: from 11.23.0 the
+     * URL is kept in the lock (pnpm/pnpm#13541); before, it is taken as canonical and left out.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.22.0", "11.23.0"})
+    void anEncodedScopeSlashIsCanonicalOnlyOnNpmjs(String version) {
+        PnpmRecording.assertRecorded("pnpm11/encoded-scope-slash-tarball", version);
+    }
+
+    /**
+     * A config dependency of the old {@code <version>+<integrity>} form whose packument puts the tarball at another
+     * origin: from 11.23.0 the env document records the packument's URL (pnpm/pnpm#13767); before, the registry's.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.22.0", "11.23.0"})
+    void aMigratedConfigDependencyTakesItsTarballFromThePackument(String version) {
+        PnpmRecording.assertRecorded("pnpm11/migrated-config-dependency", version);
+    }
+
+    /**
+     * {@code virtualStoreType: bogus}, {@code pnpm_config_node_version} below a dependency's engines under
+     * engineStrict, and trustPolicy over a packument without {@code time}: from 11.23.0 ERR_PNPM_INVALID_SETTING
+     * (pnpm/pnpm#13945), ERR_PNPM_UNSUPPORTED_ENGINE (pnpm/pnpm#13874) and a skipped trust check (pnpm/pnpm#14019);
+     * before, a lock, a lock and ERR_PNPM_MISSING_TIME.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.22.0", "11.23.0"})
+    void configurationReadFrom11230(String version) {
+        PnpmRecording.assertRecorded("pnpm11/virtual-store-type-invalid", version);
+        PnpmRecording.assertRecorded("pnpm11/node-version-env", version);
+        PnpmRecording.assertRecorded("pnpm11/trust-policy-without-time", version);
+    }
+
+    /**
+     * An env document missing the @pnpm/exe entry of the release that runs, under devEngines.packageManager with
+     * onFail: error: from 11.23.0 syncEnvLockfile records the release again (pnpm/pnpm#14013); before, the locked pnpm
+     * satisfying the range is enough.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.22.0", "11.23.0"})
+    void anIncompleteEnvDocumentIsRecordedAgain(String version) {
+        PnpmRecording.assertRecorded("pnpm11/env-document-without-exe-" + version, version);
+    }
 }

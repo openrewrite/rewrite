@@ -388,7 +388,11 @@ final class Install {
             overridesUseCatalogs |= Catalogs.parseCatalogProtocol(specifier) != null;
         }
         boolean hasAsyncDrift = changed.contains("catalogs") || changed.contains("overrides");
-        boolean allChangedFieldsAreComposable = !(hasAsyncDrift && overridesUseCatalogs);
+        // from 11.23.0 only catalog drift under a catalog: override goes to the resolver
+        // (PnpmRelease#composesOverrideDriftUnderACatalogOverride)
+        boolean catalogOverrideBlocks = overridesUseCatalogs && (changed.contains("catalogs") || hasAsyncDrift &&
+                !release.composesOverrideDriftUnderACatalogOverride());
+        boolean allChangedFieldsAreComposable = !catalogOverrideBlocks;
         for (String field : changed) {
             allChangedFieldsAreComposable &= field.startsWith("settings.") ||
                                              COMPOSABLE_CHANGED_FIELDS.contains(field);
@@ -589,14 +593,14 @@ final class Install {
         if (minimumReleaseAge != null && minimumReleaseAge != 0) {
             request.publishedBy = now.minusMillis((long) (minimumReleaseAge * 60 * 1000));
         }
-        List<String> minimumReleaseAgeExclude = options.getStrings("minimumReleaseAgeExclude");
+        List<String> minimumReleaseAgeExclude = options.getVersionPolicyPatterns("minimumReleaseAgeExclude");
         if (minimumReleaseAgeExclude != null) {
             request.publishedByExclude = PackageVersionPolicy.createPackageVersionPolicyOrThrow(
                     minimumReleaseAgeExclude, "minimumReleaseAgeExclude", options.getRelease());
         }
         Object trustPolicy = options.get("trustPolicy");
         request.trustPolicy = trustPolicy == null || trustPolicy == Js.UNDEFINED ? null : Js.string(trustPolicy);
-        List<String> trustPolicyExclude = options.getStrings("trustPolicyExclude");
+        List<String> trustPolicyExclude = options.getVersionPolicyPatterns("trustPolicyExclude");
         if (trustPolicyExclude != null) {
             request.trustPolicyExclude = PackageVersionPolicy.createPackageVersionPolicyOrThrow(trustPolicyExclude,
                     "trustPolicyExclude", options.getRelease());
@@ -692,7 +696,7 @@ final class Install {
         ctx.setPatchedDependencies(PatchingConfig.groupPatchedDependencies(install.getPatchedDependencies(),
                 options.getRelease()));
         Double minimumReleaseAge = options.getNumber("minimumReleaseAge");
-        List<String> minimumReleaseAgeExclude = options.getStrings("minimumReleaseAgeExclude");
+        List<String> minimumReleaseAgeExclude = options.getVersionPolicyPatterns("minimumReleaseAgeExclude");
         // from 10.16.0 (PnpmRelease#readsMinimumReleaseAge)
         if (minimumReleaseAge != null && minimumReleaseAge != 0 && options.getRelease().readsMinimumReleaseAge()) {
             if (options.getRelease().readsAReleaseAgeThePortDoesNot()) {
@@ -713,7 +717,7 @@ final class Install {
                                      "10.32.x, whose rules changed five times in those releases");
             }
             ctx.setTrustPolicy(trustPolicy == null || trustPolicy == Js.UNDEFINED ? null : Js.string(trustPolicy));
-            List<String> trustPolicyExclude = options.getStrings("trustPolicyExclude");
+            List<String> trustPolicyExclude = options.getVersionPolicyPatterns("trustPolicyExclude");
             if (trustPolicyExclude != null) {
                 ctx.setTrustPolicyExclude(PackageVersionPolicy.createPackageVersionPolicyOrThrow(trustPolicyExclude,
                         "trustPolicyExclude", options.getRelease()));

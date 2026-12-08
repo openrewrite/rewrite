@@ -56,6 +56,7 @@ final class EnvInstaller {
         EnvLockfile envLockfile = read != null ? read : EnvLockfile.createEnvLockfile();
         Map<String, @Nullable Object> lockfileConfigDeps = envLockfile.configDependencies();
         Map<String, String> depsToResolve = new LinkedHashMap<>();
+        Map<String, String> pinnedIntegrities = new LinkedHashMap<>();
         boolean lockfileChanged = false;
         for (String name : Js.keys(configDeps)) {
             Object value = configDeps.get(name);
@@ -70,8 +71,19 @@ final class EnvInstaller {
                     String[] parsed = parseIntegrity(name, spec);
                     Object tarball = value instanceof Map ? ((Map<String, @Nullable Object>) value).get("tarball") :
                             null;
-                    migrate(envLockfile, name, parsed, tarball == null || tarball == Js.UNDEFINED ?
-                            LockfileUtils.getNpmTarballUrl(name, parsed[0], registry) : tarball, registry, release);
+                    boolean hasTarball = tarball != null && tarball != Js.UNDEFINED;
+                    // from 11.23.0 one without a tarball takes its URL from the packument
+                    // (PnpmRelease#resolvesAMigratedConfigDependencyFromItsPackument)
+                    if (release.resolvesAMigratedConfigDependencyFromItsPackument()) {
+                        assertValidMigratedConfigDep(name, parsed[0], release);
+                        if (!hasTarball) {
+                            depsToResolve.put(name, parsed[0]);
+                            pinnedIntegrities.put(name, parsed[1]);
+                            continue;
+                        }
+                    }
+                    migrate(envLockfile, name, parsed, hasTarball ? tarball :
+                            LockfileUtils.getNpmTarballUrl(name, parsed[0], registry), registry, release);
                     lockfileChanged = true;
                 }
                 continue;
@@ -85,6 +97,12 @@ final class EnvInstaller {
                 if (!Js.truthy(lockfileConfigDeps.get(name))) {
                     String registry = PickRegistryForPackage.pickRegistryForPackage(registries, name, null);
                     String[] parsed = parseIntegrity(name, specifier);
+                    if (release.resolvesAMigratedConfigDependencyFromItsPackument()) {
+                        assertValidMigratedConfigDep(name, parsed[0], release);
+                        depsToResolve.put(name, parsed[0]);
+                        pinnedIntegrities.put(name, parsed[1]);
+                        continue;
+                    }
                     migrate(envLockfile, name, parsed, LockfileUtils.getNpmTarballUrl(name, parsed[0], registry),
                             registry, release);
                     lockfileChanged = true;
@@ -129,12 +147,19 @@ final class EnvInstaller {
             locked.put("specifier", specifier);
             locked.put("version", version);
             lockfileConfigDeps.put(name, locked);
+            String pinnedIntegrity = pinnedIntegrities.get(name);
+            Map<String, @Nullable Object> pkgResolution = resolution.resolution;
+            if (pinnedIntegrity != null) {
+                pkgResolution = new LinkedHashMap<>(resolution.resolution);
+                pkgResolution.put("integrity", pinnedIntegrity);
+            }
             Map<String, @Nullable Object> entry = new LinkedHashMap<>();
-            entry.put("resolution", LockfileUtils.toLockfileResolution(name, version, resolution.resolution, registry,
+            entry.put("resolution", LockfileUtils.toLockfileResolution(name, version, pkgResolution, registry,
                     null, release));
             envLockfile.packages().put(pkgKey, entry);
-            // the config dependency's optionalDependencies, from 11.2.0
-            Map<String, @Nullable Object> optionalSubdeps = Js.truthy(manifest.get("optionalDependencies")) &&
+            // the config dependency's optionalDependencies, from 11.2.0, but a migrated one's (11.23.0)
+            Map<String, @Nullable Object> optionalSubdeps = pinnedIntegrity == null &&
+                                                            Js.truthy(manifest.get("optionalDependencies")) &&
                                                             release.resolvesTheOptionalDependenciesOfAConfigDependency() ?
                     resolveOptionalSubdeps(name, manifest, envLockfile, registries, resolveFromNpm, release) : null;
             Map<String, @Nullable Object> snapshot = new LinkedHashMap<>();
@@ -412,6 +437,15 @@ final class EnvInstaller {
                 }
             }
         }
+    }
+
+    // assertValidMigratedConfigDep (11.23.0): a migrated config dependency's name and version, before the resolver
+    private static void assertValidMigratedConfigDep(String name, String version, PnpmRelease release) {
+        Map<String, @Nullable Object> dependency = new LinkedHashMap<>();
+        dependency.put(name, version);
+        ResolveDependencies.assertValidDependencyAliases(dependency, "The configDependencies in pnpm-workspace.yaml",
+                release);
+        assertValidConfigDepVersion(name, version);
     }
 
     private static void assertValidConfigDepVersion(String name, @Nullable Object version) {

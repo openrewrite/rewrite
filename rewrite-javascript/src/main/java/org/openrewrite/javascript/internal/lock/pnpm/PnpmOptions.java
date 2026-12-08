@@ -98,7 +98,7 @@ public final class PnpmOptions {
         } else {
             // pnpm 11's typed environment follows the workspace. Invalid numeric values are ignored.
             Object previous = Js.UNDEFINED;
-            for (ConfigPair pair : parseEnvVars(ENV_TYPES, requestEnvironment, release)) {
+            for (ConfigPair pair : parseEnvVars(envTypes(release), requestEnvironment, release)) {
                 if (!"fetchTimeout".equals(pair.key) || pair.value == Js.UNDEFINED) {
                     continue;
                 }
@@ -445,7 +445,7 @@ public final class PnpmOptions {
         }
 
         Map<String, String> fromEnv = new LinkedHashMap<>();
-        for (ConfigPair pair : parseEnvVars(ENV_TYPES, env, release)) {
+        for (ConfigPair pair : parseEnvVars(envTypes(release), env, release)) {
             if (pair.value == Js.UNDEFINED ||
                 "fetchTimeout".equals(pair.key) && release.readsSettingsFromNpmrc()) {
                 continue;
@@ -1531,9 +1531,13 @@ public final class PnpmOptions {
         }
     }
 
-    // the types config/reader parses the environment with: all but those whose schema its parser cannot read
-    private static final Function<String, @Nullable Object> ENV_TYPES = key ->
-            Arrays.asList("init-version", "node-version", "umask").contains(key) ? null : ConfigTypes.TYPES.get(key);
+    // the types config/reader parses the environment with: all but init-version and umask, and before 11.23.0
+    // node-version (PnpmRelease#readsTheNodeVersionFromTheEnvironment)
+    private static Function<String, @Nullable Object> envTypes(PnpmRelease release) {
+        return key -> "init-version".equals(key) || "umask".equals(key) ||
+                      "node-version".equals(key) && !release.readsTheNodeVersionFromTheEnvironment() ? null :
+                ConfigTypes.TYPES.get(key);
+    }
 
     /**
      * src/env.ts {@code parseEnvVars}: the {@code pnpm_config_} variables by camelCase key, {@link Js#UNDEFINED}
@@ -1794,10 +1798,31 @@ public final class PnpmOptions {
             translateUpdateSettings(pnpmSettings, settings, release);
             translateAuditSettings(pnpmSettings, settings);
         }
+        if (pnpmSettings.containsKey("virtualStoreType") && release.readsTheVirtualStoreType()) {
+            translateVirtualStoreType(pnpmSettings, settings);
+        }
         return settings;
     }
 
-    private static final List<String> AUDIT_LEVELS = Arrays.asList("info", "low", "moderate", "high", "critical");
+    private static final List<String> VIRTUAL_STORE_TYPES = Arrays.asList("global", "project");
+
+    // translateVirtualStoreType (11.23.0): virtualStoreType read into enableGlobalVirtualStore, never itself
+    private static void translateVirtualStoreType(Map<String, @Nullable Object> pnpmSettings,
+                                                  Map<String, @Nullable Object> settings) {
+        settings.remove("virtualStoreType");
+        Object virtualStoreType = pnpmSettings.get("virtualStoreType");
+        if (virtualStoreType == null || virtualStoreType == Js.UNDEFINED) {
+            return;
+        }
+        if (!VIRTUAL_STORE_TYPES.contains(virtualStoreType)) {
+            throw new PnpmError("INVALID_SETTING", "The \"virtualStoreType\" setting should be one of " +
+                                                   String.join(", ", VIRTUAL_STORE_TYPES) + ", but got " +
+                                                   Js.jsonStringify(virtualStoreType));
+        }
+        settings.put("enableGlobalVirtualStore", "global".equals(virtualStoreType));
+    }
+
+        private static final List<String> AUDIT_LEVELS = Arrays.asList("info", "low", "moderate", "high", "critical");
 
     // translateUpdateSettings (11.16.0): the update setting is an object, read into updateConfig, never update itself
     @SuppressWarnings("unchecked")
@@ -2226,6 +2251,20 @@ public final class PnpmOptions {
     @Nullable
     List<String> getStrings(String name) {
         return strings(config.get(name), name);
+    }
+
+    /**
+     * {@code minimumReleaseAgeExclude} or {@code trustPolicyExclude} as createPackageVersionPolicy reads it: from
+     * 11.23.0 a single string is one entry ({@link PnpmRelease#readsASingleStringExcludeAsOneEntry}); before, its
+     * characters are.
+     */
+    @Nullable
+    List<String> getVersionPolicyPatterns(String name) {
+        Object value = config.get(name);
+        if (value instanceof String && release.readsASingleStringExcludeAsOneEntry()) {
+            return Collections.singletonList((String) value);
+        }
+        return strings(value, name);
     }
 
     private static @Nullable List<String> strings(@Nullable Object value, String name) {
