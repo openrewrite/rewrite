@@ -22,9 +22,12 @@ import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
 import java.net.Proxy;
 import java.net.ProxySelector;
+import java.net.SocketAddress;
+import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -49,7 +52,19 @@ public class HttpUrlConnectionSender implements HttpSender {
      * @param readTimeout    read timeout when receiving a response
      */
     public HttpUrlConnectionSender(Duration connectTimeout, Duration readTimeout) {
-        this(connectTimeout, readTimeout, null);
+        this(connectTimeout, readTimeout, (ProxySelector) null);
+    }
+
+    /**
+     * Creates a sender with the specified timeouts and proxy settings.
+     *
+     * @param connectTimeout connect timeout when establishing a connection
+     * @param readTimeout    read timeout when receiving a response
+     * @param proxy          proxy to use when establishing a connection
+     * @since 7.21.0
+     */
+    public HttpUrlConnectionSender(Duration connectTimeout, Duration readTimeout, @Nullable Proxy proxy) {
+        this(connectTimeout, readTimeout, proxy == null ? null : always(proxy));
     }
 
     private HttpUrlConnectionSender(Duration connectTimeout, Duration readTimeout,
@@ -76,6 +91,19 @@ public class HttpUrlConnectionSender implements HttpSender {
         }
         return new HttpUrlConnectionSender(Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs),
                 selector);
+    }
+
+    private static ProxySelector always(Proxy proxy) {
+        return new ProxySelector() {
+            @Override
+            public List<Proxy> select(URI uri) {
+                return Collections.singletonList(proxy);
+            }
+
+            @Override
+            public void connectFailed(URI uri, SocketAddress address, IOException e) {
+            }
+        };
     }
 
     @Override

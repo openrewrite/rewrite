@@ -152,6 +152,20 @@ class HttpUrlConnectionSenderTest {
         }
     }
 
+    @Test
+    void aConstructorProxyCarriesEveryRequest() throws Exception {
+        HttpServer proxy = serverAnswering("proxy");
+        try {
+            HttpSender sender = new HttpUrlConnectionSender(Duration.ofSeconds(2), Duration.ofSeconds(5),
+                    new Proxy(Proxy.Type.HTTP, proxy.getAddress()));
+            try (HttpSender.Response response = sender.send(sender.get("http://registry.invalid/a").build())) {
+                assertThat(new String(response.getBodyAsBytes(), StandardCharsets.UTF_8)).isEqualTo("proxy");
+            }
+        } finally {
+            proxy.stop(0);
+        }
+    }
+
     private static HttpServer serverAnswering(String body) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
