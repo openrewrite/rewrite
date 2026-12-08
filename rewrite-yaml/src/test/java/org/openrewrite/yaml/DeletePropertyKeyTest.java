@@ -1068,4 +1068,29 @@ class DeletePropertyKeyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepsCrlfWhenMovingABlockAfterADeletedBlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteProperty("data.mid", null, null, null)),
+          yaml(
+            "data:\r\n" +
+            "  first: 0\r\n" +
+            "  {{- if .Values.s }}\r\n" +
+            "  mid: |\r\n" +
+            "    echo mid\r\n" +
+            "  {{- if .Values.t }}\r\n" +
+            "  other: 1\r\n" +
+            "  {{- end }}\r\n" +
+            "  {{- end }}\r\n",
+            "data:\r\n" +
+            "  first: 0\r\n" +
+            "  {{- if .Values.s }}\r\n" +
+            "  {{- if .Values.t }}\r\n" +
+            "  other: 1\r\n" +
+            "  {{- end }}\r\n" +
+            "  {{- end }}\r\n"
+          )
+        );
+    }
 }

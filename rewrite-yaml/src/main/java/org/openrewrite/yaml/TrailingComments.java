@@ -225,7 +225,7 @@ final class TrailingComments {
         return comment;
     }
 
-    private static String lineBreakOf(@Nullable Object node) {
+    static String lineBreakOf(@Nullable Object node) {
         while (node instanceof Yaml.Mapping.Entry || node instanceof Yaml.Sequence.Entry || node instanceof Yaml.Mapping || node instanceof Yaml.Sequence) {
             if (node instanceof Yaml.Mapping.Entry) {
                 node = ((Yaml.Mapping.Entry) node).getValue();

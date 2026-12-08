@@ -224,7 +224,6 @@ public class DeleteProperty extends Recipe {
                 Yaml.Mapping.Entry previous = null;
                 for (Yaml.Mapping.Entry entry : m.getEntries()) {
                     boolean atLineStart = previous != null && endsWithBlockScalar(previous);
-                    previous = entry;
                     if (isToBeRemoved(entry)) {
                         // Entry is being deleted - capture prefix from the first deleted entry before any kept entries
                         if (entries.isEmpty() && firstDeletedPrefix == null) {
@@ -243,7 +242,7 @@ public class DeleteProperty extends Recipe {
                             own = TemplateDirectives.insert(own, atLineStart, moved);
                             if (atLineStart && !entries.isEmpty() && !endsWithBlockScalar(entries.get(entries.size() - 1)) &&
                                 TemplateDirectives.startsWithLine(own)) {
-                                own = "\n" + own;
+                                own = TrailingComments.lineBreakOf(previous) + own;
                             }
                             entry = entry.withPrefix((inline == null ? "" : inline) + own);
                             moved.clear();
@@ -272,6 +271,7 @@ public class DeleteProperty extends Recipe {
                         previousWasDeleted = false;
                         carried = trailingComment(entry);
                     }
+                    previous = entry;
                 }
                 Yaml.Mapping.Entry lastEntry = m.getEntries().isEmpty() ? null : m.getEntries().get(m.getEntries().size() - 1);
                 if (lastEntry != null && isToBeRemoved(lastEntry) && m.getOpeningBracePrefix() == null) {
