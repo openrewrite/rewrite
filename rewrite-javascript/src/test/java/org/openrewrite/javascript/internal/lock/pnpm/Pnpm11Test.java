@@ -225,4 +225,81 @@ class Pnpm11Test {
     void anEnvDocumentWithAnotherPackageManagerEntry(String version) {
         PnpmRecording.assertRecorded("pnpm11/env-document-extra-entry-" + version, version);
     }
+
+    /**
+     * A catalog entry moved to an exact version whose dependency another package locks higher: from 11.21.0 the move
+     * is written without resolving, keeping the locked dependency (pnpm/pnpm#13689); before, resolution moves it to the
+     * higher one.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.20.0", "11.21.0"})
+    void anExactCatalogMoveKeepsTheLockedDependencies(String version) {
+        PnpmRecording.assertRecorded("pnpm11/catalog-exact-move-keeps-locked-deps", version);
+    }
+
+    /**
+     * A catalog entry moved to an exact version, the registry newer than the lock: the same lock rewritten without
+     * resolving as with resolution.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.20.0", "11.21.0"})
+    void anExactCatalogMove(String version) {
+        PnpmRecording.assertRecorded("pnpm11/catalog-exact-move", version);
+    }
+
+    /**
+     * A removed dependency beside a widened range another package locks higher: from 11.21.0 both are written without
+     * resolving, the range keeping its locked version (pnpm/pnpm#13698); before, the removal sends both to the
+     * resolver.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.20.0", "11.21.0"})
+    void aRemovedDependencyBesideAWidenedRange(String version) {
+        PnpmRecording.assertRecorded("pnpm11/removed-dependency-and-widened-range", version);
+    }
+
+    /**
+     * A removed dependency, the registry newer than the lock, and one that held the higher version of another's
+     * dependency: the same lock dropped without resolving as with resolution.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.20.0", "11.21.0"})
+    void aRemovedDependency(String version) {
+        PnpmRecording.assertRecorded("pnpm11/removed-dependency", version);
+        PnpmRecording.assertRecorded("pnpm11/removed-dependency-held", version);
+    }
+
+    /**
+     * A custom dist-tag the release age filters out, while a mature version of its major above it is older: from
+     * 11.21.0 the tag moves to the highest mature version at or below it (pnpm/pnpm#13706); before, to the one above.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.20.0", "11.21.0"})
+    void anImmatureCustomTagFallsBackNoHigherThanItself(String version) {
+        PnpmRecording.assertRecorded("pnpm11/custom-tag-fallback-bounded", version);
+    }
+
+    /**
+     * @angular/build: from 11.21.0 pnpm's own compatibility entries give it tslib (pnpm/pnpm#13727); before, nothing.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.20.0", "11.21.0"})
+    void pnpmsOwnCompatibilityEntries(String version) {
+        PnpmRecording.assertRecorded("pnpm11/compatibility-pnpm-entries", version);
+    }
+
+    /**
+     * Settings and patches 11.21.0 records without resolving, the registry newer than the lock: a newly ignored
+     * optional dependency, dedupePeers and autoInstallPeers changed where no peer is, a patch's key changed, and a
+     * widened range beside the project's own ignored optional dependency, each the same lock as with resolution.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.20.0", "11.21.0"})
+    void settingsRecordedWithoutResolving(String version) {
+        PnpmRecording.assertRecorded("pnpm11/ignored-optional-dependency", version);
+        PnpmRecording.assertRecorded("pnpm11/inert-setting-dedupe-peers", version);
+        PnpmRecording.assertRecorded("pnpm11/inert-setting-auto-install-peers", version);
+        PnpmRecording.assertRecorded("pnpm11/patched-dependency-key", version);
+        PnpmRecording.assertRecorded("pnpm11/ignored-own-optional-dependency", version);
+    }
 }

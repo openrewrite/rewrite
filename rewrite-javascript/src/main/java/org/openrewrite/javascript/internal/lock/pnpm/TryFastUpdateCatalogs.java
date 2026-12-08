@@ -18,6 +18,7 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.semver.NodeSemver;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -40,20 +41,11 @@ final class TryFastUpdateCatalogs {
                 return false;
             }
         }
+        if (!catalogReferencesHaveSnapshots(lockfile, catalogs)) {
+            return false;
+        }
         Map<String, @Nullable Object> lockfileCatalogs = lockfile.getCatalogs() instanceof Map ?
                 (Map<String, @Nullable Object>) lockfile.getCatalogs() : null;
-        for (ProjectSnapshot importer : lockfile.getImporters().values()) {
-            for (Map.Entry<String, @Nullable String> specifier : importer.getSpecifiers().entrySet()) {
-                String catalogName = specifier.getValue() == null ? null :
-                        Catalogs.parseCatalogProtocol(specifier.getValue());
-                if (catalogName != null && (catalogEntry(catalogs.get(catalogName), specifier.getKey()) == null ||
-                                            lockfileCatalogs == null ||
-                                            catalogEntry(lockfileCatalogs.get(catalogName),
-                                                    specifier.getKey()) == null)) {
-                    return false;
-                }
-            }
-        }
 
         boolean changed = false;
         Map<String, @Nullable Object> updated = new LinkedHashMap<>();
@@ -67,7 +59,7 @@ final class TryFastUpdateCatalogs {
                         Object entry = lockEntry.getValue();
                         Object specifier = catalogEntry(catalogs.get(catalog.getKey()), alias);
                         if (specifier == null) {
-                            if (catalogEntryIsReferenced(lockfile, catalog.getKey(), alias)) {
+                            if (catalogEntryIsReferenced(lockfile, catalog.getKey(), alias, release)) {
                                 entries.put(alias, entry);
                                 continue;
                             }
@@ -115,10 +107,66 @@ final class TryFastUpdateCatalogs {
         return catalog instanceof Map ? ((Map<?, ?>) catalog).get(alias) : null;
     }
 
-    private static boolean catalogEntryIsReferenced(LockfileObject lockfile, String catalogName, String alias) {
+    /**
+     * {@code catalogReferencesHaveSnapshots}: every catalog an importer references has the entry in the catalogs and
+     * in the lock.
+     */
+    @SuppressWarnings("unchecked")
+    static boolean catalogReferencesHaveSnapshots(LockfileObject lockfile,
+                                                  Map<String, @Nullable Map<String, @Nullable Object>> catalogs) {
+        Map<String, @Nullable Object> lockfileCatalogs = lockfile.getCatalogs() instanceof Map ?
+                (Map<String, @Nullable Object>) lockfile.getCatalogs() : null;
+        for (ProjectSnapshot importer : lockfile.getImporters().values()) {
+            for (Map.Entry<String, @Nullable String> specifier : importer.getSpecifiers().entrySet()) {
+                String catalogName = specifier.getValue() == null ? null :
+                        Catalogs.parseCatalogProtocol(specifier.getValue());
+                if (catalogName != null && (catalogEntry(catalogs.get(catalogName), specifier.getKey()) == null ||
+                                            lockfileCatalogs == null ||
+                                            catalogEntry(lockfileCatalogs.get(catalogName),
+                                                    specifier.getKey()) == null)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * {@code pruneUnreferencedCatalogEntries} (11.21.0): the lock's catalog entries no importer references any more
+     * dropped, and a catalog left empty, as a full resolution records them.
+     */
+    @SuppressWarnings("unchecked")
+    static void pruneUnreferencedCatalogEntries(LockfileObject lockfile, PnpmRelease release) {
+        if (!(lockfile.getCatalogs() instanceof Map)) {
+            return;
+        }
+        Map<String, @Nullable Object> lockfileCatalogs = (Map<String, @Nullable Object>) lockfile.getCatalogs();
+        for (String catalogName : new ArrayList<>(lockfileCatalogs.keySet())) {
+            Object catalog = lockfileCatalogs.get(catalogName);
+            if (!(catalog instanceof Map)) {
+                continue;
+            }
+            Map<String, @Nullable Object> entries = (Map<String, @Nullable Object>) catalog;
+            entries.keySet().removeIf(alias -> !catalogEntryIsReferenced(lockfile, catalogName, alias, release));
+            if (entries.isEmpty()) {
+                lockfileCatalogs.remove(catalogName);
+            }
+        }
+        if (lockfileCatalogs.isEmpty()) {
+            lockfile.set("catalogs", Js.UNDEFINED);
+        }
+    }
+
+    // an importer references the entry: from 11.21.0 by the catalog its specifier parses to, catalog:default too
+    // (PnpmRelease#readsCatalogDefaultAsTheDefaultCatalog); before, by the protocol rebuilt from the catalog's name
+    private static boolean catalogEntryIsReferenced(LockfileObject lockfile, String catalogName, String alias,
+                                                    PnpmRelease release) {
         String protocol = "default".equals(catalogName) ? "catalog:" : "catalog:" + catalogName;
         for (ProjectSnapshot importer : lockfile.getImporters().values()) {
-            if (protocol.equals(importer.getSpecifiers().get(alias))) {
+            String specifier = importer.getSpecifiers().get(alias);
+            if (protocol.equals(specifier) ||
+                specifier != null && catalogName.equals(Catalogs.parseCatalogProtocol(specifier)) &&
+                release.readsCatalogDefaultAsTheDefaultCatalog()) {
                 return true;
             }
         }

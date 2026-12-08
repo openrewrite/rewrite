@@ -29,6 +29,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.AbstractMap;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -50,7 +51,7 @@ final class ReadPackageHook {
     private static final Map<String, Map<String, @Nullable Object>> olderCompatPackageExtensions = new HashMap<>();
     private static @Nullable List<Map.Entry<String, @Nullable Object>> compatPackageExtensionEntries;
     private static @Nullable List<Map.Entry<String, @Nullable Object>> compatPackageExtensionEntries207;
-    private static @Nullable Set<@Nullable String> compatPackageNamesChangedIn207;
+    private static final Map<String, Set<@Nullable String>> compatPackageNamesChanged = new HashMap<>();
 
     private final List<Hook> hooks;
 
@@ -87,10 +88,12 @@ final class ReadPackageHook {
         Map<String, @Nullable Object> userExtensions = packageExtensions instanceof Map &&
                                                        !((Map<?, ?>) packageExtensions).isEmpty() ?
                 (Map<String, @Nullable Object>) packageExtensions : null;
-        Hook extender = packageExtender(ignoreCompatibilityDb, userExtensions, release, false);
+        Hook extender = packageExtender(ignoreCompatibilityDb, userExtensions, release,
+                CompatibilityDatabase.V2_0_6);
         if (extender != null && !ignoreCompatibilityDb && release.usesCompatibilityDatabase206()) {
             extender = compatibilityDatabaseOfTheRelease(extender,
-                    packageExtender(false, userExtensions, release, true), release);
+                    packageExtender(false, userExtensions, release, CompatibilityDatabase.V2_0_7),
+                    packageExtender(false, userExtensions, release, CompatibilityDatabase.V2_0_7_AND_PNPM), release);
         }
         if (extender != null) {
             hooks.add(extender);
@@ -111,36 +114,67 @@ final class ReadPackageHook {
     private static final String[] PACKAGE_EXTENSION_FIELDS = {"dependencies", "optionalDependencies",
             "peerDependencies", "peerDependenciesMeta"};
 
+    /**
+     * The compatibility database a pnpm 11 release applies: @yarnpkg/extensions 2.0.6, 2.0.7 from 11.19.0, and from
+     * 11.21.0 pnpm's own entries after it (pnpm/pnpm#13727).
+     */
+    enum CompatibilityDatabase {
+        V2_0_6, V2_0_7, V2_0_7_AND_PNPM
+    }
+
+    // createReadPackageHook.ts' pnpmCompatPackageExtensions (11.21.0)
+    private static final List<Map.Entry<String, @Nullable Object>> PNPM_COMPAT_PACKAGE_EXTENSIONS = Arrays.asList(
+            new AbstractMap.SimpleImmutableEntry<>("@angular/build@*", dependencies("tslib", "^2.3.0")),
+            new AbstractMap.SimpleImmutableEntry<>("@nuxt/vite-builder@>=4.0.0 <4.5.0",
+                    dependencies("unplugin", "^2.3.5")),
+            new AbstractMap.SimpleImmutableEntry<>("@nuxt/vite-builder@>=4.5.0", dependencies("unplugin", "^3.3.0")));
+
+    private static Map<String, @Nullable Object> dependencies(String name, String range) {
+        Map<String, @Nullable Object> extension = new LinkedHashMap<>();
+        extension.put("dependencies", Collections.singletonMap(name, range));
+        return extension;
+    }
+
     private static @Nullable Hook packageExtender(boolean ignoreCompatibilityDb,
                                                   @Nullable Map<String, @Nullable Object> userExtensions,
-                                                  PnpmRelease release, boolean compatibilityDatabase207) {
+                                                  PnpmRelease release, CompatibilityDatabase database) {
         List<Hook> extenders = new ArrayList<>();
         if (!ignoreCompatibilityDb) {
-            extenders.add(createPackageExtender(compatibilityDatabase207 ?
-                    toMap(compatPackageExtensionEntries(true)) : compatPackageExtensions(release), release));
+            extenders.add(createPackageExtender(database == CompatibilityDatabase.V2_0_6 ?
+                    compatPackageExtensions(release) : toMap(compatPackageExtensionEntries(database)), release));
         }
         if (userExtensions != null) {
             extenders.add(createPackageExtender(userExtensions, release));
         }
         return extenders.isEmpty() ? null : mergedPackageExtender(extenders, ignoreCompatibilityDb, userExtensions,
-                release, compatibilityDatabase207);
+                release, database);
     }
 
     /**
-     * The extender of @yarnpkg/extensions 2.0.6 or, from 11.19.0, 2.0.7
-     * ({@link PnpmRelease#usesCompatibilityDatabase207}), the release asked only for a package a selector 2.0.7
-     * changed names, where the two extend it differently.
+     * The extender of @yarnpkg/extensions 2.0.6, from 11.19.0 2.0.7 ({@link PnpmRelease#usesCompatibilityDatabase207})
+     * and from 11.21.0 pnpm's own entries after it ({@link PnpmRelease#addsPnpmsOwnCompatibilityEntries}), the release
+     * asked only for a package a selector they change names, where they extend it differently.
      */
     private static Hook compatibilityDatabaseOfTheRelease(Hook extender206, @Nullable Hook extender207,
-                                                          PnpmRelease release) {
-        Set<@Nullable String> changedNames = compatPackageNamesChangedIn207();
+                                                          @Nullable Hook extender207AndPnpm, PnpmRelease release) {
+        Set<@Nullable String> changedIn207 = compatPackageNamesChanged(CompatibilityDatabase.V2_0_6,
+                CompatibilityDatabase.V2_0_7);
+        Set<@Nullable String> changedByPnpm = compatPackageNamesChanged(CompatibilityDatabase.V2_0_7,
+                CompatibilityDatabase.V2_0_7_AND_PNPM);
         return (manifest, dir) -> {
             Object name = manifest.get("name");
-            if (extender207 == null || !changedNames.contains(name instanceof String ? (String) name : null)) {
+            String pkgName = name instanceof String ? (String) name : null;
+            if (extender207 == null || extender207AndPnpm == null ||
+                !changedIn207.contains(pkgName) && !changedByPnpm.contains(pkgName)) {
                 return extender206.apply(manifest, dir);
             }
             Map<String, @Nullable Object> via206 = extender206.apply(deepCopy(manifest), dir);
             Map<String, @Nullable Object> via207 = extender207.apply(deepCopy(manifest), dir);
+            Map<String, @Nullable Object> via207AndPnpm = extender207AndPnpm.apply(deepCopy(manifest), dir);
+            if (!Js.jsonStringify(via207).equals(Js.jsonStringify(via207AndPnpm)) &&
+                release.addsPnpmsOwnCompatibilityEntries()) {
+                return via207AndPnpm;
+            }
             return Js.jsonStringify(via206).equals(Js.jsonStringify(via207)) ||
                    release.usesCompatibilityDatabase207() ? via207 : via206;
         };
@@ -155,7 +189,7 @@ final class ReadPackageHook {
     @SuppressWarnings("unchecked")
     private static Hook mergedPackageExtender(List<Hook> extenders, boolean ignoreCompatibilityDb,
                                               @Nullable Map<String, @Nullable Object> userExtensions,
-                                              PnpmRelease release, boolean compatibilityDatabase207) {
+                                              PnpmRelease release, CompatibilityDatabase database) {
         if (!release.usesCompatibilityDatabase206()) {
             return (manifest, dir) -> {
                 Map<String, @Nullable Object> extended = manifest;
@@ -167,7 +201,7 @@ final class ReadPackageHook {
         }
         List<Map.Entry<String, @Nullable Object>> entries = new ArrayList<>();
         if (!ignoreCompatibilityDb) {
-            entries.addAll(compatPackageExtensionEntries(compatibilityDatabase207));
+            entries.addAll(compatPackageExtensionEntries(database));
         }
         if (userExtensions != null) {
             for (String selector : Js.keys(userExtensions)) {
@@ -359,40 +393,48 @@ final class ReadPackageHook {
     }
 
     static synchronized List<Map.Entry<String, @Nullable Object>> compatPackageExtensionEntries(
-            boolean compatibilityDatabase207) {
-        if (!compatibilityDatabase207) {
+            CompatibilityDatabase database) {
+        if (database == CompatibilityDatabase.V2_0_6) {
             return compatPackageExtensionEntries();
         }
         if (compatPackageExtensionEntries207 == null) {
             compatPackageExtensionEntries207 = readEntries(COMPAT_DB_207);
         }
-        return compatPackageExtensionEntries207;
+        if (database == CompatibilityDatabase.V2_0_7) {
+            return compatPackageExtensionEntries207;
+        }
+        List<Map.Entry<String, @Nullable Object>> withPnpm = new ArrayList<>(compatPackageExtensionEntries207);
+        withPnpm.addAll(PNPM_COMPAT_PACKAGE_EXTENSIONS);
+        return withPnpm;
     }
 
-    // the package names of the selectors whose entries 2.0.6 and 2.0.7 do not share
-    private static synchronized Set<@Nullable String> compatPackageNamesChangedIn207() {
-        if (compatPackageNamesChangedIn207 == null) {
-            Set<String> entries206 = new HashSet<>();
-            for (Map.Entry<String, @Nullable Object> entry : compatPackageExtensionEntries(false)) {
-                entries206.add(entry.getKey() + " " + Js.jsonStringify(entry.getValue()));
-            }
-            Set<String> entries207 = new HashSet<>();
+    // the package names of the selectors whose entries the two databases do not share
+    private static synchronized Set<@Nullable String> compatPackageNamesChanged(CompatibilityDatabase from,
+                                                                                CompatibilityDatabase to) {
+        return compatPackageNamesChanged.computeIfAbsent(from + " " + to, key -> {
+            Set<String> fromEntries = entryKeys(compatPackageExtensionEntries(from));
+            Set<String> toEntries = entryKeys(compatPackageExtensionEntries(to));
             Set<@Nullable String> names = new HashSet<>();
-            for (Map.Entry<String, @Nullable Object> entry : compatPackageExtensionEntries(true)) {
-                String key = entry.getKey() + " " + Js.jsonStringify(entry.getValue());
-                entries207.add(key);
-                if (!entries206.contains(key)) {
+            for (Map.Entry<String, @Nullable Object> entry : compatPackageExtensionEntries(to)) {
+                if (!fromEntries.contains(entry.getKey() + " " + Js.jsonStringify(entry.getValue()))) {
                     names.add(ParseOverrides.parseWantedDependency(entry.getKey()).getAlias());
                 }
             }
-            for (Map.Entry<String, @Nullable Object> entry : compatPackageExtensionEntries(false)) {
-                if (!entries207.contains(entry.getKey() + " " + Js.jsonStringify(entry.getValue()))) {
+            for (Map.Entry<String, @Nullable Object> entry : compatPackageExtensionEntries(from)) {
+                if (!toEntries.contains(entry.getKey() + " " + Js.jsonStringify(entry.getValue()))) {
                     names.add(ParseOverrides.parseWantedDependency(entry.getKey()).getAlias());
                 }
             }
-            compatPackageNamesChangedIn207 = names;
+            return names;
+        });
+    }
+
+    private static Set<String> entryKeys(List<Map.Entry<String, @Nullable Object>> entries) {
+        Set<String> keys = new HashSet<>();
+        for (Map.Entry<String, @Nullable Object> entry : entries) {
+            keys.add(entry.getKey() + " " + Js.jsonStringify(entry.getValue()));
         }
-        return compatPackageNamesChangedIn207;
+        return keys;
     }
 
     @SuppressWarnings("unchecked")

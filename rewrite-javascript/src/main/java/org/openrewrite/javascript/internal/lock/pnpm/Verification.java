@@ -26,10 +26,13 @@ import org.openrewrite.javascript.semver.NodeSemver;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 
 /**
  * Port of @pnpm/lockfile.verification (pnpm 11.2.2), with @pnpm/lockfile.utils' refIsLocalDirectory
@@ -283,6 +286,22 @@ final class Verification {
                                           boolean linkWorkspacePackages, LockfileObject wantedLockfile,
                                           @Nullable Map<String, Map<String, Project>> workspacePackages,
                                           Map<String, String> files, String lockfileDir, PnpmRelease release) {
+        return allProjectsAreUpToDate(projects, catalogs, autoInstallPeers, excludeLinksFromLockfile,
+                linkWorkspacePackages, wantedLockfile, workspacePackages, files, lockfileDir, null, release);
+    }
+
+    /**
+     * {@link #allProjectsAreUpToDate(List, Map, boolean, boolean, boolean, LockfileObject, Map, Map, String,
+     * PnpmRelease)} with the {@code ignoredOptionalDependencies} the importers' check leaves out from 11.21.0.
+     */
+    static boolean allProjectsAreUpToDate(List<Project> projects,
+                                          Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
+                                          boolean autoInstallPeers, boolean excludeLinksFromLockfile,
+                                          boolean linkWorkspacePackages, LockfileObject wantedLockfile,
+                                          @Nullable Map<String, Map<String, Project>> workspacePackages,
+                                          Map<String, String> files, String lockfileDir,
+                                          @Nullable List<@Nullable Object> ignoredOptionalDependencies,
+                                          PnpmRelease release) {
         if (!allCatalogsAreUpToDate(catalogs, wantedLockfile.getCatalogs(), release)) {
             return false;
         }
@@ -305,8 +324,8 @@ final class Verification {
                 }
                 continue;
             }
-            if (!satisfiesPackageManifest(autoInstallPeers, excludeLinksFromLockfile, importer, project.getManifest(),
-                    release).isSatisfies() ||
+            if (!satisfiesPackageManifest(autoInstallPeers, excludeLinksFromLockfile, ignoredOptionalDependencies,
+                    importer, project.getManifest(), release).isSatisfies() ||
                 !localTarballDepsAreUpToDate(wantedLockfile.getPackages(), importer) ||
                 !linkedPackagesAreUpToDate(linkWorkspacePackages, manifestsByDir, workspacePackages,
                         wantedLockfile.getPackages(), project, importer, files, lockfileDir, release)) {
@@ -326,13 +345,42 @@ final class Verification {
     static Satisfies satisfiesPackageManifest(boolean autoInstallPeers, boolean excludeLinksFromLockfile,
                                               @Nullable ProjectSnapshot importer, Map<String, @Nullable Object> pkg,
                                               PnpmRelease release) {
+        return satisfiesPackageManifest(autoInstallPeers, excludeLinksFromLockfile, null, importer, pkg, release);
+    }
+
+    /**
+     * {@code satisfiesPackageManifest}: the importer records the manifest's specifiers and dependencies; from 11.21.0
+     * the manifest's optional dependencies {@code ignoredOptionalDependencies} names left out
+     * ({@link PnpmRelease#leavesIgnoredOptionalDependenciesOutOfTheImportersCheck}).
+     */
+    static Satisfies satisfiesPackageManifest(boolean autoInstallPeers, boolean excludeLinksFromLockfile,
+                                              @Nullable List<@Nullable Object> ignoredOptionalDependencies,
+                                              @Nullable ProjectSnapshot importer, Map<String, @Nullable Object> pkg,
+                                              PnpmRelease release) {
         if (importer == null) {
             return new Satisfies(false, "no importer");
+        }
+        Set<String> ignored = new LinkedHashSet<>();
+        if (ignoredOptionalDependencies != null && !ignoredOptionalDependencies.isEmpty()) {
+            List<String> patterns = new ArrayList<>();
+            for (Object pattern : ignoredOptionalDependencies) {
+                patterns.add(Js.string(pattern));
+            }
+            Predicate<String> matcher = Matcher.createMatcher(patterns);
+            for (String name : Js.keys(field(pkg, "optionalDependencies"))) {
+                if (matcher.test(name)) {
+                    ignored.add(name);
+                }
+            }
+            if (!ignored.isEmpty() && !release.leavesIgnoredOptionalDependenciesOutOfTheImportersCheck()) {
+                ignored.clear();
+            }
         }
         Map<String, @Nullable Object> existingDeps = new LinkedHashMap<>();
         existingDeps.putAll(field(pkg, "devDependencies"));
         existingDeps.putAll(field(pkg, "dependencies"));
         existingDeps.putAll(field(pkg, "optionalDependencies"));
+        existingDeps.keySet().removeAll(ignored);
         if (autoInstallPeers) {
             Map<String, @Nullable Object> dependencies = new LinkedHashMap<>();
             for (Map.Entry<String, @Nullable Object> peer : field(pkg, "peerDependencies").entrySet()) {
@@ -379,6 +427,10 @@ final class Verification {
             Map<String, @Nullable String> importerDeps = importer.field(depField) == null ? new LinkedHashMap<>() :
                     importer.field(depField);
             Map<String, @Nullable Object> pkgDeps = field(pkg, depField);
+            if (!"devDependencies".equals(depField) && !ignored.isEmpty()) {
+                pkgDeps = new LinkedHashMap<>(pkgDeps);
+                pkgDeps.keySet().removeAll(ignored);
+            }
             if (excludeLinksFromLockfile) {
                 pkgDeps = pickNonLinkedDeps(pkgDeps);
             }

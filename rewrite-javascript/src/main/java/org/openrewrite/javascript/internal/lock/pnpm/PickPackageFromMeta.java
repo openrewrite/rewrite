@@ -548,7 +548,8 @@ final class PickPackageFromMeta {
 
     /**
      * {@link #filterPkgMetadataByPublishDate(Map, Instant, List)} as {@code release} filters: from 11.19.0 a
-     * {@code latest} tag moves to no version above its own ({@link PnpmRelease#boundsTheLatestFallbackByItsTarget}).
+     * {@code latest} tag moves to no version above its own ({@link PnpmRelease#boundsTheLatestFallbackByItsTarget}),
+     * from 11.21.0 any tag ({@link PnpmRelease#boundsEveryTagsFallbackByItsTarget}).
      */
     @SuppressWarnings("unchecked")
     static Map<String, @Nullable Object> filterPkgMetadataByPublishDate(Map<String, @Nullable Object> pkgDoc,
@@ -586,8 +587,9 @@ final class PickPackageFromMeta {
             for (String candidate : Js.keys(versionsWithinDate)) {
                 String parsed = NodeSemver.valid(candidate, NodeSemver.Options.LOOSE);
                 if (parsed == null ||
-                    "latest".equals(tag) && NodeSemver.compare(parsed, original, NodeSemver.Options.LOOSE) > 0 &&
-                    release.boundsTheLatestFallbackByItsTarget() ||
+                    NodeSemver.compare(parsed, original, NodeSemver.Options.LOOSE) > 0 &&
+                    ("latest".equals(tag) ? release.boundsTheLatestFallbackByItsTarget() :
+                            release.boundsEveryTagsFallbackByItsTarget()) ||
                     !"latest".equals(tag) &&
                     Long.parseLong(parsed.substring(0, parsed.indexOf('.'))) != originalMajor ||
                     parsed.contains("-") != originalIsPrerelease) {
