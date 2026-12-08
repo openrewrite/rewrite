@@ -1,0 +1,587 @@
+{
+  "@c" : "org.openrewrite.java.tree.J$CompilationUnit",
+  "id" : "00000000-0000-0000-0000-000000000001",
+  "prefix" : {
+    "comments" : [ ]
+  },
+  "markers" : {
+    "@ref" : 1,
+    "id" : "00000000-0000-0000-0000-000000000000",
+    "markers" : [ ]
+  },
+  "sourcePath" : "Test.java",
+  "charsetName" : "UTF-8",
+  "charsetBomMarked" : false,
+  "imports" : [ ],
+  "classes" : [ {
+    "@c" : "org.openrewrite.java.tree.J$ClassDeclaration",
+    "id" : "00000000-0000-0000-0000-000000000002",
+    "prefix" : {
+      "comments" : [ ]
+    },
+    "markers" : {
+      "@ref" : 2,
+      "id" : "00000000-0000-0000-0000-000000000000",
+      "markers" : [ ]
+    },
+    "leadingAnnotations" : [ ],
+    "modifiers" : [ ],
+    "kind" : {
+      "@c" : "org.openrewrite.java.tree.J$ClassDeclaration$Kind",
+      "id" : "8b5cce7e-cd48-4d09-857b-1280b7090101",
+      "prefix" : {
+        "comments" : [ ]
+      },
+      "markers" : {
+        "@ref" : 3,
+        "id" : "f105f8b4-b4e6-46a5-b142-f76249be51c8",
+        "markers" : [ ]
+      },
+      "annotations" : [ ],
+      "type" : "Class"
+    },
+    "name" : {
+      "@c" : "org.openrewrite.java.tree.J$Identifier",
+      "id" : "00000000-0000-0000-0000-000000000003",
+      "prefix" : {
+        "whitespace" : " ",
+        "comments" : [ ]
+      },
+      "markers" : {
+        "@ref" : 4,
+        "id" : "00000000-0000-0000-0000-000000000000",
+        "markers" : [ ]
+      },
+      "annotations" : [ ],
+      "simpleName" : "Test"
+    },
+    "body" : {
+      "@c" : "org.openrewrite.java.tree.J$Block",
+      "id" : "00000000-0000-0000-0000-000000000004",
+      "prefix" : {
+        "whitespace" : " ",
+        "comments" : [ ]
+      },
+      "markers" : {
+        "@ref" : 5,
+        "id" : "00000000-0000-0000-0000-000000000000",
+        "markers" : [ ]
+      },
+      "statik" : {
+        "element" : false,
+        "after" : {
+          "comments" : [ ]
+        },
+        "markers" : 3
+      },
+      "statements" : [ {
+        "element" : {
+          "@c" : "org.openrewrite.java.tree.J$MethodDeclaration",
+          "id" : "00000000-0000-0000-0000-000000000005",
+          "prefix" : {
+            "whitespace" : "\n    ",
+            "comments" : [ ]
+          },
+          "markers" : {
+            "@ref" : 6,
+            "id" : "00000000-0000-0000-0000-000000000000",
+            "markers" : [ ]
+          },
+          "leadingAnnotations" : [ ],
+          "modifiers" : [ ],
+          "returnTypeExpression" : {
+            "@c" : "org.openrewrite.java.tree.J$Primitive",
+            "id" : "00000000-0000-0000-0000-000000000006",
+            "prefix" : {
+              "comments" : [ ]
+            },
+            "markers" : {
+              "@ref" : 7,
+              "id" : "00000000-0000-0000-0000-000000000000",
+              "markers" : [ ]
+            },
+            "type" : [ "org.openrewrite.java.tree.JavaType$Primitive", "Void" ]
+          },
+          "name" : {
+            "identifier" : {
+              "@c" : "org.openrewrite.java.tree.J$Identifier",
+              "id" : "00000000-0000-0000-0000-000000000007",
+              "prefix" : {
+                "whitespace" : " ",
+                "comments" : [ ]
+              },
+              "markers" : {
+                "@ref" : 8,
+                "id" : "00000000-0000-0000-0000-000000000000",
+                "markers" : [ ]
+              },
+              "annotations" : [ ],
+              "simpleName" : "a"
+            },
+            "annotations" : [ ]
+          },
+          "parameters" : {
+            "before" : {
+              "comments" : [ ]
+            },
+            "elements" : [ {
+              "element" : {
+                "@c" : "org.openrewrite.java.tree.J$VariableDeclarations",
+                "id" : "00000000-0000-0000-0000-000000000008",
+                "prefix" : {
+                  "comments" : [ ]
+                },
+                "markers" : {
+                  "@ref" : 9,
+                  "id" : "00000000-0000-0000-0000-000000000000",
+                  "markers" : [ ]
+                },
+                "leadingAnnotations" : [ ],
+                "modifiers" : [ ],
+                "typeExpression" : {
+                  "@c" : "org.openrewrite.java.tree.J$Identifier",
+                  "id" : "00000000-0000-0000-0000-000000000009",
+                  "prefix" : {
+                    "comments" : [ ]
+                  },
+                  "markers" : {
+                    "@ref" : 10,
+                    "id" : "00000000-0000-0000-0000-000000000000",
+                    "markers" : [ ]
+                  },
+                  "annotations" : [ ],
+                  "simpleName" : "Object"
+                },
+                "varargs" : {
+                  "comments" : [ ]
+                },
+                "variables" : [ {
+                  "element" : {
+                    "@c" : "org.openrewrite.java.tree.J$VariableDeclarations$NamedVariable",
+                    "id" : "00000000-0000-0000-0000-00000000000a",
+                    "prefix" : {
+                      "whitespace" : " ",
+                      "comments" : [ ]
+                    },
+                    "markers" : {
+                      "@ref" : 11,
+                      "id" : "00000000-0000-0000-0000-000000000000",
+                      "markers" : [ ]
+                    },
+                    "name" : {
+                      "@c" : "org.openrewrite.java.tree.J$Identifier",
+                      "id" : "00000000-0000-0000-0000-00000000000b",
+                      "prefix" : {
+                        "comments" : [ ]
+                      },
+                      "markers" : {
+                        "@ref" : 12,
+                        "id" : "00000000-0000-0000-0000-000000000000",
+                        "markers" : [ ]
+                      },
+                      "annotations" : [ ],
+                      "simpleName" : "args"
+                    },
+                    "dimensionsAfterName" : [ ]
+                  },
+                  "after" : {
+                    "comments" : [ ]
+                  },
+                  "markers" : 3
+                } ]
+              },
+              "after" : {
+                "comments" : [ ]
+              },
+              "markers" : 3
+            } ],
+            "markers" : 3
+          },
+          "dimensionsAfterName" : [ ],
+          "body" : {
+            "@c" : "org.openrewrite.java.tree.J$Block",
+            "id" : "00000000-0000-0000-0000-00000000000c",
+            "prefix" : {
+              "whitespace" : " ",
+              "comments" : [ ]
+            },
+            "markers" : {
+              "@ref" : 13,
+              "id" : "00000000-0000-0000-0000-000000000000",
+              "markers" : [ ]
+            },
+            "statik" : {
+              "element" : false,
+              "after" : {
+                "comments" : [ ]
+              },
+              "markers" : 3
+            },
+            "statements" : [ ],
+            "end" : {
+              "whitespace" : "\n    ",
+              "comments" : [ ]
+            }
+          }
+        },
+        "after" : {
+          "comments" : [ ]
+        },
+        "markers" : 3
+      }, {
+        "element" : {
+          "@c" : "org.openrewrite.java.tree.J$MethodDeclaration",
+          "id" : "00000000-0000-0000-0000-00000000000d",
+          "prefix" : {
+            "whitespace" : "\n\n    ",
+            "comments" : [ ]
+          },
+          "markers" : {
+            "@ref" : 14,
+            "id" : "00000000-0000-0000-0000-000000000000",
+            "markers" : [ ]
+          },
+          "leadingAnnotations" : [ ],
+          "modifiers" : [ ],
+          "returnTypeExpression" : {
+            "@c" : "org.openrewrite.java.tree.J$Primitive",
+            "id" : "00000000-0000-0000-0000-00000000000e",
+            "prefix" : {
+              "comments" : [ ]
+            },
+            "markers" : {
+              "@ref" : 15,
+              "id" : "00000000-0000-0000-0000-000000000000",
+              "markers" : [ ]
+            },
+            "type" : [ "org.openrewrite.java.tree.JavaType$Primitive", "Void" ]
+          },
+          "name" : {
+            "identifier" : {
+              "@c" : "org.openrewrite.java.tree.J$Identifier",
+              "id" : "00000000-0000-0000-0000-00000000000f",
+              "prefix" : {
+                "whitespace" : " ",
+                "comments" : [ ]
+              },
+              "markers" : {
+                "@ref" : 16,
+                "id" : "00000000-0000-0000-0000-000000000000",
+                "markers" : [ ]
+              },
+              "annotations" : [ ],
+              "simpleName" : "b"
+            },
+            "annotations" : [ ]
+          },
+          "parameters" : {
+            "before" : {
+              "comments" : [ ]
+            },
+            "elements" : [ {
+              "element" : {
+                "@c" : "org.openrewrite.java.tree.J$VariableDeclarations",
+                "id" : "00000000-0000-0000-0000-000000000010",
+                "prefix" : {
+                  "comments" : [ ]
+                },
+                "markers" : {
+                  "@ref" : 17,
+                  "id" : "00000000-0000-0000-0000-000000000000",
+                  "markers" : [ ]
+                },
+                "leadingAnnotations" : [ ],
+                "modifiers" : [ ],
+                "typeExpression" : {
+                  "@c" : "org.openrewrite.java.tree.J$ArrayType",
+                  "id" : "00000000-0000-0000-0000-000000000011",
+                  "prefix" : {
+                    "comments" : [ ]
+                  },
+                  "markers" : {
+                    "@ref" : 18,
+                    "id" : "00000000-0000-0000-0000-000000000000",
+                    "markers" : [ ]
+                  },
+                  "elementType" : {
+                    "@c" : "org.openrewrite.java.tree.J$Identifier",
+                    "id" : "00000000-0000-0000-0000-000000000012",
+                    "prefix" : {
+                      "comments" : [ ]
+                    },
+                    "markers" : {
+                      "@ref" : 19,
+                      "id" : "00000000-0000-0000-0000-000000000000",
+                      "markers" : [ ]
+                    },
+                    "annotations" : [ ],
+                    "simpleName" : "String"
+                  },
+                  "annotations" : [ ],
+                  "dimension" : {
+                    "before" : {
+                      "comments" : [ ]
+                    },
+                    "element" : {
+                      "comments" : [ ]
+                    },
+                    "markers" : 3
+                  }
+                },
+                "varargs" : {
+                  "whitespace" : " ",
+                  "comments" : [ ]
+                },
+                "variables" : [ {
+                  "element" : {
+                    "@c" : "org.openrewrite.java.tree.J$VariableDeclarations$NamedVariable",
+                    "id" : "00000000-0000-0000-0000-000000000013",
+                    "prefix" : {
+                      "whitespace" : " ",
+                      "comments" : [ ]
+                    },
+                    "markers" : {
+                      "@ref" : 20,
+                      "id" : "00000000-0000-0000-0000-000000000000",
+                      "markers" : [ ]
+                    },
+                    "name" : {
+                      "@c" : "org.openrewrite.java.tree.J$Identifier",
+                      "id" : "00000000-0000-0000-0000-000000000014",
+                      "prefix" : {
+                        "comments" : [ ]
+                      },
+                      "markers" : {
+                        "@ref" : 21,
+                        "id" : "00000000-0000-0000-0000-000000000000",
+                        "markers" : [ ]
+                      },
+                      "annotations" : [ ],
+                      "simpleName" : "args"
+                    },
+                    "dimensionsAfterName" : [ ]
+                  },
+                  "after" : {
+                    "comments" : [ ]
+                  },
+                  "markers" : 3
+                } ]
+              },
+              "after" : {
+                "comments" : [ ]
+              },
+              "markers" : 3
+            } ],
+            "markers" : 3
+          },
+          "dimensionsAfterName" : [ ],
+          "body" : {
+            "@c" : "org.openrewrite.java.tree.J$Block",
+            "id" : "00000000-0000-0000-0000-000000000015",
+            "prefix" : {
+              "whitespace" : " ",
+              "comments" : [ ]
+            },
+            "markers" : {
+              "@ref" : 22,
+              "id" : "00000000-0000-0000-0000-000000000000",
+              "markers" : [ ]
+            },
+            "statik" : {
+              "element" : false,
+              "after" : {
+                "comments" : [ ]
+              },
+              "markers" : 3
+            },
+            "statements" : [ ],
+            "end" : {
+              "whitespace" : "\n    ",
+              "comments" : [ ]
+            }
+          }
+        },
+        "after" : {
+          "comments" : [ ]
+        },
+        "markers" : 3
+      }, {
+        "element" : {
+          "@c" : "org.openrewrite.java.tree.J$MethodDeclaration",
+          "id" : "00000000-0000-0000-0000-000000000016",
+          "prefix" : {
+            "whitespace" : "\n\n    ",
+            "comments" : [ ]
+          },
+          "markers" : {
+            "@ref" : 23,
+            "id" : "00000000-0000-0000-0000-000000000000",
+            "markers" : [ ]
+          },
+          "leadingAnnotations" : [ ],
+          "modifiers" : [ ],
+          "returnTypeExpression" : {
+            "@c" : "org.openrewrite.java.tree.J$Primitive",
+            "id" : "00000000-0000-0000-0000-000000000017",
+            "prefix" : {
+              "comments" : [ ]
+            },
+            "markers" : {
+              "@ref" : 24,
+              "id" : "00000000-0000-0000-0000-000000000000",
+              "markers" : [ ]
+            },
+            "type" : [ "org.openrewrite.java.tree.JavaType$Primitive", "Void" ]
+          },
+          "name" : {
+            "identifier" : {
+              "@c" : "org.openrewrite.java.tree.J$Identifier",
+              "id" : "00000000-0000-0000-0000-000000000018",
+              "prefix" : {
+                "whitespace" : " ",
+                "comments" : [ ]
+              },
+              "markers" : {
+                "@ref" : 25,
+                "id" : "00000000-0000-0000-0000-000000000000",
+                "markers" : [ ]
+              },
+              "annotations" : [ ],
+              "simpleName" : "c"
+            },
+            "annotations" : [ ]
+          },
+          "parameters" : {
+            "before" : {
+              "comments" : [ ]
+            },
+            "elements" : [ {
+              "element" : {
+                "@c" : "org.openrewrite.java.tree.J$VariableDeclarations",
+                "id" : "00000000-0000-0000-0000-000000000019",
+                "prefix" : {
+                  "comments" : [ ]
+                },
+                "markers" : {
+                  "@ref" : 26,
+                  "id" : "00000000-0000-0000-0000-000000000000",
+                  "markers" : [ ]
+                },
+                "leadingAnnotations" : [ ],
+                "modifiers" : [ {
+                  "@c" : "org.openrewrite.java.tree.J$Modifier",
+                  "id" : "00000000-0000-0000-0000-00000000001a",
+                  "prefix" : {
+                    "comments" : [ ]
+                  },
+                  "markers" : {
+                    "@ref" : 27,
+                    "id" : "00000000-0000-0000-0000-000000000000",
+                    "markers" : [ ]
+                  },
+                  "type" : "Final",
+                  "annotations" : [ ]
+                } ],
+                "typeExpression" : {
+                  "@c" : "org.openrewrite.java.tree.J$Identifier",
+                  "id" : "00000000-0000-0000-0000-00000000001b",
+                  "prefix" : {
+                    "whitespace" : " ",
+                    "comments" : [ ]
+                  },
+                  "markers" : {
+                    "@ref" : 28,
+                    "id" : "00000000-0000-0000-0000-000000000000",
+                    "markers" : [ ]
+                  },
+                  "annotations" : [ ],
+                  "simpleName" : "Object"
+                },
+                "varargs" : {
+                  "whitespace" : "  ",
+                  "comments" : [ ]
+                },
+                "variables" : [ {
+                  "element" : {
+                    "@c" : "org.openrewrite.java.tree.J$VariableDeclarations$NamedVariable",
+                    "id" : "00000000-0000-0000-0000-00000000001c",
+                    "prefix" : {
+                      "comments" : [ ]
+                    },
+                    "markers" : {
+                      "@ref" : 29,
+                      "id" : "00000000-0000-0000-0000-000000000000",
+                      "markers" : [ ]
+                    },
+                    "name" : {
+                      "@c" : "org.openrewrite.java.tree.J$Identifier",
+                      "id" : "00000000-0000-0000-0000-00000000001d",
+                      "prefix" : {
+                        "comments" : [ ]
+                      },
+                      "markers" : {
+                        "@ref" : 30,
+                        "id" : "00000000-0000-0000-0000-000000000000",
+                        "markers" : [ ]
+                      },
+                      "annotations" : [ ],
+                      "simpleName" : "args"
+                    },
+                    "dimensionsAfterName" : [ ]
+                  },
+                  "after" : {
+                    "comments" : [ ]
+                  },
+                  "markers" : 3
+                } ]
+              },
+              "after" : {
+                "comments" : [ ]
+              },
+              "markers" : 3
+            } ],
+            "markers" : 3
+          },
+          "dimensionsAfterName" : [ ],
+          "body" : {
+            "@c" : "org.openrewrite.java.tree.J$Block",
+            "id" : "00000000-0000-0000-0000-00000000001e",
+            "prefix" : {
+              "whitespace" : " ",
+              "comments" : [ ]
+            },
+            "markers" : {
+              "@ref" : 31,
+              "id" : "00000000-0000-0000-0000-000000000000",
+              "markers" : [ ]
+            },
+            "statik" : {
+              "element" : false,
+              "after" : {
+                "comments" : [ ]
+              },
+              "markers" : 3
+            },
+            "statements" : [ ],
+            "end" : {
+              "whitespace" : "\n    ",
+              "comments" : [ ]
+            }
+          }
+        },
+        "after" : {
+          "comments" : [ ]
+        },
+        "markers" : 3
+      } ],
+      "end" : {
+        "whitespace" : "\n",
+        "comments" : [ ]
+      }
+    }
+  } ],
+  "eof" : {
+    "whitespace" : "\n",
+    "comments" : [ ]
+  }
+}

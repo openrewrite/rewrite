@@ -20,7 +20,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.Issue;
 import org.openrewrite.Tree;
+import org.openrewrite.java.JavaParser;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JContainer;
@@ -317,6 +320,50 @@ class JavaReceiverTest {
         assertThat(tooPrecise.getValue()).isEqualTo(0.1 + 0.2);
     }
 
+    @Issue("https://github.com/openrewrite/rewrite/issues/3881")
+    @Test
+    void varargsAnnotationsRoundTrip() {
+        // given
+        J.CompilationUnit cu = (J.CompilationUnit) JavaParser.fromJavaVersion().build()
+                .parse(new InMemoryExecutionContext(Throwable::printStackTrace),
+                        """
+                                import java.lang.annotation.ElementType;
+                                import java.lang.annotation.Target;
+
+                                @Target(ElementType.TYPE_USE)
+                                @interface A {
+                                }
+
+                                class Test {
+                                    void m(Object @A [] /* c */ @A ... args) {
+                                        args[0] = null;
+                                    }
+
+                                    void n(Object... args) {
+                                    }
+                                }
+                                """)
+                .findFirst()
+                .orElseThrow();
+
+        // when
+        sq.send(cu, null, null);
+        sq.flush();
+        J.CompilationUnit received = rq.receive(null);
+
+        // then
+        assertThat(received.printAll()).isEqualTo(cu.printAll());
+        List<J.MethodDeclaration> methods = received.getClasses().get(1).getBody().getStatements().stream()
+                .map(J.MethodDeclaration.class::cast)
+                .toList();
+        assertThat(((J.VariableDeclarations) methods.get(0).getParameters().get(0)).getVarargsAnnotations())
+                .singleElement()
+                .satisfies(a -> assertThat(a.getSimpleName()).isEqualTo("A"));
+        assertThat(((J.VariableDeclarations) methods.get(1).getParameters().get(0)).getVarargsAnnotations())
+                .as("absent varargs annotations stay absent rather than becoming an empty list")
+                .isNull();
+    }
+
     private static J.Literal literal(Object value, JavaType.Primitive type) {
         return new J.Literal(Tree.randomId(), Space.EMPTY, Markers.EMPTY, value, String.valueOf(value), null, type);
     }
@@ -342,6 +389,9 @@ class JavaReceiverTest {
         for (RpcObjectData data : batch) {
             if (data.getValue() instanceof UUID || data.getValue() instanceof Path) {
                 encoded.add(new RpcObjectData(data.getState(), data.getValueType(), data.getValue().toString(), data.getRef(), false));
+            } else if (data.getValue() instanceof Enum) {
+                // enums arrive as their names, as they do over the wire
+                encoded.add(new RpcObjectData(data.getState(), data.getValueType(), ((Enum<?>) data.getValue()).name(), data.getRef(), false));
             } else {
                 encoded.add(data);
             }

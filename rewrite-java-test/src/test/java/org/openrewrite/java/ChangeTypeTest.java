@@ -5018,4 +5018,54 @@ class ChangeTypeTest implements RewriteTest {
           )
         );
     }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/3881")
+    @Test
+    void annotationOnVarargsEllipsis() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("a.Nullable", "b.Nullable", true)),
+          java(
+            """
+              package a;
+
+              import java.lang.annotation.ElementType;
+              import java.lang.annotation.Target;
+
+              @Target(ElementType.TYPE_USE)
+              public @interface Nullable {
+              }
+              """
+          ),
+          java(
+            """
+              package b;
+
+              import java.lang.annotation.ElementType;
+              import java.lang.annotation.Target;
+
+              @Target(ElementType.TYPE_USE)
+              public @interface Nullable {
+              }
+              """
+          ),
+          java(
+            """
+              import a.Nullable;
+
+              class Test {
+                  void m(Object @Nullable ... args) {
+                  }
+              }
+              """,
+            """
+              import b.Nullable;
+
+              class Test {
+                  void m(Object @Nullable ... args) {
+                  }
+              }
+              """
+          )
+        );
+    }
 }

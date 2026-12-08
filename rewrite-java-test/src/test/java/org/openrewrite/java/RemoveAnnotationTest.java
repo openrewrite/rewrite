@@ -1077,4 +1077,40 @@ class RemoveAnnotationTest implements RewriteTest {
             """.formatted(name)
         );
     }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/3881")
+    @Test
+    void removeAnnotationOnVarargsEllipsis() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveAnnotation("@a.Nullable")),
+          java(
+            """
+              package a;
+
+              import java.lang.annotation.ElementType;
+              import java.lang.annotation.Target;
+
+              @Target(ElementType.TYPE_USE)
+              public @interface Nullable {
+              }
+              """
+          ),
+          java(
+            """
+              import a.Nullable;
+
+              class Test {
+                  void m(@Nullable Object @Nullable ... args) {
+                  }
+              }
+              """,
+            """
+              class Test {
+                  void m(Object ... args) {
+                  }
+              }
+              """
+          )
+        );
+    }
 }

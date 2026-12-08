@@ -21,6 +21,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.Issue;
 import org.openrewrite.Tree;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaVisitor;
@@ -165,7 +166,7 @@ class ArrayTypeTest implements RewriteTest {
         assertThat(migratedArrayType.toString()).isEqualTo("String");
     }
 
-    @Disabled("Fails print idempotency test")
+    @Issue("https://github.com/openrewrite/rewrite/issues/3881")
     @Test
     void annotatedVarargsParameter() {
         rewriteRun(
