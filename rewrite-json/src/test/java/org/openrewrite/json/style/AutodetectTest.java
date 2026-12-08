@@ -104,6 +104,28 @@ class AutodetectTest implements RewriteTest {
     }
 
     @Test
+    void trailingTabsOnBlankLineDoNotMakeSpaceIndentedMemberTabIndented() {
+        rewriteRun(
+          withDetectedIndentation(tabsAndIndents -> {
+              assertThat(tabsAndIndents.getUseTabCharacter()).isFalse();
+              assertThat(tabsAndIndents.getIndentSize()).isEqualTo(2);
+          }),
+          json("{\n\t\t\n  \"a\": 1,\n\t\t\n  \"b\": 2,\n  \"c\": 3\n}")
+        );
+    }
+
+    @Test
+    void spaceThenTabOnBlankLineDoesNotHideIndentOfFollowingLine() {
+        rewriteRun(
+          withDetectedIndentation(tabsAndIndents -> {
+              assertThat(tabsAndIndents.getUseTabCharacter()).isFalse();
+              assertThat(tabsAndIndents.getIndentSize()).isEqualTo(4);
+          }),
+          json("{\n \t\n    \"a\": 1,\n \t\n    \"b\": 2\n}")
+        );
+    }
+
+    @Test
     void noNewLines() {
         rewriteRun(
           withDetectedWrappingAndBraces(wrappingAndBraces -> {

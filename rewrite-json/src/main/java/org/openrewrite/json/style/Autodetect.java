@@ -242,14 +242,23 @@ public class Autodetect extends NamedStyles {
             if (!prefix.isEmpty() && (prefix.charAt(0) == '\n' || prefix.charAt(0) == '\r')) {
                 int tabIndent = 0;
                 int spaceIndent = 0;
+                int spaces = 0;
+                int otherWhitespace = 0;
                 boolean mixed = false;
                 for (int i = 0; i < prefix.length(); i++) {
                     char c = prefix.charAt(i);
                     if (c == '\n' || c == '\r') {
                         tabIndent = 0;
                         spaceIndent = 0;
+                        spaces = 0;
+                        otherWhitespace = 0;
                         mixed = false;
                         continue;
+                    }
+                    if (c == ' ') {
+                        spaces++;
+                    } else if (Character.isWhitespace(c)) {
+                        otherWhitespace++;
                     }
                     if (mixed) {
                         continue;
@@ -266,7 +275,8 @@ public class Autodetect extends NamedStyles {
                         if (spaceIndent > 0) {
                             tabIndent = 0;
                             spaceIndent = 0;
-                            break;
+                            mixed = true;
+                            continue;
                         }
                         tabIndent++;
                     }
@@ -274,29 +284,6 @@ public class Autodetect extends NamedStyles {
 
                 frequencies.spaceIndentFrequencies.merge(spaceIndent, 1L, Long::sum);
                 frequencies.tabIndentFrequencies.merge(tabIndent, 1L, Long::sum);
-
-                int indentStart = 0;
-                while (indentStart < prefix.length()) {
-                    char c = prefix.charAt(indentStart);
-                    if (c != '\n' && c != '\r') {
-                        break;
-                    }
-                    indentStart++;
-                }
-
-                int spaces = 0;
-                int otherWhitespace = 0;
-                for (int i = indentStart; i < prefix.length(); i++) {
-                    char c = prefix.charAt(i);
-                    if (!Character.isWhitespace(c)) {
-                        break;
-                    }
-                    if (c == ' ') {
-                        spaces++;
-                    } else {
-                        otherWhitespace++;
-                    }
-                }
 
                 if (spaces >= otherWhitespace) {
                     frequencies.linesWithSpaceIndents++;
