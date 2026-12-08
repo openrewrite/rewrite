@@ -506,6 +506,8 @@ internal class CSharpTypeMapping
     {
         if (symbol == null) return null;
         if (symbol is IErrorTypeSymbol) return JavaType.Unknown.Instance;
+        // A dynamic value is an object whose members are bound when the code runs, and metadata says it is one.
+        if (symbol is IDynamicTypeSymbol) return MapType(_model.Compilation.GetSpecialType(SpecialType.System_Object));
 
         // A built-in type such as int is a primitive. The cache holds its System type, such as System.Int32,
         // as the type that declares its members (see DeclaringType).
