@@ -2176,6 +2176,17 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             SyntaxKind.LessThanLessThanToken => OperatorDeclaration.OperatorKind.LeftShift,
             SyntaxKind.GreaterThanGreaterThanToken => OperatorDeclaration.OperatorKind.RightShift,
             SyntaxKind.GreaterThanGreaterThanGreaterThanToken => OperatorDeclaration.OperatorKind.UnsignedRightShift,
+            SyntaxKind.PlusEqualsToken => OperatorDeclaration.OperatorKind.PlusEquals,
+            SyntaxKind.MinusEqualsToken => OperatorDeclaration.OperatorKind.MinusEquals,
+            SyntaxKind.AsteriskEqualsToken => OperatorDeclaration.OperatorKind.StarEquals,
+            SyntaxKind.SlashEqualsToken => OperatorDeclaration.OperatorKind.DivisionEquals,
+            SyntaxKind.PercentEqualsToken => OperatorDeclaration.OperatorKind.PercentEquals,
+            SyntaxKind.AmpersandEqualsToken => OperatorDeclaration.OperatorKind.AmpersandEquals,
+            SyntaxKind.BarEqualsToken => OperatorDeclaration.OperatorKind.BarEquals,
+            SyntaxKind.CaretEqualsToken => OperatorDeclaration.OperatorKind.CaretEquals,
+            SyntaxKind.LessThanLessThanEqualsToken => OperatorDeclaration.OperatorKind.LeftShiftEquals,
+            SyntaxKind.GreaterThanGreaterThanEqualsToken => OperatorDeclaration.OperatorKind.RightShiftEquals,
+            SyntaxKind.GreaterThanGreaterThanGreaterThanEqualsToken => OperatorDeclaration.OperatorKind.UnsignedRightShiftEquals,
             _ => throw new InvalidOperationException($"Unsupported operator token: {node.OperatorToken.Kind()}")
         };
         var operatorToken = new JLeftPadded<OperatorDeclaration.OperatorKind>(opTokenPrefix, opKind);
