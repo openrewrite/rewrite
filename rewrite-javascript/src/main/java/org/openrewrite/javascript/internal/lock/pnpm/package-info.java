@@ -86,7 +86,8 @@
  * PERFORMANCE OF THIS SOFTWARE.
  * </pre>
  * <p>
- * The compatibility database pnpm applies, {@code compat-db.json}, is generated from @yarnpkg/extensions 2.0.6, and
+ * The compatibility databases pnpm applies, {@code compat-db.json} and {@code compat-db-2.0.7.json}, are generated
+ * from @yarnpkg/extensions 2.0.6 and 2.0.7, and
  * {@code internal.lock.YarnpkgSemverUtils} ports {@code satisfiesWithPrereleases} of @yarnpkg/core's semverUtils, both
  * distributed under the BSD 2-Clause License:
  * <pre>
