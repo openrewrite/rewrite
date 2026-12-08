@@ -101,8 +101,6 @@ today already gets a Java answer, and nothing in the result says so. The choice 
 take on nine type systems, because we have them already. It is whether their differences are
 written down somewhere a rule can reach.
 
-The measurement is done. Which of these to fund is the call I need from you.
-
 ---
 
 *Backing evidence: `doc/type-conformance.md`, and seven test suites that compare our answers against
