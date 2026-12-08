@@ -305,7 +305,7 @@ final class Install {
         } else if (!Verification.allProjectsAreUpToDate(projects, options.getCatalogs(),
                 options.isTrue("autoInstallPeers"), options.isTrue("excludeLinksFromLockfile"),
                 options.getLinkWorkspacePackagesDepth() >= 0, wantedLockfile, workspacePackages, inputs.getFiles(),
-                lockDir, options.getRelease())) {
+                lockDir, options.getIgnoredOptionalDependencies(), options.getRelease())) {
             reason = "projects not up to date with the lock";
         }
         Map<String, String> patches = patchHashes(patchedDependencies);
@@ -383,19 +383,25 @@ final class Install {
                 Verification.allProjectsAreUpToDate(projects, options.getCatalogs(),
                         options.isTrue("autoInstallPeers"), options.isTrue("excludeLinksFromLockfile"),
                         options.getLinkWorkspacePackagesDepth() >= 0, lockfile, workspacePackages, inputs.getFiles(),
-                        lockDir, release);
+                        lockDir, options.getIgnoredOptionalDependencies(), release);
+        TryFastUpdateOverrides.Options rewriteOptions = new TryFastUpdateOverrides.Options(
+                options.isTrue("lockfileIncludeTarballUrl"), lockfileSettings.getOverrides(),
+                opts.getParsedOverrides(), isLockfileUpToDate, opts.getReadPackageHook(),
+                options.getRegistries(), overrideRequester(opts), release);
+        boolean catalogsInOverrides = overridesUseCatalogs;
         Predicate<LockfileObject> update = candidate -> {
             if ("catalogs".equals(changedSetting)) {
-                return TryFastUpdateCatalogs.tryFastUpdateCatalogs(candidate, options.getCatalogs(),
+                boolean rewroteRanges = TryFastUpdateCatalogs.tryFastUpdateCatalogs(candidate, options.getCatalogs(),
                         installOptions.getOverrides(), release);
+                if (catalogsInOverrides) {
+                    return rewroteRanges;
+                }
+                return tryFastUpdateCatalogVersions(candidate, rewroteRanges, options.getCatalogs(), rewriteOptions);
             }
             if (changedSetting == null) {
                 return TryFastUpdateImporters.tryFastUpdateImporters(candidate, projects, release);
             }
-            return TryFastUpdateOverrides.tryFastUpdateOverrides(candidate, new TryFastUpdateOverrides.Options(
-                    options.isTrue("lockfileIncludeTarballUrl"), lockfileSettings.getOverrides(),
-                    opts.getParsedOverrides(), isLockfileUpToDate, opts.getReadPackageHook(),
-                    options.getRegistries(), overrideRequester(opts), release));
+            return TryFastUpdateOverrides.tryFastUpdateOverrides(candidate, rewriteOptions);
         };
         Predicate<LockfileObject> fastUpdate = lockfile -> TryFastUpdateLockfile.tryFastUpdateLockfile(lockfile,
                 update, isLockfileUpToDate, verified -> VerifyLockfileResolutions.verifyLockfileResolutions(verified,
@@ -411,6 +417,32 @@ final class Install {
             throw releases;
         }
         return updates && fastUpdate.test(wantedLockfile);
+    }
+
+    /**
+     * The catalogs' exact moves of 11.21.0 after their range-only rewrite
+     * ({@link PnpmRelease#rewritesAnExactCatalogMoveWithoutResolving}): applied, the lock rewritten; nothing to move,
+     * the range-only result; else the resolver runs. Before, the range-only result, which the release is asked where it
+     * differs.
+     */
+    private static boolean tryFastUpdateCatalogVersions(LockfileObject candidate, boolean rewroteRanges,
+                                                        Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
+                                                        TryFastUpdateOverrides.Options rewriteOptions) {
+        LockfileObject attempt = candidate.copy();
+        TryFastUpdateCatalogVersions.CatalogVersionRewrite rewrite =
+                TryFastUpdateCatalogVersions.tryFastUpdateCatalogVersions(attempt, catalogs, rewriteOptions);
+        if (rewrite == TryFastUpdateCatalogVersions.CatalogVersionRewrite.NOTHING_TO_MOVE ||
+            rewrite == TryFastUpdateCatalogVersions.CatalogVersionRewrite.UNSUPPORTED && !rewroteRanges ||
+            !rewriteOptions.getRelease().rewritesAnExactCatalogMoveWithoutResolving()) {
+            return rewroteRanges;
+        }
+        if (rewrite != TryFastUpdateCatalogVersions.CatalogVersionRewrite.APPLIED) {
+            return false;
+        }
+        candidate.setImporters(attempt.getImporters());
+        candidate.setPackages(attempt.getPackages());
+        candidate.setRest(attempt.getRest());
+        return true;
     }
 
     // tryFastUpdateOverrides' opts.requestPackage, under the release-age and trust policies

@@ -59,7 +59,7 @@ final class TryFastUpdateOverrides {
     }
 
     @Value
-    private static class FastOverride {
+    static class FastOverride {
         String name;
         @Nullable String newVersion;
         @Nullable String oldVersion;
@@ -86,7 +86,17 @@ final class TryFastUpdateOverrides {
         if (fastOverrides == null) {
             return false;
         }
+        return applyFastRewrite(lockfile, fastOverrides, opts,
+                Collections.<String, @Nullable Object>singletonMap("overrides", opts.getOverrides()));
+    }
 
+    /**
+     * {@code applyFastRewrite} (11.21.0): each package {@code fastOverrides} names moved to its new version, its entry
+     * rebuilt from the new version's manifest and everything that referenced the old one redirected, recorded with
+     * {@code settings}, the lock's fields that drove the rewrite; false where the move cannot be proven safe.
+     */
+    static boolean applyFastRewrite(LockfileObject lockfile, List<FastOverride> fastOverrides, Options opts,
+                                    Map<String, @Nullable Object> settings) {
         List<FastOverride> removals = new ArrayList<>();
         for (FastOverride override : fastOverrides) {
             if (override.getNewVersion() == null) {
@@ -139,13 +149,13 @@ final class TryFastUpdateOverrides {
         updatedLockfile.setRest(new LinkedHashMap<>(lockfile.getRest()));
         updatedLockfile.setImporters(importers);
         updatedLockfile.setPackages(pruneUnreachablePackages(importers, packages));
-        updatedLockfile.set("overrides", opts.getOverrides());
+        settings.forEach(updatedLockfile::set);
         if (!opts.getIsLockfileUpToDate().test(updatedLockfile)) {
             return false;
         }
         lockfile.setImporters(updatedLockfile.getImporters());
         lockfile.setPackages(updatedLockfile.getPackages());
-        lockfile.set("overrides", updatedLockfile.getOverrides());
+        settings.forEach(lockfile::set);
         return true;
     }
 
@@ -345,26 +355,32 @@ final class TryFastUpdateOverrides {
                 continue;
             }
             Map<String, @Nullable Object> rawManifest = response.getManifest();
-            if (!name.equals(rawManifest.get("name")) ||
-                !newVersion.equals(rawManifest.get("version")) ||
-                present(rawManifest.get("deprecated")) ||
-                hasInvalidManifestMaps(rawManifest) ||
-                hasPeerDependencies(rawManifest) ||
-                present(field(rawManifest.get("engines"), "runtime")) ||
-                present(rawManifest.get("bundledDependencies")) ||
-                present(rawManifest.get("bundleDependencies"))) {
+            if (!isRewritable(rawManifest, name, newVersion)) {
                 unusable = true;
                 continue;
             }
             Map<String, @Nullable Object> manifest = opts.getReadPackageHook() == null ? rawManifest :
                     opts.getReadPackageHook().apply(ReadPackageHook.deepCopy(rawManifest), null);
-            if (hasPeerDependencies(manifest)) {
+            // 11.18.0 checks only the peers after the hook, 11.21.0 all of it again; the engine's hooks change no
+            // other field it checks
+            if (!isRewritable(manifest, name, newVersion)) {
                 unusable = true;
                 continue;
             }
             manifests.put(name, new NewManifest(manifest, response.getResolution()));
         }
         return unusable ? null : manifests;
+    }
+
+    private static boolean isRewritable(Map<String, @Nullable Object> manifest, String name, String newVersion) {
+        return name.equals(manifest.get("name")) &&
+               newVersion.equals(manifest.get("version")) &&
+               !present(manifest.get("deprecated")) &&
+               !hasInvalidManifestMaps(manifest) &&
+               !hasPeerDependencies(manifest) &&
+               !present(field(manifest.get("engines"), "runtime")) &&
+               !present(manifest.get("bundledDependencies")) &&
+               !present(manifest.get("bundleDependencies"));
     }
 
     private static boolean hasInvalidManifestMaps(Map<String, @Nullable Object> manifest) {

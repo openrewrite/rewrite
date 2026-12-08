@@ -20,8 +20,10 @@ import org.openrewrite.javascript.semver.NodeSemver;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Port of pnpm11/installing/deps-installer/src/install/tryFastUpdateImporters.ts (pnpm 11.18.0): a project's changed
@@ -44,19 +46,29 @@ final class TryFastUpdateImporters {
                     return true;
                 }
             }
+            // 11.21.0 also takes a removed dependency, which before leaves the importer path to fail its up-to-date
+            // check (PnpmRelease#dropsARemovedDependencyWithoutResolving, asked where the removal succeeds)
+            for (String alias : importer.getSpecifiers().keySet()) {
+                if (isNullish(specifiers.get(alias))) {
+                    return true;
+                }
+            }
         }
         return false;
     }
 
     static boolean tryFastUpdateImporters(LockfileObject lockfile, List<Verification.Project> projects,
                                           PnpmRelease release) {
-        List<Object[]> updates = new ArrayList<>();
+        LockfileObject candidate = lockfile.copy();
+        Set<String> dropped = new LinkedHashSet<>();
+        boolean changed = false;
         for (Verification.Project project : projects) {
-            ProjectSnapshot importer = lockfile.getImporters().get(project.getId());
+            ProjectSnapshot importer = candidate.getImporters().get(project.getId());
             if (importer == null) {
                 return false;
             }
-            for (Map.Entry<String, @Nullable Object> entry : getManifestSpecifiers(project.getManifest()).entrySet()) {
+            Map<String, @Nullable Object> manifestSpecifiers = getManifestSpecifiers(project.getManifest());
+            for (Map.Entry<String, @Nullable Object> entry : manifestSpecifiers.entrySet()) {
                 String alias = entry.getKey();
                 Object specifier = entry.getValue();
                 if (Js.strictEquals(importer.getSpecifiers().get(alias), specifier)) {
@@ -71,15 +83,78 @@ final class TryFastUpdateImporters {
                             NodeSemver.Options.DEFAULT.release(semver)))) {
                     return false;
                 }
-                updates.add(new Object[]{alias, specifier, importer.getSpecifiers()});
+                importer.getSpecifiers().put(alias, (String) specifier);
+                changed = true;
+            }
+            for (String alias : new ArrayList<>(importer.getSpecifiers().keySet())) {
+                if (!isNullish(manifestSpecifiers.get(alias))) {
+                    continue;
+                }
+                dropped.add(alias);
+                importer.getSpecifiers().remove(alias);
+                for (String depField : new String[]{"dependencies", "devDependencies", "optionalDependencies"}) {
+                    Map<String, @Nullable String> refs = importer.field(depField);
+                    if (refs != null) {
+                        refs.remove(alias);
+                        if (refs.isEmpty()) {
+                            importer.setField(depField, null);
+                        }
+                    }
+                }
+                changed = true;
             }
         }
-        for (Object[] update : updates) {
-            @SuppressWarnings("unchecked")
-            Map<String, @Nullable String> specifiers = (Map<String, @Nullable String>) update[2];
-            specifiers.put((String) update[0], (String) update[1]);
+        if (!changed) {
+            return false;
         }
-        return !updates.isEmpty();
+        if (!dropped.isEmpty()) {
+            UpdateLockfile.pruneSharedLockfile(candidate, null);
+            if (!peerSuffixesAreIndependentOf(candidate, dropped)) {
+                return false;
+            }
+            TryFastUpdateCatalogs.pruneUnreferencedCatalogEntries(candidate, release);
+            if (!release.dropsARemovedDependencyWithoutResolving()) {
+                return false;
+            }
+        }
+        lockfile.setImporters(candidate.getImporters());
+        lockfile.setPackages(candidate.getPackages());
+        lockfile.set("catalogs", candidate.getCatalogs() == null ? Js.UNDEFINED : candidate.getCatalogs());
+        return true;
+    }
+
+    /**
+     * {@code peerSuffixesAreIndependentOf} (11.21.0): no remaining package takes one of {@code dropped} as a peer, and
+     * no peer suffix is a hash that hides it.
+     */
+    private static boolean peerSuffixesAreIndependentOf(LockfileObject lockfile, Set<String> dropped) {
+        if (lockfile.getPackages() == null) {
+            return true;
+        }
+        for (String depPath : lockfile.getPackages().keySet()) {
+            int peersIndex = DepPath.indexOfDepPathSuffix(depPath).getPeersIndex();
+            if (peersIndex == -1) {
+                continue;
+            }
+            String peers = depPath.substring(peersIndex);
+            String inner = peers.startsWith("(") ? peers.substring(1) : peers;
+            inner = inner.endsWith(")") ? inner.substring(0, inner.length() - 1) : inner;
+            for (String segment : inner.split("\\)\\(", -1)) {
+                if (!segment.contains("@")) {
+                    return false;
+                }
+            }
+            for (String alias : dropped) {
+                if (peers.contains(alias + "@")) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean isNullish(@Nullable Object value) {
+        return value == null || value == Js.UNDEFINED;
     }
 
     // importer.optionalDependencies?.[alias] ?? importer.dependencies?.[alias] ?? importer.devDependencies?.[alias]

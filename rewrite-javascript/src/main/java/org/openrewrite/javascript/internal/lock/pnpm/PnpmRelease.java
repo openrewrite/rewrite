@@ -674,6 +674,14 @@ public final class PnpmRelease {
     }
 
     /**
+     * pnpm's own compatibility entries, tslib for @angular/build and unplugin for @nuxt/vite-builder, are merged after
+     * @yarnpkg/extensions from 11.21.0 (pnpm/pnpm#13727); before, there are none.
+     */
+    boolean addsPnpmsOwnCompatibilityEntries() {
+        return atLeast(11, 21, 0);
+    }
+
+    /**
      * pnpm 10 bundles @yarnpkg/extensions 2.0.3; pnpm 11's compatibility database is 2.0.6.
      */
     boolean usesCompatibilityDatabase206() {
@@ -917,6 +925,42 @@ public final class PnpmRelease {
      */
     boolean updatesTheLockWithoutResolvingWhereItCan() {
         return atLeast(11, 18, 0);
+    }
+
+    /**
+     * A catalog entry moved to an exact version its locked one does not satisfy, which nothing but the importers
+     * referencing it reaches, is rewritten as an exact override would be, without resolving
+     * (tryFastUpdateCatalogVersions, pnpm/pnpm#13689), from 11.21.0; before, only an entry whose locked version still
+     * satisfies it is.
+     */
+    boolean rewritesAnExactCatalogMoveWithoutResolving() {
+        return atLeast(11, 21, 0);
+    }
+
+    /**
+     * A dependency a project no longer declares is dropped from its importer, and what only it reached pruned, without
+     * resolving, where no remaining package takes it as a peer (pnpm/pnpm#13698), from 11.21.0; before, the importer
+     * path does not see it, and the lock resolves.
+     */
+    boolean dropsARemovedDependencyWithoutResolving() {
+        return atLeast(11, 21, 0);
+    }
+
+    /**
+     * An importer's {@code catalog:default} references the default catalog when the catalogs are rewritten without
+     * resolving (pnpm/pnpm#13698), from 11.21.0; before, only {@code catalog:} does.
+     */
+    boolean readsCatalogDefaultAsTheDefaultCatalog() {
+        return atLeast(11, 21, 0);
+    }
+
+    /**
+     * A project's optional dependency {@code ignoredOptionalDependencies} names is left out where the lock's importer
+     * is checked against the manifest (satisfiesPackageManifest, pnpm/pnpm#13482), from 11.21.0; before, it counts, and
+     * the importer, which never records it, is out of date.
+     */
+    boolean leavesIgnoredOptionalDependenciesOutOfTheImportersCheck() {
+        return atLeast(11, 21, 0);
     }
 
     /**
@@ -1302,6 +1346,15 @@ public final class PnpmRelease {
      */
     boolean boundsTheLatestFallbackByItsTarget() {
         return atLeast(11, 19, 0);
+    }
+
+    /**
+     * Any dist-tag the release age filters out moves to no version above it, from 11.21.0 (pnpm/pnpm#13706); before,
+     * one but {@code latest} to the highest version left of its major
+     * ({@link #boundsTheLatestFallbackByItsTarget}).
+     */
+    boolean boundsEveryTagsFallbackByItsTarget() {
+        return atLeast(11, 21, 0);
     }
 
     /**
