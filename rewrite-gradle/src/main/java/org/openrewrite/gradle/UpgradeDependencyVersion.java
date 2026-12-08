@@ -447,11 +447,6 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 // Recorded per module, since each module needs its own override written
                 recordBomCandidate(gradleDependency, ga, configName);
 
-                // A declaration without a version has nothing to upgrade, so it doesn't choose the version for the artifact
-                if (gradleDependency.getDeclaredVersion() == null && !gradleDependency.isPlatform()) {
-                    return;
-                }
-
                 if (!acc.gaToNewVersion.containsKey(ga)) {
                     String versionVar = gradleDependency.getVersionVariable();
                     if (deferToProjectsBlock(ga, requestedVersion(ga, configName), configName)) {
@@ -461,8 +456,17 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         return;
                     }
                     try {
-                        String selectedVersion = new DependencyVersionSelector(metadataFailures, gradleProject, null)
-                                .select(ga, configName, UpgradeDependencyVersion.this.newVersion, versionPattern, ctx);
+                        DependencyVersionSelector selector = new DependencyVersionSelector(metadataFailures, gradleProject, null);
+                        boolean versionless = gradleDependency.getDeclaredVersion() == null && !gradleDependency.isPlatform();
+                        String resolvedVersion = versionless ? gradleDependency.getVersion() : null;
+                        String selectedVersion = StringUtils.isBlank(resolvedVersion) ?
+                                selector.select(ga, configName, UpgradeDependencyVersion.this.newVersion, versionPattern, ctx) :
+                                selector.select(new GroupArtifactVersion(declaredGroupId, declaredArtifactId, resolvedVersion),
+                                        configName, UpgradeDependencyVersion.this.newVersion, versionPattern, ctx);
+                        if (versionless && selectedVersion == null) {
+                            // Already at or above the new version, so a declaration with a version chooses it
+                            return;
+                        }
 
                         if (versionVar != null) {
                             recordVersionProperty(versionVar, ga, configName);
