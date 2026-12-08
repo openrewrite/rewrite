@@ -149,6 +149,83 @@ class RegistryTransportTest {
     }
 
     @Test
+    void aSenderThatAppliesTheEnvironmentProxyIsUsedAsItIsWhileEveryOtherRouteMustStillBeBound() {
+        Map<String, String> host = Map.of("HTTPS_PROXY", "http://127.0.0.1:3128", "HTTP_PROXY", "http://127.0.0.1:3128",
+                "NO_PROXY", "localhost,127.0.0.1");
+        HttpSender declared = new EnvironmentProxySender();
+        HttpSender custom = request -> { throw new AssertionError("selection only"); };
+        for (RegistryTransport transport : java.util.List.of(RegistryTransport.npm(Map.of(), host),
+                RegistryTransport.pnpm(Map.of(), host), RegistryTransport.pnpmBootstrap(Map.of(), host))) {
+            assertThat(transport.sender(declared, "https://registry.npmjs.org/")).isSameAs(declared);
+            assertThat(transport.sender(declared, "http://registry.npmjs.org/")).isSameAs(declared);
+        }
+        // The sender is trusted with its own variable's route whatever that names, credentials included.
+        assertThat(RegistryTransport.npm(Map.of(), Map.of("HTTPS_PROXY", "http://user:synthetic-secret@proxy.invalid:3128"))
+                .sender(declared, "https://registry.npmjs.org/")).isSameAs(declared);
+        // Neither being custom nor extending the default URL sender is a declaration.
+        for (HttpSender undeclared : java.util.List.of(custom, new HttpUrlConnectionSender() {
+        })) {
+            assertThatThrownBy(() -> RegistryTransport.npm(Map.of(), host).sender(undeclared, "https://registry.npmjs.org/"))
+                    .isInstanceOf(CannotKnow.class).hasMessageContaining("withProxy");
+        }
+        // A sender that has not declared it but can bind a route is given the host's.
+        ProxyRecorder recorder = new ProxyRecorder();
+        RegistryTransport.npm(Map.of(), host).sender(recorder, "https://registry.npmjs.org/");
+        assertThat(((InetSocketAddress) recorder.route.address()).getPort()).isEqualTo(3128);
+        // The default URL sender binds the host's route as before.
+        assertThat(RegistryTransport.npm(Map.of(), host).sender(new HttpUrlConnectionSender(), "https://registry.npmjs.org/"))
+                .isInstanceOf(HttpUrlConnectionSender.class);
+        // What a manager's configuration routes, a sender that cannot bind it still refuses.
+        for (RegistryTransport configured : java.util.List.of(
+                RegistryTransport.npm(Map.of("https-proxy", "http://127.0.0.1:3128"), host),
+                RegistryTransport.npm(Map.of(), Map.of("npm_config_https_proxy", "http://127.0.0.1:3128")),
+                RegistryTransport.npm(Map.of("noproxy", "example.test"), host),
+                RegistryTransport.pnpm(Map.of("httpsProxy", "http://127.0.0.1:3128"), host),
+                RegistryTransport.pnpm(Map.of("proxy", "http://127.0.0.1:3128"), host),
+                RegistryTransport.pnpm(Map.of("noProxy", "example.test"), host),
+                RegistryTransport.pnpmBootstrap(Map.of("https-proxy", "http://127.0.0.1:3128"), host))) {
+            assertThatThrownBy(() -> configured.sender(declared, "https://registry.npmjs.org/"))
+                    .isInstanceOf(CannotKnow.class).hasMessageContaining("withProxy");
+        }
+    }
+
+    /**
+     * A sender declares that it sends http requests through {@code HTTP_PROXY} and https requests through
+     * {@code HTTPS_PROXY}. npm and pnpm also route plain HTTP through {@code PROXY}, and through
+     * {@code HTTPS_PROXY} ahead of {@code HTTP_PROXY}. A route the declaration does not cover is bound.
+     */
+    @Test
+    void aRouteTheDeclarationDoesNotCoverIsStillBoundToASenderThatAppliesTheEnvironmentProxy() {
+        HttpSender declared = new EnvironmentProxySender();
+        for (Map<String, String> host : java.util.List.of(
+                Map.of("PROXY", "http://127.0.0.1:3128"),
+                Map.of("proxy", "http://127.0.0.1:3128"),
+                Map.of("PROXY", "http://127.0.0.1:3128", "NO_PROXY", "localhost"),
+                Map.of("HTTPS_PROXY", "http://127.0.0.1:3128"),
+                Map.of("HTTPS_PROXY", "http://127.0.0.1:3128", "HTTP_PROXY", "http://127.0.0.1:3129"))) {
+            for (RegistryTransport transport : java.util.List.of(RegistryTransport.npm(Map.of(), host),
+                    RegistryTransport.pnpm(Map.of(), host), RegistryTransport.pnpmBootstrap(Map.of(), host))) {
+                assertThatThrownBy(() -> transport.sender(declared, "http://registry.npmjs.org/"))
+                        .isInstanceOf(CannotKnow.class).hasMessageContaining("withProxy");
+                ProxyRecorder recorder = new ProxyRecorder() {
+                    @Override
+                    public boolean appliesEnvironmentProxy() {
+                        return true;
+                    }
+                };
+                transport.sender(recorder, "http://registry.npmjs.org/");
+                assertThat(((InetSocketAddress) recorder.route.address()).getPort()).isEqualTo(3128);
+            }
+        }
+        // Each scheme's own variable is what the declaration covers, whichever the other scheme's is.
+        Map<String, String> each = Map.of("HTTPS_PROXY", "http://127.0.0.1:3128", "HTTP_PROXY", "http://127.0.0.1:3129");
+        for (RegistryTransport transport : java.util.List.of(RegistryTransport.npm(Map.of(), each),
+                RegistryTransport.pnpm(Map.of(), each), RegistryTransport.pnpmBootstrap(Map.of(), each))) {
+            assertThat(transport.sender(declared, "https://registry.npmjs.org/")).isSameAs(declared);
+        }
+    }
+
+    @Test
     void tlsOptionsPreserveTheExistingInjectedSenderContract() {
         HttpSender custom = request -> { throw new AssertionError("selection only"); };
         for (Map<String, Object> config : java.util.List.of(Map.<String, Object>of("cafile", "synthetic-ca.pem"),
@@ -183,6 +260,18 @@ class RegistryTransportTest {
             assertThat(target).hasValue(0);
         } finally {
             server.stop(0);
+        }
+    }
+
+    static class EnvironmentProxySender implements HttpSender {
+        @Override
+        public boolean appliesEnvironmentProxy() {
+            return true;
+        }
+
+        @Override
+        public Response send(Request request) {
+            throw new AssertionError("selection only");
         }
     }
 
