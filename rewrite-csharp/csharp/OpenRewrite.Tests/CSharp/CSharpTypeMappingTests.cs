@@ -104,6 +104,51 @@ public class CSharpTypeMappingTests : RewriteTest
     }
 
     [Fact]
+    public async Task AnExplicitImplementationIsNamedWithItsInterfacesArity()
+    {
+        var cu = await ParseWithSemanticModelAsync("""
+            namespace N
+            {
+                interface IBox<T>
+                {
+                    T Value { get; }
+                    void Put(T value);
+                    event System.Action Emptied;
+                }
+
+                class IntBox : IBox<int>
+                {
+                    int IBox<int>.Value => 0;
+                    void IBox<int>.Put(int value) { }
+                    event System.Action IBox<int>.Emptied { add { } remove { } }
+                    public void Plain() { }
+                }
+            }
+            """);
+
+        var finder = new ClassFinder("IntBox");
+        finder.Visit(cu, 0);
+        var box = Assert.IsType<JavaType.Class>(finder.Found);
+        // As the interface is named, where the compiler writes N.IBox<System.Int32>.Put
+        Assert.Contains("N.IBox`1.Put", box.Methods!.Select(m => m.Name));
+        Assert.Contains("Plain", box.Methods!.Select(m => m.Name));
+        Assert.Contains("N.IBox`1.Value", box.Members!.Select(m => m.Name));
+        Assert.Contains("N.IBox`1.Emptied", box.Members!.Select(m => m.Name));
+    }
+
+    private class ClassFinder(string name) : CSharpVisitor<int>
+    {
+        public JavaType? Found { get; private set; }
+
+        public override J VisitClassDeclaration(ClassDeclaration classDeclaration, int p)
+        {
+            if (classDeclaration.Name.SimpleName == name)
+                Found = classDeclaration.Type;
+            return base.VisitClassDeclaration(classDeclaration, p);
+        }
+    }
+
+    [Fact]
     public async Task GenericTypesAreNamedWithTheirArity()
     {
         var cu = await ParseWithSemanticModelAsync("""

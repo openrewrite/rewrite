@@ -493,8 +493,8 @@ internal class CSharpTypeMapping
             ILocalSymbol l => MapVariable(l, l.Name, null, MapType(l.Type)),
             IParameterSymbol p => MapVariable(p, p.Name,
                 p.ContainingSymbol is IMethodSymbol method ? MapMethod(method) : null, MapType(p.Type)),
-            IPropertySymbol prop => MapVariable(prop, prop.Name, DeclaringType(prop.ContainingType), MapType(prop.Type)),
-            IEventSymbol evt => MapVariable(evt, evt.Name, DeclaringType(evt.ContainingType), MapType(evt.Type)),
+            IPropertySymbol prop => MapVariable(prop, MemberName(prop), DeclaringType(prop.ContainingType), MapType(prop.Type)),
+            IEventSymbol evt => MapVariable(evt, MemberName(evt), DeclaringType(evt.ContainingType), MapType(evt.Type)),
             _ => null
         };
     }
@@ -663,10 +663,10 @@ internal class CSharpTypeMapping
                     (members ??= []).Add(MapVariable(field, field.Name, cls, MapType(field.Type)));
                     break;
                 case IPropertySymbol property:
-                    (members ??= []).Add(MapVariable(property, property.Name, cls, MapType(property.Type)));
+                    (members ??= []).Add(MapVariable(property, MemberName(property), cls, MapType(property.Type)));
                     break;
                 case IEventSymbol evt:
-                    (members ??= []).Add(MapVariable(evt, evt.Name, cls, MapType(evt.Type)));
+                    (members ??= []).Add(MapVariable(evt, MemberName(evt), cls, MapType(evt.Type)));
                     break;
                 case IMethodSymbol method:
                     (methods ??= []).Add(MapMethod(method));
@@ -753,7 +753,7 @@ internal class CSharpTypeMapping
             : null;
 
         method.UnsafeSet(
-            symbol.Name,
+            MemberName(symbol),
             MapFlags(symbol),
             declaringType,
             returnType,
@@ -865,6 +865,25 @@ internal class CSharpTypeMapping
             _ when symbol.IsRecord => JavaType.FullyQualified.FullyQualifiedKind.Record,
             _ => JavaType.FullyQualified.FullyQualifiedKind.Class
         };
+    }
+
+    /// <summary>
+    /// A member's name, as <c>GetEnumerator</c>. An explicit implementation's is its interface's, as types are named,
+    /// then the member's: <c>System.Collections.Generic.IEnumerable`1.GetEnumerator</c>, where the compiler writes the
+    /// interface with its type arguments, as <c>System.Collections.Generic.IEnumerable&lt;T&gt;.GetEnumerator</c>.
+    /// </summary>
+    private static string MemberName(ISymbol member)
+    {
+        ISymbol? implemented = member switch
+        {
+            IMethodSymbol { ExplicitInterfaceImplementations: { Length: > 0 } methods } => methods[0],
+            IPropertySymbol { ExplicitInterfaceImplementations: { Length: > 0 } properties } => properties[0],
+            IEventSymbol { ExplicitInterfaceImplementations: { Length: > 0 } events } => events[0],
+            _ => null
+        };
+        return implemented == null
+            ? member.Name
+            : GetFullyQualifiedName(implemented.ContainingType) + "." + implemented.Name;
     }
 
     /// <summary>
