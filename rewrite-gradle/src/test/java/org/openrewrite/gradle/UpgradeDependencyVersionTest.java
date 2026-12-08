@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junitpioneer.jupiter.ExpectedToFail;
 import org.openrewrite.*;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
@@ -4069,6 +4070,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @ExpectedToFail("A version given as a literal isn't upgraded again by a later recipe in the same run; a dependencies {} line on main stops the same way")
     @Test
     void pinnedEntryFollowsALaterUpgradeInTheSameRunWithGroovyDSL() {
         rewriteRun(

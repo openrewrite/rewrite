@@ -462,6 +462,7 @@ dependencies {
     testImplementation(project(":rewrite-gradle-tooling-model:model"))
     "pluginLocalTestClasspath"(project(mapOf("path" to ":rewrite-gradle-tooling-model:model", "configuration" to "pluginLocalTestClasspath")))
     testImplementation("com.squareup.okhttp3:mockwebserver:4.+")
+    testImplementation("org.junit-pioneer:junit-pioneer:latest.release")
     testImplementation(localGroovy())
     testImplementation(gradleApi())
 
