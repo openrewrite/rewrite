@@ -83,7 +83,11 @@ public class FindEmptyMethods extends Recipe {
             // Only a direct member of the class counts. A Groovy or Kotlin function without a declared return
             // type also passes `isConstructor()`, including in anonymous classes and as a local function.
             private boolean declaringClassHasEmptyConstructor() {
-                Cursor classCursor = getCursor().getParentTreeCursor().getParentTreeCursor();
+                Cursor parent = getCursor().getParentTreeCursor();
+                if (!(parent.getValue() instanceof J.Block)) {
+                    return false;
+                }
+                Cursor classCursor = parent.getParentTreeCursor();
                 return classCursor.getValue() instanceof J.ClassDeclaration &&
                        classCursor.getMessage("CHECK_CONSTRUCTOR") != null;
             }
