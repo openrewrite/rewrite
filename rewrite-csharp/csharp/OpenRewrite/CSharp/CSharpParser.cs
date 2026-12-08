@@ -1468,13 +1468,14 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             arguments = new JContainer<Expression>(openParenSpace, args, Markers.Empty);
         }
 
-        return new Annotation(
+        // The attribute names its type. The constructor its arguments choose is a method it calls though it names none.
+        return WithCalledMethod(new Annotation(
             Tree.RandomId(),
             prefix,
             Markers.Empty,
             annotationType!,
             arguments
-        );
+        ), _typeMapping?.MethodType(node));
     }
 
     public override J VisitMethodDeclaration(MethodDeclarationSyntax node)
