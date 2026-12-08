@@ -1230,6 +1230,37 @@ public final class PnpmRelease {
         return atLeast(11, 23, 0);
     }
 
+    /**
+     * Under {@code onFail: download}, a locked pnpm the pin does not satisfy is dropped and the running release taken
+     * where it satisfies the pin ({@code switchCliVersion}, pnpm/pnpm#14245), from 11.25.0; before, the registry
+     * resolves the pin whenever the locked pnpm does not satisfy it.
+     */
+    boolean takesTheRunningReleaseForASatisfiedPin() {
+        return atLeast(11, 25, 0);
+    }
+
+    /**
+     * Under {@code onFail: download}, the env document's pnpm entries must record the pin as their specifier, and are
+     * resolved again from the pin itself where they do not ({@code isPackageManagerResolved},
+     * {@code resolveWantedPnpmPackages}, pnpm/pnpm#14245), from 11.25.0; before, the locked version is enough, and
+     * the entries are resolved at it.
+     */
+    boolean recordsThePinAsTheEnvDocumentsSpecifier() {
+        return atLeast(11, 25, 0);
+    }
+
+    /**
+     * Registry revisions: a {@code <version>+rN} selector picks a revision, a packument's {@code dist.revision} and an
+     * integrity-addressed tarball URL ({@code /-/tarballs/sha512/}) are validated and recorded as an
+     * {@code {integrity, revision}} resolution, and a lock's {@code revision} resolves to such a URL
+     * (pnpm/pnpm#13475, pnpm/pnpm#14175), from 11.25.0; before, {@code +rN} is build metadata and the rest is a
+     * plain tarball. The engine does not reproduce them, so where the inputs have one it cannot know what these
+     * releases write.
+     */
+    boolean handlesRegistryRevisions() {
+        return atLeast(11, 25, 0);
+    }
+
     // @pnpm/installing.commands src/installDeps.ts, verifyPacquetIdentity.ts
 
     /**

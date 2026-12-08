@@ -17,12 +17,14 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.openrewrite.javascript.internal.lock.CannotKnow;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.openrewrite.javascript.internal.lock.pnpm.PnpmTestSupport.json;
 import static org.openrewrite.javascript.internal.lock.pnpm.PnpmTestSupport.obj;
 import static org.openrewrite.javascript.internal.lock.pnpm.PnpmTestSupport.sortedJson;
@@ -218,5 +220,38 @@ class PickPackageFromMetaTest {
         assertThat(latest(withoutSafeFallback, "11.19.0")).isNull();
         assertThat(latest(all, "11.18.0")).isEqualTo("4.0.0");
         assertThat(latest(withoutSafeFallback, "11.18.0")).isEqualTo("4.0.0");
+    }
+
+    @Test
+    void aRevisionSelectorIsBuildMetadataBefore11250() {
+        // when
+        PickPackageFromMeta.RegistryPackageSpec spec = PickPackageFromMeta.parseBareSpecifier("1.0.0+r2", "foo",
+          "latest", REGISTRY, PnpmRelease.of("11.24.0"));
+
+        // then
+        assertThat(spec).isNotNull();
+        assertThat(spec.getType()).isEqualTo("version");
+        assertThat(spec.getFetchSpec()).isEqualTo("1.0.0");
+    }
+
+    @Test
+    void aRevisionSelectorPicksARegistryRevisionFrom11250() {
+        // when
+        Throwable thrown = catchThrowable(() -> PickPackageFromMeta.parseBareSpecifier("1.0.0+r2", "foo", "latest",
+          REGISTRY, PnpmRelease.of("11.25.0")));
+
+        // then
+        assertThat(thrown).isInstanceOf(CannotKnow.class).hasMessageContaining("1.0.0+r2");
+    }
+
+    @Test
+    void otherBuildMetadataIsNoRevisionSelector() {
+        // when
+        PickPackageFromMeta.RegistryPackageSpec spec = PickPackageFromMeta.parseBareSpecifier("1.0.0+r2.1", "foo",
+          "latest", REGISTRY, PnpmRelease.of("11.25.0"));
+
+        // then
+        assertThat(spec).isNotNull();
+        assertThat(spec.getFetchSpec()).isEqualTo("1.0.0");
     }
 }

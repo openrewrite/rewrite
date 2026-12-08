@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 /**
  * Port of @pnpm/resolving.npm-resolver src/pickPackageFromMeta.ts and src/parseBareSpecifier.ts (pnpm 11.2.2), with
@@ -153,11 +154,24 @@ final class PickPackageFromMeta {
         if (type == null) {
             return null;
         }
+        if ("version".equals(type) && isRevisionSelector(selector) && release.handlesRegistryRevisions()) {
+            throw new CannotKnow("which revision of " + name + " the selector " + selector + " picks (pnpm selects " +
+                                 "registry revisions from 11.25.0)");
+        }
         String normalized = "version".equals(type) ? NodeSemver.valid(selector, NodeSemver.Options.LOOSE) :
                 "range".equals(type) ? release.underSemver(semver -> NodeSemver.validRange(selector,
                         NodeSemver.Options.LOOSE.release(semver))) : selector;
         return new RegistryPackageSpec(type, name, normalized, null);
     }
+
+    // parseRevisionSelector of 11.25.0: a build of r and digits alone
+    private static boolean isRevisionSelector(String selector) {
+        String trimmed = selector.trim();
+        int buildIndex = trimmed.indexOf('+');
+        return buildIndex != -1 && REVISION_BUILD.matcher(trimmed.substring(buildIndex + 1)).matches();
+    }
+
+    private static final Pattern REVISION_BUILD = Pattern.compile("r[0-9]+");
 
     static final Map<String, String> BUILTIN_NAMED_REGISTRIES =
             Collections.singletonMap("gh", "https://npm.pkg.github.com/");
