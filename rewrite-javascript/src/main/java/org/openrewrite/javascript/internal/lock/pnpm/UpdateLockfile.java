@@ -16,17 +16,21 @@
 package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.PeerDependency;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolvePeers.DependenciesGraphNode;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Port of @pnpm/installing.deps-resolver src/updateLockfile.ts, src/depPathToRef.ts and src/getCatalogSnapshots.ts,
@@ -61,6 +65,20 @@ final class UpdateLockfile {
                                          LockfileObject lockfile, Map<String, String> registries,
                                          Map<String, String> namedRegistries, boolean lockfileIncludeTarballUrl,
                                          PnpmRelease release) {
+        return updateLockfile(dependenciesGraph, lockfile, registries, namedRegistries, lockfileIncludeTarballUrl,
+                null, release);
+    }
+
+    /**
+     * {@link #updateLockfile(Map, LockfileObject, Map, Map, boolean, PnpmRelease)} under pnpm 8's allowBuild, then
+     * its finishLockfileUpdates, which records the packages that require a build
+     * ({@link PnpmRelease#writesRequiresBuild}).
+     */
+    static LockfileObject updateLockfile(Map<String, DependenciesGraphNode> dependenciesGraph,
+                                         LockfileObject lockfile, Map<String, String> registries,
+                                         Map<String, String> namedRegistries, boolean lockfileIncludeTarballUrl,
+                                         @Nullable Function<String, Boolean> allowBuild, PnpmRelease release) {
+        List<String> pendingRequiresBuilds = new ArrayList<>();
         if (lockfile.getPackages() == null) {
             lockfile.setPackages(new LinkedHashMap<>());
         }
@@ -71,7 +89,8 @@ final class UpdateLockfile {
             for (Map.Entry<String, String> child : depNode.getChildren().entrySet()) {
                 PeerDependency peer = depNode.getPeerDependencies().get(child.getKey());
                 boolean optional = depNode.getResolvedPackage().getOptionalDependencies().contains(child.getKey()) ||
-                                   peer != null && Boolean.TRUE.equals(peer.getOptional());
+                                   peer != null && Boolean.TRUE.equals(peer.getOptional()) &&
+                                   release.listsAResolvedOptionalPeerUnderOptionalDependencies();
                 (optional ? updatedOptionalDeps : updatedDeps).put(child.getKey(), child.getValue());
             }
             String registryName = DepPath.parse(entry.getKey(), release).getRegistryName();
@@ -81,9 +100,57 @@ final class UpdateLockfile {
                     DepPath.getRegistryByPackageName(registries, depNode.getResolvedPackage().getName());
             lockfile.getPackages().put(entry.getKey(), toLockfileDependency(depNode, entry.getKey(),
                     lockfile.getPackages().get(entry.getKey()), registry, registryName, updatedDeps,
-                    updatedOptionalDeps, dependenciesGraph, lockfileIncludeTarballUrl, release));
+                    updatedOptionalDeps, dependenciesGraph, lockfileIncludeTarballUrl, pendingRequiresBuilds,
+                    release));
         }
-        return pruneSharedLockfile(lockfile, dependenciesGraph);
+        if (!release.writesRequiresBuild()) {
+            return pruneSharedLockfile(lockfile, dependenciesGraph, release);
+        }
+        Map<String, Boolean> optional = new LinkedHashMap<>();
+        for (Map.Entry<String, DependenciesGraphNode> entry : dependenciesGraph.entrySet()) {
+            optional.put(entry.getKey(), entry.getValue().isOptional());
+        }
+        LockfileObject newLockfile = pruneSharedLockfile(lockfile, dependenciesGraph, release);
+        // the install is a full resolution: every package that may build and is not known to is checked again
+        for (Map.Entry<String, DependenciesGraphNode> entry : dependenciesGraph.entrySet()) {
+            ResolveDependencies.ResolvedPackage pkg = entry.getValue().getResolvedPackage();
+            if (allowBuild != null && !allowBuild.apply(pkg.getName()) ||
+                Boolean.TRUE.equals(pkg.getRequiresBuild())) {
+                continue;
+            }
+            pendingRequiresBuilds.add(entry.getKey());
+        }
+        finishLockfileUpdates(dependenciesGraph, optional, pendingRequiresBuilds, newLockfile);
+        return newLockfile;
+    }
+
+    // @pnpm/resolve-dependencies' finishLockfileUpdates (pnpm 8.15.9): an optional package is taken to require a
+    // build, any other one where its tarball has install scripts, which a registry manifest stands in for
+    private static void finishLockfileUpdates(Map<String, DependenciesGraphNode> dependenciesGraph,
+                                              Map<String, Boolean> optional, List<String> pendingRequiresBuilds,
+                                              LockfileObject newLockfile) {
+        for (String depPath : pendingRequiresBuilds) {
+            DependenciesGraphNode depNode = dependenciesGraph.get(depPath);
+            if (depNode == null) {
+                continue;
+            }
+            boolean requiresBuild;
+            if (Boolean.TRUE.equals(optional.get(depPath))) {
+                requiresBuild = true;
+            } else {
+                Supplier<Boolean> hasInstallScripts = depNode.getResolvedPackage().getHasInstallScripts();
+                if (hasInstallScripts == null) {
+                    throw new CannotKnow("whether the tarball of " + depPath + " has install scripts, which pnpm " +
+                                         "records as requiresBuild");
+                }
+                requiresBuild = hasInstallScripts.get();
+            }
+            PackageSnapshot snapshot = newLockfile.getPackages() == null ? null :
+                    newLockfile.getPackages().get(depPath);
+            if (requiresBuild && snapshot != null) {
+                snapshot.setRequiresBuild(true);
+            }
+        }
     }
 
     private static PackageSnapshot toLockfileDependency(DependenciesGraphNode pkg, String depPath,
@@ -92,7 +159,8 @@ final class UpdateLockfile {
                                                         Map<String, String> updatedDeps,
                                                         Map<String, String> updatedOptionalDeps,
                                                         Map<String, DependenciesGraphNode> depGraph,
-                                                        boolean lockfileIncludeTarballUrl, PnpmRelease release) {
+                                                        boolean lockfileIncludeTarballUrl,
+                                                        List<String> pendingRequiresBuilds, PnpmRelease release) {
         ResolveDependencies.ResolvedPackage resolved = pkg.getResolvedPackage();
         Map<String, @Nullable Object> lockfileResolution = LockfileUtils.toLockfileResolution(resolved.getName(),
                 resolved.getVersion(), resolved.getResolution(), registry, lockfileIncludeTarballUrl, release);
@@ -109,6 +177,10 @@ final class UpdateLockfile {
         }
         Map<String, @Nullable String> newResolvedDeps = updateResolvedDeps(updatedDeps, depGraph);
         Map<String, @Nullable String> newResolvedOptionalDeps = updateResolvedDeps(updatedOptionalDeps, depGraph);
+        if (prevSnapshot != null && release.keepsAPackagesPreviousDependencies()) {
+            newResolvedDeps = mergeRight(prevSnapshot.getDependencies(), newResolvedDeps);
+            newResolvedOptionalDeps = mergeRight(prevSnapshot.getOptionalDependencies(), newResolvedOptionalDeps);
+        }
         PackageSnapshot result = new PackageSnapshot();
         result.setResolution(lockfileResolution);
         if (depPath.contains(":") && registryName == null && Js.truthy(resolved.getVersion()) &&
@@ -120,6 +192,13 @@ final class UpdateLockfile {
         }
         if (!newResolvedOptionalDeps.isEmpty()) {
             result.setOptionalDependencies(newResolvedOptionalDeps);
+        }
+        if (release.writesTheDevField()) {
+            if (resolved.isDev() && !resolved.isProd()) {
+                result.setDev(true);
+            } else if (resolved.isProd() && !resolved.isDev()) {
+                result.setDev(false);
+            }
         }
         if (pkg.isOptional()) {
             result.setOptional(true);
@@ -194,7 +273,37 @@ final class UpdateLockfile {
         if (resolved.getPatch() != null) {
             result.setPatched(true);
         }
+        if (release.writesRequiresBuild()) {
+            if (resolved.getRequiresBuild() != null) {
+                if (resolved.getRequiresBuild()) {
+                    result.setRequiresBuild(true);
+                }
+            } else if (prevSnapshot != null) {
+                if (Js.truthy(prevSnapshot.getRequiresBuild())) {
+                    result.setRequiresBuild(prevSnapshot.getRequiresBuild());
+                }
+                if (Js.truthy(prevSnapshot.getPrepare())) {
+                    result.setPrepare(prevSnapshot.getPrepare());
+                }
+            } else if (resolved.isPrepare()) {
+                result.setPrepare(true);
+                result.setRequiresBuild(true);
+            } else {
+                pendingRequiresBuilds.add(depPath);
+            }
+        }
         return result;
+    }
+
+    // ramda's mergeRight(prev, next): the previous snapshot's resolutions under the new ones
+    private static Map<String, @Nullable String> mergeRight(@Nullable Map<String, @Nullable String> prev,
+                                                            Map<String, @Nullable String> next) {
+        if (prev == null || prev.isEmpty()) {
+            return next;
+        }
+        Map<String, @Nullable String> merged = new LinkedHashMap<>(prev);
+        merged.putAll(next);
+        return merged;
     }
 
     // == null in JavaScript
@@ -236,6 +345,20 @@ final class UpdateLockfile {
      */
     static LockfileObject pruneSharedLockfile(LockfileObject lockfile,
                                               @Nullable Map<String, DependenciesGraphNode> dependenciesGraph) {
+        return pruneSharedLockfile(lockfile, dependenciesGraph, PnpmRelease.PORTED);
+    }
+
+    /**
+     * {@link #pruneSharedLockfile(LockfileObject, Map)} as {@code release} prunes: pnpm 8's @pnpm/prune-lockfile also
+     * marks each package {@code dev: true} where only dev dependencies reach it, {@code dev: false} where only others
+     * do, and leaves the graph alone ({@link PnpmRelease#writesTheDevField}).
+     */
+    static LockfileObject pruneSharedLockfile(LockfileObject lockfile,
+                                              @Nullable Map<String, DependenciesGraphNode> dependenciesGraph,
+                                              PnpmRelease release) {
+        if (release.writesTheDevField()) {
+            return pruneSharedLockfileOfPnpm8(lockfile);
+        }
         Map<String, PackageSnapshot> copied = new LinkedHashMap<>();
         if (lockfile.getPackages() != null) {
             List<String> devDepPaths = new ArrayList<>();
@@ -261,6 +384,74 @@ final class UpdateLockfile {
         }
         lockfile.setPackages(copied.isEmpty() ? null : copied);
         return lockfile;
+    }
+
+    // @pnpm/prune-lockfile's pruneSharedLockfile (pnpm 8.15.9)
+    private static LockfileObject pruneSharedLockfileOfPnpm8(LockfileObject lockfile) {
+        Map<String, PackageSnapshot> copied = new LinkedHashMap<>();
+        if (lockfile.getPackages() != null) {
+            List<String> devDepPaths = new ArrayList<>();
+            List<String> optionalDepPaths = new ArrayList<>();
+            List<String> prodDepPaths = new ArrayList<>();
+            for (ProjectSnapshot importer : lockfile.getImporters().values()) {
+                devDepPaths.addAll(resolvedDepsToDepPaths(importer.getDevDependencies()));
+            }
+            for (ProjectSnapshot importer : lockfile.getImporters().values()) {
+                optionalDepPaths.addAll(resolvedDepsToDepPaths(importer.getOptionalDependencies()));
+            }
+            for (ProjectSnapshot importer : lockfile.getImporters().values()) {
+                prodDepPaths.addAll(resolvedDepsToDepPaths(importer.getDependencies()));
+            }
+            Pnpm8Prune ctx = new Pnpm8Prune(copied, lockfile.getPackages());
+            ctx.copyDependencySubGraph(devDepPaths, true, false);
+            ctx.copyDependencySubGraph(optionalDepPaths, false, true);
+            ctx.copyDependencySubGraph(prodDepPaths, false, false);
+        }
+        lockfile.setPackages(copied.isEmpty() ? null : copied);
+        return lockfile;
+    }
+
+    private static final class Pnpm8Prune {
+        private final Map<String, PackageSnapshot> copiedSnapshots;
+        private final Map<String, PackageSnapshot> originalPackages;
+        private final Set<String> nonOptional = new HashSet<>();
+        private final Set<String> notProdOnly = new HashSet<>();
+        private final Set<String> walked = new HashSet<>();
+
+        Pnpm8Prune(Map<String, PackageSnapshot> copiedSnapshots, Map<String, PackageSnapshot> originalPackages) {
+            this.copiedSnapshots = copiedSnapshots;
+            this.originalPackages = originalPackages;
+        }
+
+        void copyDependencySubGraph(List<String> depPaths, boolean dev, boolean optional) {
+            for (String depPath : depPaths) {
+                if (!walked.add(depPath + ":" + optional + ":" + dev)) {
+                    continue;
+                }
+                PackageSnapshot depLockfile = originalPackages.get(depPath);
+                if (depLockfile == null) {
+                    continue;
+                }
+                copiedSnapshots.put(depPath, depLockfile);
+                if (optional && !nonOptional.contains(depPath)) {
+                    depLockfile.setOptional(true);
+                } else {
+                    nonOptional.add(depPath);
+                    depLockfile.setOptional(null);
+                }
+                Object current = depLockfile.getDev();
+                if (dev) {
+                    notProdOnly.add(depPath);
+                    depLockfile.setDev(true);
+                } else if (Boolean.TRUE.equals(current)) {
+                    depLockfile.setDev(null);
+                } else if ((current == null || current == Js.UNDEFINED) && !notProdOnly.contains(depPath)) {
+                    depLockfile.setDev(false);
+                }
+                copyDependencySubGraph(resolvedDepsToDepPaths(depLockfile.getDependencies()), dev, optional);
+                copyDependencySubGraph(resolvedDepsToDepPaths(depLockfile.getOptionalDependencies()), dev, true);
+            }
+        }
     }
 
     private static List<String> resolvedDepsToDepPaths(@Nullable Map<String, @Nullable String> deps) {

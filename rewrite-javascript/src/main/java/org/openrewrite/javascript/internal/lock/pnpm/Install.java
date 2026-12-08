@@ -28,12 +28,14 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.openrewrite.javascript.semver.NodeSemver;
@@ -261,7 +263,7 @@ final class Install {
         Object packageExtensions = options.get("packageExtensions");
         String packageExtensionsChecksum = release.hashesWithSha256() ?
                 ObjectHasher.hashObjectNullableWithPrefix(packageExtensions) :
-                ObjectHasher.createObjectChecksum(packageExtensions);
+                ObjectHasher.createObjectChecksum(packageExtensions, release.sortsPackageExtensionsBeforeHashing());
         Map<String, @Nullable Object> patchedDependencies = patchedDependencies(options);
         Map<String, @Nullable Object> overridesMap = ParseOverrides.createOverridesMapFromParsed(
                 opts.getParsedOverrides());
@@ -290,6 +292,8 @@ final class Install {
                 .pnpmfileChecksum(null)
                 .ignorePnpmfileChecksum(pnpmfileChecksumIgnored)
                 .injectWorkspacePackages(options.get("injectWorkspacePackages"))
+                .neverBuiltDependencies(options.get("neverBuiltDependencies"))
+                .onlyBuiltDependencies(options.get("onlyBuiltDependencies"))
                 .build();
         String outdatedLockfileSettingName = SettingsChecker.getOutdatedLockfileSetting(wantedLockfile,
                 lockfileSettings, options.getRelease());
@@ -300,12 +304,14 @@ final class Install {
         }
         boolean outdatedLockfileSettings = outdatedLockfileSettingName != null;
         boolean upToDateLockfileMajorVersion = Js.string(wantedLockfile.getLockfileVersion())
-                .startsWith(LockfileObject.LOCKFILE_MAJOR_VERSION + ".");
+                .startsWith(LockfileObject.lockfileMajorVersion(release) + ".");
         // from 11.4.0 updateChecksums resolves in full (PnpmRelease#resolvesInFullToUpdateChecksums)
         boolean updateChecksums = options.isTrue("updateChecksums") &&
                                   options.getRelease().resolvesInFullToUpdateChecksums();
         boolean needsFullResolution = outdatedLockfileSettings || updateChecksums || !upToDateLockfileMajorVersion;
-        wantedLockfile.set("settings", options.getLockfileSettings());
+        if (release.writesTheLockfileSettings()) {
+            wantedLockfile.set("settings", options.getLockfileSettings());
+        }
         if (needsFullResolution) {
             Set<String> staleOverrideTargets = getStaleOverrideTargets(wantedLockfile.getOverrides(), overridesMap,
                     release);
@@ -317,6 +323,10 @@ final class Install {
                             options.get("ignoredOptionalDependencies"));
             wantedLockfile.set("pnpmfileChecksum", Js.UNDEFINED);
             wantedLockfile.set("patchedDependencies", patchedDependencies);
+            if (release.writesBuiltDependencyListsToTheLock()) {
+                wantedLockfile.set("neverBuiltDependencies", undefinedIfNull(options.get("neverBuiltDependencies")));
+                wantedLockfile.set("onlyBuiltDependencies", undefinedIfNull(options.get("onlyBuiltDependencies")));
+            }
             return new Result(null, outdatedLockfileSettings ? outdatedLockfileSettingName :
                     updateChecksums ? "updateChecksums" :
                             "lockfileVersion " + Js.string(wantedLockfile.getLockfileVersion()), ctx, opts,
@@ -340,7 +350,7 @@ final class Install {
             reason = "importers of projects the workspace no longer has";
         } else if (!existsNonEmptyWantedLockfile) {
             reason = "an empty lock";
-        } else if (!LockfileObject.LOCKFILE_VERSION.equals(wantedLockfile.getLockfileVersion())) {
+        } else if (!LockfileObject.isUpToDateLockfileVersion(wantedLockfile.getLockfileVersion(), release)) {
             reason = "lockfileVersion " + Js.string(wantedLockfile.getLockfileVersion());
         } else if (!Verification.allProjectsAreUpToDate(projects, options.getCatalogs(),
                 options.isTrue("autoInstallPeers"), options.isTrue("excludeLinksFromLockfile"),
@@ -450,7 +460,8 @@ final class Install {
                                            !options.isTrue("updateChecksums") &&
                                            !options.isTrue("force") &&
                                            !ctx.isLockfileHadConflicts() &&
-                                           LockfileObject.LOCKFILE_VERSION.equals(target.getLockfileVersion()) &&
+                                           LockfileObject.lockfileVersion(options.getRelease())
+                                                   .equals(target.getLockfileVersion()) &&
                                            !LockfileWriter.isEmptyLockfile(target) &&
                                            (target.getTime() == null || target.getTime() == Js.UNDEFINED ||
                                             !hasAsyncDrift);
@@ -519,7 +530,7 @@ final class Install {
                 !options.isTrue("updateChecksums") &&
                 !options.isTrue("force") &&
                 !ctx.isLockfileHadConflicts() &&
-                LockfileObject.LOCKFILE_VERSION.equals(wantedLockfile.getLockfileVersion()) &&
+                LockfileObject.lockfileVersion(release).equals(wantedLockfile.getLockfileVersion()) &&
                 !LockfileWriter.isEmptyLockfile(wantedLockfile) &&
                 (!installOptions.isPruneLockfileImporters() ||
                  wantedLockfile.getImporters().size() == projects.size()) &&
@@ -765,6 +776,10 @@ final class Install {
         ctx.setDefaultTag(options.getTag());
         ctx.setForceFullResolution(true);
         ctx.setStaleOverrideTargets(install.getStaleOverrideTargets());
+        if (options.getRelease().writesRequiresBuild()) {
+            ctx.setAllowBuild(createAllowBuildFunction(options.get("onlyBuiltDependencies"),
+                    options.get("neverBuiltDependencies")));
+        }
         ctx.setInjectWorkspacePackages(options.isTrue("injectWorkspacePackages"));
         ctx.setLinkWorkspacePackagesDepth(options.getLinkWorkspacePackagesDepth());
         ctx.setPreferWorkspacePackages(options.isTrue("preferWorkspacePackages"));
@@ -781,7 +796,8 @@ final class Install {
         ctx.setWorkspacePackages(opts.getOpts().getAllProjects() != null ||
                                  options.getRelease().takesTheProjectOutsideAWorkspaceAsAWorkspacePackage() ?
                 workspacePackages(install.getAllProjects()) : new LinkedHashMap<>());
-        ctx.setHoistPeers(autoInstallPeers || options.isTrue("dedupePeerDependents"));
+        ctx.setHoistPeers(autoInstallPeers || options.isTrue("dedupePeerDependents") &&
+                                             options.getRelease().hoistsPeersUnderDedupePeerDependents());
         ctx.setResolvePeersFromWorkspaceRoot(options.isTrue("resolvePeersFromWorkspaceRoot"));
         ctx.setBlockExoticSubdeps(options.isTrue("blockExoticSubdeps"));
         ctx.setPatchedDependencies(PatchingConfig.groupPatchedDependencies(install.getPatchedDependencies(),
@@ -835,7 +851,7 @@ final class Install {
                 resolverOptions);
 
         LockfileObject newLockfile = result.getNewLockfile();
-        newLockfile.set("lockfileVersion", LockfileObject.LOCKFILE_VERSION);
+        newLockfile.set("lockfileVersion", LockfileObject.lockfileVersion(options.getRelease()));
         String written;
         if (dryRun(options)) {
             // a dry run writes no lock: the file is as the run found it, its env document as main.ts wrote it
@@ -845,7 +861,8 @@ final class Install {
                                      LockfileReader.WANTED_LOCKFILE);
             }
         } else {
-            written = lockFile.writeWantedLockfile(newLockfile, options.getRelease());
+            written = lockFile.writeWantedLockfile(newLockfile, options.getRelease(),
+                    opts.getOpts().getAllProjects() != null);
         }
         ReportPeerDependencyIssues.reportPeerDependencyIssues(result.getPeerDependencyIssuesByProjects(),
                 options.getPeerDependencyRules(), options.isTrue("strictPeerDependencies"), options.getRelease(),
@@ -908,6 +925,40 @@ final class Install {
         return Js.strictEquals(prevSpec, nextSpec);
     }
 
+    // @pnpm/core's createAllowBuildFunction (pnpm 8.15.9), onlyBuiltDependenciesFile left out by the profile
+    private static @Nullable Function<String, Boolean> createAllowBuildFunction(
+            @Nullable Object onlyBuiltDependencies, @Nullable Object neverBuiltDependencies) {
+        if (onlyBuiltDependencies != null && onlyBuiltDependencies != Js.UNDEFINED) {
+            Set<String> onlyBuilt = builtDependencies(onlyBuiltDependencies, "onlyBuiltDependencies");
+            return onlyBuilt::contains;
+        }
+        if (neverBuiltDependencies != null && neverBuiltDependencies != Js.UNDEFINED &&
+            !builtDependencies(neverBuiltDependencies, "neverBuiltDependencies").isEmpty()) {
+            Set<String> neverBuilt = builtDependencies(neverBuiltDependencies, "neverBuiltDependencies");
+            return name -> !neverBuilt.contains(name);
+        }
+        return null;
+    }
+
+    private static Set<String> builtDependencies(Object list, String name) {
+        if (!(list instanceof List)) {
+            throw new CannotKnow("what pnpm makes of " + name + " (" + Js.typeOf(list) + ", where pnpm reads an " +
+                                 "array)");
+        }
+        Set<String> names = new HashSet<>();
+        for (Object item : (List<?>) list) {
+            if (!(item instanceof String)) {
+                throw new CannotKnow("what pnpm makes of " + name + " (an entry that is no string)");
+            }
+            names.add((String) item);
+        }
+        return names;
+    }
+
+    private static Object undefinedIfNull(@Nullable Object value) {
+        return value == null ? Js.UNDEFINED : value;
+    }
+
     // readLockfiles without a lock: lockfile.fs' createLockfileObject over the projects installed
     private static LockfileObject createLockfileObject(List<Verification.Project> projects, PnpmOptions options) {
         LockfileObject lockfile = new LockfileObject();
@@ -917,11 +968,16 @@ final class Install {
             importer.setSpecifiers(new LinkedHashMap<>());
             lockfile.getImporters().put(project.getId(), importer);
         }
-        lockfile.set("lockfileVersion", LockfileObject.LOCKFILE_VERSION);
+        lockfile.set("lockfileVersion", LockfileObject.lockfileVersion(options.getRelease()));
+        if (!options.getRelease().writesTheLockfileSettings()) {
+            return lockfile;
+        }
         Map<String, @Nullable Object> settings = new LinkedHashMap<>();
         settings.put("autoInstallPeers", options.get("autoInstallPeers"));
         settings.put("excludeLinksFromLockfile", options.get("excludeLinksFromLockfile"));
-        settings.put("peersSuffixMaxLength", options.get("peersSuffixMaxLength"));
+        if (!options.getRelease().writesALockfileV6()) {
+            settings.put("peersSuffixMaxLength", options.get("peersSuffixMaxLength"));
+        }
         lockfile.set("settings", settings);
         return lockfile;
     }

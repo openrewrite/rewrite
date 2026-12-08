@@ -392,4 +392,60 @@ final class DepPath {
             throw new IllegalStateException(e);
         }
     }
+
+    /**
+     * The key of a package in pnpm 8's lockfile v6 (convertToInlineSpecifiersFormat of @pnpm/lockfile-file 8.15.9),
+     * of the dep path the port holds: a registry package's {@code /name@version(peers)}; any other, a {@code file:}
+     * directory, a git repository or a registry-host-qualified id, as it is.
+     */
+    static String toLockfileV6DepPath(String depPath) {
+        return isRegistryDepPath(depPath) ? "/" + depPath : depPath;
+    }
+
+    /**
+     * The dep path the port holds of a lockfile v6 key: {@link #toLockfileV6DepPath}'s inverse.
+     */
+    static String fromLockfileV6DepPath(String v6DepPath) {
+        return v6DepPath.startsWith("/") ? v6DepPath.substring(1) : v6DepPath;
+    }
+
+    /**
+     * A ref as pnpm 8's lockfile v6 writes it: an alias's dep path as its key ({@link #toLockfileV6DepPath}), a
+     * version, {@code link:} or {@code file:} ref as it is.
+     */
+    static String toLockfileV6Ref(String ref) {
+        if (ref.startsWith("link:") || ref.startsWith("file:")) {
+            return ref;
+        }
+        int atIndex = ref.indexOf('@');
+        int colonIndex = ref.indexOf(':');
+        int bracketIndex = ref.indexOf('(');
+        boolean depPath = ref.startsWith("@") || atIndex != -1 && (colonIndex == -1 || atIndex < colonIndex) &&
+                                                 (bracketIndex == -1 || atIndex < bracketIndex);
+        return depPath ? toLockfileV6DepPath(ref) : ref;
+    }
+
+    /**
+     * The ref the port holds of a lockfile v6 ref: {@link #toLockfileV6Ref}'s inverse.
+     */
+    static String fromLockfileV6Ref(String v6Ref) {
+        return v6Ref.startsWith("/") ? v6Ref.substring(1) : v6Ref;
+    }
+
+    // name@version whose name is a package name, one segment or a scope and one
+    private static boolean isRegistryDepPath(String depPath) {
+        int atIndex = depPath.indexOf('@', 1);
+        if (atIndex == -1) {
+            return false;
+        }
+        String name = depPath.substring(0, atIndex);
+        if (name.indexOf(':') != -1) {
+            return false;
+        }
+        int slashIndex = name.indexOf('/');
+        if (name.charAt(0) == '@') {
+            return slashIndex > 1 && name.indexOf('/', slashIndex + 1) == -1;
+        }
+        return slashIndex == -1;
+    }
 }

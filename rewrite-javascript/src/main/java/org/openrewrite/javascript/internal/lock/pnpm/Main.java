@@ -486,7 +486,7 @@ public final class Main {
     // main.ts' package manager block where pnpm is run directly, or under corepack where the environment says so
     private String installsAfterCheck(PnpmOptions.@Nullable WantedPackageManager pm, PnpmOptions options) {
         String current = running().version();
-        if (pm == null || "ignore".equals(pm.getOnFail())) {
+        if (pm == null || "ignore".equals(pm.getOnFail()) || !running().checksThePackageManagerField()) {
             return current;
         }
         boolean underCorepack = inputs.getEnv() != null && inputs.getEnv().containsKey("COREPACK_ROOT");

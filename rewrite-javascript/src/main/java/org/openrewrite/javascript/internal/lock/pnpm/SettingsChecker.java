@@ -78,6 +78,12 @@ final class SettingsChecker {
 
         @Nullable
         Object injectWorkspacePackages;
+
+        @Nullable
+        Object neverBuiltDependencies;
+
+        @Nullable
+        Object onlyBuiltDependencies;
     }
 
     /**
@@ -104,6 +110,9 @@ final class SettingsChecker {
     @SuppressWarnings("unchecked")
     static List<String> getOutdatedLockfileSettings(LockfileObject lockfile, Settings settings,
                                                     PnpmRelease release) {
+        if (release.writesBuiltDependencyListsToTheLock()) {
+            return getOutdatedLockfileSettingsOfPnpm8(lockfile, settings, release);
+        }
         List<String> changed = new ArrayList<>();
         if (!Verification.allCatalogsAreUpToDate(settings.getCatalogs(), lockfile.getCatalogs(), release)) {
             changed.add("catalogs");
@@ -150,6 +159,66 @@ final class SettingsChecker {
             changed.add("settings.injectWorkspacePackages");
         }
         return changed;
+    }
+
+    /**
+     * @pnpm/core src/install/index.ts' getOutdatedLockfileSetting of pnpm 8 (8.15.9): overrides, the built-dependency
+     * lists, packageExtensionsChecksum and patchedDependencies, then from 8.6.0 the lock's settings
+     * ({@link PnpmRelease#comparesTheLockfileSettings}).
+     */
+    private static List<String> getOutdatedLockfileSettingsOfPnpm8(LockfileObject lockfile, Settings settings,
+                                                                    PnpmRelease release) {
+        List<String> changed = new ArrayList<>();
+        if (!Js.equals(orEmptyObject(lockfile.getOverrides()), orEmptyObject(settings.getOverrides()))) {
+            changed.add("overrides");
+        }
+        if (!Js.equals(sortedList(lockfile.get("neverBuiltDependencies"), "neverBuiltDependencies"),
+                sortedList(settings.getNeverBuiltDependencies(), "neverBuiltDependencies"))) {
+            changed.add("neverBuiltDependencies");
+        }
+        Object onlyBuilt = settings.getOnlyBuiltDependencies();
+        Object lockOnlyBuilt = undefinedToNull(lockfile.get("onlyBuiltDependencies"));
+        if (!Js.equals(onlyBuilt == null || onlyBuilt == Js.UNDEFINED ? null :
+                sortedList(onlyBuilt, "onlyBuiltDependencies"), lockOnlyBuilt)) {
+            changed.add("onlyBuiltDependencies");
+        }
+        if (!Js.strictEquals(undefinedToNull(lockfile.getPackageExtensionsChecksum()),
+                settings.getPackageExtensionsChecksum())) {
+            changed.add("packageExtensionsChecksum");
+        }
+        if (!Js.equals(orEmptyObject(lockfile.getPatchedDependencies()),
+                orEmptyObject(settings.getPatchedDependencies()))) {
+            changed.add("patchedDependencies");
+        }
+        if (!release.comparesTheLockfileSettings()) {
+            return changed;
+        }
+        Object lockSettings = lockfile.getSettings();
+        Object autoInstallPeers = setting(lockSettings, "autoInstallPeers");
+        if (autoInstallPeers != null && !Js.strictEquals(autoInstallPeers, settings.getAutoInstallPeers())) {
+            changed.add("settings.autoInstallPeers");
+        }
+        Object excludeLinks = setting(lockSettings, "excludeLinksFromLockfile");
+        if (excludeLinks != null && !Js.strictEquals(excludeLinks, settings.getExcludeLinksFromLockfile())) {
+            changed.add("settings.excludeLinksFromLockfile");
+        }
+        return changed;
+    }
+
+    // (value ?? []).sort(): the array sorted in place by its elements' strings
+    @SuppressWarnings("unchecked")
+    private static Object sortedList(@Nullable Object value, String name) {
+        if (value == null || value == Js.UNDEFINED) {
+            return new ArrayList<>();
+        }
+        if (!(value instanceof List)) {
+            throw new CannotKnow("what pnpm makes of " + name + " (" + Js.typeOf(value) +
+                                 ", where pnpm reads an array)");
+        }
+        List<@Nullable Object> list = (List<@Nullable Object>) value;
+        list.sort((a, b) -> a == Js.UNDEFINED ? (b == Js.UNDEFINED ? 0 : 1) : b == Js.UNDEFINED ? -1 :
+                Js.string(a).compareTo(Js.string(b)));
+        return list;
     }
 
     @SuppressWarnings("unchecked")

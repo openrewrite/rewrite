@@ -1699,7 +1699,7 @@ final class ResolvePeers {
         if (peerNodeId.isLink()) {
             return DepPath.PeerId.of(alias, linkPathToPeerVersion(((String) peerNodeId.getId()).substring(5)));
         }
-        if (ctx.dedupePeers) {
+        if (ctx.dedupePeers || !ctx.release.nestsThePeersOfAPeerInTheSuffix()) {
             DependenciesTreeNode peerNode = ctx.dependenciesTree.get(peerNodeId);
             if (peerNode != null) {
                 return DepPath.PeerId.of(peerNode.getResolvedPackage().getName(),

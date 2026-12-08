@@ -179,6 +179,17 @@ final class ResolveDependencies {
         private PatchingConfig.@Nullable PatchInfo patch;
 
         /**
+         * pnpm 8's {@code requiresBuild}: false where allowBuild rules the package out, else the lock's, null where
+         * the lock has no snapshot for it and the fetched tarball decides ({@link PnpmRelease#writesRequiresBuild}).
+         */
+        private @Nullable Boolean requiresBuild;
+
+        /**
+         * pnpm 8's read of the fetched tarball for install scripts ({@link PnpmRelease#writesRequiresBuild}).
+         */
+        private @Nullable Supplier<Boolean> hasInstallScripts;
+
+        /**
          * {@code additionalInfo}: deprecated, bundleDependencies, bundledDependencies, engines, cpu, os, libc.
          */
         private Map<String, @Nullable Object> additionalInfo = new LinkedHashMap<>();
@@ -671,6 +682,12 @@ final class ResolveDependencies {
         private String defaultTag = "latest";
         private boolean forceFullResolution;
         private Set<String> staleOverrideTargets = Collections.emptySet();
+
+        /**
+         * pnpm 8's allowBuild of onlyBuiltDependencies and neverBuiltDependencies, null where every package may build
+         * ({@link PnpmRelease#writesRequiresBuild}).
+         */
+        private @Nullable Function<String, Boolean> allowBuild;
         private final Map<String, ResolvedPackage> resolvedPkgsById = new LinkedHashMap<>();
         private boolean resolvePeersFromWorkspaceRoot;
         private final Map<String, List<ChildId>> childrenByParentId = new LinkedHashMap<>();
@@ -757,7 +774,9 @@ final class ResolveDependencies {
     }
 
     static Promise<RootResult> resolveRootDependencies(ResolutionContext ctx, List<ImporterToResolve> importers) {
-        if (ctx.isAutoInstallPeers()) {
+        if (!ctx.getRelease().hoistsAMissingPeerAtAPreferredVersion()) {
+            ctx.setAllPreferredVersions(null);
+        } else if (ctx.isAutoInstallPeers()) {
             ctx.setAllPreferredVersions(PreferredVersions.getPreferredVersionsFromLockfileAndManifests(
                     ctx.getWantedLockfile().getPackages(), Collections.emptyList(), ctx.getRelease()));
         } else if (ctx.isHoistPeers()) {
@@ -2375,6 +2394,7 @@ final class ResolveDependencies {
             @Nullable InfoFromLockfile currentPkg, PreferredVersions.ByName preferredVersions) {
         boolean calcSpecifier = options.currentDepth == 0;
         if (options.update == null && currentPkg != null && currentPkg.getVersion() != null &&
+            ctx.getRelease().resolvesALockedPackageFromTheRegistry() &&
             pkgIdPinsVersion(currentPkg.getPkgId(), currentPkg.getVersion(), ctx.getRelease())) {
             if (!ctx.getRelease().replacesOnlyTheVersionOfALockedSpecifier()) {
                 wantedDependency.setBareSpecifier(currentPkg.getVersion());
@@ -2594,9 +2614,18 @@ final class ResolveDependencies {
             if (Boolean.FALSE.equals(pkgResponse.getIsInstallable()) || !parentIsInstallable) {
                 ctx.getSkipped().add(pkgResponse.getId());
             }
-            ctx.getResolvedPkgsById().put(pkgResponse.getId(), getResolvedPackage(pkgIdWithPatchHash, hasBin, patch,
-                    pkg, pkgResponse, prepare, wantedDependency, parentImporterId, currentIsOptional,
-                    ctx.getRelease()));
+            ResolvedPackage resolved = getResolvedPackage(pkgIdWithPatchHash, hasBin, patch, pkg, pkgResponse,
+                    prepare, wantedDependency, parentImporterId, currentIsOptional, ctx.getRelease());
+            if (ctx.getRelease().writesRequiresBuild()) {
+                Boolean requiresBuild = Boolean.FALSE;
+                if (ctx.getAllowBuild() == null || ctx.getAllowBuild().apply(resolved.getName())) {
+                    requiresBuild = dependencyLockfile == null ? null :
+                            Boolean.valueOf(Js.truthy(dependencyLockfile.getRequiresBuild()));
+                }
+                resolved.setRequiresBuild(requiresBuild);
+                resolved.setHasInstallScripts(pkgResponse.getHasInstallScripts());
+            }
+            ctx.getResolvedPkgsById().put(pkgResponse.getId(), resolved);
         } else {
             ResolvedPackage existing = ctx.getResolvedPkgsById().get(pkgResponse.getId());
             detectNamedRegistryCollision(existing, pkgResponse, ctx.getRelease());
@@ -2638,7 +2667,7 @@ final class ResolveDependencies {
         // 11.2.2's are the peers of this occurrence's manifest; 11.15.0's those of the package as its first occurrence
         // resolved it, less its own dependencies and name, with its optional peers named only in peerDependenciesMeta
         // (PnpmRelease#takesMissingPeersFromTheResolvedPackage)
-        Map<String, MissingPeerInfo> missingPeers = getMissingPeers(pkg);
+        Map<String, MissingPeerInfo> missingPeers = getMissingPeers(pkg, ctx.getRelease());
         Map<String, MissingPeerInfo> resolvedPeers = missingPeersOf(resolvedPkg.getPeerDependencies());
         boolean same = new ArrayList<>(missingPeers.entrySet()).equals(new ArrayList<>(resolvedPeers.entrySet()));
         address.setMissingPeers(same || !ctx.getRelease().takesMissingPeersFromTheResolvedPackage() ? missingPeers :
@@ -2685,12 +2714,17 @@ final class ResolveDependencies {
         return pkg;
     }
 
-    private static Map<String, MissingPeerInfo> getMissingPeers(Map<String, @Nullable Object> pkg) {
+    private static Map<String, MissingPeerInfo> getMissingPeers(Map<String, @Nullable Object> pkg,
+                                                                PnpmRelease release) {
         Map<String, MissingPeerInfo> missingPeers = new LinkedHashMap<>();
         Map<String, @Nullable Object> peerDependencies = asMap(pkg.get("peerDependencies"));
         Map<String, @Nullable Object> meta = asMap(pkg.get("peerDependenciesMeta"));
         for (String peerName : Js.keys(peerDependencies)) {
             Object peerMeta = meta.get(peerName);
+            if (!release.tracksMissingOptionalPeers() && peerMeta instanceof Map &&
+                Js.truthy(((Map<?, ?>) peerMeta).get("optional"))) {
+                continue;
+            }
             boolean optional = peerMeta instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) peerMeta).get("optional"));
             missingPeers.put(peerName, new MissingPeerInfo(Js.string(peerDependencies.get(peerName)), optional));
         }

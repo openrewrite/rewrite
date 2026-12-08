@@ -69,6 +69,21 @@ final class PackageSnapshot {
     private @Nullable Boolean patched;
 
     /**
+     * pnpm 8's {@code dev} ({@link PnpmRelease#writesTheDevField}).
+     */
+    private @Nullable Object dev;
+
+    /**
+     * pnpm 8's {@code requiresBuild} ({@link PnpmRelease#writesRequiresBuild}).
+     */
+    private @Nullable Object requiresBuild;
+
+    /**
+     * pnpm 8's {@code prepare} of a git-hosted package ({@link PnpmRelease#writesRequiresBuild}).
+     */
+    private @Nullable Object prepare;
+
+    /**
      * {@code {...snapshot}}: a shallow copy.
      */
     PackageSnapshot copy() {
@@ -91,6 +106,9 @@ final class PackageSnapshot {
         copy.transitivePeerDependencies = transitivePeerDependencies;
         copy.optional = optional;
         copy.patched = patched;
+        copy.dev = dev;
+        copy.requiresBuild = requiresBuild;
+        copy.prepare = prepare;
         return copy;
     }
 
