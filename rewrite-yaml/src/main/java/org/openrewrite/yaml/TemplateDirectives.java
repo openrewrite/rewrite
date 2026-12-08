@@ -32,8 +32,10 @@ final class TemplateDirectives {
     private TemplateDirectives() {
     }
 
+    /// `DEFINE` opens a block that defines a named template, which is not dropped when empty like an `OPEN` block, as
+    /// other templates can still use it.
     enum Kind {
-        OPEN, MIDDLE, END, COMMENT, OTHER
+        OPEN, DEFINE, MIDDLE, END, COMMENT, OTHER
     }
 
     static final class Action {
@@ -121,13 +123,13 @@ final class TemplateDirectives {
         List<Line> lines = new ArrayList<>();
         for (Piece piece : pieces(removed.getPrefix(), atLineStart)) {
             if (!piece.head && piece.line != null) {
-                lines.add(piece.line.moved(Kind.OPEN, Kind.MIDDLE, Kind.END, Kind.OTHER));
+                lines.add(piece.line.moved(Kind.OPEN, Kind.DEFINE, Kind.MIDDLE, Kind.END, Kind.OTHER));
             }
         }
         for (String prefix : innerPrefixes(removed)) {
             for (Piece piece : pieces(prefix, false)) {
                 if (piece.line != null) {
-                    lines.add(piece.line.moved(Kind.OPEN, Kind.MIDDLE, Kind.END));
+                    lines.add(piece.line.moved(Kind.OPEN, Kind.DEFINE, Kind.MIDDLE, Kind.END));
                 }
             }
         }
@@ -377,9 +379,10 @@ final class TemplateDirectives {
             case "if":
             case "with":
             case "range":
+                return Kind.OPEN;
             case "define":
             case "block":
-                return Kind.OPEN;
+                return Kind.DEFINE;
             case "else":
                 return Kind.MIDDLE;
             case "end":

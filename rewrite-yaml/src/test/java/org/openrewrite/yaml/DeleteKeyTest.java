@@ -977,4 +977,33 @@ class DeleteKeyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepsTheDefinitionOfANamedTemplateLeftEmpty() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.spec.*[?(@ == 9)]", null)),
+          yaml(
+            """
+              spec:
+                a: 0
+                {{- define "extra" }}
+                extra: 9
+                {{- end }}
+                {{- block "more" . }}
+                more: 9
+                {{- end }}
+                b: 2
+              """,
+            """
+              spec:
+                a: 0
+                {{- define "extra" }}
+                {{- end }}
+                {{- block "more" . }}
+                {{- end }}
+                b: 2
+              """
+          )
+        );
+    }
 }
