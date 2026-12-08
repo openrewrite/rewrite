@@ -4070,6 +4070,50 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
+    void pinnedEntryFollowsALaterUpgradeInTheSameRunWithGroovyDSL() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.110.Final", null),
+            new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.115.Final", null)
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              def nettyVersion = '4.1.100.Final'
+
+              dependencyManagement {
+                  dependencies {
+                      dependency "io.netty:netty-codec-http:${nettyVersion}"
+                      dependency "com.example:no-such-artifact:${nettyVersion}"
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+              repositories { mavenCentral() }
+
+              def nettyVersion = '4.1.100.Final'
+
+              dependencyManagement {
+                  dependencies {
+                      dependency "io.netty:netty-codec-http:4.1.115.Final"
+                      dependency "com.example:no-such-artifact:${nettyVersion}"
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void doesNotCorruptVariableSharedByConfiguredDependencySetEntryWithGroovyDSL() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-annotations", "2.21", null)),
@@ -4830,6 +4874,54 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               }
               """,
             spec -> spec.path("b/build.gradle.kts")
+          )
+        );
+    }
+
+    @Test
+    void updatesModelOfUpgradedDependencyAnotherProjectResolvesAboveWithGroovyDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.17.3", null)),
+          settingsGradle("include 'a', 'b'"),
+          buildGradle(""),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.4.0')
+                  implementation 'com.fasterxml.jackson.core:jackson-databind'
+              }
+              """,
+            spec -> spec.path("a/build.gradle")
+          ),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.0'
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.3'
+              }
+              """,
+            spec -> spec.path("b/build.gradle").afterRecipe(after -> {
+                Optional<GradleProject> maybeGp = after.getMarkers().findFirst(GradleProject.class);
+                assertThat(maybeGp).isPresent();
+                GradleDependencyConfiguration implementation = maybeGp.get().getConfiguration("implementation");
+                assertThat(implementation).isNotNull();
+                assertThat(implementation.getRequested())
+                  .as("b's model should follow its upgraded declaration")
+                  .anySatisfy(dep -> {
+                      assertThat(dep.getArtifactId()).isEqualTo("jackson-databind");
+                      assertThat(dep.getVersion()).isEqualTo("2.17.3");
+                  });
+            })
           )
         );
     }
