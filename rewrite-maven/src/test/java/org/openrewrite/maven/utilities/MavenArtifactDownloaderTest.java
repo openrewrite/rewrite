@@ -36,6 +36,7 @@ import org.openrewrite.maven.tree.*;
 import java.io.ByteArrayInputStream;
 import java.io.UncheckedIOException;
 import java.net.ConnectException;
+import java.net.SocketException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -452,14 +453,10 @@ class MavenArtifactDownloaderTest {
     void doesNotAskAnEndpointThatCouldNotBeConnectedToAgain(@TempDir Path tempDir) {
         String repoUrl = "https://unreachable.example.invalid:8443/maven";
         AtomicInteger sent = new AtomicInteger();
-        HttpSender refusing = request -> {
-            sent.incrementAndGet();
-            throw new UncheckedIOException(new ConnectException("Connection refused"));
-        };
         ExecutionContext ctx = new InMemoryExecutionContext();
         List<Throwable> errors = new ArrayList<>();
         MavenArtifactDownloader downloader = new MavenArtifactDownloader(
-          new LocalMavenArtifactCache(tempDir), null, refusing, errors::add, ctx);
+          new LocalMavenArtifactCache(tempDir), null, refusing(sent), errors::add, ctx);
         MavenRepository repo = new MavenRepository(
           "unreachable", repoUrl, "true", "false", true, null, null, null, false);
 
@@ -474,17 +471,36 @@ class MavenArtifactDownloaderTest {
     }
 
     @Test
+    void triesCredentialsBeforeWritingOffAHostThatDropsAnonymousConnections(@TempDir Path tempDir) {
+        String repoUrl = "https://private.example.invalid:8443/maven";
+        byte[] jarBytes = {0x50, 0x4B, 0x03, 0x04};
+        HttpSender dropsAnonymous = request -> {
+            if (!request.getRequestHeaders().containsKey("Authorization")) {
+                throw new UncheckedIOException(new SocketException("Connection reset"));
+            }
+            return new HttpSender.Response(200, new ByteArrayInputStream(jarBytes), () -> {
+            });
+        };
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        MavenArtifactDownloader downloader = new MavenArtifactDownloader(
+          new LocalMavenArtifactCache(tempDir), null, dropsAnonymous, error::set, ctx);
+        MavenRepository repo = new MavenRepository(
+          "private", repoUrl, "true", "false", true, "user", "password", null, false);
+
+        assertThat(downloader.downloadArtifact(resolvedDependency(repo, repoUrl, "test-lib"))).isNotNull();
+        assertThat(error.get()).isNull();
+        assertThat(MavenExecutionContextView.view(ctx).getUnreachableEndpoints()).isEmpty();
+    }
+
+    @Test
     void doesNotAskAnEndpointTheRepositoryProbeFoundUnreachable(@TempDir Path tempDir) {
         String repoUrl = "https://unreachable.example.invalid:8443/maven";
         AtomicInteger sent = new AtomicInteger();
-        HttpSender counting = request -> {
-            sent.incrementAndGet();
-            throw new UncheckedIOException(new ConnectException("Connection refused"));
-        };
         ExecutionContext ctx = new InMemoryExecutionContext();
         MavenExecutionContextView.view(ctx).getUnreachableEndpoints().add("unreachable.example.invalid:8443");
         MavenArtifactDownloader downloader = new MavenArtifactDownloader(
-          new LocalMavenArtifactCache(tempDir), null, counting, t -> {
+          new LocalMavenArtifactCache(tempDir), null, refusing(sent), t -> {
         }, ctx);
         MavenRepository repo = new MavenRepository(
           "unreachable", repoUrl, "true", "false", true, null, null, null, false);
@@ -494,30 +510,33 @@ class MavenArtifactDownloaderTest {
     }
 
     @Test
-    void anErrorResponseDoesNotMarkTheEndpointUnreachable(@TempDir Path tempDir) throws Exception {
-        try (MockWebServer mockRepo = new MockWebServer()) {
-            mockRepo.setDispatcher(new Dispatcher() {
-                @Override
-                public MockResponse dispatch(RecordedRequest request) {
-                    return new MockResponse().setResponseCode(404);
-                }
+    void anErrorResponseDoesNotMarkTheEndpointUnreachable(@TempDir Path tempDir) {
+        String repoUrl = "https://notfound.example.invalid:8443/maven";
+        AtomicInteger sent = new AtomicInteger();
+        HttpSender notFound = request -> {
+            sent.incrementAndGet();
+            return new HttpSender.Response(404, null, () -> {
             });
-            mockRepo.start();
+        };
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        MavenArtifactDownloader downloader = new MavenArtifactDownloader(
+          new LocalMavenArtifactCache(tempDir), null, notFound, t -> {
+        }, ctx);
+        MavenRepository repo = new MavenRepository(
+          "notfound", repoUrl, "true", "false", true, null, null, null, false);
 
-            String repoUrl = "http://" + mockRepo.getHostName() + ":" + mockRepo.getPort();
-            ExecutionContext ctx = new InMemoryExecutionContext();
-            MavenArtifactDownloader downloader = new MavenArtifactDownloader(
-              new LocalMavenArtifactCache(tempDir), null, t -> {
-            }, ctx);
-            MavenRepository repo = new MavenRepository(
-              "mock-repo", repoUrl, "true", "false", true, null, null, null, false);
+        assertThat(downloader.downloadArtifact(resolvedDependency(repo, repoUrl, "first"))).isNull();
+        assertThat(downloader.downloadArtifact(resolvedDependency(repo, repoUrl, "second"))).isNull();
 
-            assertThat(downloader.downloadArtifact(resolvedDependency(repo, repoUrl, "first"))).isNull();
-            assertThat(downloader.downloadArtifact(resolvedDependency(repo, repoUrl, "second"))).isNull();
+        assertThat(sent).hasValue(2);
+        assertThat(MavenExecutionContextView.view(ctx).getUnreachableEndpoints()).isEmpty();
+    }
 
-            assertThat(mockRepo.getRequestCount()).isEqualTo(2);
-            assertThat(MavenExecutionContextView.view(ctx).getUnreachableEndpoints()).isEmpty();
-        }
+    private static HttpSender refusing(AtomicInteger sent) {
+        return request -> {
+            sent.incrementAndGet();
+            throw new UncheckedIOException(new ConnectException("Connection refused"));
+        };
     }
 
     /**

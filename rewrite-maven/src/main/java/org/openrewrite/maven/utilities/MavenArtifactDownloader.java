@@ -18,6 +18,7 @@ package org.openrewrite.maven.utilities;
 import dev.failsafe.Failsafe;
 import dev.failsafe.FailsafeException;
 import dev.failsafe.RetryPolicy;
+import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
@@ -32,6 +33,7 @@ import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.ResolvedDependency;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
@@ -61,6 +63,11 @@ public class MavenArtifactDownloader {
             .withDelay(Duration.ofMillis(500))
             .withJitter(0.1)
             .withMaxRetries(5)
+            .build();
+
+    // Credentials get their own full set of retries, so the anonymous attempt does not also wait out six timeouts
+    private static final RetryPolicy<Object> anonymousRetryPolicy = RetryPolicy.builder(retryPolicy.getConfig())
+            .withMaxRetries(1)
             .build();
 
     private final MavenArtifactCache mavenArtifactCache;
@@ -155,53 +162,37 @@ public class MavenArtifactDownloader {
                     Set<String> authenticationRequiredEndpoints = mavenCtx.getAuthenticationRequiredEndpoints();
                     String endpoint = endpointOrNull(uri);
                     if (endpoint != null && mavenCtx.getUnreachableEndpoints().contains(endpoint)) {
-                        onError.accept(new MavenDownloadingException(String.format("Unable to download dependency %s:%s:%s%s from %s. " +
+                        onError.accept(new MavenDownloadingException(String.format("Unable to download dependency %s from %s. " +
                                                                                    "Its host could not be connected to earlier in this run",
-                                dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion(),
-                                isNullOrEmpty(dependency.getClassifier()) ? "" : ":" + dependency.getClassifier(),
-                                uri), null, dependency.getRequested().getGav()));
+                                coordinates(dependency), uri), null, dependency.getRequested().getGav()));
                         return null;
                     }
-                    boolean preemptive = hasAuthentication(repository) && endpoint != null &&
+                    boolean hasAuthentication = hasAuthentication(repository);
+                    boolean preemptive = hasAuthentication && endpoint != null &&
                                          authenticationRequiredEndpoints.contains(endpoint);
-                    byte[] responseBytes = null;
-                    int responseCode;
-                    List<ProxyStatus> proxyStatus;
+                    boolean credentialsUntried = hasAuthentication && !preemptive;
                     HttpSender.Request firstRequest = preemptive ?
                             applyAuthentication(repository, httpSender.get(uri)).build() :
                             httpSender.get(uri).build();
-                    try (HttpSender.Response response = send(firstRequest, endpoint);
-                         InputStream body = response.getBody()) {
-                        responseCode = response.getCode();
-                        proxyStatus = ProxyStatus.parse(response.getHeaders());
-                        if (response.isSuccessful() && body != null) {
-                            responseBytes = readAllBytes(body);
-                        }
-                    }
-                    // Retry with credentials if the anonymous request failed with a client error
-                    if (responseBytes == null && !preemptive && isClientSideError(responseCode) && hasAuthentication(repository)) {
+                    Fetched fetched = credentialsUntried ?
+                            fetchAnonymously(firstRequest) :
+                            read(send(firstRequest, endpoint));
+                    // Retry with credentials if the anonymous request failed with a client error, or got no response
+                    // at all: a host may drop anonymous connections rather than challenge them
+                    if (credentialsUntried && (fetched == Fetched.NO_RESPONSE || isClientSideError(fetched.getCode()))) {
                         // Only a 401 asks for credentials: a 403 is a decision about credentials already sent,
                         // and a 407 asks on the proxy's behalf. Without a challenge this endpoint must not be
                         // remembered, or credentials would go to a repository that serves anonymously.
-                        boolean challenged = responseCode == 401;
-                        HttpSender.Request.Builder request = applyAuthentication(repository, httpSender.get(uri));
-                        try (HttpSender.Response response = send(request.build(), endpoint);
-                             InputStream body = response.getBody()) {
-                            responseCode = response.getCode();
-                            proxyStatus = ProxyStatus.parse(response.getHeaders());
-                            if (response.isSuccessful() && body != null) {
-                                responseBytes = readAllBytes(body);
-                            }
-                        }
-                        if (endpoint != null && challenged && isCredentialsAccepted(responseCode)) {
+                        boolean challenged = fetched.getCode() == 401;
+                        fetched = read(send(applyAuthentication(repository, httpSender.get(uri)).build(), endpoint));
+                        if (endpoint != null && challenged && isCredentialsAccepted(fetched.getCode())) {
                             authenticationRequiredEndpoints.add(endpoint);
                         }
                     }
+                    byte[] responseBytes = fetched.getBytes();
                     if (responseBytes == null) {
-                        onError.accept(new MavenDownloadingException(String.format("Unable to download dependency %s:%s:%s%s from %s. Response was %d%s",
-                                dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion(),
-                                isNullOrEmpty(dependency.getClassifier()) ? "" : ":" + dependency.getClassifier(),
-                                uri, responseCode, ProxyStatus.render(proxyStatus)), null,
+                        onError.accept(new MavenDownloadingException(String.format("Unable to download dependency %s from %s. Response was %d%s",
+                                coordinates(dependency), uri, fetched.getCode(), ProxyStatus.render(fetched.getProxyStatus())), null,
                                 dependency.getRequested().getGav()));
                         return null;
                     }
@@ -216,20 +207,46 @@ public class MavenArtifactDownloader {
         }, onError);
     }
 
-    /**
-     * A request that got no response at all, once its retries are spent, records its endpoint as unreachable, as
-     * {@code MavenPomDownloader}'s repository probe does. Every other artifact asked of that endpoint in the run is
-     * then skipped instead of waiting out the same connection timeout and its retries.
-     */
     private HttpSender.Response send(HttpSender.Request request, @Nullable String endpoint) {
         try {
             return Failsafe.with(retryPolicy).get(() -> httpSender.send(request));
-        } catch (RuntimeException e) {
+        } catch (UncheckedIOException e) {
             if (endpoint != null) {
                 MavenExecutionContextView.view(ctx).getUnreachableEndpoints().add(endpoint);
             }
             throw e;
         }
+    }
+
+    private Fetched fetchAnonymously(HttpSender.Request request) throws IOException {
+        HttpSender.Response response;
+        try {
+            response = Failsafe.with(anonymousRetryPolicy).get(() -> httpSender.send(request));
+        } catch (UncheckedIOException e) {
+            return Fetched.NO_RESPONSE;
+        }
+        return read(response);
+    }
+
+    private static Fetched read(HttpSender.Response response) throws IOException {
+        try (HttpSender.Response r = response;
+             InputStream body = r.getBody()) {
+            return new Fetched(r.getCode(), ProxyStatus.parse(r.getHeaders()), r.isSuccessful() ? readAllBytes(body) : null);
+        }
+    }
+
+    @Value
+    private static class Fetched {
+        static final Fetched NO_RESPONSE = new Fetched(0, emptyList(), null);
+
+        int code;
+        List<ProxyStatus> proxyStatus;
+        byte @Nullable [] bytes;
+    }
+
+    private static String coordinates(ResolvedDependency dependency) {
+        return dependency.getGroupId() + ':' + dependency.getArtifactId() + ':' + dependency.getVersion() +
+               (isNullOrEmpty(dependency.getClassifier()) ? "" : ":" + dependency.getClassifier());
     }
 
     private HttpSender.Request.Builder applyAuthentication(MavenRepository repository, HttpSender.Request.Builder request) {
