@@ -194,7 +194,7 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
                 if (importWouldRebindOtherReferences(cu)) {
                     return new FullyQualifyTypeReference<P>(referencedType).visit(cu, p);
                 }
-                if (!findTypeReference(cu).isPresent() && onlyIfReferenced) {
+                if (onlyIfReferenced && !importReachesAReference(cu, referencedType)) {
                     return cu;
                 }
             }
@@ -551,6 +551,40 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
             }
         }.visit(cu, rebinds);
         return rebinds.get();
+    }
+
+    // a reference left qualified where the simple name is hidden does not use the import
+    private boolean importReachesAReference(JavaSourceFile cu, JavaType.FullyQualified type) {
+        String simpleName = simpleName();
+        AtomicBoolean reaches = new AtomicBoolean();
+        new JavaIsoVisitor<AtomicBoolean>() {
+            @Override
+            public J.Import visitImport(J.Import import_, AtomicBoolean r) {
+                return import_;
+            }
+
+            @Override
+            public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, AtomicBoolean r) {
+                if (fieldAccess.getName().getFieldType() == null && isReferenceToThisType(fieldAccess.getType()) &&
+                        fieldAccess.isFullyQualifiedClassReference(fullyQualifiedName)) {
+                    if (isTypeReferenceSafeToShorten(getCursor(), simpleName, type)) {
+                        r.set(true);
+                    }
+                    return fieldAccess;
+                }
+                return super.visitFieldAccess(fieldAccess, r);
+            }
+
+            @Override
+            public J.Identifier visitIdentifier(J.Identifier identifier, AtomicBoolean r) {
+                if (identifier.getFieldType() == null && simpleName.equals(identifier.getSimpleName()) &&
+                        isReferenceToThisType(identifier.getType())) {
+                    r.set(true);
+                }
+                return identifier;
+            }
+        }.visit(cu, reaches);
+        return reaches.get();
     }
 
     @AllArgsConstructor
