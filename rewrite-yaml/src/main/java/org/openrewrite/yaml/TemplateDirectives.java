@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.yaml.tree.Yaml;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /// The lines of a prefix that hold only template actions, such as Helm's `{{- if .Values.enabled }}` and
@@ -69,11 +70,8 @@ final class TemplateDirectives {
         private Line moved(Kind... kinds) {
             List<Action> kept = new ArrayList<>(actions.size());
             for (Action action : actions) {
-                for (Kind kind : kinds) {
-                    if (action.kind == kind) {
-                        kept.add(new Action(action.text, true));
-                        break;
-                    }
+                if (Arrays.asList(kinds).contains(action.kind)) {
+                    kept.add(new Action(action.text, true));
                 }
             }
             Line line = new Line(text, lineBreak, kept);
