@@ -793,7 +793,13 @@ final class ReadPackageHook {
             return String.join(" || ", parts);
         }
         if (isValidPeerRange(version, release)) {
-            return version.startsWith("workspace:") ? version.substring("workspace:".length()) : version;
+            if (!version.startsWith("workspace:")) {
+                return version;
+            }
+            String stripped = version.substring("workspace:".length());
+            return !release.takesAWorkspaceShorthandPeerAsAnyVersion() || !stripped.isEmpty() &&
+                   release.underSemver(semver -> NodeSemver.validRange(stripped,
+                           NodeSemver.Options.DEFAULT.release(semver))) != null ? stripped : "*";
         }
         int colon = version.indexOf(':');
         if (colon > 0) {
