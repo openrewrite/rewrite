@@ -1212,6 +1212,24 @@ public final class PnpmRelease {
         return atLeast(11, 20, 0);
     }
 
+    /**
+     * syncEnvLockfile records the release that runs over an env document whose locked pnpm satisfies the wanted range
+     * but does not pin every package of that release ({@code isPackageManagerResolved}, pnpm/pnpm#14013), from
+     * 11.23.0; before, the locked pnpm satisfying the range is enough.
+     */
+    boolean syncsAnIncompleteEnvDocument() {
+        return atLeast(11, 23, 0);
+    }
+
+    /**
+     * A configDependencies entry of the old forms, {@code <version>+<integrity>} or an object without a tarball, is
+     * resolved from the packument for its tarball URL, keeping the pinned integrity and none of its optional
+     * dependencies (pnpm/pnpm#13767), from 11.23.0; before, the URL is derived from the registry.
+     */
+    boolean resolvesAMigratedConfigDependencyFromItsPackument() {
+        return atLeast(11, 23, 0);
+    }
+
     // @pnpm/installing.commands src/installDeps.ts, verifyPacquetIdentity.ts
 
     /**
@@ -1996,6 +2014,82 @@ public final class PnpmRelease {
      */
     boolean validatesThePackageExtensionsSetting() {
         return atLeast(11, 22, 0);
+    }
+
+    /**
+     * A tarball URL whose scope slash is {@code %2f} is canonical, and left out of the lock, only on
+     * registry.npmjs.org (tarball-url's isCanonicalRegistryTarballUrl, pnpm/pnpm#13541), from 11.23.0; before, on any
+     * registry.
+     */
+    boolean keepsAnEncodedSlashOfAnotherRegistrysTarballUrl() {
+        return atLeast(11, 23, 0);
+    }
+
+    /**
+     * A packument's {@code time} that lacks a version it lists is dropped where the document is parsed
+     * (dropIncompletePublishTimes, pnpm/pnpm#13750), from 11.23.0; before, the versions it lacks are immature.
+     */
+    boolean dropsAnIncompletePublishTimeMap() {
+        return atLeast(11, 23, 0);
+    }
+
+    /**
+     * {@code minimumReleaseAgeIgnoreMissingTime} skips the trust check of a packument without {@code time} too, and
+     * the lock verification skips only a packument without {@code time}, failing a version a dated packument lacks
+     * (pnpm/pnpm#14019), from 11.23.0; before, the trust check fails without it, and the verification skips any version
+     * it cannot date.
+     */
+    boolean scopesTheMissingTimeToleranceToAnUndatedPackument() {
+        return atLeast(11, 23, 0);
+    }
+
+    /**
+     * An exotic subdependency of a workspace package is allowed under {@code blockExoticSubdeps} (pnpm/pnpm#13719),
+     * from 11.23.0; before, refused as any other.
+     */
+    boolean allowsExoticDependenciesOfAWorkspacePackage() {
+        return atLeast(11, 23, 0);
+    }
+
+    /**
+     * A single string {@code minimumReleaseAgeExclude} or {@code trustPolicyExclude} is a one-entry list
+     * (pnpm/pnpm#13737), from 11.23.0; before, its characters are the entries.
+     */
+    boolean readsASingleStringExcludeAsOneEntry() {
+        return atLeast(11, 23, 0);
+    }
+
+    /**
+     * A version-policy rule of the bare name matches every version even after rules of exact versions
+     * (pnpm/pnpm#13738), from 11.23.0; before, those exact versions alone.
+     */
+    boolean matchesEveryVersionByABareRuleAfterExactOnes() {
+        return atLeast(11, 23, 0);
+    }
+
+    /**
+     * {@code pnpm_config_node_version} sets {@code nodeVersion} (pnpm/pnpm#13874), from 11.23.0; before, the
+     * environment's {@code node-version} is not read.
+     */
+    boolean readsTheNodeVersionFromTheEnvironment() {
+        return atLeast(11, 23, 0);
+    }
+
+    /**
+     * {@code virtualStoreType} is read, an unknown value {@code ERR_PNPM_INVALID_SETTING} (pnpm/pnpm#13945), from
+     * 11.23.0; before, the key is not read.
+     */
+    boolean readsTheVirtualStoreType() {
+        return atLeast(11, 23, 0);
+    }
+
+    /**
+     * An override change composes with the other drift under an unchanged {@code catalog:} override, only catalog
+     * drift going to the resolver (pnpm/pnpm#13979), from 11.23.0; before, any override or catalog drift under one
+     * does.
+     */
+    boolean composesOverrideDriftUnderACatalogOverride() {
+        return atLeast(11, 23, 0);
     }
 
     // @pnpm/installing.deps-resolver src/index.ts

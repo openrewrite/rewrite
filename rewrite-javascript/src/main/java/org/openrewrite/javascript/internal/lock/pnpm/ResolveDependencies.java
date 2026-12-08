@@ -2335,8 +2335,12 @@ final class ResolveDependencies {
         if (pkgResponse.getPolicyViolation() != null) {
             ctx.getResolutionPolicyViolations().add(pkgResponse.getPolicyViolation());
         }
+        // from 11.23.0 a workspace package's own exotic dependencies are allowed
+        // (PnpmRelease#allowsExoticDependenciesOfAWorkspacePackage)
         if (ctx.isBlockExoticSubdeps() && options.currentDepth > 0 && pkgResponse.getResolvedVia() != null &&
-            !NON_EXOTIC_RESOLVED_VIA.contains(pkgResponse.getResolvedVia())) {
+            !NON_EXOTIC_RESOLVED_VIA.contains(pkgResponse.getResolvedVia()) &&
+            !("workspace".equals(options.parentPkg.getResolvedVia()) &&
+              ctx.getRelease().allowsExoticDependenciesOfAWorkspacePackage())) {
             throw new PnpmError("EXOTIC_SUBDEP", "Exotic dependency \"" + wantedDependency.getAlias() +
                                                  "\" (resolved via " + pkgResponse.getResolvedVia() + ") is not " +
                                                  "allowed in subdependencies when blockExoticSubdeps is enabled");

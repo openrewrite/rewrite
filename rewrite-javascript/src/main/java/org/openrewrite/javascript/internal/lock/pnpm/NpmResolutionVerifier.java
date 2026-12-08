@@ -304,7 +304,11 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
                     uncheckable("minimumReleaseAge", Js.message(e)));
         }
         if (!Js.truthy(published)) {
-            if (opts.isIgnoreMissingTimeField()) {
+            // from 11.23.0 only a packument without time is skipped
+            // (PnpmRelease#scopesTheMissingTimeToleranceToAnUndatedPackument)
+            if (opts.isIgnoreMissingTimeField() && (fetchFullMetaTime(registry, name) == null ||
+                                                    !opts.getRelease()
+                                                            .scopesTheMissingTimeToleranceToAnUndatedPackument())) {
                 return null;
             }
             return new Result(false, MINIMUM_RELEASE_AGE_VIOLATION_CODE,
@@ -342,7 +346,7 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
         }
         try {
             TrustChecks.failIfTrustDowngraded(meta, version, trustExcludePolicy, opts.getTrustPolicyIgnoreAfter(),
-                    opts.getNow(), opts.getRelease());
+                    opts.getNow(), opts.isIgnoreMissingTimeField(), opts.getRelease());
         } catch (PnpmError e) {
             return new Result(false, TRUST_DOWNGRADE_VIOLATION_CODE, e.getMessage());
         }
@@ -424,7 +428,7 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
 
     private @Nullable Object fetchFullMetaTime(String registry, String name) {
         return fullMetaCache.computeIfAbsent(registry + "\0" + name, k -> Lookup.of(() -> {
-            Map<String, @Nullable Object> meta = fetchMetadata(registry, name, true, TIME, Collections.emptySet());
+            Map<String, @Nullable Object> meta = fetchMetadata(registry, name, true, TIME, VERSIONS);
             if (meta == null) {
                 throw new JsError(JsError.ERROR, "Cannot read properties of null (reading 'time')");
             }
@@ -450,11 +454,16 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
             throw new PnpmError("FETCH_404", "GET " + PnpmError.requestUrl(uri, opts.getRelease()) +
                                              ": Not Found - 404");
         }
+        Map<String, @Nullable Object> meta;
         try {
-            return Manifests.parseMembers(text, uri, whole, keysOnly);
+            meta = Manifests.parseMembers(text, uri, whole, keysOnly);
         } catch (PnpmError e) {
             throw new PnpmError("BROKEN_METADATA_JSON", e.getMessage());
         }
+        if (meta != null) {
+            PickPackage.dropIncompletePublishTimes(meta, opts.getRelease());
+        }
+        return meta;
     }
 
     @SuppressWarnings("unchecked")
@@ -474,6 +483,7 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
         if (!(meta instanceof Map)) {
             throw new CannotKnow("what pnpm makes of the document at " + uri + " (JSON, but not an object)");
         }
+        PickPackage.dropIncompletePublishTimes((Map<String, @Nullable Object>) meta, opts.getRelease());
         return (Map<String, @Nullable Object>) meta;
     }
 
