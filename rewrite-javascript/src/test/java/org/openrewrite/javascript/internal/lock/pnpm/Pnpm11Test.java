@@ -123,4 +123,57 @@ class Pnpm11Test {
         assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(result.getFailure().getDetail()).contains("pnpr server at http://localhost:9");
     }
+
+    /**
+     * A {@code latest} tag the release age filters out, while a mature version of a higher major is older: from
+     * 11.19.0 the tag moves to the highest mature version at or below it (pnpm/pnpm#13044); before, to the higher
+     * major.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.18.0", "11.19.0"})
+    void anImmatureLatestFallsBackNoHigherThanItself(String version) {
+        PnpmRecording.assertRecorded("pnpm11/latest-fallback-bounded", version);
+    }
+
+    /**
+     * A package published with {@code "bundleDependencies": []}: from 11.19.0 its snapshot has no
+     * {@code bundledDependencies} (pnpm/pnpm#13148); before, {@code bundledDependencies: []}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.18.0", "11.19.0"})
+    void anEmptyBundledDependenciesArray(String version) {
+        PnpmRecording.assertRecorded("pnpm11/empty-bundled-dependencies", version);
+    }
+
+    /**
+     * vite-plugin-vue-devtools beside vue: from 11.19.0 the compatibility database (@yarnpkg/extensions 2.0.7) gives it
+     * vue as a peer; before, 2.0.6 gives it none.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.18.0", "11.19.0"})
+    void theCompatibilityDatabaseOf11190(String version) {
+        PnpmRecording.assertRecorded("pnpm11/compatibility-database-207", version);
+    }
+
+    /**
+     * Two projects depending on each other, one through {@code workspace:../b}, under {@code disallowWorkspaceCycles}:
+     * from 11.19.0 the relative spec is an edge (pnpm/pnpm#13189), so ERR_PNPM_DISALLOW_WORKSPACE_CYCLES; before, no
+     * cycle.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.18.0", "11.19.0"})
+    void aRelativeWorkspaceSpecIsAnEdgeOfTheGraph(String version) {
+        PnpmRecording.assertRecorded("pnpm11/relative-workspace-spec-cycle", version);
+    }
+
+    /**
+     * An injected workspace project locked as {@code link:}, whose peer another project's new dependency makes
+     * diverge: from 11.19.0 the untouched dependency keeps {@code link:} (pnpm/pnpm#13112); before, it becomes a
+     * peer-suffixed {@code file:}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.18.0", "11.19.0"})
+    void anUntargetedInjectedWorkspaceDependencyKeepsItsLink(String version) {
+        PnpmRecording.assertRecorded("pnpm11/injected-workspace-link-kept", version);
+    }
 }

@@ -666,6 +666,14 @@ public final class PnpmRelease {
     }
 
     /**
+     * pnpm 11.19.0 bundles @yarnpkg/extensions 2.0.7, which adds the peers of vite-plugin-vue-devtools, the Parcel
+     * resolvers and the Volar packages; before, 2.0.6.
+     */
+    boolean usesCompatibilityDatabase207() {
+        return atLeast(11, 19, 0);
+    }
+
+    /**
      * pnpm 10 bundles @yarnpkg/extensions 2.0.3; pnpm 11's compatibility database is 2.0.6.
      */
     boolean usesCompatibilityDatabase206() {
@@ -1237,6 +1245,17 @@ public final class PnpmRelease {
         return atLeast(11, 9, 0);
     }
 
+    // @pnpm/workspace.projects-graph src/index.ts
+
+    /**
+     * A {@code workspace:} spec that is a relative path ({@code workspace:../b}) is an edge to the project in that
+     * directory, and one no bare specifier parses is taken as it is, from 11.19.0 (pnpm/pnpm#13189); before, neither
+     * is an edge.
+     */
+    boolean resolvesARelativeWorkspaceSpecAsADirectory() {
+        return atLeast(11, 19, 0);
+    }
+
     // @pnpm/config.pick-registry-for-package src/index.ts
 
     /**
@@ -1267,6 +1286,14 @@ public final class PnpmRelease {
      */
     boolean upgradesAHeldPackumentForTheReleaseAge() {
         return !atLeast(11, 0, 0) ? atLeast(10, 34, 0) : atLeast(11, 1, 2);
+    }
+
+    /**
+     * A {@code latest} tag the release age filters out moves to the highest version left at or below it, from 11.19.0
+     * (pnpm/pnpm#13044, @pnpm/resolving.registry.pkg-metadata-filter); before, to the highest of any major.
+     */
+    boolean boundsTheLatestFallbackByItsTarget() {
+        return atLeast(11, 19, 0);
     }
 
     /**
@@ -1819,6 +1846,25 @@ public final class PnpmRelease {
      */
     boolean placesAPackageOnlyUnderAValidName() {
         return !atLeast(11, 0, 0) ? atLeast(10, 34, 5) : atLeast(11, 11, 0);
+    }
+
+    /**
+     * An empty {@code bundledDependencies} or {@code bundleDependencies} array is left out of the package's snapshot,
+     * from 11.19.0 (pnpm/pnpm#13148); before, written as {@code []}.
+     */
+    boolean omitsEmptyBundledDependencies() {
+        return atLeast(11, 19, 0);
+    }
+
+    // @pnpm/installing.deps-resolver src/index.ts
+
+    /**
+     * A project's direct dependency locked as {@code link:} keeps that reference where it now resolves to a
+     * {@code file:} one and the install does not target it, from 11.19.0 (pnpm/pnpm#13112); before, it takes the
+     * {@code file:} one.
+     */
+    boolean keepsTheLinkOfAnUntargetedWorkspaceDependency() {
+        return atLeast(11, 19, 0);
     }
 
     // @pnpm/installing.deps-resolver src/dedupeInjectedDeps.ts
