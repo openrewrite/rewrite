@@ -1315,6 +1315,24 @@ public final class PnpmRelease {
         return atLeast(11, 26, 0);
     }
 
+    /**
+     * A peer range that is a bare {@code workspace:} shorthand ({@code workspace:^}, {@code workspace:~} or
+     * {@code workspace:}) is any version ({@code getPeerVersionRange}, pnpm/pnpm#14774), from 11.27.0; before, the
+     * shorthand less its prefix, which no version satisfies but the empty one.
+     */
+    boolean takesAWorkspaceShorthandPeerAsAnyVersion() {
+        return atLeast(11, 27, 0);
+    }
+
+    /**
+     * Under autoInstallPeers an importer's missing peers take the required peers its graph leaves unprovided
+     * ({@code collectMissingRequiredPeers}, pnpm/pnpm#14841), from 11.27.0, so a child another importer's resolution
+     * shares gets the peers of each depth it is reached at; before, only those its own resolution reported.
+     */
+    boolean collectsTheRequiredPeersOfSharedChildren() {
+        return atLeast(11, 27, 0);
+    }
+
     // @pnpm/installing.commands src/installDeps.ts, verifyPacquetIdentity.ts
 
     /**

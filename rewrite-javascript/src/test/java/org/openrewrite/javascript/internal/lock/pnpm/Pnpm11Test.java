@@ -648,4 +648,39 @@ class Pnpm11Test {
         // then
         assertThat(saved.getCatalogName()).isEqualTo("11.25.0".equals(version) ? "default" : null);
     }
+
+    /**
+     * Two workspace projects sharing a local package at different depths, its child's required peer supplied beside
+     * the shallower one only: from 11.27.0 the deeper one's chain is auto-installed the peer too
+     * (pnpm/pnpm#14841); before, it keeps no peer context, and strictPeerDependencies fails on the missing peer.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.26.0", "11.27.0"})
+    void aTransitivePeerSharedAtDifferentDepthsIsAutoInstalledFrom11270(String version) {
+        PnpmRecording.assertRecorded("pnpm11/transitive-peers-depths", version);
+        PnpmRecording.assertRecorded("pnpm11/transitive-peers-depths-reversed", version);
+        PnpmRecording.assertRecorded("pnpm11/transitive-peers-depths-strict", version);
+    }
+
+    /**
+     * An injected workspace package whose peer on another workspace project is {@code workspace:^} or
+     * {@code workspace:~}: from 11.27.0 the shorthand is any version (pnpm/pnpm#14774); before, no version satisfies
+     * it, and strictPeerDependencies fails on the unmet peer.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.26.0", "11.27.0"})
+    void aWorkspaceShorthandPeerRangeIsAnyVersionFrom11270(String version) {
+        PnpmRecording.assertRecorded("pnpm11/peer-workspace-caret-strict", version);
+        PnpmRecording.assertRecorded("pnpm11/peer-workspace-tilde-strict", version);
+    }
+
+    /**
+     * {@code lockfile: false} under a {@code devEngines.packageManager} download pin: 11.27.0 stops recording the pin
+     * (pnpm/pnpm#14753), but a lock-only install fails on the setting either way.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.26.0", "11.27.0"})
+    void aDisabledLockfileUnderADownloadPinFails(String version) {
+        PnpmRecording.assertRecorded("pnpm11/lockfile-false-pin", version);
+    }
 }

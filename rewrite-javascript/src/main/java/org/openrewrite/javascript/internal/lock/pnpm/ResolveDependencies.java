@@ -33,6 +33,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -939,6 +940,11 @@ final class ResolveDependencies {
             for (PkgAddress pkgAddress : result.getPkgAddresses()) {
                 parentPkgAliases.put(pkgAddress.getAlias(), Boolean.TRUE);
             }
+            if (ctx.isAutoInstallPeers() && ctx.getRelease().collectsTheRequiredPeersOfSharedChildren()) {
+                result.setMissingPeers(mergePkgsDeps(Arrays.asList(result.getMissingPeers(),
+                        collectMissingRequiredPeers(ctx, result.getPkgAddresses())),
+                        ctx.isAutoInstallPeersFromHighestMatch()));
+            }
             List<Map.Entry<String, MissingPeerInfo>> missingOptionalPeers = new ArrayList<>();
             List<Map.Entry<String, MissingPeerInfo>> missingRequiredPeers = new ArrayList<>();
             for (Map.Entry<String, MissingPeerInfo> peer : result.getMissingPeers().entrySet()) {
@@ -1365,6 +1371,95 @@ final class ResolveDependencies {
                         mergePkgsDeps(missing, ctx.isAutoInstallPeersFromHighestMatch()), resolvedPeers));
             });
         });
+    }
+
+    // collectMissingRequiredPeers (11.27.0): the required peers of the importer's graph no package of it provides,
+    // and those of each package reached before a provider of them
+    static Map<String, MissingPeerInfo> collectMissingRequiredPeers(ResolutionContext ctx, List<PkgAddress> roots) {
+        Set<String> rootAliases = new HashSet<>();
+        for (PkgAddress root : roots) {
+            rootAliases.add(root.getAlias());
+        }
+        Map<String, CollectedPackage> packages = new LinkedHashMap<>();
+        Set<String> peerNames = new LinkedHashSet<>();
+        Set<String> providedAliases = new HashSet<>();
+        List<String> pending = new ArrayList<>();
+        for (PkgAddress root : roots) {
+            pending.add(root.getPkgId());
+        }
+        while (!pending.isEmpty()) {
+            String pkgId = pending.remove(pending.size() - 1);
+            if (packages.containsKey(pkgId)) {
+                continue;
+            }
+            ResolvedPackage pkg = ctx.getResolvedPkgsById().get(pkgId);
+            if (pkg == null) {
+                continue;
+            }
+            List<ChildId> children = currentChildren(ctx, pkgId);
+            Map<String, MissingPeerInfo> requiredPeers = new LinkedHashMap<>();
+            for (Map.Entry<String, PeerDependency> peer : pkg.getPeerDependencies().entrySet()) {
+                if (!Boolean.TRUE.equals(peer.getValue().getOptional()) && !rootAliases.contains(peer.getKey())) {
+                    requiredPeers.put(peer.getKey(), new MissingPeerInfo(peer.getValue().getVersion(), false));
+                }
+            }
+            Set<String> childAliases = new HashSet<>();
+            for (ChildId child : children) {
+                childAliases.add(child.getAlias());
+            }
+            packages.put(pkgId, new CollectedPackage(children, childAliases, requiredPeers));
+            peerNames.addAll(requiredPeers.keySet());
+            for (ChildId child : children) {
+                providedAliases.add(child.getAlias());
+                pending.add(child.getId());
+            }
+        }
+        List<Map<String, MissingPeerInfo>> missingPeers = new ArrayList<>();
+        for (CollectedPackage pkg : packages.values()) {
+            Map<String, MissingPeerInfo> unprovided = new LinkedHashMap<>();
+            for (Map.Entry<String, MissingPeerInfo> peer : pkg.requiredPeers.entrySet()) {
+                if (!providedAliases.contains(peer.getKey())) {
+                    unprovided.put(peer.getKey(), peer.getValue());
+                }
+            }
+            missingPeers.add(unprovided);
+        }
+        for (String peerName : peerNames) {
+            if (!providedAliases.contains(peerName)) {
+                continue;
+            }
+            Set<String> visited = new HashSet<>();
+            for (PkgAddress root : roots) {
+                pending.add(root.getPkgId());
+            }
+            while (!pending.isEmpty()) {
+                String pkgId = pending.remove(pending.size() - 1);
+                if (!visited.add(pkgId)) {
+                    continue;
+                }
+                CollectedPackage pkg = packages.get(pkgId);
+                if (pkg == null) {
+                    continue;
+                }
+                MissingPeerInfo required = pkg.requiredPeers.get(peerName);
+                if (required != null) {
+                    missingPeers.add(Collections.singletonMap(peerName, required));
+                }
+                if (!pkg.childAliases.contains(peerName)) {
+                    for (ChildId child : pkg.children) {
+                        pending.add(child.getId());
+                    }
+                }
+            }
+        }
+        return mergePkgsDeps(missingPeers, ctx.isAutoInstallPeersFromHighestMatch());
+    }
+
+    @Value
+    private static class CollectedPackage {
+        List<ChildId> children;
+        Set<String> childAliases;
+        Map<String, MissingPeerInfo> requiredPeers;
     }
 
     private static Map<String, MissingPeerInfo> mergePkgsDeps(List<Map<String, MissingPeerInfo>> pkgsDeps,

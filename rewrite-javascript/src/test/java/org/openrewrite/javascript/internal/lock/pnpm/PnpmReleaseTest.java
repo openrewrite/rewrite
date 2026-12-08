@@ -3072,6 +3072,20 @@ class PnpmReleaseTest {
           .isEqualTo("^1 || ^2 || *");
     }
 
+    /**
+     * deps/peer-range getPeerVersionRange's rows from 11.27.0 (pnpm/pnpm#14774): a bare {@code workspace:} shorthand
+     * is any version, an explicit version stays; before, the shorthand is stripped of its prefix alone.
+     */
+    @Test
+    void takesAWorkspaceShorthandPeerAsAnyVersionFrom11270() {
+        for (String shorthand : new String[]{"workspace:^", "workspace:~", "workspace:", "workspace:*"}) {
+            assertThat(ReadPackageHook.getPeerVersionRange(shorthand, release("11.27.0"))).isEqualTo("*");
+        }
+        assertThat(ReadPackageHook.getPeerVersionRange("workspace:1.2.3", release("11.27.0"))).isEqualTo("1.2.3");
+        assertThat(ReadPackageHook.getPeerVersionRange("workspace:^", release("11.26.0"))).isEqualTo("^");
+        assertThat(ReadPackageHook.getPeerVersionRange("workspace:", release("11.26.0"))).isEmpty();
+    }
+
     // a lock of foo from github:u/foo at a commit, locked as pnpm 11 locks it
     private static final String GIT_HOSTED_LOCK =
       "lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\n" +
