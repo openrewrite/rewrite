@@ -98,8 +98,8 @@ public class NodeResolutionResult implements Marker, Heavyweight, RpcCodec<NodeR
 
     /**
      * The overrides of transitive dependencies package.json declares, by the field declaring them ({@code overrides},
-     * {@code resolutions}) then as written there: empty when it declares none, null when the marker was made without
-     * reading them.
+     * {@code resolutions}, and {@code pnpm.overrides} as {@code {"pnpm": {"overrides": ...}}}) then as written there:
+     * empty when it declares none, null when the marker was made without reading them.
      */
     @Nullable Map<String, Object> overrides;
 

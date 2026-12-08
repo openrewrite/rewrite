@@ -230,17 +230,36 @@ public class PackageJsonHelper {
 
     private static final List<String> OVERRIDE_FIELDS = Arrays.asList("overrides", "resolutions");
 
+    // pnpm's is pnpm.overrides, recorded as {"pnpm": {"overrides": ...}}
     private static Map<String, Object> declaredOverrides(Json.JsonObject root) {
         Map<String, Object> overrides = new LinkedHashMap<>();
         for (Json m : root.getMembers()) {
             if (m instanceof Json.Member) {
                 String key = literalString(((Json.Member) m).getKey());
+                Json value = ((Json.Member) m).getValue();
                 if (key != null && OVERRIDE_FIELDS.contains(key)) {
-                    overrides.put(key, value(((Json.Member) m).getValue()));
+                    overrides.put(key, value(value));
+                } else if ("pnpm".equals(key)) {
+                    overrides.remove(key);
+                    Json pnpmOverrides = value instanceof Json.JsonObject ?
+                            memberValue((Json.JsonObject) value, "overrides") : null;
+                    if (pnpmOverrides != null) {
+                        overrides.put(key, Collections.singletonMap("overrides", value(pnpmOverrides)));
+                    }
                 }
             }
         }
         return overrides;
+    }
+
+    private static @Nullable Json memberValue(Json.JsonObject object, String name) {
+        Json value = null;
+        for (Json m : object.getMembers()) {
+            if (m instanceof Json.Member && name.equals(literalString(((Json.Member) m).getKey()))) {
+                value = ((Json.Member) m).getValue();
+            }
+        }
+        return value;
     }
 
     private static @Nullable Object value(Json json) {

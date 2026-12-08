@@ -45,6 +45,7 @@ export interface PackageJsonContent {
     readonly engines?: Record<string, string>;
     readonly overrides?: unknown;
     readonly resolutions?: unknown;
+    readonly pnpm?: unknown;
 }
 
 /**
@@ -263,8 +264,8 @@ export interface NodeResolutionResult extends Marker {
     // npm configuration from various scopes (global, user, project, env)
     readonly npmrcConfigs?: Npmrc[];
 
-    // Overrides of transitive dependencies by the package.json field declaring them (`overrides`, `resolutions`),
-    // as written there; empty when it declares none
+    // Overrides of transitive dependencies by the package.json field declaring them (`overrides`, `resolutions`, and
+    // `pnpm.overrides` as `{pnpm: {overrides: ...}}`), as written there; empty when it declares none
     readonly overrides?: Record<string, unknown>;
 }
 
@@ -720,6 +721,10 @@ function declaredOverrides(packageJsonContent: PackageJsonContent): Record<strin
         if (packageJsonContent[field] !== undefined) {
             overrides[field] = packageJsonContent[field];
         }
+    }
+    const pnpm = packageJsonContent.pnpm;
+    if (pnpm !== null && typeof pnpm === "object" && (pnpm as {overrides?: unknown}).overrides !== undefined) {
+        overrides.pnpm = {overrides: (pnpm as {overrides?: unknown}).overrides};
     }
     return overrides;
 }

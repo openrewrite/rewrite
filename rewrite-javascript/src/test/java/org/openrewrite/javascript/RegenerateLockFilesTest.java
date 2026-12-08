@@ -401,7 +401,7 @@ class RegenerateLockFilesTest implements RewriteTest {
 
     @Test
     void regeneratesLockAfterEarlierRecipeChangedOverride() {
-        routeMsPackument();
+        routePackuments();
         rewriteRun(
                 spec -> spec.recipes(new ChangeValue("$.overrides.ms", "\"2.1.3\""), new RegenerateLockFiles()),
                 packageJson(
@@ -419,7 +419,7 @@ class RegenerateLockFilesTest implements RewriteTest {
 
     @Test
     void regeneratesLockAfterEarlierRecipeAddedOverride() {
-        routeMsPackument();
+        routePackuments();
         rewriteRun(
                 spec -> spec.recipes(toRecipe(() -> Preconditions.check(new FindSourceFiles("package.json"),
                                 new AddKeyValue("$", "overrides", "{\"ms\": \"2.1.3\"}", null).getVisitor())),
@@ -436,7 +436,7 @@ class RegenerateLockFilesTest implements RewriteTest {
 
     @Test
     void regeneratesLockAfterEarlierRecipeRemovedOverride() {
-        routeMsPackument();
+        routePackuments();
         rewriteRun(
                 spec -> spec.recipes(new DeleteKey("$.overrides"), new RegenerateLockFiles()),
                 packageJson(
@@ -496,7 +496,7 @@ class RegenerateLockFilesTest implements RewriteTest {
     @CsvSource({"false", "true"})
     void regeneratesYarnClassicLockAfterEarlierRecipeChangedResolution(boolean lockFirst) {
         // given
-        routeMsPackument();
+        routePackuments();
         Json.Document doc = (Json.Document) JsonParser.builder().build()
                 .parse(ctx, DEBUG_MANIFEST.formatted(RESOLUTIONS_MS_2_1_2)).findFirst().orElseThrow();
         doc = doc.withSourcePath(Paths.get("package.json")).withMarkers(doc.getMarkers().add(
@@ -525,6 +525,101 @@ class RegenerateLockFilesTest implements RewriteTest {
                 .findFirst(NodeResolutionResult.class).orElseThrow()))
                 .isEqualTo(Map.of("resolutions", Map.of("ms", "2.1.3")));
     }
+
+    @ParameterizedTest(name = "lock first: {0}")
+    @CsvSource({"false", "true"})
+    void regeneratesPnpmLockAfterEarlierRecipeChangedPnpmOverride(boolean lockFirst) {
+        // given
+        routePackuments();
+        String manifest = """
+                {
+                  "name": "app",
+                  "version": "1.0.0",
+                  "packageManager": "pnpm@9.15.9",
+                  "dependencies": {
+                    "debug": "2.6.9"
+                  },
+                  "pnpm": {
+                    "overrides": {
+                      "ms": "2.1.2"
+                    }
+                  }
+                }
+                """;
+        Json.Document doc = (Json.Document) JsonParser.builder().build().parse(ctx, manifest).findFirst()
+                .orElseThrow();
+        doc = doc.withSourcePath(Paths.get("package.json")).withMarkers(doc.getMarkers().add(
+                nodeResolutionResult(PackageManager.Pnpm, dependency("debug", "2.6.9"))
+                        .withOverrides(Map.of("pnpm", Map.of("overrides", Map.of("ms", "2.1.2"))))));
+        SourceFile lock = YamlParser.builder().build().parse(ctx, DEBUG_PNPM_LOCK.replace("2.1.3", "2.1.2")
+                        .replace(MS_2_1_3_INTEGRITY, MS_2_1_2_INTEGRITY)).findFirst().orElseThrow()
+                .withSourcePath(Paths.get("pnpm-lock.yaml"));
+        List<SourceFile> sources = lockFirst ? Arrays.asList(lock, doc) : Arrays.asList(doc, lock);
+
+        // when
+        RecipeRun run = new CompositeRecipe(Arrays.asList(
+                new ChangeValue("$.pnpm.overrides.ms", "\"2.1.3\""), new RegenerateLockFiles()))
+                .run(new InMemoryLargeSourceSet(sources), ctx);
+
+        // then
+        Map<String, SourceFile> written = new HashMap<>();
+        for (Result result : run.getChangeset().getAllResults()) {
+            SourceFile after = Objects.requireNonNull(result.getAfter());
+            written.put(after.getSourcePath().toString(), after);
+        }
+        assertThat(run.getDataTableRows(NodeLockRegenerationFailures.class)).isEmpty();
+        assertThat(written.get("package.json").printAll()).isEqualTo(manifest.replace("2.1.2", "2.1.3"));
+        assertThat(written.get("pnpm-lock.yaml").printAll()).isEqualTo(DEBUG_PNPM_LOCK);
+        assertThat(PackageJsonHelper.lockedOverrides(written.get("package.json").getMarkers()
+                .findFirst(NodeResolutionResult.class).orElseThrow()))
+                .isEqualTo(Map.of("pnpm", Map.of("overrides", Map.of("ms", "2.1.3"))));
+    }
+
+    private static final String MS_2_1_2_INTEGRITY =
+            "sha512-sGkPx+VjMtmA6MX27oA4FBFELFCZZ4S4XqeGOXCv68tT+jb3vk/RyaKWP0PTKyWtmLSM0b+adUTEvbs1PEaH2w==";
+
+    private static final String MS_2_1_3_INTEGRITY =
+            "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==";
+
+    private static final String DEBUG_PNPM_LOCK = """
+            lockfileVersion: '9.0'
+
+            settings:
+              autoInstallPeers: true
+              excludeLinksFromLockfile: false
+
+            overrides:
+              ms: 2.1.3
+
+            importers:
+
+              .:
+                dependencies:
+                  debug:
+                    specifier: 2.6.9
+                    version: 2.6.9
+
+            packages:
+
+              debug@2.6.9:
+                resolution: {integrity: sha512-bC7ElrdJaJnPbAP+1EotYvqZsb3ecl5wi6Bfi6BJTUcNowp6cvspg0jXznRTKDjm/E7AdgFBVeAPVMNcKGsHMA==}
+                peerDependencies:
+                  supports-color: '*'
+                peerDependenciesMeta:
+                  supports-color:
+                    optional: true
+
+              ms@2.1.3:
+                resolution: {integrity: %s}
+
+            snapshots:
+
+              debug@2.6.9:
+                dependencies:
+                  ms: 2.1.3
+
+              ms@2.1.3: {}
+            """.formatted(MS_2_1_3_INTEGRITY);
 
     private static final String DEBUG_MANIFEST = """
             {
@@ -622,7 +717,7 @@ class RegenerateLockFilesTest implements RewriteTest {
               integrity sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==\
             """;
 
-    private void routeMsPackument() {
+    private void routePackuments() {
         Map<String, String> shasums = new LinkedHashMap<>();
         shasums.put("2.0.0", "5608aeadfc00be6c2901df5f9861788de0d597c8");
         shasums.put("2.1.2", "d09d1f357b443f493382a8eb3ccd183872ae6009");
@@ -642,6 +737,13 @@ class RegenerateLockFilesTest implements RewriteTest {
         }
         routes.put("https://registry.npmjs.org/ms",
                 "{\"name\": \"ms\", \"dist-tags\": {\"latest\": \"2.1.3\"}, \"versions\": {" + versions + "}}");
+        routes.put("https://registry.npmjs.org/debug", """
+                {"name": "debug", "dist-tags": {"latest": "2.6.9"}, "versions": {"2.6.9": {"name": "debug",
+                  "version": "2.6.9", "license": "MIT", "dependencies": {"ms": "2.0.0"}, "dist": {
+                    "shasum": "5d128515df134ff327e90a4c93f4e077a536341f",
+                    "tarball": "https://registry.npmjs.org/debug/-/debug-2.6.9.tgz",
+                    "integrity": "sha512-bC7ElrdJaJnPbAP+1EotYvqZsb3ecl5wi6Bfi6BJTUcNowp6cvspg0jXznRTKDjm/E7AdgFBVeAPVMNcKGsHMA=="}}}}
+                """);
         try (InputStream in = RegenerateLockFilesTest.class.getResourceAsStream("regenerate-lock-files/ms-2.1.3.tgz")) {
             tarballs.put("https://registry.yarnpkg.com/ms/-/ms-2.1.3.tgz", Objects.requireNonNull(in).readAllBytes());
         } catch (IOException e) {

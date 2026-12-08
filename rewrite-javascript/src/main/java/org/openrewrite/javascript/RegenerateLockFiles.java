@@ -44,11 +44,12 @@ public class RegenerateLockFiles extends ScanningRecipe<RegenerateLockFiles.Accu
 
     @Override
     public String getDescription() {
-        return "Regenerate the lock file of each `package.json` whose dependencies, `engines`, `overrides` or " +
-                "`resolutions` an earlier recipe changed without regenerating it, natively and without executing " +
-                "the package manager. A `package.json` counts as changed when its dependency maps, `engines`, " +
-                "`overrides` or `resolutions` differ from those its `NodeResolutionResult` marker records; an edit " +
-                "of their formatting alone is no change. Run it after recipes that edit `package.json` directly. A " +
+        return "Regenerate the lock file of each `package.json` whose dependencies, `engines`, `overrides`, " +
+                "`resolutions` or `pnpm.overrides` an earlier recipe changed without regenerating it, natively and " +
+                "without executing the package manager. A `package.json` counts as changed when its dependency maps, " +
+                "`engines`, `overrides`, `resolutions` or `pnpm.overrides` differ from those its " +
+                "`NodeResolutionResult` marker records; an edit of their formatting alone is no change. Overrides " +
+                "in `pnpm-workspace.yaml` are not compared. Run it after recipes that edit `package.json` directly. A " +
                 "lock that cannot be regenerated is left as it is, with a warning and a row in the lock regeneration " +
                 "failures table. Not safe to use as a precondition: consults the package registry over the network " +
                 "and publishes per-project state shared with other dependency recipes.";

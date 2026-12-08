@@ -667,17 +667,22 @@ describe("NodeResolutionResult marker", () => {
             name: "app",
             dependencies: {debug: "2.6.9"},
             overrides: {ms: "2.1.3", debug: {".": "2.6.9", ms: "2.1.2"}},
-            resolutions: {"**/ms": "2.1.3"}
+            resolutions: {"**/ms": "2.1.3"},
+            pnpm: {overrides: {ms: "2.1.3"}, onlyBuiltDependencies: ["esbuild"]}
         });
 
         expect(marker.overrides).toEqual({
             overrides: {ms: "2.1.3", debug: {".": "2.6.9", ms: "2.1.2"}},
-            resolutions: {"**/ms": "2.1.3"}
+            resolutions: {"**/ms": "2.1.3"},
+            pnpm: {overrides: {ms: "2.1.3"}}
         });
     });
 
     test("records no overrides for a package.json declaring none", () => {
-        const marker = createNodeResolutionResultMarker("package.json", {name: "app"});
+        const marker = createNodeResolutionResultMarker("package.json", {
+            name: "app",
+            pnpm: {onlyBuiltDependencies: ["esbuild"]}
+        });
 
         expect(marker.overrides).toEqual({});
     });
