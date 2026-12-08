@@ -92,6 +92,18 @@ class AutodetectTest implements RewriteTest {
     }
 
     @Test
+    void tabsAfterBlankLinesWithMixedAndInlineIndentation() {
+        rewriteRun(
+          withDetectedIndentation(tabsAndIndents -> {
+              assertThat(tabsAndIndents.getUseTabCharacter()).isTrue();
+              assertThat(tabsAndIndents.getTabSize()).isEqualTo(2);
+          }),
+          json("{\r\n\r\n\t\t\"first\": 1, \"inline\": 2,\r\n\t\t\"second\": 3,\r\n" +
+            " \t\"spaceThenTab\": 4,\r\n\t \"tabThenSpace\": 5,\r\n\t\t\"third\": 6\r\n}")
+        );
+    }
+
+    @Test
     void noNewLines() {
         rewriteRun(
           withDetectedWrappingAndBraces(wrappingAndBraces -> {

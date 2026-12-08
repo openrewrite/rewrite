@@ -31,14 +31,10 @@ import org.openrewrite.style.NamedStyles;
 import org.openrewrite.style.Style;
 
 import java.util.*;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.ANY;
 import static com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.NONE;
 import static java.util.Collections.emptySet;
-import static java.util.function.Function.identity;
-import static java.util.stream.Collectors.counting;
-import static java.util.stream.Collectors.groupingBy;
 
 public class Autodetect extends NamedStyles {
     @JsonCreator
@@ -243,18 +239,12 @@ public class Autodetect extends NamedStyles {
         }
 
         private void measureFrequencies(String prefix, IndentFrequencies frequencies) {
-            AtomicBoolean takeWhile = new AtomicBoolean(true);
-            if (prefix.chars()
-                    .filter(c -> {
-                        takeWhile.set(takeWhile.get() && (c == '\n' || c == '\r'));
-                        return takeWhile.get();
-                    })
-                    .count() > 0) {
+            if (!prefix.isEmpty() && (prefix.charAt(0) == '\n' || prefix.charAt(0) == '\r')) {
                 int tabIndent = 0;
                 int spaceIndent = 0;
                 boolean mixed = false;
-                char[] chars = prefix.toCharArray();
-                for (char c : chars) {
+                for (int i = 0; i < prefix.length(); i++) {
+                    char c = prefix.charAt(i);
                     if (c == '\n' || c == '\r') {
                         tabIndent = 0;
                         spaceIndent = 0;
@@ -285,21 +275,30 @@ public class Autodetect extends NamedStyles {
                 frequencies.spaceIndentFrequencies.merge(spaceIndent, 1L, Long::sum);
                 frequencies.tabIndentFrequencies.merge(tabIndent, 1L, Long::sum);
 
-                AtomicBoolean dropWhile = new AtomicBoolean(false);
-                takeWhile.set(true);
-                Map<Boolean, Long> indentTypeCounts = prefix.chars()
-                        .filter(c -> {
-                            dropWhile.set(dropWhile.get() || !(c == '\n' || c == '\r'));
-                            return dropWhile.get();
-                        })
-                        .filter(c -> {
-                            takeWhile.set(takeWhile.get() && Character.isWhitespace(c));
-                            return takeWhile.get();
-                        })
-                        .mapToObj(c -> c == ' ')
-                        .collect(groupingBy(identity(), counting()));
+                int indentStart = 0;
+                while (indentStart < prefix.length()) {
+                    char c = prefix.charAt(indentStart);
+                    if (c != '\n' && c != '\r') {
+                        break;
+                    }
+                    indentStart++;
+                }
 
-                if (indentTypeCounts.getOrDefault(true, 0L) >= indentTypeCounts.getOrDefault(false, 0L)) {
+                int spaces = 0;
+                int otherWhitespace = 0;
+                for (int i = indentStart; i < prefix.length(); i++) {
+                    char c = prefix.charAt(i);
+                    if (!Character.isWhitespace(c)) {
+                        break;
+                    }
+                    if (c == ' ') {
+                        spaces++;
+                    } else {
+                        otherWhitespace++;
+                    }
+                }
+
+                if (spaces >= otherWhitespace) {
                     frequencies.linesWithSpaceIndents++;
                 } else {
                     frequencies.linesWithTabIndents++;
