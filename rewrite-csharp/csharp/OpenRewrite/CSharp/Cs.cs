@@ -430,6 +430,28 @@ public sealed class Struct(
 }
 
 /// <summary>
+/// Marker indicating a C# 15 union declaration, <c>union Pet(Cat, Dog)</c>.
+/// Applied to ClassDeclaration, whose Permits are the union's case types.
+/// </summary>
+public sealed class Union(
+    Guid id
+) : Marker, IRpcCodec<Union>, IEquatable<Union>
+{
+    public Guid Id { get; } = id;
+
+    public Union WithId(Guid id) =>
+        id == Id ? this : new(id);
+
+    public void RpcSend(Union after, RpcSendQueue q) => q.GetAndSend(after, m => m.Id);
+    public Union RpcReceive(Union before, RpcReceiveQueue q) =>
+        before.WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse));
+
+    public bool Equals(Union? other) => other is not null && Id == other.Id;
+    public override bool Equals(object? obj) => Equals(obj as Union);
+    public override int GetHashCode() => Id.GetHashCode();
+}
+
+/// <summary>
 /// Marker indicating "record class" syntax was used (vs. just "record").
 /// Applied to ClassDeclaration to preserve the explicit "class" keyword.
 /// The printer checks for this marker and prints "record class" instead of "record".

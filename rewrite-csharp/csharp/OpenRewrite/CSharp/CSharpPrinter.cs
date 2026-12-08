@@ -1388,6 +1388,10 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
             // plain struct
             p.Append("struct");
         }
+        else if (classDecl.Markers.FindFirst<Union>() != null)
+        {
+            p.Append("union");
+        }
         else
         {
             p.Append(GetClassKindString(classDecl.ClassKind.Type));
@@ -1412,6 +1416,9 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
                 }
             }
         }
+
+        // Print a union's case types (C# 15), the only Permits a C# type has
+        VisitContainer("(", classDecl.Permits, ",", ")", p);
 
         // Print primary constructor (C# 12) if present
         // Find the synthesized MethodDeclaration marked with PrimaryConstructor in the body
