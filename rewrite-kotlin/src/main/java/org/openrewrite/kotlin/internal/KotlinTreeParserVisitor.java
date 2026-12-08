@@ -951,6 +951,8 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
         int valOrVarOffset = parameter.getValOrVarKeyword() != null ? parameter.getValOrVarKeyword().getTextOffset() : -1;
         int modifierOffset = parameter.getModifierList() != null ? parameter.getModifierList().getTextOffset() : -1;
 
+        // Annotations after the last modifier with no `val` or `var` to precede, as in `vararg @P args`
+        List<J.Annotation> nameAnnotations = emptyList();
         if (valOrVarOffset < modifierOffset) {
             if (parameter.getValOrVarKeyword() != null) {
                 modifiers.add(mapModifier(parameter.getValOrVarKeyword(), emptyList(), consumedSpaces));
@@ -959,6 +961,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
             if (parameter.getModifierList() != null) {
                 modifiers.addAll(mapModifiers(parameter.getModifierList(), leadingAnnotations, lastAnnotations, data));
             }
+            nameAnnotations = lastAnnotations;
         } else {
             if (parameter.getModifierList() != null) {
                 modifiers.addAll(mapModifiers(parameter.getModifierList(), leadingAnnotations, lastAnnotations, data));
@@ -966,6 +969,8 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
 
             if (parameter.getValOrVarKeyword() != null) {
                 modifiers.add(mapModifier(parameter.getValOrVarKeyword(), lastAnnotations, consumedSpaces));
+            } else {
+                nameAnnotations = lastAnnotations;
             }
         }
 
@@ -975,7 +980,8 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
         }
 
         JavaType.Variable vt = variableType(parameter, psiElementAssociations.localVariableOwner(parameter));
-        J.Identifier name = createIdentifier(requireNonNull(parameter.getNameIdentifier()), vt, consumedSpaces);
+        J.Identifier name = createIdentifier(requireNonNull(parameter.getNameIdentifier()), vt, consumedSpaces)
+                .withAnnotations(nameAnnotations);
 
         if (parameter.getTypeReference() != null) {
             typeExpression = (TypeTree) parameter.getTypeReference().accept(this, data);
