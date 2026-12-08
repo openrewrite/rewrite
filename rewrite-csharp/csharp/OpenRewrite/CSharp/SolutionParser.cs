@@ -827,13 +827,27 @@ public class SolutionParser
     }
 
     /// <summary>The variant of a project parsed: one MSBuild resolved references for, as other variants may lack them.</summary>
+    /// <remarks>
+    /// Of the variants MSBuild resolved references for, the first whose target framework names a runtime, as
+    /// <c>net8.0</c> does and <c>netstandard2.0</c> and <c>net48</c> do not. A project built for netstandard2.0 and
+    /// net8.0 runs on .NET 8, so its code is read as .NET 8 compiles it, and the source set it is in takes that version.
+    /// </remarks>
     private Project FindProject(Solution solution, string projectPath) =>
         solution.Projects
             .Where(p => string.Equals(p.FilePath, projectPath, StringComparison.OrdinalIgnoreCase) &&
                         !_unsupportedVariants.Contains(p.Id))
             .OrderByDescending(p => p.MetadataReferences.Any())
+            .ThenByDescending(p => NamesRuntime(TargetFrameworkOf(p)))
             .FirstOrDefault()
         ?? throw new ArgumentException($"Project not found in solution: {projectPath}");
+
+    /// <summary>
+    /// Whether a target framework names the runtime its code runs on: .NET 5 or later and .NET Core do, .NET Standard,
+    /// which runs on any, and .NET Framework do not.
+    /// </summary>
+    private static bool NamesRuntime(string? targetFramework) =>
+        targetFramework != null && string.Equals(NuGetFramework.Parse(targetFramework).Framework,
+            FrameworkConstants.FrameworkIdentifiers.NetCoreApp, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A project's own source files, without those outside it, generated or git-ignored.</summary>
     private static List<Document> UserDocuments(Project project, string rootDir)
