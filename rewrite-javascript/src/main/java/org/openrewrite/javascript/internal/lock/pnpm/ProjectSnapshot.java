@@ -76,4 +76,20 @@ final class ProjectSnapshot {
                 throw new IllegalArgumentException("Unknown dependency type \"" + depField + "\"");
         }
     }
+
+    /**
+     * A deep copy.
+     */
+    @SuppressWarnings("unchecked")
+    ProjectSnapshot copy() {
+        ProjectSnapshot copy = new ProjectSnapshot();
+        copy.specifiers = new LinkedHashMap<>(specifiers);
+        copy.dependencies = dependencies == null ? null : new LinkedHashMap<>(dependencies);
+        copy.devDependencies = devDependencies == null ? null : new LinkedHashMap<>(devDependencies);
+        copy.optionalDependencies = optionalDependencies == null ? null : new LinkedHashMap<>(optionalDependencies);
+        copy.dependenciesMeta = dependenciesMeta instanceof Map ?
+                ReadPackageHook.deepCopy((Map<String, @Nullable Object>) dependenciesMeta) : dependenciesMeta;
+        copy.publishDirectory = publishDirectory;
+        return copy;
+    }
 }

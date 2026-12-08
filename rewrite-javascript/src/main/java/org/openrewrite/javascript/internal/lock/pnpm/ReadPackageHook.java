@@ -501,6 +501,52 @@ final class ReadPackageHook {
         };
     }
 
+    /**
+     * createVersionsOverrider.ts' {@code DependencyOverrider} (11.18.0): the specifier an override imposes on one
+     * dependency edge no manifest declares, {@code "-"} removing it, null where none claims it.
+     */
+    interface DependencyOverrider {
+        @Nullable
+        String overrideBareSpecifier(String name, String bareSpecifier, @Nullable String dir);
+    }
+
+    /**
+     * createVersionsOverrider.ts' {@code createDependencyOverrider} (11.18.0): null where no override could claim an
+     * undeclared dependency, the parent-scoped ones never doing.
+     */
+    static @Nullable DependencyOverrider createDependencyOverrider(List<ParseOverrides.VersionOverride> overrides,
+                                                                   String rootDir, PnpmRelease release) {
+        List<VersionOverride> genericVersionOverrides = new ArrayList<>();
+        Map<String, String> convergeVersions = new LinkedHashMap<>();
+        for (ParseOverrides.VersionOverride override : overrides) {
+            if (override.isConverge()) {
+                convergeVersions.put(override.getTargetPkg().getName(), override.getNewBareSpecifier());
+            } else if (override.getParentPkg() == null) {
+                genericVersionOverrides.add(new VersionOverride(override, rootDir));
+            }
+        }
+        if (genericVersionOverrides.isEmpty() && convergeVersions.isEmpty()) {
+            return null;
+        }
+        return (name, bareSpecifier, dir) -> {
+            VersionOverride versionOverride = pickMostSpecificVersionOverride(
+                    matching(genericVersionOverrides, name, bareSpecifier, release), release);
+            if (versionOverride != null) {
+                return "-".equals(versionOverride.override.getNewBareSpecifier()) ? "-" :
+                        versionOverride.protocol != null ?
+                                versionOverride.protocol + resolveLocalOverride(versionOverride, dir) :
+                                versionOverride.override.getNewBareSpecifier();
+            }
+            String convergeVersion = convergeVersions.get(name);
+            if (convergeVersion == null || release.underSemver(semver -> NodeSemver.validRange(bareSpecifier,
+                    NodeSemver.Options.LOOSE.release(semver))) == null) {
+                return null;
+            }
+            return release.underSemver(semver -> NodeSemver.satisfies(convergeVersion, bareSpecifier,
+                    NodeSemver.Options.LOOSE.release(semver))) ? convergeVersion : null;
+        };
+    }
+
     private static void overrideDeps(List<VersionOverride> versionOverrides,
                                      List<VersionOverride> genericVersionOverrides,
                                      Map<String, String> convergeVersions,

@@ -19,6 +19,8 @@ import lombok.Getter;
 import lombok.Setter;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -90,5 +92,33 @@ final class PackageSnapshot {
         copy.optional = optional;
         copy.patched = patched;
         return copy;
+    }
+
+    /**
+     * A deep copy.
+     */
+    PackageSnapshot deepCopy() {
+        PackageSnapshot copy = copy();
+        copy.resolution = resolution == null ? null : ReadPackageHook.deepCopy(resolution);
+        copy.engines = copyValue(engines);
+        copy.cpu = copyValue(cpu);
+        copy.os = copyValue(os);
+        copy.libc = copyValue(libc);
+        copy.bundledDependencies = copyValue(bundledDependencies);
+        copy.peerDependencies = copyValue(peerDependencies);
+        copy.peerDependenciesMeta = copyValue(peerDependenciesMeta);
+        copy.dependencies = dependencies == null ? null : new LinkedHashMap<>(dependencies);
+        copy.optionalDependencies = optionalDependencies == null ? null : new LinkedHashMap<>(optionalDependencies);
+        copy.transitivePeerDependencies = transitivePeerDependencies == null ? null :
+                new ArrayList<>(transitivePeerDependencies);
+        return copy;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static @Nullable Object copyValue(@Nullable Object value) {
+        if (value instanceof Map) {
+            return ReadPackageHook.deepCopy((Map<String, @Nullable Object>) value);
+        }
+        return value instanceof List ? new ArrayList<>((List<?>) value) : value;
     }
 }

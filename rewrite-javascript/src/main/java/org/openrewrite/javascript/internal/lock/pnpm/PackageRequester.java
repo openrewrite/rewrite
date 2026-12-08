@@ -504,6 +504,19 @@ final class PackageRequester {
         return result;
     }
 
+    /**
+     * The package.json of a local directory the inputs hold, null where they hold none; {@code isFile} where they
+     * hold a file at the path itself, a tarball, which has no package.json to read.
+     */
+    @Nullable
+    Map<String, @Nullable Object> readLocalManifest(String dir) {
+        return readManifest(dir);
+    }
+
+    boolean isFile(String path) {
+        return files.containsKey(path);
+    }
+
     private @Nullable Map<String, @Nullable Object> readManifest(String dir) {
         String path = dir.isEmpty() ? "package.json" : dir + "/package.json";
         String text = files.get(path);

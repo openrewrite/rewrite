@@ -903,6 +903,40 @@ public final class PnpmRelease {
     }
 
     /**
+     * A lock whose only outdated setting is the overrides or the catalogs, or whose projects only changed specifiers,
+     * is first rewritten without resolving (tryFastUpdateLockfile, pnpm/pnpm#13464 and #13477), from 11.18.0; before,
+     * the first two resolve in full, and the last resolves the changed dependencies.
+     */
+    boolean updatesTheLockWithoutResolvingWhereItCan() {
+        return atLeast(11, 18, 0);
+    }
+
+    /**
+     * A missing required peer is hoisted as the overrides name it, a root dependency counting only with a specifier,
+     * and a missing optional peer only at a version the root's own specifier admits (pnpm/pnpm#13369), from 11.18.0;
+     * before, neither reads the overrides or bounds by the root.
+     */
+    boolean overridesAHoistedPeer() {
+        return atLeast(11, 18, 0);
+    }
+
+    /**
+     * A root dependency of {@code link:}, {@code file:} or {@code workspace:.} is hoisted as a peer at its target's
+     * version (pnpm/pnpm#13387), from 11.18.0; before, at its specifier.
+     */
+    boolean hoistsALocalRootDependencyByItsVersion() {
+        return atLeast(11, 18, 0);
+    }
+
+    /**
+     * An install through a pnpr server runs under {@code trustPolicy: no-downgrade}, the server enforcing it
+     * (pnpm/pnpm#13279), from 11.18.0; before, it fails with {@code ERR_PNPM_TRUST_POLICY_INCOMPATIBLE_WITH_PNPR}.
+     */
+    boolean enforcesTheTrustPolicyOnAPnprServer() {
+        return atLeast(11, 18, 0);
+    }
+
+    /**
      * The {@code packageManager} field is split at the first {@code @} after a scope's, everything after it the
      * reference ({@code @pnpm/exe@11.2.2} names @pnpm/exe), from 11.8.0; before, at each {@code @}, the first two
      * parts the name and the reference.
