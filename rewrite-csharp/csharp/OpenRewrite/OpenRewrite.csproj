@@ -31,11 +31,13 @@
 
   <ItemGroup>
     <PackageReference Include="Antlr4.Runtime.Standard" Version="4.13.1" />
-    <PackageReference Include="NuGet.Frameworks" Version="7.9.0" />
-    <PackageReference Include="NuGet.Versioning" Version="7.9.0" />
+    <!-- The NuGet packages are at least as new as the newest .NET SDK's. Its MSBuild tasks run in this process
+         and load these. -->
+    <PackageReference Include="NuGet.Frameworks" Version="8.0.0" />
+    <PackageReference Include="NuGet.Versioning" Version="8.0.0" />
     <!-- In-process NuGet restore (PackageSpec/DependencyGraphSpec -> RestoreRunner -> LockFile).
          Commands transitively supplies ProjectModel, Protocol, Packaging, Configuration, Common. -->
-    <PackageReference Include="NuGet.Commands" Version="7.9.0" />
+    <PackageReference Include="NuGet.Commands" Version="8.0.0" />
     <!-- In-process MSBuild: .sln parsing (SolutionFile.Parse) and restore-graph evaluation
          (NuGetResolver). Tasks.Core/Utilities.Core carry the task assemblies the SDK targets
          load; without them evaluation fails with MSB4062. MSBuildLocator.Register* is not
