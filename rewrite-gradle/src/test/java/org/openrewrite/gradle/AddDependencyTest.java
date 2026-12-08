@@ -2733,6 +2733,55 @@ class AddDependencyTest implements RewriteTest {
         }
 
         @Test
+        void versionSelectorIsResolvedInJvmTestSuite() {
+            rewriteRun(
+              spec -> spec.recipe(new AddDependency("com.google.guava", "guava", "29.x", "-jre", null, null, null, null, null, null)),
+              mavenProject("project",
+                srcMainJava(
+                  java(usingGuavaIntMath, sourceSpecs -> sourceSet(sourceSpecs, "integrationTest"))),
+                buildGradle(
+                  //language=groovy
+                  """
+                    plugins {
+                        id "java-library"
+                        id 'jvm-test-suite'
+                    }
+
+                    repositories {
+                        mavenCentral()
+                    }
+
+                    testing {
+                        suites {
+                            integrationTest(JvmTestSuite) {
+                            }
+                        }
+                    }
+                    """,
+                  """
+                    plugins {
+                        id "java-library"
+                        id 'jvm-test-suite'
+                    }
+
+                    repositories {
+                        mavenCentral()
+                    }
+
+                    testing {
+                        suites {
+                            integrationTest(JvmTestSuite) {
+                                dependencies {
+                                    implementation "com.google.guava:guava:29.0-jre"
+                                }
+                            }
+                        }
+                    }
+                    """
+                )));
+        }
+
+        @Test
         void actNormalForDefaultTestWithoutSuiteDefinition() {
             rewriteRun(
               spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre")),
