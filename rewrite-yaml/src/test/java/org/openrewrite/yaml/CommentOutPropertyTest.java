@@ -324,4 +324,88 @@ class CommentOutPropertyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void commentsOutAConditionalKeyWithoutItsBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.backend", "no longer supported", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+              # no longer supported
+                # backend:
+                #   serviceName: {{ .Values.svc }}
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentsOutAKeyAfterAConditionalBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.extra", "no longer supported", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+                extra: 1
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+              # no longer supported
+                # extra: 1
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void addsTheCommentOutsideTheConditionalBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.backend", "deprecated", false)),
+          yaml(
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                # deprecated
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+              status: ok
+              """
+          )
+        );
+    }
 }

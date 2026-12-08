@@ -49,16 +49,22 @@ final class TrailingComments {
     /// Asks for the entries of a block collection after the last of them is removed: the comment that ends the removed
     /// entry's last line goes, `carried`, the comment that ends the line before it, takes its place, and the line
     /// break a block scalar holds moves with the entry that now ends the collection.
-    static void afterRemovingLast(Cursor removed, @Nullable Yaml lastKept, @Nullable String carried) {
+    /// The template directives that `moved` holds, which the removed entries took with them, go before what follows.
+    static void afterRemovingLast(Cursor removed, @Nullable Yaml lastKept, @Nullable String carried,
+                                  List<TemplateDirectives.Line> moved) {
         boolean removedBlock = endsWithBlockScalar(removed.getValue());
         boolean keptBlock = lastKept != null && endsWithBlockScalar(lastKept);
+        String comment = carried == null ? "" : carried;
         if (!removedBlock && !keptBlock) {
-            replace(removed, carried);
+            edit(removed, prefix -> comment + TemplateDirectives.insert(withoutInlineComment(prefix), false, moved),
+                    carried == null && moved.isEmpty());
         } else if (removedBlock && !keptBlock) {
             String lineBreak = lineBreakOf(removed.getValue());
-            edit(removed, prefix -> (carried == null ? "" : carried) + lineBreak + prefix, false);
+            edit(removed, prefix -> comment + lineBreak + TemplateDirectives.insert(prefix, true, moved), false);
         } else if (!removedBlock) {
-            edit(removed, prefix -> stripLeadingLineBreak(withoutInlineComment(prefix)), false);
+            edit(removed, prefix -> stripLeadingLineBreak(TemplateDirectives.insert(withoutInlineComment(prefix), false, moved)), false);
+        } else if (!moved.isEmpty()) {
+            edit(removed, prefix -> TemplateDirectives.insert(prefix, true, moved), false);
         }
     }
 
@@ -112,6 +118,8 @@ final class TrailingComments {
         List<E> kept = new ArrayList<>(entries.size());
         String carried = null;
         String firstPrefix = null;
+        List<TemplateDirectives.Line> moved = new ArrayList<>();
+        E previous = null;
         E previousRemoved = null;
         for (E entry : entries) {
             if (removed.test(entry)) {
@@ -121,27 +129,35 @@ final class TrailingComments {
                 if (kept.isEmpty() && firstPrefix == null) {
                     firstPrefix = entry.getPrefix();
                 }
-                previousRemoved = entry;
+                moved.addAll(TemplateDirectives.survivors(entry, previous != null && endsWithBlockScalar(previous)));
+                previous = previousRemoved = entry;
                 continue;
             }
             if (previousRemoved != null) {
-                String own = withoutInlineComment(entry.getPrefix());
+                boolean atLineStart = endsWithBlockScalar(previousRemoved);
+                String own = TemplateDirectives.insert(withoutInlineComment(entry.getPrefix()), atLineStart, moved);
                 if (kept.isEmpty()) {
-                    String first = withoutCommentLines(withoutInlineComment(firstPrefix));
-                    own = own.trim().isEmpty() ? first : first.indexOf('\n') < 0 ? stripLeadingLineBreak(own) : own;
+                    String first = firstEntryPrefix(firstPrefix);
+                    if (own.trim().isEmpty()) {
+                        own = first;
+                    } else {
+                        own = templateHead(firstPrefix) + (first.indexOf('\n') < 0 ? stripLeadingLineBreak(own) : own);
+                    }
                 } else if (endsWithBlockScalar(kept.get(kept.size() - 1))) {
                     own = stripLeadingLineBreak(own);
-                } else if (own.indexOf('\n') < 0) {
+                } else if (own.indexOf('\n') < 0 || atLineStart && TemplateDirectives.startsWithLine(own)) {
                     own = lineBreakOf(previousRemoved) + own;
                 }
                 entry = (E) entry.withPrefix((carried == null ? "" : carried) + own);
                 carried = null;
+                moved = new ArrayList<>();
             }
             kept.add(entry);
+            previous = entry;
             previousRemoved = null;
         }
         if (previousRemoved != null) {
-            afterRemovingLast(new Cursor(cursor, entries.get(entries.size() - 1)), kept.isEmpty() ? null : kept.get(kept.size() - 1), carried);
+            afterRemovingLast(new Cursor(cursor, entries.get(entries.size() - 1)), kept.isEmpty() ? null : kept.get(kept.size() - 1), carried, moved);
         }
         return kept;
     }
@@ -253,6 +269,23 @@ final class TrailingComments {
             return !isFlow(node) && !entries.isEmpty() && endsWithBlockScalar(entries.get(entries.size() - 1));
         }
         return false;
+    }
+
+    /// The prefix of what follows the first entry of a collection, without the comments and template directives
+    /// that went with the entry.
+    static String firstEntryPrefix(String prefix) {
+        return withoutCommentLines(withoutInlineComment(TemplateDirectives.withoutLines(prefix, false)));
+    }
+
+    /// The template actions that end the line holding the key of the collection, such as an `include` that outputs
+    /// its first entries, which the prefix of the first entry starts with.
+    static String templateHead(String prefix) {
+        int lineBreak = prefix.indexOf('\n');
+        String head = lineBreak < 0 ? "" : prefix.substring(0, lineBreak);
+        if (head.endsWith("\r")) {
+            head = head.substring(0, head.length() - 1);
+        }
+        return head.contains("{{") && inlineComment(head) == null ? head : "";
     }
 
     /// The prefix without the lines that hold only a comment, which needs the comment that ends the line it starts on

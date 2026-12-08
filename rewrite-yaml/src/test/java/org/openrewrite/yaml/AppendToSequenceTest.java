@@ -809,4 +809,30 @@ class AppendToSequenceTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void doesNotRepeatTheConditionOfTheLastItem() {
+        rewriteRun(
+          spec -> spec.recipe(new AppendToSequence("$.spec.args", "--d", null, null)),
+          yaml(
+            """
+              spec:
+                args:
+                  - --a
+                  {{- if .Values.b }}
+                  - --b
+                  {{- end }}
+              """,
+            """
+              spec:
+                args:
+                  - --a
+                  {{- if .Values.b }}
+                  - --b
+                  - --d
+                  {{- end }}
+              """
+          )
+        );
+    }
 }

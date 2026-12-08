@@ -591,4 +591,390 @@ class DeleteKeyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void deletesTheOnlyKeyOfAConditionalBlockWithTheBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.spec.backend", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsTheEndOfAConditionalBlockBeforeADeletedKey() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.spec.extra", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+                extra: 1
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesAnElseIfBranchKeepingTheBranchesAround() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.spec.b", null)),
+          yaml(
+            """
+              spec:
+                {{- if .Values.x }}
+                a: 1
+                {{- else if .Values.y }}
+                b: 2
+                {{- else }}
+                c: 3
+                {{- end }}
+                d: 4
+              """,
+            """
+              spec:
+                {{- if .Values.x }}
+                a: 1
+                {{- else if .Values.y }}
+                {{- else }}
+                c: 3
+                {{- end }}
+                d: 4
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesTheElseBranch() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.spec.c", null)),
+          yaml(
+            """
+              spec:
+                {{- if .Values.x }}
+                a: 1
+                {{- else if .Values.y }}
+                b: 2
+                {{- else }}
+                c: 3
+                {{- end }}
+                d: 4
+              """,
+            """
+              spec:
+                {{- if .Values.x }}
+                a: 1
+                {{- else if .Values.y }}
+                b: 2
+                {{- end }}
+                d: 4
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesTheIfBranchKeepingTheElseBranch() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.spec.a", null)),
+          yaml(
+            """
+              spec:
+                {{- if .Values.x }}
+                a: 1
+                {{- else }}
+                c: 3
+                {{- end }}
+                d: 4
+              """,
+            """
+              spec:
+                {{- if .Values.x }}
+                {{- else }}
+                c: 3
+                {{- end }}
+                d: 4
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesTheElseBranchesOfABlock() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.spec.*[?(@ == 9)]", null)),
+          yaml(
+            """
+              spec:
+                {{- if .Values.x }}
+                a: 1
+                {{- else if .Values.y }}
+                b: 9
+                {{- else }}
+                c: 9
+                {{- end }}
+                d: 4
+              """,
+            """
+              spec:
+                {{- if .Values.x }}
+                a: 1
+                {{- end }}
+                d: 4
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesNestedBlocksLeftEmpty() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.spec.inner", null)),
+          yaml(
+            """
+              spec:
+                first: 0
+                {{- if .Values.x }}
+                {{- with .Values.y }}
+                inner:
+                  {{- if .z }}
+                  z: {{ .z }}
+                  {{- end }}
+                  w: 1
+                {{- end }}
+                {{- end }}
+                last: 2
+              """,
+            """
+              spec:
+                first: 0
+                last: 2
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesAConditionalLastKeyOfTheDocument() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.spec.backend", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+              """,
+            """
+              spec:
+                rules: []
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesAConditionalSequenceItem() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.spec.args[?(@ == '--b')]", null)),
+          yaml(
+            """
+              spec:
+                args:
+                  - --a
+                  {{- if .Values.b }}
+                  - --b
+                  {{- end }}
+                  - --c
+              """,
+            """
+              spec:
+                args:
+                  - --a
+                  - --c
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesAConditionalSequenceMappingItem() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.spec.containers[?(@.name == 'side')]", null)),
+          yaml(
+            """
+              spec:
+                containers:
+                  - name: main
+                  {{- if .Values.side }}
+                  - name: side
+                    image: x
+                  {{- end }}
+                volumes: []
+              """,
+            """
+              spec:
+                containers:
+                  - name: main
+                volumes: []
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesAConditionalBlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.data.mid", null)),
+          yaml(
+            """
+              data:
+                first: 0
+                {{- if .Values.s }}
+                mid: |
+                  echo mid
+                {{- end }}
+                other: 1
+              """,
+            """
+              data:
+                first: 0
+                other: 1
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsAnIncludeButNotATemplateCommentAboveADeletedKey() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.spec.a", null)),
+          yaml(
+            """
+              spec:
+                {{/* the a key */}}
+                {{- include "labels" . | nindent 2 }}
+                a: 1
+                d: 4
+              """,
+            """
+              spec:
+                {{- include "labels" . | nindent 2 }}
+                d: 4
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsTheIncludeThatOutputsTheFirstEntries() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.metadata.labels.app", null)),
+          yaml(
+            """
+              metadata:
+                labels: {{- include "labels" . | nindent 4 }}
+                  app: x
+                  {{- if .Values.y }}
+                  y: 1
+                  {{- end }}
+              """,
+            """
+              metadata:
+                labels: {{- include "labels" . | nindent 4 }}
+                  {{- if .Values.y }}
+                  y: 1
+                  {{- end }}
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesConditionalKeysInEveryDocument() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.spec.backend", null)),
+          yaml(
+            """
+              apiVersion: v1
+              kind: A
+              spec:
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: x
+                {{- end }}
+              ---
+              apiVersion: v1
+              kind: B
+              {{- if .Values.extra }}
+              spec:
+                backend: 1
+              {{- end }}
+              """,
+            """
+              apiVersion: v1
+              kind: A
+              ---
+              apiVersion: v1
+              kind: B
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsTheEndOfABlockAfterADeletedBlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.data.mid", null)),
+          yaml(
+            """
+              data:
+                {{- if .Values.s }}
+                first: 0
+                mid: |
+                  echo mid
+                {{- end }}
+                other: 1
+              """,
+            """
+              data:
+                {{- if .Values.s }}
+                first: 0
+                {{- end }}
+                other: 1
+              """
+          )
+        );
+    }
 }

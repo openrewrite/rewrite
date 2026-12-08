@@ -1,0 +1,397 @@
+/*
+ * Copyright 2026 the original author or authors.
+ * <p>
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://www.apache.org/licenses/LICENSE-2.0
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.openrewrite.yaml;
+
+import org.jspecify.annotations.Nullable;
+import org.openrewrite.yaml.tree.Yaml;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/// The lines of a prefix that hold only template actions, such as Helm's `{{- if .Values.enabled }}` and
+/// `{{- end }}`. The parser keeps such a line in the prefix of whatever follows it, so the line goes with that element
+/// when it is removed, although the block the action opens or closes need not end with the element. The lines a
+/// removed element takes with it are moved to what follows it instead, where a block left without content is dropped
+/// together with its `end`.
+final class TemplateDirectives {
+
+    private TemplateDirectives() {
+    }
+
+    enum Kind {
+        OPEN, MIDDLE, END, COMMENT, OTHER
+    }
+
+    static final class Action {
+        final String text;
+        final Kind kind;
+        final boolean moved;
+
+        private Action(String text, boolean moved) {
+            this.text = text;
+            this.kind = kindOf(text);
+            this.moved = moved;
+        }
+    }
+
+    /// A line holding only template actions, without its line break.
+    static final class Line {
+        final String text;
+        final String indent;
+        final String lineBreak;
+        final List<Action> actions;
+        boolean changed;
+
+        private Line(String text, String lineBreak, List<Action> actions) {
+            this.text = text;
+            int i = 0;
+            while (i < text.length() && (text.charAt(i) == ' ' || text.charAt(i) == '\t')) {
+                i++;
+            }
+            this.indent = text.substring(0, i);
+            this.lineBreak = lineBreak;
+            this.actions = actions;
+        }
+
+        private Line moved(Kind... kinds) {
+            List<Action> kept = new ArrayList<>(actions.size());
+            for (Action action : actions) {
+                for (Kind kind : kinds) {
+                    if (action.kind == kind) {
+                        kept.add(new Action(action.text, true));
+                        break;
+                    }
+                }
+            }
+            Line line = new Line(text, lineBreak, kept);
+            line.changed = changed || kept.size() != actions.size();
+            return line;
+        }
+
+        String print() {
+            if (!changed) {
+                return text;
+            }
+            StringBuilder printed = new StringBuilder(indent);
+            for (Action action : actions) {
+                printed.append(action.text);
+            }
+            return printed.toString();
+        }
+    }
+
+    /// A part of a prefix up to and including a line break, or the rest of the prefix after its last line break.
+    private static final class Piece {
+        final String text;
+        final boolean head;
+        final @Nullable Line line;
+
+        Piece(String text, boolean head, @Nullable Line line) {
+            this.text = text;
+            this.head = head;
+            this.line = line;
+        }
+
+        String print() {
+            if (line == null || !line.changed) {
+                return text;
+            }
+            return line.print() + line.lineBreak;
+        }
+    }
+
+    /// The template actions that outlive `removed`: those on the lines of its prefix, except comments, and those
+    /// inside it that open or close a block that does not end inside it, all with the blocks left without content
+    /// dropped.
+    ///
+    /// @param atLineStart whether the prefix starts a line, which it does after a block scalar, as the scalar holds
+    ///                    the line break; otherwise the prefix starts with the rest of the line before
+    static List<Line> survivors(Yaml removed, boolean atLineStart) {
+        List<Line> lines = new ArrayList<>();
+        for (Piece piece : pieces(removed.getPrefix(), atLineStart)) {
+            if (!piece.head && piece.line != null) {
+                lines.add(piece.line.moved(Kind.OPEN, Kind.MIDDLE, Kind.END, Kind.OTHER));
+            }
+        }
+        for (String prefix : innerPrefixes(removed)) {
+            for (Piece piece : pieces(prefix, false)) {
+                if (piece.line != null) {
+                    lines.add(piece.line.moved(Kind.OPEN, Kind.MIDDLE, Kind.END));
+                }
+            }
+        }
+        dropEmptyBlocks(lines);
+        lines.removeIf(line -> line.actions.isEmpty());
+        return lines;
+    }
+
+    /// `prefix` with the `moved` lines put before its own lines, after the rest of the line it starts with, unless it
+    /// starts a line itself, and with the blocks that are now without content dropped.
+    static String insert(String prefix, boolean atLineStart, List<Line> moved) {
+        if (moved.isEmpty()) {
+            return prefix;
+        }
+        List<Piece> pieces = pieces(prefix, atLineStart);
+        List<Piece> combined = new ArrayList<>(pieces.size() + moved.size());
+        int i = 0;
+        String headWithoutLineBreak = null;
+        if (!atLineStart) {
+            Piece head = pieces.get(0);
+            if (head.text.endsWith("\n")) {
+                combined.add(head);
+            } else {
+                headWithoutLineBreak = head.text;
+            }
+            i = 1;
+        }
+        int firstMoved = combined.size();
+        for (Line line : moved) {
+            Line copy = line.moved(Kind.values());
+            combined.add(new Piece(copy.print() + copy.lineBreak, false, copy));
+        }
+        for (; i < pieces.size(); i++) {
+            combined.add(pieces.get(i));
+        }
+
+        List<Line> lines = new ArrayList<>(combined.size());
+        for (Piece piece : combined) {
+            if (piece.line != null) {
+                lines.add(piece.line);
+            }
+        }
+        dropEmptyBlocks(lines);
+
+        StringBuilder printed = new StringBuilder(prefix.length());
+        if (headWithoutLineBreak != null) {
+            printed.append(headWithoutLineBreak);
+            for (int j = firstMoved; j < combined.size(); j++) {
+                Line line = combined.get(j).line;
+                if (line != null && !line.actions.isEmpty()) {
+                    printed.append(line.lineBreak).append(line.print());
+                }
+            }
+            return printed.toString();
+        }
+        for (Piece piece : combined) {
+            if (piece.line == null || !piece.line.actions.isEmpty()) {
+                printed.append(piece.print());
+            }
+        }
+        Piece last = combined.get(combined.size() - 1);
+        if (last.line != null && last.line.actions.isEmpty() && !last.text.endsWith("\n")) {
+            // the line break before the dropped last line went with it
+            return printed.toString().replaceFirst("\r?\n$", "");
+        }
+        return printed.toString();
+    }
+
+    /// `prefix` without its lines that hold only template actions.
+    static String withoutLines(String prefix, boolean atLineStart) {
+        StringBuilder kept = new StringBuilder(prefix.length());
+        for (Piece piece : pieces(prefix, atLineStart)) {
+            if (piece.head || piece.line == null) {
+                kept.append(piece.text);
+            }
+        }
+        return kept.toString();
+    }
+
+    /// `tree` without the lines that hold only template actions in any of its prefixes, so it can be copied into a
+    /// comment, which Helm would still render the actions of.
+    static <Y extends Yaml> Y withoutLines(Y tree) {
+        //noinspection unchecked
+        return (Y) new YamlIsoVisitor<Integer>() {
+            @Override
+            public Yaml preVisit(Yaml tree, Integer p) {
+                return tree.withPrefix(withoutLines(tree.getPrefix(), false));
+            }
+        }.visitNonNull(tree, 0);
+    }
+
+    /// Whether the first line of `prefix`, which starts a line, holds only template actions.
+    static boolean startsWithLine(String prefix) {
+        return pieces(prefix, true).get(0).line != null;
+    }
+
+    private static void dropEmptyBlocks(List<Line> lines) {
+        boolean dropped = true;
+        while (dropped) {
+            dropped = false;
+            Line previousLine = null;
+            Action previous = null;
+            for (Line line : lines) {
+                for (Action action : line.actions) {
+                    if (action.kind == Kind.COMMENT) {
+                        continue;
+                    }
+                    if (previous != null && (previous.moved || action.moved) && action.kind == Kind.END) {
+                        if (previous.kind == Kind.OPEN) {
+                            remove(previousLine, previous);
+                            remove(line, action);
+                            dropped = true;
+                        } else if (previous.kind == Kind.MIDDLE) {
+                            remove(previousLine, previous);
+                            dropped = true;
+                        }
+                    }
+                    if (dropped) {
+                        break;
+                    }
+                    previousLine = line;
+                    previous = action;
+                }
+                if (dropped) {
+                    break;
+                }
+            }
+        }
+    }
+
+    private static void remove(Line line, Action action) {
+        line.actions.remove(action);
+        line.changed = true;
+    }
+
+    private static List<Piece> pieces(String prefix, boolean atLineStart) {
+        List<HelmTemplateScanner.Span> spans = HelmTemplateScanner.scan(prefix);
+        List<Piece> pieces = new ArrayList<>();
+        int start = 0;
+        int span = 0;
+        for (int i = 0; i < prefix.length(); i++) {
+            while (span < spans.size() && spans.get(span).getEnd() <= i) {
+                span++;
+            }
+            if (prefix.charAt(i) == '\n' && (span == spans.size() || spans.get(span).getStart() > i)) {
+                pieces.add(piece(prefix, start, i + 1, !atLineStart && pieces.isEmpty(), spans));
+                start = i + 1;
+            }
+        }
+        pieces.add(piece(prefix, start, prefix.length(), !atLineStart && pieces.isEmpty(), spans));
+        return pieces;
+    }
+
+    private static Piece piece(String prefix, int start, int end, boolean head, List<HelmTemplateScanner.Span> spans) {
+        String text = prefix.substring(start, end);
+        int contentEnd = end;
+        String lineBreak = "\n";
+        if (text.endsWith("\r\n")) {
+            contentEnd -= 2;
+            lineBreak = "\r\n";
+        } else if (text.endsWith("\n")) {
+            contentEnd--;
+        }
+        List<Action> actions = new ArrayList<>();
+        int i = start;
+        for (HelmTemplateScanner.Span span : spans) {
+            if (span.getStart() < start || span.getEnd() > contentEnd) {
+                continue;
+            }
+            if (!isBlank(prefix, i, span.getStart())) {
+                return new Piece(text, head, null);
+            }
+            actions.add(new Action(prefix.substring(span.getStart(), span.getEnd()), false));
+            i = span.getEnd();
+        }
+        if (actions.isEmpty() || !isBlank(prefix, i, contentEnd)) {
+            return new Piece(text, head, null);
+        }
+        return new Piece(text, head, new Line(prefix.substring(start, contentEnd), lineBreak, actions));
+    }
+
+    private static boolean isBlank(String s, int start, int end) {
+        for (int i = start; i < end; i++) {
+            char c = s.charAt(i);
+            if (c != ' ' && c != '\t') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static List<String> innerPrefixes(Yaml removed) {
+        List<String> prefixes = new ArrayList<>();
+        new YamlIsoVisitor<List<String>>() {
+            @Override
+            public Yaml preVisit(Yaml tree, List<String> p) {
+                if (tree != removed) {
+                    p.add(tree.getPrefix());
+                }
+                return tree;
+            }
+
+            @Override
+            public Yaml.Mapping visitMapping(Yaml.Mapping mapping, List<String> p) {
+                if (mapping.getOpeningBracePrefix() != null) {
+                    p.add(mapping.getOpeningBracePrefix());
+                }
+                Yaml.Mapping m = super.visitMapping(mapping, p);
+                if (mapping.getClosingBracePrefix() != null) {
+                    p.add(mapping.getClosingBracePrefix());
+                }
+                return m;
+            }
+
+            @Override
+            public Yaml.Sequence visitSequence(Yaml.Sequence sequence, List<String> p) {
+                if (sequence.getOpeningBracketPrefix() != null) {
+                    p.add(sequence.getOpeningBracketPrefix());
+                }
+                Yaml.Sequence s = super.visitSequence(sequence, p);
+                if (sequence.getClosingBracketPrefix() != null) {
+                    p.add(sequence.getClosingBracketPrefix());
+                }
+                return s;
+            }
+        }.visit(removed, prefixes);
+        return prefixes;
+    }
+
+    /// The kind of block structure `action` makes, from its keyword, the first word after "{{" and an optional "-".
+    static Kind kindOf(String action) {
+        int i = 2;
+        if (i + 1 < action.length() && action.charAt(i) == '-' && isWhitespace(action.charAt(i + 1))) {
+            i += 2;
+        }
+        while (i < action.length() && isWhitespace(action.charAt(i))) {
+            i++;
+        }
+        if (action.startsWith("/*", i)) {
+            return Kind.COMMENT;
+        }
+        int wordEnd = i;
+        while (wordEnd < action.length() && (Character.isLetterOrDigit(action.charAt(wordEnd)) || action.charAt(wordEnd) == '_')) {
+            wordEnd++;
+        }
+        switch (action.substring(i, wordEnd)) {
+            case "if":
+            case "with":
+            case "range":
+            case "define":
+            case "block":
+                return Kind.OPEN;
+            case "else":
+                return Kind.MIDDLE;
+            case "end":
+                return Kind.END;
+            default:
+                return Kind.OTHER;
+        }
+    }
+
+    private static boolean isWhitespace(char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+    }
+}
