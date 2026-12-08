@@ -151,8 +151,17 @@ public class MavenArtifactDownloader {
                     MavenRepository repository = dependency.getRepository();
                     // Mirror Apache Maven's DeferredCredentialsProvider: anonymous first, unless this host has
                     // already required credentials in this session, in which case authenticate preemptively.
-                    Set<String> authenticationRequiredEndpoints = MavenExecutionContextView.view(ctx).getAuthenticationRequiredEndpoints();
+                    MavenExecutionContextView mavenCtx = MavenExecutionContextView.view(ctx);
+                    Set<String> authenticationRequiredEndpoints = mavenCtx.getAuthenticationRequiredEndpoints();
                     String endpoint = endpointOrNull(uri);
+                    if (endpoint != null && mavenCtx.getUnreachableEndpoints().contains(endpoint)) {
+                        onError.accept(new MavenDownloadingException(String.format("Unable to download dependency %s:%s:%s%s from %s. " +
+                                                                                   "Its host could not be connected to earlier in this run",
+                                dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion(),
+                                isNullOrEmpty(dependency.getClassifier()) ? "" : ":" + dependency.getClassifier(),
+                                uri), null, dependency.getRequested().getGav()));
+                        return null;
+                    }
                     boolean preemptive = hasAuthentication(repository) && endpoint != null &&
                                          authenticationRequiredEndpoints.contains(endpoint);
                     byte[] responseBytes = null;
@@ -161,7 +170,7 @@ public class MavenArtifactDownloader {
                     HttpSender.Request firstRequest = preemptive ?
                             applyAuthentication(repository, httpSender.get(uri)).build() :
                             httpSender.get(uri).build();
-                    try (HttpSender.Response response = Failsafe.with(retryPolicy).get(() -> httpSender.send(firstRequest));
+                    try (HttpSender.Response response = send(firstRequest, endpoint);
                          InputStream body = response.getBody()) {
                         responseCode = response.getCode();
                         proxyStatus = ProxyStatus.parse(response.getHeaders());
@@ -176,7 +185,7 @@ public class MavenArtifactDownloader {
                         // remembered, or credentials would go to a repository that serves anonymously.
                         boolean challenged = responseCode == 401;
                         HttpSender.Request.Builder request = applyAuthentication(repository, httpSender.get(uri));
-                        try (HttpSender.Response response = Failsafe.with(retryPolicy).get(() -> httpSender.send(request.build()));
+                        try (HttpSender.Response response = send(request.build(), endpoint);
                              InputStream body = response.getBody()) {
                             responseCode = response.getCode();
                             proxyStatus = ProxyStatus.parse(response.getHeaders());
@@ -205,6 +214,22 @@ public class MavenArtifactDownloader {
             }
             return bodyStream;
         }, onError);
+    }
+
+    /**
+     * A request that got no response at all, once its retries are spent, records its endpoint as unreachable, as
+     * {@code MavenPomDownloader}'s repository probe does. Every other artifact asked of that endpoint in the run is
+     * then skipped instead of waiting out the same connection timeout and its retries.
+     */
+    private HttpSender.Response send(HttpSender.Request request, @Nullable String endpoint) {
+        try {
+            return Failsafe.with(retryPolicy).get(() -> httpSender.send(request));
+        } catch (RuntimeException e) {
+            if (endpoint != null) {
+                MavenExecutionContextView.view(ctx).getUnreachableEndpoints().add(endpoint);
+            }
+            throw e;
+        }
     }
 
     private HttpSender.Request.Builder applyAuthentication(MavenRepository repository, HttpSender.Request.Builder request) {

@@ -25,6 +25,8 @@ import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Parser;
 import org.openrewrite.SourceFile;
+import org.openrewrite.ipc.http.HttpSender;
+import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenParser;
 import org.openrewrite.maven.MavenSettings;
 import org.openrewrite.maven.cache.LocalMavenArtifactCache;
@@ -32,8 +34,12 @@ import org.openrewrite.maven.cache.MavenArtifactCache;
 import org.openrewrite.maven.tree.*;
 
 import java.io.ByteArrayInputStream;
+import java.io.UncheckedIOException;
+import java.net.ConnectException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -439,6 +445,78 @@ class MavenArtifactDownloaderTest {
             assertThat(error.get()).isNull();
             assertThat(mockRepo.takeRequest().getPath())
               .isEqualTo("/com/example/test-lib/1.0.0/test-lib-1.0.0.jar");
+        }
+    }
+
+    @Test
+    void doesNotAskAnEndpointThatCouldNotBeConnectedToAgain(@TempDir Path tempDir) {
+        String repoUrl = "https://unreachable.example.invalid:8443/maven";
+        AtomicInteger sent = new AtomicInteger();
+        HttpSender refusing = request -> {
+            sent.incrementAndGet();
+            throw new UncheckedIOException(new ConnectException("Connection refused"));
+        };
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        List<Throwable> errors = new ArrayList<>();
+        MavenArtifactDownloader downloader = new MavenArtifactDownloader(
+          new LocalMavenArtifactCache(tempDir), null, refusing, errors::add, ctx);
+        MavenRepository repo = new MavenRepository(
+          "unreachable", repoUrl, "true", "false", true, null, null, null, false);
+
+        assertThat(downloader.downloadArtifact(resolvedDependency(repo, repoUrl, "first"))).isNull();
+        assertThat(downloader.downloadArtifact(resolvedDependency(repo, repoUrl, "second"))).isNull();
+
+        assertThat(sent).hasValue(1);
+        assertThat(MavenExecutionContextView.view(ctx).getUnreachableEndpoints())
+          .containsExactly("unreachable.example.invalid:8443");
+        assertThat(errors).hasSize(2);
+        assertThat(errors.get(1)).hasMessageContaining("could not be connected to earlier in this run");
+    }
+
+    @Test
+    void doesNotAskAnEndpointTheRepositoryProbeFoundUnreachable(@TempDir Path tempDir) {
+        String repoUrl = "https://unreachable.example.invalid:8443/maven";
+        AtomicInteger sent = new AtomicInteger();
+        HttpSender counting = request -> {
+            sent.incrementAndGet();
+            throw new UncheckedIOException(new ConnectException("Connection refused"));
+        };
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        MavenExecutionContextView.view(ctx).getUnreachableEndpoints().add("unreachable.example.invalid:8443");
+        MavenArtifactDownloader downloader = new MavenArtifactDownloader(
+          new LocalMavenArtifactCache(tempDir), null, counting, t -> {
+        }, ctx);
+        MavenRepository repo = new MavenRepository(
+          "unreachable", repoUrl, "true", "false", true, null, null, null, false);
+
+        assertThat(downloader.downloadArtifact(resolvedDependency(repo, repoUrl, "test-lib"))).isNull();
+        assertThat(sent).hasValue(0);
+    }
+
+    @Test
+    void anErrorResponseDoesNotMarkTheEndpointUnreachable(@TempDir Path tempDir) throws Exception {
+        try (MockWebServer mockRepo = new MockWebServer()) {
+            mockRepo.setDispatcher(new Dispatcher() {
+                @Override
+                public MockResponse dispatch(RecordedRequest request) {
+                    return new MockResponse().setResponseCode(404);
+                }
+            });
+            mockRepo.start();
+
+            String repoUrl = "http://" + mockRepo.getHostName() + ":" + mockRepo.getPort();
+            ExecutionContext ctx = new InMemoryExecutionContext();
+            MavenArtifactDownloader downloader = new MavenArtifactDownloader(
+              new LocalMavenArtifactCache(tempDir), null, t -> {
+            }, ctx);
+            MavenRepository repo = new MavenRepository(
+              "mock-repo", repoUrl, "true", "false", true, null, null, null, false);
+
+            assertThat(downloader.downloadArtifact(resolvedDependency(repo, repoUrl, "first"))).isNull();
+            assertThat(downloader.downloadArtifact(resolvedDependency(repo, repoUrl, "second"))).isNull();
+
+            assertThat(mockRepo.getRequestCount()).isEqualTo(2);
+            assertThat(MavenExecutionContextView.view(ctx).getUnreachableEndpoints()).isEmpty();
         }
     }
 
