@@ -101,8 +101,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.groovy.Assertions.groovy;
+import static org.openrewrite.java.Assertions.addTypesToSourceSet;
 import static org.openrewrite.java.Assertions.java;
 import static org.openrewrite.java.Assertions.javaVersion;
+import static org.openrewrite.java.Assertions.sourceSet;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 import static org.openrewrite.test.SourceSpecs.text;
 import static org.openrewrite.yaml.Assertions.yaml;
@@ -2097,6 +2099,43 @@ class RewriteTestTest implements RewriteTest {
                   class A {
                   }
                   """
+              )
+            );
+        }
+
+        @Test
+        void acceptImportThatRemoveUnusedImportsUnfoldsAnEqualOneFrom() {
+            rewriteRun(
+              spec -> spec.recipe(new RemoveCalls("emptyList", "java.util.List"))
+                .beforeRecipe(addTypesToSourceSet("main")),
+              java(
+                """
+                  import java.awt.*;
+                  import java.util.*;
+
+                  class A {
+                      java.util.List<String> l;
+                      Color c;
+
+                      void m() {
+                          Collections.emptyList();
+                      }
+                  }
+                  """,
+                """
+                  import java.awt.*;
+                  import java.util.*;
+                  import java.util.List;
+
+                  class A {
+                      List<String> l;
+                      Color c;
+
+                      void m() {
+                      }
+                  }
+                  """,
+                spec -> sourceSet(spec, "main")
               )
             );
         }
