@@ -109,6 +109,62 @@ public class SolutionParserTests : IDisposable
         Assert.Equal(expectedComplete, marker.IsTargetFrameworkCoverageComplete);
     }
 
+    [Theory]
+    [InlineData(new[] { "netstandard2.0", "net8.0", "net9.0" }, "net8.0")]
+    [InlineData(new[] { "net48", "net6.0-windows" }, "net6.0-windows")]
+    [InlineData(new[] { "netstandard2.0", "net48" }, "netstandard2.0")]
+    public void AProjectIsParsedForTheFirstFrameworkThatNamesARuntime(string[] frameworks, string parsed)
+    {
+        // given
+        var ids = new Dictionary<string, ProjectId>();
+        using var workspace = new AdhocWorkspace();
+        var solution = Variants(workspace, frameworks, framework => true, ids);
+
+        // when
+        var plan = new SolutionParser().Plan(solution, _tempDir);
+
+        // then
+        Assert.Equal(ids[parsed], Assert.Single(plan.Projects).Variant);
+    }
+
+    [Fact]
+    public void AVariantMSBuildResolvedReferencesForIsParsedBeforeOneThatNamesARuntime()
+    {
+        // given
+        var ids = new Dictionary<string, ProjectId>();
+        using var workspace = new AdhocWorkspace();
+        var solution = Variants(workspace, ["netstandard2.0", "net8.0"], framework => framework != "net8.0", ids);
+
+        // when
+        var plan = new SolutionParser().Plan(solution, _tempDir);
+
+        // then
+        Assert.Equal(ids["netstandard2.0"], Assert.Single(plan.Projects).Variant);
+    }
+
+    /// <summary>A project built for each framework, as MSBuildWorkspace loads one, with references where they resolved.</summary>
+    private Solution Variants(AdhocWorkspace workspace, string[] frameworks, Func<string, bool> resolved,
+        Dictionary<string, ProjectId> ids)
+    {
+        var projectPath = WriteFile("Sample.csproj",
+            $"<Project><PropertyGroup><TargetFrameworks>{string.Join(';', frameworks)}</TargetFrameworks></PropertyGroup></Project>");
+        const string source = "class C {}";
+        var sourcePath = WriteFile("C.cs", source);
+        var solution = workspace.CurrentSolution;
+        foreach (var framework in frameworks)
+        {
+            var id = ProjectId.CreateNewId();
+            ids[framework] = id;
+            var references = resolved(framework)
+                ? new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) }
+                : [];
+            solution = solution.AddProject(ProjectInfo.Create(id, VersionStamp.Create(), $"Sample({framework})", "Sample",
+                    LanguageNames.CSharp, filePath: projectPath, metadataReferences: references))
+                .AddDocument(DocumentId.CreateNewId(id), "C.cs", SourceText.From(source), filePath: sourcePath);
+        }
+        return solution;
+    }
+
     [Fact]
     public void LanguageVersionUsesEvaluatedFrameworkMetadataBeforeProjectName()
     {
