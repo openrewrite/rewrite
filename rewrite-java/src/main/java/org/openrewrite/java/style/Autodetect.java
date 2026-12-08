@@ -38,6 +38,7 @@ import org.openrewrite.style.Style;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BinaryOperator;
 
 import static com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.ANY;
 import static com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.NONE;
@@ -346,8 +347,10 @@ public class Autodetect extends NamedStyles {
 
             // Calculate tabSize based on the frequency, pick up the biggest frequency group.
             // Using frequency are less susceptible to outliers than means.
-            int moreFrequentTabSize = getBiggestGroupOfTabSize(deltaSpaceIndentFrequencies);
-            int tabSize = (moreFrequentTabSize == 0) ? 4 : moreFrequentTabSize;
+            // Space-indented lines in a tab-indented repository (often generated or vendored files)
+            // say nothing about how wide its tabs are.
+            int moreFrequentTabSize = useTabs ? 0 : getBiggestGroupOfTabSize(deltaSpaceIndentFrequencies);
+            int tabSize = moreFrequentTabSize == 0 ? IntelliJ.tabsAndIndents().getTabSize() : moreFrequentTabSize;
 
             IndentStatistic continuationFrequencies = useTabs ? tabContinuationIndentFrequencies : spaceContinuationIndentFrequencies;
             int continuationIndent = continuationFrequencies.continuationIndent(useTabs ? 1 : tabSize) * (useTabs ? tabSize : 1);
@@ -628,7 +631,10 @@ public class Autodetect extends NamedStyles {
     }
 
     private static class ImportLayoutStatistics {
-        List<List<Block>> blocksPerSourceFile = new ArrayList<>();
+        Set<Candidate> candidates = new HashSet<>();
+        Map<List<Integer>, Integer> filesByImportSequence = new HashMap<>();
+        List<String> blockPatterns = new ArrayList<>();
+        Map<String, Integer> blockPatternIds = new HashMap<>();
         Map<String, String> pkgToBlockPattern = new LinkedHashMap<>();
         int staticAtTopCount = 0;
         int staticAtBotCount = 0;
@@ -636,6 +642,32 @@ public class Autodetect extends NamedStyles {
         int javaxBeforeJavaCount = 0;
         int minimumFoldedImports = Integer.MAX_VALUE;
         int minimumFoldedStaticImports = Integer.MAX_VALUE;
+
+        /// Records a file's imports by block pattern, merging neighbours that no layout could tell apart.
+        void addImportSequence(int[] imports, String[] packageKeys) {
+            if (imports.length == 0) {
+                return;
+            }
+            List<Integer> sequence = new ArrayList<>(imports.length);
+            int previous = -1;
+            for (int anImport : imports) {
+                int patternId = blockPatternId(pkgToBlockPattern.getOrDefault(packageKeys[ImportLayoutSamples.packageIndex(anImport)], ""));
+                boolean blankLineBefore = ImportLayoutSamples.isBlankLineBefore(anImport);
+                int element = ImportLayoutSamples.encode(patternId, ImportLayoutSamples.isStatic(anImport), blankLineBefore);
+                if (previous < 0 || blankLineBefore || element >>> 1 != previous >>> 1) {
+                    sequence.add(element);
+                    previous = element;
+                }
+            }
+            filesByImportSequence.merge(sequence, 1, Integer::sum);
+        }
+
+        private int blockPatternId(String pattern) {
+            return blockPatternIds.computeIfAbsent(pattern, p -> {
+                blockPatterns.add(p);
+                return blockPatterns.size() - 1;
+            });
+        }
 
         public boolean isStaticImportsAtBot() {
             return staticAtBotCount >= staticAtTopCount;
@@ -650,284 +682,365 @@ public class Autodetect extends NamedStyles {
             ImportStatic
         }
 
-        @SuppressWarnings("DuplicatedCode")
         public ImportLayoutStyle getImportLayoutStyle() {
-            // the simplest heuristic is just to take the single longest block sequence and
-            // assume that represents the most variation in the project
-            return blocksPerSourceFile.stream()
-                    .max(Comparator
-                            .<List<Block>, Integer>comparing(List::size)
-                            .thenComparing(blocks -> blocks.stream()
-                                    .filter(b -> "all other imports".equals(b.pattern))
-                                    .count()
-                            )
-                            // a total order, so the choice doesn't depend on the order files were sampled in
-                            .thenComparing(ImportLayoutStatistics::compareBlockSequences)
-                    )
-                    .map(longestBlocks -> {
-                        ImportLayoutStyle.Builder builder = ImportLayoutStyle.builder();
-                        boolean insertAllOthers = false;
-                        boolean insertStaticAllOthers = false;
-                        boolean containsJava = false;
-                        boolean containsJavax = false;
+            if (candidates.isEmpty()) {
+                return IntelliJ.importLayout();
+            }
+            boolean staticAtBot = isStaticImportsAtBot();
+            boolean javaxBeforeJava = isJavaxBeforeJava();
+            // candidates that build the same layout score the same, so each layout is scored once, for its best candidate
+            Map<String, Candidate> candidateByLayout = new HashMap<>();
+            Map<String, ImportLayoutStyle> layouts = new HashMap<>();
+            for (Candidate candidate : candidates) {
+                for (Candidate resolved : Arrays.asList(
+                        candidate.resolve(staticAtBot, javaxBeforeJava),
+                        new Candidate(candidate.blocks, staticAtBot, javaxBeforeJava))) {
+                    ImportLayoutStyle layout = layoutFrom(resolved.blocks,
+                            Boolean.TRUE.equals(resolved.staticAtBot), Boolean.TRUE.equals(resolved.javaxBeforeJava));
+                    String key = layout.getLayout().toString();
+                    layouts.putIfAbsent(key, layout);
+                    candidateByLayout.merge(key, resolved, BinaryOperator.maxBy(CANDIDATE_ORDER));
+                }
+            }
 
-                        int insertAllOtherAtIndex = 0;
-                        int insertStaticAllOtherAtIndex = 0;
-                        int nonStaticMaxCount = Integer.MIN_VALUE;
-                        int staticMaxCount = Integer.MIN_VALUE;
-                        int nonStaticCountPos = 0;
-                        int staticCountPos = 0;
-                        int nonStaticPos = 0;
-                        int staticPos = 0;
+            int[][] sequences = new int[filesByImportSequence.size()][];
+            int[] fileCounts = new int[sequences.length];
+            int i = 0;
+            for (Map.Entry<List<Integer>, Integer> file : filesByImportSequence.entrySet()) {
+                sequences[i] = file.getKey().stream().mapToInt(Integer::intValue).toArray();
+                fileCounts[i++] = file.getValue();
+            }
 
-                        List<Block> nonStaticBlocks = new ArrayList<>(); // Isolate static imports to add at top or bottom of layout.
-                        List<Block> staticBlocks = new ArrayList<>(); // Isolate static imports to add at top or bottom of layout.
-                        List<Integer> countOfBlocksInNonStaticGroups = new ArrayList<>();
-                        List<Integer> countOfBlocksInStaticGroups = new ArrayList<>();
+            String best = null;
+            int bestFollowing = -1;
+            for (Map.Entry<String, ImportLayoutStyle> layout : layouts.entrySet()) {
+                int following = filesFollowing(layout.getValue(), sequences, fileCounts);
+                if (best == null || following > bestFollowing || following == bestFollowing &&
+                        CANDIDATE_ORDER.compare(candidateByLayout.get(layout.getKey()), candidateByLayout.get(best)) > 0) {
+                    best = layout.getKey();
+                    bestFollowing = following;
+                }
+            }
+            return layouts.get(best);
+        }
 
-                        for (Block block : longestBlocks) {
-                            if (BlockType.ImportStatic == block.type) {
-                                staticBlocks.add(block);
-                                countOfBlocksInStaticGroups.add(0);
-                                countOfBlocksInStaticGroups.set(staticCountPos, countOfBlocksInStaticGroups.get(staticCountPos) + 1);
-                                if (staticMaxCount < countOfBlocksInStaticGroups.get(staticCountPos)) {
-                                    staticMaxCount = countOfBlocksInStaticGroups.get(staticCountPos);
-                                    insertStaticAllOtherAtIndex = staticCountPos;
-                                    insertStaticAllOthers = true;
-                                }
+        private int filesFollowing(ImportLayoutStyle style, int[][] sequences, int[] fileCounts) {
+            List<ImportLayoutStyle.Block> layout = style.getLayout();
+            int[] section = new int[layout.size()];
+            for (int i = 0, blankLines = 0; i < layout.size(); i++) {
+                if (layout.get(i) instanceof ImportLayoutStyle.Block.BlankLines) {
+                    blankLines++;
+                }
+                section[i] = blankLines;
+            }
+            int[] blockIndices = new int[blockPatterns.size() * 2];
+            Arrays.fill(blockIndices, Integer.MIN_VALUE);
 
-                                if (block.addBlankLine) {
-                                    staticCountPos = staticPos + 1;
-                                }
-                                staticPos++;
-                            } else {
-                                if (!containsJava && "java.*".equals(block.pattern)) {
-                                    containsJava = true;
-                                }
+            int following = 0;
+            for (int i = 0; i < sequences.length; i++) {
+                if (follows(sequences[i], layout, section, blockIndices)) {
+                    following += fileCounts[i];
+                }
+            }
+            return following;
+        }
 
-                                if (!containsJavax && "javax.*".equals(block.pattern)) {
-                                    containsJavax = true;
-                                }
+        /// Whether a file's imports already sit in the layout's block order, with a blank line exactly where the
+        /// layout separates two blocks. Within a block, patterns must come in sorted order, since a layout that
+        /// merges two patterns into one block sorts them together. Sorting within a pattern is the same under every
+        /// layout, so it is ignored.
+        private boolean follows(int[] sequence, List<ImportLayoutStyle.Block> layout, int[] section, int[] blockIndices) {
+            int previousBlock = -1;
+            int previousPattern = -1;
+            for (int anImport : sequence) {
+                int pattern = ImportLayoutSamples.packageIndex(anImport);
+                boolean statik = ImportLayoutSamples.isStatic(anImport);
+                int key = pattern << 1 | (statik ? 1 : 0);
+                if (blockIndices[key] == Integer.MIN_VALUE) {
+                    blockIndices[key] = blockIndex(layout, blockPatterns.get(pattern), statik);
+                }
+                int block = blockIndices[key];
+                if (block < 0 || block < previousBlock || block == previousBlock && pattern < previousPattern ||
+                    previousBlock >= 0 && ImportLayoutSamples.isBlankLineBefore(anImport) != (section[block] != section[previousBlock])) {
+                    return false;
+                }
+                previousBlock = block;
+                previousPattern = pattern;
+            }
+            return true;
+        }
 
-                                nonStaticBlocks.add(block);
-                                countOfBlocksInNonStaticGroups.add(0);
-                                countOfBlocksInNonStaticGroups.set(nonStaticCountPos, countOfBlocksInNonStaticGroups.get(nonStaticCountPos) + 1);
-                                if (nonStaticMaxCount < countOfBlocksInNonStaticGroups.get(nonStaticCountPos)) {
-                                    nonStaticMaxCount = countOfBlocksInNonStaticGroups.get(nonStaticCountPos);
-                                    insertAllOtherAtIndex = nonStaticCountPos;
-                                    insertAllOthers = true;
-                                }
+        /// Imports that share a block pattern land in the same layout block, since every layout is built from
+        /// those patterns. So a pattern stands in for its packages, as a type name in its package prefix.
+        private static int blockIndex(List<ImportLayoutStyle.Block> layout, String blockPattern, boolean statik) {
+            String typeName = (blockPattern.endsWith("*") ? blockPattern.substring(0, blockPattern.length() - 1) : blockPattern) + "T";
+            for (int i = 0; i < layout.size(); i++) {
+                ImportLayoutStyle.Block block = layout.get(i);
+                if (block instanceof ImportLayoutStyle.Block.ImportPackage &&
+                    ((ImportLayoutStyle.Block.ImportPackage) block).accepts(statik, typeName)) {
+                    return i;
+                }
+            }
+            return -1;
+        }
 
-                                if (block.addBlankLine) {
-                                    nonStaticCountPos = nonStaticPos + 1;
-                                }
-                                nonStaticPos++;
-                            }
+        @SuppressWarnings("DuplicatedCode")
+        private ImportLayoutStyle layoutFrom(List<Block> blocks, boolean staticAtBot, boolean javaxBeforeJava) {
+            ImportLayoutStyle.Builder builder = ImportLayoutStyle.builder();
+            boolean insertAllOthers = false;
+            boolean insertStaticAllOthers = false;
+            boolean containsJava = false;
+            boolean containsJavax = false;
+
+            int insertAllOtherAtIndex = 0;
+            int insertStaticAllOtherAtIndex = 0;
+            int nonStaticMaxCount = Integer.MIN_VALUE;
+            int staticMaxCount = Integer.MIN_VALUE;
+            int nonStaticCountPos = 0;
+            int staticCountPos = 0;
+            int nonStaticPos = 0;
+            int staticPos = 0;
+
+            List<Block> nonStaticBlocks = new ArrayList<>(); // Isolate static imports to add at top or bottom of layout.
+            List<Block> staticBlocks = new ArrayList<>(); // Isolate static imports to add at top or bottom of layout.
+            List<Integer> countOfBlocksInNonStaticGroups = new ArrayList<>();
+            List<Boolean> nonStaticGroupStarts = new ArrayList<>();
+            List<Integer> countOfBlocksInStaticGroups = new ArrayList<>();
+
+            for (Block block : blocks) {
+                if (BlockType.ImportStatic == block.type) {
+                    staticBlocks.add(block);
+                    countOfBlocksInStaticGroups.add(0);
+                    countOfBlocksInStaticGroups.set(staticCountPos, countOfBlocksInStaticGroups.get(staticCountPos) + 1);
+                    if (staticMaxCount < countOfBlocksInStaticGroups.get(staticCountPos)) {
+                        staticMaxCount = countOfBlocksInStaticGroups.get(staticCountPos);
+                        insertStaticAllOtherAtIndex = staticCountPos;
+                        insertStaticAllOthers = true;
+                    }
+
+                    if (block.addBlankLine) {
+                        staticCountPos = staticPos + 1;
+                    }
+                    staticPos++;
+                } else {
+                    if (!containsJava && "java.*".equals(block.pattern)) {
+                        containsJava = true;
+                    }
+
+                    if (!containsJavax && "javax.*".equals(block.pattern)) {
+                        containsJavax = true;
+                    }
+
+                    nonStaticBlocks.add(block);
+                    countOfBlocksInNonStaticGroups.add(0);
+                    nonStaticGroupStarts.add(nonStaticPos == nonStaticCountPos);
+                    // java.* and javax.* keep blocks of their own, so they don't make a group the one for all other imports
+                    if (!"java.*".equals(block.pattern) && !"javax.*".equals(block.pattern)) {
+                        countOfBlocksInNonStaticGroups.set(nonStaticCountPos, countOfBlocksInNonStaticGroups.get(nonStaticCountPos) + 1);
+                        if (nonStaticMaxCount < countOfBlocksInNonStaticGroups.get(nonStaticCountPos)) {
+                            nonStaticMaxCount = countOfBlocksInNonStaticGroups.get(nonStaticCountPos);
+                            insertAllOtherAtIndex = nonStaticCountPos;
+                            insertAllOthers = true;
                         }
+                    }
 
-                        // Add static imports at the top if it's the standard.
-                        boolean addNewLine = false;
-                        if (!isStaticImportsAtBot()) {
-                            // There are no static imports, add an all other import block.
-                            if (!insertStaticAllOthers) {
-                                builder = builder.importStaticAllOthers();
-                            }
+                    if (block.addBlankLine) {
+                        nonStaticCountPos = nonStaticPos + 1;
+                    }
+                    nonStaticPos++;
+                }
+            }
 
-                            for (int i = 0; i < staticBlocks.size(); i++) {
-                                // Insert the static all others block.
-                                if (insertStaticAllOthers) {
-                                    if (i == insertStaticAllOtherAtIndex) {
-                                        builder = builder.importStaticAllOthers();
-                                        addNewLine = true;
-                                        continue;
-                                    } else if (i > insertStaticAllOtherAtIndex) {
-                                        if (countOfBlocksInStaticGroups.get(i) == 0) {
-                                            continue;
-                                        } else {
-                                            insertStaticAllOthers = false;
-                                        }
-                                    }
-                                }
+            // Add static imports at the top if it's the standard.
+            boolean addNewLine = false;
+            if (!staticAtBot) {
+                // There are no static imports, add an all other import block.
+                if (!insertStaticAllOthers) {
+                    builder = builder.importStaticAllOthers();
+                }
 
-                                if (addNewLine) {
-                                    builder = builder.blankLine();
-                                    addNewLine = false;
-                                }
-
-                                Block block = staticBlocks.get(i);
-                                builder.staticImportPackage(block.pattern);
-                                if (block.addBlankLine && i != staticBlocks.size() - 1) {
-                                    builder = builder.blankLine();
-                                }
-                            }
-                        }
-                        addNewLine = !isStaticImportsAtBot();
-
-                        // There are no non-static imports, add a block of all other import.
-                        if (!insertAllOthers) {
+                for (int i = 0; i < staticBlocks.size(); i++) {
+                    // Insert the static all others block.
+                    if (insertStaticAllOthers) {
+                        if (i == insertStaticAllOtherAtIndex) {
                             if (addNewLine) {
                                 builder = builder.blankLine();
                             }
-
-                            builder = builder.importAllOthers();
-                            // Add java/javax if they're missing from the block that is being used as a template.
-                            if (!containsJava && !containsJavax) {
-                                builder = builder.blankLine();
-                                if (isJavaxBeforeJava()) {
-                                    builder = builder.importPackage("javax.*");
-                                    builder = builder.importPackage("java.*");
-                                } else {
-                                    builder = builder.importPackage("java.*");
-                                    builder = builder.importPackage("javax.*");
-                                }
-                            }
+                            builder = builder.importStaticAllOthers();
                             addNewLine = true;
-                        }
-
-                        boolean addJavaOrJavax = true; // Used to normalize the pos of java and javax imports.
-                        for (int i = 0; i < nonStaticBlocks.size(); i++) {
-                            if (insertAllOthers) {
-                                // Insert the all others block.
-                                if (i == insertAllOtherAtIndex) {
-                                    if (addNewLine) {
-                                        builder = builder.blankLine();
-                                        addNewLine = false;
-                                    }
-                                    builder = builder.importAllOthers();
-                                    // Add java/javax if they're missing from the block that is being used as a template.
-                                    if (!containsJava && !containsJavax) {
-                                        builder = builder.blankLine();
-                                        if (isJavaxBeforeJava()) {
-                                            builder = builder.importPackage("javax.*");
-                                            builder = builder.importPackage("java.*");
-                                        } else {
-                                            builder = builder.importPackage("java.*");
-                                            builder = builder.importPackage("javax.*");
-                                        }
-                                    }
-                                    continue;
-                                } else if (i > insertAllOtherAtIndex) {
-                                    if (countOfBlocksInNonStaticGroups.get(i) == 0) {
-                                        continue;
-                                    } else {
-                                        insertAllOthers = false;
-                                        addNewLine = true;
-                                    }
-                                }
-                            }
-
-                            Block block = nonStaticBlocks.get(i);
-                            if (addJavaOrJavax && "java.*".equals(block.pattern)) {
-                                if (addNewLine) {
-                                    builder = builder.blankLine();
-                                    addNewLine = false;
-                                }
-
-                                if (!(i >= 1 && "javax.*".equals(nonStaticBlocks.get(i - 1).pattern) ||
-                                      i + 1 < nonStaticBlocks.size() && "javax.*".equals(nonStaticBlocks.get(i + 1).pattern))) {
-                                    if (isJavaxBeforeJava()) {
-                                        builder = builder.importPackage("javax.*");
-                                        builder = builder.importPackage("java.*");
-                                    } else {
-                                        builder = builder.importPackage("java.*");
-                                        builder = builder.importPackage("javax.*");
-                                    }
-                                    addNewLine = true;
-                                    addJavaOrJavax = false;
-                                } else {
-                                    builder = builder.importPackage(block.pattern);
-                                }
-                            } else if (addJavaOrJavax && "javax.*".equals(block.pattern)) {
-                                if (addNewLine) {
-                                    builder = builder.blankLine();
-                                    addNewLine = false;
-                                }
-
-                                if (!(i >= 1 && "java.*".equals(nonStaticBlocks.get(i - 1).pattern) ||
-                                      i + 1 < nonStaticBlocks.size() - 1 && "java.*".equals(nonStaticBlocks.get(i + 1).pattern))) {
-                                    if (isJavaxBeforeJava()) {
-                                        builder = builder.importPackage("javax.*");
-                                        builder = builder.importPackage("java.*");
-                                    } else {
-                                        builder = builder.importPackage("java.*");
-                                        builder = builder.importPackage("javax.*");
-                                    }
-                                    addNewLine = true;
-                                    addJavaOrJavax = false;
-                                } else {
-                                    builder = builder.importPackage(block.pattern);
-                                }
+                            continue;
+                        } else if (i > insertStaticAllOtherAtIndex) {
+                            if (countOfBlocksInStaticGroups.get(i) == 0) {
+                                continue;
                             } else {
-                                if (addNewLine) {
-                                    builder = builder.blankLine();
-                                    addNewLine = false;
-                                }
-
-                                builder = builder.importPackage(block.pattern);
-                            }
-                            if (block.addBlankLine && i != nonStaticBlocks.size() - 1) {
-                                builder = builder.blankLine();
+                                insertStaticAllOthers = false;
                             }
                         }
+                    }
 
-                        // Add statics at bottom.
-                        if (isStaticImportsAtBot()) {
+                    if (addNewLine) {
+                        builder = builder.blankLine();
+                        addNewLine = false;
+                    }
+
+                    Block block = staticBlocks.get(i);
+                    builder.staticImportPackage(block.pattern);
+                    if (block.addBlankLine && i != staticBlocks.size() - 1) {
+                        addNewLine = true;
+                    }
+                }
+            }
+            addNewLine = !staticAtBot;
+
+            // There are no non-static imports, add a block of all other import.
+            if (!insertAllOthers) {
+                if (addNewLine) {
+                    builder = builder.blankLine();
+                }
+
+                builder = builder.importAllOthers();
+                // Add java/javax if they're missing from the block that is being used as a template.
+                if (!containsJava && !containsJavax) {
+                    builder = builder.blankLine();
+                    if (javaxBeforeJava) {
+                        builder = builder.importPackage("javax.*");
+                        builder = builder.importPackage("java.*");
+                    } else {
+                        builder = builder.importPackage("java.*");
+                        builder = builder.importPackage("javax.*");
+                    }
+                }
+                addNewLine = true;
+            }
+
+            boolean addJavaOrJavax = true; // Used to normalize the pos of java and javax imports.
+            for (int i = 0; i < nonStaticBlocks.size(); i++) {
+                if (insertAllOthers) {
+                    // Insert the all others block.
+                    if (i == insertAllOtherAtIndex) {
+                        if (addNewLine) {
                             builder = builder.blankLine();
                             addNewLine = false;
-
-                            // There are no static imports, add an all other import block.
-                            if (!insertStaticAllOthers) {
-                                builder = builder.importStaticAllOthers();
-                            }
-
-                            for (int i = 0; i < staticBlocks.size(); i++) {
-                                // Insert the static all others block.
-                                if (insertStaticAllOthers) {
-                                    if (i == insertStaticAllOtherAtIndex) {
-                                        builder = builder.importStaticAllOthers();
-                                        continue;
-                                    } else if (i > insertStaticAllOtherAtIndex) {
-                                        if (countOfBlocksInStaticGroups.get(i) == 0) {
-                                            continue;
-                                        } else {
-                                            insertStaticAllOthers = false;
-                                            addNewLine = true;
-                                        }
-                                    }
-                                }
-
-                                Block block = staticBlocks.get(i);
-                                if (addNewLine || i > 0 && staticBlocks.get(i - 1).addBlankLine) {
-                                    builder = builder.blankLine();
-                                    addNewLine = false;
-                                }
-
-                                builder = builder.staticImportPackage(block.pattern);
-                            }
                         }
-
-                        if (longestBlocks.isEmpty()) {
-                            builder.importAllOthers();
-                            builder.blankLine();
-                            if (isJavaxBeforeJava()) {
+                        builder = builder.importAllOthers();
+                        // Add java/javax if they're missing from the block that is being used as a template.
+                        if (!containsJava && !containsJavax) {
+                            builder = builder.blankLine();
+                            if (javaxBeforeJava) {
                                 builder = builder.importPackage("javax.*");
                                 builder = builder.importPackage("java.*");
                             } else {
                                 builder = builder.importPackage("java.*");
                                 builder = builder.importPackage("javax.*");
                             }
-                            builder.blankLine();
-                            builder.importStaticAllOthers();
                         }
+                        continue;
+                    } else if (i > insertAllOtherAtIndex) {
+                        if (!nonStaticGroupStarts.get(i)) {
+                            continue;
+                        } else {
+                            insertAllOthers = false;
+                            addNewLine = true;
+                        }
+                    }
+                }
 
-                        // set lower limits in case type attribution is really messed up on the project
-                        // and we can't effectively count star imports
-                        builder.classCountToUseStarImport(Math.max(minimumFoldedImports, 5));
-                        builder.nameCountToUseStarImport(Math.max(minimumFoldedStaticImports, 3));
+                Block block = nonStaticBlocks.get(i);
+                if (addJavaOrJavax && "java.*".equals(block.pattern)) {
+                    if (addNewLine) {
+                        builder = builder.blankLine();
+                        addNewLine = false;
+                    }
 
-                        return builder.build();
-                    })
-                    .orElse(IntelliJ.importLayout());
+                    if (!(i >= 1 && "javax.*".equals(nonStaticBlocks.get(i - 1).pattern) ||
+                          i + 1 < nonStaticBlocks.size() && "javax.*".equals(nonStaticBlocks.get(i + 1).pattern))) {
+                        if (javaxBeforeJava) {
+                            builder = builder.importPackage("javax.*");
+                            builder = builder.importPackage("java.*");
+                        } else {
+                            builder = builder.importPackage("java.*");
+                            builder = builder.importPackage("javax.*");
+                        }
+                        addNewLine = true;
+                        addJavaOrJavax = false;
+                    } else {
+                        builder = builder.importPackage(block.pattern);
+                    }
+                } else if (addJavaOrJavax && "javax.*".equals(block.pattern)) {
+                    if (addNewLine) {
+                        builder = builder.blankLine();
+                        addNewLine = false;
+                    }
+
+                    if (!(i >= 1 && "java.*".equals(nonStaticBlocks.get(i - 1).pattern) ||
+                          i + 1 < nonStaticBlocks.size() && "java.*".equals(nonStaticBlocks.get(i + 1).pattern))) {
+                        if (javaxBeforeJava) {
+                            builder = builder.importPackage("javax.*");
+                            builder = builder.importPackage("java.*");
+                        } else {
+                            builder = builder.importPackage("java.*");
+                            builder = builder.importPackage("javax.*");
+                        }
+                        addNewLine = true;
+                        addJavaOrJavax = false;
+                    } else {
+                        builder = builder.importPackage(block.pattern);
+                    }
+                } else {
+                    if (addNewLine) {
+                        builder = builder.blankLine();
+                        addNewLine = false;
+                    }
+
+                    builder = builder.importPackage(block.pattern);
+                }
+                if (block.addBlankLine && i != nonStaticBlocks.size() - 1) {
+                    addNewLine = true;
+                }
+            }
+
+            // Add statics at bottom.
+            if (staticAtBot) {
+                builder = builder.blankLine();
+                addNewLine = false;
+
+                // There are no static imports, add an all other import block.
+                if (!insertStaticAllOthers) {
+                    builder = builder.importStaticAllOthers();
+                }
+
+                for (int i = 0; i < staticBlocks.size(); i++) {
+                    // Insert the static all others block.
+                    if (insertStaticAllOthers) {
+                        if (i == insertStaticAllOtherAtIndex) {
+                            builder = builder.importStaticAllOthers();
+                            continue;
+                        } else if (i > insertStaticAllOtherAtIndex) {
+                            if (countOfBlocksInStaticGroups.get(i) == 0) {
+                                continue;
+                            } else {
+                                insertStaticAllOthers = false;
+                                addNewLine = true;
+                            }
+                        }
+                    }
+
+                    Block block = staticBlocks.get(i);
+                    if (addNewLine || i > 0 && staticBlocks.get(i - 1).addBlankLine) {
+                        builder = builder.blankLine();
+                        addNewLine = false;
+                    }
+
+                    builder = builder.staticImportPackage(block.pattern);
+                }
+            }
+
+            // set lower limits in case type attribution is really messed up on the project
+            // and we can't effectively count star imports
+            builder.classCountToUseStarImport(Math.max(minimumFoldedImports, 5));
+            builder.nameCountToUseStarImport(Math.max(minimumFoldedStaticImports, 3));
+
+            return builder.build();
         }
 
         @EqualsAndHashCode
@@ -957,6 +1070,27 @@ public class Autodetect extends NamedStyles {
             }
             return Integer.compare(a.size(), b.size());
         }
+
+        /// A file's block sequence, and where it puts static imports and `javax.*`, or `null` where it doesn't say.
+        @Value
+        static class Candidate {
+            List<Block> blocks;
+            @Nullable Boolean staticAtBot;
+            @Nullable Boolean javaxBeforeJava;
+
+            Candidate resolve(boolean defaultStaticAtBot, boolean defaultJavaxBeforeJava) {
+                return new Candidate(blocks,
+                        staticAtBot == null ? defaultStaticAtBot : staticAtBot,
+                        javaxBeforeJava == null ? defaultJavaxBeforeJava : javaxBeforeJava);
+            }
+        }
+
+        // a total order, so the choice doesn't depend on the order files were sampled in
+        private static final Comparator<Candidate> CANDIDATE_ORDER = Comparator
+                .<Candidate, Integer>comparing(c -> c.blocks.size())
+                .thenComparing((a, b) -> compareBlockSequences(a.blocks, b.blocks))
+                .thenComparing(c -> Boolean.TRUE.equals(c.staticAtBot))
+                .thenComparing(c -> Boolean.TRUE.equals(c.javaxBeforeJava));
 
         /**
          * Maps the imported packages to patterns used to create Blocks in the ImportLayout.
@@ -990,6 +1124,9 @@ public class Autodetect extends NamedStyles {
             for (String prev : prevPackages) {
                 this.pkgToBlockPattern.put(prev, prevLCP + "*");
             }
+
+            // patterns cover runs of sorted packages, so numbering them in this order makes ids sort like their imports
+            pkgToBlockPattern.values().forEach(this::blockPatternId);
         }
 
         private String longestCommonPrefix(String pkg, @Nullable String lcp) {
@@ -1143,17 +1280,22 @@ public class Autodetect extends NamedStyles {
                         blocks.remove(block);
                     }
 
-                    javaPos = "java.*".equals(block.pattern) ? blockStart : javaPos;
-                    javaxPos = "javax.*".equals(block.pattern) ? blockStart : javaxPos;
+                    javaPos = "java.*".equals(block.pattern) && javaPos > blockStart ? blockStart : javaPos;
+                    javaxPos = "javax.*".equals(block.pattern) && javaxPos > blockStart ? blockStart : javaxPos;
                     blocks.add(block);
                 }
 
+                Boolean javaxBeforeJava = null;
                 if (javaPos != Integer.MAX_VALUE && javaxPos != Integer.MAX_VALUE) {
                     importLayoutStatistics.javaBeforeJavaxCount += javaPos < javaxPos ? 1 : 0;
                     importLayoutStatistics.javaxBeforeJavaCount += javaxPos < javaPos ? 1 : 0;
+                    javaxBeforeJava = javaxPos < javaPos;
                 }
 
-                importLayoutStatistics.blocksPerSourceFile.add(new ArrayList<>(blocks));
+                Boolean staticAtBot = imports.length == 0 || isStatic(imports[0]) == isStatic(imports[imports.length - 1]) ?
+                        null : isStatic(imports[imports.length - 1]);
+                importLayoutStatistics.candidates.add(new ImportLayoutStatistics.Candidate(new ArrayList<>(blocks), staticAtBot, javaxBeforeJava));
+                importLayoutStatistics.addImportSequence(imports, packageKeys);
             }
 
             return importLayoutStatistics;

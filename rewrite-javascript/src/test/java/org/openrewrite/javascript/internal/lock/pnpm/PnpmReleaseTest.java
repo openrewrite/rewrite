@@ -215,6 +215,69 @@ class PnpmReleaseTest {
     }
 
     /**
+     * lockfile/utils toLockfileResolution.ts (11.22.0, pnpm/pnpm#13748): a git resolution's integrity is left out;
+     * before, written back.
+     */
+    @Test
+    void dropsTheIntegrityOfAGitResolutionFrom11220() {
+        Map<String, @Nullable Object> git = obj("{'type':'git','repo':'https://github.com/a/b.git','commit':'abc'," +
+                                                "'integrity':'sha512-AAAA'}");
+        assertThat(json(LockfileUtils.toLockfileResolution("b", "1.0.0", git, REGISTRY, false, release("11.22.0"))))
+          .isEqualTo("{'type':'git','repo':'https://github.com/a/b.git','commit':'abc'}");
+        assertThat(json(LockfileUtils.toLockfileResolution("b", "1.0.0", git, REGISTRY, false, release("11.21.0"))))
+          .isEqualTo("{'type':'git','repo':'https://github.com/a/b.git','commit':'abc','integrity':'sha512-AAAA'}");
+    }
+
+    /**
+     * deps/path src/index.ts parse (11.20.0, pnpm/pnpm#13528): a registry-qualified dependency path is its named
+     * registry and version; before, a non-semver version.
+     */
+    @Test
+    void parsesARegistryQualifiedDepPathFrom11200() {
+        assertThat(DepPath.parse("is-odd@work:1.1.0(foo@1.0.0)", release("11.20.0")))
+          .isEqualTo(new DepPath.DependencyPath("is-odd", "(foo@1.0.0)", "1.1.0", null, null, "work"));
+        assertThat(DepPath.parse("is-odd@work:1.1.0(foo@1.0.0)", release("11.19.0")))
+          .isEqualTo(new DepPath.DependencyPath("is-odd", "(foo@1.0.0)", null, "work:1.1.0", null));
+        assertThat(DepPath.parse("is-odd@file:1.1.0", release("11.20.0")).getRegistryName()).isNull();
+    }
+
+    /**
+     * lockfile/utils pkgSnapshotToResolution.ts (11.20.0, pnpm/pnpm#13528): a registry-qualified package's tarball URL
+     * is its named registry's, ERR_PNPM_MISSING_NAMED_REGISTRY where none is configured.
+     */
+    @Test
+    void resolvesARegistryQualifiedPackageFromItsNamedRegistryFrom11200() {
+        PackageSnapshot snapshot = new PackageSnapshot();
+        snapshot.setResolution(obj("{'integrity':'sha512-AAAA'}"));
+        Map<String, String> registries = Collections.singletonMap("default", REGISTRY);
+        assertThatThrownBy(() -> LockfileUtils.pkgSnapshotToResolution("is-odd@work:1.1.0", snapshot, registries,
+          NpmResolver.normalizeNamedRegistries(null), release("11.20.0")))
+          .isInstanceOfSatisfying(PnpmError.class, e -> {
+              assertThat(e.getCode()).isEqualTo("ERR_PNPM_MISSING_NAMED_REGISTRY");
+              assertThat(e.getMessage()).isEqualTo("Cannot install package \"is-odd@work:1.1.0\": it was resolved " +
+                                                   "from the named registry 'work:', which is not present in the " +
+                                                   "namedRegistries setting.");
+          });
+        assertThat(json(LockfileUtils.pkgSnapshotToResolution("is-odd@work:1.1.0", snapshot, registries,
+          NpmResolver.normalizeNamedRegistries(obj("{'work':'https://npm.work.example/'}")), release("11.20.0"))))
+          .isEqualTo("{'integrity':'sha512-AAAA','tarball':'https://npm.work.example/is-odd/-/is-odd-1.1.0.tgz'}");
+    }
+
+    /**
+     * core/constants BUILTIN_NAMED_REGISTRIES (11.20.0, pnpm/pnpm#13528): npmjs is a named registry beside gh, which a
+     * configured one shadows; before, only gh.
+     */
+    @Test
+    void hasTheNpmjsNamedRegistryFrom11200() {
+        Map<String, String> builtIn = NpmResolver.normalizeNamedRegistries(null);
+        assertThat(NpmResolver.namedRegistry(builtIn, "npmjs", release("11.20.0")))
+          .isEqualTo("https://registry.npmjs.org/");
+        assertThat(NpmResolver.namedRegistry(builtIn, "npmjs", release("11.19.0"))).isNull();
+        assertThat(NpmResolver.namedRegistry(NpmResolver.normalizeNamedRegistries(
+          obj("{'npmjs':'https://proxy.example/'}")), "npmjs", release("11.19.0"))).isEqualTo("https://proxy.example/");
+    }
+
+    /**
      * lockfile/fs yamlDocuments.ts (11.1.3, pnpm/pnpm#11612): a lock with CRLF line ends reads its env document;
      * before, the document separator is not found.
      */
@@ -1129,8 +1192,9 @@ class PnpmReleaseTest {
         PackageSnapshot locked = new PackageSnapshot();
         locked.setResolution(obj("{'tarball':'" + XLSX + "','integrity':'" + XLSX_INTEGRITY + "'}"));
         lockfile.setPackages(new LinkedHashMap<>(Collections.singletonMap(depPath, locked)));
-        return UpdateLockfile.updateLockfile(graph, lockfile, Collections.singletonMap("default", REGISTRY), false,
-          release(release)).getPackages().get(depPath).getResolution();
+        return UpdateLockfile.updateLockfile(graph, lockfile, Collections.singletonMap("default", REGISTRY),
+          NpmResolver.normalizeNamedRegistries(null), false, release(release)).getPackages().get(depPath)
+          .getResolution();
     }
 
     /**
@@ -1426,7 +1490,7 @@ class PnpmReleaseTest {
         Map<String, Map<String, PreferredVersions.Selector>> allPreferred = Collections.singletonMap("foo", preferred);
         return ResolveDependencies.hoistPeers(true, allPreferred, Collections.emptyList(),
           Collections.singletonList(new java.util.AbstractMap.SimpleEntry<>("foo",
-            new ResolveDependencies.MissingPeerInfo(range, false))), release(release));
+            new ResolveDependencies.MissingPeerInfo(range, false))), null, release(release));
     }
 
     /**
@@ -1441,6 +1505,35 @@ class PnpmReleaseTest {
         assertThat(hoistFoo("^3.0.0", "11.12.0")).containsEntry("foo", "^3.0.0");
         assertThat(hoistFoo("^3.0.0", "11.11.0")).containsEntry("foo", "2.0.0");
         assertThat(hoistFoo("2.0.0", "11.11.0")).containsEntry("foo", "2.0.0");
+    }
+
+    private static Map<String, String> hoistReactFromTheRoot(ResolveDependencies.RootDep rootDep, String release) {
+        Map<String, PreferredVersions.Selector> preferred = new LinkedHashMap<>();
+        preferred.put("17.0.2", PreferredVersions.Selector.of("version"));
+        preferred.put("18.3.1", PreferredVersions.Selector.of("version"));
+        return ResolveDependencies.hoistPeers(true, Collections.singletonMap("react", preferred),
+          Collections.singletonList(rootDep),
+          Collections.singletonList(new java.util.AbstractMap.SimpleEntry<>("react",
+            new ResolveDependencies.MissingPeerInfo("*", false))), null, release(release));
+    }
+
+    /**
+     * pkg-manager/resolve-dependencies hoistPeers.ts (10.15.1, pnpm/pnpm#9919): a workspace root dependency provides a
+     * missing peer by its alias, else its package's name, as the specifier it is saved with; 10.15.0 by its alias
+     * alone, as its version (release-10.15.0-ws-peer-root-* record it).
+     */
+    @Test
+    void hoistsTheRootSpecifierByAliasOrNameFrom10151() {
+        ResolveDependencies.RootDep byAlias = new ResolveDependencies.RootDep("react", "react", "^17.0.0", "17.0.2");
+        assertThat(hoistReactFromTheRoot(byAlias, "10.15.1")).containsEntry("react", "^17.0.0");
+        assertThat(hoistReactFromTheRoot(byAlias, "10.15.0")).containsEntry("react", "17.0.2");
+        ResolveDependencies.RootDep linked = new ResolveDependencies.RootDep("react", "react", "workspace:*", "17.0.2");
+        assertThat(hoistReactFromTheRoot(linked, "10.15.1")).containsEntry("react", "workspace:*");
+        assertThat(hoistReactFromTheRoot(linked, "10.15.0")).containsEntry("react", "17.0.2");
+        ResolveDependencies.RootDep byName = new ResolveDependencies.RootDep("react17", "react", "npm:react@^17.0.0",
+          "17.0.2");
+        assertThat(hoistReactFromTheRoot(byName, "10.15.1")).containsEntry("react", "npm:react@^17.0.0");
+        assertThat(hoistReactFromTheRoot(byName, "10.15.0")).containsEntry("react", "18.3.1");
     }
 
     /**
@@ -1603,7 +1696,8 @@ class PnpmReleaseTest {
             ResolveDependencies.ExtendedWantedDependency dep = ResolveDependencies.getDepsToResolve(
               Collections.singletonList(new ResolveDependencies.WantedDependency("wrappy", "1", false, false)),
               lockfile, Collections.singletonMap("default", REGISTRY), null, false,
-              Collections.singletonMap("wrappy", "1.0.1"), preferred, release(release)).get(0);
+              Collections.singletonMap("wrappy", "1.0.1"), preferred, NpmResolver.normalizeNamedRegistries(null),
+              release(release)).get(0);
             if ("11.8.0".equals(release)) {
                 assertThat(dep.getPreferredVersion()).isEqualTo("1.0.2");
                 assertThat(dep.getInfoFromLockfile()).isNull();

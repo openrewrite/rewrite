@@ -1,0 +1,30 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      foo:
+        specifier: npm:is-positive
+        version: is-positive@3.1.0
+      is-negative:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  is-negative@1.0.0:
+    resolution: {integrity: sha512-6DINZLZfivvMLKGxL/iV/7Ihqvj6J0YV0JXZ9zPc2VYonswx455pqjM1qjd6L+ZZw37szW5o41GvbKT99k1JVw==}
+
+  is-positive@3.1.0:
+    resolution: {integrity: sha512-KnW220cEalx/+tVnMe4FMhZJXFPIVlbt7BOsGO3L+XCSFk9Oai0Cs2AnxO5JUje8mx5fjvKncZQ2nd0rEjhGOA==}
+
+snapshots:
+
+  is-negative@1.0.0: {}
+
+  is-positive@3.1.0: {}

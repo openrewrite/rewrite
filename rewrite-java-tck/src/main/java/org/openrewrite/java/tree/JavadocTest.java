@@ -285,6 +285,21 @@ class JavadocTest implements RewriteTest {
         );
     }
 
+    @Test
+    void valuelessAndEmptyUnquotedAttributes() {
+        rewriteRun(
+          java(
+            """
+              /**
+               * See <a href>here</a> and <a href=>there</a>.
+               */
+              class Test {
+              }
+              """
+          )
+        );
+    }
+
     // elements (<p></p> or <p/>).
     @Issue("https://github.com/openrewrite/rewrite/issues/1026")
     @Test

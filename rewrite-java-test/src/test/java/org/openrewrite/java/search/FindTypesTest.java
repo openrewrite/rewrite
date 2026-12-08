@@ -562,6 +562,31 @@ class FindTypesTest implements RewriteTest {
     }
 
     @Test
+    void staticMethodCalledThroughAVariableIsNoUseOfItsType() {
+        rewriteRun(
+          java(
+            """
+              import a.A1;
+              class B {
+                  void test(A1 a1) {
+                      a1.stat();
+                  }
+              }
+              """,
+            """
+              import a.A1;
+              class B {
+                  void test(/*~~>*/A1 a1) {
+                      a1.stat();
+                  }
+              }
+              """
+          ),
+          java(a1)
+        );
+    }
+
+    @Test
     void variableNamedLikeItsType() {
         // `A1.CONST` resolves to the obscuring variable, not the type; the declarator name is matched by the
         // separate `visitIdentifier` path

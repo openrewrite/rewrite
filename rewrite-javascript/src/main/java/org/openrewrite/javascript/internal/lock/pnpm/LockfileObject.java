@@ -92,4 +92,23 @@ final class LockfileObject {
     Object getTime() {
         return rest.get("time");
     }
+
+    /**
+     * ramda's {@code clone}: a deep copy.
+     */
+    LockfileObject copy() {
+        LockfileObject copy = new LockfileObject();
+        for (Map.Entry<String, ProjectSnapshot> importer : importers.entrySet()) {
+            copy.importers.put(importer.getKey(), importer.getValue().copy());
+        }
+        if (packages != null) {
+            Map<String, PackageSnapshot> packagesCopy = new LinkedHashMap<>();
+            for (Map.Entry<String, PackageSnapshot> snapshot : packages.entrySet()) {
+                packagesCopy.put(snapshot.getKey(), snapshot.getValue().deepCopy());
+            }
+            copy.packages = packagesCopy;
+        }
+        copy.rest = ReadPackageHook.deepCopy(rest);
+        return copy;
+    }
 }

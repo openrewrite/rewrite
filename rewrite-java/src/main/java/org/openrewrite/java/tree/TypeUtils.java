@@ -108,6 +108,34 @@ public class TypeUtils {
         return fqn.replace('$', '.');
     }
 
+    /**
+     * The name as C# source writes it. A .NET generic type's name ends in its arity, as in
+     * {@code System.Collections.Generic.List`1}, and so do the names of the generic types it is nested in. This leaves
+     * those out, so {@code N.Outer`1$Inner`2} becomes {@code N.Outer$Inner}. A JVM name has no arity and comes back as
+     * it is.
+     */
+    public static String withoutArity(String name) {
+        if (name.indexOf('`') < 0) {
+            return name;
+        }
+        StringBuilder source = new StringBuilder(name.length());
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            int end = i + 1;
+            if (c == '`') {
+                while (end < name.length() && Character.isDigit(name.charAt(end))) {
+                    end++;
+                }
+            }
+            if (end > i + 1 && (end == name.length() || name.charAt(end) == '.' || name.charAt(end) == '$')) {
+                i = end - 1;
+            } else {
+                source.append(c);
+            }
+        }
+        return source.toString();
+    }
+
     public static boolean fullyQualifiedNamesAreEqual(@Nullable String fqn1, @Nullable String fqn2) {
         if (fqn1 != null && fqn2 != null) {
             if (fqn1.equals(fqn2)) {

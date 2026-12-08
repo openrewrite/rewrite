@@ -150,7 +150,8 @@ final class PackageRequester {
                                    RequestPackageOptions options) {
         if (!npmResolver.getRelease().atLeast(11, 0, 0) &&
             Pnpm10Profile.unsupportedSpecifier(wantedDependency.getBareSpecifier())) {
-            throw new CannotKnow(Pnpm10Profile.reason("dependency protocol " + wantedDependency.getBareSpecifier()));
+            throw new CannotKnow(Pnpm10Profile.reason(npmResolver.getRelease(),
+                    "dependency protocol " + wantedDependency.getBareSpecifier()));
         }
         ResolveDependencies.InfoFromLockfile currentPkg = options.currentPkg;
         Map<String, @Nullable Object> resolution = currentPkg == null ? null : currentPkg.getResolution();
@@ -501,6 +502,19 @@ final class PackageRequester {
         result.resolution.put("directory", dependencyPath);
         result.resolution.put("type", "directory");
         return result;
+    }
+
+    /**
+     * The package.json of a local directory the inputs hold, null where they hold none; {@code isFile} where they
+     * hold a file at the path itself, a tarball, which has no package.json to read.
+     */
+    @Nullable
+    Map<String, @Nullable Object> readLocalManifest(String dir) {
+        return readManifest(dir);
+    }
+
+    boolean isFile(String path) {
+        return files.containsKey(path);
     }
 
     private @Nullable Map<String, @Nullable Object> readManifest(String dir) {

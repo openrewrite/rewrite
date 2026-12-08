@@ -504,6 +504,84 @@ describe("InstallRecipes", () => {
             }, {unsafeCleanup: true});
         });
 
+        test("a retry after activate fails partway attributes every recipe once", async () => {
+            await withDir(async (dir) => {
+                // given
+                const recipeModulePath = path.join(dir.path, "flaky-recipe.js");
+                fs.writeFileSync(recipeModulePath, `
+                    let calls = 0;
+                    function recipe(name) {
+                        return class {
+                            async descriptor() {
+                                return { name, displayName: name, description: "" };
+                            }
+                        };
+                    }
+                    module.exports = {
+                        activate: async function(marketplace) {
+                            await marketplace.install(recipe("flaky.first"), [{displayName: "Flaky"}]);
+                            if (calls++ === 0) {
+                                throw new Error("second recipe failed to load");
+                            }
+                            await marketplace.install(recipe("flaky.second"), [{displayName: "Flaky"}]);
+                        }
+                    };
+                `);
+
+                const installDir = path.join(dir.path, "recipes");
+                const marketplace = new RecipeMarketplace();
+                const recipeOrigin = new Map<string, string>();
+                const handler = captureHandler(installDir, marketplace, recipeOrigin);
+                await expect(handler({recipes: recipeModulePath} as any)).rejects.toThrow("second recipe failed to load");
+                const afterFailure = marketplace.allRecipes().map(r => r.name);
+
+                // when
+                const response = await handler({recipes: recipeModulePath} as any);
+
+                // then
+                expect(afterFailure).toEqual([]);
+                expect(response.recipesInstalled).toBe(2);
+                expect(marketplace.allRecipes().map(r => r.name).sort()).toEqual(["flaky.first", "flaky.second"]);
+                expect(recipeOrigin.get("flaky.first")).toBe(recipeModulePath);
+                expect(recipeOrigin.get("flaky.second")).toBe(recipeModulePath);
+            }, {unsafeCleanup: true});
+        });
+
+        test("installing the same module twice keeps one entry per recipe", async () => {
+            await withDir(async (dir) => {
+                // given
+                const recipeModulePath = path.join(dir.path, "twice-recipe.js");
+                fs.writeFileSync(recipeModulePath, `
+                    module.exports = {
+                        activate: async function(marketplace) {
+                            await marketplace.install(
+                                class TwiceRecipe {
+                                    async descriptor() {
+                                        return { name: "twice.recipe", displayName: "Twice", description: "" };
+                                    }
+                                },
+                                [{displayName: "Twice"}]
+                            );
+                        }
+                    };
+                `);
+
+                const installDir = path.join(dir.path, "recipes");
+                const marketplace = new RecipeMarketplace();
+                const recipeOrigin = new Map<string, string>();
+                const handler = captureHandler(installDir, marketplace, recipeOrigin);
+                await handler({recipes: recipeModulePath} as any);
+
+                // when
+                const response = await handler({recipes: recipeModulePath} as any);
+
+                // then
+                expect(response.recipesInstalled).toBe(0);
+                expect(marketplace.allRecipes().map(r => r.name)).toEqual(["twice.recipe"]);
+                expect(recipeOrigin.get("twice.recipe")).toBe(recipeModulePath);
+            }, {unsafeCleanup: true});
+        });
+
         test("attributes npm-installed recipes to their package", async () => {
             await withDir(async (dir) => {
                 const installDir = path.join(dir.path, "recipes");

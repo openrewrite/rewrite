@@ -23,10 +23,13 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -69,6 +72,70 @@ final class DepPath {
 
         @Nullable
         String patchHash;
+
+        /**
+         * The named registry of a registry-qualified dependency path ({@code name@registryName:version}), whose
+         * {@code version} is then the semver after it.
+         */
+        @Nullable
+        String registryName;
+
+        DependencyPath(@Nullable String name, @Nullable String peerDepGraphHash, @Nullable String version,
+                       @Nullable String nonSemverVersion, @Nullable String patchHash) {
+            this(name, peerDepGraphHash, version, nonSemverVersion, patchHash, null);
+        }
+
+        DependencyPath(@Nullable String name, @Nullable String peerDepGraphHash, @Nullable String version,
+                       @Nullable String nonSemverVersion, @Nullable String patchHash, @Nullable String registryName) {
+            this.name = name;
+            this.peerDepGraphHash = peerDepGraphHash;
+            this.version = version;
+            this.nonSemverVersion = nonSemverVersion;
+            this.patchHash = patchHash;
+            this.registryName = registryName;
+        }
+    }
+
+    /**
+     * {@code RESERVED_VERSION_PREFIXES} (11.20.0): the version-slot prefixes a named registry may not be called.
+     */
+    static final Set<String> RESERVED_VERSION_PREFIXES = new HashSet<>(Arrays.asList("bitbucket", "catalog", "custom",
+            "file", "git", "github", "gitlab", "http", "https", "jsr", "link", "npm", "runtime", "ssh", "workspace"));
+
+    // /^[A-Z][\w.-]*$/i, which folds no character beyond ASCII into these classes
+    private static final Pattern REGISTRY_NAME_RE = Pattern.compile("[A-Za-z][A-Za-z0-9_.-]*");
+
+    /**
+     * {@code isWellFormedRegistryName} (11.20.0).
+     */
+    static boolean isWellFormedRegistryName(String name) {
+        return REGISTRY_NAME_RE.matcher(name).matches();
+    }
+
+    /**
+     * {@code parseRegistryQualifiedVersion} (11.20.0): the named registry and semver of a version slot
+     * {@code registryName:version}, null for every other form.
+     */
+    static @Nullable RegistryQualifiedVersion parseRegistryQualifiedVersion(String version) {
+        int colonIndex = version.indexOf(':');
+        if (colonIndex < 1) {
+            return null;
+        }
+        String registryName = version.substring(0, colonIndex);
+        if (RESERVED_VERSION_PREFIXES.contains(registryName) || !isWellFormedRegistryName(registryName)) {
+            return null;
+        }
+        String qualifiedVersion = version.substring(colonIndex + 1);
+        if (NodeSemver.valid(qualifiedVersion, NodeSemver.Options.DEFAULT) == null) {
+            return null;
+        }
+        return new RegistryQualifiedVersion(registryName, qualifiedVersion);
+    }
+
+    @Value
+    static class RegistryQualifiedVersion {
+        String registryName;
+        String version;
     }
 
     /**
@@ -180,6 +247,15 @@ final class DepPath {
     }
 
     static DependencyPath parse(@Nullable Object dependencyPath) {
+        return parse(dependencyPath, PnpmRelease.PORTED);
+    }
+
+    /**
+     * {@link #parse(Object)} as {@code release} parses: from 11.20.0 a registry-qualified version slot is the named
+     * registry and its semver ({@link PnpmRelease#keysANamedRegistryPackageByItsRegistry}); before, a non-semver
+     * version.
+     */
+    static DependencyPath parse(@Nullable Object dependencyPath, PnpmRelease release) {
         if (!(dependencyPath instanceof String)) {
             throw new IllegalArgumentException("TypeError: Expected `dependencyPath` to be of type `string`, got `" +
                                                (dependencyPath == null ? "null" : Js.typeOf(dependencyPath)) + "`");
@@ -213,6 +289,11 @@ final class DepPath {
             if (NodeSemver.valid(version, NodeSemver.Options.DEFAULT) != null) {
                 return new DependencyPath(name, peerDepGraphHash, version, null, patchHash);
             }
+            RegistryQualifiedVersion registryQualified = parseRegistryQualifiedVersion(version);
+            if (registryQualified != null && release.keysANamedRegistryPackageByItsRegistry()) {
+                return new DependencyPath(name, peerDepGraphHash, registryQualified.getVersion(), null, patchHash,
+                        registryQualified.getRegistryName());
+            }
             return new DependencyPath(name, peerDepGraphHash, null, version, patchHash);
         }
         return new DependencyPath(null, null, null, null, null);
@@ -245,7 +326,7 @@ final class DepPath {
         return depPath.replaceFirst(":", "+");
     }
 
-    static String createPeerDepGraphHash(List<PeerId> peerIds, int maxLength) {
+    static String createPeerDepGraphHash(List<PeerId> peerIds, int maxLength, PnpmRelease release) {
         List<String> ids = new ArrayList<>();
         for (PeerId peerId : peerIds) {
             if (peerId.getDepPath() == null) {
@@ -259,7 +340,7 @@ final class DepPath {
         Collections.sort(ids);
         String dirName = String.join(")(", ids);
         if (dirName.length() > maxLength) {
-            dirName = createShortHash(dirName);
+            dirName = release.hashesWithSha256() ? createShortHash(dirName) : createBase32Hash(dirName);
         }
         return "(" + dirName + ")";
     }
@@ -273,6 +354,30 @@ final class DepPath {
      */
     static String createShortHash(String input) {
         return createHexHash(input).substring(0, 32);
+    }
+
+    /**
+     * pnpm 9's @pnpm/crypto.base32-hash {@code createBase32Hash}: the md5 of the UTF-8 text in rfc4648 base32, its
+     * padding dropped, lowercased.
+     */
+    static String createBase32Hash(String input) {
+        byte[] digest = ObjectHasher.digest("MD5", input);
+        String alphabet = "abcdefghijklmnopqrstuvwxyz234567";
+        StringBuilder out = new StringBuilder();
+        int buffer = 0;
+        int bits = 0;
+        for (byte b : digest) {
+            buffer = buffer << 8 | b & 0xFF;
+            bits += 8;
+            while (bits >= 5) {
+                out.append(alphabet.charAt(buffer >>> bits - 5 & 31));
+                bits -= 5;
+            }
+        }
+        if (bits > 0) {
+            out.append(alphabet.charAt(buffer << 5 - bits & 31));
+        }
+        return out.toString();
     }
 
     static String createHexHash(String input) {

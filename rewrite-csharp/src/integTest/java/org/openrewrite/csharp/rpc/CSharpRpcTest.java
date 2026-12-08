@@ -1017,6 +1017,31 @@ class CSharpRpcTest implements RewriteTest {
     }
 
     @Test
+    void parseExtensionBlock() {
+        rewriteRun(csharp(
+          """
+            using System.Collections.Generic;
+            namespace App
+            {
+                public static class Extensions
+                {
+                    extension(string text)
+                    {
+                        public bool IsBlank => text.Trim().Length == 0;
+                        public string Twice() => text + text;
+                    }
+
+                    extension<T>( IEnumerable<T> items ) where T : class
+                    {
+                        public static T? None => null;
+                    }
+                }
+            }
+            """
+        ));
+    }
+
+    @Test
     void parseForEachVariable() {
         rewriteRun(csharp(
           """

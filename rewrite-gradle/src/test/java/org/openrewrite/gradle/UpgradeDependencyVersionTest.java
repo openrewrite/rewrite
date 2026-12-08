@@ -42,8 +42,6 @@ import org.openrewrite.text.PlainTextParser;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.Optional;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.InstanceOfAssertFactories.list;
@@ -1683,26 +1681,21 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                 implementation 'com.google.guava:guava:29.0-jre'
               }
               """,
-            spec -> spec.after(after -> {
-                Matcher versionMatcher = Pattern.compile("implementation 'com\\.google\\.guava:guava:(.*?)'").matcher(after);
-                assertThat(versionMatcher.find()).isTrue();
-                String version = versionMatcher.group(1);
-                assertThat(version).isNotEqualTo("29.0-jre");
+            spec -> spec.after(after -> assertThat(after)
+              .startsWith("""
+                plugins {
+                  id 'java-library'
+                }
 
-                return """
-                  plugins {
-                    id 'java-library'
-                  }
+                repositories {
+                  mavenCentral()
+                }
 
-                  repositories {
-                    mavenCentral()
-                  }
-
-                  dependencies {
-                    implementation 'com.google.guava:guava:%s'
-                  }
-                  """.formatted(version);
-            })
+                dependencies {
+                  implementation 'com.google.guava:guava:""")
+              .doesNotContain("guava:29.0-jre'")
+              .containsPattern("implementation 'com\\.google\\.guava:guava:[^']+'\n}\n?$")
+              .actual())
           )
         );
     }

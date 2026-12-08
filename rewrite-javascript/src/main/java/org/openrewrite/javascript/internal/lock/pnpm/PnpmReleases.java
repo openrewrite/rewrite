@@ -35,9 +35,10 @@ import java.util.List;
 public final class PnpmReleases {
 
     /**
-     * The releases the engine reproduces, a node-semver range. The pnpm 10 releases have a bounded profile ({@link
-     * Pnpm10Profile}); inputs outside it remain cannot-know. Recorded outcomes are replayed as each release ({@code
-     * PnpmScenarioTest} with {@code REWRITE_LOCK_EVERY_RELEASE}), with an explicit refusal outside that profile.
+     * The releases the engine reproduces, a node-semver range. The pnpm 9 and 10 releases have a bounded profile
+     * ({@link Pnpm10Profile}); inputs outside it remain cannot-know. Recorded outcomes are replayed as each release
+     * ({@code PnpmScenarioTest} with {@code REWRITE_LOCK_EVERY_RELEASE}), with an explicit refusal outside that
+     * profile.
      * Differences from 11.2.2 in supported paths are questions of {@link PnpmRelease}. A pnpm 10 release without native
      * recordings of its own differs from a recorded one by no lock-relevant upstream change outside the inputs it
      * refuses, and its recordings test it ({@code Pnpm10Test}): 10.2.1 by 10.3.0's, 10.4.0 by 10.4.1's, 10.5.1 by
@@ -45,10 +46,12 @@ public final class PnpmReleases {
      * 10.12.3 by 10.12.1's, 10.13.0 to 10.13.1 by 10.12.4's, 10.16.0 to 10.18.2 by 10.17.0's, 10.18.3 to 10.19.0 by
      * 10.20.0's, 10.21.0 to 10.25.0 by 10.24.0's, 10.26.0 and 10.26.2 by 10.26.1's, 10.27.0 by 10.28.0's, 10.29.2 to
      * 10.30.1 by 10.29.3's, 10.30.2 by 10.30.3's, 10.33.1 to 10.33.3 by 10.33.0's, 10.34.3 by 10.34.4's, 10.34.5 to
-     * 10.34.8 by 10.34.9's.
+     * 10.34.8 by 10.34.9's. A pnpm 9 release likewise ({@code Pnpm9Test}): 9.0.1 to 9.0.3 by 9.0.0's, 9.0.5 by 9.0.6's,
+     * 9.3.0 by 9.4.0's, 9.7.0 by 9.7.1's, 9.9.0 and 9.11.0 by 9.10.0's, 9.12.1 to 9.12.2 by 9.12.0's, 9.13.0 by
+     * 9.12.3's, 9.13.2 to 9.14.4 by 9.15.0's, 9.15.1 to 9.15.8 by 9.15.9's.
      */
-    public static final String PROVEN = "10.0.0 - 10.14.0 || 10.15.1 - 10.28.2 || 10.29.2 - 10.30.3 || " +
-                                        "10.32.0 - 10.33.4 || 10.34.1 || 10.34.3 - 10.34.9 || 11.0.3 - 11.16.0";
+    public static final String PROVEN = "9.0.0 - 9.13.0 || 9.13.2 - 9.15.9 || 10.0.0 - 10.28.2 || 10.29.2 - 10.30.3 || " +
+                                        "10.32.0 - 10.33.4 || 10.34.1 || 10.34.3 - 10.34.9 || 11.0.3 - 11.22.0";
 
     private static final List<String> ALL = load();
 
@@ -106,6 +109,14 @@ public final class PnpmReleases {
             throw new CannotKnow("what pnpm " + version + " writes, since the engine reproduces pnpm " +
                                  ranges(proven()));
         }
+        return writes(version);
+    }
+
+    /**
+     * The release {@code version} names, or the releases a range names, whether the engine reproduces them or not;
+     * asked only what they write beside the lock, which the recipes' recordings of those writes vouch for.
+     */
+    public static PnpmRelease writes(String version) {
         String exact = NodeSemver.valid(version, NodeSemver.Options.DEFAULT);
         if (exact != null) {
             return PnpmRelease.of(exact);

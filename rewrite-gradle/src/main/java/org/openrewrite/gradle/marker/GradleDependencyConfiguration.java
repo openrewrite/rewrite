@@ -313,7 +313,7 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
                         // Since we do not support all possible repositories, fall back on leaving the original resolved dependency in place
                         if (gaToOriginalDirectResolved == null) {
                             gaToOriginalDirectResolved = directResolved.stream()
-                                    .collect(toMap(it -> it.getGav().asGroupArtifact(), it -> it, GradleDependencyConfiguration::newer));
+                                    .collect(toMap(it -> it.getGav().asGroupArtifact(), it -> it, GradleDependencyConfiguration::newer, LinkedHashMap::new));
                         }
                         // If a new dependency was added but could not be resolved there may be no pre-existing resolved dependency available
                         // Add a synthetic resolved dependency so that if a

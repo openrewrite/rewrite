@@ -732,6 +732,17 @@ public class CSharpSender extends CSharpVisitor<RpcSendQueue> {
     }
 
     @Override
+    public J visitExtensionBlockDeclaration(Cs.ExtensionBlockDeclaration extensionBlockDeclaration, RpcSendQueue q) {
+        q.getAndSendList(extensionBlockDeclaration, Cs.ExtensionBlockDeclaration::getAttributeLists, Tree::getId, el -> visit(el, q));
+        q.getAndSendList(extensionBlockDeclaration, Cs.ExtensionBlockDeclaration::getModifiers, Tree::getId, el -> visit(el, q));
+        q.getAndSend(extensionBlockDeclaration, Cs.ExtensionBlockDeclaration::getExtensionKeyword, el -> visit(el, q));
+        q.getAndSend(extensionBlockDeclaration, e -> e.getPadding().getTypeParameters(), el -> visitContainer(el, q));
+        q.getAndSend(extensionBlockDeclaration, e -> e.getPadding().getParameters(), el -> visitContainer(el, q));
+        q.getAndSend(extensionBlockDeclaration, Cs.ExtensionBlockDeclaration::getBody, el -> visit(el, q));
+        return extensionBlockDeclaration;
+    }
+
+    @Override
     public J visitConversionOperatorDeclaration(Cs.ConversionOperatorDeclaration conversionOperatorDeclaration, RpcSendQueue q) {
         q.getAndSendList(conversionOperatorDeclaration, Cs.ConversionOperatorDeclaration::getModifiers, Tree::getId, el -> visit(el, q));
         q.getAndSend(conversionOperatorDeclaration, c -> c.getPadding().getKind(), el -> visitLeftPadded(el, q));

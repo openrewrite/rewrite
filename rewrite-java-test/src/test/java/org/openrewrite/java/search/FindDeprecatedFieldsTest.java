@@ -15,6 +15,7 @@
  */
 package org.openrewrite.java.search;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.java.JavaParser;
@@ -65,64 +66,141 @@ class FindDeprecatedFieldsTest implements RewriteTest {
     }
 
     @Test
-    void ignoreDeprecationsInDeprecatedMethod() {
-        rewriteRun(
-          spec -> spec.recipe(new FindDeprecatedFields("org.old.types..*", null, true)),
-          java(
-            """
-              import org.old.types.D;
-              class Test {
-                  @Deprecated
-                  void test(int n) {
-                      System.out.println(D.FIELD);
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void ignoreDeprecationsInDeprecatedClass() {
-        rewriteRun(
-          spec -> spec.recipe(new FindDeprecatedFields("org.old.types..*", null, true)),
-          java(
-            """
-              import org.old.types.D;
-
-              @Deprecated
-              class Test {
-                  void test(int n) {
-                      System.out.println(D.FIELD);
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void deprecatedLocalDoesNotMarkSameNamedLocalInSiblingBlock() {
+    void readingDeprecatedFieldOfSameClass() {
         rewriteRun(
           spec -> spec.recipe(new FindDeprecatedFields(null, null, null)),
           java(
             """
               class Test {
-                  void test(boolean b) {
-                      if (b) { @Deprecated String s = "a"; System.out.println(s); }
-                      else { String s = "b"; System.out.println(s); }
+                  @Deprecated
+                  static int OLD = 1;
+
+                  int value() {
+                      return OLD;
                   }
               }
               """,
             """
               class Test {
-                  void test(boolean b) {
-                      if (b) { @Deprecated String /*~~>*/s = "a"; System.out.println(/*~~>*/s); }
-                      else { String s = "b"; System.out.println(s); }
+                  @Deprecated
+                  static int OLD = 1;
+
+                  int value() {
+                      return /*~~>*/OLD;
                   }
               }
               """
           )
         );
+    }
+
+    @Nested
+    class NoChange {
+
+        @Test
+        void ignoreDeprecationsInDeprecatedMethod() {
+            rewriteRun(
+              spec -> spec.recipe(new FindDeprecatedFields("org.old.types..*", null, true)),
+              java(
+                """
+                  import org.old.types.D;
+                  class Test {
+                      @Deprecated
+                      void test(int n) {
+                          System.out.println(D.FIELD);
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void ignoreDeprecationsInDeprecatedClass() {
+            rewriteRun(
+              spec -> spec.recipe(new FindDeprecatedFields("org.old.types..*", null, true)),
+              java(
+                """
+                  import org.old.types.D;
+
+                  @Deprecated
+                  class Test {
+                      void test(int n) {
+                          System.out.println(D.FIELD);
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void deprecatedLocalVariablesAndParametersAreNotUses() {
+            rewriteRun(
+              spec -> spec.recipe(new FindDeprecatedFields(null, null, null)),
+              java(
+                """
+                  class Test {
+                      void test(boolean b, @Deprecated int n) {
+                          if (b) { @Deprecated String s = "a"; System.out.println(s + n); }
+                          else { String s = "b"; System.out.println(s); }
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void declarationOfDeprecatedFieldIsNotAUse() {
+            rewriteRun(
+              spec -> spec.recipe(new FindDeprecatedFields(null, null, null)),
+              java(
+                """
+                  class Test {
+                      @Deprecated
+                      static int OLD = 1;
+                  }
+                  """
+              ),
+              java(
+                """
+                  enum Color {
+                      @Deprecated
+                      GREY,
+                      GRAY
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void ignoreDeprecationsInDeprecatedFieldAndEnumConstant() {
+            rewriteRun(
+              spec -> spec.recipe(new FindDeprecatedFields("org.old.types..*", null, true)),
+              java(
+                """
+                  import org.old.types.D;
+                  class Test {
+                      @Deprecated
+                      static final String FIELD = D.FIELD;
+                  }
+                  """
+              ),
+              java(
+                """
+                  import org.old.types.D;
+                  enum Color {
+                      @Deprecated
+                      GREY(D.FIELD);
+
+                      Color(String s) {
+                      }
+                  }
+                  """
+              )
+            );
+        }
     }
 }

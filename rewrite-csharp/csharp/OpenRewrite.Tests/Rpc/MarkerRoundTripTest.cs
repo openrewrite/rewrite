@@ -208,6 +208,7 @@ public class MarkerRoundTripTest : RpcRewriteTest
         if (type == typeof(long)) return 7L;
         if (type == typeof(Space)) return Space.SingleSpace;
         if (type == typeof(Marker)) return new SearchResult(Guid.NewGuid(), "sample");
+        if (typeof(JavaType).IsAssignableFrom(type)) return SampleType(type);
         if (type.IsEnum) return Enum.GetValues(type).Cast<object>().Last();
         if (type.IsGenericType && type.GetGenericArguments() is [var element] &&
             type.IsAssignableFrom(typeof(List<>).MakeGenericType(element)))
@@ -233,6 +234,21 @@ public class MarkerRoundTripTest : RpcRewriteTest
             return sample;
         }
         throw new InvalidOperationException($"No sample value for {type}; teach this test one");
+    }
+
+    /// <summary>
+    /// A method of a class, which Java receives through its type codec rather than as a plain value.
+    /// </summary>
+    private static JavaType SampleType(Type type)
+    {
+        // Java has no null lists in a type, so the lists are empty rather than null to come back the same.
+        var declaring = new JavaType.Class(1, JavaType.FullyQualified.FullyQualifiedKind.Class, "Sample.Money",
+            [], null, null, [], [], [], []);
+        var method = new JavaType.Method(declaring, "op_Addition", 9, declaring, ["a", "b"],
+            [declaring, declaring], [], [], [], []);
+        return type.IsInstanceOfType(method) ? method :
+            type.IsInstanceOfType(declaring) ? declaring :
+            throw new InvalidOperationException($"No sample value for {type}; teach this test one");
     }
 
     private static void Compare(object? sent, object? back, string path, List<string> differences)

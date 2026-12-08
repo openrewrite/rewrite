@@ -27,8 +27,16 @@ import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Space;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.ruby.RubyIsoVisitor;
+import org.openrewrite.ruby.marker.BracketCall;
+import org.openrewrite.ruby.marker.Colon2;
+import org.openrewrite.ruby.marker.SafeNavigation;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.ruby.Assertions.ruby;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
@@ -313,6 +321,188 @@ public class MethodInvocationTest implements RewriteTest {
             """
               foo(1, 2) { |x| x }
               """
+          )
+        );
+    }
+
+    @Test
+    void shorthandKeywordArguments() {
+        rewriteRun(
+          ruby(
+            """
+              café = 1
+              consume(
+                session:, # omitted value
+                Object:,
+                café:,
+              )
+              consume(session: session)
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                List<Expression> values = new ArrayList<>();
+                new RubyIsoVisitor<List<Expression>>() {
+                    @Override
+                    public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue pair, List<Expression> found) {
+                        found.add(pair.getValue());
+                        return super.visitKeyValue(pair, found);
+                    }
+                }.visit(cu, values);
+                assertThat(values).hasSize(4).allSatisfy(value ->
+                  assertThat(value).isInstanceOf(J.Identifier.class));
+                assertThat(((J.Identifier) values.getFirst()).getSimpleName())
+                  .isEqualTo(((J.Identifier) values.getLast()).getSimpleName());
+            })
+          )
+        );
+    }
+
+    @Test
+    void renamedImplicitValueExpands() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
+                  Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
+                  return pair.withValue(((J.Identifier) pair.getValue()).withSimpleName("current_session")
+                    .withPrefix(Space.SINGLE_SPACE));
+              }
+          })),
+          ruby(
+            """
+              consume(session:)
+              """,
+            """
+              consume(session: current_session)
+              """
+          )
+        );
+    }
+
+    @Test
+    void renamingKeyAndValueKeepsShorthand() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
+                  Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
+                  Rb.Symbol key = (Rb.Symbol) pair.getKey();
+                  J.Identifier value = (J.Identifier) pair.getValue();
+                  return pair.withKey(key.withName(((J.Identifier) key.getName()).withSimpleName("current_session")))
+                    .withValue(value.withSimpleName("current_session"));
+              }
+          })),
+          ruby(
+            """
+              consume(session:)
+              """,
+            """
+              consume(current_session:)
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "box[1] { |amount| amount * 2 }",
+      "box[1, &block]",
+      "box[] {}",
+      "box[1, 2,] { |x| x }",
+      "box = obj; box [1] { |x| x }",
+      "box.[]=(1, 2)"
+    })
+    void bracketCalls(String source) {
+        rewriteRun(
+          ruby(source + "\n")
+        );
+    }
+
+    @Test
+    void editBracketCallArgumentsAndBlocks() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+                  return m.getSimpleName().equals("old_api") ? m.withName(m.getName().withSimpleName("new_api")) : m;
+              }
+          })),
+          ruby(
+            """
+              box[old_api()] { |item| old_api(item) }
+              box.[]=(old_api(), 1) { old_api() }
+              """,
+            """
+              box[new_api()] { |item| new_api(item) }
+              box.[]=(new_api(), 1) { new_api() }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"&.", "::"})
+    void explicitSelectorAddedByRecipeIsNotHidden(String selector) {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+                  if (!m.getSimpleName().equals("[]")) {
+                      return m;
+                  }
+                  if (selector.equals("&.")) {
+                      return m.getMarkers().findFirst(SafeNavigation.class).isPresent() ? m :
+                        m.withMarkers(m.getMarkers().add(new SafeNavigation(randomId())));
+                  }
+                  return m.getMarkers().findFirst(Colon2.class).isPresent() ? m :
+                    m.withMarkers(m.getMarkers().add(new Colon2(randomId())));
+              }
+          })),
+          ruby(
+            """
+              box[1] { |item| item }
+              """,
+            """
+              box%s[](1) { |item| item }
+              """.formatted(selector)
+          )
+        );
+    }
+
+    @Test
+    void renamedBracketCallPrintsMethodName() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public J.MethodInvocation visitMethodInvocation(J.MethodInvocation call, ExecutionContext ctx) {
+                  J.MethodInvocation m = super.visitMethodInvocation(call, ctx);
+                  return m.getSimpleName().equals("[]") ? m.withName(m.getName().withSimpleName("fetch")) : m;
+              }
+          })),
+          ruby(
+            """
+              box[1] { |item| item }
+              """,
+            """
+              box.fetch(1) { |item| item }
+              """
+          )
+        );
+    }
+
+    @Test
+    void bracketCallRetainsItsBlock() {
+        rewriteRun(
+          ruby(
+            """
+              box[1] { |item| item }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.MethodInvocation call = (J.MethodInvocation) cu.getStatements().getFirst();
+                assertThat(call.getMarkers().findFirst(BracketCall.class)).isPresent();
+                assertThat(call.getArguments().getLast()).isInstanceOf(Rb.Block.class);
+            })
           )
         );
     }

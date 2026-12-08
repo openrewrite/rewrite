@@ -48,12 +48,19 @@ final class UpdateLockfile {
     static LockfileObject updateLockfile(Map<String, DependenciesGraphNode> dependenciesGraph,
                                          LockfileObject lockfile, Map<String, String> registries,
                                          boolean lockfileIncludeTarballUrl) {
-        return updateLockfile(dependenciesGraph, lockfile, registries, lockfileIncludeTarballUrl, PnpmRelease.PORTED);
+        return updateLockfile(dependenciesGraph, lockfile, registries,
+                NpmResolver.normalizeNamedRegistries(null), lockfileIncludeTarballUrl, PnpmRelease.PORTED);
     }
 
+    /**
+     * {@link #updateLockfile(Map, LockfileObject, Map, boolean)} as {@code release} updates it: from 11.20.0 a
+     * registry-qualified dependency path's tarball is canonical for its named registry, and its snapshot has no
+     * {@code version} ({@link PnpmRelease#keysANamedRegistryPackageByItsRegistry}).
+     */
     static LockfileObject updateLockfile(Map<String, DependenciesGraphNode> dependenciesGraph,
                                          LockfileObject lockfile, Map<String, String> registries,
-                                         boolean lockfileIncludeTarballUrl, PnpmRelease release) {
+                                         Map<String, String> namedRegistries, boolean lockfileIncludeTarballUrl,
+                                         PnpmRelease release) {
         if (lockfile.getPackages() == null) {
             lockfile.setPackages(new LinkedHashMap<>());
         }
@@ -67,16 +74,21 @@ final class UpdateLockfile {
                                    peer != null && Boolean.TRUE.equals(peer.getOptional());
                 (optional ? updatedOptionalDeps : updatedDeps).put(child.getKey(), child.getValue());
             }
-            String registry = DepPath.getRegistryByPackageName(registries, depNode.getResolvedPackage().getName());
+            String registryName = DepPath.parse(entry.getKey(), release).getRegistryName();
+            String namedRegistry = registryName == null ? null :
+                    NpmResolver.namedRegistry(namedRegistries, registryName, release);
+            String registry = namedRegistry != null ? namedRegistry :
+                    DepPath.getRegistryByPackageName(registries, depNode.getResolvedPackage().getName());
             lockfile.getPackages().put(entry.getKey(), toLockfileDependency(depNode, entry.getKey(),
-                    lockfile.getPackages().get(entry.getKey()), registry, updatedDeps, updatedOptionalDeps,
-                    dependenciesGraph, lockfileIncludeTarballUrl, release));
+                    lockfile.getPackages().get(entry.getKey()), registry, registryName, updatedDeps,
+                    updatedOptionalDeps, dependenciesGraph, lockfileIncludeTarballUrl, release));
         }
         return pruneSharedLockfile(lockfile, dependenciesGraph);
     }
 
     private static PackageSnapshot toLockfileDependency(DependenciesGraphNode pkg, String depPath,
                                                         @Nullable PackageSnapshot prevSnapshot, String registry,
+                                                        @Nullable String registryName,
                                                         Map<String, String> updatedDeps,
                                                         Map<String, String> updatedOptionalDeps,
                                                         Map<String, DependenciesGraphNode> depGraph,
@@ -99,7 +111,7 @@ final class UpdateLockfile {
         Map<String, @Nullable String> newResolvedOptionalDeps = updateResolvedDeps(updatedOptionalDeps, depGraph);
         PackageSnapshot result = new PackageSnapshot();
         result.setResolution(lockfileResolution);
-        if (depPath.contains(":") && Js.truthy(resolved.getVersion()) &&
+        if (depPath.contains(":") && registryName == null && Js.truthy(resolved.getVersion()) &&
             !"directory".equals(lockfileResolution.get("type"))) {
             result.setVersion(resolved.getVersion());
         }
@@ -161,13 +173,20 @@ final class UpdateLockfile {
         }
         Object bundled = info.get("bundledDependencies");
         Object bundle = info.get("bundleDependencies");
-        if (bundled instanceof List || Boolean.TRUE.equals(bundled)) {
+        if (bundled instanceof List && keepsBundledDependencies((List<?>) bundled, release) ||
+            Boolean.TRUE.equals(bundled)) {
             result.setBundledDependencies(bundled);
-        } else if (bundle instanceof List || Boolean.TRUE.equals(bundle)) {
+        } else if (bundle instanceof List && keepsBundledDependencies((List<?>) bundle, release) ||
+                   Boolean.TRUE.equals(bundle)) {
             result.setBundledDependencies(bundle);
         }
         if (Js.truthy(info.get("deprecated"))) {
             result.setDeprecated(info.get("deprecated"));
+        } else if (prevSnapshot != null && prevSnapshot.getDeprecated() != null &&
+                   prevSnapshot.getDeprecated() != Js.UNDEFINED &&
+                   Js.equals(prevSnapshot.getResolution(), lockfileResolution) &&
+                   release.keepsTheRecordedDeprecationOfAnUnchangedResolution()) {
+            result.setDeprecated(prevSnapshot.getDeprecated());
         }
         if (resolved.isHasBin()) {
             result.setHasBin(true);
@@ -186,6 +205,10 @@ final class UpdateLockfile {
     // map[key] === undefined
     private static boolean undefined(Map<String, @Nullable Object> map, String key) {
         return !map.containsKey(key) || map.get(key) == Js.UNDEFINED;
+    }
+
+    private static boolean keepsBundledDependencies(List<?> bundledDependencies, PnpmRelease release) {
+        return !bundledDependencies.isEmpty() || !release.omitsEmptyBundledDependencies();
     }
 
     private static boolean present(@Nullable Object value) {
