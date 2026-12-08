@@ -3127,4 +3127,64 @@ class AddImportTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void explicitOnlyJoinsGroupOfStarImportedPackageSeparatedByBlankLine() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.AbstractList", null, false, true))),
+          //language=java
+          java(
+            """
+              package com.acme;
+
+              import java.util.*;
+
+              import java.util.ArrayList;
+              import java.util.Set;
+
+              class A {
+              }
+              """,
+            """
+              package com.acme;
+
+              import java.util.*;
+
+              import java.util.AbstractList;
+              import java.util.ArrayList;
+              import java.util.Set;
+
+              class A {
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void explicitOnlyLeavesCommentOnStarImportLineFollowedByImportOnSameLine() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new AddImport<>("java.util.List", null, false, true))),
+          //language=java
+          java(
+            """
+              package com.acme;
+
+              import java.util.*; /* keep */ import java.io.File;
+
+              class A {
+              }
+              """,
+            """
+              package com.acme;
+
+              import java.util.*; /* keep */
+              import java.util.List; import java.io.File;
+
+              class A {
+              }
+              """
+          )
+        );
+    }
 }

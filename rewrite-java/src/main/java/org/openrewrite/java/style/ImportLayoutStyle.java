@@ -1031,15 +1031,14 @@ public class ImportLayoutStyle implements JavaStyle {
         return s.toString();
     }
 
-    /**
-     * Adds the import after the star import covering it, in order among the explicit imports of that package that
-     * follow it. The next import keeps its prefix, except for comments trailing the previous import's line
-     * (such as {@code // NOPMD}), which stay on that line.
-     */
     private List<JRightPadded<J.Import>> addAfterCoveringStarImport(List<JRightPadded<J.Import>> imports,
                                                                     JRightPadded<J.Import> toAdd, int coveringStar) {
+        String packageName = toAdd.getElement().getPackageName();
+        Block blockOfToAdd = block(toAdd);
         int insertPosition = coveringStar + 1;
-        while (insertPosition < imports.size() && sortsBeforeInSamePackage(imports.get(insertPosition), toAdd)) {
+        while (insertPosition < imports.size() &&
+               isExplicitInPackage(imports.get(insertPosition), packageName, blockOfToAdd) &&
+               Block.ImportPackage.IMPORT_SORTING.compare(imports.get(insertPosition), toAdd) < 0) {
             insertPosition++;
         }
         Space prefix = Space.format("\n");
@@ -1048,45 +1047,48 @@ public class ImportLayoutStyle implements JavaStyle {
             JRightPadded<J.Import> after = imports.get(insertPosition);
             Space followerPrefix = after.getElement().getPrefix();
             List<Comment> comments = followerPrefix.getComments();
-            int lineEnd = 0;
-            while (lineEnd < comments.size() && !comments.get(lineEnd).getSuffix().contains("\n")) {
-                lineEnd++;
-            }
-            if (!followerPrefix.getWhitespace().contains("\n") && lineEnd < comments.size()) {
-                Comment last = comments.get(lineEnd);
-                List<Comment> onPreviousLine = new ArrayList<>(comments.subList(0, lineEnd));
-                onPreviousLine.add(last.withSuffix(last.getSuffix().contains("\r\n") ? "\r\n" : "\n"));
-                prefix = Space.build(followerPrefix.getWhitespace(), onPreviousLine);
+            int onPreviousLine = ImportComments.endOfLineCommentCount(followerPrefix);
+            if (onPreviousLine > 0) {
+                Comment last = comments.get(onPreviousLine - 1);
+                String newline = last.getSuffix().contains("\r\n") ? "\r\n" : "\n";
+                prefix = followerPrefix.withComments(ListUtils.mapLast(comments.subList(0, onPreviousLine),
+                        comment -> comment.withSuffix(newline)));
                 withAdded.set(insertPosition, after.withElement(after.getElement().withPrefix(
-                        Space.build(last.getSuffix(), comments.subList(lineEnd + 1, comments.size())))));
+                        Space.build(last.getSuffix(), comments.subList(onPreviousLine, comments.size())))));
+            } else if (comments.isEmpty() && StringUtils.hasLineBreak(followerPrefix.getWhitespace()) &&
+                       isExplicitInPackage(after, packageName, blockOfToAdd)) {
+                prefix = followerPrefix;
+                withAdded.set(insertPosition, after.withElement(after.getElement().withPrefix(Space.format("\n"))));
             }
         }
         withAdded.add(insertPosition, toAdd.withElement(toAdd.getElement().withPrefix(prefix)));
         return withAdded;
     }
 
-    private boolean sortsBeforeInSamePackage(JRightPadded<J.Import> anImport, JRightPadded<J.Import> toAdd) {
+    private boolean isExplicitInPackage(JRightPadded<J.Import> anImport, String packageName, Block block) {
         return !anImport.getElement().isStatic() &&
-               !"*".equals(anImport.getElement().getQualid().getSimpleName()) &&
-               anImport.getElement().getPackageName().equals(toAdd.getElement().getPackageName()) &&
-               block(anImport) == block(toAdd) &&
-               Block.ImportPackage.IMPORT_SORTING.compare(anImport, toAdd) < 0;
+               !isStar(anImport.getElement()) &&
+               packageName.equals(anImport.getElement().getPackageName()) &&
+               block(anImport) == block;
     }
 
     private static int indexOfCoveringStarImport(List<JRightPadded<J.Import>> imports, JRightPadded<J.Import> toAdd) {
-        if (toAdd.getElement().isStatic() || "*".equals(toAdd.getElement().getQualid().getSimpleName())) {
+        if (toAdd.getElement().isStatic() || isStar(toAdd.getElement())) {
             return -1;
         }
         String owner = packageOrOuterClassName(toAdd);
         for (int i = 0; i < imports.size(); i++) {
-            J.Import anImport = imports.get(i).getElement();
-            if (!anImport.isStatic() &&
-                "*".equals(anImport.getQualid().getSimpleName()) &&
-                owner.equals(packageOrOuterClassName(imports.get(i)))) {
+            JRightPadded<J.Import> anImport = imports.get(i);
+            if (!anImport.getElement().isStatic() && isStar(anImport.getElement()) &&
+                owner.equals(packageOrOuterClassName(anImport))) {
                 return i;
             }
         }
         return -1;
+    }
+
+    private static boolean isStar(J.Import anImport) {
+        return "*".equals(anImport.getQualid().getSimpleName());
     }
 
     private static String packageOrOuterClassName(JRightPadded<J.Import> anImport) {
