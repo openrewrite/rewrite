@@ -523,36 +523,19 @@ public final class GradleProjectBuilder {
             Map<GroupArtifact, org.openrewrite.maven.tree.Dependency> gaToRequested,
             Map<GroupArtifact, ResolvedDependency> gaToResolved,
             List<String> detectedCycles) {
+        // There may not be a requested entry if a dependency substitution rule took effect
+        // the DependencyHandler has the substitution mapping buried inside it, but not exposed publicly
+        Map<ResolvedGroupArtifactVersion, org.openrewrite.maven.tree.Dependency> firstLevelRequested = new HashMap<>();
+        gaToResolved.forEach((ga, resolved) -> firstLevelRequested.put(resolvedGroupArtifactVersion(resolved),
+                gaToRequested.getOrDefault(ga, dependency(resolved))));
         Map<org.openrewrite.maven.tree.ResolvedGroupArtifactVersion, org.openrewrite.maven.tree.ResolvedDependency>
                 resolvedCache = new HashMap<>();
-        return gaToResolved.entrySet().stream()
-                .map(entry -> {
-                    GroupArtifact ga = entry.getKey();
-                    ResolvedDependency resolved = entry.getValue();
-
-                    // Gradle knows which repository it got a dependency from, but haven't been able to find where that info lives
-                    ResolvedGroupArtifactVersion resolvedGav = resolvedGroupArtifactVersion(resolved);
-                    org.openrewrite.maven.tree.ResolvedDependency resolvedDependency = resolvedCache.get(resolvedGav);
-                    if (resolvedDependency == null) {
-                        org.openrewrite.maven.tree.Dependency requested = gaToRequested.getOrDefault(ga, dependency(resolved));
-                        // Track the traversal path to detect cycles at any depth
-                        List<GroupArtifactVersion> ancestorPath = new ArrayList<>();
-                        ancestorPath.add(groupArtifactVersion(resolved));
-                        resolvedDependency = org.openrewrite.maven.tree.ResolvedDependency.builder()
-                                .gav(resolvedGav)
-                                // There may not be a requested entry if a dependency substitution rule took effect
-                                // the DependencyHandler has the substitution mapping buried inside it, but not exposed publicly
-                                .requested(requested)
-                                .dependencies(resolved.getChildren().stream()
-                                        .map(child -> resolved(child, 1, resolvedCache, detectedCycles, ancestorPath))
-                                        .collect(toList()))
-                                .licenses(emptyList())
-                                .type(requested.getType())
-                                .depth(0)
-                                .build();
-                        resolvedCache.put(resolvedGav, resolvedDependency);
-                    }
-                    return resolvedDependency;
+        return gaToResolved.values().stream()
+                .map(resolved -> {
+                    // Track the traversal path to detect cycles at any depth
+                    List<GroupArtifactVersion> ancestorPath = new ArrayList<>();
+                    ancestorPath.add(groupArtifactVersion(resolved));
+                    return resolved(resolved, 0, resolvedCache, detectedCycles, ancestorPath, firstLevelRequested);
                 })
                 .collect(toList());
     }
@@ -586,11 +569,27 @@ public final class GradleProjectBuilder {
             List<String> detectedCycles,
             List<GroupArtifactVersion> ancestorPath
     ) {
+        return resolved(dep, depth, resolvedCache, detectedCycles, ancestorPath, emptyMap());
+    }
+
+    /**
+     * A module that is also a first-level dependency is the same node wherever it is reached, so that it has
+     * its declared requested dependency and depth 0 whichever path reaches it first.
+     */
+    private static org.openrewrite.maven.tree.ResolvedDependency resolved(
+            ResolvedDependency dep, int pathDepth,
+            Map<org.openrewrite.maven.tree.ResolvedGroupArtifactVersion, org.openrewrite.maven.tree.ResolvedDependency> resolvedCache,
+            List<String> detectedCycles,
+            List<GroupArtifactVersion> ancestorPath,
+            Map<ResolvedGroupArtifactVersion, org.openrewrite.maven.tree.Dependency> firstLevelRequested
+    ) {
         ResolvedGroupArtifactVersion resolvedGav = resolvedGroupArtifactVersion(dep);
         org.openrewrite.maven.tree.ResolvedDependency resolvedDependency = resolvedCache.get(resolvedGav);
         if (resolvedDependency == null) {
             List<org.openrewrite.maven.tree.ResolvedDependency> dependencies = new ArrayList<>();
-            org.openrewrite.maven.tree.Dependency requested = dependency(dep);
+            org.openrewrite.maven.tree.Dependency declared = firstLevelRequested.get(resolvedGav);
+            org.openrewrite.maven.tree.Dependency requested = declared == null ? dependency(dep) : declared;
+            int depth = declared == null ? pathDepth : 0;
             resolvedDependency = org.openrewrite.maven.tree.ResolvedDependency.builder()
                     .gav(resolvedGav)
                     .requested(requested)
@@ -640,7 +639,7 @@ public final class GradleProjectBuilder {
                     // Add current child to the path before recursing
                     ancestorPath.add(childGav);
                     try {
-                        dependencies.add(resolved(child, depth + 1, resolvedCache, detectedCycles, ancestorPath));
+                        dependencies.add(resolved(child, depth + 1, resolvedCache, detectedCycles, ancestorPath, firstLevelRequested));
                     } finally {
                         // Remove from path after processing (backtrack)
                         ancestorPath.remove(ancestorPath.size() - 1);

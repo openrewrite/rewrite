@@ -42,7 +42,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -282,6 +284,88 @@ class GradleProjectTest {
               .extracting(ResolvedDependency::getType)
               .as("platform() dependencies should have type \"pom\" to help indicate that they aren't jars going onto a classpath")
               .isEqualTo("pom");
+        }
+    }
+
+    /**
+     * jackson-databind brings jackson-core in at the same version jackson-core is declared at, and is declared first.
+     */
+    @Nested
+    @DisabledIf("org.openrewrite.gradle.marker.GradleProjectTest#gradleOlderThan8")
+    class directDependencyReachedTransitivelyFirst {
+        @TempDir
+        static Path dir;
+
+        static GradleProject gradleProject;
+
+        //language=groovy
+        static String buildGradle = """
+          plugins {
+              id 'java-library'
+          }
+
+          repositories {
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.0'
+              implementation('com.fasterxml.jackson.core:jackson-core') {
+                  version {
+                      prefer '2.17.0'
+                      strictly '[2.17.0,2.18.0)'
+                  }
+              }
+          }
+          """;
+
+        @BeforeAll
+        static void gradleProject() throws IOException {
+            Files.write(dir.resolve("build.gradle"), buildGradle.getBytes(StandardCharsets.UTF_8));
+            Files.write(dir.resolve("settings.gradle"), "rootProject.name = \"sample\"\n".getBytes(StandardCharsets.UTF_8));
+            gradleProject = OpenRewriteModelBuilder.forProjectDirectory(dir.toFile(), dir.resolve("build.gradle").toFile())
+              .getGradleProject();
+        }
+
+        @Test
+        void directDependencyKeepsDeclaredRequestedAndDepth() {
+            for (String name : List.of("compileClasspath", "runtimeClasspath", "testCompileClasspath", "testRuntimeClasspath")) {
+                ResolvedDependency core = requireNonNull(gradleProject.getConfiguration(name)).getDirectResolved().stream()
+                  .filter(d -> "jackson-core".equals(d.getArtifactId()))
+                  .findFirst()
+                  .orElseThrow();
+                assertThat(core.getRequested().getVersion()).as(name).isEqualTo("[2.17.0,2.18.0)");
+                assertThat(core.getDepth()).as(name).isZero();
+            }
+        }
+
+        @Test
+        void transitiveEdgeSharesTheDirectNode() {
+            GradleDependencyConfiguration compileClasspath = requireNonNull(gradleProject.getConfiguration("compileClasspath"));
+            ResolvedDependency databind = compileClasspath.getDirectResolved().stream()
+              .filter(d -> "jackson-databind".equals(d.getArtifactId()))
+              .findFirst()
+              .orElseThrow();
+            ResolvedDependency core = compileClasspath.getDirectResolved().stream()
+              .filter(d -> "jackson-core".equals(d.getArtifactId()))
+              .findFirst()
+              .orElseThrow();
+            assertThat(databind.getDependencies()).anyMatch(d -> d == core);
+        }
+
+        @Test
+        void everyDirectDependencyHasItsDeclaredRequested() {
+            for (GradleDependencyConfiguration configuration : gradleProject.getConfigurations()) {
+                for (ResolvedDependency resolved : configuration.getDirectResolved()) {
+                    configuration.getRequested().stream()
+                      .filter(dep -> Objects.equals(dep.getGroupId(), resolved.getGroupId()) && Objects.equals(dep.getArtifactId(), resolved.getArtifactId()))
+                      .findFirst()
+                      .ifPresent(declared -> {
+                          assertThat(resolved.getRequested()).as("%s in %s", resolved.getGav(), configuration.getName()).isEqualTo(declared);
+                          assertThat(resolved.getDepth()).as("%s in %s", resolved.getGav(), configuration.getName()).isZero();
+                      });
+                }
+            }
         }
     }
 
