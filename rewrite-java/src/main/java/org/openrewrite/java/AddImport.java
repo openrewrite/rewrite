@@ -577,8 +577,8 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
 
             @Override
             public J.Identifier visitIdentifier(J.Identifier identifier, AtomicBoolean r) {
-                if (identifier.getFieldType() == null && simpleName.equals(identifier.getSimpleName()) &&
-                        isReferenceToThisType(identifier.getType())) {
+                if (identifier.getFieldType() == null && isReferenceToThisType(identifier.getType()) &&
+                        (simpleName.equals(identifier.getSimpleName()) || identifier.getSimpleName().equals(alias))) {
                     r.set(true);
                 }
                 return identifier;
