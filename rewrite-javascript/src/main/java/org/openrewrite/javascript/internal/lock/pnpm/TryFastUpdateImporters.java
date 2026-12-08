@@ -1,0 +1,108 @@
+/*
+ * Copyright 2026 the original author or authors.
+ * <p>
+ * Licensed under the Moderne Source Available License (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://docs.moderne.io/licensing/moderne-source-available-license
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.openrewrite.javascript.internal.lock.pnpm;
+
+import org.jspecify.annotations.Nullable;
+import org.openrewrite.javascript.semver.NodeSemver;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Port of pnpm11/installing/deps-installer/src/install/tryFastUpdateImporters.ts (pnpm 11.18.0): a project's changed
+ * specifier its locked version still satisfies is written beside that version, without resolving.
+ */
+final class TryFastUpdateImporters {
+
+    private TryFastUpdateImporters() {
+    }
+
+    static boolean hasChangedProjectSpecifiers(LockfileObject lockfile, List<Verification.Project> projects) {
+        for (Verification.Project project : projects) {
+            ProjectSnapshot importer = lockfile.getImporters().get(project.getId());
+            if (importer == null) {
+                continue;
+            }
+            Map<String, @Nullable Object> specifiers = getManifestSpecifiers(project.getManifest());
+            for (Map.Entry<String, @Nullable Object> specifier : specifiers.entrySet()) {
+                if (!Js.strictEquals(importer.getSpecifiers().get(specifier.getKey()), specifier.getValue())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static boolean tryFastUpdateImporters(LockfileObject lockfile, List<Verification.Project> projects,
+                                          PnpmRelease release) {
+        List<Object[]> updates = new ArrayList<>();
+        for (Verification.Project project : projects) {
+            ProjectSnapshot importer = lockfile.getImporters().get(project.getId());
+            if (importer == null) {
+                return false;
+            }
+            for (Map.Entry<String, @Nullable Object> entry : getManifestSpecifiers(project.getManifest()).entrySet()) {
+                String alias = entry.getKey();
+                Object specifier = entry.getValue();
+                if (Js.strictEquals(importer.getSpecifiers().get(alias), specifier)) {
+                    continue;
+                }
+                String reference = firstReference(importer, alias);
+                String version = reference == null ? null : DepPath.removeSuffix(reference);
+                if (!(specifier instanceof String) || release.underSemver(semver -> NodeSemver.validRange(
+                        (String) specifier, NodeSemver.Options.DEFAULT.release(semver))) == null ||
+                    version == null || NodeSemver.valid(version, NodeSemver.Options.DEFAULT) == null ||
+                    !release.underSemver(semver -> NodeSemver.satisfies(version, (String) specifier,
+                            NodeSemver.Options.DEFAULT.release(semver)))) {
+                    return false;
+                }
+                updates.add(new Object[]{alias, specifier, importer.getSpecifiers()});
+            }
+        }
+        for (Object[] update : updates) {
+            @SuppressWarnings("unchecked")
+            Map<String, @Nullable String> specifiers = (Map<String, @Nullable String>) update[2];
+            specifiers.put((String) update[0], (String) update[1]);
+        }
+        return !updates.isEmpty();
+    }
+
+    // importer.optionalDependencies?.[alias] ?? importer.dependencies?.[alias] ?? importer.devDependencies?.[alias]
+    private static @Nullable String firstReference(ProjectSnapshot importer, String alias) {
+        for (String depField : ProjectSnapshot.DEPENDENCIES_FIELDS) {
+            Map<String, @Nullable String> refs = importer.field(depField);
+            if (refs != null && refs.get(alias) != null) {
+                return refs.get(alias);
+            }
+        }
+        return null;
+    }
+
+    // { ...manifest.devDependencies, ...manifest.dependencies, ...manifest.optionalDependencies }
+    @SuppressWarnings("unchecked")
+    static Map<String, @Nullable Object> getManifestSpecifiers(Map<String, @Nullable Object> manifest) {
+        Map<String, @Nullable Object> specifiers = new LinkedHashMap<>();
+        for (String depField : new String[]{"devDependencies", "dependencies", "optionalDependencies"}) {
+            Object deps = manifest.get(depField);
+            if (deps instanceof Map) {
+                specifiers.putAll((Map<String, @Nullable Object>) deps);
+            }
+        }
+        return specifiers;
+    }
+}

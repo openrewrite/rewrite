@@ -2176,6 +2176,17 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             SyntaxKind.LessThanLessThanToken => OperatorDeclaration.OperatorKind.LeftShift,
             SyntaxKind.GreaterThanGreaterThanToken => OperatorDeclaration.OperatorKind.RightShift,
             SyntaxKind.GreaterThanGreaterThanGreaterThanToken => OperatorDeclaration.OperatorKind.UnsignedRightShift,
+            SyntaxKind.PlusEqualsToken => OperatorDeclaration.OperatorKind.PlusEquals,
+            SyntaxKind.MinusEqualsToken => OperatorDeclaration.OperatorKind.MinusEquals,
+            SyntaxKind.AsteriskEqualsToken => OperatorDeclaration.OperatorKind.StarEquals,
+            SyntaxKind.SlashEqualsToken => OperatorDeclaration.OperatorKind.DivisionEquals,
+            SyntaxKind.PercentEqualsToken => OperatorDeclaration.OperatorKind.PercentEquals,
+            SyntaxKind.AmpersandEqualsToken => OperatorDeclaration.OperatorKind.AmpersandEquals,
+            SyntaxKind.BarEqualsToken => OperatorDeclaration.OperatorKind.BarEquals,
+            SyntaxKind.CaretEqualsToken => OperatorDeclaration.OperatorKind.CaretEquals,
+            SyntaxKind.LessThanLessThanEqualsToken => OperatorDeclaration.OperatorKind.LeftShiftEquals,
+            SyntaxKind.GreaterThanGreaterThanEqualsToken => OperatorDeclaration.OperatorKind.RightShiftEquals,
+            SyntaxKind.GreaterThanGreaterThanGreaterThanEqualsToken => OperatorDeclaration.OperatorKind.UnsignedRightShiftEquals,
             _ => throw new InvalidOperationException($"Unsupported operator token: {node.OperatorToken.Kind()}")
         };
         var operatorToken = new JLeftPadded<OperatorDeclaration.OperatorKind>(opTokenPrefix, opKind);
@@ -2491,6 +2502,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         // Parse body, expression body, or auto-implemented (semicolon only)
         Block? body = null;
         JLeftPadded<Expression>? expressionBody = null;
+        var markers = Markers.Empty;
 
         if (node.ExpressionBody != null)
         {
@@ -2500,9 +2512,12 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             var expr = Visit(node.ExpressionBody.Expression);
             expressionBody = new JLeftPadded<Expression>(arrowSpace, (Expression)expr!);
 
-            // Consume semicolon
-            SkipTo(node.SemicolonToken.SpanStart);
-            SkipToken(node.SemicolonToken);
+            var semicolonPrefix = ExtractSpaceBefore(node.SemicolonToken);
+            _cursor = node.SemicolonToken.Span.End;
+            if (!semicolonPrefix.IsEmpty)
+            {
+                markers = Markers.Build([new SemicolonPrefix(Tree.RandomId(), semicolonPrefix)]);
+            }
         }
         else if (node.Body != null)
         {
@@ -2524,7 +2539,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         return new AccessorDeclaration(
             Tree.RandomId(),
             prefix,
-            Markers.Empty,
+            markers,
             attributeLists,
             modifiers,
             kind,
@@ -5860,7 +5875,9 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             }
             else
             {
-                // SimpleNameSyntax (non-generic)
+                // SimpleNameSyntax (non-generic). A name that is a field, property, event, local or parameter
+                // holds a delegate the call invokes, as handler.Callback(x) does: it keeps that variable as its
+                // field type, as the name of a plain access would.
                 var simpleName = (SimpleNameSyntax)memberAccess.Name;
                 var namePrefix = ExtractSpaceBefore(simpleName.Identifier);
                 _cursor = simpleName.Identifier.Span.End;
@@ -5871,7 +5888,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     [],
                     simpleName.Identifier.Text,
                     invocationMethodType,
-                    null
+                    _typeMapping?.FieldType(simpleName)
                 );
             }
         }
@@ -5893,7 +5910,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (node.Expression is IdentifierNameSyntax identifierName)
         {
-            // Unqualified call: Bar()
+            // Unqualified call: Bar(), or callback() of a variable holding a delegate, which keeps the variable
+            // as its field type.
             var namePrefix = ExtractSpaceBefore(identifierName.Identifier);
             _cursor = identifierName.Identifier.Span.End;
             name = new Identifier(
@@ -5903,7 +5921,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 [],
                 identifierName.Identifier.Text,
                 invocationMethodType,
-                null
+                _typeMapping?.FieldType(identifierName)
             );
         }
         else
@@ -8987,6 +9005,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         }
         else if (qualified.Left is IdentifierNameSyntax leftIdent)
         {
+            // A type that qualifies a nested type's name, as Outer in Outer.Inner, is a use of the type. A namespace
+            // has no type.
             _cursor = leftIdent.Identifier.Span.End;
             left = new Identifier(
                 Tree.RandomId(),
@@ -8994,7 +9014,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 leftIdent.Identifier.Text,
-                null,
+                _typeMapping?.Type(leftIdent),
                 null
             );
         }
@@ -10067,19 +10087,6 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         return new TypeWithArguments(Tree.RandomId(), jTree.Prefix, Markers.Empty,
             (TypeTree)((dynamic)typeTree).WithPrefix(Space.Empty),
             new JContainer<Expression>(argsPrefix, args, Markers.Empty));
-    }
-
-    private void SkipTo(int position)
-    {
-        if (position > _cursor)
-        {
-            _cursor = position;
-        }
-    }
-
-    private void SkipToken(SyntaxToken token)
-    {
-        _cursor = token.Span.End;
     }
 
     public override J VisitGotoStatement(GotoStatementSyntax node)

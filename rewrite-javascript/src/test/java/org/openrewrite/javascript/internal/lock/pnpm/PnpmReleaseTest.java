@@ -1426,7 +1426,7 @@ class PnpmReleaseTest {
         Map<String, Map<String, PreferredVersions.Selector>> allPreferred = Collections.singletonMap("foo", preferred);
         return ResolveDependencies.hoistPeers(true, allPreferred, Collections.emptyList(),
           Collections.singletonList(new java.util.AbstractMap.SimpleEntry<>("foo",
-            new ResolveDependencies.MissingPeerInfo(range, false))), release(release));
+            new ResolveDependencies.MissingPeerInfo(range, false))), null, release(release));
     }
 
     /**
@@ -1450,7 +1450,7 @@ class PnpmReleaseTest {
         return ResolveDependencies.hoistPeers(true, Collections.singletonMap("react", preferred),
           Collections.singletonList(rootDep),
           Collections.singletonList(new java.util.AbstractMap.SimpleEntry<>("react",
-            new ResolveDependencies.MissingPeerInfo("*", false))), release(release));
+            new ResolveDependencies.MissingPeerInfo("*", false))), null, release(release));
     }
 
     /**

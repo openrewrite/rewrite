@@ -971,11 +971,15 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
         JLeftPadded<Expression> expressionBody = accessorDeclaration.getPadding().getExpressionBody();
         if (expressionBody != null) {
             // an auto-implemented accessor has an empty body whose prefix is the space before `;`
-            if (!(expressionBody.getElement() instanceof J.Empty)) {
+            if (expressionBody.getElement() instanceof J.Empty) {
+                visit(expressionBody.getElement(), p);
+            } else {
                 visitSpace(expressionBody.getBefore(), p);
                 p.append("=>");
+                visit(expressionBody.getElement(), p);
+                accessorDeclaration.getMarkers().findFirst(SemicolonPrefix.class)
+                        .ifPresent(semicolonPrefix -> visitSpace(semicolonPrefix.getPrefix(), p));
             }
-            visit(expressionBody.getElement(), p);
             p.append(';');
         } else if (accessorDeclaration.getBody() != null) {
             visitBlock(accessorDeclaration.getBody(), p);
@@ -3179,6 +3183,39 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
                 break;
             case False:
                 p.append("false");
+                break;
+            case PlusEquals:
+                p.append("+=");
+                break;
+            case MinusEquals:
+                p.append("-=");
+                break;
+            case StarEquals:
+                p.append("*=");
+                break;
+            case DivisionEquals:
+                p.append("/=");
+                break;
+            case PercentEquals:
+                p.append("%=");
+                break;
+            case AmpersandEquals:
+                p.append("&=");
+                break;
+            case BarEquals:
+                p.append("|=");
+                break;
+            case CaretEquals:
+                p.append("^=");
+                break;
+            case LeftShiftEquals:
+                p.append("<<=");
+                break;
+            case RightShiftEquals:
+                p.append(">>=");
+                break;
+            case UnsignedRightShiftEquals:
+                p.append(">>>=");
                 break;
         }
 

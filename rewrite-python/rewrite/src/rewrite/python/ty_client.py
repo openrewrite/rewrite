@@ -37,6 +37,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from rewrite.rpc import json_codec
+
 from .type_mapping import SessionTypeCache
 
 logger = logging.getLogger(__name__)
@@ -93,6 +95,9 @@ class TyTypesClient:
         """
         self._process: Optional[subprocess.Popen] = None
         self._request_id: int = 0
+        # getTypes requests that returned nothing. A late answer to one still holds descriptors
+        # and symbols ty will not emit again.
+        self._abandoned_get_types: set[int] = set()
         self._initialized = False
         self._project_root: Optional[str] = None
         self._virtual_env: Optional[str] = str(virtual_env) if virtual_env else None
@@ -126,6 +131,9 @@ class TyTypesClient:
         # to them instead of copying the whole session table, which grows with every file.
         self.session_class_literals: Dict[str, int] = {}
         self.session_classes_by_module: Dict[str, List[int]] = {}
+        # The symbols bindings name by session-stable id, each with its ``symbolId`` added so a
+        # binding resolved to its entry still carries the id.
+        self.session_symbols: Dict[int, Dict[str, Any]] = {}
 
         # The JavaTypes those descriptors resolve to, sharing their lifetime.
         self.java_types = SessionTypeCache()
@@ -186,7 +194,7 @@ class TyTypesClient:
                 responses.put(None)
                 return
             try:
-                responses.put(json.loads(line.decode('utf-8')))
+                responses.put(json_codec.loads(line))
             except (json.JSONDecodeError, UnicodeDecodeError):
                 logger.debug("ty-types emitted a non-JSON line on stdout")
 
@@ -336,8 +344,12 @@ class TyTypesClient:
             if response is None:
                 # EOF sentinel: the process exited.
                 return None
-            # A response to an abandoned earlier request; drop it and keep waiting.
-            if response.get('id') != self._request_id:
+            # A response to an abandoned earlier request: keep a getTypes one's tables, then wait on.
+            response_id = response.get('id')
+            if response_id != self._request_id:
+                if response_id in self._abandoned_get_types:
+                    self._abandoned_get_types.discard(response_id)
+                    self._fold_into_session(response.get('result'))
                 continue
 
             self._consecutive_timeouts = 0
@@ -364,6 +376,7 @@ class TyTypesClient:
             self.session_types.clear()
             self.session_class_literals.clear()
             self.session_classes_by_module.clear()
+            self.session_symbols.clear()
             self.java_types.clear()
             self._start_process(project_root)
 
@@ -396,7 +409,8 @@ class TyTypesClient:
 
     def get_types(self, file_path: str, timeout: float = 30,
                   include_display: bool = False,
-                  include_bindings: bool = False) -> Optional[Dict[str, Any]]:
+                  include_bindings: bool = False,
+                  include_symbols: bool = False) -> Optional[Dict[str, Any]]:
         """Get all node types for a Python file.
 
         Args:
@@ -408,17 +422,26 @@ class TyTypesClient:
             include_bindings: Whether each name and attribute reference carries the
                            module and qualified name binding it. Costs roughly 10%
                            inference time and 17% payload.
+            include_symbols: Whether every binding, parameters' included, names its symbol
+                           by an id described in ``session_symbols``. A ty-types without
+                           support ignores it and answers as for ``include_bindings``.
         """
         if not self._initialized:
             return None
         result = self._send_request(
             "getTypes",
             {"file": file_path, "includeDisplay": include_display,
-             "includeBindings": include_bindings},
+             "includeBindings": include_bindings, "includeSymbols": include_symbols},
             timeout=timeout,
         )
+        if result is None:
+            self._abandoned_get_types.add(self._request_id)
+        self._fold_into_session(result)
+        return result
+
+    def _fold_into_session(self, result: Optional[Dict[str, Any]]) -> None:
+        """Add a getTypes response's type and symbol tables to the session's."""
         if result:
-            # Fold this response's type table into the cumulative session table.
             # Keys are stringified ids in the JSON payload; ty keeps ids stable
             # across the session, and each descriptor is emitted in full only on
             # first sight, so ``setdefault`` preserves that full descriptor.
@@ -435,7 +458,12 @@ class TyTypesClient:
                             self.session_class_literals.setdefault(class_name, type_id)
                         self.session_classes_by_module.setdefault(
                             descriptor.get('moduleName') or '', []).append(type_id)
-        return result
+            symbols = result.get('symbols')
+            if symbols:
+                for symbol_id_str, symbol in symbols.items():
+                    symbol_id = int(symbol_id_str)
+                    if symbol_id not in self.session_symbols:
+                        self.session_symbols[symbol_id] = {**symbol, 'symbolId': symbol_id}
 
     def get_library_api(self, roots: List[str]) -> Optional[Dict[str, Any]]:
         """Return public symbols with type IDs scoped to this extraction."""

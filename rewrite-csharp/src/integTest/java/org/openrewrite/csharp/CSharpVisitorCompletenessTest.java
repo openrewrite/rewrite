@@ -211,6 +211,7 @@ class CSharpVisitorCompletenessTest {
       "class C {\n    private int _x;\n    public int P {\n        get { return _x; }\n        set { _x = value; }\n    }\n}\n",
       "class C {\n    public int P { get; set; } = 10;\n}\n",
       "class C {\n    public string Name { get; init; }\n}\n",
+      "class C {\n    private int _x;\n    public int P {\n        get => _x\n            ;\n    }\n}\n",
 
       // methods, constructors, local functions
       "class C {\n    public int Add(int a, int b) {\n        return a + b;\n    }\n}\n",

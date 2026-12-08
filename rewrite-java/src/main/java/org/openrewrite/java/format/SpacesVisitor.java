@@ -612,6 +612,11 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
                     } else {
                         whitespace = evaluate(() -> spacesStyle.getBeforeLeftBrace().getAnnotationArrayInitializerLeftBrace(), false) ? " " : "";
                     }
+                } else if (getCursor().getParentTreeCursor().getValue() instanceof J.NewArray &&
+                           ((J.NewArray) getCursor().getParentTreeCursor().getValue()).getTypeExpression() == null) {
+                    // `int[] a = {1}` and nested `{{1}, {2}}` have no type before the brace; the space before it
+                    // is that after `=` or `,`, which is not this setting's to add to
+                    whitespace = "";
                 } else {
                     whitespace = evaluate(() -> spacesStyle.getBeforeLeftBrace().getArrayInitializerLeftBrace(), false) ? " " : "";
                 }

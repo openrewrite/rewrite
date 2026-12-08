@@ -25,6 +25,7 @@ to work on Python.
 from __future__ import annotations
 
 import ast
+import bisect
 import dataclasses
 import os
 import re
@@ -270,6 +271,51 @@ def _scope_bindings(tree: ast.Module, module_level_aliases: Set[int]
     return file_wide, regions
 
 
+_COMPREHENSION_KINDS = {ast.ListComp: 'list comprehension', ast.SetComp: 'set comprehension',
+                        ast.DictComp: 'dict comprehension', ast.GeneratorExp: 'generator expression'}
+_UNOWNED_SEGMENTS = {'<locals of lambda>', *(f"<locals of {kind}>" for kind in _COMPREHENSION_KINDS.values())}
+
+
+def _scope_segment(scope: _Scope) -> str:
+    """How ty's ``qualifiedName`` spells ``scope``."""
+    if isinstance(scope, ast.ClassDef):
+        return scope.name
+    if isinstance(scope, ast.Lambda):
+        return '<locals of lambda>'
+    if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return f"<locals of function '{scope.name}'>"
+    return f"<locals of {_COMPREHENSION_KINDS[type(scope)]}>"
+
+
+def _scope_chains(tree: ast.Module) -> Dict[Tuple[_Position, _Position], Tuple[_Scope, ...]]:
+    """The scopes each name and parameter of ``tree`` is evaluated in, outermost first, by
+    position. A default, annotation or decorator counts in the scope around its function,
+    where Python evaluates it."""
+    chains: Dict[Tuple[_Position, _Position], Tuple[_Scope, ...]] = {}
+
+    def scan(nodes: List[ast.AST], chain: Tuple[_Scope, ...]) -> None:
+        todo = list(nodes)
+        while todo:
+            node = todo.pop()
+            if isinstance(node, (*_FUNCTION_SCOPES, ast.ClassDef, *_COMPREHENSIONS)):
+                outer, nested = _split_scope(node)
+                todo.extend(outer)
+                inner = (*chain, node)
+                if isinstance(node, _FUNCTION_SCOPES):
+                    args = node.args
+                    for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg):
+                        if arg:
+                            chains[(_start(arg), _end(arg))] = inner
+                scan(nested, inner)
+            elif isinstance(node, ast.Name):
+                chains[(_start(node), _end(node))] = chain
+            else:
+                todo.extend(ast.iter_child_nodes(node))
+
+    scan(tree.body, ())
+    return chains
+
+
 def _module_all_names(tree: ast.Module) -> Optional[Set[str]]:
     """The names ``__all__`` declares via top-level literal list/tuple assignments
     (plain, annotated, or augmented), or None when the module has no such ``__all__``.
@@ -312,11 +358,15 @@ class SessionTypeCache:
     by_type_id: Dict[int, JavaType] = field(default_factory=dict)
     declaring_by_type_id: Dict[int, JavaType.FullyQualified] = field(default_factory=dict)
     by_fqn: Dict[str, JavaType] = field(default_factory=dict)
+    methods: Dict[tuple, JavaType.Method] = field(default_factory=dict)
+    variables: Dict[tuple, JavaType.Variable] = field(default_factory=dict)
 
     def clear(self) -> None:
         self.by_type_id.clear()
         self.declaring_by_type_id.clear()
         self.by_fqn.clear()
+        self.methods.clear()
+        self.variables.clear()
 
 
 class _WithFallback(dict):
@@ -392,18 +442,25 @@ class PythonTypeMapping:
         self._from_import_member_index: Optional[Dict[str, Tuple[str, str]]] = None
         self._shadowed_names: Set[str] = set()
         self._shadow_regions: Dict[str, List[_Region]] = {}
+        self._scope_chain_index: Optional[Dict[Tuple[_Position, _Position], Tuple[_Scope, ...]]] = None
+        # One Method per function, so its variables' owner is the Method its declaration carries
+        self._method_declaration_types: Dict[Tuple[_Position, _Position], Optional[JavaType.Method]] = {}
+        self._class_owners: Dict[Tuple[_Position, _Position], Optional[JavaType.Class]] = {}
 
         # ty-types data: populated by _build_index
         self._node_index: Dict[Tuple[int, int], Tuple[int, str]] = {}  # (start, end) -> (type_id, node_kind)
         self._node_index_by_start: Dict[int, List[Tuple[int, int, str]]] = {}  # start -> [(end, type_id, node_kind)]
+        self._node_starts_by_end: Optional[Dict[int, List[int]]] = None  # end -> [start], built on first use
         self._type_registry: Dict[int, Dict[str, Any]] = {}  # type_id -> TypeDescriptor
         self._call_signature_index: Dict[Tuple[int, int], Dict[str, Any]] = {}  # (start, end) -> callSignature
-        self._binding_index: Dict[Tuple[int, int], Dict[str, str]] = {}  # (start, end) -> BindingInfo
+        self._binding_index: Dict[Tuple[int, int], Dict[str, Any]] = {}  # (start, end) -> BindingInfo
         session_java_types = getattr(ty_client, 'java_types', None) or SessionTypeCache()
         self._type_cache: Dict[str, JavaType] = session_java_types.by_fqn
         self._type_id_cache: Dict[int, JavaType] = session_java_types.by_type_id
         self._declaring_type_id_cache: Dict[int, JavaType.FullyQualified] = \
             session_java_types.declaring_by_type_id
+        self._method_cache: Dict[tuple, JavaType.Method] = session_java_types.methods
+        self._variable_cache: Dict[tuple, JavaType.Variable] = session_java_types.variables
         # Cycle detection tracks one file's in-progress resolutions, so unlike the
         # resolved types above it belongs to this instance rather than the session.
         self._resolving_type_ids: set = set()  # type_ids currently being resolved (cycle detection)
@@ -422,6 +479,9 @@ class PythonTypeMapping:
             and hasattr(ty_client, 'session_types') else {}
         )
         session_class_literals = getattr(ty_client, 'session_class_literals', None)
+        session_symbols = getattr(ty_client, 'session_symbols', None)
+        self._session_symbols: Dict[int, Dict[str, Any]] = \
+            session_symbols if session_symbols is not None else {}
         self._type_registry = _WithFallback(self._session_types)
         self._class_literal_index = _WithFallback(
             session_class_literals if session_class_literals is not None else {})
@@ -453,7 +513,7 @@ class PythonTypeMapping:
             return
 
         # Fetch all types in one call
-        result = client.get_types(actual_file, include_bindings=True)
+        result = client.get_types(actual_file, include_bindings=True, include_symbols=True)
         if result:
             self._build_index(result)
 
@@ -515,6 +575,8 @@ class PythonTypeMapping:
                 self._call_signature_index[(node['start'], node['end'])] = call_sig
 
             binding = node.get('binding')
+            if binding is not None and 'symbolId' in binding:
+                binding = self._session_symbols.get(binding['symbolId'])
             if binding is not None:
                 self._binding_index[(node['start'], node['end'])] = binding
 
@@ -1217,18 +1279,87 @@ class PythonTypeMapping:
         expr_type = self._resolve_type(type_id)
         descriptor = self._type_registry.get(type_id)
         if descriptor and self._is_variable_descriptor(descriptor):
-            return expr_type, JavaType.Variable(_name=node.id, _type=expr_type)
+            binding = self._lookup_binding(node)
+            return expr_type, self._shared_variable(binding, node.id, expr_type,
+                                                    self._variable_owner(node, binding))
         return expr_type, None
 
-    def param_type_info(self, node: ast.arg) -> Tuple[Optional[JavaType], Optional[JavaType.Variable]]:
+    def param_type_info(self, node: ast.arg, stars: int = 0
+                        ) -> Tuple[Optional[JavaType], Optional[JavaType.Variable]]:
         """Get expression type and variable type for a function parameter.
+
+        ``stars`` is 1 for a ``*args`` and 2 for a ``**kwargs`` parameter.
 
         Returns (expression_type, variable_field_type).
         """
-        expr_type = self.type(node)
+        if stars:
+            star_range = self._star_param_range(node, stars)
+            match = self._node_index.get(star_range) if star_range else None
+            expr_type = self._resolve_type(match[0]) if match else None
+            binding = self._binding_index.get(star_range) if star_range else None
+        else:
+            expr_type = self.type(node)
+            binding = self._lookup_binding(node)
         if expr_type is None:
             return None, None
-        return expr_type, JavaType.Variable(_name=node.arg, _type=expr_type)
+        return expr_type, self._shared_variable(binding, node.arg, expr_type,
+                                                self._variable_owner(node, binding))
+
+    def _variable_owner(self, node: Union[ast.Name, ast.arg],
+                        binding: Optional[Dict[str, Any]]) -> Optional[JavaType]:
+        """The function, class or module whose scope binds ``binding``'s variable, as a Java
+        method owns its locals. A lambda or comprehension has no JavaType, so the scope around it
+        owns its variables, as the enclosing method owns a Java lambda's parameters.
+
+        ty's ``qualifiedName`` cannot tell two functions of one name apart, so its path picks
+        among the scopes around ``node``, one of which binds the name."""
+        if binding is None:
+            return None
+        module, qualified = binding.get('definedIn'), binding.get('qualifiedName')
+        if not module or not qualified or not qualified.startswith(f"{module}."):
+            return None
+        segments = qualified[len(module) + 1:].split('.')[:-1]
+        while segments and segments[-1] in _UNOWNED_SEGMENTS:
+            segments.pop()
+        if not segments:
+            return self._module_class(module)
+        if self._scope_chain_index is None:
+            tree = self._module_ast()
+            self._scope_chain_index = _scope_chains(tree) if tree is not None else {}
+        chain = self._scope_chain_index.get((_start(node), _end(node)), ())
+        scopes = chain[:len(segments)]
+        if [_scope_segment(scope) for scope in scopes] != segments:
+            return None
+        scope = scopes[-1]
+        if isinstance(scope, ast.ClassDef):
+            key = (_start(scope), _end(scope))
+            if key not in self._class_owners:
+                self._class_owners[key] = self.declared_class_type(scope, scope.decorator_list, [
+                    s for s in scopes if isinstance(s, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))])
+            return self._class_owners[key]
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return self.method_declaration_type(scope)
+        return None
+
+    def _star_param_range(self, node: ast.arg, stars: int) -> Optional[Tuple[int, int]]:
+        """``ast`` starts a ``*args`` or ``**kwargs`` parameter at its name and ty at its
+        stars, which a line break or a comment may part from the name. ty's parameter is the
+        node that ends where ``node`` does and starts at the stars nearest before its name."""
+        if node.end_lineno is None or node.end_col_offset is None:
+            return None
+        if self._node_starts_by_end is None:
+            self._node_starts_by_end = {}
+            for start, end in self._node_index:
+                self._node_starts_by_end.setdefault(end, []).append(start)
+        name_start = self._pos_to_byte_offset(node.lineno, node.col_offset)
+        end = self._pos_to_byte_offset(node.end_lineno, node.end_col_offset)
+        start = max((s for s in self._node_starts_by_end.get(end, ()) if s < name_start), default=None)
+        if start is None:
+            return None
+        line = bisect.bisect_right(self._line_byte_offsets, start) - 1
+        col = start - self._line_byte_offsets[line]
+        stars_text = self._source_lines[line].encode('utf-8')[col:col + stars]
+        return (start, end) if stars_text == b'*' * stars else None
 
     def attribute_type_info(self, node: ast.Attribute,
                             receiver_type: Optional[JavaType] = None
@@ -1244,8 +1375,27 @@ class PythonTypeMapping:
         expr_type = self._resolve_type(type_id)
         descriptor = self._type_registry.get(type_id)
         if descriptor and self._is_variable_descriptor(descriptor):
-            return expr_type, JavaType.Variable(_name=node.attr, _type=expr_type, _owner=receiver_type)
+            return expr_type, self._shared_variable(self._lookup_binding(node), node.attr, expr_type,
+                                                    receiver_type)
         return expr_type, None
+
+    def _shared_variable(self, binding: Optional[Dict[str, Any]], name: str, var_type: Optional[JavaType],
+                         owner: Optional[JavaType] = None) -> JavaType.Variable:
+        """The one Variable for the variable ``binding`` names, typed ``var_type`` as narrowed
+        where it is referenced.
+
+        ty's symbol id identifies a name's variable, and an owner identifies an attribute as a
+        class does a field. An owner of unknown type identifies nothing. Types are keyed by
+        identity, as in ``_shared_method``."""
+        symbol_id = binding.get('symbolId') if binding is not None else None
+        if symbol_id is None and (owner is None or isinstance(owner, JavaType.Unknown)):
+            return JavaType.Variable(_name=name, _type=var_type, _owner=owner)
+        key = (symbol_id, id(owner), name, id(var_type))
+        variable = self._variable_cache.get(key)
+        if variable is None:
+            variable = JavaType.Variable(_name=name, _type=var_type, _owner=owner)
+            self._variable_cache[key] = variable
+        return variable
 
     def decorator_type(self, node: ast.expr) -> Optional[JavaType]:
         """The type naming the decorator ``node`` applies, the way Java names an
@@ -1289,7 +1439,7 @@ class PythonTypeMapping:
         # under a scope `qualifiedName` spells as ty does (`<locals of function 'f'>`).
         return (module, symbol) if '.' not in symbol else None
 
-    def _lookup_binding(self, node: ast.expr) -> Optional[Dict[str, str]]:
+    def _lookup_binding(self, node: ast.AST) -> Optional[Dict[str, Any]]:
         """The BindingInfo ty attached to ``node``, by byte range."""
         end_lineno = getattr(node, 'end_lineno', None)
         end_col_offset = getattr(node, 'end_col_offset', None)
@@ -1430,6 +1580,12 @@ class PythonTypeMapping:
         Returns:
             A JavaType.Method, or None if types cannot be determined.
         """
+        key = (_start(node), _end(node))
+        if key not in self._method_declaration_types:
+            self._method_declaration_types[key] = self._new_method_declaration_type(node)
+        return self._method_declaration_types[key]
+
+    def _new_method_declaration_type(self, node: ast.FunctionDef) -> Optional[JavaType.Method]:
         # First try: use structured data from the function descriptor
         type_id = self._lookup_type_id(node)
         if type_id is not None:
@@ -1716,15 +1872,32 @@ class PythonTypeMapping:
             if func_desc:
                 type_param_names = self._extract_type_param_names(func_desc)
 
-        return JavaType.Method(
-            _flags_bit_map=JavaType.Flag.Static if self._is_static_call(node) else 0,
-            _declaring_type=declaring_type,
-            _name=method_name,
-            _return_type=return_type,
-            _parameter_names=param_names if param_names else None,
-            _parameter_types=param_types if param_types else None,
-            _declared_formal_type_names=type_param_names if type_param_names else None,
-        )
+        return self._shared_method(
+            JavaType.Flag.Static if self._is_static_call(node) else 0,
+            declaring_type, method_name, return_type, param_names, param_types, type_param_names)
+
+    def _shared_method(self, flags: int, declaring_type: JavaType.FullyQualified, name: str,
+                       return_type: Optional[JavaType], param_names: List[str],
+                       param_types: List[JavaType], type_param_names: List[str]) -> JavaType.Method:
+        """The one Method with these fields, so a parse holds a Method per distinct method
+        called, as Java's type cache does. Types are keyed by identity, which the session
+        caches make one object per type. Two distinct types never share a key. The cached
+        Method keeps each keyed object alive, so no id is reused."""
+        key = (flags, id(declaring_type), name, id(return_type), tuple(param_names),
+               tuple(map(id, param_types)), tuple(type_param_names))
+        method = self._method_cache.get(key)
+        if method is None:
+            method = JavaType.Method(
+                _flags_bit_map=flags,
+                _declaring_type=declaring_type,
+                _name=name,
+                _return_type=return_type,
+                _parameter_names=param_names if param_names else None,
+                _parameter_types=param_types if param_types else None,
+                _declared_formal_type_names=type_param_names if type_param_names else None,
+            )
+            self._method_cache[key] = method
+        return method
 
     def _is_static_call(self, node: ast.Call) -> bool:
         """Whether the call's receiver, if spelled, is a module or a class. ty types a module

@@ -79,6 +79,38 @@ class JavaParserTypeMappingTest implements JavaTypeMappingTest, RewriteTest {
         return type.get();
     }
 
+    @Test
+    void flagsHoldOnlyWhatTheSourceDeclares() {
+        // javac marks its symbols as it works through them (FROM_SOURCE, ACYCLIC, ...), which says nothing about the code
+        rewriteRun(
+          java(
+            """
+              class Base {
+              }
+              public class Sub extends Base {
+                  private int count;
+                  public void run() {
+                  }
+                  static class Nested extends Sub {
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.Class sub = asClass(cu.getClasses().get(1).getType());
+                assertThat(sub.getFlagsBitMap()).isEqualTo(Flag.Public.getBitMask());
+                assertThat(asClass(sub.getSupertype()).getFlagsBitMap()).isZero();
+                assertThat(asClass(cu.getClasses().get(0).getType()).getFlagsBitMap()).isZero();
+                JavaType.Class nested = asClass(((J.ClassDeclaration) cu.getClasses().get(1).getBody().getStatements().get(2)).getType());
+                assertThat(nested.getFlagsBitMap()).isEqualTo(Flag.Static.getBitMask());
+                assertThat(sub.getMembers()).singleElement()
+                  .satisfies(f -> assertThat(f.getFlagsBitMap()).isEqualTo(Flag.Private.getBitMask()));
+                assertThat(sub.getMethods()).filteredOn(m -> "run".equals(m.getName())).singleElement()
+                  .satisfies(m -> assertThat(m.getFlagsBitMap()).isEqualTo(Flag.Public.getBitMask()));
+            })
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/2445")
     @Test
     void annotationParameterDefaults() {

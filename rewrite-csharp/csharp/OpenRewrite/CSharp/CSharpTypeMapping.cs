@@ -450,7 +450,7 @@ internal class CSharpTypeMapping
 
         // A method group, such as Twice in Func<int, int> f = Twice, has no type of its own. It names a
         // method, as the name of a call does, so it takes the method's type as a call's name does.
-        if (type == null && symbolInfo.Symbol is IMethodSymbol method)
+        if (type == null && MethodOf(symbolInfo) is { } method)
         {
             type = MapMethod(method);
         }
@@ -473,9 +473,17 @@ internal class CSharpTypeMapping
     /// or null when <paramref name="node"/> is not a method group.
     /// </summary>
     public JavaType.Method? MethodGroup(SyntaxNode node) =>
-        _model.GetTypeInfo(node).Type == null && _model.GetSymbolInfo(node).Symbol is IMethodSymbol method
+        _model.GetTypeInfo(node).Type == null && MethodOf(_model.GetSymbolInfo(node)) is { } method
             ? MapMethod(method)
             : null;
+
+    /// <summary>
+    /// The method a name binds to. A method group nothing converts, as the name in <c>nameof(Execute)</c>, binds to no
+    /// one method: the compiler lists its overloads as candidates, and the first of them stands for the group.
+    /// </summary>
+    private static IMethodSymbol? MethodOf(SymbolInfo info) =>
+        info.Symbol as IMethodSymbol ??
+        (info.CandidateReason == CandidateReason.MemberGroup ? info.CandidateSymbols.OfType<IMethodSymbol>().FirstOrDefault() : null);
 
     private JavaType.Variable? VariableFromSymbol(ISymbol? symbol)
     {

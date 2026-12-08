@@ -140,9 +140,7 @@ internal static class SolutionRestore
             {
                 packagesConfigStopwatch.Start();
                 // Materialize the solution-local packages/ folder for legacy HintPaths.
-                var packagesConfigs = Directory
-                    .EnumerateFiles(rootDir, "packages.config", SearchOption.AllDirectories)
-                    .ToList();
+                var packagesConfigs = SolutionParser.PackagesConfigsRead(rootDir);
                 Log.Debug(">> packages.config restore ({Count} configs)", packagesConfigs.Count);
                 await NuGetResolver.InstallPackagesConfigPackagesAsync(rootDir, packagesConfigs, ct);
                 Log.Debug("<< packages.config restore");
@@ -151,7 +149,10 @@ internal static class SolutionRestore
                 foreach (var packagesConfig in packagesConfigs)
                 {
                     var projectDir = Path.GetDirectoryName(packagesConfig)!;
-                    foreach (var projectFile in Directory.EnumerateFiles(projectDir, "*.*proj"))
+                    // A project that restores its PackageReferences gets its lock file from the
+                    // in-process restore below. NuGet leaves its packages.config unread.
+                    foreach (var projectFile in Directory.EnumerateFiles(projectDir, "*.*proj")
+                                 .Where(SolutionParser.RestoresFromPackagesConfig))
                     {
                         var lockFile = await NuGetResolver.RestorePackagesConfigGraphAsync(
                             projectFile, packagesConfig, NuGetResolver.ReadLegacyFramework(projectFile), ct);
@@ -827,13 +828,27 @@ public class SolutionParser
     }
 
     /// <summary>The variant of a project parsed: one MSBuild resolved references for, as other variants may lack them.</summary>
+    /// <remarks>
+    /// Of the variants MSBuild resolved references for, the first whose target framework names a runtime, as
+    /// <c>net8.0</c> does and <c>netstandard2.0</c> and <c>net48</c> do not. A project built for netstandard2.0 and
+    /// net8.0 runs on .NET 8, so its code is read as .NET 8 compiles it, and the source set it is in takes that version.
+    /// </remarks>
     private Project FindProject(Solution solution, string projectPath) =>
         solution.Projects
             .Where(p => string.Equals(p.FilePath, projectPath, StringComparison.OrdinalIgnoreCase) &&
                         !_unsupportedVariants.Contains(p.Id))
             .OrderByDescending(p => p.MetadataReferences.Any())
+            .ThenByDescending(p => NamesRuntime(TargetFrameworkOf(p)))
             .FirstOrDefault()
         ?? throw new ArgumentException($"Project not found in solution: {projectPath}");
+
+    /// <summary>
+    /// Whether a target framework names the runtime its code runs on: .NET 5 or later and .NET Core do, .NET Standard,
+    /// which runs on any, and .NET Framework do not.
+    /// </summary>
+    private static bool NamesRuntime(string? targetFramework) =>
+        targetFramework != null && string.Equals(NuGetFramework.Parse(targetFramework).Framework,
+            FrameworkConstants.FrameworkIdentifiers.NetCoreApp, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A project's own source files, without those outside it, generated or git-ignored.</summary>
     private static List<Document> UserDocuments(Project project, string rootDir)
@@ -892,7 +907,7 @@ public class SolutionParser
             : frameworkProperties.TryGetValue("TargetFramework", out var singleTarget)
                 ? [singleTarget.Value.Trim()]
                 : frameworkProperties.TryGetValue("TargetFrameworkMoniker", out var legacyTarget)
-                    ? [NuGetFramework.Parse(legacyTarget.Value).GetShortFolderName()]
+                    ? FrameworkOfMoniker(legacyTarget.Value)
                     : Array.Empty<string>();
         var languageVersions = solution.Projects
             .Where(p => string.Equals(p.FilePath, projectPath, StringComparison.OrdinalIgnoreCase) &&
@@ -911,6 +926,17 @@ public class SolutionParser
         foreach (var sourceFile in ParseUnits(projectPath, rootDir, units, configSymbolSets, requirePrintEqualsInput,
                      oversizePaths, languageVersions, frameworkCoverageComplete))
             yield return sourceFile;
+    }
+
+    /// <summary>
+    /// The short name of the framework a TargetFrameworkMoniker names, as net48 for .NETFramework,Version=v4.8, or
+    /// none when it names none. An SDK-style project whose TargetFramework evaluates empty, as one set only by the
+    /// project's own build does, has the moniker _,Version=v0.0, which has no short name.
+    /// </summary>
+    private static string[] FrameworkOfMoniker(string moniker)
+    {
+        var framework = NuGetFramework.Parse(moniker);
+        return framework.Framework.Any(char.IsLetterOrDigit) ? [framework.GetShortFolderName()] : [];
     }
 
     /// <summary>
@@ -1429,9 +1455,10 @@ public class SolutionParser
     }
 
     /// <summary>
-    /// Returns true if the solution/project directory tree contains a <c>packages.config</c>,
-    /// which marks a legacy non-SDK-style project whose NuGet dependencies are materialized
-    /// into the solution-local packages folder and attested via a synthesized restore graph.
+    /// Returns true if the solution/project directory tree contains a <c>packages.config</c> that
+    /// NuGet reads, which marks a legacy non-SDK-style project whose NuGet dependencies are
+    /// materialized into the solution-local packages folder and attested via a synthesized
+    /// restore graph.
     /// </summary>
     private static bool HasPackagesConfig(string path)
     {
@@ -1440,13 +1467,59 @@ public class SolutionParser
             var dir = Path.GetDirectoryName(Path.GetFullPath(path));
             if (dir == null)
                 return false;
-            return Directory.EnumerateFiles(dir, "packages.config", SearchOption.AllDirectories).Any();
+            return PackagesConfigsRead(dir).Count > 0;
         }
         catch (Exception ex)
         {
             Log.Debug("HasPackagesConfig: failed for {Path} ({ExType}: {ExMessage}), assuming none",
                 path, ex.GetType().Name, ex.Message);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// The <c>packages.config</c> files under <paramref name="directory"/> that NuGet reads: each
+    /// one but those beside only projects that restore their <c>PackageReference</c>s. One left
+    /// from before a project moved to <c>PackageReference</c> is not read.
+    /// </summary>
+    internal static List<string> PackagesConfigsRead(string directory) =>
+        Directory.EnumerateFiles(directory, "packages.config", SearchOption.AllDirectories)
+            .Where(config =>
+            {
+                var projects = Directory.EnumerateFiles(Path.GetDirectoryName(config)!, "*.*proj").ToList();
+                return projects.Count == 0 || projects.Any(RestoresFromPackagesConfig);
+            })
+            .ToList();
+
+    /// <summary>
+    /// Whether NuGet restores a project from the <c>packages.config</c> beside it. NuGet takes the
+    /// <c>RestoreProjectStyle</c> a project sets, else restores its <c>PackageReference</c>s when it
+    /// is SDK-style or has one, else its <c>packages.config</c>. Read from the project XML alone, so
+    /// a style set in <c>Directory.Build.props</c> is not seen.
+    /// </summary>
+    internal static bool RestoresFromPackagesConfig(string projectFile)
+    {
+        try
+        {
+            var root = XDocument.Load(projectFile).Root;
+            if (root == null)
+                return true;
+            var ns = root.Name.Namespace;
+            var style = root.Descendants(ns + "RestoreProjectStyle")
+                .Select(e => e.Value.Trim())
+                .LastOrDefault(value => value.Length > 0);
+            if (style != null)
+                return style.Equals("PackagesConfig", StringComparison.OrdinalIgnoreCase);
+            var sdkStyle = root.Attribute("Sdk") != null ||
+                           root.Elements(ns + "Sdk").Any() ||
+                           root.Elements(ns + "Import").Any(import => import.Attribute("Sdk") != null);
+            return !sdkStyle && !root.Descendants(ns + "PackageReference").Any();
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("RestoresFromPackagesConfig: failed to read {Project} ({ExType}: {ExMessage}), so its packages.config is read",
+                projectFile, ex.GetType().Name, ex.Message);
+            return true;
         }
     }
 }

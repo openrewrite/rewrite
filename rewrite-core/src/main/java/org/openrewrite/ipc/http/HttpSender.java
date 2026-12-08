@@ -328,14 +328,6 @@ public interface HttpSender {
             }
 
             /**
-             * @deprecated Use withMultipartFile(Path, String) instead.
-             */
-            @Deprecated
-            public final Builder withMultipartFile(File file) throws IOException {
-                return withMultipartFile(file.toPath(), "file");
-            }
-
-            /**
              * Adds a file part to a multipart/form-data request body.
              *
              * @param path      Path of file to add to part.

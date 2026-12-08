@@ -53,6 +53,8 @@ FAKE_SERVER = textwrap.dedent('''\
                 types = {"7": {"kind": "classLiteral", "className": "Widget", "moduleName": "pkg.widgets"},
                          "8": {"kind": "classLiteral", "className": "Widget", "moduleName": "pkg.other"}}
             result = {"types": types, "pad": padding, "virtualEnv": os.environ.get("VIRTUAL_ENV")}
+            if "symbols" in name:
+                result["symbols"] = {"3": {"definedIn": "m", "name": "x", "qualifiedName": "m.x"}}
         sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": result}) + "\\n")
         sys.stdout.flush()
 ''')
@@ -141,6 +143,14 @@ def test_timeout_returns_none_then_recovers(client):
     result = client.get_types("/some/project/ok.py", timeout=10)
     assert result is not None
     assert result["types"]["1"]["name"] == "str"
+
+
+def test_an_abandoned_responses_symbols_join_the_session(client):
+    assert client.initialize("/some/project")
+    assert client.get_types("/some/project/symbols-slow-0.5.py", timeout=0.05) is None
+    assert client.get_types("/some/project/ok.py", timeout=10) is not None
+    # ty describes a symbol only in the first response naming it.
+    assert client.session_symbols[3]["qualifiedName"] == "m.x"
 
 
 def test_unread_big_responses_do_not_deadlock(client):

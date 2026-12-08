@@ -161,9 +161,11 @@ final class UpdateLockfile {
         }
         Object bundled = info.get("bundledDependencies");
         Object bundle = info.get("bundleDependencies");
-        if (bundled instanceof List || Boolean.TRUE.equals(bundled)) {
+        if (bundled instanceof List && keepsBundledDependencies((List<?>) bundled, release) ||
+            Boolean.TRUE.equals(bundled)) {
             result.setBundledDependencies(bundled);
-        } else if (bundle instanceof List || Boolean.TRUE.equals(bundle)) {
+        } else if (bundle instanceof List && keepsBundledDependencies((List<?>) bundle, release) ||
+                   Boolean.TRUE.equals(bundle)) {
             result.setBundledDependencies(bundle);
         }
         if (Js.truthy(info.get("deprecated"))) {
@@ -186,6 +188,10 @@ final class UpdateLockfile {
     // map[key] === undefined
     private static boolean undefined(Map<String, @Nullable Object> map, String key) {
         return !map.containsKey(key) || map.get(key) == Js.UNDEFINED;
+    }
+
+    private static boolean keepsBundledDependencies(List<?> bundledDependencies, PnpmRelease release) {
+        return !bundledDependencies.isEmpty() || !release.omitsEmptyBundledDependencies();
     }
 
     private static boolean present(@Nullable Object value) {

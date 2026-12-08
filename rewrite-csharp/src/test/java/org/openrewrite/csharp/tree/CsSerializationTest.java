@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.csharp.CSharpPrinter;
 import org.openrewrite.csharp.CSharpVisitor;
 import org.openrewrite.csharp.marker.RecordClass;
+import org.openrewrite.csharp.marker.SemicolonPrefix;
 import org.openrewrite.csharp.marker.Struct;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
@@ -148,6 +149,28 @@ class CsSerializationTest {
         assertThat(print(record(old))).isEqualTo("record struct R {}");
         J.ClassDeclaration oldRecord = record(old);
         assertThat(new CSharpVisitor<Integer>().visit(oldRecord, 0)).isSameAs(oldRecord);
+    }
+
+    @Test
+    void accessorSerializedBeforeSemicolonPrefix() throws Exception {
+        SemicolonPrefix marker = new SemicolonPrefix(randomId(), Space.format("\n    "));
+        SemicolonPrefix loaded = mapper.treeToValue(mapper.valueToTree(marker), SemicolonPrefix.class);
+        assertThat(loaded.getPrefix().getWhitespace()).isEqualTo("\n    ");
+        Cs.AccessorDeclaration accessor = getter(Markers.build(List.of(loaded)));
+        assertThat(print(accessor)).isEqualTo("get => x\n    ;");
+        assertThat(new CSharpVisitor<Integer>().visit(accessor, 0)).isSameAs(accessor);
+
+        // an accessor parsed before the marker existed has none
+        Cs.AccessorDeclaration old = getter(Markers.EMPTY);
+        assertThat(print(old)).isEqualTo("get => x;");
+        assertThat(new CSharpVisitor<Integer>().visit(old, 0)).isSameAs(old);
+    }
+
+    private static Cs.AccessorDeclaration getter(Markers markers) {
+        return new Cs.AccessorDeclaration(randomId(), Space.EMPTY, markers, emptyList(), emptyList(),
+          JLeftPadded.build(Cs.AccessorDeclaration.AccessorKinds.Get),
+          JLeftPadded.<Expression>build(identifier("x").withPrefix(Space.SINGLE_SPACE)).withBefore(Space.SINGLE_SPACE),
+          null);
     }
 
     private static J.ClassDeclaration record(Marker keyword) {

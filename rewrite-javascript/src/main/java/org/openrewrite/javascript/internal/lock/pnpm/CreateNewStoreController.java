@@ -93,13 +93,16 @@ final class CreateNewStoreController {
     /**
      * The store controller installDeps creates for the install command: before 11.13.0 install.ts passes
      * getFetchFullMetadata's {@code supportedArchitectures.libc && true} over the config's fetchFullMetadata, from
-     * 11.13.0 nothing ({@link PnpmRelease#fetchesFullMetadataForLibcAndNoDowngrade}).
+     * 11.13.0 nothing ({@link PnpmRelease#fetchesFullMetadataForLibcAndNoDowngrade}), and before 9.12.0 nothing
+     * either ({@link PnpmRelease#fetchesFullMetadataForTheRootManifestsLibc}).
      */
     NpmResolver createInstallStoreController(PnpmOptions options) {
         Object rootLibc = options.getRootManifestLibc();
+        PnpmRelease release = options.getRelease();
         return createNewStoreController(options,
-                options.getRelease().fetchesFullMetadataForConfiguredLibc() ? options.getFetchFullMetadata() :
-                        Js.truthy(rootLibc) ? Boolean.TRUE : rootLibc,
+                release.fetchesFullMetadataForConfiguredLibc() ? options.getFetchFullMetadata() :
+                        !release.fetchesFullMetadataForTheRootManifestsLibc() ? null :
+                                Js.truthy(rootLibc) ? Boolean.TRUE : rootLibc,
                 options.get("fetchFullMetadata"));
     }
 

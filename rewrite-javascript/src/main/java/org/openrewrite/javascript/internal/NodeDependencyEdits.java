@@ -438,9 +438,27 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         } else {
             String beside = writtenBeside(ctx, p);
             out = beside == null || beside.equals(text) ? sf : PackageJsonHelper.reparseLock(sf, beside);
+            for (Path member : membersLeavingStale(p)) {
+                String why = p + " is left as it is: yarn run at its workspace root installs " + member +
+                             " too, whose edit regenerates only the lock beside it";
+                failure(ctx, member, new LockFileRegeneration.Failure(LockFileRegeneration.Kind.CANNOT_KNOW,
+                        LockFileRegeneration.Reason.RESOLUTION_REQUIRED, null, why));
+                out = warn(out, why);
+            }
         }
         left.put(p, out == sf ? text : print(out));
         return out;
+    }
+
+    private List<Path> membersLeavingStale(Path lock) {
+        List<Path> members = new ArrayList<>();
+        for (Decision decision : decisions.values()) {
+            if (!decision.withdrawn && decision.edits() &&
+                lock.equals(NodeDependencyScan.workspaceLockLeftStale(scan, decision.path))) {
+                members.add(decision.path);
+            }
+        }
+        return members;
     }
 
     // what the regeneration of the lock beside p writes at p besides that lock: npm's yarn.lock
