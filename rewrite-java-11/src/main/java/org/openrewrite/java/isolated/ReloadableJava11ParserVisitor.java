@@ -95,6 +95,14 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
     @Nullable
     private Throwable reportedException;
 
+    /**
+     * The array level javac adds for the ellipsis of the varargs parameter being converted. It is not a bracketed
+     * dimension of the declared type, so {@link #arrayTypeTree} and {@link #mapDimensions} leave it, and the
+     * annotations written before the ellipsis, to {@link #visitVariables}.
+     */
+    @Nullable
+    private JCArrayTypeTree varargsArrayType;
+
 
     public ReloadableJava11ParserVisitor(Path sourcePath,
                                          @Nullable FileAttributes fileAttributes,
@@ -1364,16 +1372,18 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
         JCArrayTypeTree arrayTypeTree = null;
         while (typeIdent instanceof JCAnnotatedType || typeIdent instanceof JCArrayTypeTree) {
             if (typeIdent instanceof JCAnnotatedType) {
-                if (count > 0) {
+                if (count > 0 && ((JCAnnotatedType) typeIdent).getUnderlyingType() != varargsArrayType) {
                     mapAnnotations(((JCAnnotatedType) typeIdent).getAnnotations(), annotationPosTable);
                 }
                 typeIdent = ((JCAnnotatedType) typeIdent).getUnderlyingType();
             }
             if (typeIdent instanceof JCArrayTypeTree) {
-                if (count == 0) {
-                    arrayTypeTree = (JCArrayTypeTree) typeIdent;
+                if (typeIdent != varargsArrayType) {
+                    if (count == 0) {
+                        arrayTypeTree = (JCArrayTypeTree) typeIdent;
+                    }
+                    count++;
                 }
-                count++;
                 typeIdent = ((JCArrayTypeTree) typeIdent).getType();
             }
         }
@@ -1403,11 +1413,14 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
     private TypeTree mapDimensions(TypeTree baseType, Tree tree, Map<Integer, JCAnnotation> annotationPosTable) {
         Tree typeIdent = tree;
         if (typeIdent instanceof JCAnnotatedType) {
+            if (((JCAnnotatedType) typeIdent).getUnderlyingType() == varargsArrayType) {
+                return baseType;
+            }
             mapAnnotations(((JCAnnotatedType) typeIdent).getAnnotations(), annotationPosTable);
             typeIdent = ((JCAnnotatedType) typeIdent).getUnderlyingType();
         }
 
-        if (typeIdent instanceof JCArrayTypeTree) {
+        if (typeIdent instanceof JCArrayTypeTree && typeIdent != varargsArrayType) {
             List<J.Annotation> annotations = leadingAnnotations(annotationPosTable);
             int saveCursor = cursor;
             whitespace();
@@ -1540,6 +1553,7 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
 
         List<J.Annotation> typeExprAnnotations = collectAnnotations(annotationPosTable);
 
+        JCArrayTypeTree varargsLevel = varargsArrayType(node);
         TypeTree typeExpr;
         if (vartype == null) {
             typeExpr = null;
@@ -1559,6 +1573,8 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
                         typeMapping.type(vartype),
                         null);
             }
+        } else if (varargsLevel != null) {
+            typeExpr = varargsElementType(vartype, varargsLevel);
         } else if (vartype instanceof JCArrayTypeTree) {
             JCExpression elementType = vartype;
             while (elementType instanceof JCArrayTypeTree || elementType instanceof JCAnnotatedType) {
@@ -1594,6 +1610,13 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
         if (typeExpr != null && !typeExprAnnotations.isEmpty()) {
             Space prefix = typeExprAnnotations.get(0).getPrefix();
             typeExpr = new J.AnnotatedType(randomId(), prefix, Markers.EMPTY, ListUtils.mapFirst(typeExprAnnotations, a -> a.withPrefix(EMPTY)), typeExpr);
+        }
+
+        List<J.Annotation> varargsAnnotations = null;
+        if (varargsLevel != null) {
+            List<J.Annotation> annotations = leadingAnnotations(mapAnnotations(
+                    annotationsBefore(vartype, varargsLevel), new HashMap<>()));
+            varargsAnnotations = annotations.isEmpty() ? null : annotations;
         }
 
         Space varargs = null;
@@ -1634,7 +1657,58 @@ public class ReloadableJava11ParserVisitor extends TreePathScanner<J, Space> {
             );
         }
 
-        return new J.VariableDeclarations(randomId(), fmt, Markers.EMPTY, modifierResults.getLeadingAnnotations(), modifierResults.getModifiers(), typeExpr, varargs, vars);
+        return new J.VariableDeclarations(randomId(), fmt, Markers.EMPTY, modifierResults.getLeadingAnnotations(), modifierResults.getModifiers(), typeExpr, varargsAnnotations, varargs, vars);
+    }
+
+    /**
+     * javac represents the ellipsis of a varargs parameter as the innermost array level of its type, positioned at
+     * the ellipsis and wrapped in an annotated type when annotations precede it, as in {@code Object @A ... args}.
+     * The position identifies it rather than the varargs flag, which the field of a record component does not carry.
+     */
+    private @Nullable JCArrayTypeTree varargsArrayType(JCVariableDecl node) {
+        JCArrayTypeTree innermost = null;
+        Tree typeIdent = node.vartype;
+        while (typeIdent instanceof JCAnnotatedType || typeIdent instanceof JCArrayTypeTree) {
+            if (typeIdent instanceof JCAnnotatedType) {
+                typeIdent = ((JCAnnotatedType) typeIdent).getUnderlyingType();
+            } else {
+                innermost = (JCArrayTypeTree) typeIdent;
+                typeIdent = innermost.getType();
+            }
+        }
+        return innermost != null && source.startsWith("...", innermost.pos) ? innermost : null;
+    }
+
+    /**
+     * The declared element type of a varargs parameter: its type without the array level of the ellipsis.
+     */
+    private TypeTree varargsElementType(JCExpression vartype, JCArrayTypeTree varargsArrayType) {
+        Tree outermost = vartype instanceof JCAnnotatedType ? ((JCAnnotatedType) vartype).getUnderlyingType() : vartype;
+        if (outermost == varargsArrayType) {
+            return convert(varargsArrayType.getType());
+        }
+        this.varargsArrayType = varargsArrayType;
+        try {
+            return convert(vartype);
+        } finally {
+            this.varargsArrayType = null;
+        }
+    }
+
+    private static List<JCAnnotation> annotationsBefore(JCExpression vartype, JCArrayTypeTree arrayType) {
+        Tree typeIdent = vartype;
+        while (typeIdent instanceof JCAnnotatedType || typeIdent instanceof JCArrayTypeTree) {
+            if (typeIdent instanceof JCAnnotatedType) {
+                JCAnnotatedType annotatedType = (JCAnnotatedType) typeIdent;
+                if (annotatedType.getUnderlyingType() == arrayType) {
+                    return annotatedType.getAnnotations();
+                }
+                typeIdent = annotatedType.getUnderlyingType();
+            } else {
+                typeIdent = ((JCArrayTypeTree) typeIdent).getType();
+            }
+        }
+        return emptyList();
     }
 
     private List<Tree> parametersWithReceiver(MethodTree node) {

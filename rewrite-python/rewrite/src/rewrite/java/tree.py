@@ -4187,6 +4187,13 @@ class VariableDeclarations(Statement, TypedTree):
         return self._type_expression
 
 
+    _varargs_annotations: Optional[List[Annotation]]
+
+    @property
+    def varargs_annotations(self) -> Optional[List[Annotation]]:
+        return self._varargs_annotations
+
+
     _varargs: Optional[Space]
 
     @property

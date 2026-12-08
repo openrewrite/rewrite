@@ -100,6 +100,9 @@ public class AnnotationService {
         if (typeExpression instanceof J.AnnotatedType) {
             allAnnotations.addAll(getAllAnnotations((J.AnnotatedType) typeExpression));
         }
+        if (variableDeclarations.getVarargsAnnotations() != null) {
+            allAnnotations.addAll(variableDeclarations.getVarargsAnnotations());
+        }
         return allAnnotations;
     }
 

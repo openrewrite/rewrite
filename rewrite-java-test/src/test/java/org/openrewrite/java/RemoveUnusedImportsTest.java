@@ -3014,4 +3014,33 @@ class RemoveUnusedImportsTest implements RewriteTest {
           )
         );
     }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/3881")
+    @Test
+    void keepImportOfAnnotationOnVarargsEllipsis() {
+        rewriteRun(
+          java(
+            """
+              package a;
+
+              import java.lang.annotation.ElementType;
+              import java.lang.annotation.Target;
+
+              @Target(ElementType.TYPE_USE)
+              public @interface Nullable {
+              }
+              """
+          ),
+          java(
+            """
+              import a.Nullable;
+
+              class Test {
+                  void m(Object @Nullable ... args) {
+                  }
+              }
+              """
+          )
+        );
+    }
 }

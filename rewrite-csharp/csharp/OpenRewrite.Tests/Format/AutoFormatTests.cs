@@ -1473,7 +1473,7 @@ file class MismatchingTypeRecipe : OpenRewrite.Core.Recipe
                 new Identifier(Guid.NewGuid(), Space.Empty, Markers.Empty, [], "x", null, null),
                 [], null, null);
             var field = new VariableDeclarations(
-                Guid.NewGuid(), Space.Empty, Markers.Empty, [], [], typeExpr, null, [],
+                Guid.NewGuid(), Space.Empty, Markers.Empty, [], [], typeExpr, null, null, [],
                 [new JRightPadded<NamedVariable>(variable, Space.Empty, Markers.Empty)]);
 
             var newStatements = new List<JRightPadded<Statement>>(classDecl.Body.Statements)

@@ -594,6 +594,7 @@ public class JavaSender : JavaVisitor<RpcSendQueue>
         q.GetAndSendList(variableDeclarations, v => v.LeadingAnnotations, m => m.Id, a => Visit(a, q));
         q.GetAndSendList(variableDeclarations, v => v.Modifiers, m => m.Id, m => Visit(m, q));
         q.GetAndSend(variableDeclarations, v => v.TypeExpression, type => Visit(type, q));
+        q.GetAndSendList(variableDeclarations, v => v.VarargsAnnotations, a => a.Id, a => Visit(a, q));
         q.GetAndSend(variableDeclarations, v => SpaceRef(v.Varargs), space => VisitSpace(GetValueNonNull<Space>(space), q));
         q.GetAndSendList(variableDeclarations, v => v.Variables, r => r.Element.Id, v => VisitRightPadded(v, q));
         return variableDeclarations;

@@ -365,4 +365,21 @@ class AnnotationTest implements RewriteTest {
             )
         );
     }
+
+    @Test
+    void annotatedRepeatedParameter() {
+        rewriteRun(
+            scala(
+                """
+                class A extends scala.annotation.StaticAnnotation
+
+                object Test {
+                  def f(@A xs: Int*): Int = xs.head
+                  def g(xs: Int @A*): Int = xs.head
+                  def h(xs: (Int @A)*): Int = xs.head
+                }
+                """
+            )
+        );
+    }
 }

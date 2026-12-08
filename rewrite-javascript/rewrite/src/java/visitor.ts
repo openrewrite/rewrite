@@ -1224,6 +1224,9 @@ export class JavaVisitor<P> extends TreeVisitor<J, P> {
             if (varDecls.typeExpression) {
                 updates.typeExpression = await this.visitDefined(varDecls.typeExpression, p) as TypedTree;
             }
+            if (varDecls.varargsAnnotations) {
+                updates.varargsAnnotations = await mapAsync(varDecls.varargsAnnotations, a => this.visitDefined<J.Annotation>(a, p));
+            }
             if (varDecls.varargs) {
                 updates.varargs = await this.visitSpace(varDecls.varargs, p);
             }

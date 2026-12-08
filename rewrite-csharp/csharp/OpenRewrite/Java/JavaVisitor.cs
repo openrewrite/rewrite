@@ -873,6 +873,7 @@ public class JavaVisitor<P> : TreeVisitor<J, P>
             .WithLeadingAnnotations(ListUtils.Map(node.LeadingAnnotations, ann => Visit(ann, p) as Annotation))
             .WithModifiers(VisitModifiers(node.Modifiers, p))
             .WithTypeExpression((TypeTree?)Visit(node.TypeExpression, p))
+            .WithVarargsAnnotations(node.VarargsAnnotations != null ? ListUtils.Map(node.VarargsAnnotations, ann => Visit(ann, p) as Annotation) : null)
             .WithVarargs(node.Varargs != null ? VisitSpace(node.Varargs, p) : null)
             .WithVariables(ListUtils.Map(node.Variables, v => VisitRightPadded(v, p)));
     }

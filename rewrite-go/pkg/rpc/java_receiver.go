@@ -347,6 +347,10 @@ func (r *JavaReceiver) VisitVariableDeclarations(vd *java.VariableDeclarations, 
 	q.ReceiveList(nil, nil)
 	// typeExpression
 	vd.TypeExpr = receiveValue(q, vd.TypeExpr, func(e java.Expression) any { return r.Visit(e, q) })
+	// varargsAnnotations (nullable: a DELETE leaves it nil)
+	vd.VarargsAnnotations = receiveTypedListNonNil(q, vd.VarargsAnnotations,
+		func(v any) any { return r.Visit(v.(java.Tree), q) },
+		coerceAnnotation, annotationIsNil)
 	// varargs
 	var currentVarargs any
 	if vd.Varargs != nil {

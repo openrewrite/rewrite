@@ -992,6 +992,7 @@ public class JavaVisitor<P> extends TreeVisitor<J, P> {
         m = m.withTypeExpression(m.getTypeExpression() == null ?
                 null :
                 visitTypeName(m.getTypeExpression(), p));
+        m = m.withVarargsAnnotations(ListUtils.map(m.getVarargsAnnotations(), a -> visitAndCast(a, p)));
         m = m.withVarargs(m.getVarargs() == null ?
                 null :
                 visitSpace(m.getVarargs(), Space.Location.VARARGS, p));

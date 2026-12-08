@@ -52,6 +52,55 @@ class MethodDeclarationTest implements RewriteTest {
         );
     }
 
+    @Issue("https://github.com/openrewrite/rewrite/issues/3881")
+    @Test
+    void annotatedVarargParameter() {
+        rewriteRun(
+          kotlin(
+            """
+              @Target(AnnotationTarget.TYPE)
+              annotation class A
+
+              @Target(AnnotationTarget.VALUE_PARAMETER)
+              annotation class P
+
+              fun a(vararg args: @A String) = args[0]
+              fun b(vararg args :  @A   String?) = args[0]
+              fun c(@P vararg args: @A Any) = args[0]
+              fun d(vararg @P args: @A Int) = args[0]
+              fun <T> e(vararg args: @A List<@A T>) = args[0]
+              fun f(x: Int, vararg args: @A @Suppress("x") String, y: Int) = args[x + y]
+              class C(vararg val args: @A String)
+              class D(vararg @P val args: @A String)
+              inline fun g(noinline @P block: () -> Unit) = block()
+              """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/3881")
+    @Test
+    void annotationAfterVarargModifierPrecedesName() {
+        rewriteRun(
+          kotlin(
+            """
+              @Target(AnnotationTarget.VALUE_PARAMETER)
+              annotation class P
+
+              fun d(vararg  @P   args: Int) = args[0]
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.MethodDeclaration d = (J.MethodDeclaration) cu.getStatements().get(1);
+                J.VariableDeclarations args = (J.VariableDeclarations) d.getParameters().getFirst();
+                assertThat(args.getModifiers()).singleElement()
+                  .satisfies(m -> assertThat(m.getKeyword()).isEqualTo("vararg"));
+                assertThat(args.getVariables().getFirst().getName().getAnnotations()).singleElement()
+                  .satisfies(a -> assertThat(a.getSimpleName()).isEqualTo("P"));
+            })
+          )
+        );
+    }
+
     @Test
     void functionTypeReference() {
         rewriteRun(

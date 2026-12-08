@@ -1332,6 +1332,10 @@ class JavaVisitor(TreeVisitor[J, P]):
             var_decls = var_decls.replace(
                 type_expression=self.visit_and_cast(var_decls.type_expression, j.TypeTree, p)
             )
+        if var_decls.varargs_annotations:
+            var_decls = var_decls.replace(
+                varargs_annotations=list_map(lambda a: self.visit_and_cast(a, j.Annotation, p), var_decls.varargs_annotations)
+            )
         if var_decls.varargs:
             var_decls = var_decls.replace(
                 varargs=self.visit_space(var_decls.varargs, p)

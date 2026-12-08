@@ -531,6 +531,21 @@ func (s *JavaSender) VisitVariableDeclarations(vd *java.VariableDeclarations, p 
 	// typeExpression
 	q.GetAndSend(vd, func(v any) any { return v.(*java.VariableDeclarations).TypeExpr },
 		func(v any) { s.Visit(v.(java.Tree), q) })
+	// varargsAnnotations (nullable; nil when absent, as always for Go)
+	q.GetAndSendList(vd,
+		func(v any) []any {
+			anns := v.(*java.VariableDeclarations).VarargsAnnotations
+			if anns == nil {
+				return nil
+			}
+			result := make([]any, len(anns))
+			for i, a := range anns {
+				result[i] = a
+			}
+			return result
+		},
+		func(v any) any { return extractID(v) },
+		func(v any) { s.Visit(v.(java.Tree), q) })
 	// varargs
 	q.GetAndSend(vd, func(v any) any {
 		va := v.(*java.VariableDeclarations).Varargs

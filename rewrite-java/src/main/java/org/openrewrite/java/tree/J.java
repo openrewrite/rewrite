@@ -6146,6 +6146,15 @@ public interface J extends Tree {
         @NonFinal
         transient WeakReference<Padding> padding;
 
+        /**
+         * Creates a declaration with no annotations on a varargs ellipsis.
+         */
+        public VariableDeclarations(UUID id, Space prefix, Markers markers, List<Annotation> leadingAnnotations,
+                                    List<Modifier> modifiers, @Nullable TypeTree typeExpression,
+                                    @Nullable Space varargs, List<JRightPadded<NamedVariable>> variables) {
+            this(id, prefix, markers, leadingAnnotations, modifiers, typeExpression, null, varargs, variables);
+        }
+
         @With
         @EqualsAndHashCode.Include
         @Getter
@@ -6172,6 +6181,22 @@ public interface J extends Tree {
         @Getter
         TypeTree typeExpression;
 
+        /**
+         * Type annotations on the variable arity (varargs) array type, written immediately before
+         * the varargs token: {@code @A} in {@code Object @A ... args}. They print after the type
+         * expression and before {@link #getVarargs()}. Of the languages sharing this model only Java
+         * can write annotations there.
+         * <p>
+         * Null when there are none, as in every LST written before this field existed.
+         */
+        @With
+        @Nullable
+        @Getter
+        List<Annotation> varargsAnnotations;
+
+        /**
+         * The space before the varargs token, such as the {@code ...} in {@code Object... args}.
+         */
         @With
         @Nullable
         @Getter
@@ -6389,7 +6414,7 @@ public interface J extends Tree {
             }
 
             public VariableDeclarations withVariables(List<JRightPadded<NamedVariable>> variables) {
-                return t.variables == variables ? t : new VariableDeclarations(t.id, t.prefix, t.markers, t.leadingAnnotations, t.modifiers, t.typeExpression, t.varargs, variables);
+                return t.variables == variables ? t : new VariableDeclarations(t.id, t.prefix, t.markers, t.leadingAnnotations, t.modifiers, t.typeExpression, t.varargsAnnotations, t.varargs, variables);
             }
         }
     }

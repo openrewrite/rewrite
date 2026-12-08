@@ -1078,6 +1078,7 @@ export class JavaSender extends JavaRpcVisitor<RpcSendQueue> {
         q.getAndSendList(varDecls, v => v.leadingAnnotations, annot => annot.id, annot => this.visit(annot, q));
         q.getAndSendList(varDecls, v => v.modifiers, mod => mod.id, mod => this.visit(mod, q));
         q.getAndSend(varDecls, v => v.typeExpression, type => this.visit(type, q));
+        q.getAndSendList(varDecls, v => v.varargsAnnotations, annot => annot.id, annot => this.visit(annot, q));
         q.getAndSend(varDecls, v => spaceRef(v.varargs), space => this.visitSpace(space, q));
         q.getAndSendList(varDecls, v => v.variables, variable => variable.element.id, variable => this.visitRightPadded(variable, q));
         return varDecls;
@@ -1816,6 +1817,7 @@ export class JavaReceiver extends JavaRpcVisitor<RpcReceiveQueue> {
             leadingAnnotations: q.receiveListDefined(varDecls.leadingAnnotations, annot => this.visit(annot, q)),
             modifiers: q.receiveListDefined(varDecls.modifiers, mod => this.visit(mod, q)),
             typeExpression: q.receive(varDecls.typeExpression, type => this.visit(type, q)),
+            varargsAnnotations: q.receiveList(varDecls.varargsAnnotations, annot => this.visit(annot, q)),
             varargs: q.receive(varDecls.varargs, space => this.visitSpace(space, q)),
             variables: q.receiveListDefined(varDecls.variables, variable => this.visitRightPadded(variable, q))
         };

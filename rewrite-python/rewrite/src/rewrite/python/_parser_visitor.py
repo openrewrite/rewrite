@@ -387,6 +387,7 @@ class ParserVisitor(ast.NodeVisitor):
                     _EMPTY_LIST,
                     _EMPTY_LIST,
                     None,
+                    None,  # varargs_annotations
                     None,
                     _EMPTY_LIST,
                     [self.__pad_right(
@@ -430,7 +431,7 @@ class ParserVisitor(ast.NodeVisitor):
                             random_id(),
                             kwonly_prefix,
                             Markers(random_id(), [KeywordOnlyArguments(random_id())]),
-                            _EMPTY_LIST, _EMPTY_LIST, None, None, _EMPTY_LIST,
+                            _EMPTY_LIST, _EMPTY_LIST, None, None, None, _EMPTY_LIST,
                             [self.__pad_right(empty_name, self.__source_before(','))]
                         ),
                         Space.EMPTY,
@@ -469,6 +470,7 @@ class ParserVisitor(ast.NodeVisitor):
             _EMPTY_LIST,
             _EMPTY_LIST,
             type_expression,
+            None,  # varargs_annotations
             vararg_prefix if vararg else None,
             _EMPTY_LIST,
             [self.__pad_right(j.VariableDeclarations.NamedVariable(
@@ -1269,7 +1271,7 @@ class ParserVisitor(ast.NodeVisitor):
                     Markers.EMPTY,
                     _EMPTY_LIST, _EMPTY_LIST,
                     except_type,
-                    None, _EMPTY_LIST,
+                    None, None, _EMPTY_LIST,
                     [except_type_name]
                 ), Space.EMPTY)
             ),

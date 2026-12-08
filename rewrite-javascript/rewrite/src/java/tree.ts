@@ -758,6 +758,7 @@ export namespace J {
         readonly leadingAnnotations: Annotation[];
         readonly modifiers: Modifier[];
         readonly typeExpression?: TypeTree;
+        readonly varargsAnnotations?: Annotation[];
         readonly varargs?: Space;
         readonly variables: RightPadded<J.VariableDeclarations.NamedVariable>[];
     }

@@ -585,6 +585,7 @@ public class JavaSender extends JavaVisitor<RpcSendQueue> {
         q.getAndSendList(variableDeclarations, J.VariableDeclarations::getLeadingAnnotations, Tree::getId, a -> visit(a, q));
         q.getAndSendList(variableDeclarations, J.VariableDeclarations::getModifiers, Tree::getId, m -> visit(m, q));
         q.getAndSend(variableDeclarations, J.VariableDeclarations::getTypeExpression, type -> visit(type, q));
+        q.getAndSendList(variableDeclarations, J.VariableDeclarations::getVarargsAnnotations, Tree::getId, a -> visit(a, q));
         q.getAndSend(variableDeclarations, v -> spaceRef(v.getVarargs()), space -> visitSpace(getValueNonNull(space), q));
         q.getAndSendList(variableDeclarations, v -> v.getPadding().getVariables(), r -> r.getElement().getId(), v -> visitRightPadded(v, q));
         return variableDeclarations;

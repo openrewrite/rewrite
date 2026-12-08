@@ -2226,6 +2226,7 @@ class VariableDeclarations(Statement, TypedTree):
     _leading_annotations: List[Annotation]
     _modifiers: List[Modifier]
     _type_expression: Optional[TypeTree]
+    _varargs_annotations: Optional[List[Annotation]]
     _varargs: Optional[Space]
     _dimensions_before_name: List[JLeftPadded[Space]]
     _variables: List[JRightPadded[NamedVariable]]
@@ -2242,6 +2243,8 @@ class VariableDeclarations(Statement, TypedTree):
     def modifiers(self) -> List[Modifier]: ...
     @property
     def type_expression(self) -> Optional[TypeTree]: ...
+    @property
+    def varargs_annotations(self) -> Optional[List[Annotation]]: ...
     @property
     def varargs(self) -> Optional[Space]: ...
     @property

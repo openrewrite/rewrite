@@ -589,10 +589,12 @@ class PythonRpcReceiver:
         leading_annotations = q.receive_list(var_decl.leading_annotations)
         modifiers = q.receive_list(var_decl.modifiers)
         type_expression = q.receive(var_decl.type_expression)
+        varargs_annotations = q.receive_list(var_decl.varargs_annotations)
         varargs = q.receive(var_decl.varargs)
         variables = q.receive_list(var_decl.padding.variables)
         return q.apply(var_decl, leading_annotations=leading_annotations, modifiers=modifiers,
-                                  type_expression=type_expression, varargs=varargs, variables=variables)
+                                  type_expression=type_expression, varargs_annotations=varargs_annotations,
+                                  varargs=varargs, variables=variables)
 
     def _visit_j_named_variable(self, var, q: RpcReceiveQueue):
         name = q.receive(var.name)

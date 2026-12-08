@@ -179,6 +179,20 @@ class MethodDeclarationTest implements RewriteTest {
         );
     }
 
+    @Issue("https://github.com/openrewrite/rewrite/issues/3881")
+    @Test
+    void annotatedVarargsParameter() {
+        rewriteRun(
+          groovy(
+            """
+              def foo(@Deprecated String... messages) {
+                  println(messages[0])
+              }
+              """
+          )
+        );
+    }
+
     @Test
     void defaultArgumentValues() {
         rewriteRun(
