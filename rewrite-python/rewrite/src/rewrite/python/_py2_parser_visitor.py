@@ -1065,7 +1065,7 @@ class Py2ParserVisitor:
                 )
                 converted = j.VariableDeclarations(
                     random_id(), self._parse_space(node.prefix), Markers.EMPTY,
-                    [], [], None, None, [],
+                    [], [], None, None, None, [],
                     [JRightPadded(named, Space.EMPTY, Markers.EMPTY)],
                 )
                 after = Space.EMPTY
@@ -1250,6 +1250,7 @@ class Py2ParserVisitor:
             [],          # leading_annotations
             [],          # modifiers
             None,        # type_expression
+            None,        # varargs_annotations
             varargs_space,
             [],          # dimensions_before_name
             [JRightPadded(named_var, Space.EMPTY, Markers.EMPTY)],
@@ -1636,7 +1637,7 @@ class Py2ParserVisitor:
         )
         var_decl = j.VariableDeclarations(
             random_id(), Space.EMPTY, Markers.EMPTY,
-            [], [], empty_type, None, [],
+            [], [], empty_type, None, None, [],
             [JRightPadded(named, Space.EMPTY, Markers.EMPTY)],
         )
         return j.Try.Catch(
@@ -1691,7 +1692,7 @@ class Py2ParserVisitor:
         )
         var_decl = j.VariableDeclarations(
             random_id(), Space.EMPTY, Markers.EMPTY,
-            [], [], exception_type, None, [],
+            [], [], exception_type, None, None, [],
             [JRightPadded(named, before_as, Markers.EMPTY)],
         )
         return j.Try.Catch(

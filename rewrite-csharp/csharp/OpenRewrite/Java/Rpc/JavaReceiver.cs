@@ -663,9 +663,10 @@ public class JavaReceiver : JavaVisitor<RpcReceiveQueue>
         var leadingAnnotations = q.ReceiveList(variableDeclarations.LeadingAnnotations, a => (Annotation)VisitNonNull(a, q));
         var modifiers = q.ReceiveList(variableDeclarations.Modifiers, m => (Modifier)VisitNonNull(m, q));
         var typeExpression = q.Receive((J?)variableDeclarations.TypeExpression, el => (J)VisitNonNull(el!, q));
+        var varargsAnnotations = q.ReceiveList(variableDeclarations.VarargsAnnotations, a => (Annotation)VisitNonNull(a, q));
         var varargs = q.Receive(variableDeclarations.Varargs, space => VisitSpace(space, q));
         var variables = q.ReceiveList(variableDeclarations.Variables, rp => VisitRightPadded(rp, q));
-        return variableDeclarations.WithId(_pvId).WithPrefix(_pvPrefix).WithMarkers(_pvMarkers).WithLeadingAnnotations(leadingAnnotations!).WithModifiers(modifiers!).WithTypeExpression((TypeTree?)typeExpression).WithVarargs(varargs).WithVariables(variables!);
+        return variableDeclarations.WithId(_pvId).WithPrefix(_pvPrefix).WithMarkers(_pvMarkers).WithLeadingAnnotations(leadingAnnotations!).WithModifiers(modifiers!).WithTypeExpression((TypeTree?)typeExpression).WithVarargsAnnotations(varargsAnnotations).WithVarargs(varargs).WithVariables(variables!);
     }
 
     public override J VisitWhileLoop(WhileLoop whileLoop, RpcReceiveQueue q)

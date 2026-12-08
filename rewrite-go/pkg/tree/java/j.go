@@ -1386,6 +1386,7 @@ type VariableDeclarations struct {
 	Markers            Markers
 	LeadingAnnotations []*Annotation                      // struct field tags (one per `key:"value"` pair) or `//go:` directives
 	TypeExpr           Expression                         // the declared type (nil if inferred)
+	VarargsAnnotations []*Annotation                      // Java's type annotations before `...`; always nil for Go
 	Varargs            *Space                             // non-nil for variadic params (`...T`); holds prefix of `...`
 	Variables          []RightPadded[*VariableDeclarator] // the declared variables
 }

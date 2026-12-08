@@ -1827,6 +1827,7 @@ public sealed class VariableDeclarations(
     IList<Annotation> leadingAnnotations,
     IList<Modifier> modifiers,
     TypeTree? typeExpression,
+    IList<Annotation>? varargsAnnotations,
     Space? varargs,
     IList<JLeftPadded<Space>> dimensionsBeforeName,
     IList<JRightPadded<NamedVariable>> variables
@@ -1838,28 +1839,31 @@ public sealed class VariableDeclarations(
     public IList<Annotation> LeadingAnnotations { get; } = leadingAnnotations;
     public IList<Modifier> Modifiers { get; } = modifiers;
     public TypeTree? TypeExpression { get; } = typeExpression;
+    public IList<Annotation>? VarargsAnnotations { get; } = varargsAnnotations;
     public Space? Varargs { get; } = varargs;
     public IList<JLeftPadded<Space>> DimensionsBeforeName { get; } = dimensionsBeforeName;
     public IList<JRightPadded<NamedVariable>> Variables { get; } = variables;
 
     public VariableDeclarations WithId(Guid id) =>
-        id == Id ? this : new(id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeExpression, Varargs, DimensionsBeforeName, Variables);
+        id == Id ? this : new(id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeExpression, VarargsAnnotations, Varargs, DimensionsBeforeName, Variables);
     public VariableDeclarations WithPrefix(Space prefix) =>
-        ReferenceEquals(prefix, Prefix) ? this : new(Id, prefix, Markers, LeadingAnnotations, Modifiers, TypeExpression, Varargs, DimensionsBeforeName, Variables);
+        ReferenceEquals(prefix, Prefix) ? this : new(Id, prefix, Markers, LeadingAnnotations, Modifiers, TypeExpression, VarargsAnnotations, Varargs, DimensionsBeforeName, Variables);
     public VariableDeclarations WithMarkers(Markers markers) =>
-        ReferenceEquals(markers, Markers) ? this : new(Id, Prefix, markers, LeadingAnnotations, Modifiers, TypeExpression, Varargs, DimensionsBeforeName, Variables);
+        ReferenceEquals(markers, Markers) ? this : new(Id, Prefix, markers, LeadingAnnotations, Modifiers, TypeExpression, VarargsAnnotations, Varargs, DimensionsBeforeName, Variables);
     public VariableDeclarations WithLeadingAnnotations(IList<Annotation> leadingAnnotations) =>
-        ReferenceEquals(leadingAnnotations, LeadingAnnotations) ? this : new(Id, Prefix, Markers, leadingAnnotations, Modifiers, TypeExpression, Varargs, DimensionsBeforeName, Variables);
+        ReferenceEquals(leadingAnnotations, LeadingAnnotations) ? this : new(Id, Prefix, Markers, leadingAnnotations, Modifiers, TypeExpression, VarargsAnnotations, Varargs, DimensionsBeforeName, Variables);
     public VariableDeclarations WithModifiers(IList<Modifier> modifiers) =>
-        ReferenceEquals(modifiers, Modifiers) ? this : new(Id, Prefix, Markers, LeadingAnnotations, modifiers, TypeExpression, Varargs, DimensionsBeforeName, Variables);
+        ReferenceEquals(modifiers, Modifiers) ? this : new(Id, Prefix, Markers, LeadingAnnotations, modifiers, TypeExpression, VarargsAnnotations, Varargs, DimensionsBeforeName, Variables);
     public VariableDeclarations WithTypeExpression(TypeTree? typeExpression) =>
-        ReferenceEquals(typeExpression, TypeExpression) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, typeExpression, Varargs, DimensionsBeforeName, Variables);
+        ReferenceEquals(typeExpression, TypeExpression) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, typeExpression, VarargsAnnotations, Varargs, DimensionsBeforeName, Variables);
+    public VariableDeclarations WithVarargsAnnotations(IList<Annotation>? varargsAnnotations) =>
+        ReferenceEquals(varargsAnnotations, VarargsAnnotations) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeExpression, varargsAnnotations, Varargs, DimensionsBeforeName, Variables);
     public VariableDeclarations WithVarargs(Space? varargs) =>
-        ReferenceEquals(varargs, Varargs) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeExpression, varargs, DimensionsBeforeName, Variables);
+        ReferenceEquals(varargs, Varargs) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeExpression, VarargsAnnotations, varargs, DimensionsBeforeName, Variables);
     public VariableDeclarations WithDimensionsBeforeName(IList<JLeftPadded<Space>> dimensionsBeforeName) =>
-        ReferenceEquals(dimensionsBeforeName, DimensionsBeforeName) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeExpression, Varargs, dimensionsBeforeName, Variables);
+        ReferenceEquals(dimensionsBeforeName, DimensionsBeforeName) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeExpression, VarargsAnnotations, Varargs, dimensionsBeforeName, Variables);
     public VariableDeclarations WithVariables(IList<JRightPadded<NamedVariable>> variables) =>
-        ReferenceEquals(variables, Variables) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeExpression, Varargs, DimensionsBeforeName, variables);
+        ReferenceEquals(variables, Variables) ? this : new(Id, Prefix, Markers, LeadingAnnotations, Modifiers, TypeExpression, VarargsAnnotations, Varargs, DimensionsBeforeName, variables);
 
     Tree Tree.WithId(Guid id) => WithId(id);
 

@@ -669,6 +669,7 @@ public class JavaReceiver extends JavaVisitor<RpcReceiveQueue> {
                 .withLeadingAnnotations(q.receiveList(variableDecls.getLeadingAnnotations(), a -> (J.Annotation) visitNonNull(a, q)))
                 .withModifiers(q.receiveList(variableDecls.getModifiers(), m -> (J.Modifier) visitNonNull(m, q)))
                 .withTypeExpression(q.receive(variableDecls.getTypeExpression(), t -> (TypeTree) visitNonNull(t, q)))
+                .withVarargsAnnotations(q.receiveList(variableDecls.getVarargsAnnotations(), a -> (J.Annotation) visitNonNull(a, q)))
                 .withVarargs(q.receive(variableDecls.getVarargs(), v -> visitSpace(v, q)))
                 .getPadding().withVariables(q.receiveList(variableDecls.getPadding().getVariables(), v -> visitRightPadded(v, q)));
     }

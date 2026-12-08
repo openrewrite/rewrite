@@ -2633,6 +2633,21 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
             if (!this.match) return variableDeclarations;
         }
 
+        // Compare varargs annotations
+        if ((variableDeclarations.varargsAnnotations == null) !== (otherVariableDeclarations.varargsAnnotations == null)) {
+            return this.structuralMismatch<J>('varargsAnnotations');
+        }
+        if (variableDeclarations.varargsAnnotations && otherVariableDeclarations.varargsAnnotations) {
+            await this.visitArrayProperty(
+                variableDeclarations,
+                'varargsAnnotations',
+                variableDeclarations.varargsAnnotations,
+                otherVariableDeclarations.varargsAnnotations,
+                async (ann1, ann2) => { await this.visit(ann1, ann2); }
+            );
+            if (!this.match) return variableDeclarations;
+        }
+
         // Compare varargs
         if ((variableDeclarations.varargs === undefined) !== (otherVariableDeclarations.varargs === undefined)) {
             return this.structuralMismatch<J>('varargs');

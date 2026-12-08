@@ -2626,6 +2626,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             modifiers,
             typeExpr,
             null,
+            null,
             [],
             [new JRightPadded<NamedVariable>(namedVar, Space.Empty, Markers.Empty)]
         );
@@ -3120,6 +3121,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             [],           // Leading annotations
             [],           // Modifiers
             typeExpr,
+            null,         // Varargs annotations
             null,         // Varargs
             [],           // Dimensions before name
             variables
@@ -3174,6 +3176,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             [],
             [],
             varType,
+            null,
             null,
             [],
             variables
@@ -4186,7 +4189,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 variables.Add(new JRightPadded<NamedVariable>(namedVar, afterSpace, Markers.Empty));
             }
 
-            var varDecl = new VariableDeclarations(Tree.RandomId(), declPrefix, Markers.Empty, [], modifiers, typeExpr, null, [], variables);
+            var varDecl = new VariableDeclarations(Tree.RandomId(), declPrefix, Markers.Empty, [], modifiers, typeExpr, null, null, [], variables);
             init.Add(new JRightPadded<Statement>(varDecl, Space.Empty, Markers.Empty));
         }
         else
@@ -4332,7 +4335,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             Tree.RandomId(),
             Space.Empty,
             Markers.Empty,
-            [], modifiers, typeExpr, null, [],
+            [], modifiers, typeExpr, null, null, [],
             [new JRightPadded<NamedVariable>(namedVar, Space.Empty, Markers.Empty)]
         );
 
@@ -4448,7 +4451,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     Tree.RandomId(),
                     Space.Empty,
                     Markers.Empty,
-                    [], [], typeExpr, null, [],
+                    [], [], typeExpr, null, null, [],
                     variables
                 );
 
@@ -4479,7 +4482,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     variables = [];
                 }
                 var emptyVarDecl = new VariableDeclarations(
-                    Tree.RandomId(), Space.Empty, Markers.Empty, [], [], null, null, [], variables
+                    Tree.RandomId(), Space.Empty, Markers.Empty, [], [], null, null, null, [], variables
                 );
                 parameter = new ControlParentheses<VariableDeclarations>(
                     Tree.RandomId(),
@@ -6216,6 +6219,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             [],
             modifiers,
             typeExpr,
+            null,
             null,
             [],
             [new JRightPadded<NamedVariable>(namedVar, Space.Empty, Markers.Empty)]
@@ -8233,6 +8237,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             modifiers,
             typeExpr,
             null,
+            null,
             [],
             variables
         );
@@ -8399,6 +8404,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             modifiers,
             typeExpr,
             null,
+            null,
             [],
             variables
         );
@@ -8520,6 +8526,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             [],
             modifiers,
             typeExpr,
+            null,
             null,
             [],
             variables
@@ -10163,7 +10170,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 variables.Add(new JRightPadded<NamedVariable>(namedVar, afterSpace, Markers.Empty));
             }
 
-            var varDecl = new VariableDeclarations(Tree.RandomId(), declPrefix, Markers.Empty, [], modifiers, typeExpr, null, [], variables);
+            var varDecl = new VariableDeclarations(Tree.RandomId(), declPrefix, Markers.Empty, [], modifiers, typeExpr, null, null, [], variables);
             innerExpr = AsExpression(varDecl);
         }
         else

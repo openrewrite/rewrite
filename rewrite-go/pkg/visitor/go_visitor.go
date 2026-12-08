@@ -880,6 +880,7 @@ func (v *GoVisitor) VisitVariableDeclarations(vd *java.VariableDeclarations, p a
 	if typeExpr != nil {
 		typeExpr = visitExpression(v, typeExpr, p)
 	}
+	varargsAnns := visitAnnotationList(v, vd.VarargsAnnotations, p)
 	varargs := vd.Varargs
 	if varargs != nil {
 		visited := v.self().VisitSpace(*varargs, p)
@@ -890,6 +891,7 @@ func (v *GoVisitor) VisitVariableDeclarations(vd *java.VariableDeclarations, p a
 	variables := visitRightPaddedList(v, vd.Variables, p)
 	if java.SpaceEqual(prefix, vd.Prefix) && java.MarkersEqual(markers, vd.Markers) &&
 		java.SameSlice(anns, vd.LeadingAnnotations) && typeExpr == vd.TypeExpr &&
+		java.SameSlice(varargsAnns, vd.VarargsAnnotations) &&
 		varargs == vd.Varargs && java.SameSlice(variables, vd.Variables) {
 		return vd
 	}
@@ -898,6 +900,7 @@ func (v *GoVisitor) VisitVariableDeclarations(vd *java.VariableDeclarations, p a
 	c.Markers = markers
 	c.LeadingAnnotations = anns
 	c.TypeExpr = typeExpr
+	c.VarargsAnnotations = varargsAnns
 	c.Varargs = varargs
 	c.Variables = variables
 	return &c

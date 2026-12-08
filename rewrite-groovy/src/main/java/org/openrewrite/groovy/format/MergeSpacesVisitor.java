@@ -1180,6 +1180,7 @@ public class MergeSpacesVisitor extends GroovyVisitor<Object> {
         m = m.withTypeExpression(m.getTypeExpression() == null ?
                 null :
                 visitTypeName(m.getTypeExpression(), newMultiVariable.getTypeExpression()));
+        m = m.withVarargsAnnotations(ListUtils.map(m.getVarargsAnnotations(), (index, a) -> visitAndCast(a, Objects.requireNonNull(newMultiVariable.getVarargsAnnotations()).get(index))));
         m = m.withVarargs(m.getVarargs() == null ?
                 null :
                 visitSpace(m.getVarargs(), Space.Location.VARARGS, newMultiVariable.getVarargs()));

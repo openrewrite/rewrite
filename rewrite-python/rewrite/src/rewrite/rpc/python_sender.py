@@ -576,7 +576,7 @@ class PythonRpcSender:
                            lambda el: self._visit_right_padded(el, q))
 
     def _visit_j_variable_declarations(self, var_decl, q: 'RpcSendQueue') -> None:
-        # Java VariableDeclarations: leadingAnnotations, modifiers, typeExpression, varargs, variables
+        # Java VariableDeclarations: leadingAnnotations, modifiers, typeExpression, varargsAnnotations, varargs, variables
         q.get_and_send_list(var_decl, lambda x: x.leading_annotations,
                            lambda a: id_to_str(a._id),
                            lambda a: self._visit(a, q))
@@ -584,6 +584,9 @@ class PythonRpcSender:
                            lambda m: id_to_str(m._id),
                            lambda m: self._visit(m, q))
         q.get_and_send(var_decl, lambda x: x.type_expression, lambda el: self._visit(el, q))
+        q.get_and_send_list(var_decl, lambda x: x.varargs_annotations,
+                           lambda a: id_to_str(a._id),
+                           lambda a: self._visit(a, q))
         self._send_space(var_decl, lambda x: x.varargs, q)
         q.get_and_send_list(var_decl, lambda x: x.padding.variables,
                            lambda el: id_to_str(el.element._id),
