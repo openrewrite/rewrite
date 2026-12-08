@@ -3184,6 +3184,39 @@ public class CSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
             case False:
                 p.append("false");
                 break;
+            case PlusEquals:
+                p.append("+=");
+                break;
+            case MinusEquals:
+                p.append("-=");
+                break;
+            case StarEquals:
+                p.append("*=");
+                break;
+            case DivisionEquals:
+                p.append("/=");
+                break;
+            case PercentEquals:
+                p.append("%=");
+                break;
+            case AmpersandEquals:
+                p.append("&=");
+                break;
+            case BarEquals:
+                p.append("|=");
+                break;
+            case CaretEquals:
+                p.append("^=");
+                break;
+            case LeftShiftEquals:
+                p.append("<<=");
+                break;
+            case RightShiftEquals:
+                p.append(">>=");
+                break;
+            case UnsignedRightShiftEquals:
+                p.append(">>>=");
+                break;
         }
 
         printParameterList("(", operatorDeclaration.getPadding().getParameters(), ")", p);

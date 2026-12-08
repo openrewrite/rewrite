@@ -3711,7 +3711,10 @@ public sealed class OperatorDeclaration(
         Plus, Minus, Bang, Tilde, PlusPlus, MinusMinus,
         Star, Division, Percent, LeftShift, RightShift, UnsignedRightShift,
         LessThan, GreaterThan, LessThanEquals, GreaterThanEquals,
-        Equals, NotEquals, Ampersand, Bar, Caret, True, False
+        Equals, NotEquals, Ampersand, Bar, Caret, True, False,
+        // C# 14's compound assignment operators, as void operator +=(int amount).
+        PlusEquals, MinusEquals, StarEquals, DivisionEquals, PercentEquals, AmpersandEquals, BarEquals, CaretEquals,
+        LeftShiftEquals, RightShiftEquals, UnsignedRightShiftEquals
     }
     Tree Tree.WithId(Guid id) => WithId(id);
 

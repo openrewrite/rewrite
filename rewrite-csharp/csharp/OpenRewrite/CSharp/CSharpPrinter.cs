@@ -4094,6 +4094,17 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
             OperatorDeclaration.OperatorKind.Caret => "^",
             OperatorDeclaration.OperatorKind.True => "true",
             OperatorDeclaration.OperatorKind.False => "false",
+            OperatorDeclaration.OperatorKind.PlusEquals => "+=",
+            OperatorDeclaration.OperatorKind.MinusEquals => "-=",
+            OperatorDeclaration.OperatorKind.StarEquals => "*=",
+            OperatorDeclaration.OperatorKind.DivisionEquals => "/=",
+            OperatorDeclaration.OperatorKind.PercentEquals => "%=",
+            OperatorDeclaration.OperatorKind.AmpersandEquals => "&=",
+            OperatorDeclaration.OperatorKind.BarEquals => "|=",
+            OperatorDeclaration.OperatorKind.CaretEquals => "^=",
+            OperatorDeclaration.OperatorKind.LeftShiftEquals => "<<=",
+            OperatorDeclaration.OperatorKind.RightShiftEquals => ">>=",
+            OperatorDeclaration.OperatorKind.UnsignedRightShiftEquals => ">>>=",
             _ => throw new InvalidOperationException($"Unknown operator kind: {kind}")
         };
     }

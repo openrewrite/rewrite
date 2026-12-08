@@ -1400,6 +1400,33 @@ public class ClassDeclarationTests : RewriteTest
     }
 
     [Fact]
+    public void CompoundAssignmentOperators()
+    {
+        // C# 14 lets a type declare its own compound assignment, an instance operator that changes it in place.
+        RewriteRun(
+            CSharp(
+                """
+                class Tally
+                {
+                    public int Value;
+                    public void operator +=(int amount) => Value += amount;
+                    public void operator -=(int amount) { Value -= amount; }
+                    public void operator *= (int factor) => Value *= factor;
+                    public void operator /=(int divisor) => Value /= divisor;
+                    public void operator %=(int divisor) => Value %= divisor;
+                    public void operator &=(int mask) => Value &= mask;
+                    public void operator |=(int mask) => Value |= mask;
+                    public void operator ^=(int mask) => Value ^= mask;
+                    public void operator <<=(int shift) => Value <<= shift;
+                    public void operator >>=(int shift) => Value >>= shift;
+                    public void operator >>>=(int shift) => Value >>>= shift;
+                }
+                """
+            )
+        );
+    }
+
+    [Fact]
     public void StaticAbstractOperatorEndsInASemicolonInPlaceOfItsBody()
     {
         const string source = """

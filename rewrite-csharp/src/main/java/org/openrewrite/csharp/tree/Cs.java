@@ -619,7 +619,62 @@ public interface Cs extends J {
             /**
              * false token
              */
-            False
+            False,
+
+            /**
+             * C# 14's compound assignment operator, as {@code void operator +=(int amount)}: += token
+             */
+            PlusEquals,
+
+            /**
+             * -= token
+             */
+            MinusEquals,
+
+            /**
+             * *= token
+             */
+            StarEquals,
+
+            /**
+             * /= token
+             */
+            DivisionEquals,
+
+            /**
+             * %= token
+             */
+            PercentEquals,
+
+            /**
+             * &= token
+             */
+            AmpersandEquals,
+
+            /**
+             * |= token
+             */
+            BarEquals,
+
+            /**
+             * ^= token
+             */
+            CaretEquals,
+
+            /**
+             * <<= token
+             */
+            LeftShiftEquals,
+
+            /**
+             * >>= token
+             */
+            RightShiftEquals,
+
+            /**
+             * >>>= token
+             */
+            UnsignedRightShiftEquals
         }
 
         @RequiredArgsConstructor
