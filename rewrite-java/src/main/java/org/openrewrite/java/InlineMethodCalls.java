@@ -582,7 +582,7 @@ public class InlineMethodCalls extends Recipe {
     }
 
     private static List<Expression> withoutEmpty(List<Expression> arguments) {
-        return ListUtils.map(arguments, a -> a instanceof J.Empty ? null : a);
+        return ListUtils.filter(arguments, a -> !(a instanceof J.Empty));
     }
 
     private static int countReferences(String template, String name) {

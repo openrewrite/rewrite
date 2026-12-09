@@ -5043,8 +5043,8 @@ class RemoveCalls extends Recipe {
                     doAfterVisit(new AddImport<>(addImport, null, false));
                 }
                 J.Block b = super.visitBlock(block, ctx);
-                return b.withStatements(ListUtils.map(b.getStatements(), s ->
-                  s instanceof J.MethodInvocation m && methodName.equals(m.getSimpleName()) ? null : s));
+                return b.withStatements(ListUtils.filter(b.getStatements(), s ->
+                  !(s instanceof J.MethodInvocation m && methodName.equals(m.getSimpleName()))));
             }
         };
     }

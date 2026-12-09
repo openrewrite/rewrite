@@ -393,8 +393,8 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
     }
 
     private List<JRightPadded<J.Import>> checkCRLF(JavaSourceFile cu, List<JRightPadded<J.Import>> newImports) {
-        GeneralFormatStyle generalFormatStyle = NamedStyles.merge(GeneralFormatStyle.class, ListUtils.map(
-                cu.getMarkers().findAll(NamedStyles.class), styles -> styles.getName().endsWith(".Autodetect") ? null : styles));
+        GeneralFormatStyle generalFormatStyle = NamedStyles.merge(GeneralFormatStyle.class, ListUtils.filter(
+                cu.getMarkers().findAll(NamedStyles.class), styles -> !styles.getName().endsWith(".Autodetect")));
         if (generalFormatStyle == null) {
             generalFormatStyle = autodetectGeneralFormatStyle(cu);
         }
