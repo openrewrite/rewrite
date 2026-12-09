@@ -131,6 +131,20 @@ public class NetFrameworkAttestationTests : IDisposable
             Assert.Empty(await UnresolvedNames(project));
     }
 
+    [Fact]
+    public async Task SolutionInAFolderBesideItsProjectsResolvesFrameworkReferenceAssemblies()
+    {
+        WriteFile("src/Legacy.csproj", ClassicProject("v4.8", "Legacy.cs"));
+        WriteFile("src/Legacy.cs", SourceUsingFrameworkTypes("Legacy"));
+        WriteFile("build/All.sln", """
+            Microsoft Visual Studio Solution File, Format Version 12.00
+            Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Legacy", "..\src\Legacy.csproj", "{00000000-0000-0000-0000-000000000001}"
+            EndProject
+            """);
+
+        await AssertFrameworkTypesResolve("build/All.sln");
+    }
+
     /// <summary>A path in a project file is written on Windows, where capitals don't count.</summary>
     [Fact]
     public async Task ClassicProjectThatFailsItsOwnCheckResolvesItsPackages()

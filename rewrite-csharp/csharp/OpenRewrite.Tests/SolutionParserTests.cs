@@ -890,6 +890,26 @@ public class SolutionParserTests : IDisposable
     }
 
     [Fact]
+    public void ThePackagesConfigsOfASolutionsProjectsAreReadWhereverTheyAre()
+    {
+        const string classicProject = """<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" />""";
+        WriteFile("build/packages.config", "<packages />");
+        WriteFile("src/App/App.csproj", classicProject);
+        WriteFile("src/App/packages.config", "<packages />");
+        WriteFile("src/Other/Other.csproj", classicProject);
+        WriteFile("src/Other/packages.config", "<packages />");
+        var solution = WriteFile("build/All.sln", """
+            Microsoft Visual Studio Solution File, Format Version 12.00
+            Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "App", "..\src\App\App.csproj", "{00000000-0000-0000-0000-000000000001}"
+            EndProject
+            """);
+
+        Assert.Equal(
+            [Path.Combine(_tempDir, "build", "packages.config"), Path.Combine(_tempDir, "src", "App", "packages.config")],
+            SolutionParser.PackagesConfigsOf(solution));
+    }
+
+    [Fact]
     public async Task ProjectWhoseFrameworkNuGetCannotReadDoesNotStopTheSolutionsRestore()
     {
         WriteFile("src/Fixture/Fixture.csproj", """
