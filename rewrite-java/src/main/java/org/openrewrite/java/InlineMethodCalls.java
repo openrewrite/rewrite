@@ -150,7 +150,40 @@ public class InlineMethodCalls extends Recipe {
                     return null;
                 }
                 removeAndAddImports(methodCall, importsSet, staticImportsSet);
-                return avoidMethodSelfReferences(methodCall, keepAttributedClazz(methodCall, applied));
+                J formatted = keepPassedThroughFormatting(methodCall, arguments, applied);
+                return avoidMethodSelfReferences(methodCall, keepAttributedClazz(methodCall, formatted));
+            }
+
+            /// The template formats what it splices in as if it were new code, but the arguments and select only move
+            /// within the line they were written on, so they keep the caller's own layout, and the select stays
+            /// wrapped before the call as in a fluent chain.
+            private J keepPassedThroughFormatting(MethodCall original, List<Expression> arguments, J applied) {
+                JRightPadded<Expression> originalSelect = original instanceof J.MethodInvocation ?
+                        ((J.MethodInvocation) original).getPadding().getSelect() : null;
+                Map<UUID, Expression> passedThrough = new HashMap<>();
+                for (Expression expression : ListUtils.concat(arguments,
+                        originalSelect == null ? null : originalSelect.getElement())) {
+                    passedThrough.put(expression.getId(), expression);
+                }
+                J restored = new JavaVisitor<Integer>() {
+                    @Override
+                    public J preVisit(J tree, Integer p) {
+                        Expression passed = passedThrough.get(tree.getId());
+                        if (passed == null) {
+                            return tree;
+                        }
+                        stopAfterPreVisit();
+                        return passed.withPrefix(tree.getPrefix()).withMarkers(tree.getMarkers());
+                    }
+                }.visitNonNull(applied, 0);
+                if (originalSelect != null && restored instanceof J.MethodInvocation) {
+                    J.MethodInvocation invocation = (J.MethodInvocation) restored;
+                    JRightPadded<Expression> select = invocation.getPadding().getSelect();
+                    if (select != null && select.getElement().getId().equals(originalSelect.getElement().getId())) {
+                        return invocation.getPadding().withSelect(select.withAfter(originalSelect.getAfter()));
+                    }
+                }
+                return restored;
             }
 
             /// The original body passed the varargs array along, so each call now receiving its elements has to collect

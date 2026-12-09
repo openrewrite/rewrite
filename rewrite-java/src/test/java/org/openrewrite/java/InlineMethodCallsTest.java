@@ -1552,6 +1552,145 @@ class InlineMethodCallsTest implements RewriteTest {
     }
 
     @Test
+    void multiLineLambdaArgumentKeepsItsFormatting() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(..)",
+              "replacement(r, 1)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static void replacement(Runnable r, int i) {}
+
+                  @Deprecated
+                  static void old(Runnable r) {}
+
+                  void usage() {
+                      old(() -> {
+                            System.out.println("a");
+                              System.out.println( "b" );
+                      });
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  static void replacement(Runnable r, int i) {}
+
+                  @Deprecated
+                  static void old(Runnable r) {}
+
+                  void usage() {
+                      replacement(() -> {
+                            System.out.println("a");
+                              System.out.println( "b" );
+                      }, 1);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void wrappedArgumentKeepsItsFormatting() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(..)",
+              "replacement(s)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static void replacement(String s) {}
+
+                  @Deprecated
+                  static void old(String s) {}
+
+                  void usage() {
+                      old(new StringBuilder()
+                              .append("a")
+                                .append( "b" )
+                              .toString());
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  static void replacement(String s) {}
+
+                  @Deprecated
+                  static void old(String s) {}
+
+                  void usage() {
+                      replacement(new StringBuilder()
+                              .append("a")
+                                .append( "b" )
+                              .toString());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void callInFluentChainKeepsChainWrapped() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old()",
+              "this.replacement()",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  Lib replacement() { return this; }
+
+                  @Deprecated
+                  Lib old() { return this; }
+
+                  Lib other() { return this; }
+
+                  void usage(Lib lib) {
+                      lib
+                          .other()
+                          .old()
+                          .other();
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  Lib replacement() { return this; }
+
+                  @Deprecated
+                  Lib old() { return this; }
+
+                  Lib other() { return this; }
+
+                  void usage(Lib lib) {
+                      lib
+                          .other()
+                          .replacement()
+                          .other();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void instanceNameOfMethod() {
         assertThat(instanceName("com.google.common.base.Preconditions checkNotNull(java.lang.Object, java.lang.String[])"))
           .isEqualTo("Inline method calls to `Preconditions#checkNotNull(Object, String[])`");
