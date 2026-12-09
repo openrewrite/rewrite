@@ -1,0 +1,9 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 13ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[EISDIR] EISDIR: illegal operation on a directory, read
+
+This error happened while installing a direct dependency of /project
+
+
+

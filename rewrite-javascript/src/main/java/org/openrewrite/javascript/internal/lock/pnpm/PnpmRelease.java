@@ -1333,6 +1333,45 @@ public final class PnpmRelease {
         return atLeast(11, 27, 0);
     }
 
+    /**
+     * Peer-dependent dedupe takes a node as covering another where each child of the other's is its child of the same
+     * alias, the same dep path or a variant of the same package that covers it in turn ({@code
+     * isCompatibleAndHasMoreDeps}, pnpm/pnpm#14810), from 11.27.1; before, where each of the other's child dep paths
+     * is one of its children's.
+     */
+    boolean matchesAChildVariantInPeerDedupe() {
+        return atLeast(11, 27, 1);
+    }
+
+    /**
+     * An override's bare path ({@code ./x}, {@code ../x}, {@code /x}, {@code ~/x}) is anchored at the workspace root
+     * and rendered again for each package it rewrites, as a {@code file:} or {@code link:} one is; a {@code ~} path
+     * is not anchored, and a target that is the package's own directory renders {@code .} ({@code
+     * createVersionsOverrider}, pnpm/pnpm#15134), from 11.27.1; before, a bare path is written into each package as
+     * it is.
+     */
+    boolean measuresABarePathOverrideFromTheWorkspace() {
+        return atLeast(11, 27, 1);
+    }
+
+    /**
+     * The local resolver reads a tarball's {@code .tar.gz} suffix literally and admits a tarball name in any case
+     * (local-resolver's {@code isTarballFilename}, pnpm/pnpm#15134), from 11.27.1; before, the {@code .} in
+     * {@code tar.gz} matches any character and a path is admitted only by a lower-case suffix.
+     */
+    boolean readsATarballSuffixLiterallyInAnyCase() {
+        return atLeast(11, 27, 1);
+    }
+
+    /**
+     * Run in a directory below the workspace root that holds a manifest the {@code packages} patterns do not select,
+     * pnpm installs that project alone, into its own lock ({@code findWorkspaceDir}, pnpm/pnpm#15125), from 11.27.1;
+     * before, it installs the workspace into the workspace's lock and leaves the directory's alone.
+     */
+    boolean installsAProjectTheWorkspaceLeavesOutAlone() {
+        return atLeast(11, 27, 1);
+    }
+
     // @pnpm/installing.commands src/installDeps.ts, verifyPacquetIdentity.ts
 
     /**
@@ -2184,6 +2223,24 @@ public final class PnpmRelease {
      */
     boolean readsTheVirtualStoreType() {
         return atLeast(11, 23, 0);
+    }
+
+    /**
+     * The {@code tasks} setting is validated ({@code assertValidTasks}): each task an object of a positive integer
+     * {@code concurrency} and a {@code dependsOn} of task names, an unknown field {@code ERR_PNPM_INVALID_SETTING},
+     * from 11.25.0; before, it is not read.
+     */
+    boolean validatesTheTasksSetting() {
+        return atLeast(11, 25, 0);
+    }
+
+    /**
+     * A {@code tasks} entry's field the release does not read is left alone unless it differs from
+     * {@code concurrency} or {@code dependsOn} only in case (pnpm/pnpm#15075), from 11.27.1; before, from 11.25.0,
+     * any such field fails.
+     */
+    boolean toleratesATaskSettingItDoesNotRead() {
+        return atLeast(11, 27, 1);
     }
 
     /**

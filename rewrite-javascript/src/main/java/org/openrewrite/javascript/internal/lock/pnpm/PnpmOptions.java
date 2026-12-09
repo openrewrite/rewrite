@@ -1818,7 +1818,62 @@ public final class PnpmOptions {
         if (pnpmSettings.containsKey("virtualStoreType") && release.readsTheVirtualStoreType()) {
             translateVirtualStoreType(pnpmSettings, settings);
         }
+        Object tasks = settings.get("tasks");
+        if (tasks != null && tasks != Js.UNDEFINED && release.validatesTheTasksSetting()) {
+            assertValidTasks(tasks, release);
+        }
         return settings;
+    }
+
+    private static final List<String> TASK_SETTING_FIELDS = Arrays.asList("concurrency", "dependsOn");
+
+    // assertValidTasks (11.25.0): each task an object of a positive integer concurrency and task names to depend on;
+    // from 11.27.1 a field it does not read fails only where it differs from one it reads in case
+    // (PnpmRelease#toleratesATaskSettingItDoesNotRead)
+    @SuppressWarnings("unchecked")
+    private static void assertValidTasks(Object tasks, PnpmRelease release) {
+        assertObjectSetting(tasks, "tasks");
+        for (Map.Entry<String, @Nullable Object> task : ((Map<String, @Nullable Object>) tasks).entrySet()) {
+            String taskPath = "tasks['" + task.getKey() + "']";
+            assertObjectSetting(task.getValue(), taskPath);
+            Map<String, @Nullable Object> fields = (Map<String, @Nullable Object>) task.getValue();
+            for (String field : fields.keySet()) {
+                if (TASK_SETTING_FIELDS.contains(field)) {
+                    continue;
+                }
+                String misspelled = null;
+                for (String known : TASK_SETTING_FIELDS) {
+                    if (misspelled == null && known.equalsIgnoreCase(field)) {
+                        misspelled = known;
+                    }
+                }
+                if (!release.toleratesATaskSettingItDoesNotRead()) {
+                    throw new PnpmError("INVALID_SETTING", "The \"" + taskPath + "." + field + "\" setting is not " +
+                            "a known task setting.", "A task declares \"concurrency\", \"dependsOn\".");
+                }
+                if (misspelled != null) {
+                    throw new PnpmError("INVALID_SETTING", "The \"" + taskPath + "." + field + "\" setting is not " +
+                            "a known task setting.", "Did you mean \"" + misspelled + "\"?");
+                }
+            }
+            Object concurrency = fields.get("concurrency");
+            if (concurrency != null && concurrency != Js.UNDEFINED && (!(concurrency instanceof Number) ||
+                    !Js.isInteger(((Number) concurrency).doubleValue()) || ((Number) concurrency).doubleValue() < 1)) {
+                throw new PnpmError("INVALID_SETTING", "The \"" + taskPath + ".concurrency\" setting should be a " +
+                        "positive integer, but got " + Js.jsonStringify(concurrency));
+            }
+            Object dependsOn = fields.get("dependsOn");
+            if (dependsOn == null || dependsOn == Js.UNDEFINED) {
+                continue;
+            }
+            assertStringArray(dependsOn, taskPath + ".dependsOn");
+            for (Object entry : (List<?>) dependsOn) {
+                if ("".equals(entry) || "^".equals(entry)) {
+                    throw new PnpmError("INVALID_SETTING", "The \"" + taskPath + ".dependsOn\" setting contains an " +
+                            "entry with no task name: " + Js.jsonStringify(entry));
+                }
+            }
+        }
     }
 
     private static final List<String> VIRTUAL_STORE_TYPES = Arrays.asList("global", "project");

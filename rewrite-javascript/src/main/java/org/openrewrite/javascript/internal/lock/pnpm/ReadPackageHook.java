@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -537,29 +538,68 @@ final class ReadPackageHook {
     }
 
     private static final class VersionOverride {
+        private static final Pattern FILESPEC = Pattern.compile("^(?:[./]|~/|[a-z]:)", Pattern.CASE_INSENSITIVE);
+        private static final Pattern DRIVE_LETTER_PREFIX = Pattern.compile("^[a-z]:", Pattern.CASE_INSENSITIVE);
+        private static final Pattern TARBALL_FILENAME = Pattern.compile("\\.(?:tgz|tar\\.gz|tar)$",
+                Pattern.CASE_INSENSITIVE);
+        private static final Pattern HOME_RELATIVE = Pattern.compile("^~[/\\\\]");
+
         final ParseOverrides.VersionOverride override;
         final @Nullable String protocol;
-        final @Nullable String targetPath;
-        final boolean specifiedViaRelativePath;
+        final @Nullable String pkgPath;
+        final String rootDir;
+        final PnpmRelease release;
 
-        VersionOverride(ParseOverrides.VersionOverride override, String rootDir) {
+        VersionOverride(ParseOverrides.VersionOverride override, String rootDir, PnpmRelease release) {
             this.override = override;
+            this.rootDir = rootDir;
+            this.release = release;
             String spec = override.getNewBareSpecifier();
             if (spec.startsWith("file:")) {
                 protocol = "file:";
             } else if (spec.startsWith("link:")) {
                 protocol = "link:";
+            } else if (!DRIVE_LETTER_PREFIX.matcher(spec).find() && FILESPEC.matcher(spec).find()) {
+                protocol = "";
             } else {
                 protocol = null;
             }
-            if (protocol != null) {
-                String pkgPath = spec.substring(protocol.length());
-                specifiedViaRelativePath = !pkgPath.startsWith("/");
-                targetPath = specifiedViaRelativePath ? RootRelativePath.join(rootDir, pkgPath) : pkgPath;
-            } else {
-                specifiedViaRelativePath = false;
-                targetPath = null;
+            pkgPath = protocol == null ? null : spec.substring(protocol.length());
+        }
+
+        /**
+         * resolveOverriddenBareSpecifier: the override's specifier as the package in {@code pkgDir} takes it; from
+         * 11.27.1 a bare path is anchored at the root like a {@code file:} or {@code link:} one, a {@code ~} path is
+         * not, and the package's own directory renders {@code .}
+         * (PnpmRelease#measuresABarePathOverrideFromTheWorkspace), asked where the two differ.
+         */
+        String resolve(@Nullable String pkgDir) {
+            String spec = override.getNewBareSpecifier();
+            if (protocol == null) {
+                return spec;
             }
+            String before = protocol.isEmpty() ? spec : protocol + resolveLocalOverride(pkgPath, !pkgPath.startsWith("/"),
+                    false, pkgDir);
+            boolean specifiedViaRelativePath = !pkgPath.startsWith("/") && !HOME_RELATIVE.matcher(pkgPath).find();
+            String resolved = resolveLocalOverride(pkgPath, specifiedViaRelativePath, true, pkgDir);
+            String after = protocol + (protocol.isEmpty() ? renderBarePath(resolved) : resolved);
+            return before.equals(after) || !release.measuresABarePathOverrideFromTheWorkspace() ? before : after;
+        }
+
+        private String resolveLocalOverride(String pkgPath, boolean specifiedViaRelativePath, boolean ownDirIsDot,
+                                            @Nullable String pkgDir) {
+            String targetPath = specifiedViaRelativePath ? RootRelativePath.join(rootDir, pkgPath) : pkgPath;
+            String relative = specifiedViaRelativePath && pkgDir != null ?
+                    RootRelativePath.relative(pkgDir, targetPath) : targetPath;
+            return ownDirIsDot && relative.isEmpty() ? "." : relative;
+        }
+
+        private static String renderBarePath(String path) {
+            String spec = path.replace('\\', '/');
+            if (DRIVE_LETTER_PREFIX.matcher(spec).find()) {
+                return TARBALL_FILENAME.matcher(spec).find() ? "file:" + spec : spec;
+            }
+            return FILESPEC.matcher(spec).find() ? spec : "./" + spec;
         }
     }
 
@@ -576,7 +616,7 @@ final class ReadPackageHook {
                 convergeVersions.put(override.getTargetPkg().getName(), override.getNewBareSpecifier());
                 continue;
             }
-            VersionOverride withTarget = new VersionOverride(override, rootDir);
+            VersionOverride withTarget = new VersionOverride(override, rootDir, release);
             if (override.getParentPkg() != null) {
                 versionOverrides.add(withTarget);
             } else {
@@ -639,7 +679,7 @@ final class ReadPackageHook {
             if (override.isConverge()) {
                 convergeVersions.put(override.getTargetPkg().getName(), override.getNewBareSpecifier());
             } else if (override.getParentPkg() == null) {
-                genericVersionOverrides.add(new VersionOverride(override, rootDir));
+                genericVersionOverrides.add(new VersionOverride(override, rootDir, release));
             }
         }
         if (genericVersionOverrides.isEmpty() && convergeVersions.isEmpty()) {
@@ -650,9 +690,7 @@ final class ReadPackageHook {
                     matching(genericVersionOverrides, name, bareSpecifier, release), release);
             if (versionOverride != null) {
                 return "-".equals(versionOverride.override.getNewBareSpecifier()) ? "-" :
-                        versionOverride.protocol != null ?
-                                versionOverride.protocol + resolveLocalOverride(versionOverride, dir) :
-                                versionOverride.override.getNewBareSpecifier();
+                        versionOverride.resolve(dir);
             }
             String convergeVersion = convergeVersions.get(name);
             if (convergeVersion == null || release.underSemver(semver -> NodeSemver.validRange(bareSpecifier,
@@ -693,9 +731,7 @@ final class ReadPackageHook {
                 }
                 continue;
             }
-            String newBareSpecifier = versionOverride.protocol != null ?
-                    versionOverride.protocol + resolveLocalOverride(versionOverride, dir) :
-                    versionOverride.override.getNewBareSpecifier();
+            String newBareSpecifier = versionOverride.resolve(dir);
             if (peerDeps == null || !isValidPeerRange(newBareSpecifier, release)) {
                 deps.put(targetName, newBareSpecifier);
             } else {
@@ -733,11 +769,6 @@ final class ReadPackageHook {
             }
         }
         return out;
-    }
-
-    private static String resolveLocalOverride(VersionOverride target, @Nullable String pkgDir) {
-        return target.specifiedViaRelativePath && pkgDir != null ?
-                RootRelativePath.relative(pkgDir, target.targetPath) : String.valueOf(target.targetPath);
     }
 
     private static @Nullable VersionOverride pickMostSpecificVersionOverride(List<VersionOverride> versionOverrides,

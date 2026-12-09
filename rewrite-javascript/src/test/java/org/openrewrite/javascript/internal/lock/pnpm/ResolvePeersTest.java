@@ -15,6 +15,7 @@
  */
 package org.openrewrite.javascript.internal.lock.pnpm;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.DependenciesTreeNode;
@@ -357,6 +358,85 @@ class ResolvePeersTest {
 
         // then
         assertThat(thrown).isInstanceOf(JsError.class).hasMessageContaining("Cannot convert undefined or null to object");
+    }
+
+    // three variants of a child no one of which covers the other two, each project's parent taking one (11.27.1's
+    // test)
+    private Map<String, Map<String, String>> parentsOverChildVariants(String release) {
+        ResolvedPackage child = pkg("child", "1.0.0", "child/1.0.0", "optPeer?", "1.0.0", "other?", "1.0.0");
+        ResolvedPackage parent = pkg("parent", "1.0.0", "parent/1.0.0");
+        project("projectOptPeer", "parent", ">projectOptPeer>parent/1.0.0>", "optPeer", ">projectOptPeer>optPeer/1.0.0>");
+        project("projectOther", "parent", ">projectOther>parent/1.0.0>", "other", ">projectOther>other/1.0.0>");
+        project("projectBare", "parent", ">projectBare>parent/1.0.0>");
+        for (String projectId : new String[]{"projectOptPeer", "projectOther", "projectBare"}) {
+            node(">" + projectId + ">parent/1.0.0>", parent, 0, "child", ">" + projectId + ">parent/1.0.0>child/1.0.0>");
+            node(">" + projectId + ">parent/1.0.0>child/1.0.0>", child, 0);
+        }
+        node(">projectOptPeer>optPeer/1.0.0>", pkg("optPeer", "1.0.0", "optPeer/1.0.0"), 0);
+        node(">projectOther>other/1.0.0>", pkg("other", "1.0.0", "other/1.0.0"), 0);
+        return ResolvePeers.resolvePeers(new LinkedHashSet<>(Arrays.asList("optPeer", "other")), projects, tree, false,
+          true, false, false, 1000, "", new LinkedHashMap<>(), new LinkedHashSet<>(), PnpmRelease.of(release))
+          .getDependenciesByProjectId();
+    }
+
+    @Test
+    void aParentWhoseChildCarriesAPeerSuffixAbsorbsTheBareVariantFrom11271() {
+        // given
+        String release = "11.27.1";
+
+        // when
+        Map<String, Map<String, String>> byProject = parentsOverChildVariants(release);
+
+        // then
+        assertThat(byProject.get("projectOptPeer").get("parent")).isEqualTo("parent/1.0.0(optPeer/1.0.0)");
+        assertThat(byProject.get("projectOther").get("parent")).isEqualTo("parent/1.0.0(other/1.0.0)");
+        assertThat(byProject.get("projectBare").get("parent")).isEqualTo("parent/1.0.0(other/1.0.0)");
+    }
+
+    @Test
+    void aParentWhoseChildCarriesAPeerSuffixKeepsTheBareVariantBefore11271() {
+        // given
+        String release = "11.27.0";
+
+        // when
+        Map<String, Map<String, String>> byProject = parentsOverChildVariants(release);
+
+        // then
+        assertThat(byProject.get("projectBare").get("parent")).isEqualTo("parent/1.0.0");
+    }
+
+    private static ResolvePeers.DependenciesGraphNode graphNode(String pkgIdWithPatchHash, @Nullable String next,
+                                                               String... resolvedPeerNames) {
+        ResolvedPackage pkg = new ResolvedPackage("", pkgIdWithPatchHash, "1.0.0");
+        pkg.setPkgIdWithPatchHash(pkgIdWithPatchHash);
+        ResolvePeers.DependenciesGraphNode node = new ResolvePeers.DependenciesGraphNode(pkgIdWithPatchHash, pkg);
+        if (next != null) {
+            node.getChildren().put("next", next);
+        }
+        node.getResolvedPeerNames().addAll(Arrays.asList(resolvedPeerNames));
+        return node;
+    }
+
+    @Test
+    void aDeepChainOfPeerSuffixedChildrenIsCompatible() {
+        // given
+        Map<String, ResolvePeers.DependenciesGraphNode> depGraph = new LinkedHashMap<>();
+        int depth = 30_000;
+        for (int level = 0; level < depth; level++) {
+            boolean last = level + 1 == depth;
+            String pkgIdWithPatchHash = "pkg" + level + "/1.0.0";
+            depGraph.put(pkgIdWithPatchHash + "(peer/1.0.0)", graphNode(pkgIdWithPatchHash,
+              last ? null : "pkg" + (level + 1) + "/1.0.0(peer/1.0.0)", "peer"));
+            depGraph.put(pkgIdWithPatchHash, graphNode(pkgIdWithPatchHash,
+              last ? null : "pkg" + (level + 1) + "/1.0.0"));
+        }
+
+        // when
+        boolean compatible = ResolvePeers.isCompatibleAndHasMoreDeps(depGraph, "pkg0/1.0.0(peer/1.0.0)", "pkg0/1.0.0",
+          PnpmRelease.of("11.27.1"));
+
+        // then
+        assertThat(compatible).isTrue();
     }
 
     @Test
