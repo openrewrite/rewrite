@@ -27,14 +27,7 @@ class ChangeTableRowValueTest implements RewriteTest {
     @Test
     void changeValueInMatchingRow() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeTableRowValue(
-            "package.contributors",
-            "name",
-            "Alice Smith",
-            null,
-            "email",
-            "\"alice.new@example.com\""
-          )),
+          spec -> spec.recipe(new ChangeTableRowValue("package.contributors", "name", "Alice Smith", null, "email", "\"alice.new@example.com\"", null)),
           toml(
             """
               [[package.contributors]]
@@ -61,14 +54,7 @@ class ChangeTableRowValueTest implements RewriteTest {
     @Test
     void changeValueWithRegexMatch() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeTableRowValue(
-            "users",
-            "email",
-            ".*@example\\.com",
-            true,
-            "active",
-            "false"
-          )),
+          spec -> spec.recipe(new ChangeTableRowValue("users", "email", ".*@example\\.com", true, "active", "false", null)),
           toml(
             """
               [[users]]
@@ -99,14 +85,7 @@ class ChangeTableRowValueTest implements RewriteTest {
     @Test
     void changeNumericValue() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeTableRowValue(
-            "dependencies",
-            "name",
-            "lib-a",
-            null,
-            "version",
-            "\"2.0.0\""
-          )),
+          spec -> spec.recipe(new ChangeTableRowValue("dependencies", "name", "lib-a", null, "version", "\"2.0.0\"", null)),
           toml(
             """
               [[dependencies]]
@@ -133,14 +112,7 @@ class ChangeTableRowValueTest implements RewriteTest {
     @Test
     void changeBooleanValue() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeTableRowValue(
-            "plugins",
-            "name",
-            "plugin-a",
-            null,
-            "enabled",
-            "false"
-          )),
+          spec -> spec.recipe(new ChangeTableRowValue("plugins", "name", "plugin-a", null, "enabled", "false", null)),
           toml(
             """
               [[plugins]]
@@ -167,14 +139,7 @@ class ChangeTableRowValueTest implements RewriteTest {
     @Test
     void noChangeWhenNoMatch() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeTableRowValue(
-            "team",
-            "name",
-            "NonExistent",
-            null,
-            "role",
-            "\"manager\""
-          )),
+          spec -> spec.recipe(new ChangeTableRowValue("team", "name", "NonExistent", null, "role", "\"manager\"", null)),
           toml(
             """
               [[team]]
@@ -192,14 +157,7 @@ class ChangeTableRowValueTest implements RewriteTest {
     @Test
     void changeMultipleMatchingRows() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeTableRowValue(
-            "servers",
-            "type",
-            "web",
-            null,
-            "port",
-            "8080"
-          )),
+          spec -> spec.recipe(new ChangeTableRowValue("servers", "type", "web", null, "port", "8080", null)),
           toml(
             """
               [[servers]]
@@ -240,14 +198,7 @@ class ChangeTableRowValueTest implements RewriteTest {
     @Test
     void noChangeWhenValueAlreadyMatches() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeTableRowValue(
-            "config",
-            "name",
-            "setting-a",
-            null,
-            "value",
-            "\"enabled\""
-          )),
+          spec -> spec.recipe(new ChangeTableRowValue("config", "name", "setting-a", null, "value", "\"enabled\"", null)),
           toml(
             """
               [[config]]
@@ -265,14 +216,7 @@ class ChangeTableRowValueTest implements RewriteTest {
     @Test
     void removePropertyWhenNewValueIsNull() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeTableRowValue(
-            "package.contributors",
-            "name",
-            "Alice Smith",
-            null,
-            "role",
-            null
-          )),
+          spec -> spec.recipe(new ChangeTableRowValue("package.contributors", "name", "Alice Smith", null, "role", null, null)),
           toml(
             """
               [[package.contributors]]
@@ -302,14 +246,7 @@ class ChangeTableRowValueTest implements RewriteTest {
     @Test
     void doesNotChangeValueInDifferentTable() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeTableRowValue(
-            "package.contributors",
-            "name",
-            "Alice Smith",
-            null,
-            "email",
-            "\"alice.new@example.com\""
-          )),
+          spec -> spec.recipe(new ChangeTableRowValue("package.contributors", "name", "Alice Smith", null, "email", "\"alice.new@example.com\"", null)),
           toml(
             """
               [[package.contributors]]
@@ -344,7 +281,7 @@ class ChangeTableRowValueTest implements RewriteTest {
     @Test
     void keepTheKeyAsWrittenAndAligned() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeTableRowValue("bin", "name", "cli", null, "path", "\"src/main.rs\"")),
+          spec -> spec.recipe(new ChangeTableRowValue("bin", "name", "cli", null, "path", "\"src/main.rs\"", null)),
           toml(
             """
               [[bin]]
@@ -414,7 +351,7 @@ class ChangeTableRowValueTest implements RewriteTest {
     @Test
     void valueThatIsNotTomlBecomesAString() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeTableRowValue("pkg", "name", "a", false, "version", "2.0.0")),
+          spec -> spec.recipe(new ChangeTableRowValue("pkg", "name", "a", false, "version", "2.0.0", null)),
           toml(
             """
               [[pkg]]

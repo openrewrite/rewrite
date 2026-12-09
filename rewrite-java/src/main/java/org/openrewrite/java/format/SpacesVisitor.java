@@ -57,7 +57,7 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
 
     @Deprecated
     public SpacesVisitor(SpacesStyle spacesStyle, @Nullable Tree stopAfter) {
-        this(spacesStyle, null, null, stopAfter);
+        this(spacesStyle, null, null, IntelliJ.wrappingAndBraces(), stopAfter);
     }
 
     @Deprecated
