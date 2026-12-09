@@ -5375,4 +5375,85 @@ class MergeYamlTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void addMultilineScalarSequenceItemsOfNewEntry() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$.spec",
+            //language=yaml
+            """
+              init:
+                command:
+                  - |
+                    echo one
+                    echo two
+                  - |
+                    echo three
+                  - done
+              """,
+            false,
+            null,
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              spec:
+                image: busybox
+              """,
+            """
+              spec:
+                image: busybox
+                init:
+                  command:
+                    - |
+                      echo one
+                      echo two
+                    - |
+                      echo three
+                    - done
+              """
+          )
+        );
+    }
+
+    @Test
+    void appendMultilineScalarToExistingSequence() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$.spec",
+            //language=yaml
+            """
+              command:
+                - |
+                  echo one
+                  echo two
+              """,
+            false,
+            null,
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              spec:
+                command:
+                  - start
+              """,
+            """
+              spec:
+                command:
+                  - start
+                  - |
+                    echo one
+                    echo two
+              """
+          )
+        );
+    }
 }
