@@ -35,6 +35,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -632,7 +633,7 @@ final class ResolvePeers {
                 List<String> nextDepPaths = new ArrayList<>();
                 while (!currentDepPaths.isEmpty()) {
                     String depPath2 = currentDepPaths.remove(currentDepPaths.size() - 1);
-                    if (isCompatibleAndHasMoreDeps(depGraph, depPath1, depPath2)) {
+                    if (isCompatibleAndHasMoreDeps(depGraph, depPath1, depPath2, release)) {
                         depPathsMap.put(depPath2, depPath1);
                         unresolvedDepPaths.remove(depPath1);
                         unresolvedDepPaths.remove(depPath2);
@@ -660,9 +661,18 @@ final class ResolvePeers {
         return depPaths.equals(byDepPath) || !release.breaksPeerDedupeTiesByDepPath() ? depPaths : byDepPath;
     }
 
-    // depPathCompatibility.ts' isCompatibleAndHasMoreDeps, which dedupeInjectedDeps asks too from 11.13.0
+    // depPathCompatibility.ts' isCompatibleAndHasMoreDeps, which dedupeInjectedDeps asks too from 11.13.0; from
+    // 11.27.1 each child is matched by alias and may be a compatible variant of the same package
+    // (PnpmRelease#matchesAChildVariantInPeerDedupe), asked where the two answers differ
     static boolean isCompatibleAndHasMoreDeps(Map<String, DependenciesGraphNode> depGraph, String depPath1,
-                                              String depPath2) {
+                                              String depPath2, PnpmRelease release) {
+        boolean byDepPaths = hasEveryChildDepPath(depGraph, depPath1, depPath2);
+        boolean byAliases = hasEveryChildVariant(depGraph, depPath1, depPath2);
+        return byDepPaths == byAliases || !release.matchesAChildVariantInPeerDedupe() ? byDepPaths : byAliases;
+    }
+
+    private static boolean hasEveryChildDepPath(Map<String, DependenciesGraphNode> depGraph, String depPath1,
+                                                String depPath2) {
         DependenciesGraphNode node1 = depGraph.get(depPath1);
         DependenciesGraphNode node2 = depGraph.get(depPath2);
         if (nodeDepsCount(node1) < nodeDepsCount(node2)) {
@@ -680,6 +690,56 @@ final class ResolvePeers {
             }
         }
         return true;
+    }
+
+    private static boolean hasEveryChildVariant(Map<String, DependenciesGraphNode> depGraph, String depPath1,
+                                                String depPath2) {
+        Map<String, Set<String>> queued = new HashMap<>();
+        List<String[]> pending = new ArrayList<>();
+        queuePair(queued, pending, depPath1, depPath2);
+        for (int cursor = 0; cursor < pending.size(); cursor++) {
+            String supersetDepPath = pending.get(cursor)[0];
+            String subsetDepPath = pending.get(cursor)[1];
+            DependenciesGraphNode supersetNode = depGraph.get(supersetDepPath);
+            DependenciesGraphNode subsetNode = depGraph.get(subsetDepPath);
+            if (supersetNode == null || subsetNode == null ||
+                nodeDepsCount(supersetNode) < nodeDepsCount(subsetNode)) {
+                return false;
+            }
+            for (String peerName : subsetNode.getResolvedPeerNames()) {
+                if (!supersetNode.getResolvedPeerNames().contains(peerName)) {
+                    return false;
+                }
+            }
+            for (Map.Entry<String, String> child : subsetNode.getChildren().entrySet()) {
+                String supersetChildDepPath = supersetNode.getChildren().get(child.getKey());
+                if (supersetChildDepPath == null) {
+                    return false;
+                }
+                if (supersetChildDepPath.equals(child.getValue())) {
+                    continue;
+                }
+                DependenciesGraphNode supersetChildNode = depGraph.get(supersetChildDepPath);
+                DependenciesGraphNode subsetChildNode = depGraph.get(child.getValue());
+                if (supersetChildNode == null || subsetChildNode == null ||
+                    !supersetChildNode.getResolvedPackage().getPkgIdWithPatchHash().equals(
+                            subsetChildNode.getResolvedPackage().getPkgIdWithPatchHash())) {
+                    return false;
+                }
+                queuePair(queued, pending, supersetChildDepPath, child.getValue());
+            }
+        }
+        return true;
+    }
+
+    private static void queuePair(Map<String, Set<String>> queued, List<String[]> pending, String supersetDepPath,
+                                  String subsetDepPath) {
+        if (supersetDepPath.equals(subsetDepPath)) {
+            return;
+        }
+        if (queued.computeIfAbsent(supersetDepPath, k -> new HashSet<>()).add(subsetDepPath)) {
+            pending.add(new String[]{supersetDepPath, subsetDepPath});
+        }
     }
 
     // 11.5.2's second pass: each peer the lock records the node with takes the provider it recorded, where that

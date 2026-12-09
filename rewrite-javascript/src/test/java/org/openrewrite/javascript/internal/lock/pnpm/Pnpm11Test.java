@@ -683,4 +683,53 @@ class Pnpm11Test {
     void aDisabledLockfileUnderADownloadPinFails(String version) {
         PnpmRecording.assertRecorded("pnpm11/lockfile-false-pin", version);
     }
+
+    /**
+     * A workspace root's {@code overrides: {local-dep: ./local-dep}} applied to {@code packages/foo}: from 11.27.1 the
+     * bare path is measured from the workspace root (pnpm/pnpm#15134), {@code ../../local-dep}; before, it is written
+     * into the package as it is, which names {@code packages/foo/local-dep}. Taken by the root project, both write it
+     * as it is.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.0", "11.27.1"})
+    void aBarePathOverrideIsMeasuredFromTheWorkspaceFrom11271(String version) {
+        PnpmRecording.assertRecorded("pnpm11/override-bare-path-both", version);
+        PnpmRecording.assertRecorded("pnpm11/override-bare-path-root", version);
+    }
+
+    @Test
+    void aBarePathOverrideReachesTheWorkspacesDirectory() {
+        PnpmRecording.assertRecorded("pnpm11/override-bare-path", "11.27.1");
+    }
+
+    /**
+     * A {@code tasks} entry with a field pnpm 11 does not read, or a {@code concurrency} of 0: from 11.25.0 both fail
+     * with ERR_PNPM_INVALID_SETTING; from 11.27.1 the unknown field is left alone (pnpm/pnpm#15075), a field differing
+     * from {@code dependsOn} only in case still fails. Before 11.25.0 the setting is not read.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.24.0", "11.25.0", "11.27.0", "11.27.1"})
+    void aTaskSettingIsValidatedFrom11250(String version) {
+        PnpmRecording.assertRecorded("pnpm11/tasks-unknown-field", version);
+        PnpmRecording.assertRecorded("pnpm11/tasks-bad-concurrency", version);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.0", "11.27.1"})
+    void aTaskSettingMisspelledInCaseFails(String version) {
+        PnpmRecording.assertRecorded("pnpm11/tasks-case-typo", version);
+        PnpmRecording.assertRecorded("pnpm11/tasks-valid", version);
+    }
+
+    /**
+     * A directory named {@code pkg.tarXgz}, depended on as {@code file:./pkg.tarXgz} or {@code ./pkg.tarXgz}: from
+     * 11.27.1 the local resolver reads the {@code .} of {@code .tar.gz} literally (pnpm/pnpm#15134), so it is a
+     * directory; before, it is a tarball, whose read fails with EISDIR.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.0", "11.27.1"})
+    void aTarballSuffixIsReadLiterallyFrom11271(String version) {
+        PnpmRecording.assertRecorded("pnpm11/tarball-suffix-literal", version);
+        PnpmRecording.assertRecorded("pnpm11/tarball-suffix-bare", version);
+    }
 }

@@ -178,6 +178,70 @@ public final class Main {
     }
 
     /**
+     * findWorkspaceDir from 11.27.1 (PnpmRelease#installsAProjectTheWorkspaceLeavesOutAlone): run in a directory below
+     * the workspace root that holds a manifest the {@code packages} patterns leave out, the release that builds the
+     * LST finds no workspace and installs that project alone, so the inputs are those of its directory; else as they
+     * are.
+     */
+    static PnpmLockRegenerator.Inputs rootedWherePnpmRuns(PnpmLockRegenerator.Inputs inputs) {
+        PnpmRelease release = inputs.getRelease();
+        String dir = inputs.getDir() != null ? inputs.getDir() : inputs.getLockDir();
+        Map<String, String> env = inputs.getEnv();
+        if (release == null || dir.isEmpty() || !inputs.getManifests().containsKey(dir) ||
+            env != null && (Js.truthy(env.get("NPM_CONFIG_WORKSPACE_DIR")) ||
+                            Js.truthy(env.get("npm_config_workspace_dir"))) ||
+            !WORKSPACE_DIR.equals(WorkspaceRootFinder.findWorkspaceDir(inputs::holds, dir, env, release))) {
+            return inputs;
+        }
+        List<String> patterns = getConfig(inputs, WORKSPACE_DIR, release).getWorkspacePackagePatterns();
+        if (FindPackages.findWorkspaceProjects(manifestDirs(inputs), patterns == null ?
+                Collections.singletonList(".") : patterns).contains(dir) ||
+            !release.installsAProjectTheWorkspaceLeavesOutAlone()) {
+            return inputs;
+        }
+        String lockDir = inputs.getLockDir();
+        if (!lockDir.equals(dir) && !lockDir.startsWith(dir + "/")) {
+            throw new CannotKnow("the lock pnpm writes for " + dir + ", which pnpm " + release + " installs alone " +
+                                 "(the workspace's packages leave it out), not " + lockDir);
+        }
+        return inputs.toBuilder()
+                .lockDir(within(dir, lockDir))
+                .dir(null)
+                .clearManifests()
+                .manifests(within(dir, inputs.getManifests()))
+                .clearFiles()
+                .files(within(dir, inputs.getFiles()))
+                .paths(inputs.getPaths() == null ? null : within(dir, inputs.getPaths()))
+                .filesAbove(Collections.emptyMap())
+                .pathsAbove(null)
+                .build();
+    }
+
+    private static String within(String dir, String path) {
+        return path.equals(dir) ? "" : path.substring(dir.length() + 1);
+    }
+
+    private static Map<String, String> within(String dir, Map<String, String> byPath) {
+        Map<String, String> within = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : byPath.entrySet()) {
+            if (entry.getKey().equals(dir) || entry.getKey().startsWith(dir + "/")) {
+                within.put(within(dir, entry.getKey()), entry.getValue());
+            }
+        }
+        return within;
+    }
+
+    private static Set<String> within(String dir, Set<String> paths) {
+        Set<String> within = new LinkedHashSet<>();
+        for (String path : paths) {
+            if (path.startsWith(dir + "/")) {
+                within.add(within(dir, path));
+            }
+        }
+        return within;
+    }
+
+    /**
      * main.ts' findWorkspaceDir from where pnpm runs, then getConfig of the release that runs, whose install options
      * the port reads.
      */

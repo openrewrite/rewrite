@@ -45,6 +45,8 @@ final class PackageRequester {
     private static final Pattern GITHUB_SHORTHAND = Pattern.compile("^[^@:/\\s.][^@:/\\s]*/[^@:/\\s]+(#.*)?$");
     private static final Pattern GIT_URL_SUFFIX = Pattern.compile("\\.git(?:#|$)");
     private static final Pattern IS_FILENAME = Pattern.compile("\\.(?:tgz|tar.gz|tar)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TARBALL_FILENAME = Pattern.compile("\\.(?:tgz|tar\\.gz|tar)$",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern IS_FILESPEC = Pattern.compile("^(?:[./]|~/|[a-z]:)", Pattern.CASE_INSENSITIVE);
 
     private final NpmResolver npmResolver;
@@ -421,7 +423,7 @@ final class PackageRequester {
         if (bareSpecifier.startsWith("link:") || bareSpecifier.startsWith("workspace:")) {
             type = "directory";
         } else if (bareSpecifier.startsWith("file:")) {
-            type = IS_FILENAME.matcher(bareSpecifier).find() ? "file" : "directory";
+            type = isTarballFilename(bareSpecifier) ? "file" : "directory";
         } else if (bareSpecifier.startsWith("path:")) {
             // before 11.1.1 a path: specifier of a path's shape (a /, a tarball name) is taken as a local path
             // first (PnpmRelease#resolvesNamedRegistrySpecsBeforeLocalPaths)
@@ -444,12 +446,24 @@ final class PackageRequester {
             ResolveDependencies.WantedDependency wd, RequestPackageOptions options,
             ResolveDependencies.@Nullable InfoFromLockfile currentPkg) {
         String bareSpecifier = wd.getBareSpecifier();
-        if (bareSpecifier.endsWith(".tgz") || bareSpecifier.endsWith(".tar.gz") || bareSpecifier.endsWith(".tar") ||
-            bareSpecifier.contains("/") || IS_FILESPEC.matcher(bareSpecifier).find()) {
-            return resolveLocal(wd, options, currentPkg, IS_FILENAME.matcher(bareSpecifier).find() ? "file" :
-                    "directory");
+        boolean pathShaped = bareSpecifier.contains("/") || IS_FILESPEC.matcher(bareSpecifier).find();
+        boolean admitted = pathShaped || bareSpecifier.endsWith(".tgz") || bareSpecifier.endsWith(".tar.gz") ||
+                           bareSpecifier.endsWith(".tar");
+        boolean admittedAsTarball = pathShaped || TARBALL_FILENAME.matcher(bareSpecifier).find();
+        if (admitted == admittedAsTarball || !npmResolver.getRelease().readsATarballSuffixLiterallyInAnyCase() ?
+                admitted : admittedAsTarball) {
+            return resolveLocal(wd, options, currentPkg, isTarballFilename(bareSpecifier) ? "file" : "directory");
         }
         return null;
+    }
+
+    // local-resolver's tarball name: from 11.27.1 .tar.gz read literally
+    // (PnpmRelease#readsATarballSuffixLiterallyInAnyCase), asked where the two readings differ
+    private boolean isTarballFilename(String bareSpecifier) {
+        boolean wildcard = IS_FILENAME.matcher(bareSpecifier).find();
+        boolean literal = TARBALL_FILENAME.matcher(bareSpecifier).find();
+        return wildcard == literal || !npmResolver.getRelease().readsATarballSuffixLiterallyInAnyCase() ? wildcard :
+                literal;
     }
 
     // local-resolver fromLocal and resolveSpec, the project's directories relative to the lock's
@@ -484,6 +498,9 @@ final class PackageRequester {
         NpmResolver.ResolveResult result = new NpmResolver.ResolveResult();
         result.resolvedVia = "local-filesystem";
         if ("file".equals(type)) {
+            if (readManifest(fetchSpec) != null) {
+                throw new JsError(JsError.ERROR, "EISDIR: illegal operation on a directory, read");
+            }
             throw new CannotKnow("tarball " + id + " (pnpm re-hashes it on every install)");
         }
         if (currentPkg != null && currentPkg.getResolution() != null && options.update == null) {
