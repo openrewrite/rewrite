@@ -25,7 +25,10 @@ import org.openrewrite.TreeVisitor;
 import org.openrewrite.yaml.tree.Yaml;
 
 import java.util.ArrayDeque;
+import java.util.Collections;
 import java.util.Deque;
+import java.util.IdentityHashMap;
+import java.util.Set;
 
 import static java.util.Spliterators.spliteratorUnknownSize;
 import static java.util.stream.Collectors.joining;
@@ -67,6 +70,7 @@ public class CommentOutProperty extends Recipe {
             private String comment = "";
             private String indentation = "";
             private boolean isBlockCommentExists;
+            private final Set<Object> lineStarts = Collections.newSetFromMap(new IdentityHashMap<>());
 
             @Override
             public Yaml.Document visitDocument(Yaml.Document document, ExecutionContext ctx) {
@@ -92,10 +96,22 @@ public class CommentOutProperty extends Recipe {
             }
 
             @Override
+            public Yaml.Mapping visitMapping(Yaml.Mapping mapping, ExecutionContext ctx) {
+                lineStarts.addAll(TemplateDirectives.afterBlockScalars(mapping.getEntries()));
+                return super.visitMapping(mapping, ctx);
+            }
+
+            @Override
+            public Yaml.Sequence visitSequence(Yaml.Sequence sequence, ExecutionContext ctx) {
+                lineStarts.addAll(TemplateDirectives.afterBlockScalars(sequence.getEntries()));
+                return super.visitSequence(sequence, ctx);
+            }
+
+            @Override
             public Yaml.Sequence.Entry visitSequenceEntry(Yaml.Sequence.Entry entry,
                                                           ExecutionContext ctx) {
                 indentation = TemplateDirectives.withoutLines(entry.getPrefix(),
-                        TemplateDirectives.followsBlockScalar(getCursor()));
+                        lineStarts.contains(entry));
                 if (Boolean.FALSE.equals(commentOutProperty)) {
                     return addBockCommentIfNecessary(entry, ctx);
                 } else if (!comment.isEmpty()) {
@@ -111,7 +127,7 @@ public class CommentOutProperty extends Recipe {
             public Yaml.Mapping.Entry visitMappingEntry(Yaml.Mapping.Entry entry, ExecutionContext ctx) {
                 String lastIndentation = indentation;
                 indentation = TemplateDirectives.withoutLines(entry.getPrefix(),
-                        TemplateDirectives.followsBlockScalar(getCursor()));
+                        lineStarts.contains(entry));
 
                 if (!comment.isEmpty() && !Boolean.FALSE.equals(commentOutProperty)) {
                     String newPrefix = indentation + "# " + commentText + comment + entry.getPrefix();
@@ -123,7 +139,7 @@ public class CommentOutProperty extends Recipe {
 
                 if (prop.equals(propertyKey)) {
                     Yaml.Mapping.Entry commented = TemplateDirectives.withoutLines(entry,
-                            TemplateDirectives.followsBlockScalar(getCursor()));
+                            lineStarts.contains(entry));
 
                     if (indentation.contains("\n")) {
                         comment = commented.print(getCursor().getParentTreeCursor()).replace(indentation, indentation + "# ");

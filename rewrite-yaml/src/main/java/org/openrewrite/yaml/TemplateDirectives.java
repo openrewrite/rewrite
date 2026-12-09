@@ -16,14 +16,14 @@
 package org.openrewrite.yaml;
 
 import org.jspecify.annotations.Nullable;
-import org.openrewrite.Cursor;
 import org.openrewrite.yaml.tree.Yaml;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
-
-import static java.util.Collections.emptyList;
+import java.util.Set;
 
 /// The lines of a prefix that hold only template actions, such as Helm's `{{- if .Values.enabled }}` and
 /// `{{- end }}`. The parser keeps such a line in the prefix of whatever follows it, so the line goes with that element
@@ -84,6 +84,12 @@ final class TemplateDirectives {
             return line;
         }
 
+        private Line indented(String indent) {
+            Line line = new Line(indent + text.substring(this.indent.length()), lineBreak, actions);
+            line.changed = changed;
+            return line;
+        }
+
         String print() {
             if (!changed) {
                 return text;
@@ -118,7 +124,7 @@ final class TemplateDirectives {
 
     /// The template actions that outlive `removed`: those on the lines of its prefix, except comments, and those
     /// inside it that open or close a block that does not end inside it, all with the blocks left without content
-    /// dropped.
+    /// dropped. Those that end the line of a key inside it move to the column of `removed`.
     ///
     /// @param atLineStart whether the prefix starts a line, which it does after a block scalar, as the scalar holds
     ///                    the line break; otherwise the prefix starts with the rest of the line before
@@ -129,11 +135,11 @@ final class TemplateDirectives {
                 lines.add(piece.line.moved(Kind.OPEN, Kind.DEFINE, Kind.MIDDLE, Kind.END, Kind.OTHER));
             }
         }
-        for (String prefix : innerPrefixes(removed)) {
-            for (Piece piece : pieces(prefix, false)) {
-                if (piece.line != null) {
-                    lines.add(piece.line.moved(Kind.OPEN, Kind.DEFINE, Kind.MIDDLE, Kind.END));
-                }
+        String column = column(removed.getPrefix());
+        for (Piece piece : innerPieces(removed)) {
+            if (piece.line != null) {
+                Line line = piece.line.moved(Kind.OPEN, Kind.DEFINE, Kind.MIDDLE, Kind.END);
+                lines.add(piece.head && column != null ? line.indented(column) : line);
             }
         }
         dropEmptyBlocks(lines);
@@ -212,34 +218,58 @@ final class TemplateDirectives {
         return kept.toString();
     }
 
-    /// `tree` without the lines that hold only template actions in any of its prefixes, so it can be copied into a
-    /// comment, which Helm would still render the actions of.
+    /// `tree` without the lines that hold only template actions in any of its prefixes, and without the template
+    /// actions that end the line of a key inside it, so it can be copied into a comment, which Helm would still
+    /// render the actions of.
     ///
     /// @param atLineStart whether the prefix of `tree` itself starts a line
     static <Y extends Yaml> Y withoutLines(Y tree, boolean atLineStart) {
+        Set<Object> lineStarts = Collections.newSetFromMap(new IdentityHashMap<>());
+        if (atLineStart) {
+            lineStarts.add(tree);
+        }
         //noinspection unchecked
         return (Y) new YamlIsoVisitor<Integer>() {
             @Override
             public Yaml preVisit(Yaml node, Integer p) {
-                return node.withPrefix(withoutLines(node.getPrefix(),
-                        node == tree ? atLineStart : followsBlockScalar(getCursor())));
+                if (node == tree) {
+                    return node.withPrefix(withoutLines(node.getPrefix(), atLineStart));
+                }
+                StringBuilder kept = new StringBuilder(node.getPrefix().length());
+                for (Piece piece : pieces(node.getPrefix(), lineStarts.contains(node))) {
+                    if (piece.line == null) {
+                        kept.append(piece.text);
+                    } else if (piece.head) {
+                        kept.append(piece.text.endsWith("\n") ? piece.line.lineBreak : piece.line.indent);
+                    }
+                }
+                return node.withPrefix(kept.toString());
+            }
+
+            @Override
+            public Yaml.Mapping visitMapping(Yaml.Mapping mapping, Integer p) {
+                lineStarts.addAll(afterBlockScalars(mapping.getEntries()));
+                return super.visitMapping(mapping, p);
+            }
+
+            @Override
+            public Yaml.Sequence visitSequence(Yaml.Sequence sequence, Integer p) {
+                lineStarts.addAll(afterBlockScalars(sequence.getEntries()));
+                return super.visitSequence(sequence, p);
             }
         }.visitNonNull(tree, 0);
     }
 
-    /// Whether the element at `cursor` is an entry after one that ends with a block scalar, so that its prefix starts
-    /// a line.
-    static boolean followsBlockScalar(Cursor cursor) {
-        Object parent = cursor.getParentTreeCursor().getValue();
-        List<?> siblings = parent instanceof Yaml.Mapping ? ((Yaml.Mapping) parent).getEntries() :
-                parent instanceof Yaml.Sequence ? ((Yaml.Sequence) parent).getEntries() :
-                        emptyList();
-        for (int i = 1; i < siblings.size(); i++) {
-            if (siblings.get(i) == cursor.getValue()) {
-                return TrailingComments.endsWithBlockScalar(siblings.get(i - 1));
+    /// The `entries` that follow one ending with a block scalar, which holds the line break, so that their prefix
+    /// starts a line.
+    static Set<Object> afterBlockScalars(List<?> entries) {
+        Set<Object> after = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (int i = 1; i < entries.size(); i++) {
+            if (TrailingComments.endsWithBlockScalar(entries.get(i - 1))) {
+                after.add(entries.get(i));
             }
         }
-        return false;
+        return after;
     }
 
     /// Whether the first line of `prefix`, which starts a line, holds only template actions.
@@ -342,42 +372,51 @@ final class TemplateDirectives {
         return true;
     }
 
-    private static List<String> innerPrefixes(Yaml removed) {
-        List<String> prefixes = new ArrayList<>();
-        new YamlIsoVisitor<List<String>>() {
+    private static List<Piece> innerPieces(Yaml removed) {
+        List<Piece> pieces = new ArrayList<>();
+        Set<Object> lineStarts = Collections.newSetFromMap(new IdentityHashMap<>());
+        new YamlIsoVisitor<List<Piece>>() {
             @Override
-            public Yaml preVisit(Yaml tree, List<String> p) {
+            public Yaml preVisit(Yaml tree, List<Piece> p) {
                 if (tree != removed) {
-                    p.add(tree.getPrefix());
+                    p.addAll(pieces(tree.getPrefix(), lineStarts.contains(tree)));
                 }
                 return tree;
             }
 
             @Override
-            public Yaml.Mapping visitMapping(Yaml.Mapping mapping, List<String> p) {
+            public Yaml.Mapping visitMapping(Yaml.Mapping mapping, List<Piece> p) {
+                lineStarts.addAll(afterBlockScalars(mapping.getEntries()));
                 if (mapping.getOpeningBracePrefix() != null) {
-                    p.add(mapping.getOpeningBracePrefix());
+                    p.addAll(pieces(mapping.getOpeningBracePrefix(), false));
                 }
                 Yaml.Mapping m = super.visitMapping(mapping, p);
                 if (mapping.getClosingBracePrefix() != null) {
-                    p.add(mapping.getClosingBracePrefix());
+                    p.addAll(pieces(mapping.getClosingBracePrefix(), false));
                 }
                 return m;
             }
 
             @Override
-            public Yaml.Sequence visitSequence(Yaml.Sequence sequence, List<String> p) {
+            public Yaml.Sequence visitSequence(Yaml.Sequence sequence, List<Piece> p) {
+                lineStarts.addAll(afterBlockScalars(sequence.getEntries()));
                 if (sequence.getOpeningBracketPrefix() != null) {
-                    p.add(sequence.getOpeningBracketPrefix());
+                    p.addAll(pieces(sequence.getOpeningBracketPrefix(), false));
                 }
                 Yaml.Sequence s = super.visitSequence(sequence, p);
                 if (sequence.getClosingBracketPrefix() != null) {
-                    p.add(sequence.getClosingBracketPrefix());
+                    p.addAll(pieces(sequence.getClosingBracketPrefix(), false));
                 }
                 return s;
             }
-        }.visit(removed, prefixes);
-        return prefixes;
+        }.visit(removed, pieces);
+        return pieces;
+    }
+
+    /// The indentation `prefix` ends with, or `null` when it ends with more than whitespace.
+    private static @Nullable String column(String prefix) {
+        String column = prefix.substring(prefix.lastIndexOf('\n') + 1);
+        return isBlank(column, 0, column.length()) ? column : null;
     }
 
     /// The kind of block structure `action` makes, from its keyword, the first word after "{{" and an optional "-".

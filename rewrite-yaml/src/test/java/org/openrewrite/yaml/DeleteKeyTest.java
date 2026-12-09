@@ -1162,4 +1162,54 @@ class DeleteKeyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void deletesAKeyWhoseLineEndsWithABlockClosedInsideIt() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.spec.backend", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                backend: {{- if .Values.x }}
+                  name: x
+                  {{- end }}
+                extra: 1
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                extra: 1
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void deletesAKeyWhoseLineOpensABlockEndingOutsideIt() {
+        rewriteRun(
+          spec -> spec.recipe(new DeleteKey("$.spec.backend", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                backend: {{- if .Values.x }}
+                  name: x
+                extra: 1
+                {{- end }}
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                {{- if .Values.x }}
+                extra: 1
+                {{- end }}
+              status: ok
+              """
+          )
+        );
+    }
 }

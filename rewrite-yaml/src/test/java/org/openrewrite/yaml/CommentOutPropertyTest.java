@@ -500,4 +500,86 @@ class CommentOutPropertyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void commentsOutAKeyWhoseLineEndsWithABlockClosedInsideIt() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.backend", "no longer supported", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                backend: {{- if .Values.x }}
+                  name: x
+                  {{- end }}
+                extra: 1
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                # no longer supported
+                # backend:
+                #   name: x
+                extra: 1
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentsOutAKeyWhoseLineOpensABlockEndingOutsideIt() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.backend", "no longer supported", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                backend: {{- if .Values.x }}
+                  name: x
+                extra: 1
+                {{- end }}
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                {{- if .Values.x }}
+                # no longer supported
+                # backend:
+                #   name: x
+                extra: 1
+                {{- end }}
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentsOutAKeyWhoseLineEndsWithAnInclude() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.backend", "no longer supported", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                backend: {{- include "labels" . | nindent 4 }}
+                  name: x
+                extra: 1
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                # no longer supported
+                # backend:
+                #   name: x
+                extra: 1
+              status: ok
+              """
+          )
+        );
+    }
 }
