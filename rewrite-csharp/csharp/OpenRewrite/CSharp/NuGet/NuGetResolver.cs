@@ -927,7 +927,8 @@ public static class NuGetResolver
     /// Restores all PackageReference-style projects in the graph. Returns the in-memory
     /// <see cref="LockFile"/> per project path. When <paramref name="commit"/> is true the
     /// standard restore outputs (project.assets.json, nuget props/targets) are also written so
-    /// MSBuildWorkspace can compile the projects.
+    /// MSBuildWorkspace can compile the projects. A <c>DotNetCliToolReference</c> restore shares
+    /// its project's path, so it is committed but never returned in place of the project's own.
     /// </summary>
     public static async Task<Dictionary<string, LockFile>> RestoreAsync(
         DependencyGraphSpec dgSpec, bool commit, CancellationToken ct)
@@ -1014,7 +1015,8 @@ public static class NuGetResolver
             }
             if (pair.Result.LockFile != null)
                 PackageCompileAssets.RecordPackageFolders(pair.Result.LockFile);
-            if (projectPath != null && pair.Result.LockFile != null)
+            if (projectPath != null && pair.Result.LockFile != null &&
+                pair.SummaryRequest.Request.Project.RestoreMetadata?.ProjectStyle != ProjectStyle.DotnetCliTool)
                 lockFiles[Path.GetFullPath(projectPath)] = pair.Result.LockFile;
         }
 
