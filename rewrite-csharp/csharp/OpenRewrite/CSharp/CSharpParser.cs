@@ -7742,11 +7742,17 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             case ConstructorConstraintSyntax newConstraint:
             {
                 var prefix = ExtractSpaceBefore(newConstraint.NewKeyword);
+                _cursor = newConstraint.NewKeyword.Span.End;
+                var parenthesisPrefix = ExtractSpaceBefore(newConstraint.OpenParenToken);
+                _cursor = newConstraint.OpenParenToken.Span.End;
+                var inside = ExtractSpaceBefore(newConstraint.CloseParenToken);
                 _cursor = newConstraint.CloseParenToken.Span.End;
                 return new ConstructorConstraint(
                     Tree.RandomId(),
                     prefix,
-                    Markers.Empty
+                    parenthesisPrefix == Space.Empty && inside == Space.Empty
+                        ? Markers.Empty
+                        : Markers.Build([new ConstraintParentheses(Tree.RandomId(), parenthesisPrefix, inside)])
                 );
             }
 

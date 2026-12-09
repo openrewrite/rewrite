@@ -543,6 +543,45 @@ public sealed class SemicolonPrefix(
     public override int GetHashCode() => Id.GetHashCode();
 }
 
+/// <summary>
+/// The spaces before each parenthesis of a <see cref="ConstructorConstraint"/>, as in <c>where T : new ( )</c>. One
+/// without it prints <c>new()</c>.
+/// </summary>
+public sealed class ConstraintParentheses(
+    Guid id,
+    Space prefix,
+    Space inside
+) : Marker, IRpcCodec<ConstraintParentheses>, IEquatable<ConstraintParentheses>
+{
+    public Guid Id { get; } = id;
+    public Space Prefix { get; } = prefix;
+    public Space Inside { get; } = inside;
+
+    public ConstraintParentheses WithId(Guid id) =>
+        id == Id ? this : new(id, Prefix, Inside);
+    public ConstraintParentheses WithPrefix(Space prefix) =>
+        ReferenceEquals(prefix, Prefix) ? this : new(Id, prefix, Inside);
+    public ConstraintParentheses WithInside(Space inside) =>
+        ReferenceEquals(inside, Inside) ? this : new(Id, Prefix, inside);
+
+    public void RpcSend(ConstraintParentheses after, RpcSendQueue q)
+    {
+        q.GetAndSend(after, m => m.Id);
+        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Prefix), s => new Rpc.CSharpSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
+        q.GetAndSend(after, m => JavaSender.SpaceRef(m.Inside), s => new Rpc.CSharpSender().VisitSpace(Rewrite.Core.Rpc.Reference.GetValueNonNull<Space>(s), q));
+    }
+
+    public ConstraintParentheses RpcReceive(ConstraintParentheses before, RpcReceiveQueue q) =>
+        before
+            .WithId(q.ReceiveAndGet<Guid, string>(before.Id, Guid.Parse))
+            .WithPrefix(q.Receive(before.Prefix, s => new Rpc.CSharpReceiver().VisitSpace(s, q)))
+            .WithInside(q.Receive(before.Inside, s => new Rpc.CSharpReceiver().VisitSpace(s, q)));
+
+    public bool Equals(ConstraintParentheses? other) => other is not null && Id == other.Id;
+    public override bool Equals(object? obj) => Equals(obj as ConstraintParentheses);
+    public override int GetHashCode() => Id.GetHashCode();
+}
+
 public sealed class AnonymousMethod(
     Guid id
 ) : Marker, IRpcCodec<AnonymousMethod>, IEquatable<AnonymousMethod>
