@@ -1798,7 +1798,7 @@ class PnpmReleaseTest {
               Collections.singletonList(new ResolveDependencies.WantedDependency("wrappy", "1", false, false)),
               lockfile, Collections.singletonMap("default", REGISTRY), null, false,
               Collections.singletonMap("wrappy", "1.0.1"), preferred, NpmResolver.normalizeNamedRegistries(null),
-              Collections.emptySet(), release(release)).get(0);
+              Collections.emptySet(), null, 1, null, release(release)).get(0);
             if ("11.8.0".equals(release)) {
                 assertThat(dep.getPreferredVersion()).isEqualTo("1.0.2");
                 assertThat(dep.getInfoFromLockfile()).isNull();
@@ -1882,9 +1882,9 @@ class PnpmReleaseTest {
         Map<String, PackageSnapshot> snapshots = new LinkedHashMap<>();
         snapshots.put("constructor@1.0.0", new PackageSnapshot());
         assertThat(PreferredVersions.getPreferredVersionsFromLockfileAndManifests(snapshots,
-          Collections.emptyList(), release("11.10.0"))).containsKey("constructor");
+          Collections.emptyList(), Collections.emptyMap(), release("11.10.0"))).containsKey("constructor");
         assertThatThrownBy(() -> PreferredVersions.getPreferredVersionsFromLockfileAndManifests(snapshots,
-          Collections.emptyList(), release("11.9.0")))
+          Collections.emptyList(), Collections.emptyMap(), release("11.9.0")))
           .isInstanceOfSatisfying(JsError.class, e -> {
               assertThat(e.getName()).isEqualTo("TypeError");
               assertThat(e.getMessage()).isEqualTo("uniqueNameVersions[name].add is not a function");

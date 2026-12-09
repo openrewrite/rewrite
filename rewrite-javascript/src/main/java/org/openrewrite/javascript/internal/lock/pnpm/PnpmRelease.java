@@ -1454,6 +1454,14 @@ public final class PnpmRelease {
         return atLeast(11, 10, 0);
     }
 
+    /**
+     * A manifest's {@code catalog:} specifier is preferred as its catalog entry, weighted as a direct dependency
+     * (pnpm/pnpm#15518), from 11.28.0; before, it is skipped.
+     */
+    boolean prefersTheEntryOfACatalogSpecifier() {
+        return atLeast(11, 28, 0);
+    }
+
     // @pnpm/config.package-is-installable src/index.ts, inferPlatformFromPackageName.ts
 
     /**
@@ -1635,6 +1643,15 @@ public final class PnpmRelease {
         return atLeast(11, 1, 3);
     }
 
+    /**
+     * A deprecated pick is retried onto the newest non-deprecated version in range on every range pick: within the
+     * winning preferred-version group, and among all versions where the pick is a deprecated {@code latest}
+     * (pnpm/pnpm#15259), from 11.28.0; before, only the pick of the newest version in range is.
+     */
+    boolean skipsDeprecatedVersionsOnEveryRangePick() {
+        return atLeast(11, 28, 0);
+    }
+
     // @pnpm/resolving.npm-resolver src/index.ts, parseBareSpecifier.ts
 
     /**
@@ -1666,6 +1683,15 @@ public final class PnpmRelease {
      */
     boolean picksAJsrPackageWithItsExclusionsAndOptionality() {
         return atLeast(11, 1, 0);
+    }
+
+    /**
+     * A selector whose first union member holds a protocol ({@code jsr:^1.0.0 || ^3.0.0}) is not a registry spec, so
+     * the resolver of that protocol takes it (pnpm/pnpm#15443), from 11.28.0; before, loose semver drops the member it
+     * cannot parse and the registry resolves the rest.
+     */
+    boolean leavesAProtocolUnionToItsResolver() {
+        return atLeast(11, 28, 0);
     }
 
     // @pnpm/resolving.npm-resolver src/index.ts, parseBareSpecifier.ts, @pnpm/resolving.jsr-specifier-parser
@@ -2034,6 +2060,43 @@ public final class PnpmRelease {
      */
     boolean prefersThePeerContextsTheLockRecords() {
         return atLeast(11, 5, 2);
+    }
+
+    /**
+     * A package reached by an edge without a lock entry of its own, such as an auto-installed peer, that the lock
+     * holds prefers the versions the lock records for its children (pnpm/pnpm#15390), from 11.28.0; before, its
+     * children are resolved without them.
+     */
+    boolean keepsTheLockedChildrenOfAPackageReachedUnlocked() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * An {@code npm:} alias satisfies a locked reference of the package it names by the range after the name
+     * (pnpm/pnpm#15390), from 11.28.0; before, the alias's whole specifier is no range, so the locked reference is
+     * never reused.
+     */
+    boolean matchesALockedReferenceByTheRangeOfAnNpmAlias() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * A locked pin below a direct dependency's version in range moves up to the versions the importer's own direct
+     * dependencies resolved to, else to a preferred version weighted at least as a direct dependency's and below a
+     * locked one, never at the importer's depth; preferred weights add up (pnpm/pnpm#15382), from 11.28.0. Before,
+     * only to a preferred version weighted exactly as a direct dependency's, which a version the lock holds never is,
+     * and a preferred version keeps the first weight it is given.
+     */
+    boolean prefersTheImportersOwnDirectVersions() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * Under autoInstallPeers, a dependency that is also an optional peer of its package is kept as a dependency
+     * (pnpm/pnpm#15503), from 11.28.0; before, every dependency that is also a peer is left to the peer resolution.
+     */
+    boolean keepsADependencyThatIsAlsoAnOptionalPeer() {
+        return atLeast(11, 28, 0);
     }
 
     // @pnpm/installing.package-requester src/packageRequester.ts
