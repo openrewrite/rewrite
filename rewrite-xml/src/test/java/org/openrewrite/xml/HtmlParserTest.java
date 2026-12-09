@@ -159,7 +159,17 @@ class HtmlParserTest implements RewriteTest {
                 <style>a > b { color: red }</style>
               </head>
               </html>
-              """
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                List<Xml.Tag> head = doc.getRoot().getChildren().get(0).getChildren();
+                assertThat(head).extracting(Xml.Tag::getName).containsExactly("script", "script", "style");
+                assertThat(head).allSatisfy(element -> assertThat(element.getContent()).singleElement()
+                  .isInstanceOf(Xml.CharData.class));
+                assertThat(head).extracting(t -> ((Xml.CharData) t.getContent().get(0)).getText()).containsExactly(
+                  "if (a < b && c) { x = \"</p>\"; }",
+                  "for (var i = 0; i < 10; i++) { if (i < 5 && i > 2) go(); }",
+                  "a > b { color: red }");
+            })
           )
         );
     }
