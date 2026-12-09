@@ -225,7 +225,9 @@ class HtmlParserTest implements RewriteTest {
       "<p>x <_y and <:z</p>",
       "<p>x </ y and </3 and </></p>",
       "<p>x <!foo> y</p>",
-      "<p>x &×; y</p>"
+      "<p>x &×; y</p>",
+      "<p>%x; y</p>",
+      "<p>x <? y and <?= z</p>"
     })
     void lessThanOrAmpersandTheHtmlTokenizerReadsAsTextIsText(String source) {
         rewriteRun(

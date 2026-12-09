@@ -332,13 +332,17 @@ public class HtmlXmlLexer extends XMLLexer {
     }
 
     /// As in the HTML tokenizer's tag open state, a `<` starts a tag only before an ASCII letter, or `/` and an
-    /// ASCII letter, and markup only before a comment, DOCTYPE or CDATA section. A processing instruction and a JSP
-    /// element are markup too, where HTML would read a bogus comment and text.
+    /// ASCII letter, and markup only before a comment, DOCTYPE or CDATA section. A processing instruction, which
+    /// needs a target name after `<?`, and a JSP element are markup too, where HTML would read a bogus comment and
+    /// text.
     @Override
     protected boolean atStrayLessThan() {
         int c = _input.LA(1);
-        if (isAsciiLetter(c) || c == '?' || c == '%') {
+        if (isAsciiLetter(c) || c == '%') {
             return false;
+        } else if (c == '?') {
+            int target = _input.LA(2);
+            return !(Character.isLetter(target) || target == '_' || target == ':');
         } else if (c == '/') {
             return !isAsciiLetter(_input.LA(2));
         } else if (c == '!') {
@@ -423,10 +427,6 @@ public class HtmlXmlLexer extends XMLLexer {
         while (isWhitespace(_input.LA(1))) {
             getInterpreter().consume(_input);
         }
-    }
-
-    private Token textToken(int length) {
-        return token(TEXT, length);
     }
 
     /// A token for the next characters of the input, which are consumed.

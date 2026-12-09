@@ -189,7 +189,6 @@ HTML_STRAY            :  [ \t\n\r\u000C]* ( '<' {atStrayLessThan()}? | '&' {atSt
 HTML_WS               :  [ \t\n\r\u000C]+                       -> skip ;
 HTML_COMMENT          :  '<!--' .*? '-->'                          -> type(COMMENT) ;
 HTML_CDATA            :  '<![CDATA[' .*? ']]>'                     -> type(CDATA) ;
-HTML_PARAM_ENTITY_REF :  '%' Name ';'                              -> type(ParamEntityRef) ;
 HTML_ENTITY_REF       :  '&' Name ';'                              -> type(EntityRef) ;
 HTML_CHAR_REF         :  ('&#' DIGIT+ ';' | '&#x' HEXDIGIT+ ';')    -> type(CharRef) ;
 HTML_ENCODING_BOM     :  (UTF_8_BOM_CHARS | UTF_8_BOM)             -> skip ;
