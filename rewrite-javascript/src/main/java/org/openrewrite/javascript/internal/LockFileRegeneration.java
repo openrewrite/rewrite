@@ -134,18 +134,26 @@ public final class LockFileRegeneration {
         Map<Path, String> packageManagerFiles;
         @Nullable Set<Path> projectPaths;
 
+        /**
+         * Whether the package manager runs in the lock's directory rather than the edited manifest's: a workspace
+         * member that the install at the root installs, though run in the member's directory it installs it alone.
+         */
+        boolean runAtLockRoot;
+
         // editedFiles: the files the edit changes or creates beside the manifest, which the other fields then hold
         @Builder
         private Request(String packageJson, @Nullable String lock, @Nullable NodeResolutionResult marker,
                         @Nullable NodeRuntime runtime, @Nullable Path packageJsonPath,
                         @Singular("manifest") Map<Path, String> manifests,
                         @Singular("packageManagerFile") Map<Path, String> packageManagerFiles,
-                        @Singular("editedFile") Map<Path, String> editedFiles, @Nullable Set<Path> projectPaths) {
+                        @Singular("editedFile") Map<Path, String> editedFiles, @Nullable Set<Path> projectPaths,
+                        boolean runAtLockRoot) {
             this.packageJson = packageJson;
             this.lock = lock;
             this.marker = marker;
             this.runtime = runtime;
             this.packageJsonPath = packageJsonPath;
+            this.runAtLockRoot = runAtLockRoot;
             if (editedFiles.isEmpty()) {
                 this.manifests = manifests;
                 this.packageManagerFiles = packageManagerFiles;
@@ -180,8 +188,8 @@ public final class LockFileRegeneration {
      */
     @Value
     public static class InstallRoot {
-        public static final InstallRoot HERE = new InstallRoot(0, null);
-        public static final InstallRoot STOPS_HERE = new InstallRoot(0, Stop.WALK_FAILS);
+        public static final InstallRoot HERE = new InstallRoot(0, null, false);
+        public static final InstallRoot STOPS_HERE = new InstallRoot(0, Stop.WALK_FAILS, false);
 
         int depth;
 
@@ -190,12 +198,22 @@ public final class LockFileRegeneration {
          */
         @Nullable Stop stop;
 
+        /**
+         * Whether it installs the edited manifest {@code depth} directories above only when run there: run in the
+         * manifest's directory, it installs that alone.
+         */
+        boolean onlyWhenRunThere;
+
         public static InstallRoot at(int depth) {
-            return new InstallRoot(depth, null);
+            return new InstallRoot(depth, null, false);
+        }
+
+        public static InstallRoot whenRunAt(int depth) {
+            return new InstallRoot(depth, null, true);
         }
 
         public static InstallRoot stops(int depth, Stop why) {
-            return new InstallRoot(depth, why);
+            return new InstallRoot(depth, why, false);
         }
 
         public boolean isStopped() {
@@ -370,7 +388,7 @@ public final class LockFileRegeneration {
             request = Request.builder().packageJson(request.packageJson).lock(failure.written)
                     .marker(request.marker).runtime(request.runtime).packageJsonPath(request.packageJsonPath)
                     .manifests(request.manifests).packageManagerFiles(request.packageManagerFiles)
-                    .projectPaths(request.projectPaths).build();
+                    .projectPaths(request.projectPaths).runAtLockRoot(request.runAtLockRoot).build();
             result = regenerate.apply(request);
         }
         return result;

@@ -34,8 +34,10 @@ public final class PnpmAuthHeaders {
     private static final Pattern AUTH_KEY = Pattern.compile("^(.*):(_authToken|_auth|username|_password|tokenHelper)$");
     private final Map<String, String> headers = new LinkedHashMap<>();
     private final Map<String, Map<String, String>> scopedHeaders = new LinkedHashMap<>();
+    private final PnpmRelease release;
 
     PnpmAuthHeaders(Map<String, @Nullable Object> config, PnpmRelease release) {
+        this.release = release;
         Map<String, Map<String, String>> groups = new LinkedHashMap<>();
         for (String key : Js.keys(config)) {
             Matcher match = AUTH_KEY.matcher(key);
@@ -86,14 +88,18 @@ public final class PnpmAuthHeaders {
     /** The Authorization value pnpm sends for this URL and package; null means send no credentials. */
     public @Nullable String authorization(String url, String packageName) {
         WhatwgUrl parsed = WhatwgUrl.parse(url);
-        if (!parsed.getUsername().isEmpty() || !parsed.getPassword().isEmpty()) {
+        boolean urlCredentials = !parsed.getUsername().isEmpty() || !parsed.getPassword().isEmpty();
+        if (urlCredentials && release.prefersTheRegistryUrlsCredentials()) {
             return basic(parsed.getUsername() + ":" + parsed.getPassword());
         }
         int slash = packageName.indexOf('/');
         String scope = packageName.startsWith("@") && slash > 1 ? packageName.substring(0, slash) : "@";
         Map<String, String> scoped = scopedHeaders.get(scope);
         String header = scoped == null ? null : lookup(scoped, parsed);
-        return header != null ? header : lookup(headers, parsed);
+        if (header == null) {
+            header = lookup(headers, parsed);
+        }
+        return header == null && urlCredentials ? basic(parsed.getUsername() + ":" + parsed.getPassword()) : header;
     }
 
     private static @Nullable String lookup(Map<String, String> headers, WhatwgUrl url) {

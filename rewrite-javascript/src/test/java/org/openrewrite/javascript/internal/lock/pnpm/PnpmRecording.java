@@ -44,11 +44,15 @@ import static org.assertj.core.api.Assertions.assertThat;
  * full ({@code packuments-full.json}) and abbreviated ({@code packuments-abbreviated.json}), and in {@code outcomes/}
  * what each release wrote ({@code <release>.yaml}) or failed with ({@code <release>.err}). Each {@code package.json}
  * is stored as {@code package.json.fixture}, so that tools building the repository don't install the recordings.
+ * The stub registry the project's {@code .npmrc} names is the user's too, as the recorder's HOME {@code .npmrc} names
+ * it, and {@code .recording-env} holds the environment variables the recorder set, if any.
  */
 final class PnpmRecording {
     private static final String MANIFEST = "package.json.fixture";
+    private static final String RECORDING_ENV = ".recording-env";
     private static final Pattern PNPM_ERROR = Pattern.compile("ERR_PNPM_[A-Z0-9_]+");
     private static final Pattern PNPM_MESSAGE = Pattern.compile("ERROR\\W+(.+)");
+    private static final Pattern USER_REGISTRY = Pattern.compile("(?m)^registry=http://localhost:\\d+/$");
 
     private final Path dir;
 
@@ -104,7 +108,7 @@ final class PnpmRecording {
             for (Path path : walk.filter(Files::isRegularFile).sorted().collect(Collectors.toList())) {
                 String relative = dir.relativize(path).toString().replace('\\', '/');
                 if (relative.startsWith("outcomes/") || relative.startsWith("packuments-") ||
-                    "pnpm-lock.yaml".equals(relative)) {
+                    "pnpm-lock.yaml".equals(relative) || RECORDING_ENV.equals(relative)) {
                     continue;
                 }
                 if (relative.equals(MANIFEST) || relative.endsWith("/" + MANIFEST)) {
@@ -124,7 +128,8 @@ final class PnpmRecording {
           .manifests(manifests)
           .files(files)
           .paths(PnpmScenarios.paths(files, manifests, ""))
-          .env(Collections.emptyMap())
+          .env(recordingEnv())
+          .userNpmrc(userNpmrc(files.get(".npmrc")))
           .now(Instant.parse("2026-11-25T00:00:00Z"))
           .release(PnpmRelease.of(version))
           .build();
@@ -169,6 +174,30 @@ final class PnpmRecording {
         }
         Matcher message = PNPM_MESSAGE.matcher(err);
         return message.find() ? message.group(1).trim() : null;
+    }
+
+    // the variables the recorder set for pnpm, one NAME=value a line
+    private Map<String, String> recordingEnv() {
+        Path file = dir.resolve(RECORDING_ENV);
+        Map<String, String> env = new LinkedHashMap<>();
+        if (Files.isRegularFile(file)) {
+            for (String line : read(file).split("\n")) {
+                int eq = line.indexOf('=');
+                if (eq > 0) {
+                    env.put(line.substring(0, eq), line.substring(eq + 1));
+                }
+            }
+        }
+        return env;
+    }
+
+        // the recorder's HOME .npmrc, which names the stub registry the project's .npmrc does
+    private static @Nullable String userNpmrc(@Nullable String npmrc) {
+        if (npmrc == null) {
+            return null;
+        }
+        Matcher registry = USER_REGISTRY.matcher(npmrc);
+        return registry.find() ? registry.group() + "\n" : null;
     }
 
     @SuppressWarnings("unchecked")

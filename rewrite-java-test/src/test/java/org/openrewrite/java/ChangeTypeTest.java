@@ -1318,7 +1318,7 @@ class ChangeTypeTest implements RewriteTest {
           spec -> spec.recipe(new ChangeType("a.Foo$Builder", "b.Target", true))
             // a.Foo is not on the classpath, so `Foo.Builder` has no type
             .typeValidationOptions(TypeValidation.none())
-            .afterTypeValidationOptions(TypeValidation.none().identifiers(true)),
+            .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.none().identifiers(true)).build()),
           java(
             """
               import a.Foo;
@@ -2792,7 +2792,7 @@ class ChangeTypeTest implements RewriteTest {
               }),
               new ChangeType("a.Response", "b.Response$Builder", true)
             )
-            .afterTypeValidationOptions(TypeValidation.none()),
+            .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.none()).build()),
           java("package a; public class Response {}"),
           java("package b; public class Response { public static class Builder {} }"),
           java(

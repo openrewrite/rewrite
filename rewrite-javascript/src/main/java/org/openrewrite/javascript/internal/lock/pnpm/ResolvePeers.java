@@ -20,6 +20,7 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.internal.lock.YarnpkgSemverUtils;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.DependenciesTreeNode;
@@ -34,6 +35,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -405,12 +407,19 @@ final class ResolvePeers {
         final Map<String, NodeId> resolvedPeers;
         final Map<String, MissingPeerInfo> missingPeers;
         final @Nullable Consumer<List<List<String>>> calculateDepPath;
+        final List<PendingPeer> pendingPeers;
 
         NodeResolution(Map<String, NodeId> resolvedPeers, Map<String, MissingPeerInfo> missingPeers,
                        @Nullable Consumer<List<List<String>>> calculateDepPath) {
+            this(resolvedPeers, missingPeers, calculateDepPath, Collections.emptyList());
+        }
+
+        NodeResolution(Map<String, NodeId> resolvedPeers, Map<String, MissingPeerInfo> missingPeers,
+                       @Nullable Consumer<List<List<String>>> calculateDepPath, List<PendingPeer> pendingPeers) {
             this.resolvedPeers = resolvedPeers;
             this.missingPeers = missingPeers;
             this.calculateDepPath = calculateDepPath;
+            this.pendingPeers = pendingPeers;
         }
     }
 
@@ -533,6 +542,10 @@ final class ResolvePeers {
             base.drain();
         }
         if (pending[0] != 0) {
+            if (!release.settlesACyclicPeersPathAsItsNameAndVersion()) {
+                throw new CannotKnow("the lock pnpm " + release + " writes where the dependency paths of a cycle " +
+                                     "of peers wait for each other, which it does forever");
+            }
             throw new IllegalStateException("peers of " + pending[0] + " dependency paths never settled");
         }
 
@@ -620,7 +633,7 @@ final class ResolvePeers {
                 List<String> nextDepPaths = new ArrayList<>();
                 while (!currentDepPaths.isEmpty()) {
                     String depPath2 = currentDepPaths.remove(currentDepPaths.size() - 1);
-                    if (isCompatibleAndHasMoreDeps(depGraph, depPath1, depPath2)) {
+                    if (isCompatibleAndHasMoreDeps(depGraph, depPath1, depPath2, release)) {
                         depPathsMap.put(depPath2, depPath1);
                         unresolvedDepPaths.remove(depPath1);
                         unresolvedDepPaths.remove(depPath2);
@@ -648,9 +661,18 @@ final class ResolvePeers {
         return depPaths.equals(byDepPath) || !release.breaksPeerDedupeTiesByDepPath() ? depPaths : byDepPath;
     }
 
-    // depPathCompatibility.ts' isCompatibleAndHasMoreDeps, which dedupeInjectedDeps asks too from 11.13.0
+    // depPathCompatibility.ts' isCompatibleAndHasMoreDeps, which dedupeInjectedDeps asks too from 11.13.0; from
+    // 11.27.1 each child is matched by alias and may be a compatible variant of the same package
+    // (PnpmRelease#matchesAChildVariantInPeerDedupe), asked where the two answers differ
     static boolean isCompatibleAndHasMoreDeps(Map<String, DependenciesGraphNode> depGraph, String depPath1,
-                                              String depPath2) {
+                                              String depPath2, PnpmRelease release) {
+        boolean byDepPaths = hasEveryChildDepPath(depGraph, depPath1, depPath2);
+        boolean byAliases = hasEveryChildVariant(depGraph, depPath1, depPath2);
+        return byDepPaths == byAliases || !release.matchesAChildVariantInPeerDedupe() ? byDepPaths : byAliases;
+    }
+
+    private static boolean hasEveryChildDepPath(Map<String, DependenciesGraphNode> depGraph, String depPath1,
+                                                String depPath2) {
         DependenciesGraphNode node1 = depGraph.get(depPath1);
         DependenciesGraphNode node2 = depGraph.get(depPath2);
         if (nodeDepsCount(node1) < nodeDepsCount(node2)) {
@@ -668,6 +690,56 @@ final class ResolvePeers {
             }
         }
         return true;
+    }
+
+    private static boolean hasEveryChildVariant(Map<String, DependenciesGraphNode> depGraph, String depPath1,
+                                                String depPath2) {
+        Map<String, Set<String>> queued = new HashMap<>();
+        List<String[]> pending = new ArrayList<>();
+        queuePair(queued, pending, depPath1, depPath2);
+        for (int cursor = 0; cursor < pending.size(); cursor++) {
+            String supersetDepPath = pending.get(cursor)[0];
+            String subsetDepPath = pending.get(cursor)[1];
+            DependenciesGraphNode supersetNode = depGraph.get(supersetDepPath);
+            DependenciesGraphNode subsetNode = depGraph.get(subsetDepPath);
+            if (supersetNode == null || subsetNode == null ||
+                nodeDepsCount(supersetNode) < nodeDepsCount(subsetNode)) {
+                return false;
+            }
+            for (String peerName : subsetNode.getResolvedPeerNames()) {
+                if (!supersetNode.getResolvedPeerNames().contains(peerName)) {
+                    return false;
+                }
+            }
+            for (Map.Entry<String, String> child : subsetNode.getChildren().entrySet()) {
+                String supersetChildDepPath = supersetNode.getChildren().get(child.getKey());
+                if (supersetChildDepPath == null) {
+                    return false;
+                }
+                if (supersetChildDepPath.equals(child.getValue())) {
+                    continue;
+                }
+                DependenciesGraphNode supersetChildNode = depGraph.get(supersetChildDepPath);
+                DependenciesGraphNode subsetChildNode = depGraph.get(child.getValue());
+                if (supersetChildNode == null || subsetChildNode == null ||
+                    !supersetChildNode.getResolvedPackage().getPkgIdWithPatchHash().equals(
+                            subsetChildNode.getResolvedPackage().getPkgIdWithPatchHash())) {
+                    return false;
+                }
+                queuePair(queued, pending, supersetChildDepPath, child.getValue());
+            }
+        }
+        return true;
+    }
+
+    private static void queuePair(Map<String, Set<String>> queued, List<String[]> pending, String supersetDepPath,
+                                  String subsetDepPath) {
+        if (supersetDepPath.equals(subsetDepPath)) {
+            return;
+        }
+        if (queued.computeIfAbsent(supersetDepPath, k -> new HashSet<>()).add(subsetDepPath)) {
+            pending.add(new String[]{supersetDepPath, subsetDepPath});
+        }
     }
 
     // 11.5.2's second pass: each peer the lock records the node with takes the provider it recorded, where that
@@ -950,7 +1022,14 @@ final class ResolvePeers {
             Map<String, ParentRef> newParentPkgs = toPkgByName(parentPkgNodes);
             for (Map.Entry<String, ParentRef> entry : newParentPkgs.entrySet()) {
                 ParentRef current = parentPkgs.get(entry.getKey());
-                if (current != null) {
+                if (current != null && !ctx.release.keepsAnInheritedPeerProviderTheChildMatches()) {
+                    // before 9.9.0 the child replaces the provider it inherits, a new occurrence where the versions
+                    // differ (PnpmRelease#keepsAnInheritedPeerProviderTheChildMatches)
+                    if (!Objects.equals(current.version, entry.getValue().version)) {
+                        entry.getValue().occurrence = current.occurrence + 1;
+                    }
+                    parentPkgs.put(entry.getKey(), entry.getValue());
+                } else if (current != null) {
                     if (!parentPkgsMatch(ctx.dependenciesTree, current, entry.getValue()) ||
                         inheritedParentPkgBreaksPeerDiamond(ctx, parentPkgs, current, entry.getValue(), children) &&
                         ctx.release.replacesAnInheritedParentThatBreaksAPeerDiamond()) {
@@ -1023,11 +1102,11 @@ final class ResolvePeers {
                 allResolvedPeers, missingPeersOfChildren, resolvedPeers, children, isPure);
 
         Consumer<List<List<String>>> calculateDepPathIfNeeded = null;
+        List<PendingPeer> pendingPeers = new ArrayList<>();
         if (allResolvedPeers.isEmpty()) {
             addDepPathToGraph.accept(pkgIdWithPatchHash);
         } else {
             List<DepPath.PeerId> peerIds = new ArrayList<>();
-            List<PendingPeer> pendingPeers = new ArrayList<>();
             for (Map.Entry<String, NodeId> peer : allResolvedPeers.entrySet()) {
                 DepPath.PeerId peerId = peerNodeIdToPeerId(peer.getKey(), peer.getValue(), ctx);
                 if (peerId != null) {
@@ -1045,7 +1124,7 @@ final class ResolvePeers {
                         peerIds, pendingPeers, cycles, addDepPathToGraph);
             }
         }
-        return new NodeResolution(allResolvedPeers, allMissingPeers, calculateDepPathIfNeeded);
+        return new NodeResolution(allResolvedPeers, allMissingPeers, calculateDepPathIfNeeded, pendingPeers);
     }
 
     private static void calculateDepPath(Ctx ctx, NodeId nodeId, String currentAlias, String pkgIdWithPatchHash,
@@ -1070,11 +1149,15 @@ final class ResolvePeers {
             NodeId peerNodeId = pendingPeerNodes.get(i).getNodeId();
             if (cyclicPeerAliases.contains(alias)) {
                 ResolvedPackage peer = ctx.dependenciesTree.get(peerNodeId).getResolvedPackage();
-                String id = peer.getName() + "@" + peer.getVersion();
-                ctx.shared().cycleBrokenNodeIds.add(peerNodeId);
-                Deferred deferred = ctx.pathsByNodeIdPromises.get(peerNodeId);
-                if (deferred != null) {
-                    deferred.resolve(id);
+                String id = peer.getName() + "@" + peerVersionOfResolvedPackage(peer, ctx.release);
+                // before 9.12.0 the nodes that wait on the peer get its dependency path
+                // (PnpmRelease#settlesACyclicPeersPathAsItsNameAndVersion)
+                if (ctx.release.settlesACyclicPeersPathAsItsNameAndVersion()) {
+                    ctx.shared().cycleBrokenNodeIds.add(peerNodeId);
+                    Deferred deferred = ctx.pathsByNodeIdPromises.get(peerNodeId);
+                    if (deferred != null) {
+                        deferred.resolve(id);
+                    }
                 }
                 ids[i] = DepPath.PeerId.of(id);
                 continue;
@@ -1083,7 +1166,7 @@ final class ResolvePeers {
                 DependenciesTreeNode peerNode = ctx.dependenciesTree.get(peerNodeId);
                 if (peerNode != null) {
                     ids[i] = DepPath.PeerId.of(peerNode.getResolvedPackage().getName(),
-                            peerNode.getResolvedPackage().getVersion());
+                            peerVersionOfResolvedPackage(peerNode.getResolvedPackage(), ctx.release));
                     continue;
                 }
             }
@@ -1210,6 +1293,11 @@ final class ResolvePeers {
         ResolvedPackage parentPkg = parentNode == null ? null : parentNode.getResolvedPackage();
         if (parentPkg == null) {
             return false;
+        }
+        // a linked local package carries no peerDependencies, read unguarded before 11.26.0
+        // (PnpmRelease#guardsALinkedPackageInThePeerDiamondCheck)
+        if (parentNode.getDepth() == -1 && !ctx.release.guardsALinkedPackageInThePeerDiamondCheck()) {
+            throw new JsError(JsError.TYPE_ERROR, "Cannot convert undefined or null to object");
         }
         Set<String> conflictingPeers = new LinkedHashSet<>();
         for (String peerName : parentPkg.getPeerDependencies().keySet()) {
@@ -1384,10 +1472,12 @@ final class ResolvePeers {
             (parentPkgs.get(child.getKey()) != null ? repeated : notRepeated).add(child);
         }
         Set<NodeId> nodeIds = new LinkedHashSet<>();
-        for (Map.Entry<String, NodeId> child : repeated) {
+        // before 9.1.3 the repeated ones last (PnpmRelease#resolvesTheRepeatedChildrenFirst)
+        boolean repeatedFirst = ctx.release.resolvesTheRepeatedChildrenFirst();
+        for (Map.Entry<String, NodeId> child : repeatedFirst ? repeated : notRepeated) {
             nodeIds.add(child.getValue());
         }
-        for (Map.Entry<String, NodeId> child : notRepeated) {
+        for (Map.Entry<String, NodeId> child : repeatedFirst ? notRepeated : repeated) {
             nodeIds.add(child.getValue());
         }
         Map<NodeId, String> aliasByNodeId = new LinkedHashMap<>();
@@ -1401,6 +1491,9 @@ final class ResolvePeers {
         Map<String, List<String>> graph = new LinkedHashMap<>();
         Map<String, List<String>> aliasGraph = ctx.release.findsPeerCyclesUnderTheNameOfAnAlias() ? null :
                 new LinkedHashMap<>();
+        // before 9.13.1 the cycles are among the children's nodes (PnpmRelease#findsPeerCyclesAmongAliases)
+        Map<String, List<String>> nodeGraph = ctx.release.findsPeerCyclesAmongAliases() ? null : new LinkedHashMap<>();
+        Map<NodeId, List<PendingPeer>> pendingPeersOf = new LinkedHashMap<>();
         Map<String, ParentPkgInfo> parentDepPaths = new LinkedHashMap<>();
         for (Map.Entry<String, ParentRef> entry : parentPkgs.entrySet()) {
             if (!ctx.allPeerDepNames.contains(entry.getKey())) {
@@ -1428,6 +1521,14 @@ final class ResolvePeers {
             ctx.drain();
             if (resolution.calculateDepPath != null) {
                 calculateDepPaths.add(resolution.calculateDepPath);
+                pendingPeersOf.put(childNodeId, resolution.pendingPeers);
+            }
+            if (nodeGraph != null) {
+                List<String> nodeEdges = new ArrayList<>();
+                for (NodeId peerNodeId : resolution.resolvedPeers.values()) {
+                    nodeEdges.add(peerNodeId.toString());
+                }
+                addEdgesToGraph(nodeGraph, childNodeId.toString(), nodeEdges);
             }
             List<String> edges = new ArrayList<>();
             for (Map.Entry<String, NodeId> peer : resolution.resolvedPeers.entrySet()) {
@@ -1450,6 +1551,17 @@ final class ResolvePeers {
                 throw new CannotKnow("the lock pnpm writes where a cycle of peers runs through an npm alias's " +
                                      "package name, whose dependency paths pnpm before 10.12.4 waits for forever");
             }
+            if (nodeGraph != null) {
+                List<List<String>> nodeCycles = GraphCycles.cycles(nodeGraph);
+                for (Map.Entry<NodeId, List<PendingPeer>> pending : pendingPeersOf.entrySet()) {
+                    if (!cyclicPeers(pending.getValue(), cycles, aliasByNodeId.get(pending.getKey()), false)
+                            .equals(cyclicPeers(pending.getValue(), nodeCycles, pending.getKey().toString(), true))) {
+                        throw new CannotKnow("the lock pnpm before 9.13.1 writes where a cycle of peers between " +
+                                             "dependency tree nodes is not one between their aliases, whose " +
+                                             "dependency paths it may wait for forever");
+                    }
+                }
+            }
             for (Consumer<List<List<String>>> calculateDepPath : calculateDepPaths) {
                 calculateDepPath.accept(cycles);
             }
@@ -1461,6 +1573,25 @@ final class ResolvePeers {
             }
         }
         return new PeersResolution(unknownResolvedPeersOfChildren, allMissingPeers);
+    }
+
+    // the pending peers calculateDepPath takes as cyclic for the node or alias {@code key}: those whose alias, or
+    // node id byNodeId, is in a cycle with it
+    private static Set<PendingPeer> cyclicPeers(List<PendingPeer> pendingPeers, List<List<String>> cycles, String key,
+                                                boolean byNodeId) {
+        Set<String> cyclic = new HashSet<>();
+        for (List<String> cycle : cycles) {
+            if (cycle.contains(key)) {
+                cyclic.addAll(cycle);
+            }
+        }
+        Set<PendingPeer> peers = new LinkedHashSet<>();
+        for (PendingPeer peer : pendingPeers) {
+            if (cyclic.contains(byNodeId ? peer.getNodeId().toString() : peer.getAlias())) {
+                peers.add(peer);
+            }
+        }
+        return peers;
     }
 
     private static void addEdgesToGraph(Map<String, List<String>> graph, String pkgName, List<String> edges) {
@@ -1568,15 +1699,24 @@ final class ResolvePeers {
         if (peerNodeId.isLink()) {
             return DepPath.PeerId.of(alias, linkPathToPeerVersion(((String) peerNodeId.getId()).substring(5)));
         }
-        if (ctx.dedupePeers) {
+        if (ctx.dedupePeers || !ctx.release.nestsThePeersOfAPeerInTheSuffix()) {
             DependenciesTreeNode peerNode = ctx.dependenciesTree.get(peerNodeId);
             if (peerNode != null) {
                 return DepPath.PeerId.of(peerNode.getResolvedPackage().getName(),
-                        peerNode.getResolvedPackage().getVersion());
+                        peerVersionOfResolvedPackage(peerNode.getResolvedPackage(), ctx.release));
             }
         }
         String depPath = ctx.pathsByNodeId.get(peerNodeId);
         return depPath == null ? null : DepPath.PeerId.of(depPath);
+    }
+
+    /**
+     * {@code peerIdOfResolvedPackage}'s version (11.20.0): a package resolved from a named registry keeps its
+     * {@code registryName:} in a peer suffix ({@link PnpmRelease#keysANamedRegistryPackageByItsRegistry}).
+     */
+    private static String peerVersionOfResolvedPackage(ResolvedPackage resolvedPackage, PnpmRelease release) {
+        String registryName = DepPath.parse(resolvedPackage.getId(), release).getRegistryName();
+        return registryName == null ? resolvedPackage.getVersion() : registryName + ":" + resolvedPackage.getVersion();
     }
 
     /**

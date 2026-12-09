@@ -44,6 +44,7 @@ type typeMapper struct {
 	packages  map[string]*java.JavaTypeClass
 	methods   map[*types.Func]*java.JavaTypeMethod
 	variables map[*types.Var]*java.JavaTypeVariable
+	constants map[*types.Const]*java.JavaTypeVariable
 	// visible, while a package's files are mapped, holds the interfaces that package can see,
 	// for mapNamed to record which of them each of the package's own types satisfies.
 	visible *visibleInterfaces
@@ -64,6 +65,7 @@ func newTypeMapper() *typeMapper {
 		packages:   make(map[string]*java.JavaTypeClass),
 		methods:    make(map[*types.Func]*java.JavaTypeMethod),
 		variables:  make(map[*types.Var]*java.JavaTypeVariable),
+		constants:  make(map[*types.Const]*java.JavaTypeVariable),
 
 		declaredInterfaces: make(map[*types.Package][]*types.Named),
 	}
@@ -515,10 +517,13 @@ func flagsForObject(obj *types.TypeName) int64 {
 	return flagsForExported(obj.Name())
 }
 
-// flagsForVar gives fields and package-level vars their visibility. Locals and parameters have none.
+// flagsForVar gives fields their visibility and package-level vars visibility and Static.
 func flagsForVar(v *types.Var) int64 {
-	if v.IsField() || (v.Pkg() != nil && v.Parent() == v.Pkg().Scope()) {
+	if v.IsField() {
 		return flagsForExported(v.Name())
+	}
+	if v.Pkg() != nil && v.Parent() == v.Pkg().Scope() {
+		return flagsForExported(v.Name()) | 8 // Java Flag.Static
 	}
 	return 0
 }
@@ -576,6 +581,22 @@ func (m *typeMapper) mapObjectToVariable(obj types.Object, enclosing java.JavaTy
 		}
 		m.variables[o] = v
 		return v
+	case *types.Const:
+		if c, ok := m.constants[o]; ok {
+			return c
+		}
+		owner := enclosing
+		flags := int64(16) // Java Flag.Final
+		if o.Parent() == types.Universe {
+			owner = m.packageClass("builtin")
+			flags |= 1 | 8 // Public and Static: visible in every package
+		} else if pkg := o.Pkg(); pkg != nil && o.Parent() == pkg.Scope() {
+			owner = m.packageClass(pkg.Path())
+			flags |= flagsForExported(o.Name()) | 8
+		}
+		c := &java.JavaTypeVariable{FlagsBitMap: flags, Name: o.Name(), Owner: owner, Type: m.mapType(o.Type())}
+		m.constants[o] = c
+		return c
 	default:
 		return nil
 	}

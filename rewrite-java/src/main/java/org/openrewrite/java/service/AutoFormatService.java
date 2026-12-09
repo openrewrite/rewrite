@@ -25,6 +25,7 @@ import org.openrewrite.java.format.BlankLinesVisitor;
 import org.openrewrite.java.format.NormalizeFormatVisitor;
 import org.openrewrite.java.format.SpacesVisitor;
 import org.openrewrite.java.format.TabsAndIndentsVisitor;
+import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.style.SpacesStyle;
 
 @Incubating(since = "8.2.0")
@@ -61,7 +62,7 @@ public class AutoFormatService {
      * syntax resolve their own style from {@code sourceFile} instead.
      */
     public <P> JavaVisitor<P> spacesVisitor(SourceFile sourceFile, SpacesStyle spacesStyle, @Nullable Tree stopAfter) {
-        return new SpacesVisitor<>(spacesStyle, null, null, stopAfter);
+        return new SpacesVisitor<>(spacesStyle, null, null, IntelliJ.wrappingAndBraces(), stopAfter);
     }
 
     /**

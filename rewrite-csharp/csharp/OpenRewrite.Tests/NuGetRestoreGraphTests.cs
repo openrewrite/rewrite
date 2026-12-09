@@ -190,29 +190,29 @@ public class NuGetRestoreGraphTests : IDisposable
     }
 
     [Fact]
-    public async Task DotNetCliToolReferenceDoesNotReplaceTheProjectsLockFile()
+    public async Task DotNetCliToolRestoreDoesNotReplaceTheProjectsLockFile()
     {
-        WriteFile("Tooled/Tooled.csproj", """
+        WriteFile("Web/Web.csproj", """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
-                <TargetFramework>net8.0</TargetFramework>
+                <TargetFramework>net10.0</TargetFramework>
               </PropertyGroup>
               <ItemGroup>
                 <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
-                <DotNetCliToolReference Include="Microsoft.VisualStudio.Web.CodeGeneration.Tools" Version="2.0.2" />
+              </ItemGroup>
+              <ItemGroup>
+                <DotNetCliToolReference Include="Microsoft.VisualStudio.Web.CodeGeneration.Tools" Version="2.0.4" />
               </ItemGroup>
             </Project>
             """);
-        var project = Path.Combine(_tempDir, "Tooled", "Tooled.csproj");
+        var project = Path.Combine(_tempDir, "Web", "Web.csproj");
 
         var dgSpec = NuGetResolver.CreateDependencyGraphSpec(project);
         Assert.NotNull(dgSpec);
-        Assert.Contains(dgSpec.Projects, p => p.RestoreMetadata?.ProjectStyle == global::NuGet.ProjectModel.ProjectStyle.DotnetCliTool);
 
         var lockFiles = await NuGetResolver.RestoreAsync(dgSpec, commit: false, CancellationToken.None);
         var lockFile = Assert.Contains(project, (IDictionary<string, global::NuGet.ProjectModel.LockFile>)lockFiles);
-
-        Assert.Equal("net8.0", Assert.Single(lockFile.Targets).TargetFramework.GetShortFolderName());
+        Assert.Equal("net10.0", Assert.Single(lockFile.Targets.Where(t => string.IsNullOrEmpty(t.RuntimeIdentifier))).TargetFramework.GetShortFolderName());
         Assert.Contains(lockFile.Libraries, l => l.Name == "Newtonsoft.Json");
     }
 

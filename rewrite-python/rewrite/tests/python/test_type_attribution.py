@@ -2817,6 +2817,37 @@ def test_a_call_after_a_form_feed_is_attributed():
         _cleanup_parse(tmpdir, client)
 
 
+@requires_ty_types_cli
+def test_a_star_parameters_declaration_shares_the_variable_of_its_uses():
+    cu, tmpdir, client = _parse_with_types({'m.py': '''
+        def g(*args: int, **  # a line break may part the stars from the name
+              kwargs: str):
+            return args, kwargs
+    '''})
+    try:
+        declared: dict = {}
+        used: dict = {}
+
+        class _Collector(PythonVisitor):
+            def visit_variable_declarations(self, vd, p):
+                for nv in vd.variables:
+                    declared[nv.name.simple_name] = nv
+                return vd
+
+            def visit_identifier(self, ident, p):
+                used[ident.simple_name] = ident
+                return ident
+
+        _Collector().visit(cu, None)
+        for name in ('args', 'kwargs'):
+            use_type = used[name].type
+            assert use_type is not None
+            assert declared[name].name.type == use_type
+            assert declared[name].variable_type is used[name].field_type
+    finally:
+        _cleanup_parse(tmpdir, client)
+
+
 def _collect_method_invocations(cu) -> list:
     """Collect all J.MethodInvocation nodes in a parsed tree."""
     found: list = []
@@ -3723,6 +3754,24 @@ class TestSubprocessEnvVirtualEnv:
         )
         assert env['VIRTUAL_ENV'] == '/dev/.venv'
 
+    def test_engine_pythonpath_is_not_inherited_on_any_path(self, tmp_path):
+        # ty reads PYTHONPATH as extra search paths, so the engine's own directory would shadow a
+        # wheel that shares a top-level name with one of the engine's dependencies.
+        (tmp_path / '.venv').mkdir()
+        (tmp_path / '.venv' / 'pyvenv.cfg').write_text('home = /usr/bin\n')
+        inherited = {'PATH': '/usr/bin', 'PYTHONPATH': '/engine' + os.pathsep + '/recipes'}
+
+        for kwargs in (
+            {'virtual_env': '/tmp/ws/.venv'},
+            {'project_root': str(tmp_path)},
+            {'prefix': '/dev/.venv', 'base_prefix': '/usr'},
+            {},
+        ):
+            env = TyTypesClient._subprocess_env(base_env=inherited, **kwargs)
+            assert 'PYTHONPATH' not in env, kwargs
+            assert env['PATH'].endswith('/usr/bin')
+        assert inherited['PYTHONPATH'], 'the caller\'s environment is left alone'
+
 
 class TestDependencyPathForwarding:
     """The parse RPC handlers forward the caller-supplied dependency path to
@@ -4016,7 +4065,7 @@ class TestProjectParseSupertypeAcrossFiles:
 
         by_name = {}
         for it in items:
-            obj = server.local_objects[it["id"]]
+            obj = server.resolve_local_object(it["id"])
             sp = getattr(obj, "source_path", None)
             if sp:
                 by_name[os.path.basename(str(sp))] = obj

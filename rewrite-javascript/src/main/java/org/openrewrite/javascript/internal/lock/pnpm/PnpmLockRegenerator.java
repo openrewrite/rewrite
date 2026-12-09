@@ -174,6 +174,10 @@ public final class PnpmLockRegenerator {
         }
         String written;
         try {
+            Inputs rooted = Main.rootedWherePnpmRuns(inputs);
+            if (rooted != inputs) {
+                return new PnpmLockRegenerator(rooted, registry).regenerate();
+            }
             String dir = inputs.getDir();
             if (dir != null && !dir.equals(inputs.getLockDir())) {
                 String into = Main.installsInto(inputs, dir);

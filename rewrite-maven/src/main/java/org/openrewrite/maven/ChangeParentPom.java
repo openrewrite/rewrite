@@ -129,19 +129,6 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                 "and a property only when the pom references it. " +
                 "Removes redundant dependency versions already managed by the new parent.";
 
-    @Deprecated
-    public ChangeParentPom(String oldGroupId,
-                           @Nullable String newGroupId,
-                           String oldArtifactId,
-                           @Nullable String newArtifactId,
-                           String newVersion,
-                           @Nullable String oldRelativePath,
-                           @Nullable String newRelativePath,
-                           @Nullable String versionPattern,
-                           @Nullable Boolean allowVersionDowngrades) {
-        this(oldGroupId, newGroupId, oldArtifactId, newArtifactId, newVersion, oldRelativePath, newRelativePath, versionPattern, allowVersionDowngrades, null);
-    }
-
     @JsonCreator
     public ChangeParentPom(String oldGroupId,
                            @Nullable String newGroupId,

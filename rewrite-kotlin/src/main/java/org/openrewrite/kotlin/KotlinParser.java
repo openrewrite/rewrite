@@ -66,7 +66,6 @@ import org.openrewrite.java.internal.DefaultJavaTypeFactory;
 import org.openrewrite.java.internal.HashMapJavaTypeCache;
 import org.openrewrite.java.internal.JavaTypeCache;
 import org.openrewrite.java.internal.JavaTypeFactory;
-import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.kotlin.internal.*;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.style.NamedStyles;
@@ -103,11 +102,6 @@ import static org.openrewrite.kotlin.KotlinParser.SourcePathFromSourceTextResolv
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public class KotlinParser implements Parser {
     public static final String SKIP_SOURCE_SET_TYPE_GENERATION = "org.openrewrite.kotlin.skipSourceSetTypeGeneration";
-
-    private String sourceSet = "main";
-
-    @Nullable
-    private transient JavaSourceSet sourceSetProvenance;
 
     @Nullable
     private final Collection<Path> classpath;
@@ -196,6 +190,11 @@ public class KotlinParser implements Parser {
             CompiledSource compilerCus = parse(acceptedInputs, disposable, pctx);
             FirSession firSession = compilerCus.getFirSession();
             parsed = new ArrayList<>(compilerCus.getSources().size());
+            // The input each file the compiler read came from, so that a class it declares carries the input's path
+            Map<KtFile, Path> sourcePaths = new IdentityHashMap<>();
+            for (KotlinSource kotlinSource : compilerCus.getSources()) {
+                sourcePaths.put(kotlinSource.getKtFile(), kotlinSource.getInput().getPath());
+            }
             for (KotlinSource kotlinSource : compilerCus.getSources()) {
                 try {
                     assert kotlinSource.getFirFile() != null;
@@ -210,7 +209,8 @@ public class KotlinParser implements Parser {
                         continue;
                     }
 
-                    KotlinTypeMapping typeMapping = new KotlinTypeMapping(firSession, kotlinSource.getFirFile(), typeFactory);
+                    KotlinTypeMapping typeMapping = new KotlinTypeMapping(firSession, kotlinSource.getFirFile(), typeFactory,
+                            sourcePaths);
                     PsiElementAssociations associations = new PsiElementAssociations(typeMapping, kotlinSource.getFirFile());
                     associations.initialize();
                     KotlinTreeParserVisitor psiParser = new KotlinTreeParserVisitor(kotlinSource, associations, styles, relativeTo, ctx);
@@ -245,24 +245,6 @@ public class KotlinParser implements Parser {
     public KotlinParser reset() {
         typeCache.clear();
         return this;
-    }
-
-    @Deprecated//(since = "0.4.0", forRemoval = true)
-    public void setSourceSet(String sourceSet) {
-        this.sourceSetProvenance = null;
-        this.sourceSet = sourceSet;
-    }
-
-    @Deprecated//(since = "0.4.0", forRemoval = true)
-    public JavaSourceSet getSourceSet(ExecutionContext ctx) {
-        if (sourceSetProvenance == null) {
-            if (ctx.getMessage(SKIP_SOURCE_SET_TYPE_GENERATION, false)) {
-                sourceSetProvenance = new JavaSourceSet(Tree.randomId(), sourceSet, emptyList(), emptyMap());
-            } else {
-                sourceSetProvenance = JavaSourceSet.build(sourceSet, classpath == null ? emptyList() : classpath);
-            }
-        }
-        return sourceSetProvenance;
     }
 
     @Override

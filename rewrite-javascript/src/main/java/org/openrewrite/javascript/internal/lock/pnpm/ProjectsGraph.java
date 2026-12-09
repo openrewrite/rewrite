@@ -94,6 +94,9 @@ final class ProjectsGraph {
         Map<String, @Nullable Object> dependencies = new LinkedHashMap<>();
         for (String field : new String[]{"peerDependencies", "devDependencies", "optionalDependencies",
                 "dependencies"}) {
+            if ("peerDependencies".equals(field) && !release.takesPeerDependenciesIntoTheProjectsGraph()) {
+                continue;
+            }
             Object deps = manifest.get(field);
             if (deps instanceof Map && !(ignoreDevDeps && "devDependencies".equals(field))) {
                 for (String key : Js.keys((Map<String, @Nullable Object>) deps)) {
@@ -111,6 +114,10 @@ final class ProjectsGraph {
         return edges;
     }
 
+    private static boolean isRelativePathSpec(String spec) {
+        return ".".equals(spec) || "..".equals(spec) || spec.startsWith("./") || spec.startsWith("../");
+    }
+
     private @Nullable String edge(Verification.Project project, String depName, @Nullable Object raw,
                                   @Nullable Boolean linkWorkspacePackages) {
         if (!(raw instanceof String)) {
@@ -124,13 +131,28 @@ final class ProjectsGraph {
         Spec.Type type;
         try {
             if (isWorkspaceSpec) {
-                PickPackageFromMeta.RegistryPackageSpec parsed = PickPackageFromMeta.parseBareSpecifier(
-                        NpmResolver.workspacePrefToNpm(rawSpec, release), depName, "latest", "", release);
-                if (parsed == null) {
-                    return null;
+                String npmSpec = NpmResolver.workspacePrefToNpm(rawSpec, release);
+                if (isRelativePathSpec(npmSpec) && release.resolvesARelativeWorkspaceSpecAsADirectory()) {
+                    rawSpec = npmSpec;
+                } else {
+                    PickPackageFromMeta.RegistryPackageSpec parsed;
+                    try {
+                        parsed = PickPackageFromMeta.parseBareSpecifier(npmSpec, depName, "latest", "", release);
+                    } catch (IllegalArgumentException | JsError | PnpmError e) {
+                        if (!release.resolvesARelativeWorkspaceSpecAsADirectory()) {
+                            throw e;
+                        }
+                        parsed = null;
+                    }
+                    if (parsed != null) {
+                        rawSpec = parsed.getFetchSpec();
+                        depName = parsed.getName();
+                    } else if (release.resolvesARelativeWorkspaceSpecAsADirectory()) {
+                        rawSpec = npmSpec;
+                    } else {
+                        return null;
+                    }
                 }
-                rawSpec = parsed.getFetchSpec();
-                depName = parsed.getName();
             }
             type = Spec.resolve(depName, rawSpec, PosixPath.join(PLACEMENTS[0], project.getRootDir()),
                     Spec.Release.PNPM_2_0_0).getType();
