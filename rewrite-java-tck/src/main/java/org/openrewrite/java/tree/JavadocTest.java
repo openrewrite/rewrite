@@ -3662,7 +3662,7 @@ class JavadocTest implements RewriteTest {
             rewriteRun(
               java(
                 """
-                  /// See {@link String##anchor}, {@link ##local anchor}, and [String##anchor].
+                  /// See {@link String##anchor} and {@link ##local anchor}.
                   /// See {@linkplain java.util.Formatter##syntax format specifiers}.
                   class Test {}
                   """
@@ -3791,6 +3791,8 @@ class JavadocTest implements RewriteTest {
       "See {@linkplain java.util.Formatter##syntax format specifiers}.",
       "See {@link String#length()}, {@link String##anchor}, and {@link Integer#MAX_VALUE}.",
       "{@link ##my-anchor}",
+      "{@link String##a(b)}",
+      "See {@link ##x(y) label} and more.",
       "@see String##anchor",
       "@see ##local",
       "{@link String##my-anchor\n *   a multiline label} and {@link String}"
@@ -3813,6 +3815,28 @@ class JavadocTest implements RewriteTest {
                 J.MemberReference ref = (J.MemberReference) see.getTreeReference().getTree();
                 assertThat(ref.getReference().getSimpleName()).isEqualTo("#anchor");
                 assertThat(TypeUtils.isOfClassType(ref.getContaining().getType(), "java.lang.String")).isTrue();
+                assertThat(ref.getMethodType()).isNull();
+                assertThat(ref.getVariableType()).isNull();
+            })
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10365")
+    @MinimumJava21
+    @Test
+    void localAnchorReference() {
+        rewriteRun(
+          java(
+            "/** See {@link ##local anchor}. */ class Test {}",
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
+                Javadoc.Link link = doc.getBody().stream().filter(Javadoc.Link.class::isInstance)
+                  .map(Javadoc.Link.class::cast).findFirst().orElseThrow(AssertionError::new);
+                J.MemberReference ref = (J.MemberReference) link.getTreeReference().getTree();
+                assertThat(((J.Identifier) ref.getContaining()).getSimpleName()).isEmpty();
+                assertThat(TypeUtils.isOfClassType(ref.getContaining().getType(), "Test")).isTrue();
+                assertThat(ref.getReference().getSimpleName()).isEqualTo("#local");
                 assertThat(ref.getMethodType()).isNull();
                 assertThat(ref.getVariableType()).isNull();
             })

@@ -652,7 +652,7 @@ public class ReloadableJava21JavadocVisitor extends DocTreeScanner<Tree, List<Ja
                 methodRefType = fieldRefType == null ? methodReferenceType(ref, qualifierType) : null;
             }
 
-            if (ref.paramTypes != null) {
+            if (anchor < 0 && ref.paramTypes != null) {
                 JContainer<Expression> paramContainer;
                 sourceBeforeAsString("(");
                 if (ref.paramTypes.isEmpty()) {
