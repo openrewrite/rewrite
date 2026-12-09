@@ -150,7 +150,9 @@ public class InlineMethodCalls extends Recipe {
                     return null;
                 }
                 removeAndAddImports(methodCall, importsSet, staticImportsSet);
-                J formatted = keepPassedThroughFormatting(methodCall, splicedOnce(templateString, parameters),
+                J formatted = keepPassedThroughFormatting(
+                        methodCall,
+                        splicedOnce(templateString, parameters),
                         keepSelectWrapped(methodCall, applied));
                 return avoidMethodSelfReferences(methodCall, keepAttributedClazz(methodCall, formatted));
             }
@@ -189,22 +191,20 @@ public class InlineMethodCalls extends Recipe {
             /// Empty where the tree starts on the line the call starts on, otherwise a newline followed by the
             /// indentation of the line it starts on.
             private Map<UUID, String> startingLineIndents(J tree, Set<UUID> ids) {
-                Map<UUID, String> indents = new HashMap<>();
-                new JavaPrinter<Integer>() {
+                return new JavaPrinter<Map<UUID, String>>() {
                     @Override
-                    public @Nullable J visit(@Nullable Tree t, PrintOutputCapture<Integer> p) {
+                    public @Nullable J visit(@Nullable Tree t, PrintOutputCapture<Map<UUID, String>> p) {
                         if (t instanceof J && ids.contains(t.getId())) {
-                            PrintOutputCapture<Integer> prefix = new PrintOutputCapture<>(0);
+                            PrintOutputCapture<Map<UUID, String>> prefix = new PrintOutputCapture<>(p.getContext());
                             visitSpace(((J) t).getPrefix(), Space.Location.ANY, prefix);
                             String before = p.getOut() + prefix.getOut();
                             int newline = before.lastIndexOf('\n');
-                            indents.put(t.getId(), newline < 0 ? "" :
+                            p.getContext().put(t.getId(), newline < 0 ? "" :
                                     "\n" + before.substring(newline + 1, skipWhitespace(before, newline + 1)));
                         }
                         return super.visit(t, p);
                     }
-                }.visit((J) tree.withPrefix(Space.EMPTY), new PrintOutputCapture<>(0));
-                return indents;
+                }.reduce((J) tree.withPrefix(Space.EMPTY), new PrintOutputCapture<>(new HashMap<>())).getContext();
             }
 
             /// A parameter the template refers to again is spliced in as a copy with new ids, which can not be told
