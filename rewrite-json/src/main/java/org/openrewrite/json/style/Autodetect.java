@@ -84,7 +84,7 @@ public class Autodetect extends NamedStyles {
         }
 
         public Detector sample(SourceFile json) {
-            if(json instanceof Json.Document) {
+            if (json instanceof Json.Document && !(((Json.Document) json).getValue() instanceof Json.Lines)) {
                 findIndentVisitor.visit(json, indentStatistics);
                 findLineFormatVisitor.visit(json, generalFormatStatistics);
                 classifyWrappingVisitor.visit(json, wrappingStatistics);
