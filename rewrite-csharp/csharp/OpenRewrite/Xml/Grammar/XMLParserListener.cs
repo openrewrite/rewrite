@@ -23,7 +23,7 @@
 // </auto-generated>
 //------------------------------------------------------------------------------
 
-// Generated from /Users/andrew/conductor/workspaces/rewrite/la-paz/rewrite-xml/src/main/antlr/XMLParser.g4 by ANTLR 4.13.2
+// Generated from rewrite-xml/src/main/antlr/XMLParser.g4 by ANTLR 4.13.2
 
 // Unreachable code detected
 #pragma warning disable 0162
@@ -166,6 +166,16 @@ public interface IXMLParserListener : IParseTreeListener {
 	/// </summary>
 	/// <param name="context">The parse tree.</param>
 	void ExitElement([NotNull] XMLParser.ElementContext context);
+	/// <summary>
+	/// Enter a parse tree produced by <see cref="XMLParser.voidClose"/>.
+	/// </summary>
+	/// <param name="context">The parse tree.</param>
+	void EnterVoidClose([NotNull] XMLParser.VoidCloseContext context);
+	/// <summary>
+	/// Exit a parse tree produced by <see cref="XMLParser.voidClose"/>.
+	/// </summary>
+	/// <param name="context">The parse tree.</param>
+	void ExitVoidClose([NotNull] XMLParser.VoidCloseContext context);
 	/// <summary>
 	/// Enter a parse tree produced by <see cref="XMLParser.jspdirective"/>.
 	/// </summary>

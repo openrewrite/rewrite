@@ -389,6 +389,71 @@ public class XmlParserTests
     }
 
     [Fact]
+    public void ProcessingInstructionWithoutData()
+    {
+        const string xml =
+            """
+            <?xml-stylesheet?>
+            <execution>
+                <?m2e?>
+                <?m2e ?>
+            </execution>
+            """;
+        AssertRoundTrip(xml);
+
+        var document = _parser.Parse(xml);
+        var prologPi = Assert.IsType<ProcessingInstruction>(Assert.Single(document.Prolog!.MiscList));
+        Assert.Null(prologPi.ProcessingInstructions);
+        var pis = document.Root.ContentList!.OfType<ProcessingInstruction>().ToList();
+        Assert.All(pis, pi => Assert.Null(pi.ProcessingInstructions));
+        Assert.Equal(" ", pis[1].BeforeTagDelimiterPrefix);
+    }
+
+    [Fact]
+    public void DtdEntityWithAngleBracketsInQuotedValue()
+    {
+        AssertRoundTrip(
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE rules [
+            <!ENTITY ambiguous_date '
+                    <token regexp="yes">0?[1-9]|1[0-2]</token>
+                    <token>/</token>
+                '>
+            ]>
+            <rules>
+                <rule>&ambiguous_date;</rule>
+            </rules>
+            """);
+    }
+
+    [Fact]
+    public void HtmlVoidElementNamesParseAsOrdinaryXmlTags()
+    {
+        const string xml =
+            """
+            <Project>
+              <br></br>
+              <link>https://example.com</link>
+              <meta Name="x" />
+            </Project>
+            """;
+        AssertRoundTrip(xml);
+
+        var tags = _parser.Parse(xml).Root.ContentList!.OfType<Tag>().ToList();
+        Assert.Equal(["br", "link", "meta"], tags.Select(t => t.Name));
+        Assert.Equal("br", tags[0].ClosingTag!.Name);
+        Assert.Equal("https://example.com", Assert.IsType<CharData>(Assert.Single(tags[1].ContentList!)).Text);
+        Assert.Null(tags[2].ClosingTag);
+    }
+
+    [Fact]
+    public void UnclosedHtmlVoidElementIsNotWellFormedXml()
+    {
+        Assert.Throws<XmlParsingException>(() => _parser.Parse("<Project><br></Project>"));
+    }
+
+    [Fact]
     public void Utf8BomCharacters()
     {
         AssertRoundTrip(
