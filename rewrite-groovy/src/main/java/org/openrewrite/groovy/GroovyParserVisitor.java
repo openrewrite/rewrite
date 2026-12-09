@@ -4079,6 +4079,8 @@ public class GroovyParserVisitor {
         if (groovyType != null && !TypeUtils.isObject(groovyType)) {
             return groovyType;
         }
+        left = upperBound(left);
+        right = upperBound(right);
         switch (op) {
             case Equal:
             case NotEqual:
@@ -4174,6 +4176,17 @@ public class GroovyParserVisitor {
             default:
                 return null;
         }
+    }
+
+    private static @Nullable JavaType upperBound(@Nullable JavaType type) {
+        while (type instanceof JavaType.GenericTypeVariable) {
+            JavaType.GenericTypeVariable variable = (JavaType.GenericTypeVariable) type;
+            if (variable.getVariance() != JavaType.GenericTypeVariable.Variance.COVARIANT || variable.getBounds().isEmpty()) {
+                return null;
+            }
+            type = variable.getBounds().get(0);
+        }
+        return type;
     }
 
     private static JavaType.@Nullable Primitive unboxed(@Nullable JavaType type) {

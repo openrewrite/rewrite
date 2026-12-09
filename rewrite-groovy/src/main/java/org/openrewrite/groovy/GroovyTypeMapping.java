@@ -71,6 +71,8 @@ class GroovyTypeMapping implements JavaTypeMapping<ASTNode> {
                 } else if (ClassHelper.isPrimitiveType(clazz)) {
                     //noinspection ConstantConditions
                     return JavaType.Primitive.fromKeyword(clazz.getName());
+                } else if (isTypeVariable(clazz)) {
+                    return genericType(clazz.getGenericsTypes()[0], signature);
                 } else if (clazz.isUsingGenerics() && clazz.getGenericsTypes() != null) {
                     return parameterizedType(clazz, signature);
                 }
@@ -162,10 +164,7 @@ class GroovyTypeMapping implements JavaTypeMapping<ASTNode> {
     private JavaType.Array arrayType(ClassNode array, String signature) {
         return typeFactory.arrayFor(signature, () -> {
             JavaType.Array arr = new JavaType.Array(null, null, null);
-            JavaType elemType = array.getComponentType().isUsingGenerics()
-                    ? type(array.getComponentType().getGenericsTypes()[0])
-                    : type(array.getComponentType());
-            arr.unsafeSet(elemType, null);
+            arr.unsafeSet(type(array.getComponentType()), null);
             return arr;
         });
     }
@@ -182,8 +181,8 @@ class GroovyTypeMapping implements JavaTypeMapping<ASTNode> {
 
             if (g.getUpperBounds() != null) {
                 for (ClassNode bound : g.getUpperBounds()) {
-                    JavaType.FullyQualified mappedBound = TypeUtils.asFullyQualified(type(bound));
-                    if (mappedBound != null && !"java.lang.Object".equals(mappedBound.getFullyQualifiedName())) {
+                    JavaType mappedBound = type(bound);
+                    if (!TypeUtils.isObject(mappedBound)) {
                         if (bounds == null) {
                             bounds = new ArrayList<>(g.getUpperBounds().length);
                         }
@@ -192,8 +191,8 @@ class GroovyTypeMapping implements JavaTypeMapping<ASTNode> {
                     }
                 }
             } else if (g.getLowerBound() != null) {
-                JavaType.FullyQualified mappedBound = TypeUtils.asFullyQualified(type(g.getLowerBound()));
-                if (mappedBound != null && !"java.lang.Object".equals(mappedBound.getFullyQualifiedName())) {
+                JavaType mappedBound = type(g.getLowerBound());
+                if (!TypeUtils.isObject(mappedBound)) {
                     bounds = singletonList(mappedBound);
                     variance = CONTRAVARIANT;
                 }
@@ -201,6 +200,13 @@ class GroovyTypeMapping implements JavaTypeMapping<ASTNode> {
 
             gtv.unsafeSet(gtv.getName(), variance, bounds);
         });
+    }
+
+    /**
+     * A use of a type variable, which the compiler resolves to its bound and marks with the variable it stands for.
+     */
+    static boolean isTypeVariable(ClassNode clazz) {
+        return clazz.isGenericsPlaceHolder() && clazz.getGenericsTypes() != null && clazz.getGenericsTypes().length == 1;
     }
 
     public JavaType.@Nullable Method methodType(@Nullable MethodNode node) {
@@ -304,7 +310,7 @@ class GroovyTypeMapping implements JavaTypeMapping<ASTNode> {
      * but it is never a field of that class.
      */
     public JavaType.@Nullable Variable mapKeyVariableType(String name, ClassNode map, ClassNode valueType) {
-        JavaType.FullyQualified owner = TypeUtils.asFullyQualified(type(map));
+        JavaType.FullyQualified owner = TypeUtils.asFullyQualified(type(isTypeVariable(map) ? map.redirect() : map));
         JavaType type = type(valueType);
         if (owner == null || type == null) {
             return null;
