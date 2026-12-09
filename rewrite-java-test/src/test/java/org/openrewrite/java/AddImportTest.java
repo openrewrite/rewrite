@@ -22,9 +22,11 @@ import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Issue;
 import org.openrewrite.Tree;
+import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.style.Autodetect;
 import org.openrewrite.java.style.ImportLayoutStyle;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.style.GeneralFormatStyle;
 import org.openrewrite.style.NamedStyles;
 import org.openrewrite.test.RecipeSpec;
@@ -36,6 +38,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
+import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
 import static java.util.Collections.singletonList;
 import static java.util.stream.Collectors.joining;
@@ -3534,5 +3537,210 @@ class AddImportTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void fullyQualifyTypeHiddenByMemberTypeOfDependencySuperclass() {
+        insertDate(
+          spec -> spec.parser(JavaParser.fromJavaVersion().dependsOn(
+            """
+              package a;
+              public class Base {
+                  public static class Date {}
+              }
+              """
+          )),
+          "Date inserted = null;",
+          java(
+            """
+              import a.Base;
+
+              class Test extends Base {
+                  void m() {
+                  }
+              }
+              """,
+            """
+              import a.Base;
+
+              class Test extends Base {
+                  void m() {
+                      java.util.Date inserted = null;
+                  }
+              }
+              """,
+            spec -> spec.markers(classpath("a.Base$Date"))
+          )
+        );
+    }
+
+    @Test
+    void fullyQualifyTypeHiddenByMemberTypeOfDependencyInterface() {
+        insertDate(
+          spec -> spec.parser(JavaParser.fromJavaVersion().dependsOn(
+            """
+              package a;
+              public interface Api {
+                  class Date {}
+              }
+              """,
+            """
+              package a;
+              public class Base implements Api {
+              }
+              """
+          )),
+          "Date inserted = null;",
+          java(
+            """
+              import a.Base;
+
+              class Test extends Base {
+                  void m() {
+                  }
+              }
+              """,
+            """
+              import a.Base;
+
+              class Test extends Base {
+                  void m() {
+                      java.util.Date inserted = null;
+                  }
+              }
+              """,
+            spec -> spec.markers(classpath("a.Api$Date"))
+          )
+        );
+    }
+
+    @Test
+    void fullyQualifyTypeHiddenByMemberTypeOfSuperclassInAnotherFile() {
+        insertDate(
+          java(
+            """
+              package a;
+              public class Base {
+                  public static class Date {}
+              }
+              """
+          ),
+          java(
+            """
+              import a.Base;
+
+              class Test extends Base {
+                  void m() {
+                  }
+              }
+              """,
+            """
+              import a.Base;
+
+              class Test extends Base {
+                  void m() {
+                      java.util.Date inserted = null;
+                  }
+              }
+              """,
+            spec -> spec.markers(classpath("a.Base$Date"))
+          )
+        );
+    }
+
+    @Test
+    void fullyQualifyTypeHiddenByMemberTypeOfSuperclassInSameFile() {
+        insertDate(
+          java(
+            """
+              class Test extends Base {
+                  void m() {
+                  }
+              }
+              class Base {
+                  static class Date {}
+              }
+              """,
+            """
+              class Test extends Base {
+                  void m() {
+                      java.util.Date inserted = null;
+                  }
+              }
+              class Base {
+                  static class Date {}
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void importTypeWhenSuperclassMemberTypeOfSameNameIsPrivate() {
+        insertDate(
+          spec -> spec.parser(JavaParser.fromJavaVersion().dependsOn(
+            """
+              package a;
+              public class Base {
+                  private static class Date {}
+              }
+              """
+          )),
+          "Date inserted = null;",
+          java(
+            """
+              import a.Base;
+
+              class Test extends Base {
+                  void m() {
+                  }
+              }
+              """,
+            """
+              import a.Base;
+
+              import java.util.Date;
+
+              class Test extends Base {
+                  void m() {
+                      Date inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void noImportWhenNestedClassHidesType() {
+        insertDate(
+          java(
+            """
+              class Test {
+                  static class Date {
+                  }
+                  void m() {
+                  }
+              }
+              """,
+            """
+              class Test {
+                  static class Date {
+                  }
+                  void m() {
+                      java.util.Date inserted = null;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    private static JavaSourceSet classpath(String... typeNames) {
+        List<JavaType.FullyQualified> types = new ArrayList<>();
+        for (String typeName : typeNames) {
+            types.add(JavaType.ShallowClass.build(typeName));
+        }
+        return new JavaSourceSet(randomId(), "main", types, emptyMap());
     }
 }

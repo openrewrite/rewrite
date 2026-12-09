@@ -20,6 +20,7 @@ import org.openrewrite.Cursor;
 import org.openrewrite.Incubating;
 import org.openrewrite.Tree;
 import org.openrewrite.java.JavaIsoVisitor;
+import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.trait.Scope;
 import org.openrewrite.java.tree.*;
 
@@ -65,7 +66,7 @@ public class ScopeService {
      * The names the scope at the cursor binds, wherever in it they become visible. A local declared in a colon-style
      * case belongs to the whole switch block, so the switch block binds it and the case does not. A class, method or
      * local class binds its name in the scope around it. Attribution does not list a supertype's member types, so
-     * the inherited ones bound are those the source file uses.
+     * the inherited ones bound are those the source file uses or declares, and those its classpath lists.
      */
     public List<Scope.Binding> bindings(Cursor scope) {
         J scopeTree = scope.getValue();
@@ -691,6 +692,46 @@ public class ScopeService {
                 }
             }
         }
+        supertypes.remove("java.lang.Object");
+        if (supertypes.isEmpty()) {
+            return;
+        }
+        new JavaIsoVisitor<Integer>() {
+            @Override
+            public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, Integer p) {
+                JavaType.FullyQualified member = classDecl.getType();
+                JavaType.FullyQualified owner = member == null ? null : member.getOwningClass();
+                if (owner != null && supertypes.contains(owner.getFullyQualifiedName()) &&
+                    !member.hasFlags(Flag.Private) && declared.add(classDecl.getSimpleName())) {
+                    bindings.add(new Scope.Binding(scope, classDecl.getSimpleName(), Scope.Namespace.TYPE, scope, member,
+                            ScopeService.this));
+                }
+                return super.visitClassDeclaration(classDecl, p);
+            }
+        }.visit(sourceFile, 0);
+        // A classpath does not say which member types are private, so those count as inherited too
+        for (JavaSourceSet sourceSet : sourceFile.getMarkers().findAll(JavaSourceSet.class)) {
+            for (JavaType.FullyQualified onClasspath : sourceSet.getClasspath()) {
+                String name = memberTypeName(onClasspath.getFullyQualifiedName(), supertypes);
+                if (name != null && declared.add(name)) {
+                    bindings.add(new Scope.Binding(scope, name, Scope.Namespace.TYPE, scope, onClasspath, this));
+                }
+            }
+        }
+    }
+
+    private static @Nullable String memberTypeName(String fullyQualifiedName, Set<String> owners) {
+        int dollar = fullyQualifiedName.lastIndexOf('$');
+        if (dollar <= 0 || dollar == fullyQualifiedName.length() - 1 ||
+            !Character.isJavaIdentifierStart(fullyQualifiedName.charAt(dollar + 1))) {
+            return null;
+        }
+        for (String owner : owners) {
+            if (owner.length() == dollar && fullyQualifiedName.startsWith(owner)) {
+                return fullyQualifiedName.substring(dollar + 1);
+            }
+        }
+        return null;
     }
 
     /**
