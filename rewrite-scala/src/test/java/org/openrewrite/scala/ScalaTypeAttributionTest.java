@@ -1576,6 +1576,191 @@ class ScalaTypeAttributionTest implements RewriteTest {
     }
 
     @Test
+    void innerClassTypeVariableShadowingOuterClassTypeVariableIsItsOwnType() {
+        rewriteRun(
+          scala(
+            """
+            class Outer[T, V <: java.util.List[T]] {
+              class Inner[T] extends java.util.function.Supplier[V] {
+                def get(): V = ???
+              }
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.FullyQualified outer = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Outer")).getType();
+                JavaType outerT = outer.getTypeParameters().getFirst();
+                JavaType.GenericTypeVariable outerV = (JavaType.GenericTypeVariable) outer.getTypeParameters().get(1);
+                JavaType innerT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Inner")).getType()
+                  .getTypeParameters().getFirst();
+
+                assertThat(innerT).isNotSameAs(outerT);
+                assertThat(((JavaType.Parameterized) outerV.getBounds().getFirst()).getTypeParameters().getFirst()).isSameAs(outerT);
+                assertThat(innerT).hasToString("Generic{T}");
+            })
+          )
+        );
+    }
+
+    @Test
+    void methodTypeVariableShadowingClassTypeVariableIsItsOwnType() {
+        rewriteRun(
+          scala(
+            """
+            class Test[T] {
+              def method[T](t: T): Unit = ()
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType classT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Test")).getType()
+                  .getTypeParameters().getFirst();
+                JavaType methodT = declared(cu, "Test", "method").getParameterTypes().getFirst();
+                JavaType parameterT = find(cu, J.VariableDeclarations.NamedVariable.class, v -> v.getSimpleName().equals("t"))
+                  .getVariableType().getType();
+
+                assertThat(methodT).isNotSameAs(classT);
+                assertThat(parameterT).isSameAs(methodT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void extensionMethodTypeVariableShadowingClassTypeVariableIsItsOwnType() {
+        rewriteRun(
+          scala(
+            """
+            class Test[T] {
+              extension [A](a: A) def method[T](t: T): T = t
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType classT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Test")).getType()
+                  .getTypeParameters().getFirst();
+                JavaType methodT = declared(cu, "Test", "method").getReturnType();
+                JavaType parameterT = find(cu, J.VariableDeclarations.NamedVariable.class, v -> v.getSimpleName().equals("t"))
+                  .getVariableType().getType();
+
+                assertThat(methodT).isNotSameAs(classT);
+                assertThat(parameterT).isSameAs(methodT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void forwardReferenceToLocalMethodKeepsShadowingMethodTypeVariable() {
+        rewriteRun(
+          scala(
+            """
+            class Test {
+              def outer[T](t: T): T = {
+                def first = inner(1)
+                def inner[T](t: T): T = t
+                t
+              }
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType outerT = declared(cu, "Test", "outer").getReturnType();
+                JavaType innerT = find(cu, J.MethodDeclaration.class, m -> m.getSimpleName().equals("inner"))
+                  .getMethodType().getReturnType();
+
+                assertThat(innerT).isNotSameAs(outerT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void localClassTypeVariableShadowingMethodTypeVariableIsItsOwnType() {
+        rewriteRun(
+          scala(
+            """
+            class Test {
+              def method[T](t: T): Unit = {
+                class Local[T]
+              }
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType methodT = declared(cu, "Test", "method").getParameterTypes().getFirst();
+                JavaType localT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Local")).getType()
+                  .getTypeParameters().getFirst();
+
+                assertThat(localT).isNotSameAs(methodT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void constructorParameterHasClassTypeVariable() {
+        rewriteRun(
+          scala(
+            """
+            class Box[T](t: T)
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType boxT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Box")).getType()
+                  .getTypeParameters().getFirst();
+                JavaType parameterT = find(cu, J.VariableDeclarations.NamedVariable.class, v -> v.getSimpleName().equals("t"))
+                  .getVariableType().getType();
+
+                assertThat(parameterT).isSameAs(boxT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void constructorParameterOfShadowingInnerClassHasInnerClassTypeVariable() {
+        rewriteRun(
+          scala(
+            """
+            class Outer[T] {
+              class Inner[T](t: T)
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType outerT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Outer")).getType()
+                  .getTypeParameters().getFirst();
+                JavaType.FullyQualified inner = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Inner")).getType();
+                JavaType innerT = inner.getTypeParameters().getFirst();
+                JavaType.Variable t = find(cu, J.VariableDeclarations.NamedVariable.class, v -> v.getSimpleName().equals("t"))
+                  .getVariableType();
+                JavaType constructorT = ((JavaType.Method) t.getOwner()).getParameterTypes().getFirst();
+
+                assertThat(innerT).isNotSameAs(outerT);
+                assertThat(t.getType()).isSameAs(innerT);
+                assertThat(constructorT).isSameAs(innerT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void objectMemberClassTypeVariableDoesNotShadowCompanionClassTypeVariable() {
+        rewriteRun(
+          scala(
+            """
+            class Box[T]
+            object Box {
+              class Nested[T]
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType boxT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Box")).getType()
+                  .getTypeParameters().getFirst();
+                JavaType nestedT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Nested")).getType()
+                  .getTypeParameters().getFirst();
+
+                assertThat(nestedT).isSameAs(boxT);
+            })
+          )
+        );
+    }
+
+    @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void methodTypeParameterRepeatedInItsBound() {
         rewriteRun(
