@@ -1691,6 +1691,95 @@ class InlineMethodCallsTest implements RewriteTest {
     }
 
     @Test
+    void argumentMovedOntoCallLineIsReindented() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(..)",
+              "replacement(r, s)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static void replacement(Runnable r, String s) {}
+
+                  @Deprecated
+                  static void old(String s, Runnable r) {}
+
+                  void usage() {
+                      old("x",
+                              () -> {
+                                  System.out.println("a");
+                              });
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  static void replacement(Runnable r, String s) {}
+
+                  @Deprecated
+                  static void old(String s, Runnable r) {}
+
+                  void usage() {
+                      replacement(() -> {
+                          System.out.println("a");
+                      }, "x");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void argumentUsedTwiceIsFormattedAlike() {
+        //language=java
+        rewriteRun(
+          spec -> spec.recipe(new InlineMethodCalls(
+              "Lib old(..)",
+              "replacement(r, r)",
+              null,
+              null,
+              null)),
+          java(
+            """
+              class Lib {
+                  static void replacement(Runnable r, Runnable s) {}
+
+                  @Deprecated
+                  static void old(Runnable r) {}
+
+                  void usage() {
+                      old(() -> {
+                            System.out.println("a");
+                      });
+                  }
+              }
+              """,
+            """
+              class Lib {
+                  static void replacement(Runnable r, Runnable s) {}
+
+                  @Deprecated
+                  static void old(Runnable r) {}
+
+                  void usage() {
+                      replacement(() -> {
+                          System.out.println("a");
+                      }, () -> {
+                          System.out.println("a");
+                      });
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void instanceNameOfMethod() {
         assertThat(instanceName("com.google.common.base.Preconditions checkNotNull(java.lang.Object, java.lang.String[])"))
           .isEqualTo("Inline method calls to `Preconditions#checkNotNull(Object, String[])`");
