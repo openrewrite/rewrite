@@ -530,7 +530,8 @@ public final class PnpmOptions {
         Object pnpm = manifest.get("pnpm");
         if (pnpm instanceof Map) {
             for (String key : ROOT_MANIFEST_SETTINGS) {
-                if ("ignoredOptionalDependencies".equals(key) && !release.readsIgnoredOptionalDependencies()) {
+                if ("ignoredOptionalDependencies".equals(key) && !release.readsIgnoredOptionalDependencies() ||
+                    "supportedArchitectures".equals(key) && !release.readsSupportedArchitectures()) {
                     continue;
                 }
                 if (((Map<?, ?>) pnpm).containsKey(key)) {
@@ -539,7 +540,8 @@ public final class PnpmOptions {
             }
         }
         Map<String, @Nullable Object> overrides = new LinkedHashMap<>();
-        if (manifest.get("resolutions") instanceof Map) {
+        boolean ownOverrides = settings.get("overrides") != null && settings.get("overrides") != Js.UNDEFINED;
+        if (manifest.get("resolutions") instanceof Map && (release.mergesResolutionsWithOverrides() || !ownOverrides)) {
             overrides.putAll((Map<String, @Nullable Object>) manifest.get("resolutions"));
         }
         if (settings.get("overrides") instanceof Map) {
@@ -2252,6 +2254,9 @@ public final class PnpmOptions {
      */
     @Nullable
     Object getRootManifestLibc() {
+        if (!release.readsSupportedArchitectures()) {
+            return null;
+        }
         Object manifest = config.get("rootProjectManifest");
         Object pnpm = manifest instanceof Map ? ((Map<?, ?>) manifest).get("pnpm") : null;
         Object supportedArchitectures = pnpm instanceof Map ? ((Map<?, ?>) pnpm).get("supportedArchitectures") : null;

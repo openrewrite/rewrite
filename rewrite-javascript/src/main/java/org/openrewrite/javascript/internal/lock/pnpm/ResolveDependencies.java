@@ -2126,7 +2126,7 @@ final class ResolveDependencies {
             int versionDelimiter = body.lastIndexOf('@');
             bareSpecifier = versionDelimiter > 0 ? body.substring(versionDelimiter + 1) : body;
         }
-        if (validRange(bareSpecifier, release) == null) {
+        if (validRange(bareSpecifier, release) == null && release.keepsALockedReferenceOfANonRangeSpecifier()) {
             for (ProjectSnapshot importer : lockfile.getImporters().values()) {
                 if (wantedDep.getBareSpecifier().equals(importer.getSpecifiers().get(wantedDep.getAlias()))) {
                     return true;
