@@ -96,7 +96,31 @@ final class Install {
          * Each {@code patchedDependencies} key with its patch file's hash.
          */
         Map<String, String> patchedDependencies;
+
+        /**
+         * The aliases resolved as if the lock held no version of them ({@code getStaleOverrideTargets}).
+         */
+        Set<String> staleOverrideTargets;
+
+        Result(@Nullable String written, @Nullable String resolution, PnpmContext ctx, StrictInstallOptions opts,
+               List<Verification.Project> allProjects, Map<String, String> patchedDependencies) {
+            this(written, resolution, ctx, opts, allProjects, patchedDependencies, Collections.emptySet());
+        }
+
+        Result(@Nullable String written, @Nullable String resolution, PnpmContext ctx, StrictInstallOptions opts,
+               List<Verification.Project> allProjects, Map<String, String> patchedDependencies,
+               Set<String> staleOverrideTargets) {
+            this.written = written;
+            this.resolution = resolution;
+            this.ctx = ctx;
+            this.opts = opts;
+            this.allProjects = allProjects;
+            this.patchedDependencies = patchedDependencies;
+            this.staleOverrideTargets = staleOverrideTargets;
+        }
     }
+
+    private static final String UNTRACKED_PNPMFILE_READ_PACKAGE_HOOK = "untrackedPnpmfileReadPackageHook";
 
     private final PnpmLockRegenerator.Inputs inputs;
     private final String lockDir;
@@ -245,6 +269,14 @@ final class Install {
         if (ignoredOptionalDependencies != null) {
             ignoredOptionalDependencies.sort((a, b) -> Js.string(a).compareTo(Js.string(b)));
         }
+        boolean pnpmfileChecksumIgnored = options.isTrue("ignorePnpmfile") &&
+                                          wantedLockfile.getPnpmfileChecksum() != null &&
+                                          release.keepsTheLockedPnpmfileChecksumUnderIgnorePnpmfile();
+        boolean untrackedReadPackageHookMayHaveChanged = wantedLockfile.get(UNTRACKED_PNPMFILE_READ_PACKAGE_HOOK) !=
+                                                         null && release.tracksAnUntrackedPnpmfileReadPackageHook();
+        if (untrackedReadPackageHookMayHaveChanged) {
+            wantedLockfile.set(UNTRACKED_PNPMFILE_READ_PACKAGE_HOOK, Js.UNDEFINED);
+        }
         SettingsChecker.Settings lockfileSettings = SettingsChecker.Settings.builder()
                 .catalogs(options.getCatalogs())
                 .overrides(overridesMap)
@@ -256,12 +288,14 @@ final class Install {
                 .excludeLinksFromLockfile(options.get("excludeLinksFromLockfile"))
                 .peersSuffixMaxLength(options.get("peersSuffixMaxLength"))
                 .pnpmfileChecksum(null)
+                .ignorePnpmfileChecksum(pnpmfileChecksumIgnored)
                 .injectWorkspacePackages(options.get("injectWorkspacePackages"))
                 .build();
         String outdatedLockfileSettingName = SettingsChecker.getOutdatedLockfileSetting(wantedLockfile,
                 lockfileSettings, options.getRelease());
-        if (tryFastUpdateLockfile(outdatedLockfileSettingName, ctx, opts, installOptions, lockfileSettings,
-                workspace ? workspacePackages(workspaceProjects) : null)) {
+        if (!untrackedReadPackageHookMayHaveChanged && !pnpmfileChecksumIgnored &&
+            tryFastUpdateLockfile(outdatedLockfileSettingName, ctx, opts, installOptions, lockfileSettings,
+                    workspace ? workspacePackages(workspaceProjects) : null)) {
             outdatedLockfileSettingName = null;
         }
         boolean outdatedLockfileSettings = outdatedLockfileSettingName != null;
@@ -273,6 +307,8 @@ final class Install {
         boolean needsFullResolution = outdatedLockfileSettings || updateChecksums || !upToDateLockfileMajorVersion;
         wantedLockfile.set("settings", options.getLockfileSettings());
         if (needsFullResolution) {
+            Set<String> staleOverrideTargets = getStaleOverrideTargets(wantedLockfile.getOverrides(), overridesMap,
+                    release);
             wantedLockfile.set("overrides", overridesMap);
             wantedLockfile.set("packageExtensionsChecksum",
                     packageExtensionsChecksum == null ? Js.UNDEFINED : packageExtensionsChecksum);
@@ -284,7 +320,7 @@ final class Install {
             return new Result(null, outdatedLockfileSettings ? outdatedLockfileSettingName :
                     updateChecksums ? "updateChecksums" :
                             "lockfileVersion " + Js.string(wantedLockfile.getLockfileVersion()), ctx, opts,
-                    workspaceProjects, patchHashes(patchedDependencies));
+                    workspaceProjects, patchHashes(patchedDependencies), staleOverrideTargets);
         }
 
         boolean pruneLockfileImporters = installOptions.isPruneLockfileImporters();
@@ -298,6 +334,8 @@ final class Install {
             reason = "a dry run";
         } else if (!options.isTrue("preferFrozenLockfile")) {
             reason = "preferFrozenLockfile off";
+        } else if (untrackedReadPackageHookMayHaveChanged) {
+            reason = "a readPackage hook the lock records untracked";
         } else if (pruneLockfileImporters && wantedLockfile.getImporters().size() != projects.size()) {
             reason = "importers of projects the workspace no longer has";
         } else if (!existsNonEmptyWantedLockfile) {
@@ -311,6 +349,9 @@ final class Install {
             reason = "projects not up to date with the lock";
         }
         Map<String, String> patches = patchHashes(patchedDependencies);
+        if (reason != null && pnpmfileChecksumIgnored) {
+            wantedLockfile.set("pnpmfileChecksum", Js.UNDEFINED);
+        }
         if (reason != null) {
             return new Result(null, reason, ctx, opts, workspaceProjects, patches);
         }
@@ -557,6 +598,53 @@ final class Install {
     }
 
     /**
+     * {@code getStaleOverrideTargets} (11.28.0): the aliases of an unscoped, unranged selector the lock records but
+     * {@code overrides} no longer has, whose locked versions no longer stand
+     * ({@link PnpmRelease#resolvesAgainTheTargetOfARemovedOverride}); a selector that does not parse is skipped.
+     */
+    static Set<String> getStaleOverrideTargets(@Nullable Object lockedOverrides, Map<String, @Nullable Object> overrides,
+                                               PnpmRelease release) {
+        Set<String> targets = new LinkedHashSet<>();
+        if (!(lockedOverrides instanceof Map)) {
+            return targets;
+        }
+        for (String selector : Js.keys(lockedOverrides)) {
+            if (overrides.get(selector) != null) {
+                continue;
+            }
+            ParseOverrides.PackageSelector[] parsed;
+            try {
+                parsed = ParseOverrides.parsePkgAndParentSelector(selector, release);
+            } catch (PnpmError e) {
+                if (!"ERR_PNPM_INVALID_SELECTOR".equals(e.getCode())) {
+                    throw e;
+                }
+                continue;
+            }
+            if (parsed[0] == null && parsed[1].getBareSpecifier() == null) {
+                targets.add(parsed[1].getName());
+            }
+        }
+        return targets.isEmpty() || !release.resolvesAgainTheTargetOfARemovedOverride() ?
+                Collections.emptySet() : targets;
+    }
+
+    private static @Nullable Map<String, PackageSnapshot> omitPackagesNamed(
+            @Nullable Map<String, PackageSnapshot> packages, Set<String> names, PnpmRelease release) {
+        if (packages == null || names.isEmpty()) {
+            return packages;
+        }
+        Map<String, PackageSnapshot> kept = new LinkedHashMap<>();
+        for (Map.Entry<String, PackageSnapshot> entry : packages.entrySet()) {
+            String[] nameVer = ResolveDependencies.nameVerFromPkgSnapshot(entry.getKey(), entry.getValue(), release);
+            if (!names.contains(nameVer[0])) {
+                kept.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return kept;
+    }
+
+    /**
      * The catalogs' exact moves of 11.21.0 after their range-only rewrite
      * ({@link PnpmRelease#rewritesAnExactCatalogMoveWithoutResolving}): applied, the lock rewritten; nothing to move,
      * the range-only result; else the resolver runs. Before, the range-only result, which the release is asked where it
@@ -662,8 +750,9 @@ final class Install {
             manifests.add(project.getManifest());
         }
         PreferredVersions.ByName preferredVersions = PreferredVersions.ByName.of(
-                PreferredVersions.getPreferredVersionsFromLockfileAndManifests(wantedLockfile.getPackages(),
-                        manifests, options.getRelease()));
+                PreferredVersions.getPreferredVersionsFromLockfileAndManifests(
+                        omitPackagesNamed(wantedLockfile.getPackages(), install.getStaleOverrideTargets(),
+                                options.getRelease()), manifests, options.getRelease()));
 
         Map<String, String> registries = options.getRegistries();
         PackageRequester requester = packageRequester(opts);
@@ -675,6 +764,7 @@ final class Install {
         ctx.setCatalogs(catalogs);
         ctx.setDefaultTag(options.getTag());
         ctx.setForceFullResolution(true);
+        ctx.setStaleOverrideTargets(install.getStaleOverrideTargets());
         ctx.setInjectWorkspacePackages(options.isTrue("injectWorkspacePackages"));
         ctx.setLinkWorkspacePackagesDepth(options.getLinkWorkspacePackagesDepth());
         ctx.setPreferWorkspacePackages(options.isTrue("preferWorkspacePackages"));

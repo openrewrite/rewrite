@@ -732,4 +732,60 @@ class Pnpm11Test {
         PnpmRecording.assertRecorded("pnpm11/tarball-suffix-literal", version);
         PnpmRecording.assertRecorded("pnpm11/tarball-suffix-bare", version);
     }
+
+    /**
+     * An override selector with a trailing space: from 11.28.0 it is trimmed (pnpm/pnpm#15338), so {@code "is-odd "}
+     * applies and the lock's key loses the space; before, a name with the space fails with ERR_PNPM_INVALID_SELECTOR.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void anOverrideSelectorIsTrimmedFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/override-selector-trimmed", version);
+        PnpmRecording.assertRecorded("pnpm11/override-selector-trimmed-ranged", version);
+    }
+
+    /**
+     * {@code abc-optional-peers>peer-c: "-"} on a package that declares peer-c only as an optional peer: from 11.28.0
+     * the removal also drops peer-c's {@code peerDependenciesMeta} (pnpm/pnpm#15199), so peer-c a project depends on no
+     * longer joins the package's peer suffix.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aRemovalOverrideDropsTheOptionalPeerFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/override-removal-drops-peer-meta", version);
+        PnpmRecording.assertRecorded("pnpm11/override-removal-drops-peer-meta-root", version);
+    }
+
+    /**
+     * A lock resolved under {@code overrides: {foo: 1.0.0}}, the override since removed: from 11.28.0 foo is resolved
+     * again (pnpm/pnpm#15369) and takes 1.5.0; before, the locked 1.0.0 stays. A ranged or scoped selector keeps it.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aRemovedOverridesTargetIsResolvedAgainFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/stale-override-target", version);
+        PnpmRecording.assertRecorded("pnpm11/stale-override-target-alone", version);
+        PnpmRecording.assertRecorded("pnpm11/stale-override-target-ranged", version);
+        PnpmRecording.assertRecorded("pnpm11/stale-override-target-scoped", version);
+    }
+
+    /**
+     * A lock carrying {@code untrackedPnpmfileReadPackageHook: false}, written where a global pnpmfile exists: from
+     * 11.28.0, without one, the key is dropped (pnpm/pnpm#15187); before, it is kept.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void anUntrackedPnpmfileHookKeyIsDroppedFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/untracked-pnpmfile-hook", version);
+    }
+
+    /**
+     * A lock with a {@code pnpmfileChecksum}, then {@code ignorePnpmfile: true}: from 11.28.0 the checksum no longer
+     * makes the lock outdated (pnpm/pnpm#15603), so it is kept; before, it is dropped.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void anIgnoredPnpmfileKeepsTheLockedChecksumFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/ignore-pnpmfile-keeps-checksum", version);
+    }
 }

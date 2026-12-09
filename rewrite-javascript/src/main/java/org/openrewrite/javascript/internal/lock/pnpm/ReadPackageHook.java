@@ -643,16 +643,19 @@ final class ReadPackageHook {
                     new Object[]{dependencies, optionalDependencies, devDependencies, peerDependencies}) {
                 if (Js.truthy(deps)) {
                     overrideDeps(versionOverridesWithParent, genericVersionOverrides, convergeVersions, dir,
-                            (Map<String, @Nullable Object>) deps, null, release);
+                            (Map<String, @Nullable Object>) deps, null, null, release);
                 }
             }
             if (peersApart && Js.truthy(peerDependencies)) {
                 if (!Js.truthy(manifest.get("dependencies"))) {
                     manifest.put("dependencies", new LinkedHashMap<>());
                 }
+                Object peerDependenciesMeta = manifest.get("peerDependenciesMeta");
                 overrideDeps(versionOverridesWithParent, genericVersionOverrides, convergeVersions, dir,
                         (Map<String, @Nullable Object>) manifest.get("dependencies"),
-                        (Map<String, @Nullable Object>) peerDependencies, release);
+                        (Map<String, @Nullable Object>) peerDependencies,
+                        peerDependenciesMeta instanceof Map ? (Map<String, @Nullable Object>) peerDependenciesMeta :
+                                null, release);
             }
             return manifest;
         };
@@ -706,7 +709,9 @@ final class ReadPackageHook {
                                      List<VersionOverride> genericVersionOverrides,
                                      Map<String, String> convergeVersions,
                                      @Nullable String dir, Map<String, @Nullable Object> deps,
-                                     @Nullable Map<String, @Nullable Object> peerDeps, PnpmRelease release) {
+                                     @Nullable Map<String, @Nullable Object> peerDeps,
+                                     @Nullable Map<String, @Nullable Object> peerDependenciesMeta,
+                                     PnpmRelease release) {
         Map<String, @Nullable Object> source = peerDeps != null ? peerDeps : deps;
         for (String name : new ArrayList<>(Js.keys(source))) {
             String bareSpecifier = Js.string(source.get(name));
@@ -726,6 +731,10 @@ final class ReadPackageHook {
                 release.removesADependencyAnOverrideSetsToADash()) {
                 if (peerDeps != null) {
                     peerDeps.remove(targetName);
+                    if (peerDependenciesMeta != null && peerDependenciesMeta.containsKey(targetName) &&
+                        release.dropsTheMetaOfAPeerAnOverrideRemoves()) {
+                        peerDependenciesMeta.remove(targetName);
+                    }
                 } else {
                     deps.remove(targetName);
                 }

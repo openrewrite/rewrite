@@ -70,6 +70,12 @@ final class SettingsChecker {
         @Nullable
         String pnpmfileChecksum;
 
+        /**
+         * Whether {@code pnpmfileChecksum} goes uncompared, for an install {@code ignorePnpmfile} loads no pnpmfile
+         * for (11.28.0).
+         */
+        boolean ignorePnpmfileChecksum;
+
         @Nullable
         Object injectWorkspacePackages;
     }
@@ -135,7 +141,8 @@ final class SettingsChecker {
             peersSuffixMaxLength == null && !Js.strictEquals(settings.getPeersSuffixMaxLength(), 1000.0)) {
             changed.add("settings.peersSuffixMaxLength");
         }
-        if (!Js.strictEquals(undefinedToNull(lockfile.getPnpmfileChecksum()), settings.getPnpmfileChecksum())) {
+        if (!settings.isIgnorePnpmfileChecksum() &&
+            !Js.strictEquals(undefinedToNull(lockfile.getPnpmfileChecksum()), settings.getPnpmfileChecksum())) {
             changed.add("pnpmfileChecksum");
         }
         if (Js.truthy(setting(lockSettings, "injectWorkspacePackages")) !=
