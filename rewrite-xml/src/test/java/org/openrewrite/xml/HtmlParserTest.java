@@ -240,14 +240,29 @@ class HtmlParserTest implements RewriteTest {
     }
 
     @Test
-    void lessThanBeforeCommentDoctypeOrCdataIsMarkup() {
+    void lessThanBangIsMarkupOnlyForCommentDoctypeOrCdata() {
         rewriteRun(
           html(
-            "<!doctype html><p>a <!-- note --> b <![CDATA[c]]></p>",
-            spec -> spec.afterRecipe(doc -> assertThat(doc.getRoot().getContent())
-              .hasAtLeastOneElementOfType(Xml.Comment.class)
-              .anySatisfy(c -> assertThat(c).isInstanceOfSatisfying(Xml.CharData.class,
-                cdata -> assertThat(cdata.isCdata()).isTrue())))
+            "<!doctype html><p>a <!-- note --> b <![CDATA[c]]> d <!foo> e</p>",
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).singleElement()
+                  .isInstanceOfSatisfying(Xml.DocTypeDecl.class, doctype -> assertThat(doctype.getName().getName()).isEqualTo("html"));
+                assertThat(doc.getRoot().getContent()).satisfiesExactly(
+                  text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
+                    c -> assertThat(c.getText()).isEqualTo("a")),
+                  comment -> assertThat(comment).isInstanceOfSatisfying(Xml.Comment.class,
+                    c -> assertThat(c.getText()).isEqualTo(" note ")),
+                  text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
+                    c -> assertThat(c.getText()).isEqualTo("b")),
+                  cdata -> assertThat(cdata).isInstanceOfSatisfying(Xml.CharData.class, c -> {
+                      assertThat(c.isCdata()).isTrue();
+                      assertThat(c.getText()).isEqualTo("c");
+                  }),
+                  text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
+                    c -> assertThat(c.getText()).isEqualTo("d")),
+                  bogusComment -> assertThat(bogusComment).isInstanceOfSatisfying(Xml.CharData.class,
+                    c -> assertThat(c.getText()).isEqualTo("<!foo> e")));
+            })
           )
         );
     }
