@@ -2801,6 +2801,64 @@ public final class PnpmRelease {
     }
 
     /**
+     * resolution-mode defaults to {@code highest} from 8.7.0 (pnpm/pnpm#6987); before, to {@code lowest-direct}.
+     */
+    boolean resolvesHighestByDefault() {
+        return atLeast(8, 7, 0);
+    }
+
+    /**
+     * A version override matches a dependency whose range intersects its own, and the most specific is picked by
+     * intersection, from 8.6.12 (pnpm/pnpm#6904); before, isSubRange: the dependency's range must be a subset of the
+     * override's.
+     */
+    boolean matchesAnOverrideByIntersectingRanges() {
+        return atLeast(8, 6, 12);
+    }
+
+    /**
+     * resolveDependencies gives each subtree its own copy of the preferred versions it inherits, from 8.6.6
+     * (pnpm/pnpm#6742); before, a shallow copy whose inner maps it shares, so a version one subtree picks is preferred
+     * in every other.
+     */
+    boolean keepsTheVersionsOfASubtreeToItself() {
+        return atLeast(8, 6, 6);
+    }
+
+    /**
+     * resolvePeers' updateParentRefs never replaces a provider not under an alias, and lets one replace an aliased
+     * provider, from 8.6.4 (pnpm/pnpm#6709); before, the provider of the higher version wins.
+     */
+    boolean prefersTheNonAliasedPeerProvider() {
+        return atLeast(8, 6, 4);
+    }
+
+    /**
+     * The auth header lookup tries a URL with a port again without it, from 8.6.4 (pnpm/pnpm#6708); before, a token
+     * keyed by the host alone is not sent to it.
+     */
+    boolean looksUpAuthWithoutThePort() {
+        return atLeast(8, 6, 4);
+    }
+
+    /**
+     * The auth header lookup takes a URL's host without the default port it spells out ({@code :80}, {@code :443}),
+     * from 8.6.11 (pnpm/pnpm#6864); before, url.parse keeps it, and the retry without the port is never made.
+     */
+    boolean looksUpAuthWithoutADefaultPort() {
+        return atLeast(8, 6, 11);
+    }
+
+    /**
+     * npm-resolver's package id is the package's registry host, so the lock keys a registry package relative to its
+     * registry, from 8.11.0 (pnpm/pnpm#7318); before, the host of its tarball URL, which keys a package whose tarball
+     * is on another host by that host.
+     */
+    boolean keysAPackageByItsRegistry() {
+        return atLeast(8, 11, 0);
+    }
+
+    /**
      * The Basic credentials of a registry URL's userinfo win over the {@code .npmrc} token for that registry, from
      * 8.12.0 (pnpm/pnpm#7376); before, node-fetch hands the URL's auth to http.request, which sends it only without
      * an Authorization header.

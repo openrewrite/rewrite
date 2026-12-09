@@ -66,17 +66,17 @@ class PnpmReleaseTest {
         assertThat(PnpmReleases.runs(null)).isNull();
         assertThat(PnpmReleases.runs("11.0.6")).hasToString("11.0.6");
         assertThat(PnpmReleases.runs("11.5.1")).hasToString("11.5.1");
-        assertThat(PnpmReleases.runs("8.7.0")).hasToString("8.7.0");
+        assertThat(PnpmReleases.runs("8.6.2")).hasToString("8.6.2");
         assertThat(PnpmReleases.runs("8.15.2")).hasToString("8.15.2");
         assertThat(PnpmReleases.runs("8.15.9")).hasToString("8.15.9");
         assertThat(PnpmReleases.isProven("11.0.6 - 11.5.1")).isTrue();
-        assertThat(PnpmReleases.isProven("8.7.0 - 8.15.9")).isTrue();
+        assertThat(PnpmReleases.isProven("8.6.2 - 8.15.9")).isTrue();
         assertThat(PnpmReleases.isProven("^8.15.0")).isFalse();
         assertThat(PnpmReleases.isProven("^11.0.6")).isFalse();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"11.0.2", "10.34.2", "12.0.0", "11.6.0-rc.0", "13.0.0", "8.6.12", "8.0.0"})
+    @ValueSource(strings = {"11.0.2", "10.34.2", "12.0.0", "11.6.0-rc.0", "13.0.0", "8.6.1", "8.0.0"})
     void aReleaseOutsideTheProvenOnesIsCannotKnow(String version) {
         assertThatThrownBy(() -> PnpmReleases.runs(version))
           .isInstanceOf(CannotKnow.class)

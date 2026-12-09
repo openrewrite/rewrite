@@ -1171,8 +1171,9 @@ final class ResolveDependencies {
             if (!newPreferredVersions.hasOwn(resolvedPackage.getName())) {
                 Map<String, PreferredVersions.Selector> inherited =
                         importer.getPreferredVersions().get(resolvedPackage.getName());
-                newPreferredVersions.put(resolvedPackage.getName(),
-                        inherited == null ? new LinkedHashMap<>() : new LinkedHashMap<>(inherited));
+                newPreferredVersions.put(resolvedPackage.getName(), inherited == null ? new LinkedHashMap<>() :
+                        ctx.getRelease().keepsTheVersionsOfASubtreeToItself() ? new LinkedHashMap<>(inherited) :
+                                inherited);
             }
             Map<String, PreferredVersions.Selector> selectors = newPreferredVersions.get(resolvedPackage.getName());
             if (directDepVersions != null) {
@@ -1363,8 +1364,9 @@ final class ResolveDependencies {
             }
             if (!newPreferredVersions.hasOwn(resolvedPackage.getName())) {
                 Map<String, PreferredVersions.Selector> inherited = preferredVersions.get(resolvedPackage.getName());
-                newPreferredVersions.put(resolvedPackage.getName(),
-                        inherited == null ? new LinkedHashMap<>() : new LinkedHashMap<>(inherited));
+                newPreferredVersions.put(resolvedPackage.getName(), inherited == null ? new LinkedHashMap<>() :
+                        ctx.getRelease().keepsTheVersionsOfASubtreeToItself() ? new LinkedHashMap<>(inherited) :
+                                inherited);
             }
             Map<String, PreferredVersions.Selector> selectors = newPreferredVersions.get(resolvedPackage.getName());
             if (ctx.getRelease().prefersTheImportersOwnDirectVersions()) {

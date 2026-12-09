@@ -31,6 +31,8 @@ import java.util.regex.Pattern;
  * Values have already been substituted by config.reader and must never be expanded again by the transport.
  */
 public final class PnpmAuthHeaders {
+    private static final Pattern AUTHORITY = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/?#]*@)?([^/?#]*)");
+    private static final Pattern EXPLICIT_PORT = Pattern.compile(":(\\d+)$");
     private static final Pattern AUTH_KEY = Pattern.compile("^(.*):(_authToken|_auth|username|_password|tokenHelper)$");
     private final Map<String, String> headers = new LinkedHashMap<>();
     private final Map<String, Map<String, String>> scopedHeaders = new LinkedHashMap<>();
@@ -95,21 +97,34 @@ public final class PnpmAuthHeaders {
         int slash = packageName.indexOf('/');
         String scope = packageName.startsWith("@") && slash > 1 ? packageName.substring(0, slash) : "@";
         Map<String, String> scoped = scopedHeaders.get(scope);
-        String header = scoped == null ? null : lookup(scoped, parsed);
+        String header = scoped == null ? null : lookup(scoped, url, parsed);
         if (header == null) {
-            header = lookup(headers, parsed);
+            header = lookup(headers, url, parsed);
         }
         return header == null && urlCredentials ? basic(parsed.getUsername() + ":" + parsed.getPassword()) : header;
     }
 
-    private static @Nullable String lookup(Map<String, String> headers, WhatwgUrl url) {
+    private @Nullable String lookup(Map<String, String> headers, String raw, WhatwgUrl url) {
         String path = url.getPathname();
-        String nerfed = "//" + url.getHost() + (path.endsWith("/") ? path : path + "/");
+        String host = release.looksUpAuthWithoutADefaultPort() ? url.getHost() : hostAsWritten(raw, url);
+        String nerfed = "//" + host + (path.endsWith("/") ? path : path + "/");
         String found = longest(headers, nerfed);
-        if (found == null && !url.getPort().isEmpty()) {
+        if (found == null && !url.getPort().isEmpty() && release.looksUpAuthWithoutThePort()) {
             found = longest(headers, "//" + url.getHostname() + (path.endsWith("/") ? path : path + "/"));
         }
         return found;
+    }
+
+    // url.parse's host before 8.6.11, which keeps a default port the URL spells out
+    private static String hostAsWritten(String raw, WhatwgUrl url) {
+        Matcher authority = AUTHORITY.matcher(raw);
+        if (authority.find()) {
+            Matcher port = EXPLICIT_PORT.matcher(authority.group(1));
+            if (port.find() && url.getPort().isEmpty()) {
+                return url.getHost() + ":" + port.group(1);
+            }
+        }
+        return url.getHost();
     }
 
     private static @Nullable String longest(Map<String, String> headers, String nerfed) {
