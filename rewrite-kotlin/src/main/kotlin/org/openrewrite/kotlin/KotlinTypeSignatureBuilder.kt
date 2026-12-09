@@ -480,7 +480,7 @@ class KotlinTypeSignatureBuilder(private val firSession: FirSession, private val
     }
 
     private fun typeParameterSignature(type: FirTypeParameter): String {
-        val name = type.name.asString()
+        val name = type.name.asString() + shadowedOwnerSuffix(type)
         if (typeVariableNameStack == null) {
             typeVariableNameStack = HashSet()
         }
@@ -500,6 +500,29 @@ class KotlinTypeSignatureBuilder(private val firSession: FirSession, private val
         }
         typeVariableNameStack!!.remove(name)
         return s.append("}").toString()
+    }
+
+    /**
+     * Type variables are cached by signature, so a type variable that shadows a same-named one from an enclosing
+     * declaration names its owner to avoid becoming the same [JavaType.GenericTypeVariable]. FIR lists the type
+     * parameters an inner or local class captures from its enclosing declarations as [FirOuterClassTypeParameterRef]s,
+     * and a member function or property sees all the type parameters of its containing class.
+     */
+    @OptIn(SymbolInternals::class)
+    private fun shadowedOwnerSuffix(typeParameter: FirTypeParameter): String {
+        val (inScope, ownerName) = when (val owner = typeParameter.containingDeclarationSymbol) {
+            is FirRegularClassSymbol -> owner.fir.typeParameters.filterIsInstance<FirOuterClassTypeParameterRef>() to
+                    convertClassIdToFqn(owner.classId)
+
+            is FirCallableSymbol<*> -> {
+                val containingClass = owner.containingClassLookupTag() ?: return ""
+                (containingClass.toRegularClassSymbol(firSession)?.fir?.typeParameters ?: return "") to
+                        convertClassIdToFqn(containingClass.classId) + "#" + owner.name.asString()
+            }
+
+            else -> return ""
+        }
+        return if (inScope.any { it.symbol.name == typeParameter.name }) "@$ownerName" else ""
     }
 
     private fun typeProjectionSignature(type: FirTypeProjection): String {

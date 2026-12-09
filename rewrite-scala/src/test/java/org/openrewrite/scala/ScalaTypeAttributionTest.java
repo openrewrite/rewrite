@@ -1576,6 +1576,118 @@ class ScalaTypeAttributionTest implements RewriteTest {
     }
 
     @Test
+    void innerClassTypeVariableShadowingOuterClassTypeVariableIsItsOwnType() {
+        rewriteRun(
+          scala(
+            """
+            class Outer[T, V <: java.util.List[T]] {
+              class Inner[T] extends java.util.function.Supplier[V] {
+                def get(): V = ???
+              }
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.FullyQualified outer = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Outer")).getType();
+                JavaType outerT = outer.getTypeParameters().getFirst();
+                JavaType.GenericTypeVariable outerV = (JavaType.GenericTypeVariable) outer.getTypeParameters().get(1);
+                JavaType innerT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Inner")).getType()
+                  .getTypeParameters().getFirst();
+
+                assertThat(innerT).isNotSameAs(outerT);
+                assertThat(((JavaType.Parameterized) outerV.getBounds().getFirst()).getTypeParameters().getFirst()).isSameAs(outerT);
+                assertThat(innerT).hasToString("Generic{T}");
+            })
+          )
+        );
+    }
+
+    @Test
+    void methodTypeVariableShadowingClassTypeVariableIsItsOwnType() {
+        rewriteRun(
+          scala(
+            """
+            class Test[T] {
+              def method[T](t: T): Unit = ()
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType classT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Test")).getType()
+                  .getTypeParameters().getFirst();
+                JavaType methodT = declared(cu, "Test", "method").getParameterTypes().getFirst();
+                JavaType parameterT = find(cu, J.VariableDeclarations.NamedVariable.class, v -> v.getSimpleName().equals("t"))
+                  .getVariableType().getType();
+
+                assertThat(methodT).isNotSameAs(classT);
+                assertThat(parameterT).isSameAs(methodT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void localClassTypeVariableShadowingMethodTypeVariableIsItsOwnType() {
+        rewriteRun(
+          scala(
+            """
+            class Test {
+              def method[T](t: T): Unit = {
+                class Local[T]
+              }
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType methodT = declared(cu, "Test", "method").getParameterTypes().getFirst();
+                JavaType localT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Local")).getType()
+                  .getTypeParameters().getFirst();
+
+                assertThat(localT).isNotSameAs(methodT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void constructorParameterHasClassTypeVariable() {
+        rewriteRun(
+          scala(
+            """
+            class Box[T](t: T)
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType boxT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Box")).getType()
+                  .getTypeParameters().getFirst();
+                JavaType parameterT = find(cu, J.VariableDeclarations.NamedVariable.class, v -> v.getSimpleName().equals("t"))
+                  .getVariableType().getType();
+
+                assertThat(parameterT).isSameAs(boxT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void objectMemberClassTypeVariableDoesNotShadowCompanionClassTypeVariable() {
+        rewriteRun(
+          scala(
+            """
+            class Box[T]
+            object Box {
+              class Nested[T]
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType boxT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Box")).getType()
+                  .getTypeParameters().getFirst();
+                JavaType nestedT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Nested")).getType()
+                  .getTypeParameters().getFirst();
+
+                assertThat(nestedT).isSameAs(boxT);
+            })
+          )
+        );
+    }
+
+    @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void methodTypeParameterRepeatedInItsBound() {
         rewriteRun(
