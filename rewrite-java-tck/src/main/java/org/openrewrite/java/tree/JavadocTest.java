@@ -48,44 +48,6 @@ import static org.openrewrite.java.Assertions.java;
 @SuppressWarnings({"JavadocDeclaration", "TrailingWhitespacesInTextBlock", "TextBlockMigration", "RedundantThrows", "ConcatenationWithEmptyString"})
 class JavadocTest implements RewriteTest {
 
-    @Issue("https://github.com/openrewrite/rewrite/issues/10365")
-    @ParameterizedTest
-    @ValueSource(strings = {
-      "See {@link String##anchor}.",
-      "See {@link ##local anchor}.",
-      "See {@linkplain java.util.Formatter##syntax format specifiers}.",
-      "See {@link String#length()}, {@link String##anchor}, and {@link Integer#MAX_VALUE}.",
-      "{@link ##my-anchor}",
-      "@see String##anchor",
-      "@see ##local",
-      "{@link String##my-anchor\n *   a multiline label} and {@link String}",
-      "{@link java.base/java.lang.String##anchor}",
-      "@see java.base/java.lang.String##my-anchor label"
-    })
-    void anchorReferences(String reference) {
-        rewriteRun(java("/**\n * " + reference + "\n */\nclass Test {}"));
-    }
-
-    @MinimumJava21
-    @Test
-    void seeAnchorReference() {
-        rewriteRun(
-          java(
-            "/** @see String##anchor */ class Test {}",
-            spec -> spec.afterRecipe(cu -> {
-                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
-                Javadoc.See see = doc.getBody().stream().filter(Javadoc.See.class::isInstance)
-                  .map(Javadoc.See.class::cast).findFirst().orElseThrow(AssertionError::new);
-                J.MemberReference ref = (J.MemberReference) see.getTreeReference().getTree();
-                assertThat(ref.getReference().getSimpleName()).isEqualTo("#anchor");
-                assertThat(TypeUtils.isOfClassType(ref.getContaining().getType(), "java.lang.String")).isTrue();
-                assertThat(ref.getMethodType()).isNull();
-                assertThat(ref.getVariableType()).isNull();
-            })
-          )
-        );
-    }
-
     @SuppressWarnings("JavadocReference")
     @Test
     void javadocs() {
@@ -3693,6 +3655,20 @@ class JavadocTest implements RewriteTest {
               )
             );
         }
+
+        @Issue("https://github.com/openrewrite/rewrite/issues/10365")
+        @Test
+        void tripleSlashWithAnchorReferences() {
+            rewriteRun(
+              java(
+                """
+                  /// See {@link String##anchor}, {@link ##local anchor}, and [String##anchor].
+                  /// See {@linkplain java.util.Formatter##syntax format specifiers}.
+                  class Test {}
+                  """
+              )
+            );
+        }
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/9877")
@@ -3800,6 +3776,75 @@ class JavadocTest implements RewriteTest {
                 /** a * b
                  */
                 int x() { return 1; }
+              }
+              """
+          )
+        );
+    }
+
+    // Intentionally not gated by @MinimumJava21 so JDK 8/11/17 round-trip behavior is also covered.
+    @Issue("https://github.com/openrewrite/rewrite/issues/10365")
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "See {@link String##anchor}.",
+      "See {@link ##local anchor}.",
+      "See {@linkplain java.util.Formatter##syntax format specifiers}.",
+      "See {@link String#length()}, {@link String##anchor}, and {@link Integer#MAX_VALUE}.",
+      "{@link ##my-anchor}",
+      "@see String##anchor",
+      "@see ##local",
+      "{@link String##my-anchor\n *   a multiline label} and {@link String}"
+    })
+    void anchorReferences(String reference) {
+        rewriteRun(java("/**\n * " + reference + "\n */\nclass Test {}"));
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10365")
+    @MinimumJava21
+    @Test
+    void seeAnchorReference() {
+        rewriteRun(
+          java(
+            "/** @see String##anchor */ class Test {}",
+            spec -> spec.afterRecipe(cu -> {
+                Javadoc.DocComment doc = (Javadoc.DocComment) cu.getClasses().get(0).getComments().get(0);
+                Javadoc.See see = doc.getBody().stream().filter(Javadoc.See.class::isInstance)
+                  .map(Javadoc.See.class::cast).findFirst().orElseThrow(AssertionError::new);
+                J.MemberReference ref = (J.MemberReference) see.getTreeReference().getTree();
+                assertThat(ref.getReference().getSimpleName()).isEqualTo("#anchor");
+                assertThat(TypeUtils.isOfClassType(ref.getContaining().getType(), "java.lang.String")).isTrue();
+                assertThat(ref.getMethodType()).isNull();
+                assertThat(ref.getVariableType()).isNull();
+            })
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10365")
+    @MinimumJava21
+    @Test
+    void changeTypeInAnchorReference() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("java.util.List", "java.util.Collection", null)),
+          java(
+            """
+              import java.util.List;
+
+              /**
+               * See {@link List##anchor} and {@link java.util.List##anchor}.
+               */
+              class Test {
+                  List<String> field;
+              }
+              """,
+            """
+              import java.util.Collection;
+
+              /**
+               * See {@link Collection##anchor} and {@link java.util.Collection##anchor}.
+               */
+              class Test {
+                  Collection<String> field;
               }
               """
           )

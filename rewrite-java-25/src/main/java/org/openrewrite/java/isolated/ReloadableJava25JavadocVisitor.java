@@ -699,13 +699,7 @@ public class ReloadableJava25JavadocVisitor extends DocTreeScanner<Tree, List<Ja
         }
 
         int anchor = ref.memberName == null ? ref.signature.indexOf("##") : -1;
-        if (anchor >= 0 && ref.moduleName != null) {
-            // A module-qualified type has no dedicated representation in a Javadoc reference.
-            String target = ref.signature.substring(0, anchor);
-            qualifierType = typeMapping.type(ref.qualifierExpression);
-            qualifier = new J.Identifier(randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), target, qualifierType, null);
-            cursor += target.length() + 1;
-        } else if (ref.qualifierExpression != null) {
+        if (ref.qualifierExpression != null) {
             qualifier = (TypedTree) javaVisitor.scan(ref.qualifierExpression, Space.EMPTY);
             qualifierType = qualifier.getType();
             if (ref.memberName != null || anchor >= 0) {
