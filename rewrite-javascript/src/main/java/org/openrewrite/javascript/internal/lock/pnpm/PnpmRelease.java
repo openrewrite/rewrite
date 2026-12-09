@@ -2651,6 +2651,43 @@ public final class PnpmRelease {
         return atLeast(8, 15, 6);
     }
 
+    /**
+     * getNonDevWantedDependencies leaves out the dependencies {@code bundledDependencies} or
+     * {@code bundleDependencies} names, all of them for {@code true}, and updateLockfile writes a boolean one, from
+     * 8.13.1 (pnpm/pnpm#7412); before, only a {@code bundleDependencies} array is left out, and only an array written.
+     */
+    boolean readsBothBundledDependenciesSpellings() {
+        return atLeast(8, 13, 1);
+    }
+
+    /**
+     * updateLockfile writes {@code bundledDependencies} for an array or {@code true}, {@code bundledDependencies}
+     * before {@code bundleDependencies}, from 8.15.1 (pnpm/pnpm#7580, the backport of 9.0.0's); before,
+     * {@code bundledDependencies ?? bundleDependencies}, {@code false} too
+     * ({@link #readsBothBundledDependenciesSpellings}).
+     */
+    boolean leavesOutAFalseBundledDependencies() {
+        return atLeast(8, 15, 1);
+    }
+
+    /**
+     * updateLockfile writes a package's {@code peerDependenciesMeta} from its peers, own dependencies left out, from
+     * 8.15.2 (pnpm/pnpm#7583, the backport of 9.0.0's); before, from the manifest's {@code peerDependenciesMeta}, each
+     * entry whose optional is truthy.
+     */
+    boolean derivesPeerDependenciesMetaFromThePeers() {
+        return atLeast(8, 15, 2);
+    }
+
+    /**
+     * The Basic credentials of a registry URL's userinfo win over the {@code .npmrc} token for that registry, from
+     * 8.12.0 (pnpm/pnpm#7376); before, node-fetch hands the URL's auth to http.request, which sends it only without
+     * an Authorization header.
+     */
+    boolean prefersTheRegistryUrlsCredentials() {
+        return atLeast(8, 12, 0);
+    }
+
     // yaml, whose document @pnpm/workspace.workspace-manifest-writer writes pnpm-workspace.yaml as
     // (WorkspaceManifestWriter, internal.lock.YamlDocument)
 

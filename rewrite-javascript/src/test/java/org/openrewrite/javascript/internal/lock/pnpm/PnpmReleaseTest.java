@@ -66,16 +66,17 @@ class PnpmReleaseTest {
         assertThat(PnpmReleases.runs(null)).isNull();
         assertThat(PnpmReleases.runs("11.0.6")).hasToString("11.0.6");
         assertThat(PnpmReleases.runs("11.5.1")).hasToString("11.5.1");
+        assertThat(PnpmReleases.runs("8.11.0")).hasToString("8.11.0");
         assertThat(PnpmReleases.runs("8.15.2")).hasToString("8.15.2");
         assertThat(PnpmReleases.runs("8.15.9")).hasToString("8.15.9");
         assertThat(PnpmReleases.isProven("11.0.6 - 11.5.1")).isTrue();
-        assertThat(PnpmReleases.isProven("8.15.2 - 8.15.9")).isTrue();
+        assertThat(PnpmReleases.isProven("8.11.0 - 8.15.9")).isTrue();
         assertThat(PnpmReleases.isProven("^8.15.0")).isFalse();
         assertThat(PnpmReleases.isProven("^11.0.6")).isFalse();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"11.0.2", "10.34.2", "12.0.0", "11.6.0-rc.0", "13.0.0", "8.15.1", "8.0.0"})
+    @ValueSource(strings = {"11.0.2", "10.34.2", "12.0.0", "11.6.0-rc.0", "13.0.0", "8.10.5", "8.0.0"})
     void aReleaseOutsideTheProvenOnesIsCannotKnow(String version) {
         assertThatThrownBy(() -> PnpmReleases.runs(version))
           .isInstanceOf(CannotKnow.class)
@@ -97,6 +98,20 @@ class PnpmReleaseTest {
      * @pnpm/lockfile-file and @pnpm/constants of pnpm 8: the lockfile v6 until 9.0.0, {@code '6.1'} in 8.6.0 and
      * 8.6.1 (pnpm/pnpm#6557, #6664), the settings from 8.6.0, lines never folded from 8.15.2.
      */
+    /**
+     * @pnpm/resolve-dependencies of pnpm 8: both bundledDependencies spellings from 8.13.1 (pnpm/pnpm#7412), no false
+     * written from 8.15.1 (pnpm/pnpm#7580), peerDependenciesMeta from the peers from 8.15.2 (pnpm/pnpm#7583).
+     */
+    @Test
+    void answersTheBundledAndPeerMetaQuestionsByTheReleasesThatChangedThem() {
+        assertThat(release("8.13.0").readsBothBundledDependenciesSpellings()).isFalse();
+        assertThat(release("8.13.1").readsBothBundledDependenciesSpellings()).isTrue();
+        assertThat(release("8.15.0").leavesOutAFalseBundledDependencies()).isFalse();
+        assertThat(release("8.15.1").leavesOutAFalseBundledDependencies()).isTrue();
+        assertThat(release("8.15.1").derivesPeerDependenciesMetaFromThePeers()).isFalse();
+        assertThat(release("8.15.2").derivesPeerDependenciesMetaFromThePeers()).isTrue();
+    }
+
     @Test
     void answersTheLockfileV6QuestionsByTheReleasesThatChangedThem() {
         assertThat(release("8.15.9").writesALockfileV6()).isTrue();

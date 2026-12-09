@@ -171,6 +171,12 @@ final class ResolveDependencies {
         private final String name;
         private final String version;
         private Map<String, PeerDependency> peerDependencies = new LinkedHashMap<>();
+
+        /**
+         * The manifest's own {@code peerDependenciesMeta}, which updateLockfile writes before 8.15.2
+         * ({@link PnpmRelease#derivesPeerDependenciesMetaFromThePeers}).
+         */
+        private @Nullable Object peerDependenciesMeta;
         private Set<String> optionalDependencies = new LinkedHashSet<>();
         private boolean hasBin;
         private boolean hasBundledDependencies;
@@ -2775,6 +2781,9 @@ final class ResolveDependencies {
         resolved.setOptionalDependencies(new LinkedHashSet<>(Js.ownKeys(pkg.get("optionalDependencies"))));
         resolved.setPatch(patch);
         resolved.setPeerDependencies(peerDependenciesWithoutOwn(pkg, release));
+        if (!release.derivesPeerDependenciesMetaFromThePeers()) {
+            resolved.setPeerDependenciesMeta(pkg.get("peerDependenciesMeta"));
+        }
         resolved.setPrepare(prepare);
         resolved.setProd(!wantedDependency.isDev() && !wantedDependency.isOptional());
         resolved.setResolution(pkgResponse.getResolution());
@@ -2882,9 +2891,9 @@ final class ResolveDependencies {
                         "@" + Js.string(pkg.get("version")) : "") + "\"" : "Package";
         assertValidDependencyAliases(pkg.get("dependencies"), pkgDescription, release);
         assertValidDependencyAliases(pkg.get("optionalDependencies"), pkgDescription, release);
-        Object bd = pkg.get("bundledDependencies") != null ? pkg.get("bundledDependencies") :
-                pkg.get("bundleDependencies");
-        if (Boolean.TRUE.equals(bd)) {
+        Object bd = !release.readsBothBundledDependenciesSpellings() ? pkg.get("bundleDependencies") :
+                pkg.get("bundledDependencies") != null ? pkg.get("bundledDependencies") : pkg.get("bundleDependencies");
+        if (Boolean.TRUE.equals(bd) && release.readsBothBundledDependenciesSpellings()) {
             bd = pkg.get("dependencies") != null ? new ArrayList<>(Js.ownKeys(pkg.get("dependencies"))) :
                     new ArrayList<>();
         }

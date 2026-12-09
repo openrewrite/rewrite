@@ -208,7 +208,29 @@ final class UpdateLockfile {
             Collections.sort(transitive);
             result.setTransitivePeerDependencies(transitive);
         }
-        if (!pkg.getPeerDependencies().isEmpty()) {
+        if (!release.derivesPeerDependenciesMetaFromThePeers()) {
+            if (!pkg.getPeerDependencies().isEmpty()) {
+                Map<String, @Nullable Object> peerPkgs = new LinkedHashMap<>();
+                for (Map.Entry<String, PeerDependency> peer : pkg.getPeerDependencies().entrySet()) {
+                    peerPkgs.put(peer.getKey(), peer.getValue().getVersion());
+                }
+                result.setPeerDependencies(peerPkgs);
+            }
+            Object peerDependenciesMeta = pkg.getResolvedPackage().getPeerDependenciesMeta();
+            if (present(peerDependenciesMeta)) {
+                Map<String, @Nullable Object> meta = new LinkedHashMap<>();
+                for (Map.Entry<String, @Nullable Object> peer : Js.entries(peerDependenciesMeta)) {
+                    if (peer.getValue() instanceof Map && Js.truthy(((Map<?, ?>) peer.getValue()).get("optional"))) {
+                        Map<String, @Nullable Object> optional = new LinkedHashMap<>();
+                        optional.put("optional", true);
+                        meta.put(peer.getKey(), optional);
+                    }
+                }
+                if (!meta.isEmpty()) {
+                    result.setPeerDependenciesMeta(meta);
+                }
+            }
+        } else if (!pkg.getPeerDependencies().isEmpty()) {
             Map<String, @Nullable Object> peerPkgs = new LinkedHashMap<>();
             Map<String, @Nullable Object> meta = new LinkedHashMap<>();
             for (Map.Entry<String, PeerDependency> peer : pkg.getPeerDependencies().entrySet()) {
@@ -252,7 +274,14 @@ final class UpdateLockfile {
         }
         Object bundled = info.get("bundledDependencies");
         Object bundle = info.get("bundleDependencies");
-        if (bundled instanceof List && keepsBundledDependencies((List<?>) bundled, release) ||
+        if (!release.leavesOutAFalseBundledDependencies()) {
+            boolean writes = bundled instanceof List || bundle instanceof List ||
+                             release.readsBothBundledDependenciesSpellings() &&
+                             (bundled instanceof Boolean || bundle instanceof Boolean);
+            if (writes) {
+                result.setBundledDependencies(present(bundled) ? bundled : bundle);
+            }
+        } else if (bundled instanceof List && keepsBundledDependencies((List<?>) bundled, release) ||
             Boolean.TRUE.equals(bundled)) {
             result.setBundledDependencies(bundled);
         } else if (bundle instanceof List && keepsBundledDependencies((List<?>) bundle, release) ||

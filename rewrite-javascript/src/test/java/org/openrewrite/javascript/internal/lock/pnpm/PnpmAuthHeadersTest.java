@@ -118,6 +118,21 @@ class PnpmAuthHeadersTest {
           .isEqualTo(rescoped ? "Bearer synthetic-scoped" : "Bearer synthetic-default");
     }
 
+    /**
+     * A registry URL with userinfo and an .npmrc token for it: real pnpm 8.11.0 sent {@code Bearer tok}, 8.12.0 and
+     * 8.15.9 the URL's Basic credentials (pnpm/pnpm#7376); without the token every release sends the URL's.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.11.0", "8.12.0", "8.15.9"})
+    void registryUrlCredentialsAgainstAToken(String version) {
+        String url = "https://alice:secret@private.example/";
+        PnpmRelease release = PnpmRelease.of(version);
+        assertThat(options(KEY + "tok", null, Map.of(), release).authHeaders().authorization(url, "p"))
+          .isEqualTo("8.11.0".equals(version) ? "Bearer tok" : "Basic YWxpY2U6c2VjcmV0");
+        assertThat(options(null, null, Map.of(), release).authHeaders().authorization(url, "p"))
+          .isEqualTo("Basic YWxpY2U6c2VjcmV0");
+    }
+
     @Test
     void bootstrapUsesTrustedCredentialsEvenWhenRegistryRoutesAreTheSame() {
         PnpmOptions options = options(KEY + "project", KEY + "user", Map.of(), PnpmRelease.of("11.10.0"));

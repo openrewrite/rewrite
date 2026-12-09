@@ -103,7 +103,8 @@ class Pnpm8Test {
 
     @Test
     void everySupportedReleaseIsRecordedOrAliasedToARecording() {
-        assertThat(pnpm8Releases()).containsExactly("8.15.2", "8.15.3", "8.15.4", "8.15.5", "8.15.6", "8.15.7",
+        assertThat(pnpm8Releases()).containsExactly("8.11.0", "8.12.0", "8.12.1", "8.13.0", "8.13.1", "8.14.0",
+          "8.14.1", "8.14.2", "8.14.3", "8.15.0", "8.15.1", "8.15.2", "8.15.3", "8.15.4", "8.15.5", "8.15.6", "8.15.7",
           "8.15.8", "8.15.9");
         for (Map.Entry<String, String> alias : RECORDED_AS.entrySet()) {
             assertThat(PnpmReleases.isProven(alias.getKey())).as(alias.getKey()).isTrue();
@@ -135,7 +136,7 @@ class Pnpm8Test {
         for (String version : pnpm8Releases().collect(Collectors.toList())) {
             assertThat(PnpmReleases.runs(version)).hasToString(version);
         }
-        assertThatThrownBy(() -> PnpmReleases.runs("8.15.1")).isInstanceOf(CannotKnow.class);
+        assertThatThrownBy(() -> PnpmReleases.runs("8.10.5")).isInstanceOf(CannotKnow.class);
         assertThatThrownBy(() -> PnpmReleases.runs("8.0.0")).isInstanceOf(CannotKnow.class);
     }
 
@@ -334,5 +335,35 @@ class Pnpm8Test {
     @ValueSource(strings = {"8.15.5", "8.15.6"})
     void aWorkspaceCycleOfAPeer(String version) {
         PnpmRecording.assertRecorded("pnpm8/workspace-peer-cycle", version);
+    }
+
+    /**
+     * A deprecation longer than a line: js-yaml folds it under lineWidth 1000 until 8.15.2, which never wraps.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.11.0", "8.15.1", "8.15.2"})
+    void aLongDeprecation(String version) {
+        PnpmRecording.assertRecorded("pnpm8/long-deprecated", version);
+    }
+
+    /**
+     * Optional peers that are also the package's own dependencies, and peerDependenciesMeta entries of no peer: until
+     * 8.15.2 (pnpm/pnpm#7583) the lock takes the manifest's peerDependenciesMeta, each optional entry.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.11.0", "8.15.1", "8.15.2"})
+    void peerDependenciesMetaOfOwnDependencies(String version) {
+        PnpmRecording.assertRecorded("pnpm8/peer-meta-own-dep", version);
+    }
+
+    /**
+     * A bundledDependencies array, bundleDependencies true and bundleDependencies false: from 8.13.1
+     * (pnpm/pnpm#7412) both spellings and true leave the bundled dependencies unresolved and a boolean is written,
+     * false too until 8.15.1 (pnpm/pnpm#7580).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.11.0", "8.13.0", "8.13.1", "8.15.0", "8.15.1", "8.15.2"})
+    void bundledDependenciesSpellings(String version) {
+        PnpmRecording.assertRecorded("pnpm8/bundled-spellings", version);
     }
 }
