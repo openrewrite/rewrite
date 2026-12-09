@@ -150,7 +150,94 @@ public class InlineMethodCalls extends Recipe {
                     return null;
                 }
                 removeAndAddImports(methodCall, importsSet, staticImportsSet);
-                return avoidMethodSelfReferences(methodCall, keepAttributedClazz(methodCall, applied));
+                J formatted = keepPassedThroughFormatting(
+                        methodCall,
+                        splicedOnce(templateString, parameters),
+                        keepSelectWrapped(methodCall, applied));
+                return avoidMethodSelfReferences(methodCall, keepAttributedClazz(methodCall, formatted));
+            }
+
+            /// The template formats what it splices in as if it were new code. An argument or select that starts on a
+            /// line indented as before keeps the caller's own layout, as its continuation lines are then still
+            /// indented relative to the same line; one that moved to another line is left as the template formats it.
+            private J keepPassedThroughFormatting(MethodCall original, Map<UUID, Expression> passedThrough,
+                                                  J applied) {
+                Map<UUID, String> originalIndents = startingLineIndents(original, passedThrough.keySet());
+                Map<UUID, Expression> kept = new HashMap<>(passedThrough);
+                while (true) {
+                    J restored = restorePassedThrough(applied, kept);
+                    Map<UUID, String> restoredIndents = startingLineIndents(restored, kept.keySet());
+                    if (!kept.keySet().removeIf(id ->
+                            !Objects.equals(originalIndents.get(id), restoredIndents.get(id)))) {
+                        return restored;
+                    }
+                }
+            }
+
+            private J restorePassedThrough(J applied, Map<UUID, Expression> passedThrough) {
+                return new JavaVisitor<Integer>() {
+                    @Override
+                    public J preVisit(J tree, Integer p) {
+                        Expression passed = passedThrough.get(tree.getId());
+                        if (passed == null) {
+                            return tree;
+                        }
+                        stopAfterPreVisit();
+                        return passed.withPrefix(tree.getPrefix()).withMarkers(tree.getMarkers());
+                    }
+                }.visitNonNull(applied, 0);
+            }
+
+            /// Empty where the tree starts on the line the call starts on, otherwise a newline followed by the
+            /// indentation of the line it starts on.
+            private Map<UUID, String> startingLineIndents(J tree, Set<UUID> ids) {
+                return new JavaPrinter<Map<UUID, String>>() {
+                    @Override
+                    public @Nullable J visit(@Nullable Tree t, PrintOutputCapture<Map<UUID, String>> p) {
+                        if (t instanceof J && ids.contains(t.getId())) {
+                            PrintOutputCapture<Map<UUID, String>> prefix = new PrintOutputCapture<>(p.getContext());
+                            visitSpace(((J) t).getPrefix(), Space.Location.ANY, prefix);
+                            String before = p.getOut() + prefix.getOut();
+                            int newline = before.lastIndexOf('\n');
+                            p.getContext().put(t.getId(), newline < 0 ? "" :
+                                    "\n" + before.substring(newline + 1, skipWhitespace(before, newline + 1)));
+                        }
+                        return super.visit(t, p);
+                    }
+                }.reduce((J) tree.withPrefix(Space.EMPTY), new PrintOutputCapture<>(new HashMap<>())).getContext();
+            }
+
+            /// A parameter the template refers to again is spliced in as a copy with new ids, which can not be told
+            /// apart from code the template adds, so keeping only the first occurrence's layout would format the two
+            /// differently.
+            private Map<UUID, Expression> splicedOnce(String templateString, Object[] parameters) {
+                Map<UUID, Expression> once = new HashMap<>();
+                Matcher matcher = TEMPLATE_TOKEN.matcher(templateString);
+                int index = 0;
+                while (matcher.find()) {
+                    String declared = matcher.group("declared");
+                    if (declared != null) {
+                        Object parameter = parameters[index++];
+                        if (parameter instanceof Expression && !templateString.contains("#{" + declared + "}")) {
+                            once.put(((Expression) parameter).getId(), (Expression) parameter);
+                        }
+                    }
+                }
+                return once;
+            }
+
+            /// The select stays wrapped before the call as in a fluent chain.
+            private J keepSelectWrapped(MethodCall original, J applied) {
+                JRightPadded<Expression> originalSelect = original instanceof J.MethodInvocation ?
+                        ((J.MethodInvocation) original).getPadding().getSelect() : null;
+                if (originalSelect != null && applied instanceof J.MethodInvocation) {
+                    J.MethodInvocation invocation = (J.MethodInvocation) applied;
+                    JRightPadded<Expression> select = invocation.getPadding().getSelect();
+                    if (select != null && select.getElement().getId().equals(originalSelect.getElement().getId())) {
+                        return invocation.getPadding().withSelect(select.withAfter(originalSelect.getAfter()));
+                    }
+                }
+                return applied;
             }
 
             /// The original body passed the varargs array along, so each call now receiving its elements has to collect
