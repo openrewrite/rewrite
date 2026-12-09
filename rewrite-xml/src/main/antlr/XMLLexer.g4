@@ -29,6 +29,13 @@
 /** XML lexer derived from ANTLR v4 ref guide book example */
 lexer grammar XMLLexer;
 
+// This grammar is generated for multiple targets (Java into rewrite-xml, C# into rewrite-csharp), so
+// it must not contain target-specific members. The predicates of the RAW_TEXT mode below live in a
+// hand-written superclass provided per target:
+//   - Java: org.openrewrite.xml.internal.grammar.XMLLexerBase
+//   - C#:   OpenRewrite.Xml.Grammar.XMLLexerBase (must be supplied when regenerating the C# sources)
+options { superClass=XMLLexerBase; }
+
 
 // Default "mode": Everything OUTSIDE of a tag
 WS                : [ \t\n\r\u000C]+ -> skip;
@@ -173,3 +180,20 @@ NameStartChar
     | '\uFDF0'..'\uFFFD'
     | '\u{10000}'..'\u{EFFFF}'
     ;
+
+// Content of an HTML element such as <script>, an island of another language in the markup: text up to the
+// element's own end tag, whatever it holds. Only an HTML lexer enters this mode, after the element's start tag.
+// A JSP page's own tags and scriptlets stay markup here, since its engine processes them wherever they appear,
+// as do character references in an element such as <title>, which HTML decodes there.
+mode RAW_TEXT;
+
+RAW_TEXT_END_TAG         :  '<' {atRawTextEndTag()}?              -> type(OPEN), mode(INSIDE) ;
+RAW_TEXT_TAG             :  '<' {atRawTextTag()}?                 -> type(OPEN), pushMode(INSIDE) ;
+RAW_TEXT_JSP_COMMENT     :  '<%--' .*? '--%>' {inJsp()}?          -> type(JSP_COMMENT) ;
+RAW_TEXT_JSP_DECLARATION :  '<%!' .*? '%>' {inJsp()}?             -> type(JSP_DECLARATION) ;
+RAW_TEXT_JSP_EXPRESSION  :  '<%=' .*? '%>' {inJsp()}?             -> type(JSP_EXPRESSION) ;
+RAW_TEXT_JSP_SCRIPTLET   :  '<%' '-'? ~[@=!-] .*? '%>' {inJsp()}? -> type(JSP_SCRIPTLET) ;
+RAW_TEXT_ENTITY_REF      :  '&' Name ';' {inEscapableRawText()}?  -> type(EntityRef) ;
+RAW_TEXT_CHAR_REF        :  ('&#' DIGIT+ ';' | '&#x' HEXDIGIT+ ';') {inEscapableRawText()}? -> type(CharRef) ;
+RAW_TEXT                 :  ( ~[<&] | '<' {!atRawTextMarkup()}? | '&' {!atRawTextReference()}? )+ -> type(TEXT) ;
+RAW_TEXT_DELIMITER       :  [<&]                                  -> type(TEXT) ;
