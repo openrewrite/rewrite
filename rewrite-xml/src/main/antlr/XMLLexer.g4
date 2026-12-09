@@ -182,18 +182,12 @@ NameStartChar
     ;
 
 // Content of an HTML element such as <script>, an island of another language in the markup: text up to the
-// element's own end tag, whatever it holds. Only an HTML lexer enters this mode, after the element's start tag.
-// A JSP page's own tags and scriptlets stay markup here, since its engine processes them wherever they appear,
-// as do character references in an element such as <title>, which HTML decodes there.
+// element's own end tag, whatever it holds, JSP included. Only an HTML lexer enters this mode, after the element's
+// start tag. Character references stay markup in an element such as <title>, which HTML decodes there.
 mode RAW_TEXT;
 
-RAW_TEXT_END_TAG         :  '<' {atRawTextEndTag()}?              -> type(OPEN), mode(INSIDE) ;
-RAW_TEXT_TAG             :  '<' {atRawTextTag()}?                 -> type(OPEN), pushMode(INSIDE) ;
-RAW_TEXT_JSP_COMMENT     :  '<%--' .*? '--%>' {inJsp()}?          -> type(JSP_COMMENT) ;
-RAW_TEXT_JSP_DECLARATION :  '<%!' .*? '%>' {inJsp()}?             -> type(JSP_DECLARATION) ;
-RAW_TEXT_JSP_EXPRESSION  :  '<%=' .*? '%>' {inJsp()}?             -> type(JSP_EXPRESSION) ;
-RAW_TEXT_JSP_SCRIPTLET   :  '<%' '-'? ~[@=!-] .*? '%>' {inJsp()}? -> type(JSP_SCRIPTLET) ;
-RAW_TEXT_ENTITY_REF      :  '&' Name ';' {inEscapableRawText()}?  -> type(EntityRef) ;
-RAW_TEXT_CHAR_REF        :  ('&#' DIGIT+ ';' | '&#x' HEXDIGIT+ ';') {inEscapableRawText()}? -> type(CharRef) ;
-RAW_TEXT                 :  ( ~[<&] | '<' {!atRawTextMarkup()}? | '&' {!atRawTextReference()}? )+ -> type(TEXT) ;
-RAW_TEXT_DELIMITER       :  [<&]                                  -> type(TEXT) ;
+RAW_TEXT_END_TAG    :  '<' {atRawTextEndTag()}?                                    -> type(OPEN), mode(INSIDE) ;
+RAW_TEXT_ENTITY_REF :  '&' Name ';' {inEscapableRawText()}?                        -> type(EntityRef) ;
+RAW_TEXT_CHAR_REF   :  ('&#' DIGIT+ ';' | '&#x' HEXDIGIT+ ';') {inEscapableRawText()}? -> type(CharRef) ;
+RAW_TEXT            :  ( ~[<&] | '<' {!atRawTextEndTag()}? | '&' {!atRawTextReference()}? )+ -> type(TEXT) ;
+RAW_TEXT_DELIMITER  :  [<&]                                                        -> type(TEXT) ;

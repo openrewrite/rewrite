@@ -34,22 +34,8 @@ public abstract class XMLLexerBase extends Lexer {
         return true;
     }
 
-    /// Whether the `<` begins a tag that is markup inside raw text, such as a JSP action or directive.
-    protected boolean atRawTextTag() {
-        return false;
-    }
-
-    /// Whether the `<` begins anything that is markup inside raw text, so that the text ends before it.
-    protected boolean atRawTextMarkup() {
-        return atRawTextEndTag() || atRawTextTag() || inJsp() && _input.LA(1) == '%';
-    }
-
     /// Whether the `&` begins a character reference that the raw text decodes.
     protected boolean atRawTextReference() {
-        return false;
-    }
-
-    protected boolean inJsp() {
         return false;
     }
 

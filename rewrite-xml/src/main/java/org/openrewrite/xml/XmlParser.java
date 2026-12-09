@@ -118,7 +118,7 @@ public class XmlParser implements Parser {
 
                 boolean htmlMode = isHtml(path);
                 XMLLexer lexer = htmlMode ?
-                        new HtmlXmlLexer(CharStreams.fromString(sourceStr), isJsp(path)) :
+                        new HtmlXmlLexer(CharStreams.fromString(sourceStr)) :
                         new XMLLexer(CharStreams.fromString(sourceStr));
                 lexer.removeErrorListeners();
                 lexer.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
@@ -172,11 +172,6 @@ public class XmlParser implements Parser {
     /// Whether a source at this path is parsed as HTML, which tolerates what HTML allows and XML does not.
     public static boolean isHtml(Path sourcePath) {
         return HTML_FILE_EXTENSIONS.contains(extension(sourcePath));
-    }
-
-    private static boolean isJsp(Path sourcePath) {
-        String extension = extension(sourcePath);
-        return "jsp".equals(extension) || "jspf".equals(extension);
     }
 
     private static String extension(Path path) {

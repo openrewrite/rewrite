@@ -404,28 +404,6 @@ class JspParserTest implements RewriteTest {
     }
 
     @Test
-    void prefixedNameInScriptThatNoTaglibDeclaresIsText() {
-        rewriteRun(
-          jsp(
-            """
-              <%@ taglib prefix="c" uri="jakarta.tags.core" %>
-              <html><body><script>var m = ok?x<y:z; var n = a<c:out value="${v}"/>;</script></body></html>
-              """,
-            spec -> spec.afterRecipe(doc -> {
-                Xml.Tag script = doc.getRoot().getChildren().get(0).getChildren().get(0);
-                assertThat(script.getContent()).satisfiesExactly(
-                  text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
-                    c -> assertThat(c.getText()).isEqualTo("var m = ok?x<y:z; var n = a")),
-                  out -> assertThat(out).isInstanceOfSatisfying(Xml.Tag.class,
-                    t -> assertThat(t.getName()).isEqualTo("c:out")),
-                  text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
-                    c -> assertThat(c.getText()).isEqualTo(";")));
-            })
-          )
-        );
-    }
-
-    @Test
     void jspDirectivesAreReplacedWhereTheyStand() {
         rewriteRun(
           spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
@@ -459,7 +437,7 @@ class JspParserTest implements RewriteTest {
     }
 
     @Test
-    void jspTagsInScriptAndTitleStayTags() {
+    void jspInScriptAndTitleIsText() {
         rewriteRun(
           jsp(
             """
@@ -467,35 +445,18 @@ class JspParserTest implements RewriteTest {
               <%@ taglib prefix="fmt" uri="jakarta.tags.fmt" %>
               <html>
               <head><title><fmt:message key="title"/></title></head>
-              <body><script>var x = '<c:out value="${foo}"/>'; if (a < b) { go(<%= n %>); }</script></body>
+              <body><script>var x = '<c:out value="${foo}"/>'; if (a < b && ok?x<y:z) { go(<%= n %>); }</script></body>
               </html>
               """,
             spec -> spec.afterRecipe(doc -> {
                 Xml.Tag title = doc.getRoot().getChildren().get(0).getChildren().get(0);
                 assertThat(title.getContent()).singleElement()
-                  .isInstanceOfSatisfying(Xml.Tag.class, message -> {
-                      assertThat(message.getName()).isEqualTo("fmt:message");
-                      assertThat(message.getAttributes()).singleElement()
-                        .extracting(Xml.Attribute::getKeyAsString, Xml.Attribute::getValueAsString)
-                        .containsExactly("key", "title");
-                  });
-
+                  .isInstanceOfSatisfying(Xml.CharData.class,
+                    text -> assertThat(text.getText()).isEqualTo("<fmt:message key=\"title\"/>"));
                 Xml.Tag script = doc.getRoot().getChildren().get(1).getChildren().get(0);
-                assertThat(script.getContent()).satisfiesExactly(
-                  text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
-                    c -> assertThat(c.getText()).isEqualTo("var x = '")),
-                  out -> assertThat(out).isInstanceOfSatisfying(Xml.Tag.class, tag -> {
-                      assertThat(tag.getName()).isEqualTo("c:out");
-                      assertThat(tag.getAttributes()).singleElement()
-                        .extracting(Xml.Attribute::getKeyAsString, Xml.Attribute::getValueAsString)
-                        .containsExactly("value", "${foo}");
-                  }),
-                  text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
-                    c -> assertThat(c.getText()).isEqualTo("'; if (a < b) { go(")),
-                  expression -> assertThat(expression).isInstanceOfSatisfying(Xml.JspExpression.class,
-                    e -> assertThat(e.getContent()).isEqualTo(" n ")),
-                  text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
-                    c -> assertThat(c.getText()).isEqualTo("); }")));
+                assertThat(script.getContent()).singleElement()
+                  .isInstanceOfSatisfying(Xml.CharData.class, text -> assertThat(text.getText())
+                    .isEqualTo("var x = '<c:out value=\"${foo}\"/>'; if (a < b && ok?x<y:z) { go(<%= n %>); }"));
             })
           )
         );
