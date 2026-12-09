@@ -1625,6 +1625,53 @@ class ScalaTypeAttributionTest implements RewriteTest {
     }
 
     @Test
+    void extensionMethodTypeVariableShadowingClassTypeVariableIsItsOwnType() {
+        rewriteRun(
+          scala(
+            """
+            class Test[T] {
+              extension [A](a: A) def method[T](t: T): T = t
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType classT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Test")).getType()
+                  .getTypeParameters().getFirst();
+                JavaType methodT = declared(cu, "Test", "method").getReturnType();
+                JavaType parameterT = find(cu, J.VariableDeclarations.NamedVariable.class, v -> v.getSimpleName().equals("t"))
+                  .getVariableType().getType();
+
+                assertThat(methodT).isNotSameAs(classT);
+                assertThat(parameterT).isSameAs(methodT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void forwardReferenceToLocalMethodKeepsShadowingMethodTypeVariable() {
+        rewriteRun(
+          scala(
+            """
+            class Test {
+              def outer[T](t: T): T = {
+                def first = inner(1)
+                def inner[T](t: T): T = t
+                t
+              }
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType outerT = declared(cu, "Test", "outer").getReturnType();
+                JavaType innerT = find(cu, J.MethodDeclaration.class, m -> m.getSimpleName().equals("inner"))
+                  .getMethodType().getReturnType();
+
+                assertThat(innerT).isNotSameAs(outerT);
+            })
+          )
+        );
+    }
+
+    @Test
     void localClassTypeVariableShadowingMethodTypeVariableIsItsOwnType() {
         rewriteRun(
           scala(

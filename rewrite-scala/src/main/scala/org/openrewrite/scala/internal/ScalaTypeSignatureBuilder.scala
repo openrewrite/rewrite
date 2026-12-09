@@ -211,10 +211,7 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
 
   /** The signature of the method with the given parameter and result types, as instantiated at a call. */
   def methodSignature(sym: Symbols.Symbol, info: Type): String = {
-    info match {
-      case pt: PolyType => polyTypeOwners.put(pt, sym)
-      case _ =>
-    }
+    registerTypeParameterOwner(sym, info)
     val owner = classFqn(sym.owner)
     val name = if (sym.isConstructor) "<constructor>" else sym.name.toString
     val returnType = info.finalResultType match {
@@ -235,6 +232,18 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
     sb.append(",parameters=").append(paramTypes)
     sb.append("}")
     sb.toString()
+  }
+
+  /**
+   * Records the method as the owner of the type parameters its type binds, which an extension method declares in more
+   * than one clause. A type parameter described before its method is registered can't name its owner.
+   */
+  def registerTypeParameterOwner(sym: Symbols.Symbol, info: Type): Unit = info match {
+    case pt: PolyType =>
+      polyTypeOwners.put(pt, sym)
+      registerTypeParameterOwner(sym, pt.resultType)
+    case mt: MethodType => registerTypeParameterOwner(sym, mt.resultType)
+    case _ =>
   }
 
   /** The type of a parameter of the method as the JVM sees it: a repeated parameter is an array of a Java method, a `Seq` otherwise. */
