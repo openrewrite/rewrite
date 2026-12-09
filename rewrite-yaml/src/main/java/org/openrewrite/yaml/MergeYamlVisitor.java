@@ -253,14 +253,10 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
                     return null;
                 }
             }
-            if (shouldAutoFormat && it.getValue() instanceof Yaml.Scalar && hasLineBreak(((Yaml.Scalar) it.getValue()).getValue())) {
-                it = it.withValue(multilineScalarIndents.add((Yaml.Scalar) it.getValue(), true,
-                        calculateMultilineIndent(it, 0)));
-            }
             if (!shouldAutoFormat) {
                 return it;
             }
-            return alignToIndent(autoFormatMultiline(it, p, cursor), existingIndent);
+            return alignToIndent(autoFormatMultiline(addMultilineScalarIndents(it, 0), p, cursor), existingIndent);
         });
 
         // Merge existing and new entries together
@@ -476,8 +472,7 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
             if (!shouldAutoFormat) {
                 return entry;
             }
-            int firstKeyIndent = Math.max(lastLineIndent(entry.getPrefix()), 0) + 1 + incomingMapping.getPrefix().length();
-            return entry.withBlock(addMultilineScalarIndents(incomingMapping, firstKeyIndent));
+            return entry.withBlock(addMultilineScalarIndents(incomingMapping, firstKeyIndent(entry)));
         });
 
         List<Yaml.Sequence.Entry> entries = concatAll(
@@ -498,17 +493,34 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
         return s1.withEntries(keepInlineCommentOnItsLine(s1, entries));
     }
 
-    // An appended sequence entry skips mergeMapping, which is where multiline scalars get their indent
+    // Added entries are never merged key by key, which is where multiline scalars get their indent
     private Yaml.Mapping addMultilineScalarIndents(Yaml.Mapping mapping, int firstKeyIndent) {
-        return mapping.withEntries(map(mapping.getEntries(), it -> {
-            if (it.getValue() instanceof Yaml.Scalar && hasLineBreak(((Yaml.Scalar) it.getValue()).getValue())) {
-                return it.withValue(multilineScalarIndents.add((Yaml.Scalar) it.getValue(), true,
-                        calculateMultilineIndent(it, firstKeyIndent + it.getPrefix().length())));
-            } else if (it.getValue() instanceof Yaml.Mapping) {
-                return it.withValue(addMultilineScalarIndents((Yaml.Mapping) it.getValue(), 0));
-            }
-            return it;
-        }));
+        return mapping.withEntries(map(mapping.getEntries(), (i, it) ->
+                addMultilineScalarIndents(it, (i == 0 ? firstKeyIndent : 0) + it.getPrefix().length())));
+    }
+
+    private Yaml.Mapping.Entry addMultilineScalarIndents(Yaml.Mapping.Entry entry, int sameLineKeyIndent) {
+        Yaml.Block value = entry.getValue();
+        if (value instanceof Yaml.Scalar && hasLineBreak(((Yaml.Scalar) value).getValue())) {
+            return entry.withValue(multilineScalarIndents.add((Yaml.Scalar) value, true,
+                    calculateMultilineIndent(entry, sameLineKeyIndent)));
+        } else if (value instanceof Yaml.Mapping) {
+            return entry.withValue(addMultilineScalarIndents((Yaml.Mapping) value, 0));
+        } else if (value instanceof Yaml.Sequence) {
+            Yaml.Sequence sequence = (Yaml.Sequence) value;
+            return entry.withValue(sequence.withEntries(map(sequence.getEntries(), it ->
+                    it.getBlock() instanceof Yaml.Mapping ?
+                            it.withBlock(addMultilineScalarIndents((Yaml.Mapping) it.getBlock(), firstKeyIndent(it))) :
+                            it)));
+        }
+        return entry;
+    }
+
+    private static int firstKeyIndent(Yaml.Sequence.Entry entry) {
+        // After a block scalar the line break belongs to the scalar, so the prefix holds only the indent
+        String prefix = entry.getPrefix();
+        int dashColumn = prefix.length() - Math.max(prefix.lastIndexOf('\n'), prefix.lastIndexOf('\r')) - 1;
+        return dashColumn + 1 + entry.getBlock().getPrefix().length();
     }
 
     private static boolean containsScalar(Yaml.Sequence sequence, String value) {
