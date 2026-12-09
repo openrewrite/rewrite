@@ -655,13 +655,13 @@ public final class PnpmRelease {
     }
 
     /**
-     * getConfig takes the root alone ({@code ['.']}) for a pnpm-workspace.yaml without packages, but in 10.29.0 to
-     * 10.29.1 (1dbbffb6a, put back by 595cd414f) and 10.31.0 to 10.32.0 (pnpm/pnpm#10127, put back by
-     * pnpm/pnpm#10927) leaves the patterns unset, so that findPackages takes every package.json
-     * ({@code ['.', '**']}).
+     * getConfig takes the root alone ({@code ['.']}) for a pnpm-workspace.yaml without packages from 10.5.0
+     * (pnpm/pnpm#9121), but in 10.29.0 to 10.29.1 (1dbbffb6a, put back by 595cd414f) and 10.31.0 to 10.32.0
+     * (pnpm/pnpm#10127, put back by pnpm/pnpm#10927) leaves the patterns unset, as every release before 10.5.0 does,
+     * so that findPackages takes every package.json ({@code ['.', '**']}).
      */
     boolean takesEveryManifestOfAWorkspaceWithoutPackages() {
-        return !atLeast(11, 0, 0) && (atLeast(10, 29, 0) && !atLeast(10, 29, 2) ||
+        return !atLeast(11, 0, 0) && (!atLeast(10, 5, 0) || atLeast(10, 29, 0) && !atLeast(10, 29, 2) ||
                                      atLeast(10, 31, 0) && !atLeast(10, 32, 1));
     }
 
@@ -2677,6 +2677,64 @@ public final class PnpmRelease {
      */
     boolean derivesPeerDependenciesMetaFromThePeers() {
         return atLeast(8, 15, 2);
+    }
+
+    /**
+     * readWorkspaceManifest validates pnpm-workspace.yaml ({@code ERR_PNPM_INVALID_WORKSPACE_CONFIGURATION}): an object
+     * whose packages, if it has other keys, is an array of patterns, from 8.10.3 (pnpm/pnpm#7278); before,
+     * find-packages takes its packages as they are, findPackages' own patterns for none.
+     */
+    boolean validatesTheWorkspaceManifest() {
+        return atLeast(8, 10, 3);
+    }
+
+    /**
+     * A pnpm-workspace.yaml that loads as null ({@code ---}) passes readWorkspaceManifest from 8.10.5 (pnpm/pnpm#7310);
+     * in 8.10.3 and 8.10.4 it is no object ({@link #validatesTheWorkspaceManifest}).
+     */
+    boolean acceptsANullWorkspaceManifest() {
+        return atLeast(8, 10, 5);
+    }
+
+    /**
+     * referenceSatisfiesWantedSpec takes a locked reference for a specifier that is no range (a dist-tag, an npm:
+     * alias) where an importer records that specifier, from 8.8.0 (pnpm/pnpm#7054); before, such a dependency is
+     * resolved again.
+     */
+    boolean keepsALockedReferenceOfANonRangeSpecifier() {
+        return atLeast(8, 8, 0);
+    }
+
+    /**
+     * The overrides are the root manifest's {@code resolutions} with {@code pnpm.overrides} over them, from 8.9.0
+     * (pnpm/pnpm#7174); before, {@code pnpm.overrides ?? resolutions}.
+     */
+    boolean mergesResolutionsWithOverrides() {
+        return atLeast(8, 9, 0);
+    }
+
+    /**
+     * disallow-workspace-cycles fails an install of cyclic workspace projects, from 8.9.0 (pnpm/pnpm#7144); before,
+     * the setting is unknown and a cycle only warns.
+     */
+    boolean readsDisallowWorkspaceCycles() {
+        return atLeast(8, 9, 0);
+    }
+
+    /**
+     * The root manifest's {@code pnpm.supportedArchitectures} decides installability, from 8.10.0 (pnpm/pnpm#7214);
+     * before, the host's platform alone.
+     */
+    boolean readsSupportedArchitectures() {
+        return atLeast(8, 10, 0);
+    }
+
+    /**
+     * npm-resolver's resolution and a locked one carry no {@code registry}, from 8.10.1 (pnpm/pnpm#7262); before, a
+     * resolution without integrity, which the lock records as it is, keeps the package's registry.
+     */
+    boolean dropsTheRegistryFromResolutions() {
+        return atLeast(8, 10, 1);
     }
 
     /**

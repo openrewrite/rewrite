@@ -103,9 +103,10 @@ class Pnpm8Test {
 
     @Test
     void everySupportedReleaseIsRecordedOrAliasedToARecording() {
-        assertThat(pnpm8Releases()).containsExactly("8.11.0", "8.12.0", "8.12.1", "8.13.0", "8.13.1", "8.14.0",
-          "8.14.1", "8.14.2", "8.14.3", "8.15.0", "8.15.1", "8.15.2", "8.15.3", "8.15.4", "8.15.5", "8.15.6", "8.15.7",
-          "8.15.8", "8.15.9");
+        assertThat(pnpm8Releases()).containsExactly("8.7.0", "8.7.1", "8.7.2", "8.7.3", "8.7.4", "8.7.5", "8.7.6",
+          "8.8.0", "8.9.0", "8.9.1", "8.9.2", "8.10.0", "8.10.1", "8.10.2", "8.10.3", "8.10.4", "8.10.5", "8.11.0",
+          "8.12.0", "8.12.1", "8.13.0", "8.13.1", "8.14.0", "8.14.1", "8.14.2", "8.14.3", "8.15.0", "8.15.1", "8.15.2",
+          "8.15.3", "8.15.4", "8.15.5", "8.15.6", "8.15.7", "8.15.8", "8.15.9");
         for (Map.Entry<String, String> alias : RECORDED_AS.entrySet()) {
             assertThat(PnpmReleases.isProven(alias.getKey())).as(alias.getKey()).isTrue();
             assertThat(RECORDED_AS).as(alias.getValue()).doesNotContainKey(alias.getValue());
@@ -136,7 +137,7 @@ class Pnpm8Test {
         for (String version : pnpm8Releases().collect(Collectors.toList())) {
             assertThat(PnpmReleases.runs(version)).hasToString(version);
         }
-        assertThatThrownBy(() -> PnpmReleases.runs("8.10.5")).isInstanceOf(CannotKnow.class);
+        assertThatThrownBy(() -> PnpmReleases.runs("8.6.12")).isInstanceOf(CannotKnow.class);
         assertThatThrownBy(() -> PnpmReleases.runs("8.0.0")).isInstanceOf(CannotKnow.class);
     }
 
@@ -365,5 +366,87 @@ class Pnpm8Test {
     @ValueSource(strings = {"8.11.0", "8.13.0", "8.13.1", "8.15.0", "8.15.1", "8.15.2"})
     void bundledDependenciesSpellings(String version) {
         PnpmRecording.assertRecorded("pnpm8/bundled-spellings", version);
+    }
+
+    /**
+     * An empty pnpm-workspace.yaml beside a package.json in another directory, which every pnpm 8 release takes as a
+     * project: getConfig leaves the patterns unset, so findPackages takes every package.json.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.7.0", "8.10.2", "8.10.3", "8.10.5", "8.15.9"})
+    void anEmptyWorkspaceManifest(String version) {
+        PnpmRecording.assertRecorded("pnpm8/workspace-manifest-empty", version);
+    }
+
+    /**
+     * A pnpm-workspace.yaml that loads as null, which readWorkspaceManifest rejects as no object in 8.10.3 and
+     * 8.10.4 (pnpm/pnpm#7278, #7310); before, find-packages reads no packages from it.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.10.2", "8.10.3", "8.10.4", "8.10.5"})
+    void aNullWorkspaceManifest(String version) {
+        PnpmRecording.assertRecorded("pnpm8/workspace-manifest-null", version);
+    }
+
+    /**
+     * A pnpm-workspace.yaml whose packages is null, which pnpm rejects from 8.10.3 (pnpm/pnpm#7278); before,
+     * findPackages takes its own patterns.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.7.0", "8.10.2", "8.10.3", "8.15.9"})
+    void aWorkspaceManifestOfNullPackages(String version) {
+        PnpmRecording.assertRecorded("pnpm8/workspace-manifest-packages-null", version);
+    }
+
+    /**
+     * resolutions beside pnpm.overrides: from 8.9.0 (pnpm/pnpm#7174) the overrides are both, before pnpm.overrides
+     * alone.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.7.0", "8.8.0", "8.9.0", "8.15.9"})
+    void resolutionsBesideOverrides(String version) {
+        PnpmRecording.assertRecorded("pnpm8/resolutions-merged", version);
+    }
+
+    /**
+     * Cyclic workspace projects under disallow-workspace-cycles, a setting from 8.9.0 (pnpm/pnpm#7144); before, the
+     * cycle only warns.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.7.0", "8.8.0", "8.9.0", "8.15.9"})
+    void aWorkspaceCycle(String version) {
+        PnpmRecording.assertRecorded("pnpm8/workspace-cycle", version);
+    }
+
+    /**
+     * A dist-tag specifier locked at a version the tag no longer points at: from 8.8.0 (pnpm/pnpm#7054) the locked
+     * reference satisfies it; before, it is resolved again.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.7.0", "8.7.6", "8.8.0", "8.15.9"})
+    void aLockedDistTag(String version) {
+        PnpmRecording.assertRecorded("pnpm8/locked-dist-tag", version);
+    }
+
+    /**
+     * pnpm.supportedArchitectures leaving out the platform of an optional dependency whose own dependency has no
+     * matching version: from 8.10.0 (pnpm/pnpm#7214) the dependency is not installable, so the failure is
+     * swallowed; before, installability is the host's, which a platform the host does not report satisfies, as the
+     * recording's darwin host did.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.7.0", "8.9.2", "8.10.0", "8.15.9"})
+    void supportedArchitectures(String version) {
+        PnpmRecording.assertRecorded("pnpm8/supported-architectures", version);
+    }
+
+    /**
+     * A registry package whose metadata has no integrity: until 8.10.0 its resolution keeps the registry
+     * (pnpm/pnpm#7262).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.7.0", "8.10.0", "8.10.1", "8.15.9"})
+    void aResolutionWithoutIntegrity(String version) {
+        PnpmRecording.assertRecorded("pnpm8/no-integrity", version);
     }
 }
