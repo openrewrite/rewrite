@@ -306,7 +306,7 @@ public class PackageJsonHelper {
     }
 
     /**
-     * The overrides a package.json declares, as {@link NodeResolutionResult#getOverrides()} records them; empty when
+     * The overrides a package.json declares, as {@code NodeResolutionResult.getOverrides()} records them; empty when
      * it is no JSON object.
      */
     public static Map<String, Object> lockedOverrides(SourceFile packageJson) {
