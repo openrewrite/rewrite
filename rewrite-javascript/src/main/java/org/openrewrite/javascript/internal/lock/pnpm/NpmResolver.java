@@ -26,6 +26,7 @@ import org.openrewrite.javascript.semver.NodeSemver;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -172,6 +173,86 @@ final class NpmResolver {
         @Nullable String normalizedBareSpecifier;
         @Nullable String alias;
         ResolveDependencies.@Nullable PolicyViolation policyViolation;
+    }
+
+    /**
+     * The registry for {@code wantedDependency}, as {@link #resolveNpm} picks it.
+     */
+    String registryOf(ResolveDependencies.WantedDependency wantedDependency) {
+        String alias = wantedDependency.getAlias();
+        return alias != null && !alias.isEmpty() ?
+                PickRegistryForPackage.pickRegistryForPackage(registries, alias, wantedDependency.getBareSpecifier(),
+                        release) :
+                registries.get("default");
+    }
+
+    /**
+     * The registry's manifest of {@code name@version}, which stands in for the package.json of its tarball: pnpm 8
+     * reads a locked package's manifest from its tarball, resolving nothing
+     * ({@link PnpmRelease#resolvesALockedPackageFromTheRegistry}).
+     *
+     * @throws CannotKnow where the registry lists no such version
+     */
+    Map<String, @Nullable Object> versionManifest(String registryUrl, String name, String version) {
+        PickPackage.PickerOptions pickerOpts = PickPackage.PickerOptions.builder()
+                .ignoreMissingTimeField(ignoreMissingTimeField)
+                .release(release)
+                .build();
+        PickPackage.PickResult pickResult = PickPackage.pickPackage(metaCache, registry,
+                new PickPackageFromMeta.RegistryPackageSpec("version", name, version, null), pickerOpts, registryUrl,
+                false, fullMetadata);
+        if (pickResult.getPickedPackage() == null) {
+            throw new CannotKnow("the package.json of the tarball of " + name + "@" + version + ", a version the " +
+                                 "registry does not list");
+        }
+        return pickResult.getPickedPackage();
+    }
+
+    /**
+     * Whether the tarball of {@code name@version} has install scripts, as its registry manifest
+     * {@code versionManifest} tells: its preinstall, install or postinstall script, else the registry's
+     * {@code hasInstallScript}, which an abbreviated document of registry.npmjs.org (or a replica of it) leaves out for
+     * none, else the scripts of the full document. The stand-in for the tarball's package.json and files pnpm 8 reads
+     * ({@link PnpmRelease#writesRequiresBuild}); a binding.gyp or {@code .hooks/} no script names it misses.
+     *
+     * @throws CannotKnow where neither document tells
+     */
+    boolean hasInstallScripts(String registryUrl, String name, String version,
+                              Map<String, @Nullable Object> versionManifest) {
+        Object scripts = versionManifest.get("scripts");
+        if (scripts instanceof Map) {
+            return installScripts((Map<?, ?>) scripts);
+        }
+        if (versionManifest.containsKey("hasInstallScript")) {
+            return Js.truthy(versionManifest.get("hasInstallScript"));
+        }
+        if (NPM_REGISTRY_HOSTS.contains(registryHost(registryUrl))) {
+            return false;
+        }
+        String full = registry.packument(registryUrl, name, true);
+        Object meta = full == null ? null : Manifests.parseValue(full, registryUrl + name);
+        Object versions = meta instanceof Map ? ((Map<?, ?>) meta).get("versions") : null;
+        Object manifest = versions instanceof Map ? ((Map<?, ?>) versions).get(version) : null;
+        if (!(manifest instanceof Map)) {
+            throw new CannotKnow("whether the tarball of " + name + "@" + version + " has install scripts, which " +
+                                 "pnpm records as requiresBuild (its abbreviated document does not tell)");
+        }
+        Object fullScripts = ((Map<?, ?>) manifest).get("scripts");
+        return fullScripts instanceof Map && installScripts((Map<?, ?>) fullScripts);
+    }
+
+    // registry.npmjs.org and the replicas that serve its abbreviated documents as they are
+    private static final Set<String> NPM_REGISTRY_HOSTS = new LinkedHashSet<>(Arrays.asList(
+            "registry.npmjs.org", "registry.yarnpkg.com", "registry.npmmirror.com", "registry.npm.taobao.org"));
+
+    private static boolean installScripts(Map<?, ?> scripts) {
+        return Js.truthy(scripts.get("preinstall")) || Js.truthy(scripts.get("install")) ||
+               Js.truthy(scripts.get("postinstall"));
+    }
+
+    private static @Nullable String registryHost(String registryUrl) {
+        WhatwgUrl parsed = WhatwgUrl.tryParse(registryUrl);
+        return parsed == null ? null : parsed.getHostname();
     }
 
     @Nullable

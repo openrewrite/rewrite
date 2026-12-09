@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 
@@ -316,6 +317,16 @@ final class ReadPackageHook {
         return new ReadPackageHook(Collections.singletonList(createOptionalDependenciesRemover(toBeRemoved)));
     }
 
+    static ReadPackageHook of(UnaryOperator<Map<String, @Nullable Object>> hook) {
+        return new ReadPackageHook(Collections.singletonList((manifest, dir) -> hook.apply(manifest)));
+    }
+
+    ReadPackageHook then(UnaryOperator<Map<String, @Nullable Object>> hook) {
+        List<Hook> all = new ArrayList<>(hooks);
+        all.add((manifest, dir) -> hook.apply(manifest));
+        return new ReadPackageHook(all);
+    }
+
     /**
      * The hooks over a copy of the manifest ({@code clone(manifest)}), each over the one before's result.
      */
@@ -357,7 +368,7 @@ final class ReadPackageHook {
             return compatPackageExtensions();
         }
         String resource = release.usesCompatibilityDatabase203() ? "compat-db-2.0.3.json.gz" :
-                "compat-db-2.0.1.json.gz";
+                release.usesCompatibilityDatabase201() ? "compat-db-2.0.1.json.gz" : "compat-db-2.0.0-rc.22.json.gz";
         return olderCompatPackageExtensions.computeIfAbsent(resource, name -> {
             Map<String, @Nullable Object> extensions = new LinkedHashMap<>();
             for (Object entry : (List<Object>) Manifests.parseValue(readResource(name), name)) {

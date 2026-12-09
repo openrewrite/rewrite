@@ -28,6 +28,7 @@ import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.PeerDep
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.ResolvedPackage;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolvePeers.DependenciesGraphNode;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolvePeers.ProjectToResolve;
+import org.openrewrite.javascript.semver.NodeSemver;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -61,16 +62,20 @@ class PnpmReleaseTest {
 
     @Test
     void reproducesTheProvenReleases() {
-        assertThat(PnpmReleases.all()).startsWith("9.0.0").contains("11.2.2", "12.12.1");
+        assertThat(PnpmReleases.all()).startsWith("8.0.0").contains("11.2.2", "12.12.1");
         assertThat(PnpmReleases.runs(null)).isNull();
         assertThat(PnpmReleases.runs("11.0.6")).hasToString("11.0.6");
         assertThat(PnpmReleases.runs("11.5.1")).hasToString("11.5.1");
+        assertThat(PnpmReleases.runs("8.15.2")).hasToString("8.15.2");
+        assertThat(PnpmReleases.runs("8.15.9")).hasToString("8.15.9");
         assertThat(PnpmReleases.isProven("11.0.6 - 11.5.1")).isTrue();
+        assertThat(PnpmReleases.isProven("8.15.2 - 8.15.9")).isTrue();
+        assertThat(PnpmReleases.isProven("^8.15.0")).isFalse();
         assertThat(PnpmReleases.isProven("^11.0.6")).isFalse();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"11.0.2", "10.34.2", "12.0.0", "11.6.0-rc.0", "13.0.0"})
+    @ValueSource(strings = {"11.0.2", "10.34.2", "12.0.0", "11.6.0-rc.0", "13.0.0", "8.15.1", "8.0.0"})
     void aReleaseOutsideTheProvenOnesIsCannotKnow(String version) {
         assertThatThrownBy(() -> PnpmReleases.runs(version))
           .isInstanceOf(CannotKnow.class)
@@ -86,6 +91,87 @@ class PnpmReleaseTest {
           .isInstanceOf(CannotKnow.class)
           .hasMessageContaining("one of 11.2.2 || 11.5.1, where the releases from 11.5.0 install it otherwise");
         assertThatThrownBy(either::version).isInstanceOf(CannotKnow.class);
+    }
+
+    /**
+     * @pnpm/lockfile-file and @pnpm/constants of pnpm 8: the lockfile v6 until 9.0.0, {@code '6.1'} in 8.6.0 and
+     * 8.6.1 (pnpm/pnpm#6557, #6664), the settings from 8.6.0, lines never folded from 8.15.2.
+     */
+    @Test
+    void answersTheLockfileV6QuestionsByTheReleasesThatChangedThem() {
+        assertThat(release("8.15.9").writesALockfileV6()).isTrue();
+        assertThat(release("9.0.0").writesALockfileV6()).isFalse();
+        assertThat(release("8.5.1").writesLockfileVersion61()).isFalse();
+        assertThat(release("8.6.0").writesLockfileVersion61()).isTrue();
+        assertThat(release("8.6.1").writesLockfileVersion61()).isTrue();
+        assertThat(release("8.6.2").writesLockfileVersion61()).isFalse();
+        assertThat(release("8.6.1").takesALockfileV61AsUpToDate()).isFalse();
+        assertThat(release("8.6.2").takesALockfileV61AsUpToDate()).isTrue();
+        assertThat(release("8.5.1").revertsTheDepPathsOfALockfileV61()).isFalse();
+        assertThat(release("8.6.0").revertsTheDepPathsOfALockfileV61()).isTrue();
+        assertThat(release("8.5.1").writesTheLockfileSettings()).isFalse();
+        assertThat(release("8.6.0").writesTheLockfileSettings()).isTrue();
+        assertThat(release("8.15.1").neverWrapsLockfileLines()).isFalse();
+        assertThat(release("8.15.2").neverWrapsLockfileLines()).isTrue();
+        for (String version : new String[]{"8.0.0", "8.15.9", "9.0.0"}) {
+            boolean pnpm8 = version.startsWith("8.");
+            assertThat(release(version).writesASingleProjectLockWithoutImporters()).isEqualTo(pnpm8);
+            assertThat(release(version).writesTheDevField()).isEqualTo(pnpm8);
+            assertThat(release(version).writesRequiresBuild()).isEqualTo(pnpm8);
+            assertThat(release(version).writesBuiltDependencyListsToTheLock()).isEqualTo(pnpm8);
+            assertThat(release(version).readsALockfileV9()).isEqualTo(!pnpm8);
+            assertThat(release(version).dumpsBlankLinesUnderASnapshotsKey()).isEqualTo(!pnpm8);
+        }
+        assertThat(PnpmReleases.writes("8.15.9")).hasToString("8.15.9");
+        assertThat(PnpmReleases.installs("8.15.9")).hasToString("8.15.9");
+    }
+
+    /**
+     * @pnpm/core, @pnpm/resolve-dependencies and @pnpm/package-requester of pnpm 8: the lock's settings compared from
+     * 8.6.0 (pnpm/pnpm#6557), packageExtensions sorted before hashing from 8.6.10 (pnpm/pnpm#6839), and until 9.0.0
+     * no packageManager check (pnpm/pnpm#7635), no ignoredOptionalDependencies (pnpm/pnpm#7714), locked packages read
+     * from their tarballs (pnpm/pnpm#7715), previous dependencies kept (pnpm/pnpm#7662) and optional peers under
+     * dependencies (pnpm/pnpm#7918).
+     */
+    @Test
+    void answersThePnpm8LockSemanticsByTheReleasesThatChangedThem() {
+        assertThat(release("8.5.1").comparesTheLockfileSettings()).isFalse();
+        assertThat(release("8.6.0").comparesTheLockfileSettings()).isTrue();
+        assertThat(release("8.6.9").sortsPackageExtensionsBeforeHashing()).isFalse();
+        assertThat(release("8.6.10").sortsPackageExtensionsBeforeHashing()).isTrue();
+        for (String version : new String[]{"8.0.0", "8.15.9", "9.0.0"}) {
+            boolean pnpm8 = version.startsWith("8.");
+            assertThat(release(version).checksThePackageManagerField()).isEqualTo(!pnpm8);
+            assertThat(release(version).readsIgnoredOptionalDependencies()).isEqualTo(!pnpm8);
+            assertThat(release(version).resolvesALockedPackageFromTheRegistry()).isEqualTo(!pnpm8);
+            assertThat(release(version).keepsAPackagesPreviousDependencies()).isEqualTo(pnpm8);
+            assertThat(release(version).listsAResolvedOptionalPeerUnderOptionalDependencies()).isEqualTo(!pnpm8);
+        }
+    }
+
+    /**
+     * @pnpm/resolve-dependencies, @pnpm/config, @pnpm/hooks.read-package-hook and @pnpm/workspace.pkgs-graph of pnpm 8:
+     * until 9.0.0 flat peer suffixes (pnpm/pnpm#7606), peers hoisted only under auto-install-peers (pnpm/pnpm#7841),
+     * at their range (pnpm/pnpm#7812), never an optional one (pnpm/pnpm#7830), link-workspace-packages on
+     * (pnpm/pnpm#7485), peerDependencyRules patching the manifests (pnpm/pnpm#7758) and @yarnpkg/extensions
+     * 2.0.0-rc.22 (pnpm/pnpm#7460); peer edges in the projects graph from 8.15.6 (pnpm/pnpm#7821).
+     */
+    @Test
+    void answersThePnpm8PeersAndConfigByTheReleasesThatChangedThem() {
+        for (String version : new String[]{"8.15.2", "8.15.9", "9.0.0"}) {
+            boolean pnpm8 = version.startsWith("8.");
+            assertThat(release(version).nestsThePeersOfAPeerInTheSuffix()).isEqualTo(!pnpm8);
+            assertThat(release(version).hoistsPeersUnderDedupePeerDependents()).isEqualTo(!pnpm8);
+            assertThat(release(version).hoistsAMissingPeerAtAPreferredVersion()).isEqualTo(!pnpm8);
+            assertThat(release(version).tracksMissingOptionalPeers()).isEqualTo(!pnpm8);
+            assertThat(release(version).linksWorkspacePackagesByDefault()).isEqualTo(pnpm8);
+            assertThat(release(version).patchesPeerDependenciesByTheRules()).isEqualTo(pnpm8);
+            assertThat(release(version).usesCompatibilityDatabase201()).isEqualTo(!pnpm8);
+            assertThat(release(version).semver()).isEqualTo(NodeSemver.Release.V7_7_2);
+        }
+        assertThat(release("8.15.5").takesPeerDependenciesIntoTheProjectsGraph()).isFalse();
+        assertThat(release("8.15.6").takesPeerDependenciesIntoTheProjectsGraph()).isTrue();
+        assertThat(release("9.0.0").takesPeerDependenciesIntoTheProjectsGraph()).isTrue();
     }
 
     /**

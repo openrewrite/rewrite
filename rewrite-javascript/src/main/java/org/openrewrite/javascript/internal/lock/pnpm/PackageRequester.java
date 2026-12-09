@@ -22,14 +22,17 @@ import org.openrewrite.javascript.internal.lock.Host;
 import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.RootRelativePath;
 import org.openrewrite.javascript.internal.lock.WhatwgUrl;
+import org.openrewrite.javascript.semver.NodeSemver;
 
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -132,6 +135,12 @@ final class PackageRequester {
          */
         private @Nullable CannotKnow unknownManifest;
 
+        /**
+         * pnpm 8's read of the fetched tarball for install scripts, which the lock records as requiresBuild
+         * ({@link PnpmRelease#writesRequiresBuild}): the registry's manifest of the version stands in for it.
+         */
+        private @Nullable Supplier<Boolean> hasInstallScripts;
+
         PackageResponse(NpmResolver.ResolveResult result, boolean isLocal, @Nullable Boolean isInstallable,
                         @Nullable Map<String, @Nullable Object> manifest, boolean updated) {
             this.id = result.id;
@@ -168,6 +177,10 @@ final class PackageRequester {
             selectors.put(currentPkg.getVersion(), PreferredVersions.Selector.of("version"));
             own.put(currentPkg.getName(), selectors);
             preferredVersions = PreferredVersions.ByName.of(own);
+        }
+        if (resolution != null && options.update == null && pkgId != null && !pkgId.startsWith("file:") &&
+            !wantedDependency.isOptional() && !npmResolver.getRelease().resolvesALockedPackageFromTheRegistry()) {
+            return lockedPackage(wantedDependency, currentPkg);
         }
         boolean withCurrent = pkgId != null && resolution != null;
         NpmResolver.ResolveResult resolveResult = resolve(wantedDependency, options, preferredVersions,
@@ -230,7 +243,73 @@ final class PackageRequester {
                 wantedDependency.isOptional());
         PackageResponse response = new PackageResponse(resolveResult, false, isInstallable, manifest, updated);
         response.unknownManifest = unknown;
+        if (npmResolver.getRelease().writesRequiresBuild()) {
+            response.hasInstallScripts = hasInstallScripts(wantedDependency, resolveResult);
+        }
         return response;
+    }
+
+    // resolveAndFetch of pnpm 8 for a locked package it does not update, which it does not resolve: the locked id
+    // and resolution, the manifest of the tarball it fetches, which the registry's manifest of the version stands in
+    // for, and no installability, which only a resolved manifest is checked for
+    // (PnpmRelease#resolvesALockedPackageFromTheRegistry)
+    private PackageResponse lockedPackage(ResolveDependencies.WantedDependency wantedDependency,
+                                          ResolveDependencies.InfoFromLockfile currentPkg) {
+        if (currentPkg.getName() == null || currentPkg.getVersion() == null) {
+            throw new CannotKnow("the tarball of " + currentPkg.getPkgId() + ", whose name and version the lock " +
+                                 "does not tell");
+        }
+        String registryUrl = npmResolver.registryOf(wantedDependency);
+        String name = currentPkg.getName();
+        String version = currentPkg.getVersion();
+        Map<String, @Nullable Object> versionManifest = npmResolver.versionManifest(registryUrl, name, version);
+        NpmResolver.ResolveResult locked = new NpmResolver.ResolveResult();
+        locked.id = currentPkg.getPkgId();
+        locked.resolution = new LinkedHashMap<>(currentPkg.getResolution());
+        locked.resolvedVia = null;
+        PackageResponse response = new PackageResponse(locked, false, null,
+                normalizeBundledManifest(versionManifest), false);
+        if (npmResolver.getRelease().writesRequiresBuild()) {
+            response.hasInstallScripts = () -> npmResolver.hasInstallScripts(registryUrl, name, version,
+                    versionManifest);
+        }
+        return response;
+    }
+
+    private static final List<String> BUNDLED_MANIFEST_FIELDS = Arrays.asList("bin", "bundledDependencies",
+            "bundleDependencies", "dependencies", "directories", "engines", "name", "optionalDependencies", "os",
+            "peerDependencies", "peerDependenciesMeta", "scripts", "version");
+
+    // package-requester's normalizeBundledManifest (pnpm 8.15.9): the fields pnpm reads of a tarball's package.json
+    private Map<String, @Nullable Object> normalizeBundledManifest(Map<String, @Nullable Object> manifest) {
+        Map<String, @Nullable Object> picked = new LinkedHashMap<>();
+        for (String field : BUNDLED_MANIFEST_FIELDS) {
+            if (manifest.containsKey(field)) {
+                picked.put(field, manifest.get(field));
+            }
+        }
+        Object version = manifest.get("version");
+        String raw = version == null || version == Js.UNDEFINED ? "0.0.0" : Js.string(version);
+        String clean = npmResolver.getRelease().underSemver(semver -> NodeSemver.clean(raw,
+                NodeSemver.Options.LOOSE.release(semver)));
+        picked.put("version", clean != null ? clean : version);
+        return picked;
+    }
+
+    // what the fetched tarball tells pnpm 8 of its install scripts, a registry package's manifest standing in for it
+    private @Nullable Supplier<Boolean> hasInstallScripts(ResolveDependencies.WantedDependency wantedDependency,
+                                                          NpmResolver.ResolveResult resolveResult) {
+        Map<String, @Nullable Object> manifest = resolveResult.manifest;
+        if (!"npm-registry".equals(resolveResult.resolvedVia) || manifest == null) {
+            return () -> {
+                throw new CannotKnow("whether the tarball of " + resolveResult.id + " has install scripts, which " +
+                                     "pnpm records as requiresBuild");
+            };
+        }
+        String registryUrl = npmResolver.registryOf(wantedDependency);
+        String name = Js.string(manifest.get("name"));
+        String version = Js.string(manifest.get("version"));
+        return () -> npmResolver.hasInstallScripts(registryUrl, name, version, manifest);
     }
 
     // what fetching the package would read: the directory's package.json, else the lock's own record of a package

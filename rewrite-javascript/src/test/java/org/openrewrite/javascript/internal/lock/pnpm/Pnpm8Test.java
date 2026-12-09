@@ -1,0 +1,338 @@
+/*
+ * Copyright 2026 the original author or authors.
+ * <p>
+ * Licensed under the Moderne Source Available License (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://docs.moderne.io/licensing/moderne-source-available-license
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.openrewrite.javascript.internal.lock.pnpm;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.javascript.internal.LockFileRegeneration.Kind;
+import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
+import org.openrewrite.javascript.internal.lock.CannotKnow;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * What real pnpm 8 releases wrote over projects recorded against a stub registry
+ * ({@code src/test/resources/pnpm/pnpm8/<name>/}): the lock-level settings and the package fields pnpm 8 records,
+ * its peers, its config defaults and readPackage hook. A release of {@link PnpmReleases#PROVEN} without recordings
+ * of its own is replayed by a recorded one it answers every question of {@link PnpmRelease} as.
+ */
+class Pnpm8Test {
+
+    private static final Map<String, String> RECORDED_AS = Map.ofEntries(
+      // v8.15.2..v8.15.3: autoInstallPeersFromHighestMatch in @pnpm/core only, no setting (#7654), the ip
+      // dependency removed, overrides of pnpm's own package.json
+      Map.entry("8.15.3", "8.15.2"),
+      // v8.15.4..v8.15.5: the Node version of a headless install (#7801), the peer issues the reporter renders by
+      // peerDependencyRules (the patched manifests leave none of them), runNpm's COREPACK_ENABLE_STRICT (#7747),
+      // licenses; v8.15.3..v8.15.4's side-effects cache, store index and tar unpacking (#7705, #7708, #7694, #7677),
+      // and a dependencies field a pnpmfile removes (#7704, pnpmfiles refused)
+      Map.entry("8.15.4", "8.15.5"),
+      // v8.15.6..v8.15.9: dlx (#7916, reverted), config get on arrays (#7917), the not built dependencies listed,
+      // publish tags (#7862), tar, script-shell (#7945), bin scripts written in a race (#8126), the repository's own
+      // lock (semver 7.6.2 and braces 3.0.3 of third-party packages, alike for the lock)
+      Map.entry("8.15.7", "8.15.9"), Map.entry("8.15.8", "8.15.9")
+    );
+
+    static Stream<String> pnpm8Releases() {
+        return PnpmReleases.all().stream().filter(r -> r.startsWith("8.") && PnpmReleases.isProven(r));
+    }
+
+    private static String recorded(String version) {
+        return RECORDED_AS.getOrDefault(version, version);
+    }
+
+    private static Path recordings() {
+        try {
+            return Paths.get(Objects.requireNonNull(Pnpm8Test.class.getResource("/pnpm/pnpm8")).toURI());
+        } catch (URISyntaxException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static List<String> recordingsOf(String version) {
+        try (Stream<Path> dirs = Files.list(recordings())) {
+            return dirs.filter(dir -> Files.isRegularFile(dir.resolve("outcomes/" + version + ".yaml")) ||
+                                      Files.isRegularFile(dir.resolve("outcomes/" + version + ".err")))
+              .map(dir -> "pnpm8/" + dir.getFileName())
+              .sorted()
+              .collect(Collectors.toList());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    static Stream<Arguments> recordingsAsAnAlias() {
+        List<Arguments> out = new ArrayList<>();
+        for (Map.Entry<String, String> alias : RECORDED_AS.entrySet()) {
+            for (String recording : recordingsOf(alias.getValue())) {
+                out.add(Arguments.of(alias.getKey(), recording));
+            }
+        }
+        return out.stream();
+    }
+
+    @Test
+    void everySupportedReleaseIsRecordedOrAliasedToARecording() {
+        assertThat(pnpm8Releases()).containsExactly("8.15.2", "8.15.3", "8.15.4", "8.15.5", "8.15.6", "8.15.7",
+          "8.15.8", "8.15.9");
+        for (Map.Entry<String, String> alias : RECORDED_AS.entrySet()) {
+            assertThat(PnpmReleases.isProven(alias.getKey())).as(alias.getKey()).isTrue();
+            assertThat(RECORDED_AS).as(alias.getValue()).doesNotContainKey(alias.getValue());
+        }
+        for (String version : pnpm8Releases().collect(Collectors.toList())) {
+            if (RECORDED_AS.containsKey(version)) {
+                assertThat(recordingsOf(version)).as(version).isEmpty();
+            } else {
+                assertThat(recordingsOf(version)).as(version).isNotEmpty();
+            }
+        }
+    }
+
+    @Test
+    void anAliasAnswersEveryQuestionAsItsRecording() {
+        assertThat(Pnpm10Test.questionsTellingApart("8.15.5", "8.15.6"))
+          .containsExactly("takesPeerDependenciesIntoTheProjectsGraph");
+        assertThat(Pnpm10Test.questionsTellingApart("8.15.2", "8.15.5")).isEmpty();
+        assertThat(Pnpm10Test.questionsTellingApart("8.15.6", "8.15.9")).isEmpty();
+        for (Map.Entry<String, String> alias : RECORDED_AS.entrySet()) {
+            assertThat(Pnpm10Test.questionsTellingApart(alias.getKey(), alias.getValue())).as(alias.getKey())
+              .isEmpty();
+        }
+    }
+
+    @Test
+    void supportsOnlyTheProvenPnpm8Releases() {
+        for (String version : pnpm8Releases().collect(Collectors.toList())) {
+            assertThat(PnpmReleases.runs(version)).hasToString(version);
+        }
+        assertThatThrownBy(() -> PnpmReleases.runs("8.15.1")).isInstanceOf(CannotKnow.class);
+        assertThatThrownBy(() -> PnpmReleases.runs("8.0.0")).isInstanceOf(CannotKnow.class);
+    }
+
+    @ParameterizedTest
+    @MethodSource("recordingsAsAnAlias")
+    void aRecordingReplayedAsAnAlias(String version, String recording) {
+        PnpmRecording recorded = PnpmRecording.of(recording);
+        Result result = recorded.regenerate(version);
+        String lock = recorded.lock(recorded(version));
+        if (lock != null) {
+            assertThat(result.isSuccess()).as(result.getErrorMessage()).isTrue();
+            assertThat(result.getLockFileContent()).isEqualTo(lock);
+            return;
+        }
+        assertThat(result.getFailure()).as(result.getLockFileContent()).isNotNull();
+        assertThat(result.getFailure().getKind()).isNotEqualTo(Kind.CANNOT_KNOW);
+        String error = recorded.error(recorded(version));
+        if (error != null) {
+            assertThat(result.getFailure().getDetail()).contains(error);
+        }
+    }
+
+    /**
+     * A lock whose settings.autoInstallPeers the config no longer matches: from 8.6.0 (pnpm/pnpm#6557) an outdated
+     * setting, resolved in full, which installs the missing peer; before, the lock is up to date, written as it was.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.5.1", "8.6.2", "8.15.9"})
+    void aLockOfAnotherAutoInstallPeers(String version) {
+        PnpmRecording.assertRecorded("pnpm8/settings-compared", version);
+    }
+
+    /**
+     * packageExtensions whose keys are not sorted: their checksum is the md5 of the JSON as it is before 8.6.10, of
+     * the deep-sorted JSON from 8.6.10 (pnpm/pnpm#6839).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.6.9", "8.6.10", "8.15.9"})
+    void aPackageExtensionsChecksum(String version) {
+        PnpmRecording.assertRecorded("pnpm8/package-extensions-unsorted", version);
+    }
+
+    /**
+     * A locked package the registry deprecated after the lock was written: pnpm 8 resolves no locked package and
+     * reads its manifest from the tarball, which has no deprecated, so the lock keeps none.
+     */
+    @Test
+    void aLockedPackageDeprecatedSince() {
+        PnpmRecording.assertRecorded("pnpm8/locked-deprecated", "8.15.9");
+    }
+
+    /**
+     * A locked package whose engines the running Node does not satisfy, under engine-strict: pnpm 8 checks no locked
+     * package it does not resolve.
+     */
+    @Test
+    void aLockedPackageOfAnotherEngine() {
+        PnpmRecording.assertRecorded("pnpm8/locked-engines", "8.15.9");
+    }
+
+    /**
+     * A package whose dependency a removed packageExtensions gave it: pnpm 8 keeps the dependencies its previous
+     * snapshot records (pnpm/pnpm#7662), and the package they name.
+     */
+    @Test
+    void aPackagesPreviousDependencies() {
+        PnpmRecording.assertRecorded("pnpm8/previous-dependencies", "8.15.9");
+    }
+
+    /**
+     * Packages with install scripts under onlyBuiltDependencies: pnpm 8 records the list and requiresBuild of the
+     * packages it allows to build, an optional one whatever its scripts, until 9.0.0 (pnpm/pnpm#7710).
+     */
+    @Test
+    void onlyBuiltDependencies() {
+        PnpmRecording.assertRecorded("pnpm8/only-built", "8.15.9");
+    }
+
+    /**
+     * The same packages under neverBuiltDependencies, which leaves out of requiresBuild the packages it names.
+     */
+    @Test
+    void neverBuiltDependencies() {
+        PnpmRecording.assertRecorded("pnpm8/never-built", "8.15.9");
+    }
+
+    /**
+     * An empty onlyBuiltDependencies, which pnpm 8 records as it is and lets no package build.
+     */
+    @Test
+    void anEmptyOnlyBuiltDependencies() {
+        PnpmRecording.assertRecorded("pnpm8/no-built-lists", "8.15.9");
+    }
+
+    /**
+     * A neverBuiltDependencies other than the lock's: an outdated setting, whose packages lose and gain requiresBuild.
+     */
+    @Test
+    void aChangedNeverBuiltDependencies() {
+        PnpmRecording.assertRecorded("pnpm8/built-list-changed", "8.15.9");
+    }
+
+    /**
+     * ignoredOptionalDependencies, which pnpm reads from 9.0.0 (pnpm/pnpm#7714): pnpm 8 never reads it, keeping the
+     * optional dependency and writing no list to the lock.
+     */
+    @Test
+    void ignoredOptionalDependencies() {
+        PnpmRecording.assertRecorded("pnpm8/ignored-optional", "8.15.9");
+    }
+
+    /**
+     * A peer that has peers of its own: pnpm 8 suffixes each package with its peers' names and versions, flat, until
+     * 9.0.0 nests the peer's own suffix (pnpm/pnpm#7606).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.15.2", "8.15.9"})
+    void aPeerSuffixIsFlat(String version) {
+        PnpmRecording.assertRecorded("pnpm8/peer-suffix-flat", version);
+    }
+
+    /**
+     * A missing peer another package provides, under auto-install-peers=false: pnpm 8 hoists no peer without
+     * auto-install-peers, where 9.0.0 does under dedupe-peer-dependents (pnpm/pnpm#7841).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.15.2", "8.15.9"})
+    void aMissingPeerWithoutAutoInstallPeers(String version) {
+        PnpmRecording.assertRecorded("pnpm8/peer-not-hoisted-without-auto-install-peers", version);
+    }
+
+    /**
+     * A missing peer whose range a higher version in the graph does not satisfy: pnpm 8 hoists the peer at its range,
+     * where 9.0.0 takes the highest version present (pnpm/pnpm#7812).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.15.2", "8.15.9"})
+    void aMissingPeerHoistedAtItsRange(String version) {
+        PnpmRecording.assertRecorded("pnpm8/peer-hoisted-at-its-range", version);
+    }
+
+    /**
+     * A missing optional peer another package provides: pnpm 8 neither tracks nor hoists an optional peer
+     * (pnpm/pnpm#7830, #7837).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.15.2", "8.15.9"})
+    void aMissingOptionalPeer(String version) {
+        PnpmRecording.assertRecorded("pnpm8/optional-peer-not-hoisted", version);
+    }
+
+    /**
+     * A workspace project's range another project satisfies: link-workspace-packages defaults to true in pnpm 8,
+     * which links it (pnpm/pnpm#7485).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.15.2", "8.15.9"})
+    void aWorkspaceProjectLinkedByDefault(String version) {
+        PnpmRecording.assertRecorded("pnpm8/workspace-linked-by-default", version);
+    }
+
+    /**
+     * allowedVersions, ignoreMissing and allowAny, which in pnpm 8 rewrite the peers of the manifests pnpm reads, and
+     * so the lock, until 9.0.0 (pnpm/pnpm#7758).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.15.2", "8.15.9"})
+    void peerDependencyRules(String version) {
+        PnpmRecording.assertRecorded("pnpm8/peer-dependency-rules", version);
+    }
+
+    /**
+     * allowedVersions of a parent's range, which widens the peer of that parent only.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.15.2", "8.15.9"})
+    void peerDependencyRulesOfAParent(String version) {
+        PnpmRecording.assertRecorded("pnpm8/peer-dependency-rules-by-parent", version);
+    }
+
+    /**
+     * connect-mongo 5.0.0, which @yarnpkg/extensions 2.0.0-rc.22, pnpm 8's, gives a peer on express-session, where
+     * 2.0.1, 9.0.0's, gives it only below 5.0.0.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.15.2", "8.15.9"})
+    void aCompatibilityDatabaseEntry(String version) {
+        PnpmRecording.assertRecorded("pnpm8/compat-db-connect-mongo", version);
+    }
+
+    /**
+     * Workspace projects only a peer makes cyclic, under disallow-workspace-cycles: the projects graph has peer edges
+     * from 8.15.6 (pnpm/pnpm#7821), which fails on the cycle; before, pnpm installs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.15.5", "8.15.6"})
+    void aWorkspaceCycleOfAPeer(String version) {
+        PnpmRecording.assertRecorded("pnpm8/workspace-peer-cycle", version);
+    }
+}

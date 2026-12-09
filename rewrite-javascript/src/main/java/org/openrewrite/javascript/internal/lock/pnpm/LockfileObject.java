@@ -33,6 +33,38 @@ final class LockfileObject {
     static final String LOCKFILE_VERSION = "9.0";
     static final String LOCKFILE_MAJOR_VERSION = "9";
 
+    static final String LOCKFILE_VERSION_V6 = "6.0";
+    static final String LOCKFILE_MAJOR_VERSION_V6 = "6";
+
+    /**
+     * The lockfileVersion {@code release} writes: LOCKFILE_VERSION, or pnpm 8's LOCKFILE_VERSION_V6
+     * ({@link PnpmRelease#writesALockfileV6}, {@link PnpmRelease#writesLockfileVersion61}).
+     */
+    static String lockfileVersion(PnpmRelease release) {
+        if (!release.writesALockfileV6()) {
+            return LOCKFILE_VERSION;
+        }
+        return release.writesLockfileVersion61() ? "6.1" : LOCKFILE_VERSION_V6;
+    }
+
+    /**
+     * The major of a lock {@code release} resolves over without resolving in full.
+     */
+    static String lockfileMajorVersion(PnpmRelease release) {
+        return release.writesALockfileV6() ? LOCKFILE_MAJOR_VERSION_V6 : LOCKFILE_MAJOR_VERSION;
+    }
+
+    /**
+     * Whether {@code release} takes a lock of {@code lockfileVersion} as one it may leave as it is: pnpm 8 takes
+     * its LOCKFILE_VERSION_V6, and {@code '6.1'} from 8.6.2 ({@link PnpmRelease#takesALockfileV61AsUpToDate}).
+     */
+    static boolean isUpToDateLockfileVersion(@Nullable Object lockfileVersion, PnpmRelease release) {
+        if (lockfileVersion(release).equals(lockfileVersion)) {
+            return true;
+        }
+        return release.writesALockfileV6() && "6.1".equals(lockfileVersion) && release.takesALockfileV61AsUpToDate();
+    }
+
     private Map<String, ProjectSnapshot> importers = new LinkedHashMap<>();
 
     private @Nullable Map<String, PackageSnapshot> packages;

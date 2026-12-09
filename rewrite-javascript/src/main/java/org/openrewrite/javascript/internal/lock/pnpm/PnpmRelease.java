@@ -696,6 +696,15 @@ public final class PnpmRelease {
         return atLeast(10, 0, 0);
     }
 
+    /**
+     * pnpm 9.0.0 bundles @yarnpkg/extensions 2.0.1 (pnpm/pnpm#7460), which narrows babel-preset-react-app's and
+     * connect-mongo's selectors and adds the peers of vite-plugin-vuetify and webpack-plugin-vuetify; pnpm 8 bundles
+     * 2.0.0-rc.22.
+     */
+    boolean usesCompatibilityDatabase201() {
+        return atLeast(9, 0, 0);
+    }
+
     // @pnpm/lockfile.utils src/toLockfileResolution.ts and pkgSnapshotToResolution.ts, @pnpm/lockfile.fs
     // src/lockfileFormatConverters.ts
 
@@ -2409,6 +2418,239 @@ public final class PnpmRelease {
         return atLeast(11, 5, 1);
     }
 
+    // the lockfile v6 of pnpm 8 (@pnpm/lockfile-file, LockfileReader, LockfileWriter, LockfileFormatConverters)
+
+    /**
+     * pnpm 8 reads and writes the lockfile v6 (lockfileVersion {@code '6.0'}, one packages map keyed
+     * {@code /name@version(peers)}, alias refs {@code /name@version}), until 9.0.0, which writes the lockfile v9
+     * (pnpm/pnpm#7470, #7700, #7752, #7861).
+     */
+    boolean writesALockfileV6() {
+        return !atLeast(9, 0, 0);
+    }
+
+    /**
+     * LOCKFILE_VERSION_V6 of @pnpm/constants is {@code '6.1'} from 8.6.0 (pnpm/pnpm#6557) and {@code '6.0'} again from
+     * 8.6.2 (pnpm/pnpm#6664), so the releases between write lockfileVersion {@code '6.1'}.
+     */
+    boolean writesLockfileVersion61() {
+        return atLeast(8, 6, 0) && !atLeast(8, 6, 2);
+    }
+
+    /**
+     * The up-to-date check of @pnpm/core takes a {@code '6.1'} lock as up to date beside LOCKFILE_VERSION_V6 from
+     * 8.6.2 (pnpm/pnpm#6664); before, only LOCKFILE_VERSION_V6 (and 5.4) is, {@code '6.1'} from 8.6.0 and
+     * {@code '6.0'} before.
+     */
+    boolean takesALockfileV61AsUpToDate() {
+        return atLeast(8, 6, 2);
+    }
+
+    /**
+     * revertFromInlineSpecifiersFormat turns the dep paths of any {@code 6.x} lock to pnpm 8's own from 8.6.0
+     * (pnpm/pnpm#6557); before, only those of a lock whose version is the number 6, so a {@code '6.1'} lock keeps
+     * its lockfile v6 keys and refs and matches nothing of the resolution.
+     */
+    boolean revertsTheDepPathsOfALockfileV61() {
+        return atLeast(8, 6, 0);
+    }
+
+    /**
+     * normalizeLockfile of @pnpm/lockfile-file writes the lock of a project outside a workspace with its importer's
+     * fields at the root and no importers, unless forceSharedFormat, until 9.0.0, which always writes importers
+     * (pnpm/pnpm#7696).
+     */
+    boolean writesASingleProjectLockWithoutImporters() {
+        return !atLeast(9, 0, 0);
+    }
+
+    /**
+     * pnpm writes the lock's settings (autoInstallPeers, excludeLinksFromLockfile) from 8.6.0, whose sortLockfileKeys
+     * sorts them second (pnpm/pnpm#6557); before, the lock has none, and sortLockfileKeys has no priority for them.
+     */
+    boolean writesTheLockfileSettings() {
+        return atLeast(8, 6, 0);
+    }
+
+    /**
+     * writeWantedLockfile dumps the lock with js-yaml's {@code lineWidth: -1}, never folding a line, from 8.15.2
+     * (pnpm/pnpm 738d443d2, as 9.0.0); before, with {@code lineWidth: 1000}, so a block scalar wider than that less
+     * its indent is written folded ({@code >-}).
+     */
+    boolean neverWrapsLockfileLines() {
+        return atLeast(8, 15, 2);
+    }
+
+    /**
+     * updateLockfile and prune-lockfile write a package's {@code dev} ({@code true} for a package only dev
+     * dependencies reach, {@code false} for one only prod ones do) until 9.0.0 (pnpm/pnpm#7808).
+     */
+    boolean writesTheDevField() {
+        return !atLeast(9, 0, 0);
+    }
+
+    /**
+     * The lock records a package's {@code requiresBuild} (and a git-hosted package's {@code prepare}) until 9.0.0
+     * (pnpm/pnpm#7710).
+     */
+    boolean writesRequiresBuild() {
+        return !atLeast(9, 0, 0);
+    }
+
+    /**
+     * The lock records the neverBuiltDependencies and onlyBuiltDependencies settings at its root, sorted, and
+     * resolves in full when they change, until 9.0.0 (pnpm/pnpm#7710).
+     */
+    boolean writesBuiltDependencyListsToTheLock() {
+        return !atLeast(9, 0, 0);
+    }
+
+    /**
+     * pnpm reads a lockfile v9 from 9.0.0; before, its major is no wanted version ({@code 5.4} and
+     * LOCKFILE_VERSION_V6), so readWantedLockfile throws LockfileBreakingChangeError, which readLockfiles warns about
+     * as a broken lock and resolves without it.
+     */
+    boolean readsALockfileV9() {
+        return atLeast(9, 0, 0);
+    }
+
+    /**
+     * @zkochan/js-yaml writes a blank line between the pairs of a mapping keyed {@code snapshots} from 0.0.7, which
+     * pnpm bundles from 9.0.0; 0.0.6 writes one only under {@code packages}, {@code importers} and the top level.
+     */
+    boolean dumpsBlankLinesUnderASnapshotsKey() {
+        return atLeast(9, 0, 0);
+    }
+
+    // pnpm 8's lock-level settings and package fields (@pnpm/core src/install/index.ts, @pnpm/resolve-dependencies
+    // src/updateLockfile.ts, @pnpm/prune-lockfile)
+
+    /**
+     * getOutdatedLockfileSetting compares the lock's settings.autoInstallPeers and settings.excludeLinksFromLockfile
+     * with the config from 8.6.0 (pnpm/pnpm#6557); before, only overrides, the built-dependency lists,
+     * packageExtensionsChecksum and patchedDependencies, so a changed setting resolves nothing anew.
+     */
+    boolean comparesTheLockfileSettings() {
+        return atLeast(8, 6, 0);
+    }
+
+    /**
+     * createObjectChecksum hashes the JSON of packageExtensions with its keys sorted deeply from 8.6.10
+     * (pnpm/pnpm#6839); before, the JSON as the manifest orders it.
+     */
+    boolean sortsPackageExtensionsBeforeHashing() {
+        return atLeast(8, 6, 10);
+    }
+
+    /**
+     * cli-utils' packageIsInstallable checks the root's packageManager against the running pnpm from 9.0.0
+     * (pnpm/pnpm#7635, #7734, #7853); pnpm 8 never reads the field, so the release that runs installs whatever it
+     * names, with no ERR_PNPM_BAD_PM_VERSION or ERR_PNPM_OTHER_PM_EXPECTED.
+     */
+    boolean checksThePackageManagerField() {
+        return atLeast(9, 0, 0);
+    }
+
+    /**
+     * pnpm reads pnpm.ignoredOptionalDependencies, leaving those optional dependencies out of every manifest and
+     * recording the list in the lock, from 9.0.0 (pnpm/pnpm#7714); pnpm 8 ignores the setting.
+     */
+    boolean readsIgnoredOptionalDependencies() {
+        return atLeast(9, 0, 0);
+    }
+
+    /**
+     * A locked package the install does not update is resolved from the registry at its locked version, under
+     * --lockfile-only fetching no tarball, from 9.0.0 (pnpm/pnpm#7715); before, package-requester skips the resolution
+     * of such a package unless it is optional, keeping its locked id and resolution, and reads its manifest from the
+     * tarball it fetches: no deprecated, cpu or libc, and no installability check.
+     */
+    boolean resolvesALockedPackageFromTheRegistry() {
+        return atLeast(9, 0, 0);
+    }
+
+    /**
+     * updateLockfile keeps the dependencies and optionalDependencies a package's previous snapshot records under its
+     * new ones (ramda's mergeRight) until 9.0.0 (pnpm/pnpm#7662), so an alias the package no longer resolves stays,
+     * with the package it names.
+     */
+    boolean keepsAPackagesPreviousDependencies() {
+        return !atLeast(9, 0, 0);
+    }
+
+    /**
+     * updateLockfile lists a package's resolved optional peer under its snapshot's optionalDependencies from 9.0.0
+     * (pnpm/pnpm#7918); before, only the children its manifest names as optionalDependencies go there, an optional
+     * peer under dependencies.
+     */
+    boolean listsAResolvedOptionalPeerUnderOptionalDependencies() {
+        return atLeast(9, 0, 0);
+    }
+
+    // pnpm 8's peers (@pnpm/resolve-dependencies src/resolvePeers.ts, src/resolveDependencies.ts)
+
+    /**
+     * resolvePeersOfNode suffixes a package's path with each peer's dependency path, the peers of a peer nested in it,
+     * from 9.0.0 (pnpm/pnpm#7606, #7648); before, createPeersFolderSuffix takes each peer's name and version, so a
+     * suffix is flat and no path waits on another's.
+     */
+    boolean nestsThePeersOfAPeerInTheSuffix() {
+        return atLeast(9, 0, 0);
+    }
+
+    /**
+     * resolveDependencies tracks and hoists missing peers under dedupe-peer-dependents too (hoistPeers) from 9.0.0
+     * (pnpm/pnpm#7841); before, only under auto-install-peers.
+     */
+    boolean hoistsPeersUnderDedupePeerDependents() {
+        return atLeast(9, 0, 0);
+    }
+
+    /**
+     * resolveRootDependencies hoists a missing required peer at the highest version the lock and the resolved manifests
+     * prefer (allPreferredVersions) from 9.0.0 (pnpm/pnpm#7812, #7841); before, at the peers' merged range.
+     */
+    boolean hoistsAMissingPeerAtAPreferredVersion() {
+        return atLeast(9, 0, 0);
+    }
+
+    /**
+     * getMissingPeers returns a package's optional peers too, which resolveRootDependencies hoists as optional
+     * dependencies, from 9.0.0 (pnpm/pnpm#7830, #7837); before, it leaves out every peer peerDependenciesMeta marks
+     * optional, so none is hoisted.
+     */
+    boolean tracksMissingOptionalPeers() {
+        return atLeast(9, 0, 0);
+    }
+
+    // pnpm 8's config (@pnpm/config src/index.ts) and readPackage hook (@pnpm/hooks.read-package-hook)
+
+    /**
+     * link-workspace-packages defaults to true until 9.0.0, whose default is false (pnpm/pnpm#7485), so pnpm 8 links
+     * a workspace project an importer's range takes in place of resolving it from the registry.
+     */
+    boolean linksWorkspacePackagesByDefault() {
+        return !atLeast(9, 0, 0);
+    }
+
+    /**
+     * createReadPackageHook adds createPeerDependencyPatcher, which rewrites every manifest's peers by
+     * peerDependencyRules (ignoreMissing makes a peer optional, allowAny and allowedVersions widen its range), until
+     * 9.0.0 (pnpm/pnpm#7758), whose rules only filter the peer issues.
+     */
+    boolean patchesPeerDependenciesByTheRules() {
+        return !atLeast(9, 0, 0);
+    }
+
+    /**
+     * pkgs-graph's createNode takes a project's peerDependencies into its edges from 8.15.6 (pnpm/pnpm#7821, the
+     * backport of 9.0.0's), so a workspace project only named as a peer closes a cycle disallow-workspace-cycles
+     * fails on; before, its edges are the dev, optional and prod dependencies.
+     */
+    boolean takesPeerDependenciesIntoTheProjectsGraph() {
+        return atLeast(8, 15, 6);
+    }
+
     // yaml, whose document @pnpm/workspace.workspace-manifest-writer writes pnpm-workspace.yaml as
     // (WorkspaceManifestWriter, internal.lock.YamlDocument)
 
@@ -2440,7 +2682,10 @@ public final class PnpmRelease {
      * 7.8.1 from 11.3.0, which strips build metadata from a whole range; 7.8.0 from 11.2.0, and before, 7.7.4, which
      * answers as 7.8.0 does (7.8.0 adds only {@code truncate}). pnpm 10 bundles 7.7.3 from 10.29.0 and 7.7.4 from
      * 10.31.0, which answer as 7.8.0 does; before, 7.6.2, 7.7.0, 7.7.1 or 7.7.2, which answer as 7.7.2 does and keep
-     * a comparator's build metadata, so that {@code ^1+build} is no range.
+     * a comparator's build metadata, so that {@code ^1+build} is no range. pnpm 8.15.2 to 8.15.5 bundle 7.5.4 and
+     * 8.15.6 to 8.15.9 7.6.0, which answer as 7.7.2 does: 7.6.0 changes only coerce under includePrerelease, which
+     * pnpm never calls, and 7.7.2 only how a range is formatted and cached, inc, and the order of alternatives inside
+     * anchored patterns.
      */
     NodeSemver.Release semver() {
         return atLeast(11, 9, 0) ? NodeSemver.Release.V7_8_5 :

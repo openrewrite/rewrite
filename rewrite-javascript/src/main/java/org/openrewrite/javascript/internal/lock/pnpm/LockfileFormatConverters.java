@@ -20,6 +20,7 @@ import org.openrewrite.javascript.internal.lock.CannotKnow;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,7 +30,10 @@ import java.util.regex.Pattern;
 
 /**
  * Port of @pnpm/lockfile.fs src/lockfileFormatConverters.ts (pnpm 11.2.2); a value of a type
- * pnpm does not write is cannot-know.
+ * pnpm does not write is cannot-know. For pnpm 8 ({@link PnpmRelease#writesALockfileV6}), of @pnpm/lockfile-file
+ * src/experiments/inlineSpecifiersLockfileConverters.ts, read.ts' convertFromLockfileFileMutable and write.ts'
+ * normalizeLockfile (pnpm 8.15.9): the lockfile v6 to and from the port's lockfile v9 form, whose keys and alias refs
+ * lack the leading {@code /} of a registry package's ({@link DepPath#toLockfileV6DepPath}).
  */
 final class LockfileFormatConverters {
 
@@ -54,6 +58,245 @@ final class LockfileFormatConverters {
         TypeError(String message) {
             super(message);
         }
+    }
+
+    private static final Pattern PEERS_SUFFIXES_AT_END = Pattern.compile("(\\([^)]+\\))+\\z");
+
+    /**
+     * The file form {@code release} writes of the lock: pnpm 8's lockfile v6 without importers for a single project
+     * unless {@code forceSharedFormat} ({@link PnpmRelease#writesASingleProjectLockWithoutImporters}), else
+     * {@link #convertToLockfileFile(LockfileObject, PnpmRelease)}.
+     */
+    static Map<String, @Nullable Object> convertToLockfileFile(LockfileObject lockfile, PnpmRelease release,
+                                                               boolean forceSharedFormat) {
+        if (release.writesALockfileV6()) {
+            return normalizeLockfileV6(convertToInlineSpecifiersFormat(lockfile),
+                    forceSharedFormat || !release.writesASingleProjectLockWithoutImporters());
+        }
+        return convertToLockfileFile(lockfile, release);
+    }
+
+    // pnpm 8's convertToInlineSpecifiersFormat of a lock whose lockfileVersion is 6.x
+    private static Map<String, @Nullable Object> convertToInlineSpecifiersFormat(LockfileObject lockfile) {
+        Map<String, @Nullable Object> packages = new LinkedHashMap<>();
+        if (lockfile.getPackages() != null) {
+            for (Map.Entry<String, PackageSnapshot> entry : lockfile.getPackages().entrySet()) {
+                packages.put(DepPath.toLockfileV6DepPath(entry.getKey()), toLockfileV6Entry(entry.getValue()));
+            }
+        }
+        Map<String, @Nullable Object> newLockfile = new LinkedHashMap<>(lockfile.getRest());
+        Object catalogs = newLockfile.remove("catalogs");
+        if (!isNullish(catalogs) && !isEmpty(catalogs)) {
+            throw new CannotKnow("the lockfile v6 of catalogs, which pnpm 8 has none of");
+        }
+        newLockfile.put("packages", packages);
+        Object version = lockfile.getLockfileVersion();
+        if (version == null || version == Js.UNDEFINED) {
+            throw new TypeError("Cannot read properties of " + (version == null ? "null" : "undefined") +
+                                " (reading 'toString')");
+        }
+        newLockfile.put("lockfileVersion", Js.string(version));
+        Map<String, @Nullable Object> importers = new LinkedHashMap<>();
+        for (Map.Entry<String, ProjectSnapshot> importer : lockfile.getImporters().entrySet()) {
+            ProjectSnapshot projectSnapshot = importer.getValue();
+            Map<String, @Nullable Object> rest = new LinkedHashMap<>();
+            if (projectSnapshot.getDependenciesMeta() != null) {
+                rest.put("dependenciesMeta", projectSnapshot.getDependenciesMeta());
+            }
+            if (projectSnapshot.getPublishDirectory() != null) {
+                rest.put("publishDirectory", projectSnapshot.getPublishDirectory());
+            }
+            Map<String, @Nullable String> specifiers = projectSnapshot.getSpecifiers();
+            rest.put("dependencies", inlineV6(projectSnapshot.getDependencies(), specifiers));
+            rest.put("optionalDependencies", inlineV6(projectSnapshot.getOptionalDependencies(), specifiers));
+            rest.put("devDependencies", inlineV6(projectSnapshot.getDevDependencies(), specifiers));
+            importers.put(importer.getKey(), rest);
+        }
+        newLockfile.put("importers", importers);
+        Object time = newLockfile.get("time");
+        if (Js.truthy(time) && time instanceof Map) {
+            Map<String, @Nullable Object> rekeyed = new LinkedHashMap<>();
+            for (Map.Entry<String, @Nullable Object> entry : Js.entries(time)) {
+                rekeyed.put(DepPath.toLockfileV6DepPath(entry.getKey()), entry.getValue());
+            }
+            newLockfile.put("time", rekeyed);
+        }
+        return newLockfile;
+    }
+
+    private static @Nullable Object inlineV6(@Nullable Map<String, @Nullable String> resolvedDependencies,
+                                             Map<String, @Nullable String> specifiers) {
+        if (resolvedDependencies == null) {
+            return Js.UNDEFINED;
+        }
+        Map<String, @Nullable Object> out = new LinkedHashMap<>();
+        for (String depName : Js.keys(resolvedDependencies)) {
+            Map<String, @Nullable Object> ref = new LinkedHashMap<>();
+            ref.put("specifier", specifiers.containsKey(depName) ? specifiers.get(depName) : Js.UNDEFINED);
+            String version = resolvedDependencies.get(depName);
+            ref.put("version", version == null ? Js.UNDEFINED : DepPath.toLockfileV6Ref(version));
+            out.put(depName, ref);
+        }
+        return out;
+    }
+
+    // pnpm 8's normalizeLockfile under includeEmptySpecifiersField false, as for a lockfile v6
+    @SuppressWarnings("unchecked")
+    private static Map<String, @Nullable Object> normalizeLockfileV6(Map<String, @Nullable Object> lockfile,
+                                                                     boolean forceSharedFormat) {
+        Map<String, @Nullable Object> fileImporters = (Map<String, @Nullable Object>) lockfile.get("importers");
+        Map<String, @Nullable Object> lockfileToSave = new LinkedHashMap<>(lockfile);
+        if (!forceSharedFormat && Js.keys(fileImporters).equals(Collections.singletonList("."))) {
+            lockfileToSave.putAll((Map<String, @Nullable Object>) fileImporters.get("."));
+            lockfileToSave.remove("importers");
+            for (String depType : ProjectSnapshot.DEPENDENCIES_FIELDS) {
+                if (isEmpty(lockfileToSave.get(depType))) {
+                    lockfileToSave.remove(depType);
+                }
+            }
+        } else {
+            Map<String, @Nullable Object> importers = new LinkedHashMap<>();
+            for (String importerId : Js.keys(fileImporters)) {
+                Map<String, @Nullable Object> importer = (Map<String, @Nullable Object>) fileImporters.get(importerId);
+                Map<String, @Nullable Object> normalized = new LinkedHashMap<>();
+                Object dependenciesMeta = importer.get("dependenciesMeta");
+                if (!isNullish(dependenciesMeta) && !isEmpty(dependenciesMeta)) {
+                    normalized.put("dependenciesMeta", dependenciesMeta);
+                }
+                for (String depType : ProjectSnapshot.DEPENDENCIES_FIELDS) {
+                    Object deps = importer.get(depType);
+                    if (!isEmpty(isNullish(deps) ? new LinkedHashMap<>() : deps)) {
+                        normalized.put(depType, deps);
+                    }
+                }
+                if (Js.truthy(importer.get("publishDirectory"))) {
+                    normalized.put("publishDirectory", importer.get("publishDirectory"));
+                }
+                importers.put(importerId, normalized);
+            }
+            lockfileToSave.put("importers", importers);
+        }
+        Object packages = lockfileToSave.get("packages");
+        if (isEmpty(packages) || isNullish(packages)) {
+            lockfileToSave.remove("packages");
+        }
+        if (Js.truthy(lockfileToSave.get("time"))) {
+            lockfileToSave.put("time", pruneTimeInLockfileV6(lockfileToSave.get("time"), fileImporters));
+        }
+        for (String key : new String[]{"overrides", "patchedDependencies"}) {
+            Object value = lockfileToSave.get(key);
+            if (!isNullish(value) && isEmpty(value)) {
+                lockfileToSave.remove(key);
+            }
+        }
+        Object neverBuilt = lockfileToSave.get("neverBuiltDependencies");
+        if (!isNullish(neverBuilt)) {
+            if (isEmpty(neverBuilt)) {
+                lockfileToSave.remove("neverBuiltDependencies");
+            } else {
+                lockfileToSave.put("neverBuiltDependencies", sorted(neverBuilt));
+            }
+        }
+        Object onlyBuilt = lockfileToSave.get("onlyBuiltDependencies");
+        if (!isNullish(onlyBuilt)) {
+            lockfileToSave.put("onlyBuiltDependencies", sorted(onlyBuilt));
+        }
+        if (!Js.truthy(undefinedToNull(lockfileToSave.get("packageExtensionsChecksum")))) {
+            lockfileToSave.remove("packageExtensionsChecksum");
+        }
+        return lockfileToSave;
+    }
+
+    // Array.prototype.sort without a comparator: by the values' strings, undefined last
+    private static Object sorted(Object list) {
+        if (!(list instanceof List)) {
+            throw new CannotKnow("what pnpm sorts of a built-dependency list that is " + describe(list));
+        }
+        List<@Nullable Object> copy = new ArrayList<>((List<?>) list);
+        copy.sort((a, b) -> a == Js.UNDEFINED ? (b == Js.UNDEFINED ? 0 : 1) : b == Js.UNDEFINED ? -1 :
+                Js.string(a).compareTo(Js.string(b)));
+        return copy;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, @Nullable Object> pruneTimeInLockfileV6(@Nullable Object time,
+                                                                       Map<String, @Nullable Object> importers) {
+        Set<String> rootDepPaths = new HashSet<>();
+        for (Object importer : importers.values()) {
+            for (String depType : ProjectSnapshot.DEPENDENCIES_FIELDS) {
+                Object deps = ((Map<String, @Nullable Object>) importer).get(depType);
+                if (!(deps instanceof Map)) {
+                    continue;
+                }
+                for (Map.Entry<String, @Nullable Object> dep : ((Map<String, @Nullable Object>) deps).entrySet()) {
+                    Object ref = dep.getValue();
+                    if (ref instanceof Map && Js.truthy(((Map<String, @Nullable Object>) ref).get("version"))) {
+                        ref = ((Map<String, @Nullable Object>) ref).get("version");
+                    }
+                    if (!(ref instanceof String)) {
+                        throw new TypeError("ref.indexOf is not a function");
+                    }
+                    String reference = (String) ref;
+                    int suffixStart = reference.indexOf('(');
+                    String refWithoutPeerSuffix = suffixStart == -1 ? reference : reference.substring(0, suffixStart);
+                    String depPath = refToRelativeV6(refWithoutPeerSuffix, dep.getKey());
+                    if (depPath == null) {
+                        continue;
+                    }
+                    rootDepPaths.add(depPath);
+                }
+            }
+        }
+        Map<String, @Nullable Object> pruned = new LinkedHashMap<>();
+        if (time instanceof Map) {
+            for (String depPath : Js.keys((Map<String, @Nullable Object>) time)) {
+                if (rootDepPaths.contains(depPath)) {
+                    pruned.put(depPath, ((Map<String, @Nullable Object>) time).get(depPath));
+                }
+            }
+        }
+        return pruned;
+    }
+
+    // write.ts' own refToRelative
+    private static @Nullable String refToRelativeV6(String reference, String pkgName) {
+        if (reference.startsWith("link:")) {
+            return null;
+        }
+        if (reference.startsWith("file:")) {
+            return reference;
+        }
+        if (!reference.contains("/") || !PEERS_SUFFIXES_AT_END.matcher(reference).replaceFirst("").contains("/")) {
+            return "/" + pkgName + "@" + reference;
+        }
+        return reference;
+    }
+
+    private static boolean isNullish(@Nullable Object value) {
+        return value == null || value == Js.UNDEFINED;
+    }
+
+    private static Map<String, @Nullable Object> toLockfileV6Entry(PackageSnapshot pkg) {
+        Map<String, @Nullable Object> out = toFileEntry(pkg);
+        if (pkg.getDependencies() != null) {
+            out.put("dependencies", lockfileV6Refs(pkg.getDependencies()));
+        }
+        if (pkg.getOptionalDependencies() != null) {
+            out.put("optionalDependencies", lockfileV6Refs(pkg.getOptionalDependencies()));
+        }
+        putIfPresent(out, "prepare", pkg.getPrepare());
+        putIfPresent(out, "requiresBuild", pkg.getRequiresBuild());
+        putIfPresent(out, "dev", pkg.getDev());
+        putIfPresent(out, "patched", pkg.getPatched());
+        return out;
+    }
+
+    private static Map<String, @Nullable Object> lockfileV6Refs(Map<String, @Nullable String> refs) {
+        Map<String, @Nullable Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, @Nullable String> ref : refs.entrySet()) {
+            out.put(ref.getKey(), ref.getValue() == null ? Js.UNDEFINED : DepPath.toLockfileV6Ref(ref.getValue()));
+        }
+        return out;
     }
 
     static Map<String, @Nullable Object> convertToLockfileFile(LockfileObject lockfile) {
@@ -211,6 +454,9 @@ final class LockfileFormatConverters {
      */
     @SuppressWarnings("unchecked")
     static LockfileObject convertToLockfileObject(@Nullable Object file, PnpmRelease release) {
+        if (!release.readsALockfileV9()) {
+            return convertFromLockfileV6(file, release);
+        }
         if (file == null || file == Js.UNDEFINED) {
             throw new TypeError("Cannot destructure property 'importers' of 'lockfile' as it is " +
                                 (file == null ? "null" : "undefined") + ".");
@@ -274,6 +520,133 @@ final class LockfileFormatConverters {
             }
         }
         return lockfile;
+    }
+
+    /**
+     * pnpm 8's {@code revertFromInlineSpecifiersFormatIfNecessary(convertFromLockfileFileMutable(file))}, to the
+     * port's form. A lock of another version is left with its lockfileVersion alone, which readWantedLockfile then
+     * compares: pnpm 8 ignores one of another major, and reads a lockfile v5 in its own form, which the port does
+     * not.
+     */
+    @SuppressWarnings("unchecked")
+    private static LockfileObject convertFromLockfileV6(@Nullable Object file, PnpmRelease release) {
+        if (file == null || file == Js.UNDEFINED) {
+            throw new TypeError("Cannot set properties of " + (file == null ? "null" : "undefined") +
+                                " (setting 'importers')");
+        }
+        if (!(file instanceof Map) && !(file instanceof List)) {
+            throw new TypeError("Cannot create property 'importers' on " + Js.typeOf(file) + " '" +
+                                Js.string(file) + "'");
+        }
+        Map<String, @Nullable Object> map = file instanceof Map ? (Map<String, @Nullable Object>) file :
+                new LinkedHashMap<>();
+        Object lockfileVersion = map.get("lockfileVersion");
+        if (isNullish(lockfileVersion)) {
+            throw new TypeError("Cannot read properties of " + (lockfileVersion == null && map.containsKey(
+                    "lockfileVersion") ? "null" : "undefined") + " (reading 'toString')");
+        }
+        LockfileObject lockfile = new LockfileObject();
+        boolean inlineSpecifiers = Js.string(lockfileVersion).startsWith("6.") ||
+                                   lockfileVersion instanceof String &&
+                                   ((String) lockfileVersion).endsWith("-inlineSpecifiers");
+        if (!inlineSpecifiers) {
+            lockfile.set("lockfileVersion", lockfileVersion);
+            return lockfile;
+        }
+        if (!(lockfileVersion instanceof String)) {
+            throw new TypeError("lockfileVersion.replace is not a function");
+        }
+        String version = (String) lockfileVersion;
+        if (!version.startsWith("6.")) {
+            throw new CannotKnow("what pnpm " + release + " makes of a lockfile " + version + ", which it reads " +
+                                 "in its own lockfile v5 form");
+        }
+        if (Double.isNaN(Js.toNumber(version))) {
+            throw new TypeError("Unable to revert lockfile from inline specifiers format. Invalid version parsed: " +
+                                version);
+        }
+        if (Js.toNumber(version) != 6 && !release.revertsTheDepPathsOfALockfileV61()) {
+            throw new CannotKnow("what pnpm " + release + " makes of a lockfile " + version + ", whose keys and " +
+                                 "refs it keeps in the lockfile v6 form");
+        }
+        boolean singleProject = !map.containsKey("importers") || map.get("importers") == Js.UNDEFINED;
+        Map<String, @Nullable Object> fileImporters = new LinkedHashMap<>();
+        if (singleProject) {
+            Map<String, @Nullable Object> importer = new LinkedHashMap<>();
+            for (String field : new String[]{"dependenciesMeta", "publishDirectory"}) {
+                if (map.containsKey(field)) {
+                    importer.put(field, map.get(field));
+                }
+            }
+            for (String depType : ProjectSnapshot.DEPENDENCIES_FIELDS) {
+                if (!isNullish(map.get(depType))) {
+                    importer.put(depType, map.get(depType));
+                }
+            }
+            fileImporters.put(".", importer);
+        } else {
+            Object importers = map.get("importers");
+            if (importers == null) {
+                throw new TypeError("Cannot convert undefined or null to object");
+            }
+            for (Map.Entry<String, @Nullable Object> importer : entries(importers, "importers")) {
+                fileImporters.put(importer.getKey(), importer.getValue());
+            }
+        }
+        for (String key : Js.keys(map)) {
+            if ("importers".equals(key) || "packages".equals(key) || "lockfileVersion".equals(key) ||
+                singleProject && ("specifiers".equals(key) || "dependencies".equals(key) ||
+                                  "optionalDependencies".equals(key) || "devDependencies".equals(key))) {
+                continue;
+            }
+            lockfile.set(key, map.get(key));
+        }
+        lockfile.set("lockfileVersion", version);
+        for (Map.Entry<String, @Nullable Object> importer : fileImporters.entrySet()) {
+            String path = singleProject ? "" : "importers." + importer.getKey();
+            ProjectSnapshot snapshot = revertProjectSnapshot(importer.getValue(), path);
+            snapshot.setDependencies(fromLockfileV6Refs(snapshot.getDependencies()));
+            snapshot.setOptionalDependencies(fromLockfileV6Refs(snapshot.getOptionalDependencies()));
+            snapshot.setDevDependencies(fromLockfileV6Refs(snapshot.getDevDependencies()));
+            lockfile.getImporters().put(importer.getKey(), snapshot);
+        }
+        Map<String, PackageSnapshot> packages = new LinkedHashMap<>();
+        Object filePackages = map.get("packages");
+        if (!isNullish(filePackages)) {
+            for (Map.Entry<String, @Nullable Object> entry : entries(filePackages, "packages")) {
+                String at = "packages." + entry.getKey();
+                PackageSnapshot snapshot = new PackageSnapshot();
+                assign(snapshot, objectAt(nullToAbsent(entry.getValue(), at), at), at, true);
+                snapshot.setDependencies(fromLockfileV6Refs(snapshot.getDependencies()));
+                snapshot.setOptionalDependencies(fromLockfileV6Refs(snapshot.getOptionalDependencies()));
+                packages.put(DepPath.fromLockfileV6DepPath(entry.getKey()), snapshot);
+            }
+        }
+        lockfile.setPackages(packages);
+        Object time = lockfile.getTime();
+        if (Js.truthy(time)) {
+            Map<String, @Nullable Object> rekeyed = new LinkedHashMap<>();
+            for (Map.Entry<String, @Nullable Object> entry : entries(time, "time")) {
+                rekeyed.put(DepPath.fromLockfileV6DepPath(entry.getKey()), entry.getValue());
+            }
+            lockfile.set("time", rekeyed);
+        }
+        return lockfile;
+    }
+
+    private static @Nullable Map<String, @Nullable String> fromLockfileV6Refs(
+            @Nullable Map<String, @Nullable String> refs) {
+        if (refs == null) {
+            return null;
+        }
+        Map<String, @Nullable String> out = new LinkedHashMap<>();
+        for (Map.Entry<String, @Nullable String> ref : refs.entrySet()) {
+            if (ref.getValue() == null) {
+                throw new TypeError("Cannot read properties of undefined (reading 'startsWith')");
+            }
+            out.put(ref.getKey(), DepPath.fromLockfileV6Ref(ref.getValue()));
+        }
+        return out;
     }
 
     @SuppressWarnings("unchecked")
@@ -368,20 +741,26 @@ final class LockfileFormatConverters {
         Map<String, @Nullable Object> map = objectAt(from, path);
         ProjectSnapshot snapshot = new ProjectSnapshot();
         Map<String, @Nullable String> specifiers = snapshot.getSpecifiers();
-        snapshot.setDependencies(moveSpecifiers(map.get("dependencies"), specifiers, path + ".dependencies"));
-        snapshot.setDevDependencies(moveSpecifiers(map.get("devDependencies"), specifiers, path + ".devDependencies"));
+        snapshot.setDependencies(moveSpecifiers(map.get("dependencies"), specifiers, at(path, "dependencies")));
+        snapshot.setDevDependencies(moveSpecifiers(map.get("devDependencies"), specifiers,
+                at(path, "devDependencies")));
         snapshot.setOptionalDependencies(moveSpecifiers(map.get("optionalDependencies"), specifiers,
-                path + ".optionalDependencies"));
+                at(path, "optionalDependencies")));
         if (map.containsKey("dependenciesMeta")) {
-            snapshot.setDependenciesMeta(nullToAbsent(map.get("dependenciesMeta"), path + ".dependenciesMeta"));
+            snapshot.setDependenciesMeta(nullToAbsent(map.get("dependenciesMeta"), at(path, "dependenciesMeta")));
         }
         if (map.containsKey("publishDirectory")) {
-            snapshot.setPublishDirectory(nullToAbsent(map.get("publishDirectory"), path + ".publishDirectory"));
+            snapshot.setPublishDirectory(nullToAbsent(map.get("publishDirectory"), at(path, "publishDirectory")));
         }
         if (map.containsKey("linkDirectory")) {
-            snapshot.setLinkDirectory(nullToAbsent(map.get("linkDirectory"), path + ".linkDirectory"));
+            snapshot.setLinkDirectory(nullToAbsent(map.get("linkDirectory"), at(path, "linkDirectory")));
         }
         return snapshot;
+    }
+
+    // the path of a field of the importer at path, the root's for none
+    private static String at(String path, String field) {
+        return path.isEmpty() ? field : path + "." + field;
     }
 
     @SuppressWarnings("unchecked")
@@ -412,8 +791,14 @@ final class LockfileFormatConverters {
         return resolvedDependencies;
     }
 
-    @SuppressWarnings("unchecked")
     private static void assign(PackageSnapshot snapshot, Map<String, @Nullable Object> source, String path) {
+        assign(snapshot, source, path, false);
+    }
+
+    // a lockfile v6 entry also holds pnpm 8's dev, requiresBuild, prepare and patched
+    @SuppressWarnings("unchecked")
+    private static void assign(PackageSnapshot snapshot, Map<String, @Nullable Object> source, String path,
+                               boolean lockfileV6) {
         for (String key : Js.keys(source)) {
             Object value = source.get(key);
             String at = path + "." + key;
@@ -468,6 +853,30 @@ final class LockfileFormatConverters {
                     break;
                 case "optional":
                     snapshot.setOptional(nullToAbsent(value, at));
+                    break;
+                case "dev":
+                    if (lockfileV6) {
+                        snapshot.setDev(nullToAbsent(value, at));
+                    }
+                    break;
+                case "requiresBuild":
+                    if (lockfileV6) {
+                        snapshot.setRequiresBuild(nullToAbsent(value, at));
+                    }
+                    break;
+                case "prepare":
+                    if (lockfileV6) {
+                        snapshot.setPrepare(nullToAbsent(value, at));
+                    }
+                    break;
+                case "patched":
+                    if (lockfileV6) {
+                        if (!(value instanceof Boolean)) {
+                            throw new CannotKnow("what pnpm makes of " + at + " (" + describe(value) +
+                                                 ", where pnpm writes true)");
+                        }
+                        snapshot.setPatched((Boolean) value);
+                    }
                     break;
                 default:
                     // keys pnpm 11 neither reads in a lock-only install nor writes (dev, requiresBuild, prepare, ...)

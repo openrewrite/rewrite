@@ -208,7 +208,7 @@ final class DepsResolver {
 
         LockfileObject newLockfile = UpdateLockfile.updateLockfile(dependenciesGraph, wantedLockfile,
                 opts.getRegistries(), opts.getNamedRegistries(), opts.isLockfileIncludeTarballUrl(),
-                ctx.getRelease());
+                ctx.getAllowBuild(), ctx.getRelease());
         if (tree.getTime() != null) {
             Map<String, @Nullable Object> time = new LinkedHashMap<>();
             Object previous = wantedLockfile.getTime();

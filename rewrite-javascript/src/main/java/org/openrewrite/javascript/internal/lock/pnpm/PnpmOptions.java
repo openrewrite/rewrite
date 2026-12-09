@@ -273,6 +273,9 @@ public final class PnpmOptions {
             defaultOptions.put("minimum-release-age", 0.0);
             defaultOptions.put("block-exotic-subdeps", false);
         }
+        if (release.linksWorkspacePackagesByDefault()) {
+            defaultOptions.put("link-workspace-packages", true);
+        }
         Map<String, @Nullable Object> workspaceNpmrc = npmrc == null ? new LinkedHashMap<>() :
                 readAndFilterNpmrc(npmrc, env, release, true);
         requireTheUserNpmrcAtHome(env, release);
@@ -527,6 +530,9 @@ public final class PnpmOptions {
         Object pnpm = manifest.get("pnpm");
         if (pnpm instanceof Map) {
             for (String key : ROOT_MANIFEST_SETTINGS) {
+                if ("ignoredOptionalDependencies".equals(key) && !release.readsIgnoredOptionalDependencies()) {
+                    continue;
+                }
                 if (((Map<?, ?>) pnpm).containsKey(key)) {
                     settings.put(key, ((Map<?, ?>) pnpm).get(key));
                 }
@@ -2438,6 +2444,10 @@ public final class PnpmOptions {
     Map<String, @Nullable Object> getLockfileSettings() {
         Map<String, @Nullable Object> settings = new LinkedHashMap<>();
         settings.put("autoInstallPeers", undefinedIfAbsent(config.get("autoInstallPeers")));
+        if (getRelease().writesALockfileV6()) {
+            settings.put("excludeLinksFromLockfile", undefinedIfAbsent(config.get("excludeLinksFromLockfile")));
+            return settings;
+        }
         Object dedupePeers = config.get("dedupePeers");
         settings.put("dedupePeers", Js.truthy(dedupePeers) ? dedupePeers : Js.UNDEFINED);
         settings.put("excludeLinksFromLockfile", undefinedIfAbsent(config.get("excludeLinksFromLockfile")));

@@ -94,6 +94,9 @@ final class ProjectsGraph {
         Map<String, @Nullable Object> dependencies = new LinkedHashMap<>();
         for (String field : new String[]{"peerDependencies", "devDependencies", "optionalDependencies",
                 "dependencies"}) {
+            if ("peerDependencies".equals(field) && !release.takesPeerDependenciesIntoTheProjectsGraph()) {
+                continue;
+            }
             Object deps = manifest.get(field);
             if (deps instanceof Map && !(ignoreDevDeps && "devDependencies".equals(field))) {
                 for (String key : Js.keys((Map<String, @Nullable Object>) deps)) {
