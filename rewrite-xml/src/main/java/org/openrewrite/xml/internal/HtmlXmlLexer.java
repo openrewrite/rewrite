@@ -24,7 +24,6 @@ import org.openrewrite.xml.internal.grammar.XMLLexer;
 import org.openrewrite.xml.internal.grammar.XMLParserBase;
 
 import java.util.*;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// An [XMLLexer] that tolerates the parts of HTML that XML does not allow, so that the XML grammar and
@@ -32,9 +31,8 @@ import java.util.regex.Pattern;
 /// everything else. It differs from it in that it:
 ///
 /// - reads the content of `<script>` and `<style>` as text, since a `<` or `&` in it does not begin markup, and
-///   that of `<textarea>` and `<title>` likewise apart from character references; in JSP, scriptlets and the like
-///   and tags prefixed `jsp:` or with a prefix a taglib directive declared are markup still, since a JSP engine
-///   processes them wherever they appear;
+///   that of `<textarea>` and `<title>` likewise apart from character references, JSP tags and scriptlets
+///   included;
 /// - reads `<` and `&` that cannot begin a tag or an entity as text;
 /// - reads `<` in a quoted attribute value, and unquoted attribute values;
 /// - reads any name that does not contain whitespace or one of `"'>/=` as an attribute name, which covers
@@ -82,8 +80,6 @@ public class HtmlXmlLexer extends XMLLexer {
         CLOSED_BY_START_TAG.put("head", set("body"));
     }
 
-    /// A start or end tag with a prefix, such as `<jsp:include` or `</c:if`, as JSP standard and custom actions have.
-    private static final Pattern PREFIXED_TAG = Pattern.compile("</?([A-Za-z_][-\\w.]*):[A-Za-z_][-\\w.]*");
 
     private static final Pattern ENTITY_OR_CHAR_REF = Pattern.compile(
             "&(?:#[0-9]+|#x[0-9a-fA-F]+|[_:a-zA-Z\\u00C0-\\uFFFD][-_.:a-zA-Z0-9\\u00B7\\u00C0-\\uFFFD]*);");
@@ -99,12 +95,6 @@ public class HtmlXmlLexer extends XMLLexer {
     private @Nullable String pendingStartName;
     private @Nullable String rawTextElement;
     private boolean escapableRawText;
-    private final boolean jsp;
-
-    // The prefixes of JSP actions: `jsp` and those that taglib directives read so far declare
-    private final Set<String> tagPrefixes = new HashSet<>(Collections.singletonList("jsp"));
-    private @Nullable String directive;
-    private @Nullable String directiveAttribute;
     private int lastStop = -1;
     private int lastStopLine = 1;
     private int lastStopColumn;
@@ -119,14 +109,7 @@ public class HtmlXmlLexer extends XMLLexer {
     private boolean misnested;
 
     public HtmlXmlLexer(CharStream input) {
-        this(input, false);
-    }
-
-    /// @param jsp whether JSP tags, which a JSP engine processes wherever they appear, are read as markup even in
-    /// the content of elements such as `<script>` that is otherwise read as text
-    public HtmlXmlLexer(CharStream input, boolean jsp) {
         super(input);
-        this.jsp = jsp;
     }
 
     @Override
@@ -292,7 +275,6 @@ public class HtmlXmlLexer extends XMLLexer {
         lastStop = token.getStopIndex();
         lastStopLine = getLine();
         lastStopColumn = getCharPositionInLine();
-        trackDirective(token);
         if (type == Name && afterOpen) {
             inStartTag = true;
             pendingStartName = token.getText();
@@ -311,27 +293,6 @@ public class HtmlXmlLexer extends XMLLexer {
         previousType = type;
     }
 
-    private void trackDirective(Token token) {
-        int type = token.getType();
-        if (type == DIRECTIVE_OPEN) {
-            directive = "";
-            directiveAttribute = null;
-        } else if (directive == null) {
-            return;
-        } else if (type == DIRECTIVE_CLOSE) {
-            directive = null;
-        } else if (type == Name) {
-            if (directive.isEmpty()) {
-                directive = token.getText();
-            } else {
-                directiveAttribute = token.getText();
-            }
-        } else if (type == STRING && "taglib".equals(directive) && "prefix".equals(directiveAttribute)) {
-            String quoted = token.getText();
-            tagPrefixes.add(quoted.substring(1, quoted.length() - 1));
-        }
-    }
-
     private @Nullable Token scanHtml() {
         if (_mode == DEFAULT_MODE) {
             if (rawTextElement != null) {
@@ -348,8 +309,7 @@ public class HtmlXmlLexer extends XMLLexer {
     }
 
     /// Text of an element such as `<script>` up to its end tag, which is read by the XML lexer, as is a character
-    /// reference in an element such as `<title>`, or in JSP a JSP tag, scriptlet or the like, since a JSP engine
-    /// processes those there too. The text resumes after them.
+    /// reference in an element such as `<title>`. The text resumes after it.
     private @Nullable Token rawText(String element) {
         int length = 0;
         while (_input.LA(length + 1) != Token.EOF && !endsRawText(element, length + 1)) {
@@ -362,27 +322,13 @@ public class HtmlXmlLexer extends XMLLexer {
     }
 
     private boolean endsRawText(String element, int offset) {
-        return isEndTagAt(element, offset) || (jsp && isJspAt(offset)) ||
-               (escapableRawText && _input.LA(offset) == '&' && isReferenceAt(offset));
+        return isEndTagAt(element, offset) || escapableRawText && _input.LA(offset) == '&' && isReferenceAt(offset);
     }
 
     private boolean isReferenceAt(int offset) {
         int start = _input.index() + offset - 1;
         String ahead = _input.getText(Interval.of(start, Math.min(_input.size() - 1, start + 81)));
         return ENTITY_OR_CHAR_REF.matcher(ahead).lookingAt();
-    }
-
-    private boolean isJspAt(int offset) {
-        if (_input.LA(offset) != '<') {
-            return false;
-        }
-        if (_input.LA(offset + 1) == '%') {
-            return true;
-        }
-        int start = _input.index() + offset - 1;
-        String ahead = _input.getText(Interval.of(start, Math.min(_input.size() - 1, start + 81)));
-        Matcher tag = PREFIXED_TAG.matcher(ahead);
-        return tag.lookingAt() && tagPrefixes.contains(tag.group(1));
     }
 
     private boolean isEndTagAt(String element, int offset) {
