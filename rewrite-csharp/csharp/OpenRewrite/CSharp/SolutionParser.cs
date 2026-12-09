@@ -141,7 +141,7 @@ internal static class SolutionRestore
             {
                 packagesConfigStopwatch.Start();
                 // Materialize the solution-local packages/ folder for legacy HintPaths.
-                var packagesConfigs = SolutionParser.PackagesConfigsRead(rootDir);
+                var packagesConfigs = SolutionParser.PackagesConfigsOf(key);
                 Log.Debug(">> packages.config restore ({Count} configs)", packagesConfigs.Count);
                 await NuGetResolver.InstallPackagesConfigPackagesAsync(rootDir, packagesConfigs, ct);
                 Log.Debug("<< packages.config restore");
@@ -1480,8 +1480,8 @@ public class SolutionParser
     }
 
     /// <summary>
-    /// The MSBuild <c>TargetFrameworkVersion</c> values (highest first) that projects in the
-    /// solution/project directory tree target — classic projects declaring
+    /// The MSBuild <c>TargetFrameworkVersion</c> values (highest first) that a solution's projects,
+    /// and those in the solution/project directory tree, target — classic projects declaring
     /// <c>TargetFrameworkVersion</c> and SDK-style ones declaring a .NET Framework
     /// <c>TargetFramework(s)</c> moniker alike. Empty when nothing targets .NET Framework.
     /// </summary>
@@ -1493,7 +1493,8 @@ public class SolutionParser
             var dir = Path.GetDirectoryName(Path.GetFullPath(path));
             if (dir == null)
                 return Array.Empty<string>();
-            foreach (var projectFile in Directory.EnumerateFiles(dir, "*.*proj", SearchOption.AllDirectories))
+            foreach (var projectFile in Directory.EnumerateFiles(dir, "*.*proj", SearchOption.AllDirectories)
+                         .Union(NuGetResolver.EnumerateProjects(path)))
             {
                 var frameworks = NuGetResolver.ReadTargetFrameworks(projectFile);
                 foreach (var framework in frameworks)
@@ -1539,19 +1540,16 @@ public class SolutionParser
     }
 
     /// <summary>
-    /// Returns true if the solution/project directory tree contains a <c>packages.config</c> that
-    /// NuGet reads, which marks a legacy non-SDK-style project whose NuGet dependencies are
-    /// materialized into the solution-local packages folder and attested via a synthesized
-    /// restore graph.
+    /// Returns true if the solution or project has a <c>packages.config</c> that NuGet reads
+    /// (see <see cref="PackagesConfigsOf"/>), which marks a legacy non-SDK-style project whose NuGet
+    /// dependencies are materialized into the solution-local packages folder and attested via a
+    /// synthesized restore graph.
     /// </summary>
     private static bool HasPackagesConfig(string path)
     {
         try
         {
-            var dir = Path.GetDirectoryName(Path.GetFullPath(path));
-            if (dir == null)
-                return false;
-            return PackagesConfigsRead(dir).Count > 0;
+            return PackagesConfigsOf(path).Count > 0;
         }
         catch (Exception ex)
         {
@@ -1562,18 +1560,31 @@ public class SolutionParser
     }
 
     /// <summary>
+    /// The <c>packages.config</c> files NuGet reads for a solution or project: those in its directory tree, and those
+    /// beside the projects a solution has elsewhere.
+    /// </summary>
+    internal static List<string> PackagesConfigsOf(string path) =>
+        PackagesConfigsRead(Path.GetDirectoryName(Path.GetFullPath(path))!)
+            .Union(NuGetResolver.EnumerateProjects(path)
+                .Select(project => Path.Combine(Path.GetDirectoryName(project)!, "packages.config"))
+                .Where(config => File.Exists(config) && IsRead(config)))
+            .ToList();
+
+    /// <summary>
     /// The <c>packages.config</c> files under <paramref name="directory"/> that NuGet reads: each
     /// one but those beside only projects that restore their <c>PackageReference</c>s. One left
     /// from before a project moved to <c>PackageReference</c> is not read.
     /// </summary>
     internal static List<string> PackagesConfigsRead(string directory) =>
         Directory.EnumerateFiles(directory, "packages.config", SearchOption.AllDirectories)
-            .Where(config =>
-            {
-                var projects = Directory.EnumerateFiles(Path.GetDirectoryName(config)!, "*.*proj").ToList();
-                return projects.Count == 0 || projects.Any(RestoresFromPackagesConfig);
-            })
+            .Where(IsRead)
             .ToList();
+
+    private static bool IsRead(string packagesConfig)
+    {
+        var projects = Directory.EnumerateFiles(Path.GetDirectoryName(packagesConfig)!, "*.*proj").ToList();
+        return projects.Count == 0 || projects.Any(RestoresFromPackagesConfig);
+    }
 
     /// <summary>
     /// Whether NuGet restores a project from the <c>packages.config</c> beside it. NuGet takes the
