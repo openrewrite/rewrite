@@ -1688,43 +1688,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         _cursor = node.Identifier.Span.End;
         var name = new Identifier(Tree.RandomId(), namePrefix, Markers.Empty, [], node.Identifier.Text, _typeMapping?.MethodType(node), null);
 
-        // Parse parameters (same pattern as VisitMethodDeclaration)
-        var paramsPrefix = ExtractSpaceBefore(node.ParameterList.OpenParenToken);
-        _cursor = node.ParameterList.OpenParenToken.Span.End;
-
-        var parameters = new List<JRightPadded<Statement>>();
-        for (int i = 0; i < node.ParameterList.Parameters.Count; i++)
-        {
-            var p = node.ParameterList.Parameters[i];
-            var paramStatement = ConvertParameter(p);
-            if (paramStatement is Statement stmt)
-            {
-                Space afterSpace = Space.Empty;
-                if (i < node.ParameterList.Parameters.Count - 1)
-                {
-                    var separatorToken = node.ParameterList.Parameters.GetSeparator(i);
-                    afterSpace = ExtractSpaceBefore(separatorToken);
-                    _cursor = separatorToken.Span.End;
-                }
-                else
-                {
-                    afterSpace = ExtractSpaceBefore(node.ParameterList.CloseParenToken);
-                }
-                parameters.Add(new JRightPadded<Statement>(stmt, afterSpace, Markers.Empty));
-            }
-        }
-
-        if (parameters.Count == 0)
-        {
-            var emptySpace = ExtractSpaceBefore(node.ParameterList.CloseParenToken);
-            paramsPrefix = new Space(paramsPrefix.Whitespace, paramsPrefix.Comments);
-        }
-
-        _cursor = node.ParameterList.CloseParenToken.Span.End;
-
-        var paramsContainer = new JContainer<Statement>(
-            paramsPrefix, parameters, Markers.Empty
-        );
+        var paramsContainer = ParseParameterList(node.ParameterList);
 
         // Parse optional initializer: `: base(args)` or `: this(args)`
         // Stored as JLeftPadded<MethodInvocation> in defaultValue
@@ -1834,12 +1798,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             null
             );
 
-        // Parse empty parameter list
-        var paramsPrefix = ExtractSpaceBefore(node.ParameterList.OpenParenToken);
-        _cursor = node.ParameterList.OpenParenToken.Span.End;
-        var emptySpace = ExtractSpaceBefore(node.ParameterList.CloseParenToken);
-        _cursor = node.ParameterList.CloseParenToken.Span.End;
-        var paramsContainer = new JContainer<Statement>(paramsPrefix, [], Markers.Empty);
+        var paramsContainer = ParseParameterList(node.ParameterList);
 
         // Parse body
         Block? body = null;
@@ -1910,37 +1869,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             typeParameters = ParseTypeParameterList(node.TypeParameterList);
         }
 
-        // Parse parameters
-        var paramsPrefix = ExtractSpaceBefore(node.ParameterList.OpenParenToken);
-        _cursor = node.ParameterList.OpenParenToken.Span.End;
-
-        var parameters = new List<JRightPadded<Statement>>();
-        for (int i = 0; i < node.ParameterList.Parameters.Count; i++)
-        {
-            var p = node.ParameterList.Parameters[i];
-            var paramStatement = ConvertParameter(p);
-
-            Space afterSpace = Space.Empty;
-            if (i < node.ParameterList.Parameters.Count - 1)
-            {
-                var separatorToken = node.ParameterList.Parameters.GetSeparator(i);
-                afterSpace = ExtractSpaceBefore(separatorToken);
-                _cursor = separatorToken.Span.End;
-            }
-            else
-            {
-                afterSpace = ExtractSpaceBefore(node.ParameterList.CloseParenToken);
-            }
-            parameters.Add(new JRightPadded<Statement>(paramStatement, afterSpace, Markers.Empty));
-        }
-
-        if (parameters.Count == 0)
-        {
-            paramsPrefix = new Space(paramsPrefix.Whitespace, paramsPrefix.Comments);
-        }
-        _cursor = node.ParameterList.CloseParenToken.Span.End;
-
-        var paramsContainer = new JContainer<Statement>(paramsPrefix, parameters, Markers.Empty);
+        var paramsContainer = ParseParameterList(node.ParameterList);
 
         // Merge constraint clauses into type parameters (constraints appear after params in source)
         if (typeParameters != null && node.ConstraintClauses.Count > 0)
@@ -7906,34 +7835,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
     private MethodDeclaration ParsePrimaryConstructor(ParameterListSyntax paramList)
     {
         var methodType = _typeMapping?.MethodType(paramList);
-        var paramsPrefix = ExtractSpaceBefore(paramList.OpenParenToken);
-        _cursor = paramList.OpenParenToken.Span.End;
-
-        var parameters = new List<JRightPadded<Statement>>();
-        for (var i = 0; i < paramList.Parameters.Count; i++)
-        {
-            var p = paramList.Parameters[i];
-            var paramStatement = ConvertParameter(p);
-            if (paramStatement is Statement stmt)
-            {
-                Space afterSpace;
-                if (i < paramList.Parameters.Count - 1)
-                {
-                    var separatorToken = paramList.Parameters.GetSeparator(i);
-                    afterSpace = ExtractSpaceBefore(separatorToken);
-                    _cursor = separatorToken.Span.End;
-                }
-                else
-                {
-                    afterSpace = ExtractSpaceBefore(paramList.CloseParenToken);
-                }
-                parameters.Add(new JRightPadded<Statement>(stmt, afterSpace, Markers.Empty));
-            }
-        }
-
-        _cursor = paramList.CloseParenToken.Span.End;
-
-        var paramsContainer = new JContainer<Statement>(paramsPrefix, parameters, Markers.Empty);
+        var paramsContainer = ParseParameterList(paramList);
 
         // Create a synthesized method name with Implicit marker (following Kotlin pattern)
         var methodName = new Identifier(
@@ -8632,45 +8534,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             typeParameters = ParseTypeParameterList(node.TypeParameterList);
         }
 
-        // Parse parameters
-        var paramsPrefix = ExtractSpaceBefore(node.ParameterList.OpenParenToken);
-        _cursor = node.ParameterList.OpenParenToken.Span.End;
-
-        var parameters = new List<JRightPadded<Statement>>();
-        for (int i = 0; i < node.ParameterList.Parameters.Count; i++)
-        {
-            var p = node.ParameterList.Parameters[i];
-            var paramStatement = ConvertParameter(p);
-            if (paramStatement is Statement stmt)
-            {
-                Space afterSpace = Space.Empty;
-                if (i < node.ParameterList.Parameters.Count - 1)
-                {
-                    var separatorToken = node.ParameterList.Parameters.GetSeparator(i);
-                    afterSpace = ExtractSpaceBefore(separatorToken);
-                    _cursor = separatorToken.Span.End;
-                }
-                else
-                {
-                    afterSpace = ExtractSpaceBefore(node.ParameterList.CloseParenToken);
-                }
-                parameters.Add(new JRightPadded<Statement>(stmt, afterSpace, Markers.Empty));
-            }
-        }
-
-        if (parameters.Count == 0)
-        {
-            var emptySpace = ExtractSpaceBefore(node.ParameterList.CloseParenToken);
-            paramsPrefix = new Space(paramsPrefix.Whitespace, paramsPrefix.Comments);
-        }
-
-        _cursor = node.ParameterList.CloseParenToken.Span.End;
-
-        var paramsContainer = new JContainer<Statement>(
-            paramsPrefix,
-            parameters,
-            Markers.Empty
-        );
+        var paramsContainer = ParseParameterList(node.ParameterList);
 
         // Merge constraint clauses into type parameters (constraints appear after params in source)
         if (typeParameters != null && node.ConstraintClauses.Count > 0)

@@ -933,6 +933,31 @@ class CSharpPrinterParityTest {
         }
         """,
 
+      "emptyParentheses", """
+        delegate void Done( /* nothing */ );
+
+        class Base( ) { }
+
+        class Derived( /* nothing */ ) : Base( ) { }
+
+        record Point( );
+
+        class Spaced
+        {
+            static Spaced( ) { }
+            public Spaced( ) : base( ) { }
+            public Spaced(int x) : this(
+            ) { }
+            ~Spaced( ) { }
+            void M( )
+            {
+                void Local( ) { }
+                Local( );
+                Done done = ( ) => { };
+            }
+        }
+        """,
+
       "primaryConstructors", """
         public class Service(ILogger logger, int retries = 3) : Base(logger), IService
         {
