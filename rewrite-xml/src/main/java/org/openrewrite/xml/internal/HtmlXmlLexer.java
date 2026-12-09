@@ -331,10 +331,42 @@ public class HtmlXmlLexer extends XMLLexer {
         return _input.getText(Interval.of(start, Math.min(_input.size() - 1, start + 81)));
     }
 
+    /// As in the HTML tokenizer's tag open state, a `<` starts a tag only before an ASCII letter, or `/` and an
+    /// ASCII letter, and markup only before a comment, DOCTYPE or CDATA section. A processing instruction and a JSP
+    /// element are markup too, where HTML would read a bogus comment and text.
     @Override
     protected boolean atStrayLessThan() {
         int c = _input.LA(1);
-        return !(Character.isLetter(c) || c == '_' || c == ':' || c == '/' || c == '!' || c == '?' || c == '%');
+        if (isAsciiLetter(c) || c == '?' || c == '%') {
+            return false;
+        } else if (c == '/') {
+            return !isAsciiLetter(_input.LA(2));
+        } else if (c == '!') {
+            return !(aheadIs("!--") || aheadIs("![CDATA[") || aheadIsIgnoringCase("!DOCTYPE"));
+        }
+        return true;
+    }
+
+    private static boolean isAsciiLetter(int c) {
+        return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
+    }
+
+    private boolean aheadIs(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (_input.LA(1 + i) != text.charAt(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean aheadIsIgnoringCase(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (Character.toUpperCase(_input.LA(1 + i)) != text.charAt(i)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override

@@ -203,6 +203,7 @@ HTML_JSP_DECLARATION  :  '<%!' .*? '%>'                            -> type(JSP_D
 HTML_JSP_EXPRESSION   :  '<%=' .*? '%>'                            -> type(JSP_EXPRESSION) ;
 HTML_JSP_SCRIPTLET    :  '<%' '-'? ~[@=!-] .*? '%>'                -> type(JSP_SCRIPTLET) ;
 HTML_TEXT             :  ~[<&]+                                    -> type(TEXT) ;
+HTML_DELIMITER        :  [<&]                                      -> type(TEXT) ;
 
 // Content of an HTML element such as <script>, an island of another language in the markup: text up to the
 // element's own end tag, whatever it holds, JSP included. Only an HTML lexer enters this mode, after the element's

@@ -18,6 +18,7 @@ package org.openrewrite.xml;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
@@ -214,6 +215,39 @@ class HtmlParserTest implements RewriteTest {
             """
               <p>x <- y, a<-b, (1<)</p>
               """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "<p>x <é y</p>",
+      "<p>x <_y and <:z</p>",
+      "<p>x </ y and </3 and </></p>",
+      "<p>x <!foo> y</p>",
+      "<p>x &×; y</p>"
+    })
+    void lessThanOrAmpersandTheHtmlTokenizerReadsAsTextIsText(String source) {
+        rewriteRun(
+          html(
+            source,
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getRoot().getName()).isEqualTo("p");
+                assertThat(doc.getRoot().getContent()).allSatisfy(c -> assertThat(c).isInstanceOf(Xml.CharData.class));
+            })
+          )
+        );
+    }
+
+    @Test
+    void lessThanBeforeCommentDoctypeOrCdataIsMarkup() {
+        rewriteRun(
+          html(
+            "<!doctype html><p>a <!-- note --> b <![CDATA[c]]></p>",
+            spec -> spec.afterRecipe(doc -> assertThat(doc.getRoot().getContent())
+              .hasAtLeastOneElementOfType(Xml.Comment.class)
+              .anySatisfy(c -> assertThat(c).isInstanceOfSatisfying(Xml.CharData.class,
+                cdata -> assertThat(cdata.isCdata()).isTrue())))
           )
         );
     }
