@@ -104,6 +104,7 @@ public class AppendToSequenceVisitor extends YamlIsoVisitor<ExecutionContext> {
         String entryComment = "";
         String entryTrailingCommaPrefix = null;
         String itemPrefix = "";
+        String lineBreak = "\n";
         if (!entries.isEmpty()) {
             final int lastEntryIndex = entries.size() - 1;
             Yaml.Sequence.Entry existingEntry = entries.get(lastEntryIndex);
@@ -147,15 +148,16 @@ public class AppendToSequenceVisitor extends YamlIsoVisitor<ExecutionContext> {
                     entryComment = comment;
                 }
             }
+            lineBreak = entryPrefix.contains("\r\n") ? "\r\n" : TrailingComments.lineBreakOf(existingEntry);
         }
 
-        Yaml.Block newItem = parseYamlValue(value, itemPrefix, entryPrefix, style);
+        Yaml.Block newItem = parseYamlValue(value, itemPrefix, entryPrefix, lineBreak, style);
         Yaml.Sequence.Entry newEntry = new Yaml.Sequence.Entry(randomId(), entryComment + entryPrefix, Markers.EMPTY, newItem, hasDash, entryTrailingCommaPrefix);
         entries.add(newEntry);
         return newSequence;
     }
 
-    private Yaml.Block parseYamlValue(String value, String itemPrefix, String entryPrefix, Yaml.Scalar.Style style) {
+    private Yaml.Block parseYamlValue(String value, String itemPrefix, String entryPrefix, String lineBreak, Yaml.Scalar.Style style) {
         // Try to parse the value as YAML to detect if it's a complex structure (mapping/sequence)
         for (String yaml : new String[]{value, alignLaterLines(value)}) {
             Optional<Yaml.Block> mapping = YamlParser.builder()
@@ -168,7 +170,6 @@ public class AppendToSequenceVisitor extends YamlIsoVisitor<ExecutionContext> {
                     .flatMap(block -> {
                         if (block instanceof Yaml.Mapping) {
                             String baseIndent = StringUtils.indent(entryPrefix.substring(entryPrefix.lastIndexOf('\n') + 1));
-                            String lineBreak = entryPrefix.contains("\r\n") ? "\r\n" : "\n";
                             return Optional.of(adjustMappingIndentation((Yaml.Mapping) block, itemPrefix, baseIndent, lineBreak));
                         }
                         return Optional.empty();

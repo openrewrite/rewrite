@@ -849,6 +849,17 @@ class AppendToSequenceTest implements RewriteTest {
     }
 
     @Test
+    void appendsAMappingWithCrlfLineEndingsAfterABlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new AppendToSequence("$.steps", "name: b\nrun: echo b", null, null)),
+          yaml(
+            "steps:\r\n  - name: a\r\n    run: |\r\n      echo a\r\nb: 1\r\n",
+            "steps:\r\n  - name: a\r\n    run: |\r\n      echo a\r\n  - name: b\r\n    run: echo b\r\nb: 1\r\n"
+          )
+        );
+    }
+
+    @Test
     void doesNotCopyTheCommentLinesAboveTheLastItem() {
         rewriteRun(
           spec -> spec.recipe(new AppendToSequence("$.a", "z", null, null)),
