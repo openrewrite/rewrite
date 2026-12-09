@@ -2244,6 +2244,52 @@ public final class PnpmRelease {
     }
 
     /**
+     * An override selector, and each half of a {@code parent>child} one, is trimmed before it is parsed, and the lock's
+     * {@code overrides} key is the trimmed one (pnpm/pnpm#15338), from 11.28.0; before, a name with surrounding
+     * whitespace fails with ERR_PNPM_INVALID_SELECTOR and a range keeps it in the key.
+     */
+    boolean trimsAnOverrideSelector() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * An override that removes a peer ({@code "-"}) also drops its {@code peerDependenciesMeta} entry
+     * (pnpm/pnpm#15199), from 11.28.0; before, an optional peer declared only there stays one, which a sibling
+     * project's dependency can then provide.
+     */
+    boolean dropsTheMetaOfAPeerAnOverrideRemoves() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * On a full resolution, the target of an unscoped, unranged override the lock records but the settings no longer
+     * have is resolved as if the lock held no version of it: neither its locked pins nor its locked versions as
+     * preferred ones (pnpm/pnpm#15369), from 11.28.0; before, a locked version the range accepts stays.
+     */
+    boolean resolvesAgainTheTargetOfARemovedOverride() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * Under {@code ignorePnpmfile}, the {@code pnpmfileChecksum} the lock records is not compared, so an otherwise
+     * up-to-date lock is kept as it is, checksum and all, and only a resolution drops it (pnpm/pnpm#15603), from
+     * 11.28.0; before, the checksum makes the lock outdated, and the full resolution drops it.
+     */
+    boolean keepsTheLockedPnpmfileChecksumUnderIgnorePnpmfile() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * The lock's {@code untrackedPnpmfileReadPackageHook}, which records a global pnpmfile's readPackage hook, is read:
+     * without such a hook, a lock that records the key is resolved again, never updated fast or kept as up to date,
+     * and loses the key (pnpm/pnpm#15187), from 11.28.0; before, the key is one the release does not know, kept as it
+     * is.
+     */
+    boolean tracksAnUntrackedPnpmfileReadPackageHook() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
      * An override change composes with the other drift under an unchanged {@code catalog:} override, only catalog
      * drift going to the resolver (pnpm/pnpm#13979), from 11.23.0; before, any override or catalog drift under one
      * does.

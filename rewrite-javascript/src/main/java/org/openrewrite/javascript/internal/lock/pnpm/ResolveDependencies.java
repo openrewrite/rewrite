@@ -670,6 +670,7 @@ final class ResolveDependencies {
         private Map<String, @Nullable Map<String, @Nullable Object>> catalogs = new LinkedHashMap<>();
         private String defaultTag = "latest";
         private boolean forceFullResolution;
+        private Set<String> staleOverrideTargets = Collections.emptySet();
         private final Map<String, ResolvedPackage> resolvedPkgsById = new LinkedHashMap<>();
         private boolean resolvePeersFromWorkspaceRoot;
         private final Map<String, List<ChildId>> childrenByParentId = new LinkedHashMap<>();
@@ -1021,7 +1022,7 @@ final class ResolveDependencies {
                         importer.getOptions().getPreferredDependencies(),
                         importer.getOptions().isProceed() || ctx.isForceFullResolution(),
                         importer.getOptions().getResolvedDependencies(), null, ctx.getNamedRegistries(),
-                        ctx.getRelease());
+                        ctx.getStaleOverrideTargets(), ctx.getRelease());
                 List<Promise<DependencyResolution>> dependencies = new ArrayList<>();
                 for (ExtendedWantedDependency extendedWantedDep : extendedWantedDeps) {
                     dependencies.add(Promise.async(ctx.getLoop(), () -> resolveDependenciesOfImporterDependency(ctx,
@@ -1241,7 +1242,7 @@ final class ResolveDependencies {
             List<ExtendedWantedDependency> extendedWantedDeps = getDepsToResolve(wantedDependencies,
                     ctx.getWantedLockfile(), ctx.getRegistries(), options.getPreferredDependencies(),
                     options.isProceed() || ctx.isForceFullResolution(), options.getResolvedDependencies(),
-                    preferredVersions, ctx.getNamedRegistries(), ctx.getRelease());
+                    preferredVersions, ctx.getNamedRegistries(), ctx.getStaleOverrideTargets(), ctx.getRelease());
             List<Function<PostponedResolutionOpts, Promise<PeersResolutionResult>>> postponedResolutionsQueue =
                     new ArrayList<>();
             List<Function<ParentPkgAliases, Promise<PeersResolutionResult>>> postponedPeersResolutionQueue =
@@ -1958,13 +1959,14 @@ final class ResolveDependencies {
                                                            @Nullable Map<String, @Nullable String> resolvedDeps,
                                                            PnpmRelease release) {
         return getDepsToResolve(wantedDependencies, wantedLockfile, registries, preferredDeps, proceed, resolvedDeps,
-                null, NpmResolver.normalizeNamedRegistries(null), release);
+                null, NpmResolver.normalizeNamedRegistries(null), Collections.emptySet(), release);
     }
 
     /**
      * {@code getDepsToResolve} of a package's children, whose {@code preferredVersions} 11.8.0 reads: a locked pin a
      * direct dependency's higher version in range supersedes is resolved again to that version
-     * ({@link PnpmRelease#movesAStalePinUpToADirectVersion}).
+     * ({@link PnpmRelease#movesAStalePinUpToADirectVersion}). An alias of {@code staleOverrideTargets} reuses neither
+     * its locked nor its preferred reference.
      */
     static List<ExtendedWantedDependency> getDepsToResolve(List<WantedDependency> wantedDependencies,
                                                            LockfileObject wantedLockfile,
@@ -1974,6 +1976,7 @@ final class ResolveDependencies {
                                                            @Nullable Map<String, @Nullable String> resolvedDeps,
                                                            PreferredVersions.@Nullable ByName preferredVersions,
                                                            Map<String, String> namedRegistries,
+                                                           Set<String> staleOverrideTargets,
                                                            PnpmRelease release) {
         Map<String, @Nullable String> resolvedDependencies = resolvedDeps == null ? Collections.emptyMap() :
                 resolvedDeps;
@@ -1986,7 +1989,7 @@ final class ResolveDependencies {
             String preferredVersion = null;
             boolean proceedThis = proceedAll;
             String alias = wantedDependency.getAlias();
-            if (alias != null && !alias.isEmpty()) {
+            if (alias != null && !alias.isEmpty() && !staleOverrideTargets.contains(alias)) {
                 String resolved = resolvedDependencies.get(alias);
                 String preferred = preferredDependencies.get(alias);
                 if (Js.truthy(resolved) && (referenceSatisfiesWantedSpec(wantedLockfile, wantedDependency, resolved,

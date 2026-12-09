@@ -1,0 +1,2 @@
+overrides:
+  "@pnpm.e2e/abc-optional-peers>@pnpm.e2e/peer-c": "-"

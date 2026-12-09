@@ -1,0 +1,51 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+overrides:
+  '@pnpm.e2e/peer-a': 1.0.0
+
+importers:
+
+  .: {}
+
+  project1:
+    dependencies:
+      '@pnpm.e2e/abc-optional-peers':
+        specifier: 1.0.0
+        version: 1.0.0(@pnpm.e2e/peer-c@1.0.0)
+
+  project2:
+    devDependencies:
+      '@pnpm.e2e/peer-c':
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  '@pnpm.e2e/abc-optional-peers@1.0.0':
+    resolution: {integrity: sha512-qPaSQqQC8rdkqgyx9fJyOHCcWuOeab/Fg0m9xn+kVvJ6qn0gFdb+rn+6ZYvn2Sk/USDenObWJBJWWdLkkVo5JQ==}
+    peerDependencies:
+      '@pnpm.e2e/peer-a': 1.0.0
+      '@pnpm.e2e/peer-b': ^1.0.0
+      '@pnpm.e2e/peer-c': ^1.0.0
+    peerDependenciesMeta:
+      '@pnpm.e2e/peer-a':
+        optional: true
+      '@pnpm.e2e/peer-b':
+        optional: true
+      '@pnpm.e2e/peer-c':
+        optional: true
+
+  '@pnpm.e2e/peer-c@1.0.0':
+    resolution: {integrity: sha512-y0IzL8KyEtLNgEXAqKaH4gUCdNjwoarAW5deaSpZ6cr1w/YUB4DHF0B4oqXzm2f7WzJW8gLi00Wg+e52YEeP5g==}
+
+snapshots:
+
+  '@pnpm.e2e/abc-optional-peers@1.0.0(@pnpm.e2e/peer-c@1.0.0)':
+    optionalDependencies:
+      '@pnpm.e2e/peer-c': 1.0.0
+
+  '@pnpm.e2e/peer-c@1.0.0': {}
