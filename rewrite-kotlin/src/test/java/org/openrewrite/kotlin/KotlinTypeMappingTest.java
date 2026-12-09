@@ -2991,6 +2991,98 @@ class KotlinTypeMappingTest {
         }
 
         @Test
+        void localFunctionTypeVariableShadowingFunctionTypeVariableIsItsOwnType() {
+            rewriteRun(
+              kotlin(
+                """
+                  fun <T> outer(t: T) {
+                      fun <T> inner(t: T) {
+                          fun <T> innermost(t: T) {
+                          }
+                      }
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    Map<String, JavaType.Method> methods = declaredMethodTypes(cu);
+                    JavaType outerT = methods.get("outer").getParameterTypes().get(0);
+                    JavaType innerT = methods.get("inner").getParameterTypes().get(0);
+                    JavaType innermostT = methods.get("innermost").getParameterTypes().get(0);
+
+                    assertThat(innerT).isNotSameAs(outerT);
+                    assertThat(innermostT).isNotSameAs(outerT).isNotSameAs(innerT);
+                    assertThat(innerT).hasToString("Generic{T}");
+                })
+              )
+            );
+        }
+
+        @Test
+        void localFunctionTypeVariableShadowingClassTypeVariableIsItsOwnType() {
+            rewriteRun(
+              kotlin(
+                """
+                  class Test<T> {
+                      fun method() {
+                          fun <T> local(t: T) {
+                          }
+                      }
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    JavaType classT = declaredClassTypes(cu).get("Test").getTypeParameters().get(0);
+                    JavaType localT = declaredMethodTypes(cu).get("local").getParameterTypes().get(0);
+
+                    assertThat(localT).isNotSameAs(classT);
+                })
+              )
+            );
+        }
+
+        @Test
+        void anonymousObjectFunctionTypeVariableShadowingClassTypeVariableIsItsOwnType() {
+            rewriteRun(
+              kotlin(
+                """
+                  class Test<T> {
+                      val o = object {
+                          fun <T> member(t: T) {
+                          }
+                      }
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    JavaType classT = declaredClassTypes(cu).get("Test").getTypeParameters().get(0);
+                    JavaType memberT = declaredMethodTypes(cu).get("member").getParameterTypes().get(0);
+
+                    assertThat(memberT).isNotSameAs(classT);
+                })
+              )
+            );
+        }
+
+        @Test
+        void localFunctionTypeVariableNotShadowingKeepsItsName() {
+            rewriteRun(
+              kotlin(
+                """
+                  fun <T> top(t: T) {
+                  }
+                  fun method() {
+                      fun <T> local(t: T) {
+                      }
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    Map<String, JavaType.Method> methods = declaredMethodTypes(cu);
+
+                    assertThat(methods.get("local").getParameterTypes().get(0))
+                      .isSameAs(methods.get("top").getParameterTypes().get(0));
+                })
+              )
+            );
+        }
+
+        @Test
         void nestedClassTypeVariableDoesNotShadowOuterClassTypeVariable() {
             rewriteRun(
               kotlin(

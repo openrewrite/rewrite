@@ -30,12 +30,14 @@ import org.jetbrains.kotlin.fir.resolve.inference.ConeTypeParameterBasedTypeVari
 import org.jetbrains.kotlin.fir.resolve.toRegularClassSymbol
 import org.jetbrains.kotlin.fir.resolve.toSymbol
 import org.jetbrains.kotlin.fir.symbols.ConeTypeParameterLookupTag
+import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.*
 import org.jetbrains.kotlin.fir.types.*
 import org.jetbrains.kotlin.fir.types.impl.FirImplicitNullableAnyTypeRef
 import org.jetbrains.kotlin.fir.types.jvm.FirJavaTypeRef
 import org.jetbrains.kotlin.fir.unwrapFakeOverrides
+import org.jetbrains.kotlin.fir.visitors.FirVisitorVoid
 import org.jetbrains.kotlin.load.java.JvmAbi
 import org.jetbrains.kotlin.load.java.structure.*
 import org.jetbrains.kotlin.load.java.structure.impl.classFiles.BinaryJavaAnnotation
@@ -44,6 +46,7 @@ import org.jetbrains.kotlin.load.java.structure.impl.classFiles.BinaryJavaTypePa
 import org.jetbrains.kotlin.load.kotlin.JvmPackagePartSource
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
+import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.types.Variance
 import org.openrewrite.java.JavaTypeSignatureBuilder
 import org.openrewrite.java.tree.JavaType
@@ -505,8 +508,10 @@ class KotlinTypeSignatureBuilder(private val firSession: FirSession, private val
     /**
      * Type variables are cached by signature, so a type variable that shadows a same-named one from an enclosing
      * declaration names its owner to avoid becoming the same [JavaType.GenericTypeVariable]. FIR lists the type
-     * parameters an inner or local class captures from its enclosing declarations as [FirOuterClassTypeParameterRef]s,
-     * and a member function or property sees all the type parameters of its containing class.
+     * parameters an inner or local class captures from its enclosing declarations as [FirOuterClassTypeParameterRef]s.
+     * A function or property of this file is checked against the declarations it is nested in, up to the nearest class.
+     * One from another file is checked against the type parameters of its class, which also names the owner of a
+     * static Java method's type parameter, though a static method can't see its class's type parameters.
      */
     @OptIn(SymbolInternals::class)
     private fun shadowedOwnerSuffix(typeParameter: FirTypeParameter): String {
@@ -515,6 +520,9 @@ class KotlinTypeSignatureBuilder(private val firSession: FirSession, private val
                     convertClassIdToFqn(owner.classId)
 
             is FirCallableSymbol<*> -> {
+                if (enclosingDeclarations.containsKey(owner)) {
+                    return if (enclosingDeclarationsDeclare(owner, typeParameter.name)) "@" + localOwnerName(owner) else ""
+                }
                 val containingClass = owner.containingClassLookupTag() ?: return ""
                 (containingClass.toRegularClassSymbol(firSession)?.fir?.typeParameters ?: return "") to
                         convertClassIdToFqn(containingClass.classId) + "#" + owner.name.asString()
@@ -523,6 +531,57 @@ class KotlinTypeSignatureBuilder(private val firSession: FirSession, private val
             else -> return ""
         }
         return if (inScope.any { it.symbol.name == typeParameter.name }) "@$ownerName" else ""
+    }
+
+    /** The declaration each function, class and property of this file is nested in, which FIR doesn't link. */
+    private val enclosingDeclarations: Map<FirBasedSymbol<*>, FirDeclaration> by lazy {
+        val enclosing = IdentityHashMap<FirBasedSymbol<*>, FirDeclaration>()
+        firFile.accept(object : FirVisitorVoid() {
+            private val scopes = ArrayDeque<FirDeclaration>()
+
+            override fun visitElement(element: FirElement) {
+                if (element is FirFunction || element is FirClass || element is FirProperty) {
+                    val declaration = element as FirDeclaration
+                    scopes.lastOrNull()?.let { enclosing[declaration.symbol] = it }
+                    scopes.addLast(declaration)
+                    element.acceptChildren(this)
+                    scopes.removeLast()
+                } else {
+                    element.acceptChildren(this)
+                }
+            }
+        })
+        enclosing
+    }
+
+    /** A class sees no type parameters beyond its own and those FIR lists as captured, so the search stops there. */
+    private fun enclosingDeclarationsDeclare(symbol: FirBasedSymbol<*>, name: Name): Boolean {
+        var declaration = enclosingDeclarations[symbol]
+        while (declaration != null) {
+            val typeParameters = (declaration as? FirTypeParameterRefsOwner)?.typeParameters ?: emptyList()
+            if (typeParameters.any { it.symbol.name == name }) {
+                return true
+            }
+            if (declaration is FirRegularClass) {
+                return false
+            }
+            declaration = enclosingDeclarations[declaration.symbol]
+        }
+        return false
+    }
+
+    /** The enclosing class or file, followed by the names of the functions the owner is nested in. */
+    private fun localOwnerName(owner: FirCallableSymbol<*>): String {
+        val functions = ArrayDeque(listOf(owner.name.asString()))
+        var declaration = enclosingDeclarations[owner]
+        while (declaration != null && declaration !is FirClass) {
+            if (declaration is FirNamedFunction) {
+                functions.addFirst(declaration.name.asString())
+            }
+            declaration = enclosingDeclarations[declaration.symbol]
+        }
+        val container = if (declaration is FirClass) convertClassIdToFqn(declaration.classId) else fileSignature(firFile)
+        return container + "#" + functions.joinToString("#")
     }
 
     private fun typeProjectionSignature(type: FirTypeProjection): String {
