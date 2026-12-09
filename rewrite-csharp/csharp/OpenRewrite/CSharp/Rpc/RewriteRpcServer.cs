@@ -189,6 +189,8 @@ public class RewriteRpcServer
             "org.openrewrite.csharp.marker.ExpressionBodied");
         RpcSendQueue.RegisterJavaTypeName(typeof(SemicolonPrefix),
             "org.openrewrite.csharp.marker.SemicolonPrefix");
+        RpcSendQueue.RegisterJavaTypeName(typeof(ConstraintParentheses),
+            "org.openrewrite.csharp.marker.ConstraintParentheses");
         RpcSendQueue.RegisterJavaTypeName(typeof(OmitParentheses),
             "org.openrewrite.java.marker.OmitParentheses");
         RpcSendQueue.RegisterJavaTypeName(typeof(AnonymousMethod),

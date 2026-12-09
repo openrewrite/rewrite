@@ -942,6 +942,8 @@ class CSharpPrinterParityTest {
 
         record Point( );
 
+        class Made<T> where T : class, new /* any */ ( /* nothing */ ) { }
+
         class Spaced
         {
             static Spaced( ) { }

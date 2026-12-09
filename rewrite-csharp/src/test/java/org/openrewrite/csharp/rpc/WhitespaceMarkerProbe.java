@@ -17,6 +17,7 @@ package org.openrewrite.csharp.rpc;
 
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.csharp.CSharpVisitor;
+import org.openrewrite.csharp.marker.ConstraintParentheses;
 import org.openrewrite.csharp.marker.RecordClass;
 import org.openrewrite.csharp.marker.SemicolonPrefix;
 import org.openrewrite.csharp.marker.Struct;
@@ -48,6 +49,8 @@ public class WhitespaceMarkerProbe extends CSharpVisitor<ExecutionContext> {
             m = ((RecordClass) m).withId(randomId());
         } else if (m instanceof SemicolonPrefix) {
             m = ((SemicolonPrefix) m).withId(randomId());
+        } else if (m instanceof ConstraintParentheses) {
+            m = ((ConstraintParentheses) m).withId(randomId());
         }
         //noinspection unchecked
         return (M) m;

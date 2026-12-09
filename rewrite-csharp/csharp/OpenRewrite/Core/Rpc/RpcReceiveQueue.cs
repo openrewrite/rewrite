@@ -592,6 +592,8 @@ public class RpcReceiveQueue
                 typeof(ExpressionBodied),
             "org.openrewrite.csharp.marker.SemicolonPrefix" =>
                 typeof(SemicolonPrefix),
+            "org.openrewrite.csharp.marker.ConstraintParentheses" =>
+                typeof(ConstraintParentheses),
             "org.openrewrite.java.marker.OmitParentheses" =>
                 typeof(OmitParentheses),
             "org.openrewrite.java.marker.TrailingComma" =>
