@@ -66,6 +66,13 @@ final class LockfileUtils {
         refuseARevision(name + "@" + version, resolution, release);
         Object integrity = resolution.get("integrity");
         boolean typed = resolution.containsKey("type") && resolution.get("type") != Js.UNDEFINED;
+        if (!typed && !Js.truthy(integrity) && !release.dropsTheRegistryFromResolutions()) {
+            Map<String, @Nullable Object> withRegistry = new LinkedHashMap<>();
+            withRegistry.put("integrity", integrity == null ? Js.UNDEFINED : integrity);
+            withRegistry.put("registry", registry);
+            withRegistry.putAll(resolution);
+            return withRegistry;
+        }
         if (typed || !Js.truthy(integrity)) {
             // from 11.22.0 a git resolution's integrity is left out (PnpmRelease#dropsTheIntegrityOfAGitResolution)
             if ("git".equals(resolution.get("type")) && resolution.containsKey("integrity") &&
