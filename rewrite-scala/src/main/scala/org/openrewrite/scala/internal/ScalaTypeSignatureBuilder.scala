@@ -155,7 +155,8 @@ class ScalaTypeSignatureBuilder(using ctx: Context) {
    * parameters are those of its class.
    */
   private def shadowedOwnerSuffix(owner: Symbols.Symbol, name: Names.Name): String = {
-    if (!(owner.isClass || owner.is(Flags.Method)) || owner.isConstructor) return ""
+    if (owner.isConstructor) return shadowedOwnerSuffix(owner.owner, name)
+    if (!(owner.isClass || owner.is(Flags.Method))) return ""
     var enclosing = owner.owner
     while (enclosing.exists && !enclosing.is(Flags.Package)) {
       if (declaresTypeParam(enclosing, name)) {

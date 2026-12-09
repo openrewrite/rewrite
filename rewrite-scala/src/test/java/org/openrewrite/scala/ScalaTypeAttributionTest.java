@@ -1666,6 +1666,32 @@ class ScalaTypeAttributionTest implements RewriteTest {
     }
 
     @Test
+    void constructorParameterOfShadowingInnerClassHasInnerClassTypeVariable() {
+        rewriteRun(
+          scala(
+            """
+            class Outer[T] {
+              class Inner[T](t: T)
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType outerT = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Outer")).getType()
+                  .getTypeParameters().getFirst();
+                JavaType.FullyQualified inner = find(cu, J.ClassDeclaration.class, c -> c.getSimpleName().equals("Inner")).getType();
+                JavaType innerT = inner.getTypeParameters().getFirst();
+                JavaType.Variable t = find(cu, J.VariableDeclarations.NamedVariable.class, v -> v.getSimpleName().equals("t"))
+                  .getVariableType();
+                JavaType constructorT = ((JavaType.Method) t.getOwner()).getParameterTypes().getFirst();
+
+                assertThat(innerT).isNotSameAs(outerT);
+                assertThat(t.getType()).isSameAs(innerT);
+                assertThat(constructorT).isSameAs(innerT);
+            })
+          )
+        );
+    }
+
+    @Test
     void objectMemberClassTypeVariableDoesNotShadowCompanionClassTypeVariable() {
         rewriteRun(
           scala(
