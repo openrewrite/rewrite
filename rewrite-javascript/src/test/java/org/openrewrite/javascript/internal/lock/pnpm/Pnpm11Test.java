@@ -788,4 +788,78 @@ class Pnpm11Test {
     void anIgnoredPnpmfileKeepsTheLockedChecksumFrom11280(String version) {
         PnpmRecording.assertRecorded("pnpm11/ignore-pnpmfile-keeps-checksum", version);
     }
+
+    /**
+     * foo {@code ^1.0.0} whose {@code latest}, 1.1.0, is deprecated: from 11.28.0 the newest version in range that is
+     * not deprecated is taken (pnpm/pnpm#15259), 1.0.0, or 1.2.0 above a {@code latest} tag on 1.1.0; before,
+     * {@code latest}. A deprecated prerelease {@code latest} under {@code *} gives way to a prerelease of the same
+     * release, 2.0.0-beta.1 for 2.0.0-beta.2.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aDeprecatedLatestIsSkippedFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/deprecated-latest-skipped", version);
+        PnpmRecording.assertRecorded("pnpm11/deprecated-latest-skipped-upwards", version);
+        PnpmRecording.assertRecorded("pnpm11/deprecated-latest-prerelease", version);
+    }
+
+    /**
+     * parent's {@code foo: npm:bar@^1.0.0} locked to bar 1.0.0, with bar 1.1.0 in the lock for another package: from
+     * 11.28.0 the alias keeps its locked 1.0.0 (pnpm/pnpm#15390); before, it is resolved again to 1.1.0.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void anNpmAliasKeepsItsLockedVersionFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/alias-subdependency-pin", version);
+    }
+
+    /**
+     * An auto-installed peer withdep whose child dep is locked to 1.0.0, with dep 1.1.0 in the lock for another
+     * package: from 11.28.0 the child keeps 1.0.0 (pnpm/pnpm#15390); before, it moves to 1.1.0.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void anAutoInstalledPeerKeepsItsLockedChildrenFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/locked-children-auto-installed-peer", version);
+    }
+
+    /**
+     * bar's foo locked to 1.0.0 by an override since removed, the root's own foo {@code ^1.0.0} at 1.2.0: from 11.28.0
+     * bar's foo moves up to the root's 1.2.0 (pnpm/pnpm#15382); before, 1.0.0 stays.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aLockedPinMovesUpToTheImportersDirectVersionFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/direct-dependency-version", version);
+    }
+
+    /**
+     * Project a's foo {@code catalog:} on 1.0.0 beside project b's bar, whose foo is {@code ^1.0.0}: from 11.28.0 the
+     * catalog entry is preferred (pnpm/pnpm#15518), so bar takes foo 1.0.0; before, 1.1.0.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aCatalogSpecifierIsPreferredFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/catalog-preferred-version", version);
+    }
+
+    /**
+     * a, which depends on b and has b as an optional peer, under autoInstallPeers: from 11.28.0 b is kept as a's
+     * dependency (pnpm/pnpm#15503); before, it is left to the peer resolution, which installs no optional peer.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aDependencyThatIsAlsoAnOptionalPeerIsKeptFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/optional-peer-dependency-kept", version);
+    }
+
+    /**
+     * {@code is-positive: jsr:^1.0.0 || ^3.0.0}: from 11.28.0 the jsr resolver takes it (pnpm/pnpm#15443) and fails
+     * with {@code ERR_PNPM_MISSING_JSR_PACKAGE_SCOPE}; before, the registry resolves {@code ^3.0.0}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aProtocolUnionLeavesTheRegistryFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/jsr-union", version);
+    }
 }

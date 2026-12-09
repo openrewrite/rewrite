@@ -763,7 +763,7 @@ final class Install {
         PreferredVersions.ByName preferredVersions = PreferredVersions.ByName.of(
                 PreferredVersions.getPreferredVersionsFromLockfileAndManifests(
                         omitPackagesNamed(wantedLockfile.getPackages(), install.getStaleOverrideTargets(),
-                                options.getRelease()), manifests, options.getRelease()));
+                                options.getRelease()), manifests, options.getCatalogs(), options.getRelease()));
 
         Map<String, String> registries = options.getRegistries();
         PackageRequester requester = packageRequester(opts);

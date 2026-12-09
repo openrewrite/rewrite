@@ -211,7 +211,7 @@ class Pnpm10Test {
         Map<String, Map<String, PreferredVersions.Selector>> preferred =
           PreferredVersions.getPreferredVersionsFromLockfileAndManifests(
             lockfile("{'packages':{'ms@2.1.3':{'resolution':{'integrity':'sha512-a'}}}}").getPackages(),
-            Collections.emptyList(), PnpmRelease.of(version));
+            Collections.emptyList(), Collections.emptyMap(), PnpmRelease.of(version));
         assertThat(preferred.get("ms").get("2.1.3").getWeight()).isNull();
         assertThat(ReadPackageHook.compatPackageExtensions(PnpmRelease.of(version)))
           .doesNotContainKey("notistack@^3.0.0");

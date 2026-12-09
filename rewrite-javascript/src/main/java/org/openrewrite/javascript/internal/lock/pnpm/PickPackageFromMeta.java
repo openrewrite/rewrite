@@ -18,6 +18,7 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
+import org.openrewrite.javascript.internal.lock.EcmaScript;
 import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.UriComponent;
 import org.openrewrite.javascript.internal.lock.V8Date;
@@ -133,7 +134,8 @@ final class PickPackageFromMeta {
                 }
             }
         }
-        if (name != null && !name.isEmpty()) {
+        if (name != null && !name.isEmpty() &&
+            !(firstMemberHasColon(bareSpecifier) && release.leavesAProtocolUnionToItsResolver())) {
             RegistryPackageSpec spec = selectorSpec(name, bareSpecifier, release);
             if (spec != null) {
                 return spec;
@@ -146,6 +148,21 @@ final class PickPackageFromMeta {
             }
         }
         return null;
+    }
+
+    // firstMemberHasColon (11.28.0): no npm version, range or tag holds a colon before its first space or |
+    private static boolean firstMemberHasColon(String selector) {
+        int colon = selector.indexOf(':');
+        if (colon == -1) {
+            return false;
+        }
+        for (int i = 0; i < colon; i++) {
+            char c = selector.charAt(i);
+            if (c == '|' || EcmaScript.isWhiteSpace(c)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // version-selector-type's {type, normalized} for a package name
@@ -448,23 +465,33 @@ final class PickPackageFromMeta {
         if (selectors != null && !selectors.isEmpty()) {
             for (List<String> preferredVersions : prioritizePreferredVersions(meta, versionRange, selectors,
                     options.getRelease())) {
-                if (latest != null && preferredVersions.contains(latest) &&
-                    semverSatisfiesLoose(latest, versionRange, options.getRelease())) {
+                boolean latestPreferred = latest != null && preferredVersions.contains(latest) &&
+                                          semverSatisfiesLoose(latest, versionRange, options.getRelease());
+                if (latestPreferred && !options.getRelease().skipsDeprecatedVersionsOnEveryRangePick()) {
                     return latest;
                 }
-                String preferredVersion = options.maxSatisfying(preferredVersions);
+                String preferredVersion = latestPreferred ? latest : options.maxSatisfying(preferredVersions);
                 if (preferredVersion != null) {
+                    if (options.getRelease().skipsDeprecatedVersionsOnEveryRangePick()) {
+                        String nonDeprecated = nonDeprecatedPick(options, preferredVersions, preferredVersion);
+                        return nonDeprecated == null ? preferredVersion : nonDeprecated;
+                    }
                     return preferredVersion;
                 }
             }
         }
         List<String> versions = versionKeys(meta);
+        Map<String, Object> versionManifests = (Map<String, Object>) meta.get("versions");
         if (Js.truthy(latest) && ("*".equals(versionRange) ||
                                   semverSatisfiesLoose(latest, versionRange, options.getRelease()))) {
+            if (options.getRelease().skipsDeprecatedVersionsOnEveryRangePick() &&
+                Js.truthy(deprecated(versionManifests.get(latest)))) {
+                String nonDeprecated = nonDeprecatedPick(options, versions, latest);
+                return nonDeprecated == null ? latest : nonDeprecated;
+            }
             return latest;
         }
         String maxVersion = options.maxSatisfying(versions);
-        Map<String, Object> versionManifests = (Map<String, Object>) meta.get("versions");
         if (maxVersion != null && Js.truthy(deprecated(versionManifests.get(maxVersion))) && versions.size() > 1) {
             List<String> nonDeprecatedVersions = new ArrayList<>();
             for (String version : versions) {
@@ -480,6 +507,51 @@ final class PickPackageFromMeta {
             }
         }
         return maxVersion;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static @Nullable String nonDeprecatedPick(VersionRangeOptions options, List<String> candidates,
+                                                      String picked) {
+        Map<String, Object> versionManifests = (Map<String, Object>) options.getMeta().get("versions");
+        if (!Js.truthy(deprecated(versionManifests.get(picked))) || candidates.size() <= 1) {
+            return null;
+        }
+        List<String> nonDeprecatedVersions = new ArrayList<>();
+        for (String version : candidates) {
+            if (!Js.truthy(deprecated(versionManifests.get(version)))) {
+                nonDeprecatedVersions.add(version);
+            }
+        }
+        String versionRange = options.getVersionRange();
+        PnpmRelease release = options.getRelease();
+        if ("*".equals(versionRange) && !semverSatisfiesLoose(picked, versionRange, release)) {
+            String pickedRelease = releaseOf(picked, release);
+            if (pickedRelease != null) {
+                String sameRelease = null;
+                for (String version : nonDeprecatedVersions) {
+                    String best = sameRelease;
+                    if (pickedRelease.equals(releaseOf(version, release)) && (best == null ||
+                            release.underSemver(semver -> NodeSemver.compare(version, best,
+                                    NodeSemver.Options.LOOSE.release(semver))) > 0)) {
+                        sameRelease = version;
+                    }
+                }
+                if (sameRelease != null) {
+                    return sameRelease;
+                }
+            }
+        }
+        return options.maxSatisfying(nonDeprecatedVersions);
+    }
+
+    private static @Nullable String releaseOf(String version, PnpmRelease release) {
+        String valid = release.underSemver(semver -> NodeSemver.valid(version,
+                NodeSemver.Options.LOOSE.release(semver)));
+        if (valid == null) {
+            return null;
+        }
+        int prerelease = valid.indexOf('-');
+        return prerelease < 0 ? valid : valid.substring(0, prerelease);
     }
 
     @SuppressWarnings("unchecked")
