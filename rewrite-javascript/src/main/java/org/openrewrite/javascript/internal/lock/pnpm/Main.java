@@ -149,7 +149,7 @@ public final class Main {
             // under lockfileDir pnpm run here would start a lock of every project; run at the root, it writes that one
             PnpmOptions options = getConfig(inputs, WorkspaceRootFinder.findWorkspaceDir(inputs::holds, lockDir,
                     inputs.getEnv()));
-            return Js.truthy(options.get("lockfileDir")) && FindPackages.findWorkspaceProjects(manifestDirs(inputs),
+            return Js.truthy(options.get("lockfileDir")) && workspaceProjects(inputs, options,
                     options.getWorkspacePackagePatterns()).contains(lockDir) ?
                     InstallRoot.stops(workspaceRoot, InstallRoot.Stop.WALK_FAILS) : InstallRoot.HERE;
         } catch (RuntimeException e) {
@@ -172,8 +172,7 @@ public final class Main {
         }
         PnpmOptions options = getConfig(inputs, workspaceDir);
         String lockfileDir = options.getLockfileDir(dir);
-        boolean listed = FindPackages.findWorkspaceProjects(manifestDirs(inputs),
-                options.getWorkspacePackagePatterns()).contains(dir);
+        boolean listed = workspaceProjects(inputs, options, options.getWorkspacePackagePatterns()).contains(dir);
         return lockfileDir == null || lockfileDir.equals(dir) || !listed ? dir : WORKSPACE_DIR;
     }
 
@@ -195,7 +194,8 @@ public final class Main {
         }
         List<String> patterns = getConfig(inputs, WORKSPACE_DIR, release).getWorkspacePackagePatterns();
         if (FindPackages.findWorkspaceProjects(manifestDirs(inputs), patterns == null ?
-                Collections.singletonList(".") : patterns).contains(dir) ||
+                Collections.singletonList(".") : patterns, null, Collections.emptyMap(), project -> null, release)
+                    .contains(dir) ||
             !release.installsAProjectTheWorkspaceLeavesOutAlone()) {
             return inputs;
         }
@@ -375,8 +375,7 @@ public final class Main {
                                  "filterProd select them from the directory it runs in)");
         }
         List<Verification.Project> projects = new ArrayList<>();
-        for (String dir : FindPackages.findWorkspaceProjects(manifestDirs(inputs),
-                options.getWorkspacePackagePatterns())) {
+        for (String dir : workspaceProjects(inputs, options, options.getWorkspacePackagePatterns())) {
             projects.add(new Verification.Project(dir, FindPackages.getLockfileImporterId(dir), readManifest(dir,
                     options.getRelease())));
         }
@@ -386,7 +385,7 @@ public final class Main {
                     options.getRelease());
         }
         return new FilterResults(projects, ProjectsGraph.createProjectsGraph(projects, false,
-                Js.truthy(options.get("linkWorkspacePackages")), options.getRelease()));
+                Js.truthy(options.get("linkWorkspacePackages")), options.getCatalogs(), options.getRelease()));
     }
 
     // project-manifest-reader over the one manifest findPackages lists in dir, which release, the one that installs,
@@ -426,6 +425,30 @@ public final class Main {
 
     // the directories holding a manifest findPackages' patterns can match: those the host read, and those it holds
     // a package.json or another manifest in without having read it
+    // findWorkspaceProjects with the modulesDir and the modulesDirsByProjectName getConfig derives from packageConfigs
+    // where each project installs into its own lock
+    private static List<String> workspaceProjects(PnpmLockRegenerator.Inputs inputs, PnpmOptions options,
+                                                  @Nullable List<String> patterns) {
+        Map<String, @Nullable Object> modulesDirsByProjectName = new LinkedHashMap<>();
+        if (!Js.truthy(options.get("lockfileDir")) && !options.isTrue("sharedWorkspaceLockfile")) {
+            Map<String, Map<String, @Nullable Object>> record =
+                    ProjectConfigs.createProjectConfigRecord(options.get("packageConfigs"));
+            if (record != null) {
+                for (Map.Entry<String, Map<String, @Nullable Object>> entry : record.entrySet()) {
+                    if (entry.getValue().get("modulesDir") != null) {
+                        modulesDirsByProjectName.put(entry.getKey(), entry.getValue().get("modulesDir"));
+                    }
+                }
+            }
+        }
+        return FindPackages.findWorkspaceProjects(manifestDirs(inputs), patterns, options.get("modulesDir"),
+                modulesDirsByProjectName, dir -> {
+                    String text = inputs.getManifests().get(dir);
+                    return text == null ? null : Manifests.readProjectManifest(text,
+                            RootRelativePath.join(dir, "package.json"), options.getRelease()).get("name");
+                }, options.getRelease());
+    }
+
     static Set<String> manifestDirs(PnpmLockRegenerator.Inputs inputs) {
         Set<String> dirs = new LinkedHashSet<>(inputs.getManifests().keySet());
         if (inputs.getPaths() != null) {

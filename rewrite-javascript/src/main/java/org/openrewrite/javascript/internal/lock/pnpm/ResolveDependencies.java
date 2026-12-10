@@ -2667,7 +2667,8 @@ final class ResolveDependencies {
             linked.setName(responseManifest.get("name") == null ? null : Js.string(responseManifest.get("name")));
             linked.setOptional(wantedDependency.isOptional());
             linked.setResolution(pkgResponse.getResolution());
-            linked.setVersion(responseManifest.get("version") == null ? null :
+            linked.setVersion(!Js.truthy(responseManifest.get("version")) && ctx.getRelease().versionsALinkedDependencyAs000() ?
+                    "0.0.0" : responseManifest.get("version") == null ? null :
                     Js.string(responseManifest.get("version")));
             linked.setNormalizedBareSpecifier(pkgResponse.getNormalizedBareSpecifier());
             linked.setPkg(responseManifest);

@@ -824,6 +824,18 @@ public final class PnpmRelease {
     // gitSpecifiersAreEquivalent.ts
 
     /**
+     * The up-to-date check (checkLinkedPackagesAreUpToDate) holds a project out of date where a dependency of a local
+     * directory dependency is a {@code link:}, {@code file:} or {@code workspace:} edge that no longer matches the lock,
+     * or its optional peers changed (pnpm/pnpm#15356), and where a workspace range is locked to a directory without
+     * injection, injects a project of another name or version than it admits, links outside the projects of its name,
+     * or is left unlinked though a project admits it (pnpm/pnpm#15435), from 11.28.0; before, a local directory's
+     * local edges and a workspace range locked to a directory are up to date.
+     */
+    boolean rechecksLocalAndWorkspaceDependencies() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
      * A git specifier the lock records is the manifest's where both name one repository and committish
      * ({@code github:o/r#x}, {@code o/r#x}, {@code git+https://github.com/o/r.git#x}; gitlab and bitbucket alike, and
      * {@code git://}, {@code git+https://} and {@code https://} URLs of those hosts or ending in {@code .git}), so
@@ -1483,6 +1495,24 @@ public final class PnpmRelease {
         return atLeast(11, 13, 0);
     }
 
+    // @pnpm/workspace.projects-reader src/index.ts, findPackages.ts, @pnpm/workspace.package-patterns src/index.ts
+
+    /**
+     * A negated {@code packages} pattern also excludes a project in a dot directory ({@code !**}{@code /tool} leaves
+     * out {@code packages/.dev/tool}), from 11.28.0 (pnpm/pnpm#15306); before, its wildcards skip dot directories.
+     */
+    boolean excludesDotDirectoriesByANegatedPattern() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * A custom {@code modulesDir}, the workspace's or the one packageConfigs sets for a project, holds no project,
+     * from 11.28.0 (pnpm/pnpm#15412); before, a project in it is one of the workspace's.
+     */
+    boolean skipsTheModulesDirInDiscovery() {
+        return atLeast(11, 28, 0);
+    }
+
     // @pnpm/workspace.project-manifest-reader src/index.ts
 
     /**
@@ -1503,6 +1533,17 @@ public final class PnpmRelease {
         return atLeast(11, 9, 0);
     }
 
+    // @pnpm/workspace.range-resolver src/index.ts
+
+    /**
+     * A workspace version that is no semver ({@code 1.0}) is taken by a range identical to it, and, the highest by
+     * string, by {@code *}, {@code ^}, {@code ~} and the empty range where no project's version is semver, from
+     * 11.28.0 (pnpm/pnpm#15365); before, no range takes it.
+     */
+    boolean matchesANonSemverWorkspaceVersion() {
+        return atLeast(11, 28, 0);
+    }
+
     // @pnpm/workspace.projects-graph src/index.ts
 
     /**
@@ -1512,6 +1553,22 @@ public final class PnpmRelease {
      */
     boolean resolvesARelativeWorkspaceSpecAsADirectory() {
         return atLeast(11, 19, 0);
+    }
+
+    /**
+     * A {@code catalog:} specifier is an edge where its catalog entry is one ({@code workspace:*}), from 11.28.0
+     * (pnpm/pnpm#15591); before, it is no edge.
+     */
+    boolean followsCatalogEntriesInTheProjectsGraph() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * An {@code npm:} alias of a workspace project ({@code npm:b@^1.0.0}) is an edge, and a {@code workspace:} spec
+     * no bare specifier parses is no edge, from 11.28.0 (pnpm/pnpm#15606); before, an alias is no edge.
+     */
+    boolean followsNpmAliasesInTheProjectsGraph() {
+        return atLeast(11, 28, 0);
     }
 
     // @pnpm/config.pick-registry-for-package src/index.ts
@@ -1691,6 +1748,22 @@ public final class PnpmRelease {
      * cannot parse and the registry resolves the rest.
      */
     boolean leavesAProtocolUnionToItsResolver() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * A workspace project whose version the registry's pick equals in precedence ({@code 1.0.0+build.1} against
+     * {@code 1.0.0}) is linked in its place, from 11.28.0 (pnpm/pnpm#15232); before, only a higher one is.
+     */
+    boolean takesAWorkspaceVersionAsHighAsTheRegistryPick() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * An exact version no workspace project has is matched as a range ({@code 1.0.0} takes {@code 1.0.0+build.1}),
+     * from 11.28.0 (pnpm/pnpm#15340); before, it takes no project.
+     */
+    boolean matchesAWorkspaceVersionByItsRange() {
         return atLeast(11, 28, 0);
     }
 
@@ -2096,6 +2169,14 @@ public final class PnpmRelease {
      * (pnpm/pnpm#15503), from 11.28.0; before, every dependency that is also a peer is left to the peer resolution.
      */
     boolean keepsADependencyThatIsAlsoAnOptionalPeer() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * A linked dependency whose package.json has no version is {@code 0.0.0}, which a peer's range can admit, from
+     * 11.28.0 (pnpm/pnpm#15472); before, it has no version, so it satisfies no peer.
+     */
+    boolean versionsALinkedDependencyAs000() {
         return atLeast(11, 28, 0);
     }
 

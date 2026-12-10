@@ -862,4 +862,112 @@ class Pnpm11Test {
     void aProtocolUnionLeavesTheRegistryFrom11280(String version) {
         PnpmRecording.assertRecorded("pnpm11/jsr-union", version);
     }
+
+    /**
+     * {@code lib: ^1.0.0} against the registry's {@code lib@1.0.0} and the workspace's {@code 1.0.0+build.1}: from
+     * 11.28.0 a workspace version equal in precedence to the registry's pick is linked (pnpm/pnpm#15232); before, the
+     * registry's is locked.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aWorkspaceVersionAsHighAsTheRegistryPickIsLinkedFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-build-metadata-range", version);
+    }
+
+    /**
+     * {@code lib: 1.0.0} with the workspace's {@code 1.0.0+build.1}: from 11.28.0 the exact version matches it as a
+     * range (pnpm/pnpm#15340), so the project is linked; before, the registry's {@code lib@1.0.0} is locked.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void anExactVersionMatchesAWorkspaceVersionByItsRangeFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-build-metadata-version", version);
+    }
+
+    /**
+     * {@code workspace:*}, {@code workspace:^} and {@code workspace:1.0} of a project whose version is {@code 1.0}:
+     * from 11.28.0 each links it (pnpm/pnpm#15365); before, pnpm fails with
+     * {@code ERR_PNPM_NO_MATCHING_VERSION_INSIDE_WORKSPACE}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aNonSemverWorkspaceVersionIsMatchedFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-non-semver-star", version);
+        PnpmRecording.assertRecorded("pnpm11/workspace-non-semver-caret", version);
+        PnpmRecording.assertRecorded("pnpm11/workspace-non-semver-exact", version);
+    }
+
+    /**
+     * {@code a -> b: catalog:} with the catalog's {@code b: workspace:*} and {@code b -> a: workspace:*} under
+     * disallowWorkspaceCycles: from 11.28.0 the catalog entry is an edge (pnpm/pnpm#15591), so pnpm fails with
+     * {@code ERR_PNPM_DISALLOW_WORKSPACE_CYCLES}; before, it installs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aCatalogEntryIsAnEdgeOfTheCycleCheckFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-cycle-through-catalog", version);
+    }
+
+    /**
+     * {@code a -> b-alias: npm:b@^1.0.0} and {@code b -> a: workspace:*} under disallowWorkspaceCycles: from 11.28.0
+     * the alias is an edge (pnpm/pnpm#15606), so pnpm fails with {@code ERR_PNPM_DISALLOW_WORKSPACE_CYCLES}; before,
+     * it installs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void anNpmAliasIsAnEdgeOfTheCycleCheckFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-cycle-through-alias", version);
+    }
+
+    /**
+     * {@code b: file:./b} whose own {@code c: link:c} became {@code link:c2}: from 11.28.0 the lock is out of date
+     * (pnpm/pnpm#15356) and records {@code link:c2}; before, it is up to date and kept as it is.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aLocalDirectorysMovedLinkIsResolvedFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/local-subdependency-link-moved", version);
+    }
+
+    /**
+     * {@code b: workspace:^1.0.0} injected while the project {@code b} moved to {@code 2.0.0}: from 11.28.0 the lock
+     * is out of date (pnpm/pnpm#15435) and pnpm fails with {@code ERR_PNPM_NO_MATCHING_VERSION_INSIDE_WORKSPACE};
+     * before, it is kept as it is.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aStaleInjectedWorkspaceDependencyIsResolvedFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/injected-workspace-stale", version);
+    }
+
+    /**
+     * {@code packages: [packages/*, packages/.dev/*, "!**}{@code /tool"]}: from 11.28.0 the negation leaves out
+     * {@code packages/.dev/tool} (pnpm/pnpm#15306); before, it is an importer.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aNegatedPatternExcludesADotDirectoryFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-negated-dot-directory", version);
+    }
+
+    /**
+     * {@code packages: ["**"]} with {@code modulesDir: vendor} and a manifest in {@code vendor/foo}: from 11.28.0 the
+     * modules directory holds no project (pnpm/pnpm#15412); before, {@code vendor/foo} is an importer.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void theModulesDirHoldsNoProjectFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-custom-modules-dir", version);
+    }
+
+    /**
+     * {@code b: link:./b} whose package.json has no version, and {@code a}'s peer {@code b: *} under
+     * strictPeerDependencies: from 11.28.0 the link is {@code 0.0.0} (pnpm/pnpm#15472), which the peer admits;
+     * before, pnpm fails with {@code ERR_PNPM_PEER_DEP_ISSUES}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aVersionlessLinkSatisfiesAPeerFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/versionless-link-peer", version);
+    }
 }
