@@ -194,14 +194,6 @@ class JspReferenceTest implements RewriteTest {
               """,
             spec -> spec.path("config.xml").beforeRecipe(doc ->
               assertThat(doc.getReferences().getReferences()).isEmpty())
-          ),
-          xml(
-            """
-              <%@ attribute name="owner" type="com.acme.model.Owner" %>
-              <span>${owner.lastName}</span>
-              """,
-            spec -> spec.path("WEB-INF/tags/owner.tag").beforeRecipe(doc ->
-              assertThat(doc.getReferences().getReferences()).isEmpty())
           )
         );
     }

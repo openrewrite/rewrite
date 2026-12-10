@@ -101,7 +101,7 @@ public class JspReference implements Reference {
             }
             String fileName = lowerCaseFileName(sourceFile);
             return fileName.endsWith(".jsp") || fileName.endsWith(".jspf") || fileName.endsWith(".jspx") ||
-                   fileName.endsWith(".tagx") || fileName.endsWith(".tld");
+                   fileName.endsWith(".tag") || fileName.endsWith(".tagx") || fileName.endsWith(".tld");
         }
 
         @Override
