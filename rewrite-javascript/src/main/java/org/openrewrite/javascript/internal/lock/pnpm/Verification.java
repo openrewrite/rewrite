@@ -328,7 +328,7 @@ final class Verification {
             if (!satisfiesPackageManifest(autoInstallPeers, excludeLinksFromLockfile, ignoredOptionalDependencies,
                     importer, project.getManifest(), release).isSatisfies() ||
                 !catalogResolutionsAreUpToDate(importer, wantedLockfile.getCatalogs(), release) ||
-                !localTarballDepsAreUpToDate(wantedLockfile.getPackages(), importer) ||
+                !localTarballDepsAreUpToDate(wantedLockfile.getPackages(), importer, release) ||
                 !(release.rechecksLocalAndWorkspaceDependencies() ?
                         new LinkedPackagesCheck(linkWorkspacePackages, manifestsByDir, workspacePackages,
                                 wantedLockfile.getPackages(), files, lockfileDir,
@@ -654,7 +654,7 @@ final class Verification {
      * not given.
      */
     static boolean localTarballDepsAreUpToDate(@Nullable Map<String, PackageSnapshot> lockfilePackages,
-                                               ProjectSnapshot snapshot) {
+                                               ProjectSnapshot snapshot, PnpmRelease release) {
         for (String depField : ProjectSnapshot.DEPENDENCIES_FIELDS) {
             Map<String, @Nullable String> lockfileDeps = snapshot.field(depField);
             if (lockfileDeps == null) {
@@ -670,7 +670,8 @@ final class Verification {
                     continue;
                 }
                 String tarballRefWithoutPeersSuffix = DepPath.parse(depPath).getNonSemverVersion();
-                if (tarballRefWithoutPeersSuffix == null || !refIsLocalTarball(tarballRefWithoutPeersSuffix)) {
+                if (tarballRefWithoutPeersSuffix == null ||
+                    !refIsLocalTarball(tarballRefWithoutPeersSuffix, false, release)) {
                     continue;
                 }
                 if (lockfilePackages == null || lockfilePackages.get(depPath) == null) {
@@ -709,7 +710,7 @@ final class Verification {
                             "Cannot read properties of undefined (reading 'startsWith')");
                 }
                 String specifier = snapshot.getSpecifiers().get(depName);
-                if (specifier != null && refIsLocalDirectory(specifier)) {
+                if (specifier != null && refIsLocalDirectory(specifier, false, release)) {
                     if (lockfileRef.startsWith("link:")) {
                         continue;
                     }
@@ -812,7 +813,7 @@ final class Verification {
             boolean isWorkspaceRange = currentSpec.startsWith("workspace:") &&
                                        !isWorkspacePath(currentSpec.substring(10));
             String specifier = snapshot.getSpecifiers().get(depName);
-            if (specifier != null && refIsLocalDirectory(specifier, true) || isLocalDirectoryRef(lockfileRef)) {
+            if (specifier != null && refIsLocalDirectory(specifier, true, release) || isLocalDirectoryRef(lockfileRef)) {
                 if (lockfileRef.startsWith("link:")) {
                     return true;
                 }
@@ -1020,12 +1021,12 @@ final class Verification {
         }
 
         private boolean isLocalDirectoryRef(String ref) {
-            if (refIsLocalDirectory(ref, true)) {
+            if (refIsLocalDirectory(ref, true, release)) {
                 return true;
             }
             String refWithoutSuffix = DepPath.removeSuffix(ref);
             int aliasEnd = refWithoutSuffix.indexOf("@file:", 1);
-            return aliasEnd != -1 && refIsLocalDirectory(refWithoutSuffix.substring(aliasEnd + 1), true);
+            return aliasEnd != -1 && refIsLocalDirectory(refWithoutSuffix.substring(aliasEnd + 1), true, release);
         }
 
         private String getTargetPkgName(String spec, String defaultName) {
@@ -1205,30 +1206,39 @@ final class Verification {
      * @pnpm/lockfile.utils {@code refIsLocalTarball}.
      */
     static boolean refIsLocalTarball(String ref) {
-        return refIsLocalTarball(ref, false);
+        return refIsLocalTarball(ref, false, PnpmRelease.PORTED);
     }
 
     /**
      * {@link #refIsLocalTarball(String)} of the ref without its peers suffix where {@code withoutPeersSuffix}, as
      * 11.28.0 reads it (pnpm/pnpm#15356).
      */
-    static boolean refIsLocalTarball(String ref, boolean withoutPeersSuffix) {
+    static boolean refIsLocalTarball(String ref, boolean withoutPeersSuffix, PnpmRelease release) {
         if (!ref.startsWith("file:")) {
             return false;
         }
         int peersIndex = withoutPeersSuffix ? DepPath.indexOfDepPathSuffix(ref).getPeersIndex() : -1;
         String cleanRef = peersIndex == -1 ? ref : ref.substring(0, peersIndex);
-        return cleanRef.endsWith(".tgz") || cleanRef.endsWith(".tar.gz") || cleanRef.endsWith(".tar");
+        boolean before1128 = cleanRef.endsWith(".tgz") || cleanRef.endsWith(".tar.gz") || cleanRef.endsWith(".tar");
+        String lower = cleanRef.toLowerCase(Locale.ROOT);
+        boolean from1128 = false;
+        for (String ext : LOCAL_TARBALL_EXTENSIONS) {
+            from1128 |= lower.endsWith(ext);
+        }
+        return before1128 == from1128 || !release.readsABzip2TarballAsALocalTarball() ? before1128 : from1128;
     }
+
+    // refIsLocalTarball.ts' LOCAL_TARBALL_EXTENSIONS (11.28.0)
+    private static final String[] LOCAL_TARBALL_EXTENSIONS = {".tgz", ".tar.gz", ".tar", ".tar.bz2", ".tbz2", ".tbz"};
 
     /**
      * @pnpm/lockfile.utils {@code refIsLocalDirectory}.
      */
     static boolean refIsLocalDirectory(String ref) {
-        return refIsLocalDirectory(ref, false);
+        return refIsLocalDirectory(ref, false, PnpmRelease.PORTED);
     }
 
-    static boolean refIsLocalDirectory(String ref, boolean withoutPeersSuffix) {
-        return ref.startsWith("file:") && !refIsLocalTarball(ref, withoutPeersSuffix);
+    static boolean refIsLocalDirectory(String ref, boolean withoutPeersSuffix, PnpmRelease release) {
+        return ref.startsWith("file:") && !refIsLocalTarball(ref, withoutPeersSuffix, release);
     }
 }

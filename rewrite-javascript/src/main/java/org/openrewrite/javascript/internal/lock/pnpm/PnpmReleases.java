@@ -54,7 +54,7 @@ public final class PnpmReleases {
      */
     public static final String PROVEN = "8.0.0 - 8.15.9 || 9.0.0 - 9.13.0 || 9.13.2 - 9.15.9 || 10.0.0 - 10.28.2 || " +
                                         "10.29.2 - 10.30.3 || 10.32.0 - 10.33.4 || 10.34.1 || 10.34.3 - 10.34.9 || " +
-                                        "11.0.3 - 11.27.1";
+                                        "11.0.3 - 11.28.0";
 
     private static final List<String> ALL = load();
 

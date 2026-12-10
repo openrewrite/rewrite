@@ -343,7 +343,9 @@ final class NpmResolver {
             throw new PnpmError("NO_MATCHING_VERSION", "No matching version found for " + dep +
                                                        " while fetching it from " + registryUrl);
         }
-        if ("no-downgrade".equals(opts.trustPolicy)) {
+        if ("no-downgrade".equals(opts.trustPolicy) && release.fallsBackPastTrustDowngrades()) {
+            pickedPackage = pickWithoutTrustDowngrade(meta, pickedPackage, spec, pickerOpts, opts);
+        } else if ("no-downgrade".equals(opts.trustPolicy)) {
             TrustChecks.failIfTrustDowngraded(meta, Js.string(pickedPackage.get("version")), opts.trustPolicyExclude,
                     opts.trustPolicyIgnoreAfter, now, ignoreMissingTimeField, release);
         }
@@ -972,6 +974,45 @@ final class NpmResolver {
     /**
      * workspacePrefToNpm.ts with @pnpm/workspace.spec-parser's {@code WorkspaceSpec.parse}.
      */
+    private static final int TRUST_REPICK_LIMIT = 1000;
+
+    /**
+     * {@code pickWithoutTrustDowngrade} (11.28.0): the pick, else the next one from the packument without each
+     * candidate that is a trust downgrade, each judged against the full packument; the first downgrade where none
+     * is left.
+     */
+    private Map<String, @Nullable Object> pickWithoutTrustDowngrade(Map<String, @Nullable Object> meta,
+                                                                    Map<String, @Nullable Object> pickedPackage,
+                                                                    PickPackageFromMeta.RegistryPackageSpec spec,
+                                                                    PickPackage.PickerOptions pickerOpts,
+                                                                    PackageRequester.RequestPackageOptions opts) {
+        Set<String> rejectedVersions = new LinkedHashSet<>();
+        PnpmError firstDowngrade = null;
+        Map<String, @Nullable Object> candidate = pickedPackage;
+        while (candidate != null && !rejectedVersions.contains(Js.string(candidate.get("version")))) {
+            String version = Js.string(candidate.get("version"));
+            try {
+                TrustChecks.failIfTrustDowngraded(meta, version, opts.trustPolicyExclude, opts.trustPolicyIgnoreAfter,
+                        now, ignoreMissingTimeField, release);
+                return candidate;
+            } catch (PnpmError e) {
+                if (!"ERR_PNPM_TRUST_DOWNGRADE".equals(e.getCode())) {
+                    throw e;
+                }
+                if (firstDowngrade == null) {
+                    firstDowngrade = e;
+                }
+                rejectedVersions.add(version);
+                if (rejectedVersions.size() >= TRUST_REPICK_LIMIT) {
+                    break;
+                }
+            }
+            candidate = PickPackage.pickMatchingVersionFinal(pickerOpts, spec,
+                    PickPackageFromMeta.filterPkgMetadataVersions(meta, v -> !rejectedVersions.contains(v), release));
+        }
+        throw firstDowngrade;
+    }
+
     static String workspacePrefToNpm(String workspaceBareSpecifier, PnpmRelease release) {
         Matcher m = WORKSPACE_SPEC.matcher(workspaceBareSpecifier);
         if (!m.matches()) {

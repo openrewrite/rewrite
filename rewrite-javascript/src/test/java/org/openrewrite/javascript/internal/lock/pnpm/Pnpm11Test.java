@@ -1023,4 +1023,48 @@ class Pnpm11Test {
     void anEnvDocumentWithoutASnapshotIsResolvedAgainFrom11280(String version) {
         PnpmRecording.assertRecorded("pnpm11/env-document-without-a-snapshot-" + version, version);
     }
+
+    /**
+     * trustPolicy no-downgrade over {@code x@^1.0.0} whose 1.1.0 has no trust evidence after 1.0.0's staged publish:
+     * from 11.28.0 the pick falls back to 1.0.0 (pnpm/pnpm#15553); before, pnpm fails with
+     * {@code ERR_PNPM_TRUST_DOWNGRADE}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aTrustDowngradeFallsBackToAnOlderVersionFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/trust-downgrade-fallback", version);
+    }
+
+    /**
+     * {@code app}'s peer {@code react ^18.0.0 || ^19.0.0}, auto-installed at 18.0.0 while {@code web} depends on
+     * {@code ^18.0.0}, which {@code web} then moves to {@code ^19.0.0}: from 11.28.0 the stale pin is resolved again,
+     * and {@code app} follows to 19.0.0 (pnpm/pnpm#15629); before, it stays at 18.0.0.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aStaleAutoInstalledPeerPinIsResolvedAgainFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/stale-auto-installed-peer-pin", version);
+    }
+
+    /**
+     * A lock with git merge conflicts, both sides recording {@code overrides: {z: 1.0.0}}, which pnpm-workspace.yaml
+     * no longer sets: from 11.28.0 the merged lock keeps its overrides (pnpm/pnpm#15488), so {@code z} is resolved
+     * again as a removed override's target, to 1.1.0; before, the merge drops them, and {@code z} stays at 1.0.0.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aMergedLockKeepsItsOverridesFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/merged-lock-removed-override", version);
+    }
+
+    /**
+     * {@code pkg: file:./pkg.tbz}, a directory: from 11.28.0 a {@code .tbz} names a local tarball (pnpm/pnpm#15313),
+     * which pnpm fails to read as a directory ({@code expected a file}, pnpm/pnpm#15266); before, it is a directory
+     * pnpm links.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aBzip2NamedDirectoryIsATarballFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/bzip2-named-directory", version);
+    }
 }

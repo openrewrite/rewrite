@@ -50,6 +50,8 @@ final class PackageRequester {
     private static final Pattern IS_FILENAME = Pattern.compile("\\.(?:tgz|tar.gz|tar)$", Pattern.CASE_INSENSITIVE);
     private static final Pattern TARBALL_FILENAME = Pattern.compile("\\.(?:tgz|tar\\.gz|tar)$",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern BZIP2_TARBALL_FILENAME = Pattern.compile("\\.(?:tar\\.bz2|tbz2|tbz)$",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern IS_FILESPEC = Pattern.compile("^(?:[./]|~/|[a-z]:)", Pattern.CASE_INSENSITIVE);
 
     private final NpmResolver npmResolver;
@@ -533,7 +535,8 @@ final class PackageRequester {
         boolean pathShaped = bareSpecifier.contains("/") || IS_FILESPEC.matcher(bareSpecifier).find();
         boolean admitted = pathShaped || bareSpecifier.endsWith(".tgz") || bareSpecifier.endsWith(".tar.gz") ||
                            bareSpecifier.endsWith(".tar");
-        boolean admittedAsTarball = pathShaped || TARBALL_FILENAME.matcher(bareSpecifier).find();
+        boolean admittedAsTarball = pathShaped || isTarballFilename(bareSpecifier, true,
+                npmResolver.getRelease());
         if (admitted == admittedAsTarball || !npmResolver.getRelease().readsATarballSuffixLiterallyInAnyCase() ?
                 admitted : admittedAsTarball) {
             return resolveLocal(wd, options, currentPkg, isTarballFilename(bareSpecifier) ? "file" : "directory");
@@ -541,13 +544,23 @@ final class PackageRequester {
         return null;
     }
 
-    // local-resolver's tarball name: from 11.27.1 .tar.gz read literally
-    // (PnpmRelease#readsATarballSuffixLiterallyInAnyCase), asked where the two readings differ
     private boolean isTarballFilename(String bareSpecifier) {
+        return isTarballFilename(bareSpecifier, false, npmResolver.getRelease());
+    }
+
+    /**
+     * local-resolver's tarball name: from 11.27.1 {@code .tar.gz} read literally
+     * ({@link PnpmRelease#readsATarballSuffixLiterallyInAnyCase}), from 11.28.0 a bzip2 one too
+     * ({@link PnpmRelease#readsABzip2TarballAsALocalTarball}), each asked where its readings differ; {@code literal}
+     * where the release before 11.27.1 read it literally too.
+     */
+    static boolean isTarballFilename(String bareSpecifier, boolean literal, PnpmRelease release) {
         boolean wildcard = IS_FILENAME.matcher(bareSpecifier).find();
-        boolean literal = TARBALL_FILENAME.matcher(bareSpecifier).find();
-        return wildcard == literal || !npmResolver.getRelease().readsATarballSuffixLiterallyInAnyCase() ? wildcard :
-                literal;
+        boolean literally = TARBALL_FILENAME.matcher(bareSpecifier).find();
+        boolean before1128 = literal || wildcard == literally || !release.readsATarballSuffixLiterallyInAnyCase() ?
+                literal ? literally : wildcard : literally;
+        boolean from1128 = literally || BZIP2_TARBALL_FILENAME.matcher(bareSpecifier).find();
+        return before1128 == from1128 || !release.readsABzip2TarballAsALocalTarball() ? before1128 : from1128;
     }
 
     // local-resolver fromLocal and resolveSpec, the project's directories relative to the lock's
@@ -583,7 +596,8 @@ final class PackageRequester {
         result.resolvedVia = "local-filesystem";
         if ("file".equals(type)) {
             if (readManifest(fetchSpec) != null) {
-                throw new JsError(JsError.ERROR, "EISDIR: illegal operation on a directory, read");
+                throw new JsError(JsError.ERROR, npmResolver.getRelease().expectsALocalTarballToBeAFile() ?
+                        "expected a file" : "EISDIR: illegal operation on a directory, read");
             }
             throw new CannotKnow("tarball " + id + " (pnpm re-hashes it on every install)");
         }
