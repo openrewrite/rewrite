@@ -54,6 +54,7 @@ import org.openrewrite.scala.marker.TypeAscription;
 import org.openrewrite.scala.marker.PartialFunctionLiteral;
 import org.openrewrite.scala.marker.ContextFunctionArrow;
 import org.openrewrite.scala.marker.UnderscorePlaceholderLambda;
+import org.openrewrite.scala.marker.UnderscoreWildcard;
 import org.openrewrite.scala.marker.UnicodeArrow;
 import org.openrewrite.scala.marker.ValVarKeyword;
 import org.openrewrite.scala.marker.PackageSemicolon;
@@ -1855,6 +1856,20 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
         p.append(')');
         afterSyntax(tuplePattern, p);
         return tuplePattern;
+    }
+
+    @Override
+    public J visitWildcard(J.Wildcard wildcard, PrintOutputCapture<P> p) {
+        beforeSyntax(wildcard, Space.Location.WILDCARD_PREFIX, p);
+        p.append(wildcard.getMarkers().findFirst(UnderscoreWildcard.class).isPresent() ? '_' : '?');
+        JLeftPadded<J.Wildcard.Bound> bound = wildcard.getPadding().getBound();
+        if (bound != null) {
+            visitSpace(bound.getBefore(), Space.Location.WILDCARD_BOUND, p);
+            p.append(bound.getElement() == J.Wildcard.Bound.Extends ? "<:" : ">:");
+        }
+        visit(wildcard.getBoundedType(), p);
+        afterSyntax(wildcard, p);
+        return wildcard;
     }
 
     public J visitWildcard(S.Wildcard wildcard, PrintOutputCapture<P> p) {

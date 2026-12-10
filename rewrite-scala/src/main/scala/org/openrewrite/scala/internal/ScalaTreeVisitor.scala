@@ -62,6 +62,7 @@ import org.openrewrite.scala.marker.Curried
 import org.openrewrite.scala.marker.InfixNotation
 import org.openrewrite.scala.marker.RightAssociative
 import org.openrewrite.scala.marker.UnicodeArrow
+import org.openrewrite.scala.marker.UnderscoreWildcard
 import org.openrewrite.scala.marker.ValVarKeyword
 import org.openrewrite.scala.tree.S
 
@@ -8911,12 +8912,36 @@ class ScalaTreeVisitor(
     )
   }
 
-  private def visitTypeBoundsTree(tbt: Trees.TypeBoundsTree[?]): J.Identifier = {
-    // Wildcard type bounds: `_` in F[_], or bounds like `_ >: A <: B`
+  private def visitTypeBoundsTree(tbt: Trees.TypeBoundsTree[?]): TypeTree = {
+    val start = Math.max(0, tbt.span.start - offsetAdjustment)
+    val wildcardChar = if (tbt.span.exists && start < source.length) source.charAt(start) else '\u0000'
+    if ((wildcardChar != '_' && wildcardChar != '?') || (!tbt.lo.isEmpty && !tbt.hi.isEmpty)) {
+      // TODO map `_ >: L <: H`, which J.Wildcard can't hold
+      val prefix = extractPrefix(tbt.span)
+      val text = extractSource(tbt.span)
+      updateCursor(tbt.span.end)
+      return ident(text, prefix)
+    }
+
     val prefix = extractPrefix(tbt.span)
-    val text = extractSource(tbt.span)
+    cursor = start + 1
+    val (bound, boundTree) =
+      if (!tbt.hi.isEmpty) (J.Wildcard.Bound.Extends, tbt.hi)
+      else if (!tbt.lo.isEmpty) (J.Wildcard.Bound.Super, tbt.lo)
+      else (null, null)
+    val paddedBound = if (bound == null) null else new JLeftPadded(sourceBefore(if (bound == J.Wildcard.Bound.Extends) "<:" else ">:"), bound, Markers.EMPTY)
+    val boundedType: NameTree = if (boundTree == null) null else visitTypeTree(boundTree) match {
+      case tt: TypeTree => tt
+      case null => throw unmappedException(boundTree)
+    }
     updateCursor(tbt.span.end)
-    ident(text, prefix)
+    new J.Wildcard(
+      Tree.randomId(),
+      prefix,
+      if (wildcardChar == '_') Markers.EMPTY.add(UnderscoreWildcard.create()) else Markers.EMPTY,
+      paddedBound,
+      boundedType
+    )
   }
 
   private def visitTypeAlias(td: Trees.TypeDef[?]): S.TypeAlias = {
