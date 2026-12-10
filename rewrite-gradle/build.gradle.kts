@@ -91,7 +91,7 @@ val kotlinDslSupportApi = listOf(
 val parserGroovy = configurations.detachedConfiguration(dependencies.create("org.apache.groovy:groovy:4.+"))
     .apply { isTransitive = false }
 // The Kotlin compiler rewrite-kotlin parses with, so that it reads the metadata of the accessors compiled with this one
-val kotlinCompiler = configurations.detachedConfiguration(dependencies.create("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.20"))
+val kotlinCompiler = configurations.detachedConfiguration(dependencies.create("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.5.0"))
 
 // Gradle has published no API modules since 6.1.1, so the API of each major is taken from its distribution
 val addGradleApiToTypeTable = tasks.register("addGradleApiToTypeTable") {
@@ -452,7 +452,7 @@ dependencies {
 
     // Align kotlin-stdlib-jdk7/-jdk8/-common with kotlin-stdlib
     // (mockwebserver 4.x would otherwise pin them to 1.9.10 transitively).
-    testImplementation(platform("org.jetbrains.kotlin:kotlin-bom:2.4.20"))
+    testImplementation(platform("org.jetbrains.kotlin:kotlin-bom:2.5.0"))
 
     testImplementation(project(":rewrite-test")) {
         // because gradle-api fatjars this implementation already

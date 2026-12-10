@@ -52,7 +52,7 @@ import org.jetbrains.kotlin.fir.declarations.FirFile;
 import org.jetbrains.kotlin.fir.pipeline.AnalyseKt;
 import org.jetbrains.kotlin.fir.pipeline.FirUtilsKt;
 import org.jetbrains.kotlin.fir.resolve.ScopeSession;
-import org.jetbrains.kotlin.fir.session.environment.AbstractProjectFileSearchScope;
+import org.jetbrains.kotlin.jvm.environment.JvmClasspath;
 import org.jetbrains.kotlin.idea.KotlinFileType;
 import org.jetbrains.kotlin.idea.KotlinLanguage;
 import org.jetbrains.kotlin.name.Name;
@@ -95,8 +95,6 @@ import static org.jetbrains.kotlin.cli.jvm.JvmArgumentsKt.*;
 import static org.jetbrains.kotlin.cli.jvm.config.JvmContentRootsKt.*;
 import static org.jetbrains.kotlin.compiler.plugin.ExtensionRegistrationUtilsKt.registerInProject;
 import static org.jetbrains.kotlin.config.CommonConfigurationKeys.*;
-import static org.jetbrains.kotlin.config.JVMConfigurationKeys.DO_NOT_CLEAR_BINDING_CONTEXT;
-import static org.jetbrains.kotlin.config.JVMConfigurationKeys.LINK_VIA_SIGNATURES;
 import static org.openrewrite.kotlin.KotlinParser.SourcePathFromSourceTextResolver.determinePath;
 
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
@@ -483,7 +481,7 @@ public class KotlinParser implements Parser {
                 VirtualFileManager.getInstance().getFileSystem(StandardFileSystems.FILE_PROTOCOL),
                 environment::createPackagePartProvider);
 
-        AbstractProjectFileSearchScope libraryScope = projectEnvironment.getSearchScopeForProjectLibraries();
+        JvmClasspath libraryScope = new JvmClasspath.ProjectLibraries();
 
         Name name = Name.identifier(moduleName);
         DependencyListForCliModule libraryList = JvmFrontendPipelinePhase.INSTANCE.createLibraryListForJvm(
@@ -544,7 +542,6 @@ public class KotlinParser implements Parser {
         configureJdkHome(compilerConfiguration, arguments);
         configureJavaModulesContentRoots(compilerConfiguration, arguments);
         configureAdvancedJvmOptions(compilerConfiguration, arguments);
-        configureKlibPaths(compilerConfiguration, arguments);
         configureContentRootsFromClassPath(compilerConfiguration, arguments);
         configureJdkClasspathRoots(compilerConfiguration);
     }
@@ -584,7 +581,8 @@ public class KotlinParser implements Parser {
         KOTLIN_2_1,
         KOTLIN_2_2,
         KOTLIN_2_3,
-        KOTLIN_2_4
+        KOTLIN_2_4,
+        KOTLIN_2_5
     }
 
     private MessageCollector compilationMessageCollector() {
@@ -602,10 +600,8 @@ public class KotlinParser implements Parser {
         compilerConfiguration.put(LANGUAGE_VERSION_SETTINGS, new LanguageVersionSettingsImpl(getLanguageVersion(languageLevel), getApiVersion(languageLevel)));
 
         compilerConfiguration.put(USE_FIR, true);
-        compilerConfiguration.put(DO_NOT_CLEAR_BINDING_CONTEXT, true);
         compilerConfiguration.put(ALLOW_ANY_SCRIPTS_IN_SOURCE_ROOTS, true);
         compilerConfiguration.put(INCREMENTAL_COMPILATION, true);
-        compilerConfiguration.put(LINK_VIA_SIGNATURES, true);
 
         List<CompilerPluginRegistrar> registrars = new ArrayList<>(2);
         if (!scriptImplicitReceivers.isEmpty() || !scriptDefaultImports.isEmpty()) {
@@ -667,6 +663,8 @@ public class KotlinParser implements Parser {
                 return LanguageVersion.KOTLIN_2_3;
             case KOTLIN_2_4:
                 return LanguageVersion.KOTLIN_2_4;
+            case KOTLIN_2_5:
+                return LanguageVersion.KOTLIN_2_5;
             default:
                 throw new IllegalArgumentException("Unknown language level: " + languageLevel);
         }
@@ -704,6 +702,8 @@ public class KotlinParser implements Parser {
                 return ApiVersion.KOTLIN_2_3;
             case KOTLIN_2_4:
                 return ApiVersion.KOTLIN_2_4;
+            case KOTLIN_2_5:
+                return ApiVersion.KOTLIN_2_5;
             default:
                 throw new IllegalArgumentException("Unknown language level: " + languageLevel);
         }

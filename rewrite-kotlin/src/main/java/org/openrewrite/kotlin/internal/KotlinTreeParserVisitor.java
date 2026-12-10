@@ -2179,7 +2179,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
 
     @Override
     public J visitConstantExpression(KtConstantExpression expression, ExecutionContext data) {
-        IElementType elementType = expression.getElementType();
+        IElementType elementType = expression.getNode().getElementType();
         JavaType.Primitive type = primitiveType(expression);
         Object value;
         if (elementType == KtNodeTypes.INTEGER_CONSTANT || elementType == KtNodeTypes.FLOAT_CONSTANT) {
