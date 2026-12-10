@@ -181,6 +181,57 @@ class TypeAliasTest implements RewriteTest {
     }
 
     @Test
+    void infixModifier() {
+        rewriteRun(
+          scala(
+            """
+              object T {
+                infix type or[A, B] = Either[A, B]
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> withTypeAliases(cu, aliases -> assertThat(aliases).singleElement()
+              .satisfies(a -> assertThat(a.getModifiers()).extracting(J.Modifier::getKeyword).containsExactly("infix", "type")))))
+        );
+    }
+
+    @Test
+    void boundedOpaqueType() {
+        rewriteRun(
+          scala(
+            """
+              object T {
+                opaque type Pos <: Int = Int
+                opaque type NonNull >: Null <: AnyRef = String
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> withTypeAliases(cu, aliases -> {
+                assertThat(aliases).hasSize(2);
+                assertThat(aliases.get(0).getLowerBound()).isNull();
+                assertThat(aliases.get(0).getUpperBound()).isInstanceOf(J.Identifier.class);
+                assertThat(aliases.get(0).getInitializer()).isInstanceOf(J.Identifier.class);
+                assertThat(aliases.get(1).getLowerBound()).isInstanceOf(J.Identifier.class);
+                assertThat(aliases.get(1).getUpperBound()).isInstanceOf(J.Identifier.class);
+                assertThat(aliases.get(1).getInitializer()).isInstanceOf(J.Identifier.class);
+            }))
+          )
+        );
+    }
+
+    @Test
+    void varianceOnWildcardTypeParameter() {
+        rewriteRun(
+          scala(
+            """
+              object T {
+                type F[+_] = Int
+                type G[-_, _] = Int
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void typeLambda() {
         rewriteRun(
           scala(

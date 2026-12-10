@@ -5607,7 +5607,6 @@ class ScalaTreeVisitor(
       null
     }
 
-  /** A `[...]` type parameter clause starting at the next `[` after the cursor. */
   private def typeParameterClause(typeParams: List[Trees.TypeDef[?]]): JContainer[J.TypeParameter] = {
     // Look for opening bracket in source
     var bracketStart = cursor
@@ -8931,7 +8930,7 @@ class ScalaTreeVisitor(
   }
 
   private lazy val typeAliasModifierKeywords: List[(String, J.Modifier.Type)] =
-    definitionModifierKeywords :+ ("opaque", J.Modifier.Type.LanguageExtension)
+    definitionModifierKeywords :+ ("opaque", J.Modifier.Type.LanguageExtension) :+ ("infix", J.Modifier.Type.LanguageExtension)
 
   private def visitTypeAlias(td: Trees.TypeDef[?]): S.TypeAlias = {
     val prefix = extractPrefix(td.span)
@@ -8975,7 +8974,7 @@ class ScalaTreeVisitor(
       case tb: Trees.TypeBoundsTree[?] =>
         if (!tb.lo.isEmpty) lowerBound = typeBound(">:", tb.lo)
         if (!tb.hi.isEmpty) upperBound = typeBound("<:", tb.hi)
-        if (!tb.alias.isEmpty) throw unmappedException(tb)
+        if (!tb.alias.isEmpty) initializer = typeBound("=", tb.alias)
       case mt: untpd.MatchTypeTree if !mt.bound.isEmpty =>
         upperBound = typeBound("<:", mt.bound)
         initializer = typeBound("=", mt)
@@ -9003,7 +9002,6 @@ class ScalaTreeVisitor(
     )
   }
 
-  /** The type after `operator`, such as a `<:` bound or the right-hand side of a type alias. */
   private def typeBound(operator: String, tree: Trees.Tree[?]): JLeftPadded[TypeTree] = {
     val before = sourceBefore(operator)
     val boundedType = visitTypeTree(tree)
@@ -9011,7 +9009,6 @@ class ScalaTreeVisitor(
     new JLeftPadded(before, boundedType, Markers.EMPTY)
   }
 
-  /** A type lambda `[X] =>> F[X]`. */
   private def visitLambdaTypeTree(lt: untpd.LambdaTypeTree): S.TypeLambda = {
     val prefix = extractPrefix(lt.span)
     val typeParameters = typeParameterClause(lt.tparams)
@@ -10088,19 +10085,22 @@ class ScalaTreeVisitor(
       val paramSource = source.substring(adjustedStart, adjustedEnd)
       // Capture leading whitespace (e.g., space after annotation) as name prefix
       val stripped = paramSource.stripLeading()
-      if (nameStr.startsWith("_$") && stripped.startsWith("_")) nameStr = "_"
+      val baseName =
+        if (nameStr.startsWith("_$") && stripped.dropWhile(c => c == '+' || c == '-').startsWith("_")) "_"
+        else nameStr
+      nameStr = baseName
       if (stripped.length < paramSource.length) {
         namePrefix = Space.format(paramSource.substring(0, paramSource.length - stripped.length))
       }
       // Check if it starts with + or - (after stripping whitespace)
       if (stripped.startsWith("+") || stripped.startsWith("-")) {
         val variance = stripped.charAt(0)
-        nameStr = variance.toString + tparam.name.toString
+        nameStr = variance.toString + baseName
         cursor = adjustedStart + (paramSource.length - stripped.length) + 1
       }
       // Check for higher-kinded type params like F[_] or F[_, _]
       // Only match `[` immediately after the name (not in bound types like `T <: Comparable[T]`)
-      val nameLen = tparam.name.toString.length + (if (stripped.startsWith("+") || stripped.startsWith("-")) 1 else 0)
+      val nameLen = baseName.length + (if (stripped.startsWith("+") || stripped.startsWith("-")) 1 else 0)
       val bracketIdx = if (nameLen < stripped.length && stripped.charAt(nameLen) == '[') nameLen else -1
       if (bracketIdx >= 0) {
         // Extract the full name including brackets: F[_], F[+_, -_], etc.
