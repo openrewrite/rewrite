@@ -96,6 +96,25 @@ class RecipeCompatibilityTest implements RewriteTest {
         );
     }
 
+    @Test
+    void findFullyQualifiedGenericType() {
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("java.util.LinkedList", false)),
+          scala(
+            """
+              class MyClass {
+                val x: java.util.LinkedList[String] = null
+              }
+              """,
+            """
+              class MyClass {
+                val x: /*~~>*/java.util.LinkedList[String] = null
+              }
+              """
+          )
+        );
+    }
+
     // ---- FindMethods ----
 
     @Test
