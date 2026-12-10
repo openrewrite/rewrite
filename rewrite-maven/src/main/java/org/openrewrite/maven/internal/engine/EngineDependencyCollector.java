@@ -99,9 +99,9 @@ public class EngineDependencyCollector implements Closeable {
 
         try (CloseableSession session = newSession(scratch.resolve("lrm"),
                 HttpSenderExecutionContextView.view(ctx).getHttpSender(), cc)) {
-            CollectRequest request = collectRequest(session, rootEffectiveModel, requestRepositories, cc);
-            DependencyNode root;
             List<MavenDownloadingException> hardFailures = new ArrayList<>();
+            CollectRequest request = collectRequest(session, rootEffectiveModel, requestRepositories, cc, hardFailures);
+            DependencyNode root;
             try {
                 CollectResult result = system.collectDependencies(session, request);
                 root = result.getRoot();
@@ -173,16 +173,21 @@ public class EngineDependencyCollector implements Closeable {
     }
 
     private CollectRequest collectRequest(RepositorySystemSession session, Model model,
-                                          List<MavenRepository> requestRepositories, CollectContext cc) {
+                                          List<MavenRepository> requestRepositories, CollectContext cc,
+                                          List<MavenDownloadingException> failures) {
         CacheBridge bridge = new CacheBridge(system, session, cc.getPomCache());
         List<Dependency> direct = new ArrayList<>();
         for (Dependency dependency : DependencyConversions.toAether(model.getDependencies(),
                 session.getArtifactTypeRegistry())) {
-            // A direct dependency with no resolvable version cannot be collected (a model-level problem the
-            // effective-pom mapper reports); the collector seeds only what aether can descend into.
+            // A direct dependency with no version cannot be collected. Parsing rejects such a pom, but a recipe run
+            // tolerates it between edits, so it fails that dependency, as a download failure did in legacy resolution.
             Artifact artifact = dependency.getArtifact();
             String version = artifact.getVersion();
             if (version == null || version.isEmpty()) {
+                GroupArtifactVersion gav = new GroupArtifactVersion(artifact.getGroupId(), artifact.getArtifactId(), null);
+                failures.add(new MavenDownloadingException("'dependencies.dependency.version' for " +
+                        artifact.getGroupId() + ':' + artifact.getArtifactId() + ':' + artifact.getExtension() +
+                        " is missing.", null, gav).setRoot(gav));
                 continue;
             }
             // A RELEASE/LATEST metaversion is resolved through merged metadata before collection, exactly as the legacy
