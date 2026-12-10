@@ -2868,12 +2868,55 @@ public final class PnpmRelease {
     }
 
     /**
+     * The config reads exclude-links-from-lockfile from 8.6.0 (pnpm/pnpm#6570); before, the setting is no type of
+     * getConfig's, so it is dropped and a {@code link:} dependency stays in the lock.
+     */
+    boolean readsExcludeLinksFromLockfile() {
+        return atLeast(8, 6, 0);
+    }
+
+    /**
+     * npm-resolver tells a workspace dependency on a name no workspace package has with WORKSPACE_PKG_NOT_FOUND from
+     * 8.6.0 (pnpm/pnpm#6598); before, with NO_MATCHING_VERSION_INSIDE_WORKSPACE and the converted pref.
+     */
+    boolean reportsAWorkspacePackageNotFound() {
+        return atLeast(8, 6, 0);
+    }
+
+    /**
+     * resolvePeers misses the peers cache where a peer's provider is a {@code link:} node the dependencies tree does
+     * not hold, from 8.6.0 (pnpm/pnpm#6561); before, it reads that node's resolvedPackage and crashes with a
+     * TypeError.
+     */
+    boolean missesThePeersCacheForALinkedPeerProvider() {
+        return atLeast(8, 6, 0);
+    }
+
+    /**
+     * revertFromInlineSpecifiersFormat finds the peer suffix of a lockfile v6 key after its version from 8.1.1
+     * (pnpm/pnpm#6349); before, at its first parenthesis, so a key whose scope has one keeps its v6 form, which
+     * dependency-path rejects as an invalid relative dependency path.
+     */
+    boolean readsAParenthesisInALockedPackageName() {
+        return atLeast(8, 1, 1);
+    }
+
+    /**
      * dedupe-peer-dependents compares the dep paths of two variants' children, re-sorts what is left and runs again
      * until nothing changes, from 8.6.1 (pnpm/pnpm#6606); before, it compares their children's aliases in one pass,
      * so a variant whose aliases another's include is merged into it even where their children differ.
      */
     boolean dedupesPeerDependentsByChildDepPaths() {
         return atLeast(8, 6, 1);
+    }
+
+    /**
+     * semver-range-intersect, which merges the ranges of a missing peer, runs on node-semver 7 from 8.6.4 (pnpm/pnpm
+     * 3c2c426d13, the root override {@code "semver@<7.5.2": ">=7.5.2"}); before, on 6.3.0, whose ranges take a
+     * prerelease at their bounds otherwise, so the peer may be installed at another version or not at all.
+     */
+    boolean intersectsPeerRangesUnderSemver7() {
+        return atLeast(8, 6, 4);
     }
 
     // yaml, whose document @pnpm/workspace.workspace-manifest-writer writes pnpm-workspace.yaml as

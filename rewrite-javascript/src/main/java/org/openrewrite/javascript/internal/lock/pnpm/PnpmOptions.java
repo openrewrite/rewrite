@@ -327,6 +327,9 @@ public final class PnpmOptions {
                 config.put(camelcase(key), mergedConfig.get(key));
             }
         }
+        if (!release.readsExcludeLinksFromLockfile()) {
+            config.remove("excludeLinksFromLockfile");
+        }
         Set<String> explicitlySetKeys = new LinkedHashSet<>();
         if (mergedConfig.containsKey("fetch-timeout") &&
             (userConfig.containsKey("fetch-timeout") || workspaceNpmrc.containsKey("fetch-timeout") ||
