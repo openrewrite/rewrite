@@ -346,6 +346,8 @@ class ScalaTreeVisitor(
       case na: Trees.NamedArg[?] => visitNamedArg(na)
       case bnt: Trees.ByNameTypeTree[?] => visitByNameTypeTree(bnt)
       case tbt: Trees.TypeBoundsTree[?] => visitTypeBoundsTree(tbt)
+      case lt: untpd.LambdaTypeTree => visitLambdaTypeTree(lt)
+      case mt: untpd.MatchTypeTree => visitMatchTypeTree(mt)
       case bind: Trees.Bind[?] => visitBind(bind)
       case alt: Trees.Alternative[?] => visitAlternative(alt)
       case stt: Trees.SingletonTypeTree[?] => visitSingletonTypeTree(stt)
@@ -5600,78 +5602,79 @@ class ScalaTreeVisitor(
       val firstParamList = template.constr.paramss.head
       val typeParams = firstParamList.collect { case tparam: Trees.TypeDef[?] => tparam }
 
-      if (typeParams.nonEmpty) {
-        // Look for opening bracket in source
-        var bracketStart = cursor
-        if (cursor < source.length) {
-          val searchEnd = Math.min(cursor + 100, source.length)
-          val searchText = source.substring(cursor, searchEnd)
-          val bracketIdx = positionOfNextIn(searchText, "[", 0)
-          if (bracketIdx >= 0) {
-            bracketStart = cursor + bracketIdx
-          }
-        }
-
-        val openingBracketSpace = if (bracketStart > cursor) {
-          ScalaSpace.format(source, cursor, bracketStart)
-        } else {
-          Space.EMPTY
-        }
-
-        // Update cursor to after opening bracket
-        cursor = bracketStart + 1
-
-        val effectiveTypeParams = stripTrailingCommaArtifact(typeParams)
-        val jTypeParams = new util.ArrayList[JRightPadded[J.TypeParameter]]()
-        effectiveTypeParams.zipWithIndex.foreach { case (tparam, idx) =>
-          val jTypeParam = visitTypeParameter(tparam)
-          val isLast = idx == effectiveTypeParams.size - 1
-          var trailingCommaPrefix: Space = null
-
-          val afterParam: Space = if (!isLast && cursor < source.length) {
-            val commaPos = positionOfNext(",", cursor)
-            if (commaPos >= 0) {
-              val before = ScalaSpace.format(source, cursor, commaPos)
-              cursor = commaPos + 1
-              before
-            } else Space.EMPTY
-          } else if (isLast && cursor < source.length) {
-            val closePos = positionOfNext("]", cursor)
-            if (closePos >= 0) {
-              val betweenStr = source.substring(cursor, closePos)
-              val commaIdx = positionOfNextIn(betweenStr, ",", 0)
-              if (commaIdx >= 0) {
-                trailingCommaPrefix = Space.format(betweenStr.substring(0, commaIdx))
-                cursor = cursor + commaIdx + 1
-                ScalaSpace.format(source, cursor, closePos)
-              } else {
-                ScalaSpace.format(source, cursor, closePos)
-              }
-            } else Space.EMPTY
-          } else Space.EMPTY
-
-          val markers = if (trailingCommaPrefix != null) Markers.EMPTY.add(TrailingComma.create(trailingCommaPrefix)) else Markers.EMPTY
-          jTypeParams.add(new JRightPadded(jTypeParam, afterParam, markers))
-        }
-
-        // Update cursor to after closing bracket.
-        // Use cursor (not span.end) since visitTypeParameter advances past [_].
-        if (cursor < source.length) {
-          val searchEnd = Math.min(cursor + 20, source.length)
-          val afterParams = source.substring(cursor, searchEnd)
-          val closeBracketIdx = positionOfNextIn(afterParams, "]", 0)
-          if (closeBracketIdx >= 0) {
-            cursor = cursor + closeBracketIdx + 1
-          }
-        }
-
-        JContainer.build(openingBracketSpace, jTypeParams, Markers.EMPTY)
-      } else {
-        null
-      }
+      if (typeParams.nonEmpty) typeParameterClause(typeParams) else null
     } else {
       null
     }
+
+  /** A `[...]` type parameter clause starting at the next `[` after the cursor. */
+  private def typeParameterClause(typeParams: List[Trees.TypeDef[?]]): JContainer[J.TypeParameter] = {
+    // Look for opening bracket in source
+    var bracketStart = cursor
+    if (cursor < source.length) {
+      val searchEnd = Math.min(cursor + 100, source.length)
+      val searchText = source.substring(cursor, searchEnd)
+      val bracketIdx = positionOfNextIn(searchText, "[", 0)
+      if (bracketIdx >= 0) {
+        bracketStart = cursor + bracketIdx
+      }
+    }
+
+    val openingBracketSpace = if (bracketStart > cursor) {
+      ScalaSpace.format(source, cursor, bracketStart)
+    } else {
+      Space.EMPTY
+    }
+
+    // Update cursor to after opening bracket
+    cursor = bracketStart + 1
+
+    val effectiveTypeParams = stripTrailingCommaArtifact(typeParams)
+    val jTypeParams = new util.ArrayList[JRightPadded[J.TypeParameter]]()
+    effectiveTypeParams.zipWithIndex.foreach { case (tparam, idx) =>
+      val jTypeParam = visitTypeParameter(tparam)
+      val isLast = idx == effectiveTypeParams.size - 1
+      var trailingCommaPrefix: Space = null
+
+      val afterParam: Space = if (!isLast && cursor < source.length) {
+        val commaPos = positionOfNext(",", cursor)
+        if (commaPos >= 0) {
+          val before = ScalaSpace.format(source, cursor, commaPos)
+          cursor = commaPos + 1
+          before
+        } else Space.EMPTY
+      } else if (isLast && cursor < source.length) {
+        val closePos = positionOfNext("]", cursor)
+        if (closePos >= 0) {
+          val betweenStr = source.substring(cursor, closePos)
+          val commaIdx = positionOfNextIn(betweenStr, ",", 0)
+          if (commaIdx >= 0) {
+            trailingCommaPrefix = Space.format(betweenStr.substring(0, commaIdx))
+            cursor = cursor + commaIdx + 1
+            ScalaSpace.format(source, cursor, closePos)
+          } else {
+            ScalaSpace.format(source, cursor, closePos)
+          }
+        } else Space.EMPTY
+      } else Space.EMPTY
+
+      val markers = if (trailingCommaPrefix != null) Markers.EMPTY.add(TrailingComma.create(trailingCommaPrefix)) else Markers.EMPTY
+      jTypeParams.add(new JRightPadded(jTypeParam, afterParam, markers))
+    }
+
+    // Update cursor to after closing bracket.
+    // Use cursor (not span.end) since visitTypeParameter advances past [_].
+    if (cursor < source.length) {
+      val searchEnd = Math.min(cursor + 20, source.length)
+      val afterParams = source.substring(cursor, searchEnd)
+      val closeBracketIdx = positionOfNextIn(afterParams, "]", 0)
+      if (closeBracketIdx >= 0) {
+        cursor = cursor + closeBracketIdx + 1
+      }
+    }
+
+    JContainer.build(openingBracketSpace, jTypeParams, Markers.EMPTY)
+  }
 
   /**
    * The parameters of every term clause of a class's or given's constructor, in order, ending before `end`. The
@@ -7779,13 +7782,18 @@ class ScalaTreeVisitor(
    * catch patterns get the same rich modelling (extractors, alternatives, bindings)
    * instead of being crammed into an identifier name.
    */
-  private def buildCase(caseDef: Trees.CaseDef[?]): JRightPadded[Statement] = {
+  private def buildCase(caseDef: Trees.CaseDef[?], typeLevel: Boolean = false): JRightPadded[Statement] = {
     val casePrefix = extractPrefix(caseDef.span)
     val cs = Math.max(0, caseDef.span.start - offsetAdjustment); if (cs >= cursor) cursor = cs
     val ck = if (cursor < source.length) source.substring(cursor, Math.min(cursor + 20, source.length)) else ""
     val cki = positionOfNextIn(ck, "case", 0); if (cki >= 0) cursor = cursor + cki + 4
 
-    val patternJ = patternContext(pattern = true)(visitTree(caseDef.pat)) match { case j: J => j; case null => ident("_", Space.format(" ")) }
+    val patternJ =
+      if (typeLevel) caseDef.pat match {
+        case wildcard: Trees.Ident[?] if wildcard.name.toString == "_" => visitTree(wildcard)
+        case pat => visitTypeTree(pat) match { case j: J => j; case null => throw unmappedException(pat) }
+      }
+      else patternContext(pattern = true)(visitTree(caseDef.pat)) match { case j: J => j; case null => ident("_", Space.format(" ")) }
 
     // Handle guard: `case x if condition =>`
     // Store space-before-if in label's after space so the printer can emit it.
@@ -7815,7 +7823,10 @@ class ScalaTreeVisitor(
     val labels = new util.ArrayList[JRightPadded[J]]()
     labels.add(JRightPadded.build(patternJ).withAfter(labelAfter))
 
-    val caseBodyJ = visitTree(caseDef.body) match { case j: J => JRightPadded.build(j); case null => null }
+    val caseBodyJ = (if (typeLevel) visitTypeTree(caseDef.body) else visitTree(caseDef.body)) match {
+      case j: J => JRightPadded.build(j)
+      case null => null
+    }
     // Compute the end of the body's actual content from the AST (not from
     // the cursor, which may have overshot when Dotty's body span included
     // the `;` or part of the next case).
@@ -8919,11 +8930,115 @@ class ScalaTreeVisitor(
     ident(text, prefix)
   }
 
+  private lazy val typeAliasModifierKeywords: List[(String, J.Modifier.Type)] =
+    definitionModifierKeywords :+ ("opaque", J.Modifier.Type.LanguageExtension)
+
   private def visitTypeAlias(td: Trees.TypeDef[?]): S.TypeAlias = {
     val prefix = extractPrefix(td.span)
-    val text = extractSource(td.span)
+
+    val leadingAnnotations = new util.ArrayList[J.Annotation]()
+    if (td.mods != null) {
+      for (annot <- td.mods.annotations) {
+        visitTree(annot) match {
+          case ann: J.Annotation => leadingAnnotations.add(ann)
+          case _ => throw unmappedException(annot)
+        }
+      }
+    }
+
+    val nameStart = Math.max(0, td.nameSpan.start - offsetAdjustment)
+    val typeKeyword = positionOfNext("type")
+    if (!td.nameSpan.exists || typeKeyword < 0 || typeKeyword >= nameStart) throw unmappedException(td)
+    val modifierText = source.substring(cursor, typeKeyword)
+    val (modifiers, lastModifierEnd) = parseModifierKeywords(modifierText, typeAliasModifierKeywords)
+    if (indexOfNextNonWhitespace(cursor + lastModifierEnd) < typeKeyword) throw unmappedException(td)
+    modifiers.add(new J.Modifier(Tree.randomId(), ScalaSpace.format(source, cursor + lastModifierEnd, typeKeyword),
+      Markers.EMPTY, "type", J.Modifier.Type.LanguageExtension, Collections.emptyList()))
+    cursor = typeKeyword + "type".length
+
+    val rawName = td.name.toString
+    val (nameSpace, displayName, nameEnd, quoted) =
+      backtickAwareName(cursor, nameStart, Math.max(0, td.nameSpan.end - td.nameSpan.start), rawName)
+    cursor = nameEnd
+
+    val (typeParams, rhs) = td.rhs match {
+      case lt: untpd.LambdaTypeTree if indexOfNextNonWhitespace(cursor) < source.length &&
+        source.charAt(indexOfNextNonWhitespace(cursor)) == '[' => (lt.tparams, lt.body)
+      case other => (Nil, other)
+    }
+    val typeParameters = if (typeParams.nonEmpty) typeParameterClause(typeParams) else null
+
+    var lowerBound: JLeftPadded[TypeTree] = null
+    var upperBound: JLeftPadded[TypeTree] = null
+    var initializer: JLeftPadded[TypeTree] = null
+    rhs match {
+      case tb: Trees.TypeBoundsTree[?] =>
+        if (!tb.lo.isEmpty) lowerBound = typeBound(">:", tb.lo)
+        if (!tb.hi.isEmpty) upperBound = typeBound("<:", tb.hi)
+        if (!tb.alias.isEmpty) throw unmappedException(tb)
+      case mt: untpd.MatchTypeTree if !mt.bound.isEmpty =>
+        upperBound = typeBound("<:", mt.bound)
+        initializer = typeBound("=", mt)
+      case other =>
+        initializer = typeBound("=", other)
+    }
     updateCursor(td.span.end)
-    new S.TypeAlias(Tree.randomId(), prefix, Markers.EMPTY, text)
+
+    val aliasedType = if (initializer == null) null else initializer.getElement match {
+      case typed: TypedTree => typed.getType
+      case _ => null
+    }
+    S.TypeAlias.build(
+      Tree.randomId(),
+      prefix,
+      Markers.EMPTY,
+      leadingAnnotations,
+      modifiers,
+      ident(displayName, nameSpace, quoted = quoted),
+      typeParameters,
+      lowerBound,
+      upperBound,
+      initializer,
+      aliasedType
+    )
+  }
+
+  /** The type after `operator`, such as a `<:` bound or the right-hand side of a type alias. */
+  private def typeBound(operator: String, tree: Trees.Tree[?]): JLeftPadded[TypeTree] = {
+    val before = sourceBefore(operator)
+    val boundedType = visitTypeTree(tree)
+    if (boundedType == null) throw unmappedException(tree)
+    new JLeftPadded(before, boundedType, Markers.EMPTY)
+  }
+
+  /** A type lambda `[X] =>> F[X]`. */
+  private def visitLambdaTypeTree(lt: untpd.LambdaTypeTree): S.TypeLambda = {
+    val prefix = extractPrefix(lt.span)
+    val typeParameters = typeParameterClause(lt.tparams)
+    val body = typeBound("=>>", lt.body)
+    updateCursor(lt.span.end)
+    S.TypeLambda.build(Tree.randomId(), prefix, Markers.EMPTY, typeParameters, body, typeOfTree(lt))
+  }
+
+  /** A match type `X match { case P => R }`. A bound on it belongs to the enclosing type alias. */
+  private def visitMatchTypeTree(mt: untpd.MatchTypeTree): S.MatchType = {
+    val prefix = extractPrefix(mt.selector.span)
+    val selector = visitTypeTree(mt.selector)
+    if (selector == null) throw unmappedException(mt.selector)
+    val beforeMatch = sourceBefore("match")
+    val afterMatch = indexOfNextNonWhitespace(cursor)
+    val isBraceForm = afterMatch < source.length && source.charAt(afterMatch) == '{'
+    val beforeBrace = if (isBraceForm) sourceBefore("{") else Space.EMPTY
+    val cases = new util.ArrayList[JRightPadded[Statement]]()
+    for (caseDef <- mt.cases) {
+      cases.add(buildCase(caseDef, typeLevel = true))
+    }
+    val end = if (isBraceForm) sourceBefore("}") else Space.EMPTY
+    updateCursor(mt.span.end)
+    val casesBlock = new J.Block(Tree.randomId(), beforeBrace, Markers.EMPTY, JRightPadded.build(false), cases, end)
+    val markers = if (isBraceForm) Markers.EMPTY else Markers.EMPTY.add(new IndentedSyntax(Tree.randomId()))
+    S.MatchType.build(Tree.randomId(), prefix, markers,
+      new JRightPadded[TypeTree](selector, beforeMatch, Markers.EMPTY), casesBlock, typeOfTree(mt))
   }
 
   /**
@@ -9035,6 +9150,8 @@ class ScalaTreeVisitor(
     case parens: untpd.Parens => visitParenthesizedType(parens)
     case infix: untpd.InfixOp if infix.op != null =>
       visitTypeOperatorInfix(infix)
+    case lt: untpd.LambdaTypeTree => visitLambdaTypeTree(lt)
+    case mt: untpd.MatchTypeTree => visitMatchTypeTree(mt)
     case _ =>
       visitTree(tpt) match {
         case tt: TypeTree => tt
@@ -9971,6 +10088,7 @@ class ScalaTreeVisitor(
       val paramSource = source.substring(adjustedStart, adjustedEnd)
       // Capture leading whitespace (e.g., space after annotation) as name prefix
       val stripped = paramSource.stripLeading()
+      if (nameStr.startsWith("_$") && stripped.startsWith("_")) nameStr = "_"
       if (stripped.length < paramSource.length) {
         namePrefix = Space.format(paramSource.substring(0, paramSource.length - stripped.length))
       }
@@ -10036,6 +10154,7 @@ class ScalaTreeVisitor(
     val name: Expression = tparam.rhs match {
       case lt: untpd.LambdaTypeTree if nameStr.contains("[") =>
         buildHigherKindedName(tparam, lt, tokenStart, namePrefix)
+      case _ if nameStr == "_" => new S.Wildcard(Tree.randomId(), namePrefix, Markers.EMPTY, null)
       case _ => ident(nameStr, namePrefix)
     }
 

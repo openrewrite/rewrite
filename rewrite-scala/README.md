@@ -14,6 +14,9 @@ The table below catalogs every Scala syntax element, the LST element it maps to,
 | Tuple pattern / destructuring | `S.TuplePattern` | `val (a, b) = (1, 2)` | Java has no destructuring bind. A tuple pattern contains an ordered list of names that bind simultaneously, which has no `J` equivalent. |
 | Underscore placeholder | `S.Wildcard` | `list.map(_ * 2)`, `add(5, _)` | Represents `_` as an *expression* (partially applied argument or placeholder lambda body). `J.Wildcard` is a *type* wildcard (`? extends T`), not an expression. |
 | Block expression | `S.BlockExpression` | `val x = { val t = 1; t + 1 }` | In Scala, `{ ... }` is an expression that returns its last value. `J.Block` is a statement, not an expression, so it cannot appear on the right side of an assignment. |
+| Type alias / abstract type member | `S.TypeAlias` (`type` and `opaque` as `LanguageExtension` modifiers) | `type Pair[A] = (A, A)`, `type T >: Null <: AnyRef`, `opaque type Id = Long` | Java has no type aliases. The bounds are `JLeftPadded<TypeTree>` rather than `J.TypeBound` so that visitors reach the bounded types. |
+| Type lambda | `S.TypeLambda` | `[X] =>> List[X]` | Java has no type-level functions. |
+| Match type | `S.MatchType` (cases are `J.Case`) | `X match { case List[t] => t; case _ => X }` | A type computed by matching on a type. `J.Switch` holds an expression selector in `J.ControlParentheses` and is a statement, not a type. |
 
 ### Scala-specific markers
 
