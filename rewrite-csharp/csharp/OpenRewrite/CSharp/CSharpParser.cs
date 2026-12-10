@@ -6447,7 +6447,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         [],
                         genericName.Identifier.Text,
-                        null,
+                        _typeMapping?.MethodType(invocation),
                         null
                     );
                     typeParameters = ParseTypeArgumentList(genericName.TypeArgumentList);
@@ -6462,7 +6462,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         [],
                         memberBinding.Name.Identifier.Text,
-                        null,
+                        _typeMapping?.MethodType(invocation),
                         null
                     );
                 }
@@ -6477,7 +6477,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     name,
                     typeParameters,
                     arguments,
-                    null
+                    _typeMapping?.MethodType(invocation)
                 );
             }
             else if (invocation.Expression is MemberAccessExpressionSyntax memberAccess &&
@@ -6504,7 +6504,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         [],
                         genericMethodName.Identifier.Text,
-                        null,
+                        _typeMapping?.MethodType(invocation),
                         null
                     );
                     typeParameters = ParseTypeArgumentList(genericMethodName.TypeArgumentList);
@@ -6519,7 +6519,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         [],
                         memberAccess.Name.Identifier.Text,
-                        null,
+                        _typeMapping?.MethodType(invocation),
                         null
                     );
                 }
@@ -6534,7 +6534,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     methodName,
                     typeParameters,
                     arguments,
-                    null
+                    _typeMapping?.MethodType(invocation)
                 );
             }
             else if (invocation.Expression is MemberAccessExpressionSyntax memberAccessChain)
@@ -6561,8 +6561,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 memberBinding.Name.Identifier.Text,
-                null,
-                null
+                _typeMapping?.Type(memberBinding),
+                _typeMapping?.FieldType(memberBinding)
             );
 
             return new FieldAccess(
@@ -6571,7 +6571,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Build([nullSafe]),
                 targetExpr,
                 new JLeftPadded<Identifier>(operatorSpace, name),
-                null
+                _typeMapping?.Type(memberBinding)
             );
         }
         else if (node.WhenNotNull is ElementBindingExpressionSyntax elementBinding)
@@ -6618,7 +6618,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         [],
                         genericName.Identifier.Text,
-                        null,
+                        _typeMapping?.MethodType(innerInvocation),
                         null
                     );
                     firstTypeParams = ParseTypeArgumentList(genericName.TypeArgumentList);
@@ -6633,7 +6633,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         [],
                         innerMemberBinding.Name.Identifier.Text,
-                        null,
+                        _typeMapping?.MethodType(innerInvocation),
                         null
                     );
                 }
@@ -6648,7 +6648,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     firstName,
                     firstTypeParams,
                     firstArgs,
-                    null
+                    _typeMapping?.MethodType(innerInvocation)
                 );
             }
             else if (innerConditional.Expression is ElementBindingExpressionSyntax innerElementBinding)
@@ -6733,7 +6733,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     Markers.Empty,
                     new JRightPadded<Expression>(index, closeBracketSpace, Markers.Empty)
                 ),
-                null
+                _typeMapping?.Type(elementBinding)
             );
         }
 
@@ -6824,7 +6824,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         new JRightPadded<Expression>(index, closeBracketSpace, Markers.Empty)
                     ),
-                    null
+                    _typeMapping?.Type(elementBinding)
                 );
             }
         }
@@ -6869,7 +6869,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     Markers.Empty,
                     [],
                     genericName.Identifier.Text,
-                    null,
+                    _typeMapping?.MethodType(invocation),
                     null
                 );
                 typeParameters = ParseTypeArgumentList(genericName.TypeArgumentList);
@@ -6884,7 +6884,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     Markers.Empty,
                     [],
                     memberBinding.Name.Identifier.Text,
-                    null,
+                    _typeMapping?.MethodType(invocation),
                     null
                 );
             }
@@ -6899,7 +6899,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 name,
                 typeParameters,
                 arguments,
-                null
+                _typeMapping?.MethodType(invocation)
             );
         }
         else if (whenNotNull is InvocationExpressionSyntax invocationWithChain &&
@@ -6930,8 +6930,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Empty,
                 [],
                 terminalBinding.Name.Identifier.Text,
-                null,
-                null
+                _typeMapping?.Type(terminalBinding),
+                _typeMapping?.FieldType(terminalBinding)
             );
             return new FieldAccess(
                 Tree.RandomId(),
@@ -6939,7 +6939,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 Markers.Build([tbNullSafe]),
                 target,
                 new JLeftPadded<Identifier>(operatorSpace, name),
-                null
+                _typeMapping?.Type(terminalBinding)
             );
         }
         else if (whenNotNull is MemberAccessExpressionSyntax terminalMemberAccess)
@@ -6970,7 +6970,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         [],
                         genericName.Identifier.Text,
-                        null,
+                        _typeMapping?.MethodType(innerInvocation),
                         null
                     );
                     firstTypeParams = ParseTypeArgumentList(genericName.TypeArgumentList);
@@ -6985,7 +6985,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         Markers.Empty,
                         [],
                         innerMemberBinding.Name.Identifier.Text,
-                        null,
+                        _typeMapping?.MethodType(innerInvocation),
                         null
                     );
                 }
@@ -7000,7 +7000,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     firstName,
                     firstTypeParams,
                     firstArgs,
-                    null
+                    _typeMapping?.MethodType(innerInvocation)
                 );
             }
             else if (innerConditional.Expression is ElementBindingExpressionSyntax innerElementBinding)
@@ -7049,8 +7049,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     name = new Identifier(
                         Tree.RandomId(), namePrefix, Markers.Empty,
                         [],
-                        genericName.Identifier.Text, null,
-                        null
+                        genericName.Identifier.Text, _typeMapping?.Type(memberBinding),
+                        _typeMapping?.FieldType(memberBinding)
                         );
                     _cursor = genericName.TypeArgumentList.Span.End;
                 }
@@ -7061,13 +7061,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     name = new Identifier(
                         Tree.RandomId(), namePrefix, Markers.Empty,
                         [],
-                        memberBinding.Name.Identifier.Text, null,
-                        null
+                        memberBinding.Name.Identifier.Text, _typeMapping?.Type(memberBinding),
+                        _typeMapping?.FieldType(memberBinding)
                         );
                 }
                 return new FieldAccess(
                     Tree.RandomId(), Space.Empty, Markers.Build([mbNs]),
-                    target, new JLeftPadded<Identifier>(operatorSpace, name), null);
+                    target, new JLeftPadded<Identifier>(operatorSpace, name), _typeMapping?.Type(memberBinding));
             }
 
             case MemberAccessExpressionSyntax memberAccess:
@@ -7084,8 +7084,8 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     name = new Identifier(
                         Tree.RandomId(), namePrefix, Markers.Empty,
                         [],
-                        genericName.Identifier.Text, null,
-                        null
+                        genericName.Identifier.Text, _typeMapping?.Type(memberAccess),
+                        _typeMapping?.FieldType(memberAccess)
                         );
                     _cursor = genericName.TypeArgumentList.Span.End;
                 }
@@ -7096,13 +7096,13 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                     name = new Identifier(
                         Tree.RandomId(), namePrefix, Markers.Empty,
                         [],
-                        memberAccess.Name.Identifier.Text, null,
-                        null
+                        memberAccess.Name.Identifier.Text, _typeMapping?.Type(memberAccess),
+                        _typeMapping?.FieldType(memberAccess)
                         );
                 }
                 return new FieldAccess(
                     Tree.RandomId(), Space.Empty, Markers.Empty,
-                    inner, new JLeftPadded<Identifier>(dotSpace, name), null);
+                    inner, new JLeftPadded<Identifier>(dotSpace, name), _typeMapping?.Type(memberAccess));
             }
 
             case InvocationExpressionSyntax invocation:
@@ -7122,7 +7122,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         name = new Identifier(
                             Tree.RandomId(), np, Markers.Empty,
                             [],
-                            gn.Identifier.Text, null,
+                            gn.Identifier.Text, _typeMapping?.MethodType(invocation),
                             null
                             );
                         typeParams = ParseTypeArgumentList(gn.TypeArgumentList);
@@ -7134,7 +7134,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         name = new Identifier(
                             Tree.RandomId(), np, Markers.Empty,
                             [],
-                            binding.Name.Identifier.Text, null,
+                            binding.Name.Identifier.Text, _typeMapping?.MethodType(invocation),
                             null
                             );
                     }
@@ -7152,7 +7152,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         name = new Identifier(
                             Tree.RandomId(), np, Markers.Empty,
                             [],
-                            gn.Identifier.Text, null,
+                            gn.Identifier.Text, _typeMapping?.MethodType(invocation),
                             null
                             );
                         typeParams = ParseTypeArgumentList(gn.TypeArgumentList);
@@ -7164,7 +7164,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                         name = new Identifier(
                             Tree.RandomId(), np, Markers.Empty,
                             [],
-                            memberAccess.Name.Identifier.Text, null,
+                            memberAccess.Name.Identifier.Text, _typeMapping?.MethodType(invocation),
                             null
                             );
                     }
@@ -7180,7 +7180,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 return new MethodInvocation(
                     Tree.RandomId(), Space.Empty,
                     nullSafeMarker != null ? Markers.Build([nullSafeMarker]) : Markers.Empty,
-                    select, name, typeParams, args, null);
+                    select, name, typeParams, args, _typeMapping?.MethodType(invocation));
             }
 
             case ElementBindingExpressionSyntax elementBinding:
@@ -7206,7 +7206,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
                 return new ArrayAccess(
                     Tree.RandomId(), Space.Empty, Markers.Empty,
-                    indexed, dimension, null);
+                    indexed, dimension, _typeMapping?.Type(elemAccess));
             }
 
             case PostfixUnaryExpressionSyntax postfix:
@@ -7217,7 +7217,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
                 return new CsUnary(
                     Tree.RandomId(), Space.Empty, Markers.Empty,
                     new JLeftPadded<CsUnary.OperatorKind>(Space.Empty, CsUnary.OperatorKind.SuppressNullableWarning),
-                    inner, null);
+                    inner, _typeMapping?.Type(postfix));
             }
 
             case AssignmentExpressionSyntax assignment:
