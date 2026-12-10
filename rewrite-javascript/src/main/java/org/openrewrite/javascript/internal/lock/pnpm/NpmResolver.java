@@ -371,6 +371,7 @@ final class NpmResolver {
         result.id = pickedName + "@" + pickedVersion;
         Map<String, @Nullable Object> dist = ResolveDependencies.asMap(pickedPackage.get("dist"));
         refuseARevision(pickedName, pickedVersion, dist);
+        refuseATarballOnAnotherHost(pickedName, pickedVersion, dist, registryUrl);
         String integrity = getIntegrity(dist);
         if (integrity != null) {
             result.resolution.put("integrity", integrity);
@@ -616,6 +617,7 @@ final class NpmResolver {
         result.id = pickedName + "@" + pickedVersion;
         Map<String, @Nullable Object> dist = ResolveDependencies.asMap(pickedPackage.get("dist"));
         refuseARevision(pickedName, pickedVersion, dist);
+        refuseATarballOnAnotherHost(pickedName, pickedVersion, dist, registryUrl);
         String integrity = getIntegrity(dist);
         if (integrity != null) {
             result.resolution.put("integrity", integrity);
@@ -948,6 +950,21 @@ final class NpmResolver {
         if (revision != null && revision != Js.UNDEFINED && release.handlesRegistryRevisions()) {
             throw new CannotKnow("what pnpm records for revision " + Js.string(revision) + " of " + name + "@" +
                                  version + " (pnpm handles registry revisions from 11.25.0)");
+        }
+    }
+
+    // before 8.11.0 createPkgId takes encode-registry of the tarball URL, so the package is keyed by that host where
+    // it is not the registry's (PnpmRelease#keysAPackageByItsRegistry)
+    private void refuseATarballOnAnotherHost(String name, String version, Map<String, @Nullable Object> dist,
+                                             String registryUrl) {
+        if (release.keysAPackageByItsRegistry() || !(dist.get("tarball") instanceof String)) {
+            return;
+        }
+        WhatwgUrl tarball = WhatwgUrl.tryParse((String) dist.get("tarball"));
+        WhatwgUrl registry = WhatwgUrl.tryParse(registryUrl);
+        if (tarball == null || registry == null || !tarball.getHost().equals(registry.getHost())) {
+            throw new CannotKnow("the package id pnpm " + release + " gives " + name + "@" + version + ", whose " +
+                                 "tarball is on another host than its registry (keyed by that host until 8.11.0)");
         }
     }
 

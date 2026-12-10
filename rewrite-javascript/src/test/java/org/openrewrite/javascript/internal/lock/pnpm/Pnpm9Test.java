@@ -163,7 +163,7 @@ class Pnpm9Test {
         for (String version : pnpm9Releases().collect(Collectors.toList())) {
             assertThat(PnpmReleases.runs(version)).hasToString(version);
         }
-        for (String version : new String[]{"8.6.12", "9.13.1", "^9.0.0"}) {
+        for (String version : new String[]{"8.6.1", "9.13.1", "^9.0.0"}) {
             assertThatThrownBy(() -> PnpmReleases.installs(version)).isInstanceOf(CannotKnow.class);
         }
     }

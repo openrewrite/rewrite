@@ -133,6 +133,22 @@ class PnpmAuthHeadersTest {
           .isEqualTo("Basic YWxpY2U6c2VjcmV0");
     }
 
+    /**
+     * A token keyed by the host alone and a registry URL with a port: real pnpm 8.6.3 sent none to {@code :5799},
+     * 8.6.4 on did (pnpm/pnpm#6708); 8.6.3 to 8.6.10 sent none to an explicit {@code :80}, 8.6.11 on did
+     * (pnpm/pnpm#6864).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.6.3", "8.6.4", "8.6.10", "8.6.11", "8.15.9"})
+    void aTokenOfTheHostAloneForARegistryWithAPort(String version) {
+        PnpmRelease release = PnpmRelease.of(version);
+        PnpmAuthHeaders auth = options("//localhost/:_authToken=tok", null, Map.of(), release).authHeaders();
+        assertThat(auth.authorization("http://localhost:5799/zz", "zz"))
+          .isEqualTo("8.6.3".equals(version) ? null : "Bearer tok");
+        assertThat(auth.authorization("http://localhost:80/zz", "zz"))
+          .isEqualTo("8.6.11".equals(version) || "8.15.9".equals(version) ? "Bearer tok" : null);
+    }
+
     @Test
     void bootstrapUsesTrustedCredentialsEvenWhenRegistryRoutesAreTheSame() {
         PnpmOptions options = options(KEY + "project", KEY + "user", Map.of(), PnpmRelease.of("11.10.0"));

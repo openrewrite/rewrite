@@ -52,7 +52,7 @@ public final class PnpmReleases {
      * ({@code Pnpm8Test}), over its own lockfile v6: 8.15.3 by 8.15.2's, 8.15.4 by 8.15.5's, 8.15.7 and 8.15.8 by
      * 8.15.9's.
      */
-    public static final String PROVEN = "8.7.0 - 8.15.9 || 9.0.0 - 9.13.0 || 9.13.2 - 9.15.9 || 10.0.0 - 10.28.2 || " +
+    public static final String PROVEN = "8.6.2 - 8.15.9 || 9.0.0 - 9.13.0 || 9.13.2 - 9.15.9 || 10.0.0 - 10.28.2 || " +
                                         "10.29.2 - 10.30.3 || 10.32.0 - 10.33.4 || 10.34.1 || 10.34.3 - 10.34.9 || " +
                                         "11.0.3 - 11.27.1";
 

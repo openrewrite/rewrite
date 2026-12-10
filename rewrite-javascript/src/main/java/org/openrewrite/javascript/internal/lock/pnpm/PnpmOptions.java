@@ -276,6 +276,9 @@ public final class PnpmOptions {
         if (release.linksWorkspacePackagesByDefault()) {
             defaultOptions.put("link-workspace-packages", true);
         }
+        if (!release.resolvesHighestByDefault()) {
+            defaultOptions.put("resolution-mode", "lowest-direct");
+        }
         Map<String, @Nullable Object> workspaceNpmrc = npmrc == null ? new LinkedHashMap<>() :
                 readAndFilterNpmrc(npmrc, env, release, true);
         requireTheUserNpmrcAtHome(env, release);

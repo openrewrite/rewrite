@@ -103,7 +103,8 @@ class Pnpm8Test {
 
     @Test
     void everySupportedReleaseIsRecordedOrAliasedToARecording() {
-        assertThat(pnpm8Releases()).containsExactly("8.7.0", "8.7.1", "8.7.2", "8.7.3", "8.7.4", "8.7.5", "8.7.6",
+        assertThat(pnpm8Releases()).containsExactly("8.6.2", "8.6.3", "8.6.4", "8.6.5", "8.6.6", "8.6.7", "8.6.8",
+          "8.6.9", "8.6.10", "8.6.11", "8.6.12", "8.7.0", "8.7.1", "8.7.2", "8.7.3", "8.7.4", "8.7.5", "8.7.6",
           "8.8.0", "8.9.0", "8.9.1", "8.9.2", "8.10.0", "8.10.1", "8.10.2", "8.10.3", "8.10.4", "8.10.5", "8.11.0",
           "8.12.0", "8.12.1", "8.13.0", "8.13.1", "8.14.0", "8.14.1", "8.14.2", "8.14.3", "8.15.0", "8.15.1", "8.15.2",
           "8.15.3", "8.15.4", "8.15.5", "8.15.6", "8.15.7", "8.15.8", "8.15.9");
@@ -137,7 +138,7 @@ class Pnpm8Test {
         for (String version : pnpm8Releases().collect(Collectors.toList())) {
             assertThat(PnpmReleases.runs(version)).hasToString(version);
         }
-        assertThatThrownBy(() -> PnpmReleases.runs("8.6.12")).isInstanceOf(CannotKnow.class);
+        assertThatThrownBy(() -> PnpmReleases.runs("8.6.1")).isInstanceOf(CannotKnow.class);
         assertThatThrownBy(() -> PnpmReleases.runs("8.0.0")).isInstanceOf(CannotKnow.class);
     }
 
@@ -448,5 +449,74 @@ class Pnpm8Test {
     @ValueSource(strings = {"8.7.0", "8.10.0", "8.10.1", "8.15.9"})
     void aResolutionWithoutIntegrity(String version) {
         PnpmRecording.assertRecorded("pnpm8/no-integrity", version);
+    }
+
+    /**
+     * A registry package whose tarball is on another host: until 8.11.0 (pnpm/pnpm#7318) its package id is the
+     * tarball's host, which keys it in the lock (the recording's {@code 127.0.0.1+5801/foo@1.0.0}), a key the engine
+     * refuses to write.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.6.2", "8.10.5", "8.11.0", "8.15.9"})
+    void aTarballOnAnotherHost(String version) {
+        if (PnpmRelease.of(version).keysAPackageByItsRegistry()) {
+            PnpmRecording.assertRecorded("pnpm8/off-host-tarball", version);
+            return;
+        }
+        PnpmRecording recording = PnpmRecording.of("pnpm8/off-host-tarball");
+        assertThat(recording.lock(version)).contains("127.0.0.1+5801/foo@1.0.0:");
+        Result result = recording.regenerate(version);
+        assertThat(result.getFailure()).as(result.getLockFileContent()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+    }
+
+    /**
+     * A peer two direct dependencies provide, one under an alias at a higher version: from 8.6.4 (pnpm/pnpm#6709) the
+     * provider that is no alias wins; before, the higher version.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.6.2", "8.6.3", "8.6.4", "8.15.9"})
+    void aPeerProvidedUnderAnAlias(String version) {
+        PnpmRecording.assertRecorded("pnpm8/peer-provider-alias", version);
+    }
+
+    /**
+     * A range a version one subtree picked also admits, deeper in another subtree: until 8.6.6 (pnpm/pnpm#6742) the
+     * preferred versions a subtree inherits share their maps with every other, so it takes that version.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.6.2", "8.6.5", "8.6.6", "8.15.9"})
+    void preferredVersionsSharedBetweenSubtrees(String version) {
+        PnpmRecording.assertRecorded("pnpm8/preferred-versions-shared", version);
+    }
+
+    /**
+     * A version override whose range intersects the dependency's without containing it: from 8.6.12 (pnpm/pnpm#6904)
+     * it applies; before, the dependency's range must be a subset of the override's.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.6.2", "8.6.11", "8.6.12", "8.15.9"})
+    void anOverrideOfAnIntersectingRange(String version) {
+        PnpmRecording.assertRecorded("pnpm8/override-subset", version);
+    }
+
+    /**
+     * Ranges of {@code ||} groups, which node-semver 7.5.3 (pnpm 8.6.4 to 8.6.7) parses untrimmed: every pnpm 8
+     * release resolves them alike.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.6.2", "8.6.4", "8.6.7", "8.6.8", "8.15.9"})
+    void rangesOfOrGroups(String version) {
+        PnpmRecording.assertRecorded("pnpm8/semver-or-groups", version);
+    }
+
+    /**
+     * A workspace project linked under a dist-tag: 8.6.8 (pnpm/pnpm#6791) takes the lock as up to date, where before
+     * it resolves in full, which writes the same lock.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.6.2", "8.6.7", "8.6.8", "8.15.9"})
+    void aLinkedDistTag(String version) {
+        PnpmRecording.assertRecorded("pnpm8/linked-dist-tag", version);
     }
 }

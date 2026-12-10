@@ -457,12 +457,14 @@ npm's; `Main.RUNS_AS_PORTED`, which let every 11.x release run as 11.2.2, is gon
   contexts the lock records, reads a locked package it does not update from its snapshot, and binds each locked
   tarball URL to the registry's; 11.7.0 resolves the children of a package several occurrences reach in the context of
   the lowest of them (pnpm/pnpm#12358); a pnpm 11 release before 11.0.6 writes pnpm-workspace.yaml as pnpm 10 does,
-  which the recipes follow. pnpm 8.7.0 to 8.15.9 were swept the same way and are proven over their own lockfile v6
+  which the recipes follow. pnpm 8.6.2 to 8.15.9 were swept the same way and are proven over their own lockfile v6
   (`Pnpm8Test`): flat peer suffixes, peers hoisted only under auto-install-peers at their range and never an optional
   one, link-workspace-packages on by default, peerDependencyRules rewriting the manifests, @yarnpkg/extensions
   2.0.0-rc.22; before 8.15.2 long lines folded and the manifest's peerDependenciesMeta, before 8.13.1 only a
-  bundleDependencies array bundled, before 8.10.3 pnpm-workspace.yaml unvalidated. Every release before 10.5.0 takes
-  every package.json as a project for a pnpm-workspace.yaml without packages.
+  bundleDependencies array bundled, before 8.10.3 pnpm-workspace.yaml unvalidated, before 8.7.0 resolution-mode
+  lowest-direct; before 8.11.0 a package whose tarball is on another host is cannot-know. 8.0.0 to 8.6.1 stay
+  unproven. Every release before 10.5.0 takes every package.json as a project for a pnpm-workspace.yaml without
+  packages.
 - **A bundled library is a question too.** Each release bundles its own node-semver (7.7.4 to 11.1.3, 7.8.0, 7.8.1
   from 11.3.0, 7.8.4 from 11.7.0, 7.8.5 from 11.9.0), whose range functions the port asks through
   `PnpmRelease.underSemver`, only where the node-semvers of the releases the install may be answer otherwise; yaml

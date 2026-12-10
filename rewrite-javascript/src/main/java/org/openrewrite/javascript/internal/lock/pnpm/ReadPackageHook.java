@@ -803,15 +803,18 @@ final class ReadPackageHook {
         return s == null ? "" : s;
     }
 
-    // semver's range functions under the node-semver the release bundles
+    // semver's range functions under the node-semver the release bundles; before 8.6.12 isSubRange
+    // (PnpmRelease#matchesAnOverrideByIntersectingRanges)
     static boolean isIntersectingRange(@Nullable String range1, String range2, PnpmRelease release) {
         return range1 == null || range1.isEmpty() || range2.equals(range1) ||
-               release.underSemver(semver -> NodeSemver.validRange(range2,
-                       NodeSemver.Options.DEFAULT.release(semver)) != null &&
-                                             NodeSemver.validRange(range1,
-                                                     NodeSemver.Options.DEFAULT.release(semver)) != null &&
-                                             NodeSemver.intersects(range2, range1,
-                                                     NodeSemver.Options.DEFAULT.release(semver)));
+               release.underSemver(semver -> {
+                   NodeSemver.Options options = NodeSemver.Options.DEFAULT.release(semver);
+                   return NodeSemver.validRange(range2, options) != null &&
+                          NodeSemver.validRange(range1, options) != null &&
+                          (release.matchesAnOverrideByIntersectingRanges() ?
+                                  NodeSemver.intersects(range2, range1, options) :
+                                  NodeSemver.subset(range2, range1, options));
+               });
     }
 
     /**

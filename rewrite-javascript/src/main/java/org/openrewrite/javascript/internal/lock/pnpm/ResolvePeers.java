@@ -475,7 +475,7 @@ final class ResolvePeers {
             }
         }
         Map<String, ParentRef> rootPkgsByName = resolvePeersFromWorkspaceRoot ?
-                getRootPkgsByName(dependenciesTree, projects) : new LinkedHashMap<>();
+                getRootPkgsByName(dependenciesTree, projects, release) : new LinkedHashMap<>();
         Map<String, PeerDependencyIssues> peerDependencyIssuesByProjects = new LinkedHashMap<>();
         Deque<Runnable> microtasks = new ArrayDeque<>();
         int[] pending = {0};
@@ -493,7 +493,7 @@ final class ResolvePeers {
             PeerDependencyIssues peerDependencyIssues = new PeerDependencyIssues();
             Map<String, ParentRef> merged = new LinkedHashMap<>(rootPkgsByName);
             merged.putAll(createPkgsByName(dependenciesTree, project.getDirectNodeIdsByAlias(),
-                    project.getTopParents()));
+                    project.getTopParents(), release));
             Map<String, ParentRef> pkgsByName = new LinkedHashMap<>();
             for (Map.Entry<String, ParentRef> entry : merged.entrySet()) {
                 if (allPeerDepNames.contains(entry.getKey())) {
@@ -773,7 +773,7 @@ final class ResolvePeers {
                 continue;
             }
             ParentRef lockedPeer = toPkgByName(Collections.singletonList(new ParentPkgNode(peerName,
-                    ctx.dependenciesTree.get(peerNodeId), peerNodeId, parentNodeIds))).get(peerName);
+                    ctx.dependenciesTree.get(peerNodeId), peerNodeId, parentNodeIds)), ctx.release).get(peerName);
             if (!satisfiesPeerRange(lockedPeer.version, peerDependency.getVersion(), ctx.release)) {
                 continue;
             }
@@ -921,14 +921,14 @@ final class ResolvePeers {
     }
 
     private static Map<String, ParentRef> getRootPkgsByName(Map<NodeId, DependenciesTreeNode> dependenciesTree,
-                                                            List<ProjectToResolve> projects) {
+                                                            List<ProjectToResolve> projects, PnpmRelease release) {
         if (projects.size() <= 1) {
             return new LinkedHashMap<>();
         }
         for (ProjectToResolve project : projects) {
             if (".".equals(project.getId())) {
                 return createPkgsByName(dependenciesTree, project.getDirectNodeIdsByAlias(),
-                        project.getTopParents());
+                        project.getTopParents(), release);
             }
         }
         return new LinkedHashMap<>();
@@ -936,42 +936,47 @@ final class ResolvePeers {
 
     private static Map<String, ParentRef> createPkgsByName(Map<NodeId, DependenciesTreeNode> dependenciesTree,
                                                            Map<String, NodeId> directNodeIdsByAlias,
-                                                           List<TopParent> topParents) {
+                                                           List<TopParent> topParents, PnpmRelease release) {
         List<ParentPkgNode> nodes = new ArrayList<>();
         for (Map.Entry<String, NodeId> direct : directNodeIdsByAlias.entrySet()) {
             nodes.add(new ParentPkgNode(direct.getKey(), dependenciesTree.get(direct.getValue()), direct.getValue(),
                     Collections.emptyList()));
         }
-        Map<String, ParentRef> parentRefs = toPkgByName(nodes);
+        Map<String, ParentRef> parentRefs = toPkgByName(nodes, release);
         for (TopParent topParent : topParents) {
             ParentRef pkg = new ParentRef(topParent.getVersion(), 0, topParent.getLinkedDir(), topParent.getAlias(),
                     0, Collections.emptyList());
-            updateParentRefs(parentRefs, topParent.getName(), pkg);
+            updateParentRefs(parentRefs, topParent.getName(), pkg, release);
             if (topParent.getAlias() != null && !topParent.getAlias().equals(topParent.getName())) {
-                updateParentRefs(parentRefs, topParent.getAlias(), pkg);
+                updateParentRefs(parentRefs, topParent.getAlias(), pkg, release);
             }
         }
         return parentRefs;
     }
 
-    private static Map<String, ParentRef> toPkgByName(List<ParentPkgNode> nodes) {
+    private static Map<String, ParentRef> toPkgByName(List<ParentPkgNode> nodes, PnpmRelease release) {
         Map<String, ParentRef> pkgsByName = new LinkedHashMap<>();
         for (ParentPkgNode entry : nodes) {
             String alias = entry.getAlias();
             DependenciesTreeNode node = entry.getNode();
             ParentRef pkg = new ParentRef(node.getResolvedPackage().getVersion(), node.getDepth(), entry.getNodeId(),
                     alias, 0, entry.getParentNodeIds());
-            updateParentRefs(pkgsByName, alias, pkg);
+            updateParentRefs(pkgsByName, alias, pkg, release);
             if (!alias.equals(node.getResolvedPackage().getName())) {
-                updateParentRefs(pkgsByName, node.getResolvedPackage().getName(), pkg);
+                updateParentRefs(pkgsByName, node.getResolvedPackage().getName(), pkg, release);
             }
         }
         return pkgsByName;
     }
 
-    private static void updateParentRefs(Map<String, ParentRef> parentRefs, String newAlias, ParentRef pkg) {
+    private static void updateParentRefs(Map<String, ParentRef> parentRefs, String newAlias, ParentRef pkg,
+                                         PnpmRelease release) {
         ParentRef existing = parentRefs.get(newAlias);
-        if (existing != null) {
+        if (existing != null && !release.prefersTheNonAliasedPeerProvider()) {
+            if (NodeSemver.compare(existing.version, pkg.version, NodeSemver.Options.DEFAULT) >= 0) {
+                return;
+            }
+        } else if (existing != null) {
             boolean existingHasAlias = existing.alias != null && !existing.alias.equals(newAlias);
             if (!existingHasAlias) {
                 return;
@@ -1019,7 +1024,7 @@ final class ResolvePeers {
                     parentPkgNodes.add(new ParentPkgNode(child.getKey(), childNode, child.getValue(), parentNodeIds));
                 }
             }
-            Map<String, ParentRef> newParentPkgs = toPkgByName(parentPkgNodes);
+            Map<String, ParentRef> newParentPkgs = toPkgByName(parentPkgNodes, ctx.release);
             for (Map.Entry<String, ParentRef> entry : newParentPkgs.entrySet()) {
                 ParentRef current = parentPkgs.get(entry.getKey());
                 if (current != null && !ctx.release.keepsAnInheritedPeerProviderTheChildMatches()) {
