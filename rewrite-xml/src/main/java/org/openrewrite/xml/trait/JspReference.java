@@ -94,8 +94,7 @@ public class JspReference implements Reference {
         @Override
         public Set<Reference> getReferences(SourceFile sourceFile) {
             boolean tld = sourceFile.getSourcePath().getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".tld");
-            Set<Reference> references = new HashSet<>();
-            new XmlVisitor<Set<Reference>>() {
+            return new XmlVisitor<Set<Reference>>() {
                 @Override
                 public Xml visitJspDirective(Xml.JspDirective directive, Set<Reference> refs) {
                     for (Xml.Attribute attribute : directive.getAttributes()) {
@@ -131,8 +130,7 @@ public class JspReference implements Reference {
                     }
                     return super.visitTag(tag, refs);
                 }
-            }.visit(sourceFile, references);
-            return references;
+            }.reduce(sourceFile, new HashSet<>());
         }
 
         private static void addDirectiveReferences(String directive, Xml.Attribute attribute, Cursor cursor, Set<Reference> refs) {
