@@ -33,6 +33,8 @@ import org.openrewrite.maven.engine.shaded.org.apache.maven.model.RepositoryPoli
 import org.openrewrite.maven.engine.shaded.org.eclipse.aether.RepositorySystemSession;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.internal.MissingDependencyPoms;
+import org.openrewrite.maven.internal.PomXmlRegistry;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.Pom;

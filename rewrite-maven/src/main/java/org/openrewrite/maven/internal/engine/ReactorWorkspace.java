@@ -24,6 +24,7 @@ import org.openrewrite.maven.engine.shaded.org.apache.maven.model.resolution.Wor
 import org.openrewrite.maven.engine.shaded.org.apache.maven.repository.internal.MavenWorkspaceReader;
 import org.openrewrite.maven.engine.shaded.org.eclipse.aether.artifact.Artifact;
 import org.openrewrite.maven.engine.shaded.org.eclipse.aether.repository.WorkspaceRepository;
+import org.openrewrite.maven.internal.PomXmlRegistry;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.Parent;
 import org.openrewrite.maven.tree.Pom;
@@ -78,7 +79,7 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
 
     /**
      * @param initialEpoch seeds {@link #epoch()} so a fresh workspace built after a re-resolution (a new
-     *                     {@link org.openrewrite.maven.internal.engine.PomXmlRegistry} generation) keeps a monotonic,
+     *                     {@link org.openrewrite.maven.internal.PomXmlRegistry} generation) keeps a monotonic,
      *                     ctx-wide epoch — engine caches keyed on it never serve a model from a prior generation.
      */
     public ReactorWorkspace(Map<Path, Pom> projectPoms, Function<Path, byte @Nullable []> pomXmlSource, int initialEpoch) {

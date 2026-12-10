@@ -21,8 +21,8 @@ import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
-import org.openrewrite.maven.internal.engine.MissingDependencyPoms;
-import org.openrewrite.maven.internal.engine.PomXmlRegistry;
+import org.openrewrite.maven.internal.MissingDependencyPoms;
+import org.openrewrite.maven.internal.PomXmlRegistry;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.xml.tree.Xml;
 
