@@ -108,13 +108,14 @@ public class SpringDependencyManagementPluginEntry implements Trait<J.MethodInvo
             }
         }
 
-        // Handle Kotlin StringTemplate: "group:artifact:$version"
+        // Handle Kotlin StringTemplate: "group:artifact:$version" or "group:artifact:${property("version")}"
         if (arg instanceof K.StringTemplate) {
             List<J> strings = ((K.StringTemplate) arg).getStrings();
             if (strings.size() == 2 && precedesVersion(strings.get(0)) && strings.get(1) instanceof K.StringTemplate.Expression) {
-                Object versionTree = ((K.StringTemplate.Expression) strings.get(1)).getTree();
-                if (versionTree instanceof J.Identifier) {
-                    return entryVariable(((J.Identifier) versionTree).getSimpleName(), entry);
+                J versionTree = ((K.StringTemplate.Expression) strings.get(1)).getTree();
+                // Not field access such as `${Versions.x}`, which would update every variable named `x`
+                if (versionTree instanceof J.Identifier || versionTree instanceof J.MethodInvocation) {
+                    return variableName(versionTree, entry, cursor);
                 }
             }
         }
