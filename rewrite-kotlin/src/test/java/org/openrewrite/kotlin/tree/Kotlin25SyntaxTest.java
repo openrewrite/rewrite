@@ -34,7 +34,6 @@ class Kotlin25SyntaxTest implements RewriteTest {
         spec.parser(KotlinParser.builder().languageLevel(KotlinParser.KotlinLanguageLevel.KOTLIN_2_5));
     }
 
-    @Disabled("Parser gap: the `companion { }` block is dropped when printing, so source is lost")
     @Test
     void companionBlock() {
         rewriteRun(
@@ -86,7 +85,6 @@ class Kotlin25SyntaxTest implements RewriteTest {
         );
     }
 
-    @Disabled("Parser gap: `(val x, val y) = p` is printed back as `val(x, y) = p`")
     @Test
     void nameBasedDestructuring() {
         rewriteRun(
@@ -111,6 +109,45 @@ class Kotlin25SyntaxTest implements RewriteTest {
 
               fun test(p: Point) {
                   val (a, b) = p
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void nameBasedDestructuringMixedWithTypes() {
+        rewriteRun(
+          kotlin(
+            """
+              data class Point(val x: Int, val y: Int)
+
+              fun test(p: Point) {
+                  ( var x : Int , val  y ) = p
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void companionBlockAmongOtherMembers() {
+        rewriteRun(
+          kotlin(
+            """
+              class Config(val name: String) {
+                  val id = 1
+
+                  companion  {
+                      val Default: Config get() = Config("default")
+                      fun of(name: String) = Config(name)
+                  }
+
+                  init {
+                      println(name)
+                  }
+
+                  fun describe() = name
               }
               """
           )

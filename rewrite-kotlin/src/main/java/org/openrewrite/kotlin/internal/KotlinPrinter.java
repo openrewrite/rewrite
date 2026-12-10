@@ -704,7 +704,7 @@ public class KotlinPrinter<P> extends KotlinVisitor<PrintOutputCapture<P>> {
             beforeSyntax(block, Space.Location.BLOCK_PREFIX, p);
 
             if (block.isStatic()) {
-                p.append("init");
+                p.append(block.getMarkers().findFirst(CompanionBlock.class).isPresent() ? "companion" : "init");
                 visitRightPadded(block.getPadding().getStatic(), JRightPadded.Location.STATIC_INIT, p);
             }
 

@@ -376,6 +376,19 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
     }
 
     @Override
+    public J visitCompanionBlock(KtCompanionBlock companionBlock, ExecutionContext data) {
+        ownerStack.push(companionBlock);
+        try {
+            J.Block block = requireNonNull(companionBlock.getBody()).accept(this, data)
+                    .withPrefix(deepPrefix(companionBlock));
+            return block.getPadding().withStatic(padRight(true, prefix(companionBlock.getBody())))
+                    .withMarkers(block.getMarkers().addIfAbsent(new CompanionBlock(randomId())));
+        } finally {
+            ownerStack.pop();
+        }
+    }
+
+    @Override
     public J visitClassLiteralExpression(KtClassLiteralExpression expression, ExecutionContext data) {
         return new J.MemberReference(
                 randomId(),
@@ -2420,7 +2433,14 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
             }
         }
 
-        for (KtDeclaration d : classBody.getDeclarations()) {
+        // `companion { }` blocks (Kotlin 2.5) are not `KtDeclaration`s, so they are merged in by source position
+        List<KtElement> members = new ArrayList<>(classBody.getDeclarations());
+        for (KtCompanionBlock companionBlock : PsiTreeUtil.getChildrenOfTypeAsList(classBody, KtCompanionBlock.class)) {
+            members.add(companionBlock);
+        }
+        members.sort(Comparator.comparingInt(PsiElement::getTextOffset));
+
+        for (KtElement d : members) {
             if (d instanceof KtEnumEntry) {
                 continue;
             }
@@ -2446,14 +2466,16 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
 
     @Override
     public J visitDestructuringDeclaration(KtDestructuringDeclaration multiDeclaration, ExecutionContext data) {
-        J.Modifier modifier = new J.Modifier(
+        // Name-based destructuring (Kotlin 2.5) puts `val` / `var` on each entry rather than before the parenthesis
+        boolean nameBased = multiDeclaration.getValOrVarKeyword() == null && isNameBasedDestructuring(multiDeclaration);
+        List<J.Modifier> modifiers = nameBased ? emptyList() : singletonList(new J.Modifier(
                 Tree.randomId(),
                 prefix(multiDeclaration.getValOrVarKeyword(), preConsumedInfix(multiDeclaration)),
                 Markers.EMPTY,
                 multiDeclaration.isVar() ? "var" : null,
                 multiDeclaration.isVar() ? J.Modifier.Type.LanguageExtension : J.Modifier.Type.Final,
                 emptyList()
-        );
+        ));
 
         JLeftPadded<Expression> paddedInitializer = null;
         if (multiDeclaration.getInitializer() != null) {
@@ -2479,11 +2501,16 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                 deepPrefix(multiDeclaration),
                 Markers.EMPTY,
                 emptyList(),
-                singletonList(modifier),
+                modifiers,
                 null,
                 null,
                 singletonList(padRight(namedVariable, Space.EMPTY))
         );
+    }
+
+    private static boolean isNameBasedDestructuring(KtDestructuringDeclaration declaration) {
+        List<KtDestructuringDeclarationEntry> entries = declaration.getEntries();
+        return !entries.isEmpty() && entries.get(0).getOwnValOrVarKeyword() != null;
     }
 
     @Override
@@ -4281,7 +4308,22 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
 
             JavaType.Variable entryType = variableType(entry, psiElementAssociations.localVariableOwner(entry));
             J.Identifier name = createIdentifier(requireNonNull(entry.getNameIdentifier()), entryType);
-            name = annotations.isEmpty() ? name.withPrefix(beforeEntry) : name.withAnnotations(annotations);
+            List<J.Modifier> entryModifiers = emptyList();
+            PsiElement ownKeyword = entry.getOwnValOrVarKeyword();
+            if (ownKeyword != null) {
+                boolean isVar = "var".equals(ownKeyword.getText());
+                entryModifiers = singletonList(new J.Modifier(
+                        randomId(),
+                        beforeEntry,
+                        Markers.EMPTY,
+                        isVar ? "var" : null,
+                        isVar ? J.Modifier.Type.LanguageExtension : J.Modifier.Type.Final,
+                        emptyList()
+                ));
+                name = name.withPrefix(prefix(entry.getNameIdentifier()));
+            } else {
+                name = annotations.isEmpty() ? name.withPrefix(beforeEntry) : name.withAnnotations(annotations);
+            }
 
             J.VariableDeclarations.NamedVariable namedVariable = new J.VariableDeclarations.NamedVariable(
                     randomId(),
@@ -4301,7 +4343,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                     Space.EMPTY,
                     Markers.EMPTY,
                     emptyList(),
-                    emptyList(),
+                    entryModifiers,
                     typeExpression,
                     null,
                     singletonList(padRight(namedVariable, prefix(entry.getColon())))
