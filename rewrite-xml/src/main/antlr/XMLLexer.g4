@@ -30,7 +30,7 @@
 lexer grammar XMLLexer;
 
 // This grammar is generated for multiple targets (Java into rewrite-xml, C# into rewrite-csharp), so
-// it must not contain target-specific members. The predicates of the RAW_TEXT mode below live in a
+// it must not contain target-specific members. The predicates of the HTML and RAW_TEXT modes below live in a
 // hand-written superclass provided per target:
 //   - Java: org.openrewrite.xml.internal.grammar.XMLLexerBase
 //   - C#:   OpenRewrite.Xml.Grammar.XMLLexerBase (must be supplied when regenerating the C# sources)
@@ -180,6 +180,29 @@ NameStartChar
     | '\uFDF0'..'\uFFFD'
     | '\u{10000}'..'\u{EFFFF}'
     ;
+
+// Content of an HTML page outside a tag: the default mode's rules, and text for a `<` or `&` that starts no markup
+// there, which XML does not allow. Only an HTML lexer starts in this mode, so the predicates cost XML nothing.
+mode HTML;
+
+HTML_STRAY            :  [ \t\n\r\u000C]* ( '<' {atStrayLessThan()}? | '&' {atStrayAmpersand()}? ) ~[<&]* -> type(TEXT) ;
+HTML_WS               :  [ \t\n\r\u000C]+                       -> skip ;
+HTML_COMMENT          :  '<!--' .*? '-->'                          -> type(COMMENT) ;
+HTML_CDATA            :  '<![CDATA[' .*? ']]>'                     -> type(CDATA) ;
+HTML_ENTITY_REF       :  '&' Name ';'                              -> type(EntityRef) ;
+HTML_CHAR_REF         :  ('&#' DIGIT+ ';' | '&#x' HEXDIGIT+ ';')    -> type(CharRef) ;
+HTML_ENCODING_BOM     :  (UTF_8_BOM_CHARS | UTF_8_BOM)             -> skip ;
+HTML_QUESTION_MARK    :  QUESTION_MARK                             -> type(QUESTION_MARK) ;
+HTML_SPECIAL_OPEN_XML :  '<?xml'                                   -> type(SPECIAL_OPEN_XML), pushMode(INSIDE) ;
+HTML_OPEN             :  '<'                                       -> type(OPEN), pushMode(INSIDE) ;
+HTML_SPECIAL_OPEN     :  '<?' Name                                 -> type(SPECIAL_OPEN), pushMode(INSIDE_PROCESS_INSTRUCTION) ;
+HTML_DTD_OPEN         :  '<!'                                      -> type(DTD_OPEN), pushMode(INSIDE_DTD) ;
+HTML_JSP_COMMENT      :  '<%--' .*? '--%>'                         -> type(JSP_COMMENT) ;
+HTML_JSP_DECLARATION  :  '<%!' .*? '%>'                            -> type(JSP_DECLARATION) ;
+HTML_JSP_EXPRESSION   :  '<%=' .*? '%>'                            -> type(JSP_EXPRESSION) ;
+HTML_JSP_SCRIPTLET    :  '<%' '-'? ~[@=!-] .*? '%>'                -> type(JSP_SCRIPTLET) ;
+HTML_TEXT             :  ~[<&]+                                    -> type(TEXT) ;
+HTML_DELIMITER        :  [<&]                                      -> type(TEXT) ;
 
 // Content of an HTML element such as <script>, an island of another language in the markup: text up to the
 // element's own end tag, whatever it holds, JSP included. Only an HTML lexer enters this mode, after the element's

@@ -33,7 +33,8 @@ import java.util.regex.Pattern;
 /// - reads the content of `<script>`, `<style>`, `<textarea>` and `<title>` in the grammar's `RAW_TEXT` mode, as
 ///   text up to the element's end tag, JSP tags and scriptlets included; this class answers that mode's
 ///   predicates: which `<` ends the text, and which `&` begins a character reference in `<textarea>` and `<title>`;
-/// - reads `<` and `&` that cannot begin a tag or an entity as text;
+/// - reads a page's content in the grammar's `HTML` mode, which reads `<` and `&` that begin no markup as text;
+///   this class answers which those are;
 /// - reads `<` in a quoted attribute value, and unquoted attribute values;
 /// - reads any name that does not contain whitespace or one of `"'>/=` as an attribute name, which covers
 ///   `*ngIf`, `[title]`, `(click)`, `@click` and `#ref`;
@@ -110,6 +111,7 @@ public class HtmlXmlLexer extends XMLLexer {
 
     public HtmlXmlLexer(CharStream input) {
         super(input);
+        mode(HTML);
     }
 
     @Override
@@ -294,9 +296,7 @@ public class HtmlXmlLexer extends XMLLexer {
     }
 
     private @Nullable Token scanHtml() {
-        if (_mode == DEFAULT_MODE) {
-            return strayMarkup();
-        } else if (_mode == INSIDE && inStartTag) {
+        if (_mode == INSIDE && inStartTag) {
             return insideStartTag();
         }
         return null;
@@ -331,36 +331,51 @@ public class HtmlXmlLexer extends XMLLexer {
         return _input.getText(Interval.of(start, Math.min(_input.size() - 1, start + 81)));
     }
 
-    /// A `<` that does not begin a tag, comment, or the like, or an `&` that does not begin an entity,
-    /// along with the text that follows it.
-    private @Nullable Token strayMarkup() {
-        int offset = 1;
-        while (isWhitespace(_input.LA(offset))) {
-            offset++;
+    /// As in the HTML tokenizer's tag open state, a `<` starts a tag only before an ASCII letter, or `/` and an
+    /// ASCII letter, and markup only before a comment, DOCTYPE or CDATA section. A processing instruction, which
+    /// needs a target name after `<?`, and a JSP element are markup too, where HTML would read a bogus comment and
+    /// text.
+    @Override
+    protected boolean atStrayLessThan() {
+        int c = _input.LA(1);
+        if (isAsciiLetter(c) || c == '%') {
+            return false;
+        } else if (c == '?') {
+            int target = _input.LA(2);
+            return !(Character.isLetter(target) || target == '_' || target == ':');
+        } else if (c == '/') {
+            return !isAsciiLetter(_input.LA(2));
+        } else if (c == '!') {
+            return !(aheadIs("!--") || aheadIs("![CDATA[") || aheadIsIgnoringCase("!DOCTYPE"));
         }
-        int c = _input.LA(offset);
-        boolean stray;
-        if (c == '&') {
-            int start = _input.index() + offset - 1;
-            String ahead = _input.getText(Interval.of(start, Math.min(_input.size() - 1, start + 81)));
-            stray = !ENTITY_OR_CHAR_REF.matcher(ahead).lookingAt();
-        } else if (c == '<') {
-            stray = !beginsMarkup(_input.LA(offset + 1));
-        } else {
-            return null;
-        }
-        if (!stray) {
-            return null;
-        }
-        int length = offset;
-        for (int c2 = _input.LA(length + 1); c2 != Token.EOF && c2 != '<' && c2 != '&'; c2 = _input.LA(length + 1)) {
-            length++;
-        }
-        return textToken(length);
+        return true;
     }
 
-    private static boolean beginsMarkup(int c) {
-        return Character.isLetter(c) || c == '_' || c == ':' || c == '/' || c == '!' || c == '?' || c == '%';
+    private static boolean isAsciiLetter(int c) {
+        return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
+    }
+
+    private boolean aheadIs(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (_input.LA(1 + i) != text.charAt(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean aheadIsIgnoringCase(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (Character.toUpperCase(_input.LA(1 + i)) != text.charAt(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Override
+    protected boolean atStrayAmpersand() {
+        return !ENTITY_OR_CHAR_REF.matcher(fromAmpersand()).lookingAt();
     }
 
     private Token insideStartTag() {
@@ -412,10 +427,6 @@ public class HtmlXmlLexer extends XMLLexer {
         while (isWhitespace(_input.LA(1))) {
             getInterpreter().consume(_input);
         }
-    }
-
-    private Token textToken(int length) {
-        return token(TEXT, length);
     }
 
     /// A token for the next characters of the input, which are consumed.

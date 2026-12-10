@@ -19,14 +19,24 @@ import org.antlr.v4.runtime.CharStream;
 import org.antlr.v4.runtime.Lexer;
 
 /// Hand-written superclass for the generated [XMLLexer] (wired via the `superClass` grammar option), answering the
-/// predicates of its `RAW_TEXT` mode. Only [org.openrewrite.xml.internal.HtmlXmlLexer] enters that mode and
-/// overrides these; the strict XML lexer never does.
+/// predicates of its `HTML` and `RAW_TEXT` modes. Only [org.openrewrite.xml.internal.HtmlXmlLexer] enters those modes
+/// and overrides these; the strict XML lexer never does.
 ///
 /// A predicate is asked once the lexer has read the `<` or `&` in question, so `_input.LA(1)` is what follows it.
 public abstract class XMLLexerBase extends Lexer {
 
     protected XMLLexerBase(CharStream input) {
         super(input);
+    }
+
+    /// Whether the `<`, in a page's content, begins no tag, comment or the like.
+    protected boolean atStrayLessThan() {
+        return false;
+    }
+
+    /// Whether the `&`, in a page's content, begins no character reference.
+    protected boolean atStrayAmpersand() {
+        return false;
     }
 
     /// Whether the `<` begins the end tag of the element whose content is being read as raw text.

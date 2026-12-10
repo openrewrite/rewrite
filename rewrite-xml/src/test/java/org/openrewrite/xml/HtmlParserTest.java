@@ -18,6 +18,7 @@ package org.openrewrite.xml;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
@@ -214,6 +215,56 @@ class HtmlParserTest implements RewriteTest {
             """
               <p>x <- y, a<-b, (1<)</p>
               """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "<p>x <é y</p>",
+      "<p>x <_y and <:z</p>",
+      "<p>x </ y and </3 and </></p>",
+      "<p>x <!foo> y</p>",
+      "<p>x &×; y</p>",
+      "<p>%x; y</p>",
+      "<p>x <? y and <?= z</p>"
+    })
+    void lessThanOrAmpersandTheHtmlTokenizerReadsAsTextIsText(String source) {
+        rewriteRun(
+          html(
+            source,
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getRoot().getName()).isEqualTo("p");
+                assertThat(doc.getRoot().getContent()).allSatisfy(c -> assertThat(c).isInstanceOf(Xml.CharData.class));
+            })
+          )
+        );
+    }
+
+    @Test
+    void lessThanBangIsMarkupOnlyForCommentDoctypeOrCdata() {
+        rewriteRun(
+          html(
+            "<!doctype html><p>a <!-- note --> b <![CDATA[c]]> d <!foo> e</p>",
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).singleElement()
+                  .isInstanceOfSatisfying(Xml.DocTypeDecl.class, doctype -> assertThat(doctype.getName().getName()).isEqualTo("html"));
+                assertThat(doc.getRoot().getContent()).satisfiesExactly(
+                  text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
+                    c -> assertThat(c.getText()).isEqualTo("a")),
+                  comment -> assertThat(comment).isInstanceOfSatisfying(Xml.Comment.class,
+                    c -> assertThat(c.getText()).isEqualTo(" note ")),
+                  text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
+                    c -> assertThat(c.getText()).isEqualTo("b")),
+                  cdata -> assertThat(cdata).isInstanceOfSatisfying(Xml.CharData.class, c -> {
+                      assertThat(c.isCdata()).isTrue();
+                      assertThat(c.getText()).isEqualTo("c");
+                  }),
+                  text -> assertThat(text).isInstanceOfSatisfying(Xml.CharData.class,
+                    c -> assertThat(c.getText()).isEqualTo("d")),
+                  bogusComment -> assertThat(bogusComment).isInstanceOfSatisfying(Xml.CharData.class,
+                    c -> assertThat(c.getText()).isEqualTo("<!foo> e")));
+            })
           )
         );
     }

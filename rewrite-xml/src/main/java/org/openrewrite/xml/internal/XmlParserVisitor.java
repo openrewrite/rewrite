@@ -119,13 +119,13 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
             if (Character.isWhitespace(eof.charAt(i)) || eof.charAt(i) == END_OF_FILE) {
                 end = i + 1;
             } else if (eof.startsWith("<!--", i)) {
-                end = endOf(eof, i, "-->");
+                end = endOf(eof, i, "<!--", "-->");
             } else if (eof.startsWith("<%--", i)) {
-                end = endOf(eof, i, "--%>");
+                end = endOf(eof, i, "<%--", "--%>");
             } else if (eof.startsWith("<%", i)) {
-                end = endOf(eof, i, "%>");
+                end = endOf(eof, i, "<%", "%>");
             } else if (eof.startsWith("<?", i)) {
-                end = endOf(eof, i, "?>");
+                end = endOf(eof, i, "<?", "?>");
             } else {
                 end = -1;
             }
@@ -155,8 +155,8 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
         }
     }
 
-    private static int endOf(String text, int start, String terminator) {
-        int end = text.indexOf(terminator, start);
+    private static int endOf(String text, int start, String opener, String terminator) {
+        int end = text.indexOf(terminator, start + opener.length());
         return end < 0 ? -1 : end + terminator.length();
     }
 
@@ -551,7 +551,6 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
             Xml.Attribute.Value value = convert(c.STRING(), (v, p) -> {
                 String text = v.getText();
                 if (htmlMode && !text.startsWith("'") && !text.startsWith("\"")) {
-                    // HTML allows an attribute value without quotes, such as `class=main`
                     return new Xml.Attribute.Value(randomId(), p, Markers.EMPTY, Xml.Attribute.Value.Quote.None, text);
                 }
                 return new Xml.Attribute.Value(
