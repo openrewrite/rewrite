@@ -800,6 +800,18 @@ public final class PnpmRelease {
         return atLeast(11, 9, 0);
     }
 
+    // @pnpm/lockfile.merger src/index.ts
+
+    /**
+     * A lock with git merge conflicts merges into one keeping its settings, catalogs, overrides,
+     * packageExtensionsChecksum, untrackedPnpmfileReadPackageHook, patchedDependencies, neverBuiltDependencies,
+     * onlyBuiltDependencies, time and keys it does not know (pnpm/pnpm#15488), from 11.28.0; before, only its
+     * lockfileVersion, pnpmfileChecksum, ignoredOptionalDependencies, importers and packages.
+     */
+    boolean keepsTheConfigFieldsOfAMergedLock() {
+        return atLeast(11, 28, 0);
+    }
+
     // @pnpm/lockfile.fs src/yamlDocuments.ts
 
     /**
@@ -1411,6 +1423,24 @@ public final class PnpmRelease {
     }
 
     /**
+     * A {@code .tar.bz2}, {@code .tbz2} or {@code .tbz} file is a local tarball, and a lock's {@code file:} ref names
+     * one in any case (pnpm/pnpm#15313), from 11.28.0; before, such a file is a directory, and a ref names a tarball
+     * only by a lower-case {@code .tgz}, {@code .tar.gz} or {@code .tar}, the update depth of a {@code file:} spec
+     * only by a {@code .tgz}.
+     */
+    boolean readsABzip2TarballAsALocalTarball() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * A local tarball that is a directory fails {@code getTarballIntegrity} with {@code expected a file}
+     * (pnpm/pnpm#15266), from 11.28.0; before, reading it fails with {@code EISDIR}.
+     */
+    boolean expectsALocalTarballToBeAFile() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
      * The local resolver reads a tarball's {@code .tar.gz} suffix literally and admits a tarball name in any case
      * (local-resolver's {@code isTarballFilename}, pnpm/pnpm#15134), from 11.27.1; before, the {@code .} in
      * {@code tar.gz} matches any character and a path is admitted only by a lower-case suffix.
@@ -1496,6 +1526,15 @@ public final class PnpmRelease {
         return atLeast(11, 28, 0);
     }
 
+    /**
+     * Under autoInstallPeers, an importer's auto-installed peer whose locked version no workspace project's
+     * specifier of it accepts, where one of them meets the peer range, is resolved again without its lock pin and
+     * that pin's weight ({@code findStalePeerPins}, pnpm/pnpm#15629), from 11.28.0; before, it keeps its pin.
+     */
+    boolean releasesStaleAutoInstalledPeerPins() {
+        return atLeast(11, 28, 0);
+    }
+
     // @pnpm/pkg-manifest.utils src/convertEnginesRuntimeToDependencies.ts
 
     /**
@@ -1577,6 +1616,23 @@ public final class PnpmRelease {
     }
 
     // @pnpm/workspace.project-manifest-reader src/index.ts
+
+    /**
+     * {@code pnpm add} keeps a dependency field the manifest held empty when read, dropping only one it emptied
+     * itself (pnpm/pnpm#15286), from 11.28.0; before, it drops every empty dependency field.
+     */
+    public boolean keepsTheEmptyDependencyFieldsAddReads() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * {@code pnpm add} drops a request the readPackage hooks remove from the manifest, such as an optional dependency
+     * ignoredOptionalDependencies names, and saves the specifier of one they rewrite ({@code getHookGovernedAdds},
+     * pnpm/pnpm#15169), from 11.28.0; before, it writes the request into package.json and the lock.
+     */
+    boolean skipsAnAddTheReadPackageHooksRemove() {
+        return atLeast(11, 28, 0);
+    }
 
     /**
      * A project's or {@code file:} directory's manifest whose dependency field is {@code null} is read as any other,
@@ -1890,6 +1946,15 @@ public final class PnpmRelease {
     }
 
     // @pnpm/resolving.npm-resolver src/trustChecks.ts, createNpmResolutionVerifier.ts
+
+    /**
+     * Under trustPolicy no-downgrade, a pick that is a trust downgrade is set aside and the pick made again from the
+     * other versions, the first downgrade failing only where none is left (pnpm/pnpm#15553), from 11.28.0; before,
+     * the pick fails with {@code ERR_PNPM_TRUST_DOWNGRADE}.
+     */
+    boolean fallsBackPastTrustDowngrades() {
+        return atLeast(11, 28, 0);
+    }
 
     /**
      * A version's trusted publisher counts as trust evidence only with a provenance attestation, from 11.4.0;
@@ -2241,6 +2306,15 @@ public final class PnpmRelease {
      * (pnpm/pnpm#15503), from 11.28.0; before, every dependency that is also a peer is left to the peer resolution.
      */
     boolean keepsADependencyThatIsAlsoAnOptionalPeer() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
+     * A package whose manifest pnpm does not have goes through the readPackage hooks without a version, a locked
+     * {@code 0.0.0} not taken for one, and any manifest still without a version afterwards is {@code 0.0.0}
+     * (pnpm/pnpm#15535), from 11.28.0; before, it is {@code 0.0.0} through the hooks, which a ranged selector matches.
+     */
+    boolean stampsAMissingVersionAfterTheHooks() {
         return atLeast(11, 28, 0);
     }
 

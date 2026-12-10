@@ -68,6 +68,7 @@ public final class PnpmRelease {
     private final boolean readsWorkspaceSettings;
     private final boolean writesCatalogEntries;
     private final boolean cleansUpUnusedCatalogs;
+    private final boolean keepsEmptyDependencyFieldsOnAdd;
 
     private PnpmRelease(String version, int major, @Nullable String declined) {
         this(version, major, declined, major, null);
@@ -83,6 +84,7 @@ public final class PnpmRelease {
         this.readsWorkspaceSettings = installs != null && installs.readsSettingsFromWorkspaceManifest();
         this.writesCatalogEntries = installs != null && WorkspaceManifestWriter.writesCatalogEntries(installs);
         this.cleansUpUnusedCatalogs = installs != null && WorkspaceManifestWriter.cleansUpUnusedCatalogs(installs);
+        this.keepsEmptyDependencyFieldsOnAdd = installs != null && installs.keepsTheEmptyDependencyFieldsAddReads();
     }
 
     /**
@@ -192,6 +194,13 @@ public final class PnpmRelease {
      */
     public boolean writesCatalogEntries() {
         return declined == null && writesCatalogEntries;
+    }
+
+    /**
+     * Whether {@code pnpm add} keeps the dependency fields the manifest held empty (pnpm 11 from 11.28.0).
+     */
+    public boolean keepsEmptyDependencyFieldsOnAdd() {
+        return declined == null && keepsEmptyDependencyFieldsOnAdd;
     }
 
     /**

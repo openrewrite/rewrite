@@ -3605,4 +3605,20 @@ class PnpmReleaseTest {
         assertThat(with).isNotNull();
         assertThat((List<?>) with.resolution.get("variants")).hasSize(2);
     }
+
+    /**
+     * lockfile/utils refIsLocalTarball.ts (11.28.0, pnpm/pnpm#15313): a {@code file:} ref names a local tarball by a
+     * {@code .tar.bz2}, {@code .tbz2} or {@code .tbz} too, in any case; before, by a lower-case {@code .tgz},
+     * {@code .tar.gz} or {@code .tar} alone.
+     */
+    @Test
+    void readsABzip2TarballAsALocalTarballFrom11280() {
+        for (String ref : Arrays.asList("file:pkg.tbz", "file:pkg.tbz2", "file:pkg.tar.bz2", "file:pkg.TGZ")) {
+            assertThat(Verification.refIsLocalTarball(ref, false, release("11.28.0"))).as(ref).isTrue();
+            assertThat(Verification.refIsLocalTarball(ref, false, release("11.27.1"))).as(ref).isFalse();
+        }
+        assertThat(Verification.refIsLocalTarball("file:pkg.tgz", false, release("11.27.1"))).isTrue();
+        assertThat(PackageRequester.isTarballFilename("file:pkg.tbz", false, release("11.28.0"))).isTrue();
+        assertThat(PackageRequester.isTarballFilename("file:pkg.tbz", false, release("11.27.1"))).isFalse();
+    }
 }

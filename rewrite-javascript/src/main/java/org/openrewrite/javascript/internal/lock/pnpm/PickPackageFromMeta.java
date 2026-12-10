@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -642,15 +643,28 @@ final class PickPackageFromMeta {
                                                                        Instant publishedBy,
                                                                        @Nullable List<String> trustedVersions,
                                                                        PnpmRelease release) {
-        Map<String, Object> versions = pkgDoc.get("versions") instanceof Map ?
-                (Map<String, Object>) pkgDoc.get("versions") : new LinkedHashMap<>();
         Map<String, Object> time = (Map<String, Object>) pkgDoc.get("time");
-        Map<String, @Nullable Object> versionsWithinDate = new LinkedHashMap<>();
-        for (String version : Js.keys(versions)) {
+        return filterPkgMetadataVersions(pkgDoc, version -> {
             Object timeStr = time.get(version);
             boolean withinDate = Js.truthy(timeStr) && !Double.isNaN(V8Date.dateParse(Js.string(timeStr))) &&
                                  V8Date.dateParse(Js.string(timeStr)) <= publishedBy.toEpochMilli();
-            if (withinDate || trustedVersions != null && trustedVersions.contains(version)) {
+            return withinDate || trustedVersions != null && trustedVersions.contains(version);
+        }, release);
+    }
+
+    /**
+     * {@code filterPkgMetadataVersions} (11.28.0, the filter of {@link #filterPkgMetadataByPublishDate(Map, Instant,
+     * List, PnpmRelease)} before): the versions {@code keep} accepts, each dist-tag kept or moved to the best version
+     * left.
+     */
+    @SuppressWarnings("unchecked")
+    static Map<String, @Nullable Object> filterPkgMetadataVersions(Map<String, @Nullable Object> pkgDoc,
+                                                                  Predicate<String> keep, PnpmRelease release) {
+        Map<String, Object> versions = pkgDoc.get("versions") instanceof Map ?
+                (Map<String, Object>) pkgDoc.get("versions") : new LinkedHashMap<>();
+        Map<String, @Nullable Object> versionsWithinDate = new LinkedHashMap<>();
+        for (String version : Js.keys(versions)) {
+            if (keep.test(version)) {
                 versionsWithinDate.put(version, versions.get(version));
             }
         }

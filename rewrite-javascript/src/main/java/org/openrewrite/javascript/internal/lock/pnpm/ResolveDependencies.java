@@ -2213,7 +2213,7 @@ final class ResolveDependencies {
     }
 
     // getPinnedNameVer (11.8.0): the name and version of the package a locked reference pins, null for none
-    private static String @Nullable [] getPinnedNameVer(LockfileObject lockfile, String reference, String alias,
+    static String @Nullable [] getPinnedNameVer(LockfileObject lockfile, String reference, String alias,
                                                         PnpmRelease release) {
         String depPath = DepPath.refToRelative(reference, alias);
         if (depPath == null || lockfile.getPackages() == null) {
@@ -2687,18 +2687,30 @@ final class ResolveDependencies {
             return Promise.resolved(ctx.getLoop(), linked);
         }
 
-        Map<String, @Nullable Object> manifest = getManifestFromResponse(pkgResponse, wantedDependency, currentPkg);
+        Map<String, @Nullable Object> manifest = getManifestFromResponse(pkgResponse, wantedDependency, currentPkg,
+                ctx.getRelease());
         if (manifest.get("dependencies") == null) {
             manifest.put("dependencies", new LinkedHashMap<String, @Nullable Object>());
         }
         ReadPackageHook readPackageHook = ctx.getReadPackageHook();
         if (readPackageHook == null) {
             return Promise.resolved(ctx.getLoop(), finishing(finishPackageResolution, () ->
-                    pkgAddress(wantedDependency, ctx, options, currentPkg, pkgResponse, manifest)));
+                    pkgAddress(wantedDependency, ctx, options, currentPkg, pkgResponse,
+                            stampingAVersion(manifest, ctx))));
         }
         return Promise.resolved(ctx.getLoop(), readPackageHook.apply(manifest, null)).then(hooked ->
                 Promise.resolved(ctx.getLoop(), finishing(finishPackageResolution, () ->
-                        pkgAddress(wantedDependency, ctx, options, currentPkg, pkgResponse, hooked))));
+                        pkgAddress(wantedDependency, ctx, options, currentPkg, pkgResponse,
+                                stampingAVersion(hooked, ctx)))));
+    }
+
+    // 11.28.0's 0.0.0 for a manifest the hooks leave without a version (PnpmRelease#stampsAMissingVersionAfterTheHooks)
+    private static Map<String, @Nullable Object> stampingAVersion(Map<String, @Nullable Object> pkg,
+                                                                  ResolutionContext ctx) {
+        if (!Js.truthy(pkg.get("version")) && ctx.getRelease().stampsAMissingVersionAfterTheHooks()) {
+            pkg.put("version", "0.0.0");
+        }
+        return pkg;
     }
 
     // what pkgAddress gives, the package's resolution ended however it ends (resolveDependency's finally)
@@ -2895,11 +2907,25 @@ final class ResolveDependencies {
     static Map<String, @Nullable Object> getManifestFromResponse(PackageRequester.PackageResponse pkgResponse,
                                                                  WantedDependency wantedDependency,
                                                                  @Nullable InfoFromLockfile currentPkg) {
+        return getManifestFromResponse(pkgResponse, wantedDependency, currentPkg, PnpmRelease.PORTED);
+    }
+
+    /**
+     * {@link #getManifestFromResponse(PackageRequester.PackageResponse, WantedDependency, InfoFromLockfile)} as
+     * {@code release} synthesizes it: from 11.28.0 neither a locked {@code 0.0.0} nor one of its own, which the
+     * resolution stamps after the hooks ({@link PnpmRelease#stampsAMissingVersionAfterTheHooks}).
+     */
+    static Map<String, @Nullable Object> getManifestFromResponse(PackageRequester.PackageResponse pkgResponse,
+                                                                 WantedDependency wantedDependency,
+                                                                 @Nullable InfoFromLockfile currentPkg,
+                                                                 PnpmRelease release) {
         if (pkgResponse.getManifest() != null) {
             return pkgResponse.getManifest();
         }
         Map<String, @Nullable Object> pkg = new LinkedHashMap<>();
-        if (currentPkg != null && Js.truthy(currentPkg.getName()) && Js.truthy(currentPkg.getVersion())) {
+        boolean stampsLater = release.stampsAMissingVersionAfterTheHooks();
+        if (currentPkg != null && Js.truthy(currentPkg.getName()) && Js.truthy(currentPkg.getVersion()) &&
+            !(stampsLater && "0.0.0".equals(currentPkg.getVersion()))) {
             pkg.put("name", currentPkg.getName());
             pkg.put("version", currentPkg.getVersion());
             return pkg;
@@ -2911,7 +2937,9 @@ final class ResolveDependencies {
             String[] parts = wantedDependency.getBareSpecifier().split("/", -1);
             pkg.put("name", parts[parts.length - 1]);
         }
-        pkg.put("version", "0.0.0");
+        if (!stampsLater) {
+            pkg.put("version", "0.0.0");
+        }
         return pkg;
     }
 

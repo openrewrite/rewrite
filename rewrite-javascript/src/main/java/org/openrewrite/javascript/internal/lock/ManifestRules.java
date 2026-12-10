@@ -187,6 +187,15 @@ public interface ManifestRules {
     }
 
     /**
+     * Why its add of {@code alias} to {@code field} under the workspace settings, as {@code release} adds (null where
+     * its add does not depend on it), is no edit the recipes write; null where it is.
+     */
+    default @Nullable String declinedAdd(String alias, String field, @Nullable Map<String, @Nullable Object> workspace,
+                                         @Nullable String release) {
+        return null;
+    }
+
+    /**
      * The dependency fields its add sorts when it saves a dependency in {@code field}.
      */
     default List<String> sortedOnAdd(String field) {
