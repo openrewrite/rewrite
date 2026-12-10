@@ -796,73 +796,87 @@ class MavenPomDownloaderTest implements RewriteTest {
                 .download(new GroupArtifactVersion("com.bad", "bad-artifact", "1"), null, null, List.of(mavenLocal)));
         }
 
-        @Test
-        void addsPlatformsFromGradleModuleInLocalRepository(@TempDir Path localRepository) throws Exception {
-            Path version = writeGradlePublishedArtifact(localRepository);
-            Files.writeString(version.resolve("gradle-published-1.0.module"),
-              //language=json
-              """
-                {
-                  "formatVersion": "1.1",
-                  "component": {"group": "com.example", "module": "gradle-published", "version": "1.0"},
-                  "variants": [
+        @Nested
+        class GradleModuleInLocalRepository {
+            @Test
+            void addsPlatforms(@TempDir Path localRepository) throws Exception {
+                Path version = writeGradlePublishedArtifact(localRepository);
+                Files.writeString(version.resolve("gradle-published-1.0.module"),
+                  //language=json
+                  """
                     {
-                      "name": "apiElements",
-                      "dependencies": [
+                      "formatVersion": "1.1",
+                      "component": {"group": "com.example", "module": "gradle-published", "version": "1.0"},
+                      "variants": [
                         {
-                          "group": "com.example",
-                          "module": "example-bom",
-                          "version": {"requires": "2.0"},
-                          "attributes": {"org.gradle.category": "platform"}
+                          "name": "apiElements",
+                          "dependencies": [
+                            {
+                              "group": "com.example",
+                              "module": "example-bom",
+                              "version": {"requires": "2.0"},
+                              "attributes": {"org.gradle.category": "platform"}
+                            }
+                          ]
                         }
                       ]
                     }
-                  ]
-                }
-                """
-            );
+                    """
+                );
 
-            Pom pom = downloadGradlePublished(localRepository);
+                Pom pom = downloadGradlePublished(localRepository);
 
-            assertThat(pom.getDependencyManagement())
-              .containsExactly(new ManagedDependency.Imported(new GroupArtifactVersion("com.example", "example-bom", "2.0")));
-        }
+                assertThat(pom.getDependencyManagement())
+                  .containsExactly(new ManagedDependency.Imported(new GroupArtifactVersion("com.example", "example-bom", "2.0")));
+            }
 
-        @Test
-        void readsLocalPomWithoutItsGradleModule(@TempDir Path localRepository) throws Exception {
-            writeGradlePublishedArtifact(localRepository);
+            @Test
+            void readsPomWithoutModule(@TempDir Path localRepository) throws Exception {
+                writeGradlePublishedArtifact(localRepository);
 
-            Pom pom = downloadGradlePublished(localRepository);
+                Pom pom = downloadGradlePublished(localRepository);
 
-            assertThat(pom.getDependencyManagement()).isEmpty();
-        }
+                assertThat(pom.getDependencyManagement()).isEmpty();
+            }
 
-        private Path writeGradlePublishedArtifact(Path localRepository) throws IOException {
-            Path version = Files.createDirectories(localRepository.resolve("com/example/gradle-published/1.0"));
-            Files.writeString(version.resolve("gradle-published-1.0.pom"),
-              //language=xml
-              """
-                <project>
-                    <!-- do_not_remove: published-with-gradle-metadata -->
-                    <modelVersion>4.0.0</modelVersion>
-                    <groupId>com.example</groupId>
-                    <artifactId>gradle-published</artifactId>
-                    <version>1.0</version>
-                </project>
-                """
-            );
-            Files.writeString(version.resolve("gradle-published-1.0.jar"), "jar");
-            return version;
-        }
+            @Test
+            void readsPomDespiteMalformedModule(@TempDir Path localRepository) throws Exception {
+                Path version = writeGradlePublishedArtifact(localRepository);
+                Files.writeString(version.resolve("gradle-published-1.0.module"), "not json");
 
-        private Pom downloadGradlePublished(Path localRepository) throws MavenDownloadingException {
-            MavenRepository mavenLocal = MavenRepository.builder()
-              .id("local")
-              .uri(localRepository.toUri().toString())
-              .knownToExist(true)
-              .build();
-            return new MavenPomDownloader(emptyMap(), ctx)
-              .download(new GroupArtifactVersion("com.example", "gradle-published", "1.0"), null, null, List.of(mavenLocal));
+                Pom pom = downloadGradlePublished(localRepository);
+
+                assertThat(pom.getArtifactId()).isEqualTo("gradle-published");
+                assertThat(pom.getDependencyManagement()).isEmpty();
+            }
+
+            private Path writeGradlePublishedArtifact(Path localRepository) throws IOException {
+                Path version = Files.createDirectories(localRepository.resolve("com/example/gradle-published/1.0"));
+                Files.writeString(version.resolve("gradle-published-1.0.pom"),
+                  //language=xml
+                  """
+                    <project>
+                        <!-- do_not_remove: published-with-gradle-metadata -->
+                        <modelVersion>4.0.0</modelVersion>
+                        <groupId>com.example</groupId>
+                        <artifactId>gradle-published</artifactId>
+                        <version>1.0</version>
+                    </project>
+                    """
+                );
+                Files.writeString(version.resolve("gradle-published-1.0.jar"), "jar");
+                return version;
+            }
+
+            private Pom downloadGradlePublished(Path localRepository) throws MavenDownloadingException {
+                MavenRepository mavenLocal = MavenRepository.builder()
+                  .id("local")
+                  .uri(localRepository.toUri().toString())
+                  .knownToExist(true)
+                  .build();
+                return new MavenPomDownloader(emptyMap(), ctx)
+                  .download(new GroupArtifactVersion("com.example", "gradle-published", "1.0"), null, null, List.of(mavenLocal));
+            }
         }
 
         @Test

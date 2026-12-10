@@ -678,6 +678,8 @@ public class MavenPomDownloader {
                             if (moduleFile.isFile() && isPublishedWithGradleMetadata(pomFileBody)) {
                                 try (FileInputStream moduleStream = new FileInputStream(moduleFile)) {
                                     addGradleModulePlatforms(rawPom, moduleStream);
+                                } catch (IOException | UncheckedIOException ignored) {
+                                    // The module only supplements the pom, so an unreadable one must not make the pom unavailable
                                 }
                             }
                             Pom pom = rawPom.toPom(inputPath, repo).withGav(resolvedGav);
@@ -723,7 +725,7 @@ public class MavenPomDownloader {
                                 if (isPublishedWithGradleMetadata(pomResponseBody)) {
                                     // Some artifacts do not have the bom as dependency listed, we need to add it by fetching the gradle metadata module.
                                     // It isn't strictly correct to do this from a maven standpoint, but helps with emulating Gradle dependency resolution
-                                    byte[] moduleBody = requestAsAuthenticatedOrAnonymous(repo, uri.toString().replaceFirst(".pom$", ".module"));
+                                    byte[] moduleBody = requestAsAuthenticatedOrAnonymous(repo, uri.toString().replaceFirst("\\.pom$", ".module"));
                                     addGradleModulePlatforms(rawPom, new ByteArrayInputStream(moduleBody));
                                 }
                             } catch (HttpSenderResponseException e) {
@@ -1211,14 +1213,18 @@ public class MavenPomDownloader {
             String category = dependency.getAttributes().get("org.gradle.category");
             // Platform and enforcedPlatform dependencies are BOMs that should be in dependencyManagement,
             // not regular dependencies - they only provide version constraints
-            if ("platform".equalsIgnoreCase(category) || "enforcedPlatform".equalsIgnoreCase(category)) {
-                if (rawPom.getDependencyManagement() == null) {
-                    rawPom.setDependencyManagement(new RawPom.DependencyManagement(new RawPom.Dependencies()));
-                }
-                assert rawPom.getDependencyManagement().getDependencies() != null;
-                rawPom.getDependencyManagement().getDependencies().getDependencies().add(
-                        new RawPom.Dependency(dependency.getGroupId() == null ? "" : dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion(), "import", "pom", null, null, null)
-                );
+            if (dependency.getVersion() == null ||
+                    !("platform".equalsIgnoreCase(category) || "enforcedPlatform".equalsIgnoreCase(category))) {
+                continue;
+            }
+            if (rawPom.getDependencyManagement() == null || rawPom.getDependencyManagement().getDependencies() == null) {
+                rawPom.setDependencyManagement(new RawPom.DependencyManagement(new RawPom.Dependencies()));
+            }
+            List<RawPom.Dependency> managed = requireNonNull(rawPom.getDependencyManagement().getDependencies()).getDependencies();
+            String groupId = dependency.getGroupId() == null ? "" : dependency.getGroupId();
+            if (managed.stream().noneMatch(m -> "import".equals(m.getScope()) &&
+                    groupId.equals(m.getGroupId()) && dependency.getArtifactId().equals(m.getArtifactId()))) {
+                managed.add(new RawPom.Dependency(groupId, dependency.getArtifactId(), dependency.getVersion(), "import", "pom", null, null, null));
             }
         }
     }
