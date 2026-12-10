@@ -163,7 +163,7 @@ public final class MavenEngineResolution {
         // by every UpdateMavenModel re-resolution) invalidates the whole memo when any reactor member mutates, so a mutated
         // parent is never served stale to an inheriting sibling; remote-only builds share one epoch and stay warm.
         Cache<String, EngineEffective> memo = effectiveMemo(ctx);
-        String memoKey = effectiveMemoKey(PomXmlRegistry.epoch(ctx), profiles, requested, xml);
+        String memoKey = effectiveMemoKey(PomXmlRegistry.epoch(ctx), EngineEffectivePom.isRecipeRunning(ctx), profiles, requested, xml);
         EngineEffective memoized = memo.getIfPresent(memoKey);
         if (memoized != null) {
             if (EngineProfiler.ENABLED) {
@@ -226,8 +226,8 @@ public final class MavenEngineResolution {
     // The memo identity: reactor epoch + active profiles + the requested pom's gav and exact bytes. The gav keeps distinct
     // modules apart at one epoch; the byte length + hash guards the rare synthetic graph that shares a gav, so a memo hit
     // only ever returns a result built from byte-identical input under the same profiles and epoch.
-    private static String effectiveMemoKey(int epoch, List<String> profiles, Pom requested, byte[] xml) {
-        return epoch + "|" + String.join(",", profiles) + "|" + requested.getGav() + "|" +
+    private static String effectiveMemoKey(int epoch, boolean lenient, List<String> profiles, Pom requested, byte[] xml) {
+        return epoch + "|" + lenient + "|" + String.join(",", profiles) + "|" + requested.getGav() + "|" +
                 xml.length + ":" + Arrays.hashCode(xml);
     }
 

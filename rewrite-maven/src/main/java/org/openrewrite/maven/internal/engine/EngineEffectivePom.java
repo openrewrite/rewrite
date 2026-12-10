@@ -98,7 +98,7 @@ public class EngineEffectivePom {
         MavenPomCache pomCache = MavenExecutionContextView.view(ctx).getPomCache();
         CacheBridge bridge = new CacheBridge(system, session, pomCache);
 
-        DefaultModelBuilder builder = EngineModelBuilderFactory.shared();
+        DefaultModelBuilder builder = isRecipeRunning(ctx) ? EngineModelBuilderFactory.lenient() : EngineModelBuilderFactory.shared();
         DefaultModelBuildingRequest request = new DefaultModelBuildingRequest();
         request.setModelSource(new StringModelSource(new String(requestedPomXml, StandardCharsets.UTF_8), sourceLabel(requested)));
         request.setPomFile(pomFile(requested));
@@ -128,6 +128,13 @@ public class EngineEffectivePom {
                 EngineProfiler.modelBuilds.incrementAndGet();
             }
         }
+    }
+
+    /**
+     * Whether a recipe run is in progress, during which a pom may pass through states Maven would reject between edits.
+     */
+    static boolean isRecipeRunning(ExecutionContext ctx) {
+        return ctx.getMessage(ExecutionContext.CURRENT_CYCLE) != null;
     }
 
     private static String sourceLabel(Pom requested) {
