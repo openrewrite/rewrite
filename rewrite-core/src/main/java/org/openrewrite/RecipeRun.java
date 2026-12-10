@@ -46,25 +46,6 @@ public class RecipeRun {
         return null;
     }
 
-    /**
-     * @deprecated Use {@link #getDataTableRows(Class)} for type-safe deserialization.
-     */
-    @Deprecated
-    public <E> List<E> getDataTableRows(String name) {
-        return getDataTableRows(name, null);
-    }
-
-    /**
-     * @deprecated Use {@link #getDataTableRows(Class, String)} for type-safe deserialization.
-     */
-    @SuppressWarnings("unchecked")
-    @Deprecated
-    public <E> List<E> getDataTableRows(String name, @Nullable String group) {
-        try (Stream<?> rows = dataTableStore.getRows(name, group)) {
-            return (List<E>) rows.collect(toList());
-        }
-    }
-
     public <E> List<E> getDataTableRows(Class<? extends DataTable<E>> dataTableClass) {
         return getDataTableRows(dataTableClass, null);
     }
