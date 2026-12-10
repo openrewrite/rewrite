@@ -219,6 +219,11 @@ public class ScalaIsoVisitor<P> extends ScalaVisitor<P> {
     }
 
     @Override
+    public S.TypeAlias visitTypeAlias(S.TypeAlias typeAlias, P p) {
+        return (S.TypeAlias) super.visitTypeAlias(typeAlias, p);
+    }
+
+    @Override
     public S.Export visitExport(S.Export export, P p) {
         return (S.Export) super.visitExport(export, p);
     }
