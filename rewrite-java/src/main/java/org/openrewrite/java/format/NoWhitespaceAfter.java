@@ -46,7 +46,7 @@ public class NoWhitespaceAfter extends Recipe {
 
     private static class NoWhitespaceAfterVisitor extends JavaIsoVisitor<ExecutionContext> {
         List<NamedStyles> styles;
-        SpacesStyle spacesStyle;
+        List<NamedStyles> typecastStyles;
         NoWhitespaceAfterStyle noWhitespaceAfterStyle;
 
         @Override
@@ -60,7 +60,8 @@ public class NoWhitespaceAfter extends Recipe {
             if (tree instanceof JavaSourceFile) {
                 SourceFile cu = (SourceFile) requireNonNull(tree);
                 styles = cu.getMarkers().findAll(NamedStyles.class);
-                spacesStyle = Style.from(SpacesStyle.class, cu, IntelliJ::spaces);
+                SpacesStyle spacesStyle = Style.from(SpacesStyle.class, cu, IntelliJ::spaces);
+                typecastStyles = ListUtils.concat(styles, StyleHelper.fromStyles(spacesStyle.withOther(spacesStyle.getOther().withAfterTypeCast(false))));
                 noWhitespaceAfterStyle = Style.from(NoWhitespaceAfterStyle.class, cu, Checkstyle::noWhitespaceAfterStyle);
             }
             return super.visit(tree, ctx);
@@ -70,7 +71,7 @@ public class NoWhitespaceAfter extends Recipe {
         public J.TypeCast visitTypeCast(J.TypeCast typeCast, ExecutionContext ctx) {
             J.TypeCast t = super.visitTypeCast(typeCast, ctx);
             if (Boolean.TRUE.equals(noWhitespaceAfterStyle.getTypecast())) {
-                t = (J.TypeCast) new SpacesVisitor<>(ListUtils.concat(styles, StyleHelper.fromStyles(spacesStyle.withOther(spacesStyle.getOther().withAfterTypeCast(false)))), null).visitNonNull(t, ctx);
+                t = (J.TypeCast) new SpacesVisitor<>(typecastStyles, null).visitNonNull(t, ctx);
             }
             return t;
         }
