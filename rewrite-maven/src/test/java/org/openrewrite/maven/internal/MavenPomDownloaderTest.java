@@ -797,9 +797,9 @@ class MavenPomDownloaderTest implements RewriteTest {
         }
 
         @Nested
-        class GradleModuleInLocalRepository {
+        class GradleModuleMetadata {
             @Test
-            void addsPlatforms(@TempDir Path localRepository) throws Exception {
+            void addsPlatformsFromLocalModule(@TempDir Path localRepository) throws Exception {
                 Path version = writeGradlePublishedArtifact(localRepository);
                 Files.writeString(version.resolve("gradle-published-1.0.module"),
                   //language=json
@@ -831,7 +831,7 @@ class MavenPomDownloaderTest implements RewriteTest {
             }
 
             @Test
-            void readsPomWithoutModule(@TempDir Path localRepository) throws Exception {
+            void readsLocalPomWithoutModule(@TempDir Path localRepository) throws Exception {
                 writeGradlePublishedArtifact(localRepository);
 
                 Pom pom = downloadGradlePublished(localRepository);
@@ -840,7 +840,7 @@ class MavenPomDownloaderTest implements RewriteTest {
             }
 
             @Test
-            void readsPomDespiteMalformedModule(@TempDir Path localRepository) throws Exception {
+            void readsLocalPomDespiteMalformedModule(@TempDir Path localRepository) throws Exception {
                 Path version = writeGradlePublishedArtifact(localRepository);
                 Files.writeString(version.resolve("gradle-published-1.0.module"), "not json");
 
@@ -848,6 +848,90 @@ class MavenPomDownloaderTest implements RewriteTest {
 
                 assertThat(pom.getArtifactId()).isEqualTo("gradle-published");
                 assertThat(pom.getDependencyManagement()).isEmpty();
+            }
+
+            @Test
+            void addsPlatformsFromRemoteModule() throws Exception {
+                try (MockWebServer mockRepo = new MockWebServer()) {
+                    mockRepo.setDispatcher(new Dispatcher() {
+                        @Override
+                        public MockResponse dispatch(RecordedRequest request) {
+                            String path = request.getPath() == null ? "" : request.getPath();
+                            if (path.endsWith("/com/example/gradle-published/1.0/gradle-published-1.0.pom")) {
+                                return new MockResponse().setResponseCode(200).setBody(
+                                  //language=xml
+                                  """
+                                    <project>
+                                        <!-- do_not_remove: published-with-gradle-metadata -->
+                                        <modelVersion>4.0.0</modelVersion>
+                                        <groupId>com.example</groupId>
+                                        <artifactId>gradle-published</artifactId>
+                                        <version>1.0</version>
+                                        <dependencyManagement>
+                                            <dependencies>
+                                                <dependency>
+                                                    <groupId>com.example</groupId>
+                                                    <artifactId>pom-bom</artifactId>
+                                                    <version>3.0</version>
+                                                    <type>pom</type>
+                                                    <scope>import</scope>
+                                                </dependency>
+                                            </dependencies>
+                                        </dependencyManagement>
+                                    </project>
+                                    """);
+                            }
+                            if (path.endsWith("/com/example/gradle-published/1.0/gradle-published-1.0.module")) {
+                                return new MockResponse().setResponseCode(200).setBody(
+                                  //language=json
+                                  """
+                                    {
+                                      "formatVersion": "1.1",
+                                      "component": {"group": "com.example", "module": "gradle-published", "version": "1.0"},
+                                      "variants": [
+                                        {
+                                          "name": "apiElements",
+                                          "dependencies": [
+                                            {
+                                              "group": "com.example",
+                                              "module": "example-bom",
+                                              "version": {"requires": "2.0"},
+                                              "attributes": {"org.gradle.category": "platform"}
+                                            },
+                                            {
+                                              "group": "com.example",
+                                              "module": "pom-bom",
+                                              "version": {"requires": "3.0"},
+                                              "attributes": {"org.gradle.category": "platform"}
+                                            },
+                                            {
+                                              "group": "com.example",
+                                              "module": "unversioned-bom",
+                                              "attributes": {"org.gradle.category": "enforcedPlatform"}
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                    """);
+                            }
+                            return new MockResponse().setResponseCode(404);
+                        }
+                    });
+                    mockRepo.start();
+                    MavenRepository repository = MavenRepository.builder()
+                      .id("remote")
+                      .uri(mockRepo.url("/maven").toString())
+                      .knownToExist(true)
+                      .build();
+
+                    Pom pom = new MavenPomDownloader(emptyMap(), ctx)
+                      .download(new GroupArtifactVersion("com.example", "gradle-published", "1.0"), null, null, List.of(repository));
+
+                    assertThat(pom.getDependencyManagement()).containsExactly(
+                      new ManagedDependency.Imported(new GroupArtifactVersion("com.example", "pom-bom", "3.0")),
+                      new ManagedDependency.Imported(new GroupArtifactVersion("com.example", "example-bom", "2.0")));
+                }
             }
 
             private Path writeGradlePublishedArtifact(Path localRepository) throws IOException {
