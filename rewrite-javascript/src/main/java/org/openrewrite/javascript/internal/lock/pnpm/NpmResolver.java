@@ -666,6 +666,15 @@ final class NpmResolver {
             throw new JsError(JsError.ERROR,
                     "Cannot resolve package from workspace because opts.projectDir is not defined");
         }
+        if (!release.reportsAWorkspacePackageNotFound()) {
+            Map<String, Verification.Project> matchingName = opts.workspacePackages.get(spec.getName());
+            if (matchingName == null || pickMatchingLocalVersionOrNull(matchingName, spec) == null) {
+                String alias = wantedDependency.getAlias();
+                throw new PnpmError("NO_MATCHING_VERSION_INSIDE_WORKSPACE", "In " + displayDir(opts.projectDir) +
+                        ": No matching version found for " + (alias == null ? "" : alias) + "@" + bareSpecifier +
+                        " inside the workspace");
+            }
+        }
         return tryResolveFromWorkspacePackages(opts.workspacePackages, spec, wantedDependency, opts,
                 opts.update != null);
     }

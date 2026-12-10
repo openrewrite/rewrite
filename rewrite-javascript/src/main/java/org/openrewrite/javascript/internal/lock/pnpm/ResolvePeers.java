@@ -534,7 +534,7 @@ final class ResolvePeers {
                 }
             }
             if (!peerDependencyIssues.getBad().isEmpty() || !peerDependencyIssues.getMissing().isEmpty()) {
-                peerDependencyIssuesByProjects.put(project.getId(), mergePeers(peerDependencyIssues));
+                peerDependencyIssuesByProjects.put(project.getId(), mergePeers(peerDependencyIssues, release));
             }
         }
         base.drain();
@@ -1422,6 +1422,11 @@ final class ResolvePeers {
                 continue;
             }
             if (!ctx.dependenciesTree.containsKey(parentPkgNodeId) && parentPkgNodeId.isLink()) {
+                if (!ctx.release.missesThePeersCacheForALinkedPeerProvider()) {
+                    throw new CannotKnow("how pnpm " + ctx.release + " fails on the linked peer provider " +
+                                         parentPkgNodeId.getId() + ", which its peers cache reads as a resolved " +
+                                         "package");
+                }
                 return false;
             }
             String parentPkgId = ctx.dependenciesTree.get(parentPkgNodeId).getResolvedPackage().getPkgIdWithPatchHash();
@@ -1708,7 +1713,7 @@ final class ResolvePeers {
     }
 
     // mergePeers.ts over a project's missing peers
-    private static PeerDependencyIssues mergePeers(PeerDependencyIssues issues) {
+    private static PeerDependencyIssues mergePeers(PeerDependencyIssues issues, PnpmRelease release) {
         List<String> conflicts = new ArrayList<>();
         Map<String, String> intersections = new LinkedHashMap<>();
         for (Map.Entry<String, List<MissingPeerIssue>> peer : issues.getMissing().entrySet()) {
@@ -1728,7 +1733,7 @@ final class ResolvePeers {
             for (MissingPeerIssue range : ranges) {
                 wantedRanges.add(range.getWantedRange());
             }
-            String intersection = ResolveDependencies.safeIntersect(wantedRanges);
+            String intersection = ResolveDependencies.safeIntersect(wantedRanges, release);
             if (intersection == null) {
                 conflicts.add(peer.getKey());
             } else {

@@ -311,7 +311,12 @@ final class Pnpm10Profile {
                     return reason(release, "a lockfile v6 key that is no registry package's (" + depPath + ")");
                 }
                 int versionAt = depPath.indexOf('@', 2);
-                int suffixAt = depPath.indexOf('(');
+                if (versionAt != -1 && depPath.lastIndexOf('(', versionAt) != -1 &&
+                    !release.readsAParenthesisInALockedPackageName()) {
+                    return reason(release, "a lockfile v6 key whose package name has a parenthesis, which pnpm " +
+                                           release + " takes for an invalid dependency path (" + depPath + ")");
+                }
+                int suffixAt = versionAt == -1 ? -1 : depPath.indexOf('(', versionAt);
                 String pkgVersion = versionAt == -1 ? "" :
                         depPath.substring(versionAt, suffixAt == -1 ? depPath.length() : suffixAt);
                 if (pkgVersion.indexOf('_') != -1 || depPath.contains("))")) {

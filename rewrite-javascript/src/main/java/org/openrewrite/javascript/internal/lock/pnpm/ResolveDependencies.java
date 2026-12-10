@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -980,7 +981,7 @@ final class ResolveDependencies {
             if (ctx.isAutoInstallPeers() && ctx.getRelease().collectsTheRequiredPeersOfSharedChildren()) {
                 result.setMissingPeers(mergePkgsDeps(Arrays.asList(result.getMissingPeers(),
                         collectMissingRequiredPeers(ctx, result.getPkgAddresses())),
-                        ctx.isAutoInstallPeersFromHighestMatch()));
+                        ctx.isAutoInstallPeersFromHighestMatch(), ctx.getRelease()));
             }
             List<Map.Entry<String, MissingPeerInfo>> missingOptionalPeers = new ArrayList<>();
             List<Map.Entry<String, MissingPeerInfo>> missingRequiredPeers = new ArrayList<>();
@@ -1225,7 +1226,7 @@ final class ResolveDependencies {
                     missing.add(r.getMissingPeers());
                 }
                 return Promise.resolved(ctx.getLoop(), new PkgAddressesByImporter(pkgAddresses,
-                        mergePkgsDeps(missing, ctx.isAutoInstallPeersFromHighestMatch()), resolvedPeers));
+                        mergePkgsDeps(missing, ctx.isAutoInstallPeersFromHighestMatch(), ctx.getRelease()), resolvedPeers));
             });
         });
     }
@@ -1423,7 +1424,7 @@ final class ResolveDependencies {
                     missing.add(r.getMissingPeers());
                 }
                 return Promise.resolved(ctx.getLoop(), new PeersResolutionResult(
-                        mergePkgsDeps(missing, ctx.isAutoInstallPeersFromHighestMatch()), resolvedPeers));
+                        mergePkgsDeps(missing, ctx.isAutoInstallPeersFromHighestMatch(), ctx.getRelease()), resolvedPeers));
             });
         });
     }
@@ -1507,7 +1508,7 @@ final class ResolveDependencies {
                 }
             }
         }
-        return mergePkgsDeps(missingPeers, ctx.isAutoInstallPeersFromHighestMatch());
+        return mergePkgsDeps(missingPeers, ctx.isAutoInstallPeersFromHighestMatch(), ctx.getRelease());
     }
 
     @Value
@@ -1518,7 +1519,8 @@ final class ResolveDependencies {
     }
 
     private static Map<String, MissingPeerInfo> mergePkgsDeps(List<Map<String, MissingPeerInfo>> pkgsDeps,
-                                                             boolean autoInstallPeersFromHighestMatch) {
+                                                             boolean autoInstallPeersFromHighestMatch,
+                                                             PnpmRelease release) {
         Map<String, List<String>> ranges = new LinkedHashMap<>();
         Map<String, Boolean> optionals = new LinkedHashMap<>();
         for (Map<String, MissingPeerInfo> deps : pkgsDeps) {
@@ -1534,7 +1536,7 @@ final class ResolveDependencies {
         }
         Map<String, MissingPeerInfo> merged = new LinkedHashMap<>();
         for (Map.Entry<String, List<String>> entry : ranges.entrySet()) {
-            String intersection = safeIntersect(entry.getValue());
+            String intersection = safeIntersect(entry.getValue(), release);
             if (intersection != null) {
                 merged.put(entry.getKey(), new MissingPeerInfo(intersection, optionals.get(entry.getKey())));
             } else if (autoInstallPeersFromHighestMatch) {
@@ -1546,13 +1548,45 @@ final class ResolveDependencies {
     }
 
     // mergePeers.ts safeIntersect
-    static @Nullable String safeIntersect(List<String> ranges) {
+    static @Nullable String safeIntersect(List<String> ranges, PnpmRelease release) {
+        if (!release.intersectsPeerRangesUnderSemver7() && mayIntersectOtherwiseUnderSemver6(ranges)) {
+            throw new CannotKnow("what semver-range-intersect under node-semver 6.3.0 makes of the peer ranges " +
+                                 String.join(", ", ranges));
+        }
         try {
             return SemverRangeIntersect.intersect(ranges);
         } catch (IllegalArgumentException e) {
             return null;
         }
     }
+
+    // where semver 6.3.0 and 7 were found to intersect otherwise: several ranges one of which has a prerelease, a
+    // range of || groups with one, or a bound below 0.0.0; the -0 that node-semver 7 gives the upper bound of a range
+    // it wrote is none, since the two agree over the intersections of what they wrote
+    private static boolean mayIntersectOtherwiseUnderSemver6(List<String> ranges) {
+        for (String range : ranges) {
+            if (BELOW_ZERO.matcher(range).find()) {
+                return true;
+            }
+            if ((ranges.size() > 1 || range.contains("||")) && hasAPrerelease(range)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasAPrerelease(String range) {
+        for (String comparator : range.split("\\s+|\\|\\|")) {
+            if (PRERELEASE.matcher(comparator).matches() &&
+                !(comparator.startsWith("<") && !comparator.startsWith("<=") && comparator.endsWith("-0"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static final Pattern PRERELEASE = Pattern.compile("[<>=~^v]*\\d+(?:\\.[\\dxX*]+){0,2}-\\S+");
+    private static final Pattern BELOW_ZERO = Pattern.compile("<\\s*v?0(?:\\.0){0,2}(?![.\\d])");
 
     private static Promise<DependencyResolution> resolveDependenciesOfDependency(
             ResolutionContext ctx, PreferredVersions.ByName preferredVersions, ResolvedDependenciesOptions options,
