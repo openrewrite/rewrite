@@ -71,7 +71,9 @@ class PartialFailureCompleteModelTest {
 
             assertThat(resolution.failed()).isFalse();
             assertThat(resolution.errored()).isTrue();
-            assertThat(resolution.marker().getDependencies()).isEmpty();
+            // A compile dependency is not part of the provided scope, which resolves, empty
+            assertThat(resolution.marker().getDependencies()).containsOnlyKeys(Scope.Provided);
+            assertThat(resolution.marker().getDependencies().get(Scope.Provided)).isEmpty();
         }
     }
 }
