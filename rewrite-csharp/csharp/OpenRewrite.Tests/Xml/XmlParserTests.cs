@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using OpenRewrite.Core;
 using OpenRewrite.Xml;
 
 namespace OpenRewrite.Tests.Xml;
@@ -34,6 +35,41 @@ public class XmlParserTests
         var printed = XmlParser.Print(document);
         Assert.Equal(xml, printed);
     }
+
+    [Fact]
+    public void HtmlMarkersOfAJavaParsedTreePrintTheWayTheSourceWasWritten()
+    {
+        var document = _parser.Parse("<ul><li class=\"main\">one</li><li>two</li><input disabled=\"true\" name=\"a b\"/><br/></ul>");
+        var children = document.Root.ContentList!.Cast<Tag>().ToList();
+        var first = Marked(children[0], "HtmlImpliedClose").WithClosingTag(null);
+        first = first.WithAttributes([first.Attributes[0].WithVal(first.Attributes[0].Val.WithQuoteStyle(OpenRewrite.Xml.Attribute.Value.Quote.None))]);
+        var second = Marked(children[1], "HtmlImpliedClose").WithClosingTag(null);
+        var input = children[2].WithAttributes([
+            Marked(children[2].Attributes[0], "ImplicitTrue"),
+            children[2].Attributes[1].WithVal(children[2].Attributes[1].Val.WithQuoteStyle(OpenRewrite.Xml.Attribute.Value.Quote.None))
+        ]);
+        var br = Marked(children[3], "HtmlVoidElement");
+
+        var printed = XmlParser.Print(document.WithRoot(document.Root.WithContentList([first, second, input, br])));
+
+        Assert.Equal("<ul><li class=main>one<li>two<input disabled name=\"a b\"/><br></ul>", printed);
+    }
+
+    [Fact]
+    public void UnquotedValueEndingInALineBreakIsQuoted()
+    {
+        var document = _parser.Parse("<div class=\"main\"/>");
+        var attribute = document.Root.Attributes[0];
+        var value = attribute.Val.WithQuoteStyle(OpenRewrite.Xml.Attribute.Value.Quote.None).WithVal("main\n");
+
+        var printed = XmlParser.Print(document.WithRoot(document.Root.WithAttributes([attribute.WithVal(value)])));
+
+        Assert.Equal("<div class=\"main\n\"/>", printed);
+    }
+
+    private static Tag Marked(Tag tag, string marker) => tag.WithMarkers(tag.Markers.Add(Unknown(marker)));
+    private static OpenRewrite.Xml.Attribute Marked(OpenRewrite.Xml.Attribute attribute, string marker) => attribute.WithMarkers(attribute.Markers.Add(Unknown(marker)));
+    private static UnknownMarker Unknown(string marker) => new(Guid.NewGuid(), "org.openrewrite.xml.marker." + marker);
 
     [Fact]
     public void Jsp()
