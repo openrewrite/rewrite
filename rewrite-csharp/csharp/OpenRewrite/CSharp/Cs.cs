@@ -1375,6 +1375,29 @@ public sealed class DirectiveBoundaryMarker(
 }
 
 /// <summary>
+/// A preprocessor directive (<c>#pragma</c>, <c>#region</c>, ...) found inside the trivia of a node
+/// rather than between statements or members, e.g. before <c>catch</c>, <c>else</c> or an opening brace.
+/// It lives in <see cref="Space.Comments"/> so that <see cref="Space.Whitespace"/> and comment suffixes
+/// hold only whitespace; <see cref="Directive"/> is the same node a directive between statements becomes,
+/// with an empty prefix. Printing stops at the end of the directive; the line break is in <see cref="Comment.Suffix"/>.
+/// </summary>
+public sealed class DirectiveComment(Guid id, Markers markers, Statement directive, string suffix)
+    : Comment("", suffix, false)
+{
+    public Guid Id { get; } = id;
+    public Markers Markers { get; } = markers;
+    public Statement Directive { get; } = directive;
+
+    public DirectiveComment WithId(Guid id) => id == Id ? this : new(id, Markers, Directive, Suffix);
+    public DirectiveComment WithMarkers(Markers markers) =>
+        ReferenceEquals(markers, Markers) ? this : new(Id, markers, Directive, Suffix);
+    public DirectiveComment WithDirective(Statement directive) =>
+        ReferenceEquals(directive, Directive) ? this : new(Id, Markers, directive, Suffix);
+    public DirectiveComment WithSuffix(string suffix) =>
+        suffix == Suffix ? this : new(Id, Markers, Directive, suffix);
+}
+
+/// <summary>
 /// A #pragma warning disable/restore directive.
 /// </summary>
 public sealed class PragmaWarningDirective(

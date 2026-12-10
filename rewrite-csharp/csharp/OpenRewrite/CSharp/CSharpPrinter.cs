@@ -3097,6 +3097,10 @@ public class CSharpPrinter<P> : CSharpVisitor<PrintOutputCapture<P>>
                 // Structured /// XML documentation comment — print via its own printer.
                 new CsDocCommentPrinter<P>().Visit(docComment, p);
             }
+            else if (comment is DirectiveComment directiveComment)
+            {
+                Visit(directiveComment.Directive, p);
+            }
             else
             {
                 var markers = (comment as TextComment)?.Markers.MarkerList ?? [];

@@ -8894,10 +8894,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             var hashPos = FindDirectiveStart(_cursor, targetPosition);
             if (hashPos < 0) break;
 
-            // Extract the keyword after '#'
-            var kwStart = hashPos + 1;
-            while (kwStart < targetPosition && _source[kwStart] == ' ') kwStart++;
-            var keyword = GetDirectiveKeyword(kwStart, targetPosition);
+            var keyword = GetDirectiveKeyword(_source, hashPos, targetPosition);
 
             // Stop at conditional directives — let them be consumed by ExtractPrefix
             if (keyword is "if" or "elif" or "else" or "endif")
@@ -8906,18 +8903,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
             // Capture prefix (whitespace and comments before '#')
             var prefix = _cursor < hashPos ? CachedFormat(_source[_cursor..hashPos]) : Space.Empty;
 
-            // Find end of directive content (before line ending)
-            var contentEnd = hashPos;
-            while (contentEnd < targetPosition && _source[contentEnd] != '\r' && _source[contentEnd] != '\n')
-                contentEnd++;
-
-            if (!TakesPreprocessingMessage(keyword))
-            {
-                var commentStart = FindTrailingCommentStart(hashPos, contentEnd);
-                if (commentStart >= 0) contentEnd = commentStart;
-                while (contentEnd > hashPos && char.IsWhiteSpace(_source[contentEnd - 1]))
-                    contentEnd--;
-            }
+            var contentEnd = FindDirectiveEnd(_source, hashPos, targetPosition, keyword);
 
             var directiveText = _source[hashPos..contentEnd];
             var directive = ParseDirectiveText(prefix, directiveText);
@@ -8991,43 +8977,58 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         return -1;
     }
 
-    /// <summary>
-    /// Extracts the directive keyword starting at the given position.
-    /// </summary>
-    private string GetDirectiveKeyword(int pos, int maxPos)
+    private static string GetDirectiveKeyword(string text, int hashPos, int maxPos)
     {
+        var pos = hashPos + 1;
+        while (pos < maxPos && text[pos] is ' ' or '\t') pos++;
         var start = pos;
-        while (pos < maxPos && char.IsLetter(_source[pos])) pos++;
-        return pos > start ? _source[start..pos] : "";
+        while (pos < maxPos && char.IsLetter(text[pos])) pos++;
+        return pos > start ? text[start..pos] : "";
+    }
+
+    private static int FindDirectiveEnd(string text, int hashPos, int maxPos, string keyword)
+    {
+        var contentEnd = hashPos;
+        while (contentEnd < maxPos && text[contentEnd] != '\r' && text[contentEnd] != '\n')
+            contentEnd++;
+
+        if (!TakesPreprocessingMessage(keyword))
+        {
+            var commentStart = FindTrailingCommentStart(text, hashPos, contentEnd);
+            if (commentStart >= 0) contentEnd = commentStart;
+            while (contentEnd > hashPos && char.IsWhiteSpace(text[contentEnd - 1]))
+                contentEnd--;
+        }
+        return contentEnd;
     }
 
     private static bool TakesPreprocessingMessage(string keyword) =>
         keyword is "region" or "error" or "warning";
 
-    private int FindTrailingCommentStart(int from, int to)
+    private static int FindTrailingCommentStart(string text, int from, int to)
     {
         var comments = new List<(int Start, int End)>();
         var i = from;
         while (i < to)
         {
-            var c = _source[i];
+            var c = text[i];
             if (c == '"')
             {
                 i++;
-                while (i < to && _source[i] != '"')
-                    i += _source[i] == '\\' ? 2 : 1;
+                while (i < to && text[i] != '"')
+                    i += text[i] == '\\' ? 2 : 1;
                 i++;
             }
-            else if (c == '/' && i + 1 < to && _source[i + 1] == '/')
+            else if (c == '/' && i + 1 < to && text[i + 1] == '/')
             {
                 comments.Add((i, to));
                 break;
             }
-            else if (c == '/' && i + 1 < to && _source[i + 1] == '*')
+            else if (c == '/' && i + 1 < to && text[i + 1] == '*')
             {
                 var start = i;
                 i += 2;
-                while (i + 1 < to && !(_source[i] == '*' && _source[i + 1] == '/')) i++;
+                while (i + 1 < to && !(text[i] == '*' && text[i + 1] == '/')) i++;
                 i = Math.Min(i + 2, to);
                 comments.Add((start, i));
             }
@@ -9041,7 +9042,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         while (true)
         {
             var scan = split;
-            while (scan > from && (_source[scan - 1] == ' ' || _source[scan - 1] == '\t')) scan--;
+            while (scan > from && (text[scan - 1] == ' ' || text[scan - 1] == '\t')) scan--;
             var index = comments.FindLastIndex(x => x.End == scan);
             if (index < 0) break;
             split = comments[index].Start;
@@ -9049,7 +9050,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         if (split == to) return -1;
 
-        while (split > from && (_source[split - 1] == ' ' || _source[split - 1] == '\t')) split--;
+        while (split > from && (text[split - 1] == ' ' || text[split - 1] == '\t')) split--;
         return split;
     }
 
@@ -9726,7 +9727,7 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
         if (_spaceCache.TryGetValue(whitespace, out var cached))
             return cached;
 
-        var space = Space.FormatWithComments(whitespace);
+        var space = whitespace.Contains('#') ? FormatWithDirectives(whitespace) : Space.FormatWithComments(whitespace);
         if (space.Comments.Count == 0)
         {
             _spaceCache[whitespace] = space;
@@ -9735,6 +9736,71 @@ internal class CSharpParserVisitor : CSharpSyntaxVisitor<J>
 
         // Structure any /// doc comments into the CsDocComment tree via Roslyn's XML parse.
         return CsDocCommentParser.StructureDocComments(space);
+    }
+
+    private Space FormatWithDirectives(string text)
+    {
+        string? whitespace = null;
+        var comments = new List<Comment>();
+        var segmentStart = 0;
+        var searchFrom = 0;
+        int hashPos;
+        while ((hashPos = FindDirectiveStart(text, searchFrom)) >= 0)
+        {
+            var keyword = GetDirectiveKeyword(text, hashPos, text.Length);
+            var end = FindDirectiveEnd(text, hashPos, text.Length, keyword);
+            if (ParseDirectiveText(Space.Empty, text[hashPos..end]) is not { } directive)
+            {
+                searchFrom = end;
+                continue;
+            }
+            AppendSegment(text[segmentStart..hashPos]);
+            comments.Add(new DirectiveComment(Tree.RandomId(), Markers.Empty, directive, ""));
+            segmentStart = searchFrom = end;
+        }
+        AppendSegment(text[segmentStart..]);
+        return comments.Count > 0 ? new Space(whitespace ?? "", comments) : Space.FormatWithComments(text);
+
+        void AppendSegment(string segment)
+        {
+            var space = Space.FormatWithComments(segment);
+            if (comments.Count == 0)
+                whitespace = space.Whitespace;
+            else
+                comments[^1] = ((DirectiveComment)comments[^1]).WithSuffix(space.Whitespace);
+            foreach (var comment in space.Comments)
+                comments.Add(comment);
+        }
+    }
+
+    /// <summary>
+    /// The next '#' in <paramref name="text"/> at or after <paramref name="from"/> that starts a
+    /// directive line: outside comments and preceded only by whitespace on its line.
+    /// </summary>
+    private static int FindDirectiveStart(string text, int from)
+    {
+        for (var i = from; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c == '/' && i + 1 < text.Length && text[i + 1] == '/')
+            {
+                while (i < text.Length && text[i] != '\n') i++;
+            }
+            else if (c == '/' && i + 1 < text.Length && text[i + 1] == '*')
+            {
+                var close = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                if (close < 0) return -1;
+                i = close + 1;
+            }
+            else if (c == '#')
+            {
+                var lineStart = i;
+                while (lineStart > 0 && text[lineStart - 1] is ' ' or '\t') lineStart--;
+                if (lineStart == 0 || text[lineStart - 1] is '\n' or '\r')
+                    return i;
+            }
+        }
+        return -1;
     }
 
     /// <summary>

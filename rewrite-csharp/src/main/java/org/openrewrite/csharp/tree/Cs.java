@@ -7518,6 +7518,60 @@ public interface Cs extends J {
     }
 
     /**
+     * A preprocessor directive ({@code #pragma}, {@code #region}, ...) found inside the trivia of a node
+     * rather than between statements or members, e.g. before {@code catch}, {@code else} or an opening brace.
+     * It lives in {@link Space#getComments()} so that whitespace and comment suffixes hold only whitespace;
+     * {@link #getDirective()} is the same node a directive between statements becomes, with an empty prefix.
+     * The line break after the directive is in {@link #getSuffix()}.
+     */
+    @Value
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    class DirectiveComment implements Comment, Tree {
+        @With
+        @EqualsAndHashCode.Include
+        UUID id;
+
+        @With
+        Markers markers;
+
+        @With
+        Statement directive;
+
+        String suffix;
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public DirectiveComment withSuffix(String suffix) {
+            return suffix.equals(this.suffix) ? this : new DirectiveComment(id, markers, directive, suffix);
+        }
+
+        @Override
+        public boolean isMultiline() {
+            return false;
+        }
+
+        @Override
+        public <P> void printComment(Cursor cursor, PrintOutputCapture<P> p) {
+            new CSharpPrinter<P>().visit(directive, p, cursor);
+        }
+
+        @Override
+        public <R extends Tree, P> @Nullable R accept(TreeVisitor<R, P> v, P p) {
+            return v.defaultValue(this, p);
+        }
+
+        @Override
+        public <P> boolean isAcceptable(TreeVisitor<?, P> v, P p) {
+            return v instanceof CSharpVisitor;
+        }
+
+        @Override
+        public <P> TreeVisitor<?, PrintOutputCapture<P>> printer(Cursor cursor) {
+            return new CSharpPrinter<>();
+        }
+    }
+
+    /**
      * Represents {@code #pragma warning disable/restore [codes]}.
      * <p>
      * Example:

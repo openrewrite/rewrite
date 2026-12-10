@@ -1102,7 +1102,12 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
         public override void VisitSpace(Space space, RpcSendQueue q)
         {
             q.GetAndSendList(space, s => s.Comments,
-                c => c is CsDocComment.DocComment dc ? dc.Id : (object)(c.Text + c.Suffix),
+                c => c switch
+                {
+                    CsDocComment.DocComment dc => dc.Id,
+                    DirectiveComment dir => dir.Id,
+                    _ => (object)(c.Text + c.Suffix)
+                },
                 c =>
                 {
                     if (c is CsDocComment.DocComment dc)
@@ -1110,6 +1115,13 @@ public class CSharpSender : CSharpVisitor<RpcSendQueue>
                         // A structured doc comment is a proper tree, keyed by its id and
                         // decomposed over RPC (mirroring the Java CSharpSender).
                         new CsDocCommentSender(_outer).Visit(dc, q);
+                    }
+                    else if (c is DirectiveComment dir)
+                    {
+                        q.GetAndSend(dir, d => d.Id);
+                        q.GetAndSend(dir, d => Reference.AsRef(d.Markers));
+                        q.GetAndSend(dir, d => d.Directive, d => _outer.Visit(d, q));
+                        q.GetAndSend(dir, d => d.Suffix);
                     }
                     else
                     {
