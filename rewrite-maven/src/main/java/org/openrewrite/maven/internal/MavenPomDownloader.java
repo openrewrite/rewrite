@@ -41,6 +41,7 @@ import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -671,30 +672,35 @@ public class MavenPomDownloader {
                         }
 
                         if (pomFileExists) {
-                            try (FileInputStream fis = new FileInputStream(pomFile)) {
-                                RawPom rawPom = RawPom.parse(fis, Objects.equals(versionMaybeDatedSnapshot, gav.getVersion()) ? null : versionMaybeDatedSnapshot);
-                                Pom pom = rawPom.toPom(inputPath, repo).withGav(resolvedGav);
-
-                                if (pom.getPackaging() == null || pom.hasJarPackaging()) {
-                                    if (!jarFileExists || jarFile.length() == 0) {
-                                        // The jar has not been downloaded, making this dependency unusable.
-                                        continue;
-                                    }
+                            byte[] pomFileBody = Files.readAllBytes(pomFile.toPath());
+                            RawPom rawPom = RawPom.parse(new ByteArrayInputStream(pomFileBody), Objects.equals(versionMaybeDatedSnapshot, gav.getVersion()) ? null : versionMaybeDatedSnapshot);
+                            File moduleFile = pomFile.toPath().resolveSibling(gav.getArtifactId() + '-' + versionMaybeDatedSnapshot + ".module").toFile();
+                            if (moduleFile.isFile() && isPublishedWithGradleMetadata(pomFileBody)) {
+                                try (FileInputStream moduleStream = new FileInputStream(moduleFile)) {
+                                    addGradleModulePlatforms(rawPom, moduleStream);
                                 }
-
-                                if (repo.getUri().equals(MavenRepository.MAVEN_LOCAL_DEFAULT.getUri())) {
-                                    // so that the repository path is the same regardless of username
-                                    pom = pom.withRepository(MavenRepository.MAVEN_LOCAL_USER_NEUTRAL);
-                                }
-
-                                if (!Objects.equals(versionMaybeDatedSnapshot, pom.getVersion())) {
-                                    pom = pom.withGav(pom.getGav().withDatedSnapshotVersion(versionMaybeDatedSnapshot));
-                                }
-                                mavenCache.putPom(resolvedGav, pom);
-                                ctx.getResolutionListener().downloadSuccess(resolvedGav, containingPom);
-                                sample.stop(timer.tags("outcome", "from maven local").register(Metrics.globalRegistry));
-                                return pom;
                             }
+                            Pom pom = rawPom.toPom(inputPath, repo).withGav(resolvedGav);
+
+                            if (pom.getPackaging() == null || pom.hasJarPackaging()) {
+                                if (!jarFileExists || jarFile.length() == 0) {
+                                    // The jar has not been downloaded, making this dependency unusable.
+                                    continue;
+                                }
+                            }
+
+                            if (repo.getUri().equals(MavenRepository.MAVEN_LOCAL_DEFAULT.getUri())) {
+                                // so that the repository path is the same regardless of username
+                                pom = pom.withRepository(MavenRepository.MAVEN_LOCAL_USER_NEUTRAL);
+                            }
+
+                            if (!Objects.equals(versionMaybeDatedSnapshot, pom.getVersion())) {
+                                pom = pom.withGav(pom.getGav().withDatedSnapshotVersion(versionMaybeDatedSnapshot));
+                            }
+                            mavenCache.putPom(resolvedGav, pom);
+                            ctx.getResolutionListener().downloadSuccess(resolvedGav, containingPom);
+                            sample.stop(timer.tags("outcome", "from maven local").register(Metrics.globalRegistry));
+                            return pom;
                         } else {
                             // Record the absense of the pom file
                             ctx.getResolutionListener().downloadError(gav, uris, (containingPom == null) ? null : containingPom.getRequested());
@@ -713,30 +719,12 @@ public class MavenPomDownloader {
                                     new ByteArrayInputStream(pomResponseBody),
                                     Objects.equals(versionMaybeDatedSnapshot, gav.getVersion()) ? null : versionMaybeDatedSnapshot
                             );
-                            try (BufferedReader reader = new BufferedReader(new InputStreamReader(new ByteArrayInputStream(pomResponseBody)))) {
-                                String line;
-                                while ((line = reader.readLine()) != null) {
-                                    if (line.contains("published-with-gradle-metadata")) {
-                                        // Some artifacts do not have the bom as dependency listed, we need to add it by fetching the gradle metadata module.
-                                        // It isn't strictly correct to do this from a maven standpoint, but helps with emulating Gradle dependency resolution
-                                        pomResponseBody = requestAsAuthenticatedOrAnonymous(repo, uri.toString().replaceFirst(".pom$", ".module"));
-                                        RawGradleModule module = RawGradleModule.parse(new ByteArrayInputStream(pomResponseBody));
-                                        for (Dependency dependency : module.getDependencies("apiElements", "platform", "enforcedPlatform")) {
-                                            String category = dependency.getAttributes().get("org.gradle.category");
-                                            // Platform and enforcedPlatform dependencies are BOMs that should be in dependencyManagement,
-                                            // not regular dependencies - they only provide version constraints
-                                            if ("platform".equalsIgnoreCase(category) || "enforcedPlatform".equalsIgnoreCase(category)) {
-                                                if (rawPom.getDependencyManagement() == null) {
-                                                    rawPom.setDependencyManagement(new RawPom.DependencyManagement(new RawPom.Dependencies()));
-                                                }
-                                                assert rawPom.getDependencyManagement().getDependencies() != null;
-                                                rawPom.getDependencyManagement().getDependencies().getDependencies().add(
-                                                        new RawPom.Dependency(dependency.getGroupId() == null ? "" : dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion(), "import", "pom", null, null, null)
-                                                );
-                                            }
-                                        }
-                                        break;
-                                    }
+                            try {
+                                if (isPublishedWithGradleMetadata(pomResponseBody)) {
+                                    // Some artifacts do not have the bom as dependency listed, we need to add it by fetching the gradle metadata module.
+                                    // It isn't strictly correct to do this from a maven standpoint, but helps with emulating Gradle dependency resolution
+                                    byte[] moduleBody = requestAsAuthenticatedOrAnonymous(repo, uri.toString().replaceFirst(".pom$", ".module"));
+                                    addGradleModulePlatforms(rawPom, new ByteArrayInputStream(moduleBody));
                                 }
                             } catch (HttpSenderResponseException e) {
                                 // Some repositories return 401 when no `.module` url is found (eg. virtual repo that is accessed unauthenticated)
@@ -1212,6 +1200,27 @@ public class MavenPomDownloader {
             return 80;
         }
         return -1;
+    }
+
+    private static boolean isPublishedWithGradleMetadata(byte[] pom) {
+        return new String(pom, StandardCharsets.UTF_8).contains("published-with-gradle-metadata");
+    }
+
+    private static void addGradleModulePlatforms(RawPom rawPom, InputStream module) {
+        for (Dependency dependency : RawGradleModule.parse(module).getDependencies("apiElements", "platform", "enforcedPlatform")) {
+            String category = dependency.getAttributes().get("org.gradle.category");
+            // Platform and enforcedPlatform dependencies are BOMs that should be in dependencyManagement,
+            // not regular dependencies - they only provide version constraints
+            if ("platform".equalsIgnoreCase(category) || "enforcedPlatform".equalsIgnoreCase(category)) {
+                if (rawPom.getDependencyManagement() == null) {
+                    rawPom.setDependencyManagement(new RawPom.DependencyManagement(new RawPom.Dependencies()));
+                }
+                assert rawPom.getDependencyManagement().getDependencies() != null;
+                rawPom.getDependencyManagement().getDependencies().getDependencies().add(
+                        new RawPom.Dependency(dependency.getGroupId() == null ? "" : dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion(), "import", "pom", null, null, null)
+                );
+            }
+        }
     }
 
     private boolean jarExistsForPomUri(MavenRepository repo, String pomUrl) {
