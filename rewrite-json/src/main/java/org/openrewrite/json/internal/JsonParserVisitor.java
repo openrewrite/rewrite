@@ -111,9 +111,71 @@ public class JsonParserVisitor extends JSON5BaseVisitor<Json> {
                 charsetBomMarked,
                 null,
                 fileAttributes,
-                visitValue(c.value()),
+                visitValue(c.value(0)),
                 Space.format(source, cursor, source.length())
         ));
+    }
+
+    public Json.Document visitJsonLines(JSON5Parser.Json5Context ctx) {
+        Space prefix = prefix(ctx.getStart());
+        List<JSON5Parser.ValueContext> values = ctx.value();
+        List<JsonRightPadded<JsonValue>> records = new ArrayList<>(values.size());
+        for (JSON5Parser.ValueContext value : values) {
+            records.add(JsonRightPadded.build(visitValue(value)).withAfter(lineTerminator()));
+        }
+        return new Json.Document(
+                randomId(),
+                path,
+                prefix,
+                Markers.EMPTY,
+                charset.name(),
+                charsetBomMarked,
+                null,
+                fileAttributes,
+                new Json.Lines(randomId(), Space.EMPTY, Markers.EMPTY, records),
+                Space.format(source, cursor, source.length())
+        );
+    }
+
+    /**
+     * The whitespace and comments from the cursor up to and including the next line break (CRLF, LF or a lone CR), or
+     * {@link Space#EMPTY} when another value or the end of the file comes first.
+     */
+    private Space lineTerminator() {
+        int i = cursor;
+        while (i < source.length()) {
+            char c = source.charAt(i);
+            if (c == '\n' || c == '\r') {
+                return consumeTo(endOfLineBreak(i));
+            } else if (source.startsWith("//", i)) {
+                // The lexer also ends a line comment at a Unicode line or paragraph separator,
+                // so the next record can start before the next line break.
+                int end = i + 2;
+                while (end < source.length() && "\r\n\u2028\u2029".indexOf(source.charAt(end)) < 0) {
+                    end++;
+                }
+                return end < source.length() && (source.charAt(end) == '\n' || source.charAt(end) == '\r') ?
+                        consumeTo(endOfLineBreak(end)) : Space.EMPTY;
+            } else if (source.startsWith("/*", i)) {
+                int end = source.indexOf("*/", i + 2);
+                i = end < 0 ? source.length() : end + 2;
+            } else if (Character.isWhitespace(c) || c == '\u00A0' || c == '\uFEFF') {
+                i++;
+            } else {
+                break;
+            }
+        }
+        return Space.EMPTY;
+    }
+
+    private int endOfLineBreak(int i) {
+        return source.startsWith("\r\n", i) ? i + 2 : i + 1;
+    }
+
+    private Space consumeTo(int end) {
+        Space space = Space.format(source, cursor, end);
+        advanceCursor(codePointCursor + Character.codePointCount(source, cursor, end));
+        return space;
     }
 
     @Override
@@ -342,7 +404,7 @@ public class JsonParserVisitor extends JSON5BaseVisitor<Json> {
             }
 
             if (inSingleLineComment) {
-                if (c == '\n') {
+                if (c == '\n' || c == '\r' || c == '\u2028' || c == '\u2029') {
                     inSingleLineComment = false;
                 }
             } else if (inMultiLineComment) {

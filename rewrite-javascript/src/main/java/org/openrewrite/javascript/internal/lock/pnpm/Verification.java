@@ -26,10 +26,13 @@ import org.openrewrite.javascript.semver.NodeSemver;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 
 /**
  * Port of @pnpm/lockfile.verification (pnpm 11.2.2), with @pnpm/lockfile.utils' refIsLocalDirectory
@@ -283,6 +286,22 @@ final class Verification {
                                           boolean linkWorkspacePackages, LockfileObject wantedLockfile,
                                           @Nullable Map<String, Map<String, Project>> workspacePackages,
                                           Map<String, String> files, String lockfileDir, PnpmRelease release) {
+        return allProjectsAreUpToDate(projects, catalogs, autoInstallPeers, excludeLinksFromLockfile,
+                linkWorkspacePackages, wantedLockfile, workspacePackages, files, lockfileDir, null, release);
+    }
+
+    /**
+     * {@link #allProjectsAreUpToDate(List, Map, boolean, boolean, boolean, LockfileObject, Map, Map, String,
+     * PnpmRelease)} with the {@code ignoredOptionalDependencies} the importers' check leaves out from 11.21.0.
+     */
+    static boolean allProjectsAreUpToDate(List<Project> projects,
+                                          Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
+                                          boolean autoInstallPeers, boolean excludeLinksFromLockfile,
+                                          boolean linkWorkspacePackages, LockfileObject wantedLockfile,
+                                          @Nullable Map<String, Map<String, Project>> workspacePackages,
+                                          Map<String, String> files, String lockfileDir,
+                                          @Nullable List<@Nullable Object> ignoredOptionalDependencies,
+                                          PnpmRelease release) {
         if (!allCatalogsAreUpToDate(catalogs, wantedLockfile.getCatalogs(), release)) {
             return false;
         }
@@ -305,8 +324,9 @@ final class Verification {
                 }
                 continue;
             }
-            if (!satisfiesPackageManifest(autoInstallPeers, excludeLinksFromLockfile, importer, project.getManifest(),
-                    release).isSatisfies() ||
+            if (!satisfiesPackageManifest(autoInstallPeers, excludeLinksFromLockfile, ignoredOptionalDependencies,
+                    importer, project.getManifest(), release).isSatisfies() ||
+                !catalogResolutionsAreUpToDate(importer, wantedLockfile.getCatalogs(), release) ||
                 !localTarballDepsAreUpToDate(wantedLockfile.getPackages(), importer) ||
                 !linkedPackagesAreUpToDate(linkWorkspacePackages, manifestsByDir, workspacePackages,
                         wantedLockfile.getPackages(), project, importer, files, lockfileDir, release)) {
@@ -314,6 +334,57 @@ final class Verification {
             }
         }
         return true;
+    }
+
+    /**
+     * {@code catalogResolutionsAreUpToDate} (11.22.0): no {@code catalog:} dependency of the importer records another
+     * version than its catalog entry resolved to ({@link PnpmRelease#reResolvesAProjectTheCatalogEntryMovedPast}).
+     */
+    static boolean catalogResolutionsAreUpToDate(ProjectSnapshot importer, @Nullable Object catalogs,
+                                                 PnpmRelease release) {
+        for (Map.Entry<String, @Nullable String> specifier : importer.getSpecifiers().entrySet()) {
+            if (catalogResolutionIsStale(importer, catalogs, specifier.getKey(), specifier.getValue(), release)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * {@code catalogResolutionIsStale} (11.22.0): the importer's {@code catalog:} dependency records a version other
+     * than its catalog entry's; asked of the release where that is so.
+     */
+    static boolean catalogResolutionIsStale(ProjectSnapshot importer, @Nullable Object catalogs, String alias,
+                                            @Nullable String specifier, PnpmRelease release) {
+        if (specifier == null) {
+            return false;
+        }
+        String catalogName = Catalogs.parseCatalogProtocol(specifier);
+        if (catalogName == null) {
+            return false;
+        }
+        Object catalog = catalogs instanceof Map ? ((Map<?, ?>) catalogs).get(catalogName) : null;
+        Object entry = catalog instanceof Map ? ((Map<?, ?>) catalog).get(alias) : null;
+        Object catalogVersion = entry instanceof Map ? ((Map<?, ?>) entry).get("version") : null;
+        if (catalogVersion == null || catalogVersion == Js.UNDEFINED) {
+            return false;
+        }
+        String ref = null;
+        for (String depField : new String[]{"dependencies", "devDependencies", "optionalDependencies"}) {
+            Map<String, @Nullable String> refs = importer.field(depField);
+            if (refs != null && refs.get(alias) != null) {
+                ref = refs.get(alias);
+                break;
+            }
+        }
+        if (ref == null) {
+            return false;
+        }
+        String resolvedVersion = DepPath.removeSuffix(ref);
+        if (NodeSemver.valid(resolvedVersion, NodeSemver.Options.DEFAULT) == null) {
+            return false;
+        }
+        return !resolvedVersion.equals(catalogVersion) && release.reResolvesAProjectTheCatalogEntryMovedPast();
     }
 
     @SuppressWarnings("unchecked")
@@ -326,13 +397,42 @@ final class Verification {
     static Satisfies satisfiesPackageManifest(boolean autoInstallPeers, boolean excludeLinksFromLockfile,
                                               @Nullable ProjectSnapshot importer, Map<String, @Nullable Object> pkg,
                                               PnpmRelease release) {
+        return satisfiesPackageManifest(autoInstallPeers, excludeLinksFromLockfile, null, importer, pkg, release);
+    }
+
+    /**
+     * {@code satisfiesPackageManifest}: the importer records the manifest's specifiers and dependencies; from 11.21.0
+     * the manifest's optional dependencies {@code ignoredOptionalDependencies} names left out
+     * ({@link PnpmRelease#leavesIgnoredOptionalDependenciesOutOfTheImportersCheck}).
+     */
+    static Satisfies satisfiesPackageManifest(boolean autoInstallPeers, boolean excludeLinksFromLockfile,
+                                              @Nullable List<@Nullable Object> ignoredOptionalDependencies,
+                                              @Nullable ProjectSnapshot importer, Map<String, @Nullable Object> pkg,
+                                              PnpmRelease release) {
         if (importer == null) {
             return new Satisfies(false, "no importer");
+        }
+        Set<String> ignored = new LinkedHashSet<>();
+        if (ignoredOptionalDependencies != null && !ignoredOptionalDependencies.isEmpty()) {
+            List<String> patterns = new ArrayList<>();
+            for (Object pattern : ignoredOptionalDependencies) {
+                patterns.add(Js.string(pattern));
+            }
+            Predicate<String> matcher = Matcher.createMatcher(patterns);
+            for (String name : Js.keys(field(pkg, "optionalDependencies"))) {
+                if (matcher.test(name)) {
+                    ignored.add(name);
+                }
+            }
+            if (!ignored.isEmpty() && !release.leavesIgnoredOptionalDependenciesOutOfTheImportersCheck()) {
+                ignored.clear();
+            }
         }
         Map<String, @Nullable Object> existingDeps = new LinkedHashMap<>();
         existingDeps.putAll(field(pkg, "devDependencies"));
         existingDeps.putAll(field(pkg, "dependencies"));
         existingDeps.putAll(field(pkg, "optionalDependencies"));
+        existingDeps.keySet().removeAll(ignored);
         if (autoInstallPeers) {
             Map<String, @Nullable Object> dependencies = new LinkedHashMap<>();
             for (Map.Entry<String, @Nullable Object> peer : field(pkg, "peerDependencies").entrySet()) {
@@ -367,6 +467,18 @@ final class Verification {
                                         ") doesn't match \"publishConfig.directory\" in package.json (" +
                                         orUndefined(directory) + ")");
         }
+        // from 11.26.0 (PnpmRelease#recordsALinkDirectory)
+        boolean lockfileLinksPublishDirectory = importer.getPublishDirectory() != null &&
+                                                importer.getPublishDirectory() != Js.UNDEFINED &&
+                                                !Boolean.FALSE.equals(importer.getLinkDirectory());
+        boolean manifestLinksPublishDirectory = directory != null && directory != Js.UNDEFINED &&
+                                                !Boolean.FALSE.equals(((Map<String, @Nullable Object>) publishConfig)
+                                                        .get("linkDirectory"));
+        if (lockfileLinksPublishDirectory != manifestLinksPublishDirectory && release.recordsALinkDirectory()) {
+            return new Satisfies(false, "\"linkDirectory\" in the lockfile (" + lockfileLinksPublishDirectory +
+                                        ") doesn't match \"publishConfig.linkDirectory\" in package.json (" +
+                                        manifestLinksPublishDirectory + ")");
+        }
         Object dependenciesMeta = pkg.get("dependenciesMeta");
         if (!Js.equals(dependenciesMeta == null ? new LinkedHashMap<>() : dependenciesMeta,
                 importer.getDependenciesMeta() == null ? new LinkedHashMap<>() : importer.getDependenciesMeta())) {
@@ -379,6 +491,10 @@ final class Verification {
             Map<String, @Nullable String> importerDeps = importer.field(depField) == null ? new LinkedHashMap<>() :
                     importer.field(depField);
             Map<String, @Nullable Object> pkgDeps = field(pkg, depField);
+            if (!"devDependencies".equals(depField) && !ignored.isEmpty()) {
+                pkgDeps = new LinkedHashMap<>(pkgDeps);
+                pkgDeps.keySet().removeAll(ignored);
+            }
             if (excludeLinksFromLockfile) {
                 pkgDeps = pickNonLinkedDeps(pkgDeps);
             }
@@ -407,8 +523,9 @@ final class Verification {
                                                 orUndefined(specifier) + " don't match package manifest specifier (" +
                                                 Js.string(pkgDeps.get(depName)) + ")");
                 }
-                if (specifier == null || release.underSemver(semver -> NodeSemver.validRange(specifier,
-                        NodeSemver.Options.DEFAULT.release(semver))) == null) {
+                if (specifier == null || !release.checksTheLockedVersionOfAnImporter() ||
+                    release.underSemver(semver -> NodeSemver.validRange(specifier,
+                            NodeSemver.Options.DEFAULT.release(semver))) == null) {
                     continue;
                 }
                 String version = DepPath.removeSuffix(importerDeps.get(depName));

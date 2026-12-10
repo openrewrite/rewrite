@@ -1979,6 +1979,43 @@ class SpacesTest implements RewriteTest {
     }
 
     @Test
+    void beforeLeftBraceArrayInitializerLeftBraceTrueOnlyForNewArrays() {
+        rewriteRun(
+          spaces(style -> style.withBeforeLeftBrace(style.getBeforeLeftBrace().withArrayInitializerLeftBrace(true))),
+          java(
+            """
+              class Test {
+                  static final int[] A = {1, 2, 3};
+
+                  void unchanged() {
+                      int[] b = {1, 2, 3};
+                      int[][] c = {{1}, {2}};
+                  }
+
+                  void changed() {
+                      int[] d = new int[]{1, 2, 3};
+                  }
+              }
+              """,
+            """
+              class Test {
+                  static final int[] A = {1, 2, 3};
+
+                  void unchanged() {
+                      int[] b = {1, 2, 3};
+                      int[][] c = {{1}, {2}};
+                  }
+
+                  void changed() {
+                      int[] d = new int[] {1, 2, 3};
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void beforeLeftBraceArrayInitializerLeftBraceFalse() {
         rewriteRun(
           spaces(style -> style.withBeforeLeftBrace(style.getBeforeLeftBrace().withArrayInitializerLeftBrace(false))),

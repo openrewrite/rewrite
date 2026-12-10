@@ -1,0 +1,5 @@
+packages:
+  - q
+  - n
+  - consumer
+injectWorkspacePackages: true

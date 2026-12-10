@@ -114,6 +114,21 @@ public class CSharpPrinterTests
         Assert.Equal("1.50m", Print(literal, MarkerPrinter.Default));
     }
 
+    /// <summary>
+    /// An accessor parsed, or sent by a peer, before <see cref="SemicolonPrefix"/> existed has none, and
+    /// prints its <c>;</c> right after its expression, as it always did.
+    /// </summary>
+    [Fact]
+    public void AccessorWithoutSemicolonPrefix()
+    {
+        const string code = "class C { int _x; int P { get => _x\n    ; } }";
+        var source = new CSharpParser().Parse(code);
+        Assert.Equal(code, Print(source, MarkerPrinter.Default));
+
+        var old = new WithoutSemicolonPrefix().Visit(source, 0)!;
+        Assert.Equal("class C { int _x; int P { get => _x; } }", Print(old, MarkerPrinter.Default));
+    }
+
     private static string Print(J tree, IMarkerPrinter markerPrinter)
     {
         var capture = new PrintOutputCapture<int>(0, markerPrinter);
@@ -125,5 +140,11 @@ public class CSharpPrinterTests
     {
         public override J VisitMethodDeclaration(MethodDeclaration method, int p) =>
             SearchResult.Found((MethodDeclaration)base.VisitMethodDeclaration(method, p));
+    }
+
+    private class WithoutSemicolonPrefix : CSharpVisitor<int>
+    {
+        public override J VisitAccessorDeclaration(AccessorDeclaration accessor, int p) =>
+            base.VisitAccessorDeclaration(accessor.WithMarkers(accessor.Markers.Remove<SemicolonPrefix>()), p);
     }
 }

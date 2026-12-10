@@ -92,6 +92,40 @@ class AutodetectTest implements RewriteTest {
     }
 
     @Test
+    void tabsAfterBlankLinesWithMixedAndInlineIndentation() {
+        rewriteRun(
+          withDetectedIndentation(tabsAndIndents -> {
+              assertThat(tabsAndIndents.getUseTabCharacter()).isTrue();
+              assertThat(tabsAndIndents.getTabSize()).isEqualTo(2);
+          }),
+          json("{\r\n\r\n\t\t\"first\": 1, \"inline\": 2,\r\n\t\t\"second\": 3,\r\n" +
+            " \t\"spaceThenTab\": 4,\r\n\t \"tabThenSpace\": 5,\r\n\t\t\"third\": 6\r\n}")
+        );
+    }
+
+    @Test
+    void trailingTabsOnBlankLineDoNotMakeSpaceIndentedMemberTabIndented() {
+        rewriteRun(
+          withDetectedIndentation(tabsAndIndents -> {
+              assertThat(tabsAndIndents.getUseTabCharacter()).isFalse();
+              assertThat(tabsAndIndents.getIndentSize()).isEqualTo(2);
+          }),
+          json("{\n\t\t\n  \"a\": 1,\n\t\t\n  \"b\": 2,\n  \"c\": 3\n}")
+        );
+    }
+
+    @Test
+    void spaceThenTabOnBlankLineDoesNotHideIndentOfFollowingLine() {
+        rewriteRun(
+          withDetectedIndentation(tabsAndIndents -> {
+              assertThat(tabsAndIndents.getUseTabCharacter()).isFalse();
+              assertThat(tabsAndIndents.getIndentSize()).isEqualTo(4);
+          }),
+          json("{\n \t\n    \"a\": 1,\n \t\n    \"b\": 2\n}")
+        );
+    }
+
+    @Test
     void noNewLines() {
         rewriteRun(
           withDetectedWrappingAndBraces(wrappingAndBraces -> {

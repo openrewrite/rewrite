@@ -17,6 +17,9 @@ package org.openrewrite.java.internal.rpc;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.openrewrite.Tree;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
@@ -32,11 +35,14 @@ import org.openrewrite.rpc.RpcObjectData;
 import org.openrewrite.rpc.RpcReceiveQueue;
 import org.openrewrite.rpc.RpcSendQueue;
 
+import java.math.BigInteger;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.stream.Stream;
 
 import static java.util.Collections.emptyList;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 class JavaReceiverTest {
 
@@ -270,6 +276,55 @@ class JavaReceiverTest {
         assertThat(iface.getTypeParameters().get(0))
                 .as("The received graph's back edge must resolve to the enclosing node itself")
                 .isSameAs(received2);
+    }
+
+    static Stream<Arguments> literalValuesAsJsonDecodesThem() {
+        return Stream.of(
+                arguments(JavaType.Primitive.Char, 91, '['),
+                arguments(JavaType.Primitive.Char, "[", '['),
+                arguments(JavaType.Primitive.Byte, 127, (byte) 127),
+                arguments(JavaType.Primitive.Short, 191, (short) 191),
+                arguments(JavaType.Primitive.Long, 5, 5L),
+                arguments(JavaType.Primitive.Int, 5L, 5),
+                arguments(JavaType.Primitive.Float, 0.5, 0.5f),
+                arguments(JavaType.Primitive.Double, 1, 1.0),
+                arguments(JavaType.Primitive.Double, new BigInteger("100000000000000000000"), 1e20)
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("literalValuesAsJsonDecodesThem")
+    void literalValueTakesTheBoxClassOfItsType(JavaType.Primitive type, Object onTheWire, Object expected) {
+        // when
+        J.Literal received = sendAndReceive(literal(onTheWire, type));
+
+        // then
+        assertThat(received.getValue()).isEqualTo(expected);
+    }
+
+    @Test
+    void literalValueTheTypeCannotHoldIsLeftAsReceived() {
+        // when: each value is one its type cannot hold
+        J.Literal supplementary = sendAndReceive(literal(0x1F600, JavaType.Primitive.Char));
+        J.Literal outOfRange = sendAndReceive(literal(191, JavaType.Primitive.Byte));
+        J.Literal tooPrecise = sendAndReceive(literal(0.1 + 0.2, JavaType.Primitive.Float));
+
+        // then
+        assertThat(supplementary.getValue()).isEqualTo(0x1F600);
+
+        assertThat(outOfRange.getValue()).isEqualTo(191);
+
+        assertThat(tooPrecise.getValue()).isEqualTo(0.1 + 0.2);
+    }
+
+    private static J.Literal literal(Object value, JavaType.Primitive type) {
+        return new J.Literal(Tree.randomId(), Space.EMPTY, Markers.EMPTY, value, String.valueOf(value), null, type);
+    }
+
+    private J.Literal sendAndReceive(J.Literal literal) {
+        sq.send(literal, null, null);
+        sq.flush();
+        return rq.receive(null);
     }
 
     private JavaType.Class cyclicNode() {

@@ -23,10 +23,13 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -69,6 +72,70 @@ final class DepPath {
 
         @Nullable
         String patchHash;
+
+        /**
+         * The named registry of a registry-qualified dependency path ({@code name@registryName:version}), whose
+         * {@code version} is then the semver after it.
+         */
+        @Nullable
+        String registryName;
+
+        DependencyPath(@Nullable String name, @Nullable String peerDepGraphHash, @Nullable String version,
+                       @Nullable String nonSemverVersion, @Nullable String patchHash) {
+            this(name, peerDepGraphHash, version, nonSemverVersion, patchHash, null);
+        }
+
+        DependencyPath(@Nullable String name, @Nullable String peerDepGraphHash, @Nullable String version,
+                       @Nullable String nonSemverVersion, @Nullable String patchHash, @Nullable String registryName) {
+            this.name = name;
+            this.peerDepGraphHash = peerDepGraphHash;
+            this.version = version;
+            this.nonSemverVersion = nonSemverVersion;
+            this.patchHash = patchHash;
+            this.registryName = registryName;
+        }
+    }
+
+    /**
+     * {@code RESERVED_VERSION_PREFIXES} (11.20.0): the version-slot prefixes a named registry may not be called.
+     */
+    static final Set<String> RESERVED_VERSION_PREFIXES = new HashSet<>(Arrays.asList("bitbucket", "catalog", "custom",
+            "file", "git", "github", "gitlab", "http", "https", "jsr", "link", "npm", "runtime", "ssh", "workspace"));
+
+    // /^[A-Z][\w.-]*$/i, which folds no character beyond ASCII into these classes
+    private static final Pattern REGISTRY_NAME_RE = Pattern.compile("[A-Za-z][A-Za-z0-9_.-]*");
+
+    /**
+     * {@code isWellFormedRegistryName} (11.20.0).
+     */
+    static boolean isWellFormedRegistryName(String name) {
+        return REGISTRY_NAME_RE.matcher(name).matches();
+    }
+
+    /**
+     * {@code parseRegistryQualifiedVersion} (11.20.0): the named registry and semver of a version slot
+     * {@code registryName:version}, null for every other form.
+     */
+    static @Nullable RegistryQualifiedVersion parseRegistryQualifiedVersion(String version) {
+        int colonIndex = version.indexOf(':');
+        if (colonIndex < 1) {
+            return null;
+        }
+        String registryName = version.substring(0, colonIndex);
+        if (RESERVED_VERSION_PREFIXES.contains(registryName) || !isWellFormedRegistryName(registryName)) {
+            return null;
+        }
+        String qualifiedVersion = version.substring(colonIndex + 1);
+        if (NodeSemver.valid(qualifiedVersion, NodeSemver.Options.DEFAULT) == null) {
+            return null;
+        }
+        return new RegistryQualifiedVersion(registryName, qualifiedVersion);
+    }
+
+    @Value
+    static class RegistryQualifiedVersion {
+        String registryName;
+        String version;
     }
 
     /**
@@ -180,6 +247,15 @@ final class DepPath {
     }
 
     static DependencyPath parse(@Nullable Object dependencyPath) {
+        return parse(dependencyPath, PnpmRelease.PORTED);
+    }
+
+    /**
+     * {@link #parse(Object)} as {@code release} parses: from 11.20.0 a registry-qualified version slot is the named
+     * registry and its semver ({@link PnpmRelease#keysANamedRegistryPackageByItsRegistry}); before, a non-semver
+     * version.
+     */
+    static DependencyPath parse(@Nullable Object dependencyPath, PnpmRelease release) {
         if (!(dependencyPath instanceof String)) {
             throw new IllegalArgumentException("TypeError: Expected `dependencyPath` to be of type `string`, got `" +
                                                (dependencyPath == null ? "null" : Js.typeOf(dependencyPath)) + "`");
@@ -213,6 +289,11 @@ final class DepPath {
             if (NodeSemver.valid(version, NodeSemver.Options.DEFAULT) != null) {
                 return new DependencyPath(name, peerDepGraphHash, version, null, patchHash);
             }
+            RegistryQualifiedVersion registryQualified = parseRegistryQualifiedVersion(version);
+            if (registryQualified != null && release.keysANamedRegistryPackageByItsRegistry()) {
+                return new DependencyPath(name, peerDepGraphHash, registryQualified.getVersion(), null, patchHash,
+                        registryQualified.getRegistryName());
+            }
             return new DependencyPath(name, peerDepGraphHash, null, version, patchHash);
         }
         return new DependencyPath(null, null, null, null, null);
@@ -245,7 +326,7 @@ final class DepPath {
         return depPath.replaceFirst(":", "+");
     }
 
-    static String createPeerDepGraphHash(List<PeerId> peerIds, int maxLength) {
+    static String createPeerDepGraphHash(List<PeerId> peerIds, int maxLength, PnpmRelease release) {
         List<String> ids = new ArrayList<>();
         for (PeerId peerId : peerIds) {
             if (peerId.getDepPath() == null) {
@@ -259,7 +340,7 @@ final class DepPath {
         Collections.sort(ids);
         String dirName = String.join(")(", ids);
         if (dirName.length() > maxLength) {
-            dirName = createShortHash(dirName);
+            dirName = release.hashesWithSha256() ? createShortHash(dirName) : createBase32Hash(dirName);
         }
         return "(" + dirName + ")";
     }
@@ -275,6 +356,30 @@ final class DepPath {
         return createHexHash(input).substring(0, 32);
     }
 
+    /**
+     * pnpm 9's @pnpm/crypto.base32-hash {@code createBase32Hash}: the md5 of the UTF-8 text in rfc4648 base32, its
+     * padding dropped, lowercased.
+     */
+    static String createBase32Hash(String input) {
+        byte[] digest = ObjectHasher.digest("MD5", input);
+        String alphabet = "abcdefghijklmnopqrstuvwxyz234567";
+        StringBuilder out = new StringBuilder();
+        int buffer = 0;
+        int bits = 0;
+        for (byte b : digest) {
+            buffer = buffer << 8 | b & 0xFF;
+            bits += 8;
+            while (bits >= 5) {
+                out.append(alphabet.charAt(buffer >>> bits - 5 & 31));
+                bits -= 5;
+            }
+        }
+        if (bits > 0) {
+            out.append(alphabet.charAt(buffer << 5 - bits & 31));
+        }
+        return out.toString();
+    }
+
     static String createHexHash(String input) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8));
@@ -286,5 +391,61 @@ final class DepPath {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /**
+     * The key of a package in pnpm 8's lockfile v6 (convertToInlineSpecifiersFormat of @pnpm/lockfile-file 8.15.9),
+     * of the dep path the port holds: a registry package's {@code /name@version(peers)}; any other, a {@code file:}
+     * directory, a git repository or a registry-host-qualified id, as it is.
+     */
+    static String toLockfileV6DepPath(String depPath) {
+        return isRegistryDepPath(depPath) ? "/" + depPath : depPath;
+    }
+
+    /**
+     * The dep path the port holds of a lockfile v6 key: {@link #toLockfileV6DepPath}'s inverse.
+     */
+    static String fromLockfileV6DepPath(String v6DepPath) {
+        return v6DepPath.startsWith("/") ? v6DepPath.substring(1) : v6DepPath;
+    }
+
+    /**
+     * A ref as pnpm 8's lockfile v6 writes it: an alias's dep path as its key ({@link #toLockfileV6DepPath}), a
+     * version, {@code link:} or {@code file:} ref as it is.
+     */
+    static String toLockfileV6Ref(String ref) {
+        if (ref.startsWith("link:") || ref.startsWith("file:")) {
+            return ref;
+        }
+        int atIndex = ref.indexOf('@');
+        int colonIndex = ref.indexOf(':');
+        int bracketIndex = ref.indexOf('(');
+        boolean depPath = ref.startsWith("@") || atIndex != -1 && (colonIndex == -1 || atIndex < colonIndex) &&
+                                                 (bracketIndex == -1 || atIndex < bracketIndex);
+        return depPath ? toLockfileV6DepPath(ref) : ref;
+    }
+
+    /**
+     * The ref the port holds of a lockfile v6 ref: {@link #toLockfileV6Ref}'s inverse.
+     */
+    static String fromLockfileV6Ref(String v6Ref) {
+        return v6Ref.startsWith("/") ? v6Ref.substring(1) : v6Ref;
+    }
+
+    // name@version whose name is a package name, one segment or a scope and one
+    private static boolean isRegistryDepPath(String depPath) {
+        int atIndex = depPath.indexOf('@', 1);
+        if (atIndex == -1) {
+            return false;
+        }
+        String name = depPath.substring(0, atIndex);
+        if (name.indexOf(':') != -1) {
+            return false;
+        }
+        int slashIndex = name.indexOf('/');
+        if (name.charAt(0) == '@') {
+            return slashIndex > 1 && name.indexOf('/', slashIndex + 1) == -1;
+        }
+        return slashIndex == -1;
     }
 }

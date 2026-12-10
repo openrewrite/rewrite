@@ -15,10 +15,20 @@
  */
 package org.openrewrite.ipc.http;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.*;
 import java.net.HttpURLConnection;
+import java.net.MalformedURLException;
 import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.SocketAddress;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URL;
 import java.time.Duration;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -33,8 +43,7 @@ public class HttpUrlConnectionSender implements HttpSender {
 
     private final int connectTimeoutMs;
     private final int readTimeoutMs;
-    private final Proxy proxy;
-    private final boolean followRedirects;
+    private final @Nullable ProxySelector proxySelector;
 
     /**
      * Creates a sender with the specified timeouts but uses the default proxy settings.
@@ -43,7 +52,7 @@ public class HttpUrlConnectionSender implements HttpSender {
      * @param readTimeout    read timeout when receiving a response
      */
     public HttpUrlConnectionSender(Duration connectTimeout, Duration readTimeout) {
-        this(connectTimeout, readTimeout, null);
+        this(connectTimeout, readTimeout, (ProxySelector) null);
     }
 
     /**
@@ -52,17 +61,17 @@ public class HttpUrlConnectionSender implements HttpSender {
      * @param connectTimeout connect timeout when establishing a connection
      * @param readTimeout    read timeout when receiving a response
      * @param proxy          proxy to use when establishing a connection
-     * @since 1.2.0
+     * @since 7.21.0
      */
-    public HttpUrlConnectionSender(Duration connectTimeout, Duration readTimeout, Proxy proxy) {
-        this(connectTimeout, readTimeout, proxy, true);
+    public HttpUrlConnectionSender(Duration connectTimeout, Duration readTimeout, @Nullable Proxy proxy) {
+        this(connectTimeout, readTimeout, proxy == null ? null : always(proxy));
     }
 
-    private HttpUrlConnectionSender(Duration connectTimeout, Duration readTimeout, Proxy proxy, boolean followRedirects) {
-        this.followRedirects = followRedirects;
+    private HttpUrlConnectionSender(Duration connectTimeout, Duration readTimeout,
+                                    @Nullable ProxySelector proxySelector) {
         this.connectTimeoutMs = (int) connectTimeout.toMillis();
         this.readTimeoutMs = (int) readTimeout.toMillis();
-        this.proxy = proxy;
+        this.proxySelector = proxySelector;
     }
 
     /**
@@ -71,29 +80,96 @@ public class HttpUrlConnectionSender implements HttpSender {
     public HttpUrlConnectionSender() {
         this.connectTimeoutMs = DEFAULT_CONNECT_TIMEOUT_MS;
         this.readTimeoutMs = DEFAULT_READ_TIMEOUT_MS;
-        this.proxy = null;
-        this.followRedirects = true;
+        this.proxySelector = null;
     }
 
     @Override
-    public HttpUrlConnectionSender withProxy(Proxy proxy) {
+    public HttpUrlConnectionSender withProxySelector(ProxySelector selector) {
         // A subclass may carry TLS or request behavior which a base-class clone would discard.
         if (getClass() != HttpUrlConnectionSender.class) {
-            throw new UnsupportedOperationException("Custom HttpUrlConnectionSender must implement withProxy");
+            throw new UnsupportedOperationException("Custom HttpUrlConnectionSender must implement withProxySelector");
         }
-        return new HttpUrlConnectionSender(Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs), proxy, false);
+        return new HttpUrlConnectionSender(Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs),
+                selector);
+    }
+
+    private static ProxySelector always(Proxy proxy) {
+        return new ProxySelector() {
+            @Override
+            public List<Proxy> select(URI uri) {
+                return Collections.singletonList(proxy);
+            }
+
+            @Override
+            public void connectFailed(URI uri, SocketAddress address, IOException e) {
+            }
+        };
     }
 
     @Override
     public Response send(Request request) {
+        if (proxySelector == null) {
+            return exchange(request, request.getUrl(), null, true);
+        }
+        // The withProxySelector contract: a redirect is followed only by asking the selector again for its target.
+        URL url = request.getUrl();
+        boolean sendAuthorization = true;
+        for (int hop = 0; ; hop++) {
+            Response response = exchange(request, url, select(proxySelector, url), sendAuthorization);
+            // HttpURLConnection's own limit, http.maxRedirects
+            URL next = hop < 20 ? redirect(request, url, response) : null;
+            if (next == null) {
+                return response;
+            }
+            response.close();
+            sendAuthorization &= sameOrigin(url, next);
+            url = next;
+        }
+    }
+
+    private static Proxy select(ProxySelector selector, URL url) {
+        try {
+            return selector.select(url.toURI()).get(0);
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException(e);
+        }
+    }
+
+    /**
+     * Where a GET or HEAD is redirected: to http or https, but never from https down to http.
+     */
+    private static @Nullable URL redirect(Request request, URL from, Response response) {
+        int code = response.getCode();
+        if (code != 301 && code != 302 && code != 303 && code != 307 && code != 308 ||
+            request.getMethod() != Method.GET && request.getMethod() != Method.HEAD) {
+            return null;
+        }
+        for (Map.Entry<String, List<String>> header : response.getHeaders().entrySet()) {
+            if ("Location".equalsIgnoreCase(header.getKey()) && !header.getValue().isEmpty()) {
+                try {
+                    URL to = new URL(from, header.getValue().get(0));
+                    if ("https".equals(to.getProtocol())) {
+                        return to;
+                    }
+                    return "http".equals(to.getProtocol()) && "http".equals(from.getProtocol()) ? to : null;
+                } catch (MalformedURLException e) {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean sameOrigin(URL a, URL b) {
+        return a.getProtocol().equals(b.getProtocol()) && a.getHost().equalsIgnoreCase(b.getHost()) &&
+               (a.getPort() == -1 ? a.getDefaultPort() : a.getPort()) == (b.getPort() == -1 ? b.getDefaultPort() : b.getPort());
+    }
+
+    private Response exchange(Request request, URL url, @Nullable Proxy route, boolean sendAuthorization) {
         HttpURLConnection con;
         try {
-            if (proxy != null) {
-                con = (HttpURLConnection) request.getUrl().openConnection(proxy);
-            } else {
-                con = (HttpURLConnection) request.getUrl().openConnection();
-            }
-            con.setInstanceFollowRedirects(followRedirects);
+            con = (HttpURLConnection) (route != null ? url.openConnection(route) : url.openConnection());
+            con.setInstanceFollowRedirects(proxySelector == null);
             if (request.getConnectTimeout() != null) {
                 con.setConnectTimeout((int) request.getConnectTimeout().toMillis());
             } else {
@@ -108,7 +184,9 @@ public class HttpUrlConnectionSender implements HttpSender {
             con.setRequestMethod(method.name());
 
             for (Map.Entry<String, String> header : request.getRequestHeaders().entrySet()) {
-                con.setRequestProperty(header.getKey(), header.getValue());
+                if (sendAuthorization || !"Authorization".equalsIgnoreCase(header.getKey())) {
+                    con.setRequestProperty(header.getKey(), header.getValue());
+                }
             }
 
             if (method != Method.GET) {

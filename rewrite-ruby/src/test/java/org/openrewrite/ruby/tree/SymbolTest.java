@@ -15,10 +15,21 @@
  */
 package org.openrewrite.ruby.tree;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.openrewrite.ExecutionContext;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.TypeUtils;
+import org.openrewrite.ruby.RubyIsoVisitor;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
+import static org.openrewrite.test.RewriteTest.toRecipe;
 
 public class SymbolTest implements RewriteTest {
 
@@ -28,7 +39,8 @@ public class SymbolTest implements RewriteTest {
           ruby(
             """
               :sym
-              """
+              """,
+            spec -> spec.afterRecipe(cu -> assertSymbols(cu, 1))
           )
         );
     }
@@ -39,7 +51,8 @@ public class SymbolTest implements RewriteTest {
           ruby(
             """
               :"#{next}"
-              """
+              """,
+            spec -> spec.afterRecipe(cu -> assertSymbols(cu, 1))
           )
         );
     }
@@ -72,7 +85,8 @@ public class SymbolTest implements RewriteTest {
           ruby(
             """
               %s[sym ]
-              """
+              """,
+            spec -> spec.afterRecipe(cu -> assertSymbols(cu, 1))
           )
         );
     }
@@ -89,7 +103,8 @@ public class SymbolTest implements RewriteTest {
             """
               %i[ foo bar baz ]
               prints "hi"
-              """
+              """,
+            spec -> spec.afterRecipe(cu -> assertSymbols(cu, 3))
           )
         );
     }
@@ -105,8 +120,44 @@ public class SymbolTest implements RewriteTest {
             // equivalent to [:"2"]
             """
               %I(#{1 + 1})
+              """,
+            spec -> spec.afterRecipe(cu -> assertSymbols(cu, 1))
+          )
+        );
+    }
+
+    @Test
+    void renameSymbolArrayElement() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<>() {
+              @Override
+              public Rb.Symbol visitSymbol(Rb.Symbol symbol, ExecutionContext ctx) {
+                  Rb.Symbol s = super.visitSymbol(symbol, ctx);
+                  return s.getName() instanceof J.Identifier name && "old".equals(name.getSimpleName()) ?
+                    s.withName(name.withSimpleName("updated")) : s;
+              }
+          })),
+          ruby(
+            """
+              values(:old, %i[ old other ], %I[old #{1}])
+              """,
+            """
+              values(:updated, %i[ updated other ], %I[updated #{1}])
               """
           )
         );
+    }
+
+    private static void assertSymbols(Rb.CompilationUnit cu, int expected) {
+        List<@Nullable JavaType> types = new ArrayList<>();
+        new RubyIsoVisitor<Integer>() {
+            @Override
+            public Rb.Symbol visitSymbol(Rb.Symbol symbol, Integer p) {
+                types.add(symbol.getType());
+                return super.visitSymbol(symbol, p);
+            }
+        }.visit(cu, 0);
+        assertThat(types).hasSize(expected)
+          .allSatisfy(type -> assertThat(TypeUtils.isOfClassType(type, "Symbol")).isTrue());
     }
 }

@@ -914,6 +914,17 @@ public class JavaVisitor<P> extends TreeVisitor<J, P> {
         return m.withMethodType((JavaType.Method) visitType(m.getMethodType(), p));
     }
 
+    /**
+     * Whether a static call's receiver reads a variable rather than naming a type, as {@code a.staticMethod()} does
+     * in Java, or a C# or Kotlin extension method called on a value does.
+     */
+    private static boolean readsVariable(Expression select) {
+        if (select instanceof J.Identifier) {
+            return ((J.Identifier) select).getFieldType() != null;
+        }
+        return select instanceof J.FieldAccess && ((J.FieldAccess) select).getName().getFieldType() != null;
+    }
+
     public J visitMethodInvocation(J.MethodInvocation method, P p) {
         J.MethodInvocation m = method;
         m = m.withPrefix(visitSpace(m.getPrefix(), Space.Location.METHOD_INVOCATION_PREFIX, p));
@@ -931,7 +942,8 @@ public class JavaVisitor<P> extends TreeVisitor<J, P> {
             m = (J.MethodInvocation) temp2;
         }
         if (m.getPadding().getSelect() != null && m.getPadding().getSelect().getElement() instanceof NameTree &&
-            method.getMethodType() != null && method.getMethodType().hasFlags(Flag.Static)) {
+            method.getMethodType() != null && method.getMethodType().hasFlags(Flag.Static) &&
+            !readsVariable(m.getPadding().getSelect().getElement())) {
             //noinspection unchecked
             m = m.getPadding().withSelect(
                     (JRightPadded<Expression>) (JRightPadded<?>)

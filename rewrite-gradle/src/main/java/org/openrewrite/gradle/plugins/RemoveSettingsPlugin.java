@@ -31,7 +31,7 @@ public class RemoveSettingsPlugin extends Recipe {
 
     String displayName = "Remove Gradle settings plugin";
 
-    String description = "Remove plugin from Gradle settings file `plugins` block by id.";
+    String description = "Remove plugin from Gradle settings file `plugins` block by id, along with the `plugins` block it leaves empty.";
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {

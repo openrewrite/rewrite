@@ -253,14 +253,10 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
                     return null;
                 }
             }
-            if (shouldAutoFormat && it.getValue() instanceof Yaml.Scalar && hasLineBreak(((Yaml.Scalar) it.getValue()).getValue())) {
-                it = it.withValue(multilineScalarIndents.add((Yaml.Scalar) it.getValue(), true,
-                        calculateMultilineIndent(it, 0)));
-            }
             if (!shouldAutoFormat) {
                 return it;
             }
-            return alignToIndent(autoFormatMultiline(it, p, cursor), existingIndent);
+            return alignToIndent(autoFormatMultiline(addMultilineScalarIndents(it, 0), p, cursor), existingIndent);
         });
 
         // Merge existing and new entries together
@@ -405,9 +401,9 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
             nextEntry:
             for (Yaml.Sequence.Entry entry : s1.getEntries()) {
                 if (entry.getBlock() instanceof Yaml.Scalar) {
-                    String existingScalar = ((Yaml.Scalar) entry.getBlock()).getValue();
+                    String existingScalar = withoutBodyIndent(((Yaml.Scalar) entry.getBlock()).getValue());
                     for (Yaml.Sequence.Entry incomingEntry : incomingEntries) {
-                        if (((Yaml.Scalar) incomingEntry.getBlock()).getValue().equals(existingScalar)) {
+                        if (withoutBodyIndent(((Yaml.Scalar) incomingEntry.getBlock()).getValue()).equals(existingScalar)) {
                             incomingEntries.remove(incomingEntry);
                             continue nextEntry;
                         }
@@ -423,7 +419,11 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
             } else {
                 String existingEntryPrefix = s1.getEntries().get(0).getPrefix();
                 String newEntryPrefix = existingEntryPrefix.substring(existingEntryPrefix.lastIndexOf('\n'));
-                newEntries = ListUtils.map(incomingEntries, it -> it.withPrefix(newEntryPrefix));
+                newEntries = ListUtils.map(incomingEntries, it -> {
+                    Yaml.Sequence.Entry withPrefix = it.withPrefix(newEntryPrefix);
+                    Yaml.Sequence.Entry registered = addMultilineScalarIndent(it, withPrefix);
+                    return shouldAutoFormat && registered != withPrefix ? autoFormatMultiline(registered, p, cursor) : withPrefix;
+                });
             }
             List<Yaml.Sequence.Entry> mutatedEntries = concatAll(s1.getEntries(), newEntries, it -> {
                 if (it.getBlock() instanceof Yaml.Scalar) {
@@ -476,8 +476,7 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
             if (!shouldAutoFormat) {
                 return entry;
             }
-            int firstKeyIndent = Math.max(lastLineIndent(entry.getPrefix()), 0) + 1 + incomingMapping.getPrefix().length();
-            return entry.withBlock(addMultilineScalarIndents(incomingMapping, firstKeyIndent));
+            return entry.withBlock(addMultilineScalarIndents(incomingMapping, firstKeyIndent(entry)));
         });
 
         List<Yaml.Sequence.Entry> entries = concatAll(
@@ -498,22 +497,62 @@ public class MergeYamlVisitor<P> extends YamlVisitor<P> {
         return s1.withEntries(keepInlineCommentOnItsLine(s1, entries));
     }
 
-    // An appended sequence entry skips mergeMapping, which is where multiline scalars get their indent
+    // Added entries are never merged key by key, which is where multiline scalars get their indent
     private Yaml.Mapping addMultilineScalarIndents(Yaml.Mapping mapping, int firstKeyIndent) {
-        return mapping.withEntries(map(mapping.getEntries(), it -> {
-            if (it.getValue() instanceof Yaml.Scalar && hasLineBreak(((Yaml.Scalar) it.getValue()).getValue())) {
-                return it.withValue(multilineScalarIndents.add((Yaml.Scalar) it.getValue(), true,
-                        calculateMultilineIndent(it, firstKeyIndent + it.getPrefix().length())));
-            } else if (it.getValue() instanceof Yaml.Mapping) {
-                return it.withValue(addMultilineScalarIndents((Yaml.Mapping) it.getValue(), 0));
-            }
-            return it;
-        }));
+        return mapping.withEntries(map(mapping.getEntries(), (i, it) ->
+                addMultilineScalarIndents(it, (i == 0 ? firstKeyIndent : 0) + it.getPrefix().length())));
+    }
+
+    private Yaml.Mapping.Entry addMultilineScalarIndents(Yaml.Mapping.Entry entry, int sameLineKeyIndent) {
+        Yaml.Block value = entry.getValue();
+        if (value instanceof Yaml.Scalar && hasLineBreak(((Yaml.Scalar) value).getValue())) {
+            return entry.withValue(multilineScalarIndents.add((Yaml.Scalar) value, true,
+                    calculateMultilineIndent(entry, sameLineKeyIndent)));
+        } else if (value instanceof Yaml.Mapping) {
+            return entry.withValue(addMultilineScalarIndents((Yaml.Mapping) value, 0));
+        } else if (value instanceof Yaml.Sequence) {
+            Yaml.Sequence sequence = (Yaml.Sequence) value;
+            return entry.withValue(sequence.withEntries(map(sequence.getEntries(), it ->
+                    it.getBlock() instanceof Yaml.Mapping ?
+                            it.withBlock(addMultilineScalarIndents((Yaml.Mapping) it.getBlock(), firstKeyIndent(it))) :
+                            addMultilineScalarIndent(it, it))));
+        }
+        return entry;
+    }
+
+    /// @param incoming the entry as it is in the snippet, which the body's indent is measured against
+    private Yaml.Sequence.Entry addMultilineScalarIndent(Yaml.Sequence.Entry incoming, Yaml.Sequence.Entry entry) {
+        if (!(entry.getBlock() instanceof Yaml.Scalar) || !hasLineBreak(((Yaml.Scalar) entry.getBlock()).getValue())) {
+            return entry;
+        }
+        Yaml.Scalar scalar = (Yaml.Scalar) entry.getBlock();
+        int indent = minCommonIndentLevel(substringOfAfterFirstLineBreak(scalar.getValue())) - dashColumn(incoming);
+        return entry.withBlock(multilineScalarIndents.add(scalar, true, Math.max(indent, 0)));
+    }
+
+    private static int firstKeyIndent(Yaml.Sequence.Entry entry) {
+        return dashColumn(entry) + 1 + entry.getBlock().getPrefix().length();
+    }
+
+    private static int dashColumn(Yaml.Sequence.Entry entry) {
+        // After a block scalar the line break belongs to the scalar, so the prefix holds only the indent
+        String prefix = entry.getPrefix();
+        return prefix.length() - Math.max(prefix.lastIndexOf('\n'), prefix.lastIndexOf('\r')) - 1;
     }
 
     private static boolean containsScalar(Yaml.Sequence sequence, String value) {
+        String text = withoutBodyIndent(value);
         return sequence.getEntries().stream().anyMatch(entry ->
-                entry.getBlock() instanceof Yaml.Scalar && value.equals(((Yaml.Scalar) entry.getBlock()).getValue()));
+                entry.getBlock() instanceof Yaml.Scalar && text.equals(withoutBodyIndent(((Yaml.Scalar) entry.getBlock()).getValue())));
+    }
+
+    // A block scalar's value keeps the indentation of its body, which depends on where it sits
+    private static String withoutBodyIndent(String value) {
+        if (!hasLineBreak(value)) {
+            return value;
+        }
+        String[] firstAndRest = LINE_BREAK.split(value, 2);
+        return firstAndRest[0] + "\n" + trimIndent(firstAndRest[1]);
     }
 
     /// An inline comment is stored on the prefix of the element that follows it, so inserting entries

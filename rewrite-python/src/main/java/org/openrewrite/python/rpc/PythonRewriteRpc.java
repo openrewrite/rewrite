@@ -314,6 +314,9 @@ public class PythonRewriteRpc extends RewriteRpc {
                             e.getMessage(),
                             null
                     );
+                } finally {
+                    // Neither peer keeps a tree once it is received, so a project's trees never have to fit at once.
+                    evict(item.getId());
                 }
                 action.accept(sourceFile);
                 return true;

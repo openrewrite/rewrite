@@ -94,6 +94,26 @@ public final class NodeDependencyScan {
          * marker's.
          */
         @Nullable PackageManager packageManager;
+
+        /**
+         * Whether the package manager runs in the lock's directory rather than the edited manifest's: it installs
+         * the manifest at that lock only when run there.
+         */
+        boolean runAtLockRoot;
+
+        public ProjectFiles(Map<Path, String> manifests, Map<Path, String> packageManagerFiles,
+                            @Nullable Set<Path> paths, @Nullable PackageManager packageManager) {
+            this(manifests, packageManagerFiles, paths, packageManager, false);
+        }
+
+        ProjectFiles(Map<Path, String> manifests, Map<Path, String> packageManagerFiles, @Nullable Set<Path> paths,
+                     @Nullable PackageManager packageManager, boolean runAtLockRoot) {
+            this.manifests = manifests;
+            this.packageManagerFiles = packageManagerFiles;
+            this.paths = paths;
+            this.packageManager = packageManager;
+            this.runAtLockRoot = runAtLockRoot;
+        }
     }
 
     /**
@@ -366,20 +386,56 @@ public final class NodeDependencyScan {
      * a walk that stops goes to the lock it names, else the nearest, whose regeneration reports why.
      */
     public static @Nullable Path lockFor(Accumulator acc, Path packageJsonPath) {
-        ProjectState ps = acc.projects.get(packageJsonPath);
         LockFileRegeneration regeneration = LockFileRegeneration.forPackageManager(packageManager(acc,
                 packageJsonPath));
         Path own = lockBeside(acc, packageJsonPath, regeneration);
-        if (regeneration == null || ps == null || ps.capturedPackageJson == null) {
+        LockFileRegeneration.InstallRoot walked = walked(acc, packageJsonPath);
+        if (regeneration == null || walked == null) {
             return own;
         }
-        LockFileRegeneration.InstallRoot walked = acc.installRoots.computeIfAbsent(packageJsonPath,
-                k -> installRoot(acc, packageJsonPath, ps, own, regeneration));
+        if (walked.isOnlyWhenRunThere() && own != null) {
+            return own;
+        }
         Path lock = lockBeside(acc, up(packageJsonPath, walked.getDepth()), regeneration);
         if (lock == null && walked.isStopped()) {
             lock = own != null ? own : nearestLockAbove(acc, packageJsonPath, regeneration);
         }
         return lock;
+    }
+
+    private static LockFileRegeneration.@Nullable InstallRoot walked(Accumulator acc, Path packageJsonPath) {
+        ProjectState ps = acc.projects.get(packageJsonPath);
+        LockFileRegeneration regeneration = LockFileRegeneration.forPackageManager(packageManager(acc,
+                packageJsonPath));
+        if (regeneration == null || ps == null || ps.capturedPackageJson == null) {
+            return null;
+        }
+        return acc.installRoots.computeIfAbsent(packageJsonPath, k -> installRoot(acc, packageJsonPath, ps,
+                lockBeside(acc, packageJsonPath, regeneration), regeneration));
+    }
+
+    private static boolean runsAtLockRoot(Accumulator acc, Path packageJsonPath) {
+        LockFileRegeneration.InstallRoot walked = walked(acc, packageJsonPath);
+        return walked != null && walked.isOnlyWhenRunThere() &&
+               lockBeside(acc, packageJsonPath, LockFileRegeneration.forPackageManager(
+                       packageManager(acc, packageJsonPath))) == null;
+    }
+
+    /**
+     * The lock above {@code packageJsonPath} that the package manager writes for it only when run there, where an
+     * edit of it regenerates the lock it holds of its own instead: Yarn classic run in a member that its workspace
+     * root lists as {@code ./member} installs it alone, run at the root, it writes the root's lock too. Null where
+     * there is none.
+     */
+    public static @Nullable Path workspaceLockLeftStale(Accumulator acc, Path packageJsonPath) {
+        LockFileRegeneration regeneration = LockFileRegeneration.forPackageManager(packageManager(acc,
+                packageJsonPath));
+        LockFileRegeneration.InstallRoot walked = walked(acc, packageJsonPath);
+        if (walked == null || !walked.isOnlyWhenRunThere() ||
+            lockBeside(acc, packageJsonPath, regeneration) == null) {
+            return null;
+        }
+        return lockBeside(acc, up(packageJsonPath, walked.getDepth()), regeneration);
     }
 
     /**
@@ -397,7 +453,8 @@ public final class NodeDependencyScan {
                         lockBeside(acc, packageJsonPath, regeneration), regeneration)) :
                 installRoot(acc, packageJsonPath, ps, lockBeside(acc, packageJsonPath, regeneration), regeneration);
         if (!walked.isStopped()) {
-            return up(packageJsonPath, walked.getDepth());
+            return walked.isOnlyWhenRunThere() && lockBeside(acc, packageJsonPath, regeneration) != null ?
+                    packageJsonPath : up(packageJsonPath, walked.getDepth());
         }
         Path lock = lockFor(acc, packageJsonPath);
         Path root = lock == null ? null : acc.lockToPackage.get(lock);
@@ -550,8 +607,10 @@ public final class NodeDependencyScan {
      */
     public static ProjectFiles projectFiles(Accumulator acc, Function<Path, @Nullable String> before,
                                             Path packageJsonPath) {
-        return projectFiles(acc, before, packageJsonPath, projectManifests(acc, before, packageJsonPath),
-                packageManager(acc, packageJsonPath));
+        ProjectFiles files = projectFiles(acc, before, packageJsonPath,
+                projectManifests(acc, before, packageJsonPath), packageManager(acc, packageJsonPath));
+        return runsAtLockRoot(acc, packageJsonPath) ? new ProjectFiles(files.getManifests(),
+                files.getPackageManagerFiles(), files.getPaths(), files.getPackageManager(), true) : files;
     }
 
     private static ProjectFiles projectFiles(Accumulator acc, Function<Path, @Nullable String> before,

@@ -17,21 +17,34 @@ package org.openrewrite.javascript.internal.lock;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static java.util.Objects.requireNonNull;
 
 /**
  * Port of @zkochan/js-yaml 0.0.11 lib/dumper.js {@code dump} under the options of pnpm 11.2.2's
- * {@code lockfileYamlDump}.
+ * {@code lockfileYamlDump}, and of 0.0.7 and 0.0.9 under those of pnpm 10's write-yaml-file writes of
+ * pnpm-workspace.yaml: from 10.8.0 {@code lockfileYamlDump}'s but {@code blankLines}, before it the defaults; and of
+ * 0.0.6 under those of pnpm 8's writeWantedLockfile, whose {@code lineWidth} is 1000 before 8.15.2.
  */
 public final class JsYamlDumper {
 
     private static final int INDENT = 2;
-    private static final int LINE_WIDTH = -1;
+    private static final int DEFAULT_LINE_WIDTH = 80;
+
+    private static final List<String> DEPRECATED_BOOLEANS_SYNTAX = Arrays.asList("y", "Y", "yes", "Yes", "YES",
+            "on", "On", "ON", "n", "N", "no", "No", "NO", "off", "Off", "OFF");
+    private static final Pattern DEPRECATED_BASE60_SYNTAX =
+            Pattern.compile("^[-+]?[0-9_]+(?::[0-9_]+)+(?:\\.[0-9_]*)?\\z");
 
     private static final int STYLE_PLAIN = 1;
     private static final int STYLE_SINGLE = 2;
@@ -68,21 +81,145 @@ public final class JsYamlDumper {
                 "toString", "valueOf", "__proto__", "toLocaleString"));
     }
 
+    /**
+     * The @zkochan/js-yaml release, by what its dumper writes: 0.0.6 and 0.0.7 write every {@code resolution} on one
+     * line, 0.0.9 and 0.0.11 all but a {@code variations} or {@code binary} one; 0.0.6 writes no blank lines between
+     * the pairs of a mapping keyed {@code snapshots}.
+     */
+    public enum Release {
+        V0_0_6, V0_0_7, V0_0_9
+    }
+
+    private final boolean blankLines;
+    private final boolean blankLinesUnderSnapshots;
+    private final Supplier<Release> release;
+    private final int lineWidth;
+    private final boolean noCompatMode;
+    private final List<Object> duplicates = new ArrayList<>();
+    private boolean @Nullable [] usedDuplicates;
     private @Nullable String tag;
     private @Nullable Object dump;
 
-    private JsYamlDumper() {
+    private static final Pattern LINE = Pattern.compile("(\\n+)([^\\n]*)");
+    private static final Pattern BREAK = Pattern.compile(" [^ ]");
+
+    private JsYamlDumper(boolean blankLines, Supplier<Release> release, boolean defaults) {
+        this(blankLines, true, release, defaults ? DEFAULT_LINE_WIDTH : -1, !defaults);
+    }
+
+    private JsYamlDumper(boolean blankLines, boolean blankLinesUnderSnapshots, Supplier<Release> release,
+                         int lineWidth, boolean noCompatMode) {
+        this.blankLines = blankLines;
+        this.blankLinesUnderSnapshots = blankLinesUnderSnapshots;
+        this.release = release;
+        this.lineWidth = lineWidth;
+        this.noCompatMode = noCompatMode;
     }
 
     /**
      * {@code dump}: the YAML text of a value, or the empty string for one js-yaml skips ({@code undefined}).
      */
     public static String dump(@Nullable Object input) {
-        JsYamlDumper state = new JsYamlDumper();
-        if (state.writeNode(0, input, true, true, false, false, null, false)) {
-            return state.dump + "\n";
+        return dump(input, true, Release.V0_0_9);
+    }
+
+    /**
+     * {@code dump} under {@code lineWidth: -1}, {@code noCompatMode}, {@code noRefs} and unsorted keys, a blank line
+     * before each pair of the top level (and of a mapping keyed packages, importers or snapshots) where
+     * {@code blankLines}, as {@code release} writes.
+     */
+    public static String dump(@Nullable Object input, boolean blankLines, Release release) {
+        return dump(input, blankLines, () -> release);
+    }
+
+    /**
+     * {@link #dump(Object, boolean, Release)}, asked which release dumps only where a {@code resolution} is written
+     * otherwise by the two.
+     */
+    public static String dump(@Nullable Object input, boolean blankLines, Supplier<Release> release) {
+        return new JsYamlDumper(blankLines, release, false).dumped(input);
+    }
+
+    /**
+     * {@link #dump(Object, boolean, Release)} under {@code lineWidth}, -1 for lines of any width: a scalar with a
+     * line wider than it less its indent (and at least 40 columns) is written folded.
+     */
+    public static String dump(@Nullable Object input, boolean blankLines, Release release, int lineWidth) {
+        return new JsYamlDumper(blankLines, release != Release.V0_0_6, () -> release, lineWidth, true).dumped(input);
+    }
+
+    /**
+     * {@code dump} under js-yaml's default options, as write-yaml-file writes without any: lines of at most 80
+     * columns where a scalar can be folded, a string YAML 1.1 reads as a boolean or a sexagesimal number quoted
+     * (compat mode), an object met twice written once with an anchor ({@code &ref_N}) and then as its alias.
+     */
+    public static String dumpWithTheDefaultOptions(@Nullable Object input, Release release) {
+        return dumpWithTheDefaultOptions(input, () -> release);
+    }
+
+    /**
+     * {@link #dumpWithTheDefaultOptions(Object, Release)}, asked which release dumps only where a {@code resolution}
+     * is written otherwise by the two.
+     */
+    public static String dumpWithTheDefaultOptions(@Nullable Object input, Supplier<Release> release) {
+        JsYamlDumper state = new JsYamlDumper(false, release, true);
+        state.getDuplicateReferences(input);
+        return state.dumped(input);
+    }
+
+    private String dumped(@Nullable Object input) {
+        if (writeNode(0, input, true, true, false, false, null, false)) {
+            return dump + "\n";
         }
         return "";
+    }
+
+    // getDuplicateReferences and inspectNode, by identity as JavaScript compares objects; a Date or Uint8Array is an
+    // object there too, which numbers the anchors after it though it is never one
+    @SuppressWarnings("unchecked")
+    private void getDuplicateReferences(@Nullable Object object) {
+        List<Object> objects = new ArrayList<>();
+        List<Integer> duplicatesIndexes = new ArrayList<>();
+        inspectNode(object, objects, duplicatesIndexes);
+        for (int index : duplicatesIndexes) {
+            duplicates.add(objects.get(index));
+        }
+        usedDuplicates = new boolean[duplicatesIndexes.size()];
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void inspectNode(@Nullable Object object, List<Object> objects, List<Integer> duplicatesIndexes) {
+        if (!(object instanceof Map) && !(object instanceof List) && !(object instanceof JsYaml.Timestamp) &&
+            !(object instanceof byte[])) {
+            return;
+        }
+        int index = identityIndexOf(objects, object);
+        if (index != -1) {
+            if (!duplicatesIndexes.contains(index)) {
+                duplicatesIndexes.add(index);
+            }
+            return;
+        }
+        objects.add(object);
+        if (object instanceof List) {
+            for (Object item : (List<@Nullable Object>) object) {
+                inspectNode(item, objects, duplicatesIndexes);
+            }
+        } else if (object instanceof Map) {
+            Map<String, @Nullable Object> map = (Map<String, @Nullable Object>) object;
+            for (String key : EcmaScript.keys(map)) {
+                inspectNode(map.get(key), objects, duplicatesIndexes);
+            }
+        }
+    }
+
+    private static int identityIndexOf(List<Object> objects, Object object) {
+        for (int i = 0; i < objects.size(); i++) {
+            if (objects.get(i) == object) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private static boolean isWhiteSpace(int c) {
@@ -145,11 +282,19 @@ public final class JsYamlDumper {
         return false;
     }
 
-    private static int chooseScalarStyle(String string, boolean singleLineOnly, boolean inblock) {
+    private boolean writesEveryResolutionOnOneLine() {
+        Release r = release.get();
+        return r == Release.V0_0_6 || r == Release.V0_0_7;
+    }
+
+    private static int chooseScalarStyle(String string, boolean singleLineOnly, int lineWidth, boolean inblock) {
         int i;
         int c = 0;
         int prevChar = -1;
         boolean hasLineBreak = false;
+        boolean hasFoldableLine = false;
+        boolean shouldTrackWidth = lineWidth != -1;
+        int previousLineBreak = -1;
         boolean plain = isPlainSafeFirst(codePointAt(string, 0)) &&
                         isPlainSafeLast(codePointAt(string, string.length() - 1));
         if (singleLineOnly) {
@@ -166,20 +311,27 @@ public final class JsYamlDumper {
                 c = codePointAt(string, i);
                 if (c == '\n') {
                     hasLineBreak = true;
+                    if (shouldTrackWidth) {
+                        hasFoldableLine = hasFoldableLine || i - previousLineBreak - 1 > lineWidth &&
+                                                             string.charAt(previousLineBreak + 1) != ' ';
+                        previousLineBreak = i;
+                    }
                 } else if (!isPrintable(c)) {
                     return STYLE_DOUBLE;
                 }
                 plain = plain && isPlainSafe(c, prevChar, inblock);
                 prevChar = c;
             }
+            hasFoldableLine = hasFoldableLine || shouldTrackWidth && i - previousLineBreak - 1 > lineWidth &&
+                                                 string.charAt(previousLineBreak + 1) != ' ';
         }
-        if (!hasLineBreak) {
+        if (!hasLineBreak && !hasFoldableLine) {
             if (plain && !testImplicitResolving(string)) {
                 return STYLE_PLAIN;
             }
             return STYLE_SINGLE;
         }
-        return STYLE_LITERAL;
+        return hasFoldableLine ? STYLE_FOLDED : STYLE_LITERAL;
     }
 
     private void writeScalar(String string, int level, boolean iskey, boolean inblock, boolean singleLO) {
@@ -187,9 +339,15 @@ public final class JsYamlDumper {
             dump = "''";
             return;
         }
+        if (!noCompatMode && (DEPRECATED_BOOLEANS_SYNTAX.contains(string) ||
+                              DEPRECATED_BASE60_SYNTAX.matcher(string).find())) {
+            dump = "'" + string + "'";
+            return;
+        }
         int indent = INDENT * Math.max(1, level);
+        int width = lineWidth == -1 ? -1 : Math.max(Math.min(lineWidth, 40), lineWidth - indent);
         boolean singleLineOnly = iskey || singleLO;
-        switch (chooseScalarStyle(string, singleLineOnly, inblock)) {
+        switch (chooseScalarStyle(string, singleLineOnly, width, inblock)) {
             case STYLE_PLAIN:
                 dump = string;
                 return;
@@ -198,6 +356,9 @@ public final class JsYamlDumper {
                 return;
             case STYLE_LITERAL:
                 dump = "|" + blockHeader(string) + dropEndingNewline(indentString(string, indent));
+                return;
+            case STYLE_FOLDED:
+                dump = ">" + blockHeader(string) + dropEndingNewline(indentString(foldString(string, width), indent));
                 return;
             case STYLE_DOUBLE:
                 dump = "\"" + escapeString(string) + "\"";
@@ -214,6 +375,56 @@ public final class JsYamlDumper {
                                 "\n".equals(string));
         String chomp = keep ? "+" : (clip ? "" : "-");
         return indentIndicator + chomp + "\n";
+    }
+
+    // foldString: k newlines written as k + 1, but before or after a more-indented line or at either end
+    private static String foldString(String string, int width) {
+        int nextLF = string.indexOf('\n');
+        nextLF = nextLF != -1 ? nextLF : string.length();
+        StringBuilder result = new StringBuilder(foldLine(string.substring(0, nextLF), width));
+        boolean prevMoreIndented = !string.isEmpty() && (string.charAt(0) == '\n' || string.charAt(0) == ' ');
+        Matcher match = LINE.matcher(string);
+        int from = nextLF;
+        while (from < string.length() && match.find(from)) {
+            String prefix = match.group(1);
+            String line = match.group(2);
+            boolean moreIndented = !line.isEmpty() && line.charAt(0) == ' ';
+            result.append(prefix).append(!prevMoreIndented && !moreIndented && !line.isEmpty() ? "\n" : "")
+                    .append(foldLine(line, width));
+            prevMoreIndented = moreIndented;
+            from = match.end();
+        }
+        return result.toString();
+    }
+
+    // foldLine: greedy, the longest line under the width each time, else the shortest over it; a more-indented line
+    // is not folded
+    private static String foldLine(String line, int width) {
+        if (line.isEmpty() || line.charAt(0) == ' ') {
+            return line;
+        }
+        Matcher breaks = BREAK.matcher(line);
+        int start = 0;
+        int end;
+        int curr = 0;
+        int next;
+        StringBuilder result = new StringBuilder();
+        while (breaks.find()) {
+            next = breaks.start();
+            if (next - start > width) {
+                end = curr > start ? curr : next;
+                result.append('\n').append(line, start, end);
+                start = end + 1;
+            }
+            curr = next;
+        }
+        result.append('\n');
+        if (line.length() - start > width && curr > start) {
+            result.append(line, start, curr).append('\n').append(line.substring(curr + 1));
+        } else {
+            result.append(line.substring(start));
+        }
+        return result.substring(1);
     }
 
     private static String dropEndingNewline(String string) {
@@ -479,27 +690,52 @@ public final class JsYamlDumper {
         }
         detectType(object);
         boolean inblock = block;
-        if (tag != null && !"?".equals(tag)) {
+        int duplicateIndex = dump instanceof Map || dump instanceof List ? identityIndexOf(duplicates, dump) : -1;
+        boolean duplicate = duplicateIndex != -1;
+        if (tag != null && !"?".equals(tag) || duplicate) {
             compact = false;
+        }
+        if (duplicate && requireNonNull(usedDuplicates)[duplicateIndex]) {
+            dump = "*ref_" + duplicateIndex;
+            return true;
+        }
+        if (duplicate) {
+            requireNonNull(usedDuplicates)[duplicateIndex] = true;
         }
         if (dump instanceof Map) {
             Map<String, @Nullable Object> map = (Map<String, @Nullable Object>) dump;
             singleLineOnly = objectKey != null && (SINGLE_LINE_KEYS.contains(objectKey) ||
-                                                   "resolution".equals(objectKey) && !isVariationsOrBinary(map));
+                                                   "resolution".equals(objectKey) &&
+                                                   (!isVariationsOrBinary(map) || writesEveryResolutionOnOneLine()));
             if (block && !map.isEmpty() && !singleLineOnly) {
-                boolean doubleLine = "packages".equals(objectKey) || "importers".equals(objectKey) ||
-                                     "snapshots".equals(objectKey) || level == 0;
+                boolean doubleLine = blankLines && ("packages".equals(objectKey) || "importers".equals(objectKey) ||
+                                                    "snapshots".equals(objectKey) && blankLinesUnderSnapshots ||
+                                                    level == 0);
                 writeBlockMapping(level, map, compact, doubleLine);
+                if (duplicate) {
+                    dump = "&ref_" + duplicateIndex + dump;
+                }
             } else {
                 writeFlowMapping(level, map, singleLineOnly);
+                if (duplicate) {
+                    dump = "&ref_" + duplicateIndex + " " + dump;
+                }
             }
         } else if (dump instanceof List) {
             List<@Nullable Object> list = (List<@Nullable Object>) dump;
-            singleLineOnly = objectKey != null && SINGLE_LINE_KEYS.contains(objectKey);
+            singleLineOnly = objectKey != null && (SINGLE_LINE_KEYS.contains(objectKey) ||
+                                                   "resolution".equals(objectKey) && block && !list.isEmpty() &&
+                                                   writesEveryResolutionOnOneLine());
             if (block && !list.isEmpty() && !singleLineOnly) {
                 writeBlockSequence(level, list, compact);
+                if (duplicate) {
+                    dump = "&ref_" + duplicateIndex + dump;
+                }
             } else {
                 writeFlowSequence(level, list);
+                if (duplicate) {
+                    dump = "&ref_" + duplicateIndex + " " + dump;
+                }
             }
         } else if (dump instanceof String) {
             if (!"?".equals(tag)) {

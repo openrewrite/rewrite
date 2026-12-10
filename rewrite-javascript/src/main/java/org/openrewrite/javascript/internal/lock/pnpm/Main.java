@@ -178,6 +178,70 @@ public final class Main {
     }
 
     /**
+     * findWorkspaceDir from 11.27.1 (PnpmRelease#installsAProjectTheWorkspaceLeavesOutAlone): run in a directory below
+     * the workspace root that holds a manifest the {@code packages} patterns leave out, the release that builds the
+     * LST finds no workspace and installs that project alone, so the inputs are those of its directory; else as they
+     * are.
+     */
+    static PnpmLockRegenerator.Inputs rootedWherePnpmRuns(PnpmLockRegenerator.Inputs inputs) {
+        PnpmRelease release = inputs.getRelease();
+        String dir = inputs.getDir() != null ? inputs.getDir() : inputs.getLockDir();
+        Map<String, String> env = inputs.getEnv();
+        if (release == null || dir.isEmpty() || !inputs.getManifests().containsKey(dir) ||
+            env != null && (Js.truthy(env.get("NPM_CONFIG_WORKSPACE_DIR")) ||
+                            Js.truthy(env.get("npm_config_workspace_dir"))) ||
+            !WORKSPACE_DIR.equals(WorkspaceRootFinder.findWorkspaceDir(inputs::holds, dir, env, release))) {
+            return inputs;
+        }
+        List<String> patterns = getConfig(inputs, WORKSPACE_DIR, release).getWorkspacePackagePatterns();
+        if (FindPackages.findWorkspaceProjects(manifestDirs(inputs), patterns == null ?
+                Collections.singletonList(".") : patterns).contains(dir) ||
+            !release.installsAProjectTheWorkspaceLeavesOutAlone()) {
+            return inputs;
+        }
+        String lockDir = inputs.getLockDir();
+        if (!lockDir.equals(dir) && !lockDir.startsWith(dir + "/")) {
+            throw new CannotKnow("the lock pnpm writes for " + dir + ", which pnpm " + release + " installs alone " +
+                                 "(the workspace's packages leave it out), not " + lockDir);
+        }
+        return inputs.toBuilder()
+                .lockDir(within(dir, lockDir))
+                .dir(null)
+                .clearManifests()
+                .manifests(within(dir, inputs.getManifests()))
+                .clearFiles()
+                .files(within(dir, inputs.getFiles()))
+                .paths(inputs.getPaths() == null ? null : within(dir, inputs.getPaths()))
+                .filesAbove(Collections.emptyMap())
+                .pathsAbove(null)
+                .build();
+    }
+
+    private static String within(String dir, String path) {
+        return path.equals(dir) ? "" : path.substring(dir.length() + 1);
+    }
+
+    private static Map<String, String> within(String dir, Map<String, String> byPath) {
+        Map<String, String> within = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : byPath.entrySet()) {
+            if (entry.getKey().equals(dir) || entry.getKey().startsWith(dir + "/")) {
+                within.put(within(dir, entry.getKey()), entry.getValue());
+            }
+        }
+        return within;
+    }
+
+    private static Set<String> within(String dir, Set<String> paths) {
+        Set<String> within = new LinkedHashSet<>();
+        for (String path : paths) {
+            if (path.startsWith(dir + "/")) {
+                within.add(within(dir, path));
+            }
+        }
+        return within;
+    }
+
+    /**
      * main.ts' findWorkspaceDir from where pnpm runs, then getConfig of the release that runs, whose install options
      * the port reads.
      */
@@ -397,13 +461,49 @@ public final class Main {
                 installs + " || " + corepackStarts;
     }
 
+    // cli-utils' packageIsInstallable before 9.2.0 over the root's packageManager, which reading the manifest of a
+    // project outside a workspace fails on, and of one in a workspace warns
+    private void comparePinnedPnpmVersion(String current, boolean outsideAWorkspace) {
+        String text = inputs.getManifests().get(WORKSPACE_DIR);
+        Object packageManager = text == null ? null : rootManifest(text).get("packageManager");
+        if (!(packageManager instanceof String) || !Js.truthy(packageManager)) {
+            return;
+        }
+        String[] split = ((String) packageManager).split("@", -1);
+        if (Js.truthy(split[0]) && !"pnpm".equals(split[0])) {
+            return;
+        }
+        if (split.length < 2) {
+            throw new JsError(JsError.ERROR, "Cannot read properties of undefined (reading 'includes')");
+        }
+        String pmVersion = split[1].split("\\+", -1)[0];
+        if (outsideAWorkspace && !split[1].contains(":") && !pmVersion.isEmpty() && !pmVersion.equals(current)) {
+            throw new PnpmError("BAD_PM_VERSION", "This project is configured to use v" + pmVersion + " of pnpm. " +
+                                                  "Your current pnpm is v" + current);
+        }
+    }
+
     // main.ts' package manager block where pnpm is run directly, or under corepack where the environment says so
     private String installsAfterCheck(PnpmOptions.@Nullable WantedPackageManager pm, PnpmOptions options) {
         String current = running().version();
-        if (pm == null || "ignore".equals(pm.getOnFail())) {
+        if (pm == null || "ignore".equals(pm.getOnFail()) || !running().checksThePackageManagerField()) {
             return current;
         }
         boolean underCorepack = inputs.getEnv() != null && inputs.getEnv().containsKey("COREPACK_ROOT");
+        if (!running().comparesThePinnedPnpmVersionOnlyUnderStrictVersion() && !underCorepack) {
+            comparePinnedPnpmVersion(current, options.getWorkspacePackagePatterns() == null);
+        }
+        if (!running().managesPackageManagerVersionsByDefault()) {
+            // before 9.7.0 a workspace's projects are read without package-manager-strict, which only warns
+            // (PnpmRelease#parsesThePackageManagerInGetConfig)
+            boolean strict = running().parsesThePackageManagerInGetConfig() ||
+                             options.getWorkspacePackagePatterns() == null;
+            if (!underCorepack && strict && Js.truthy(pm.getName()) && !"pnpm".equals(pm.getName())) {
+                throw new PnpmError("OTHER_PM_EXPECTED", "This project is configured to use " +
+                                                         Js.string(pm.getName()));
+            }
+            return current;
+        }
         EnvLockfile.OnDisk rootLockFile = lockFileOf(WORKSPACE_DIR);
         if ("pnpm".equals(pm.getName()) && "download".equals(pm.getOnFail()) && !underCorepack) {
             SwitchCliVersion.Switched switched = new SwitchCliVersion(envInstaller, stores, runs)

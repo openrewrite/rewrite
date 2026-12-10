@@ -96,6 +96,51 @@ public class NodeResolutionResult implements Marker, Heavyweight, RpcCodec<NodeR
     @Nullable List<Npmrc> npmrcConfigs;
 
     /**
+     * The overrides of transitive dependencies package.json declares, by the field declaring them ({@code overrides},
+     * {@code resolutions}, and {@code pnpm.overrides} as {@code {"pnpm": {"overrides": ...}}}) then as written there:
+     * empty when it declares none, null when the marker was made without reading them.
+     */
+    @Nullable Map<String, Object> overrides;
+
+    @JsonCreator
+    public NodeResolutionResult(UUID id, @Nullable String name, @Nullable String version, @Nullable String description,
+                                String path, @Nullable List<String> workspacePackagePaths,
+                                List<Dependency> dependencies, List<Dependency> devDependencies,
+                                List<Dependency> peerDependencies, List<Dependency> optionalDependencies,
+                                List<Dependency> bundledDependencies, List<ResolvedDependency> resolvedDependencies,
+                                @Nullable PackageManager packageManager, @Nullable Map<String, String> engines,
+                                @Nullable List<Npmrc> npmrcConfigs, @Nullable Map<String, Object> overrides) {
+        this.id = id;
+        this.name = name;
+        this.version = version;
+        this.description = description;
+        this.path = path;
+        this.workspacePackagePaths = workspacePackagePaths;
+        this.dependencies = dependencies;
+        this.devDependencies = devDependencies;
+        this.peerDependencies = peerDependencies;
+        this.optionalDependencies = optionalDependencies;
+        this.bundledDependencies = bundledDependencies;
+        this.resolvedDependencies = resolvedDependencies;
+        this.packageManager = packageManager;
+        this.engines = engines;
+        this.npmrcConfigs = npmrcConfigs;
+        this.overrides = overrides;
+    }
+
+    public NodeResolutionResult(UUID id, @Nullable String name, @Nullable String version, @Nullable String description,
+                                String path, @Nullable List<String> workspacePackagePaths,
+                                List<Dependency> dependencies, List<Dependency> devDependencies,
+                                List<Dependency> peerDependencies, List<Dependency> optionalDependencies,
+                                List<Dependency> bundledDependencies, List<ResolvedDependency> resolvedDependencies,
+                                @Nullable PackageManager packageManager, @Nullable Map<String, String> engines,
+                                @Nullable List<Npmrc> npmrcConfigs) {
+        this(id, name, version, description, path, workspacePackagePaths, dependencies, devDependencies,
+                peerDependencies, optionalDependencies, bundledDependencies, resolvedDependencies, packageManager,
+                engines, npmrcConfigs, null);
+    }
+
+    /**
      * Look up a resolved dependency by package name.
      *
      * @param packageName The name of the package to look up
@@ -141,6 +186,7 @@ public class NodeResolutionResult implements Marker, Heavyweight, RpcCodec<NodeR
         q.getAndSendList(after, n -> n.getNpmrcConfigs() != null ? n.getNpmrcConfigs() : emptyList(),
                 Npmrc::getScope,
                 npmrc -> npmrc.rpcSend(npmrc, q));
+        q.getAndSend(after, NodeResolutionResult::getOverrides);
     }
 
     @Override
@@ -167,7 +213,8 @@ public class NodeResolutionResult implements Marker, Heavyweight, RpcCodec<NodeR
                 .withPackageManager(q.receiveAndGet(before.packageManager, toEnum(PackageManager.class)))
                 .withEngines(q.receive(before.engines))
                 .withNpmrcConfigs(q.receiveList(before.npmrcConfigs,
-                        npmrc -> npmrc.rpcReceive(npmrc, q)));
+                        npmrc -> npmrc.rpcReceive(npmrc, q)))
+                .withOverrides(q.receive(before.overrides));
     }
 
     /**

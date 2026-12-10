@@ -386,4 +386,104 @@ class RemoveBuildPluginTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void removeEmptiedPluginsBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+          buildGradle(
+            """
+              plugins {
+                  id "com.jfrog.bintray" version "1.0"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+              """,
+            """
+              repositories {
+                  mavenCentral()
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeEmptiedPluginsBlockKts() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+          buildGradleKts(
+            """
+              plugins {
+                  id("com.jfrog.bintray") version "1.0"
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+              """,
+            """
+              repositories {
+                  mavenCentral()
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepPluginsBlockHoldingOnlyComments() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+          buildGradle(
+            """
+              plugins {
+                  id "com.jfrog.bintray" version "1.0"
+                  // id "maven-publish"
+              }
+              """,
+            """
+              plugins {
+                  // id "maven-publish"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepAlreadyEmptyPluginsBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+          buildGradle(
+            """
+              plugins {
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepAlreadyEmptyPluginsBlockKts() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveBuildPlugin("com.jfrog.bintray")),
+          buildGradleKts(
+            """
+              plugins {
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+              """
+          )
+        );
+    }
 }

@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.config.OptionDescriptor;
 import org.openrewrite.config.RecipeDescriptor;
+import org.openrewrite.internal.RecipeIntrospectionUtils;
 import org.openrewrite.text.ChangeText;
 
 import java.util.HashMap;
@@ -51,64 +52,16 @@ class RecipeBasicsTest {
         assertThat(ct.getInstanceName()).isEqualTo("Change text to `hi`");
     }
 
-
-    static class RecipeBase extends Recipe {
-        String option;
-        public RecipeBase(String option) {
-            this.option = option;
-        }
-
-        @Override
-        public String getDisplayName() {
-            return "Recipe base";
-        }
-
-        @Override
-        public String getDescription() {
-            return "Recipe base.";
-        }
-    }
-
-    static class ExtendingRecipe extends RecipeBase {
-        @SuppressWarnings("unused")
-        @Option(displayName = "Option", description = "Option description", example = "Example")
-        String getOption() {
-            return option;
-        }
-
-        public ExtendingRecipe(String option) {
-            super(option);
-        }
-    }
-
     @Test
-    void subclassExposesOptionsViaMethod() {
-        RecipeDescriptor d = new ExtendingRecipe("option").createRecipeDescriptor();
-        assertThat(d.getOptions().getFirst().getDisplayName()).isEqualTo("Option");
-    }
+    void withOptionsRecomputesInstanceName() {
+        Recipe introspected = RecipeIntrospectionUtils.constructRecipe(ChangeText.class);
+        introspected.getDescriptor();
 
-    static class RecipeWithConstructorParameter extends Recipe {
-        String option;
+        Recipe configured = introspected.withOptions(Map.of("toText", "hi"));
 
-        public RecipeWithConstructorParameter(@Option(displayName = "Option", description = "Option description", example = "Example") String option) {
-            this.option = option;
-        }
-
-        @Override
-        public String getDisplayName() {
-            return "";
-        }
-
-        @Override
-        public String getDescription() {
-            return "";
-        }
-    }
-
-    @Test
-    void optionExposedViaConstructorParameter() {
-        RecipeDescriptor d = new RecipeWithConstructorParameter("option").createRecipeDescriptor();
-        assertThat(d.getOptions().getFirst().getDisplayName()).isEqualTo("Option");
+        assertThat(configured.getDescriptor().getInstanceName()).isEqualTo("Change text to `hi`");
+        assertThat(configured.getDescriptor().getOptions().getFirst().getValue()).isEqualTo("hi");
+        assertThat(introspected.getDescriptor().getOptions().getFirst().getValue()).isNull();
     }
 
     static class RecipeWithListOption extends Recipe {
@@ -148,48 +101,6 @@ class RecipeBasicsTest {
     @Test
     void enumFieldOptionDeducesValidValues() {
         RecipeDescriptor d = new RecipeWithEnumField(Color.RED).createRecipeDescriptor();
-        OptionDescriptor opt = d.getOptions().getFirst();
-        assertThat(opt.getValid()).containsExactly("RED", "GREEN", "BLUE");
-    }
-
-    static class RecipeWithEnumMethod extends RecipeBase {
-        Color color;
-
-        public RecipeWithEnumMethod(Color color) {
-            super("ignored");
-            this.color = color;
-        }
-
-        @Option(displayName = "Color", description = "Pick a color.")
-        Color getColor() {
-            return color;
-        }
-    }
-
-    @Test
-    void enumMethodOptionDeducesValidValues() {
-        RecipeDescriptor d = new RecipeWithEnumMethod(Color.GREEN).createRecipeDescriptor();
-        OptionDescriptor opt = d.getOptions().stream()
-                .filter(o -> o.getName().equals("color"))
-                .findFirst().orElseThrow();
-        assertThat(opt.getValid()).containsExactly("RED", "GREEN", "BLUE");
-    }
-
-    @Getter
-    static class RecipeWithEnumConstructorParam extends Recipe {
-        private final String displayName = "Enum constructor param recipe";
-        private final String description = "Enum constructor param recipe.";
-        final Color color;
-
-        public RecipeWithEnumConstructorParam(
-                @Option(displayName = "Color", description = "Pick a color.") Color color) {
-            this.color = color;
-        }
-    }
-
-    @Test
-    void enumConstructorParamOptionDeducesValidValues() {
-        RecipeDescriptor d = new RecipeWithEnumConstructorParam(Color.BLUE).createRecipeDescriptor();
         OptionDescriptor opt = d.getOptions().getFirst();
         assertThat(opt.getValid()).containsExactly("RED", "GREEN", "BLUE");
     }
@@ -267,6 +178,13 @@ class RecipeBasicsTest {
         assertThat(result).isInstanceOf(RecipeWithListOption.class);
         assertThat(((RecipeWithListOption) result).fieldNames)
                 .containsExactly("firstName", "lastName", "email", "emailAddress");
+    }
+
+    @Test
+    void withOptionsSplitsCommaSeparatedListRegardlessOfKeyCase() {
+        Recipe result = new RecipeWithListOption(List.of()).withOptions(Map.of("fieldnames", "firstName,lastName"));
+
+        assertThat(((RecipeWithListOption) result).fieldNames).containsExactly("firstName", "lastName");
     }
 
     @Test

@@ -1,0 +1,3 @@
+packages: ["."]
+catalog:
+  is-positive: 1.0.0

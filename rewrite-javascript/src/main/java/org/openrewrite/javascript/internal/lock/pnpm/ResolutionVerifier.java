@@ -49,4 +49,13 @@ interface ResolutionVerifier {
                           @Nullable String nonSemverVersion) {
         return verify(resolution, name, version);
     }
+
+    /**
+     * {@link #verify(Object, String, String, String)} of an entry whose dep path is registry-qualified, which from
+     * 11.20.0 names the registry the npm verifier checks it against.
+     */
+    default Result verify(@Nullable Object resolution, String name, String version,
+                          @Nullable String nonSemverVersion, @Nullable String registryName) {
+        return verify(resolution, name, version, nonSemverVersion);
+    }
 }

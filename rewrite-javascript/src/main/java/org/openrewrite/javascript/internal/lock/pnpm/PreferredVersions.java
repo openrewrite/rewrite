@@ -98,16 +98,26 @@ final class PreferredVersions {
     }
 
     /**
-     * {@code getPreferredVersionsFromLockfileAndManifests}.
+     * {@code getPreferredVersionsFromLockfileAndManifests}; a {@code catalog:} specifier counts as its catalog entry
+     * from 11.28.0 ({@link PnpmRelease#prefersTheEntryOfACatalogSpecifier}).
      */
     static Map<String, Map<String, Selector>> getPreferredVersionsFromLockfileAndManifests(
             @Nullable Map<String, PackageSnapshot> snapshots, Collection<Map<String, @Nullable Object>> manifests,
-            PnpmRelease release) {
+            Map<String, @Nullable Map<String, @Nullable Object>> catalogs, PnpmRelease release) {
         Map<String, Map<String, Selector>> preferredVersions = new LinkedHashMap<>();
         for (Map<String, @Nullable Object> manifest : manifests) {
             Map<String, @Nullable Object> specs = getAllDependenciesFromManifest(manifest);
             for (String name : Js.keys(specs)) {
                 String spec = Js.string(specs.get(name));
+                if (release.prefersTheEntryOfACatalogSpecifier()) {
+                    Catalogs.Resolution resolution = Catalogs.resolveFromCatalog(catalogs, name, spec, release);
+                    if ("misconfiguration".equals(resolution.getType())) {
+                        continue;
+                    }
+                    if ("found".equals(resolution.getType()) && resolution.getSpecifier() != null) {
+                        spec = resolution.getSpecifier();
+                    }
+                }
                 String selector = Verification.versionSelectorType(spec, release);
                 if (selector == null) {
                     continue;
@@ -133,7 +143,7 @@ final class PreferredVersions {
                                                          PnpmRelease release) {
         Map<String, Set<String>> uniqueNameVersions = new LinkedHashMap<>();
         for (Map.Entry<String, PackageSnapshot> entry : snapshots.entrySet()) {
-            DepPath.DependencyPath pkgInfo = DepPath.parse(entry.getKey());
+            DepPath.DependencyPath pkgInfo = DepPath.parse(entry.getKey(), release);
             String name = Js.string(pkgInfo.getName() == null ? Js.UNDEFINED : pkgInfo.getName());
             // a lock package named after a member of Object.prototype ({@code constructor}) finds that member in
             // uniqueNameVersions before 11.10.0, which seeds it without a prototype

@@ -1,0 +1,7 @@
+packages:
+  - project1
+  - project2
+autoInstallPeers: true
+overrides:
+  "@pnpm.e2e/peer-a": 1.0.0
+  "@pnpm.e2e/abc-optional-peers>@pnpm.e2e/peer-c": "-"
