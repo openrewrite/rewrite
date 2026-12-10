@@ -5047,18 +5047,22 @@ class ChangeTypeTest implements RewriteTest {
           spec -> spec.recipe(new ChangeType("com.acme.model.Owner", "com.acme.domain.PetOwner", null)),
           xml(
             """
-              <%@ tag body-content="empty" import="com.acme.model.Owner" %>
-              <%@ attribute name="owner" required="true" type="com.acme.model.Owner" %>
-              <%@ variable name-given="current" variable-class="com.acme.model.Owner" %>
-              <span>${owner.lastName}</span>
+              <jsp:root xmlns:jsp="http://java.sun.com/JSP/Page" version="2.0">
+                <jsp:directive.tag body-content="empty" import="com.acme.model.Owner"/>
+                <jsp:directive.attribute name="owner" required="true" type="com.acme.model.Owner"/>
+                <jsp:directive.variable name-given="current" variable-class="com.acme.model.Owner"/>
+                <span>${owner.lastName}</span>
+              </jsp:root>
               """,
             """
-              <%@ tag body-content="empty" import="com.acme.domain.PetOwner" %>
-              <%@ attribute name="owner" required="true" type="com.acme.domain.PetOwner" %>
-              <%@ variable name-given="current" variable-class="com.acme.domain.PetOwner" %>
-              <span>${owner.lastName}</span>
+              <jsp:root xmlns:jsp="http://java.sun.com/JSP/Page" version="2.0">
+                <jsp:directive.tag body-content="empty" import="com.acme.domain.PetOwner"/>
+                <jsp:directive.attribute name="owner" required="true" type="com.acme.domain.PetOwner"/>
+                <jsp:directive.variable name-given="current" variable-class="com.acme.domain.PetOwner"/>
+                <span>${owner.lastName}</span>
+              </jsp:root>
               """,
-            spec -> spec.path("WEB-INF/tags/owner.tag")
+            spec -> spec.path("WEB-INF/tags/owner.tagx")
           )
         );
     }

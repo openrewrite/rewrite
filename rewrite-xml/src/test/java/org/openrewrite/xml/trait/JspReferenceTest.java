@@ -83,14 +83,16 @@ class JspReferenceTest implements RewriteTest {
     void tagFileDirectives() {
         rewriteRun(xml(
           """
-            <%@ tag body-content="empty" import="com.acme.model.*" %>
-            <%@ attribute name="owner" required="true" type="com.acme.model.Owner" %>
-            <%@ attribute name="label" deferredValueType="java.lang.String" %>
-            <%@ attribute name="action" deferredMethodSignature="void act(com.acme.Event)" %>
-            <%@ variable name-given="current" variable-class="com.acme.model.Pet" %>
-            <span>${owner.lastName}</span>
+            <jsp:root xmlns:jsp="http://java.sun.com/JSP/Page" version="2.0">
+              <jsp:directive.tag body-content="empty" import="com.acme.model.*"/>
+              <jsp:directive.attribute name="owner" required="true" type="com.acme.model.Owner"/>
+              <jsp:directive.attribute name="label" deferredValueType="java.lang.String"/>
+              <jsp:directive.attribute name="action" deferredMethodSignature="void act(com.acme.Event)"/>
+              <jsp:directive.variable name-given="current" variable-class="com.acme.model.Pet"/>
+              <span>${owner.lastName}</span>
+            </jsp:root>
             """,
-          spec -> spec.path("WEB-INF/tags/owner.tag").beforeRecipe(doc -> assertThat(doc.getReferences().getReferences())
+          spec -> spec.path("WEB-INF/tags/owner.tagx").beforeRecipe(doc -> assertThat(doc.getReferences().getReferences())
             .extracting(Reference::getKind, Reference::getValue)
             .containsExactlyInAnyOrder(
               tuple(Reference.Kind.PACKAGE, "com.acme.model"),
@@ -191,6 +193,14 @@ class JspReferenceTest implements RewriteTest {
               <tag><tag-class>com.acme.web.tags.PriceTag</tag-class></tag>
               """,
             spec -> spec.path("config.xml").beforeRecipe(doc ->
+              assertThat(doc.getReferences().getReferences()).isEmpty())
+          ),
+          xml(
+            """
+              <%@ attribute name="owner" type="com.acme.model.Owner" %>
+              <span>${owner.lastName}</span>
+              """,
+            spec -> spec.path("WEB-INF/tags/owner.tag").beforeRecipe(doc ->
               assertThat(doc.getReferences().getReferences()).isEmpty())
           )
         );
