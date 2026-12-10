@@ -30,9 +30,9 @@ import java.util.regex.Pattern;
 /// [XmlParserVisitor] can parse HTML without a second grammar. The strict [XMLLexer] remains in use for
 /// everything else. It differs from it in that it:
 ///
-/// - reads the content of `<script>` and `<style>` as text, since a `<` or `&` in it does not begin markup, and
-///   that of `<textarea>` and `<title>` likewise apart from character references, JSP tags and scriptlets
-///   included;
+/// - reads the content of `<script>`, `<style>`, `<textarea>` and `<title>` in the grammar's `RAW_TEXT` mode, as
+///   text up to the element's end tag, JSP tags and scriptlets included; this class answers that mode's
+///   predicates: which `<` ends the text, and which `&` begins a character reference in `<textarea>` and `<title>`;
 /// - reads `<` and `&` that cannot begin a tag or an entity as text;
 /// - reads `<` in a quoted attribute value, and unquoted attribute values;
 /// - reads any name that does not contain whitespace or one of `"'>/=` as an attribute name, which covers
@@ -280,10 +280,10 @@ public class HtmlXmlLexer extends XMLLexer {
             pendingStartName = token.getText();
         } else if (type == CLOSE && inStartTag) {
             String lower = pendingStartName.toLowerCase();
-            if (rawTextElement == null &&
-                (RAW_TEXT_ELEMENTS.contains(lower) || ESCAPABLE_RAW_TEXT_ELEMENTS.contains(lower))) {
+            if (RAW_TEXT_ELEMENTS.contains(lower) || ESCAPABLE_RAW_TEXT_ELEMENTS.contains(lower)) {
                 rawTextElement = pendingStartName;
                 escapableRawText = ESCAPABLE_RAW_TEXT_ELEMENTS.contains(lower);
+                pushMode(RAW_TEXT);
             }
             inStartTag = false;
         } else if (type == SLASH_CLOSE || type == SLASH || type == OPEN) {
@@ -295,12 +295,6 @@ public class HtmlXmlLexer extends XMLLexer {
 
     private @Nullable Token scanHtml() {
         if (_mode == DEFAULT_MODE) {
-            if (rawTextElement != null) {
-                Token rawText = rawText(rawTextElement);
-                if (rawText != null) {
-                    return rawText;
-                }
-            }
             return strayMarkup();
         } else if (_mode == INSIDE && inStartTag) {
             return insideStartTag();
@@ -308,40 +302,33 @@ public class HtmlXmlLexer extends XMLLexer {
         return null;
     }
 
-    /// Text of an element such as `<script>` up to its end tag, which is read by the XML lexer, as is a character
-    /// reference in an element such as `<title>`. The text resumes after it.
-    private @Nullable Token rawText(String element) {
-        int length = 0;
-        while (_input.LA(length + 1) != Token.EOF && !endsRawText(element, length + 1)) {
-            length++;
-        }
-        if (_input.LA(length + 1) == Token.EOF || isEndTagAt(element, length + 1)) {
-            rawTextElement = null;
-        }
-        return length == 0 ? null : textToken(length);
-    }
-
-    private boolean endsRawText(String element, int offset) {
-        return isEndTagAt(element, offset) || escapableRawText && _input.LA(offset) == '&' && isReferenceAt(offset);
-    }
-
-    private boolean isReferenceAt(int offset) {
-        int start = _input.index() + offset - 1;
-        String ahead = _input.getText(Interval.of(start, Math.min(_input.size() - 1, start + 81)));
-        return ENTITY_OR_CHAR_REF.matcher(ahead).lookingAt();
-    }
-
-    private boolean isEndTagAt(String element, int offset) {
-        if (_input.LA(offset) != '<' || _input.LA(offset + 1) != '/') {
+    @Override
+    protected boolean atRawTextEndTag() {
+        if (rawTextElement == null || _input.LA(1) != '/') {
             return false;
         }
-        for (int i = 0; i < element.length(); i++) {
-            if (Character.toLowerCase(_input.LA(offset + 2 + i)) != Character.toLowerCase(element.charAt(i))) {
+        for (int i = 0; i < rawTextElement.length(); i++) {
+            if (Character.toLowerCase(_input.LA(2 + i)) != Character.toLowerCase(rawTextElement.charAt(i))) {
                 return false;
             }
         }
-        int after = _input.LA(offset + 2 + element.length());
+        int after = _input.LA(2 + rawTextElement.length());
         return after == Token.EOF || after == '>' || after == '/' || isWhitespace(after);
+    }
+
+    @Override
+    protected boolean atRawTextReference() {
+        return escapableRawText && ENTITY_OR_CHAR_REF.matcher(fromAmpersand()).lookingAt();
+    }
+
+    @Override
+    protected boolean inEscapableRawText() {
+        return escapableRawText;
+    }
+
+    private String fromAmpersand() {
+        int start = _input.index() - 1;
+        return _input.getText(Interval.of(start, Math.min(_input.size() - 1, start + 81)));
     }
 
     /// A `<` that does not begin a tag, comment, or the like, or an `&` that does not begin an entity,

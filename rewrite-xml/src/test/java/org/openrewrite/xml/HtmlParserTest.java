@@ -146,7 +146,7 @@ class HtmlParserTest implements RewriteTest {
     }
 
     @Test
-    void lessThanInInlineScript() {
+    void scriptContentIsRawTextUpToItsEndTag() {
         rewriteRun(
           html(
             """
@@ -159,7 +159,17 @@ class HtmlParserTest implements RewriteTest {
                 <style>a > b { color: red }</style>
               </head>
               </html>
-              """
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                List<Xml.Tag> head = doc.getRoot().getChildren().get(0).getChildren();
+                assertThat(head).extracting(Xml.Tag::getName).containsExactly("script", "script", "style");
+                assertThat(head).allSatisfy(element -> assertThat(element.getContent()).singleElement()
+                  .isInstanceOf(Xml.CharData.class));
+                assertThat(head).extracting(t -> ((Xml.CharData) t.getContent().get(0)).getText()).containsExactly(
+                  "if (a < b && c) { x = \"</p>\"; }",
+                  "for (var i = 0; i < 10; i++) { if (i < 5 && i > 2) go(); }",
+                  "a > b { color: red }");
+            })
           )
         );
     }
@@ -379,6 +389,27 @@ class HtmlParserTest implements RewriteTest {
                 assertThat(table.getChildren().get(1).getChildren()).extracting(Xml.Tag::getName).containsExactly("col");
                 assertThat(table.getChildren().get(2).getChildren().get(0).getChildren())
                   .extracting(Xml.Tag::getName).containsExactly("td");
+            })
+          )
+        );
+    }
+
+    @Test
+    void scriptHoldsOneRunOfTextWhateverMarkupItSpells() {
+        rewriteRun(
+          html(
+            """
+              <html><head><script>
+                document.write("<b>bold</b><!-- note --><![CDATA[x]]>");
+                if (a <b) { x = "</p></style>"; }
+              </script></head></html>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                Xml.Tag script = doc.getRoot().getChildren().get(0).getChildren().get(0);
+                assertThat(script.getContent()).singleElement()
+                  .isInstanceOfSatisfying(Xml.CharData.class, text -> assertThat(text.getText()).isEqualTo(
+                    "document.write(\"<b>bold</b><!-- note --><![CDATA[x]]>\");\n" +
+                    "  if (a <b) { x = \"</p></style>\"; }"));
             })
           )
         );
