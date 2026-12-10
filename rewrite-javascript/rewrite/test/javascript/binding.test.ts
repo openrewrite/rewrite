@@ -2342,76 +2342,89 @@ describe("maybeRebind", () => {
         const named: (string | undefined)[] = [];
         spec.recipe = fromVisitor(new class extends JavaScriptVisitor<any> {
             override async visitJsCompilationUnit(cu: JS.CompilationUnit, p: any): Promise<J | undefined> {
-                maybeRebind(this, {from: {module: "events"}, to: {module: "node:stream"}});
+                maybeRebind(this, {from: {module: "pkg"}, to: {module: "other"}});
                 return super.visitJsCompilationUnit(cu, p);
             }
         });
         await withDir(async (repo) => {
+            for (const name of ["pkg", "other"]) {
+                installPackage(repo.path, name, {
+                    "package.json": `{"name": "${name}", "version": "1.0.0", "types": "index.d.ts"}`,
+                    "index.d.ts": `export default function f(): void;`
+                });
+            }
             await spec.rewriteRun(npm(repo.path, {
                 //language=typescript
                 ...typescript(
                     `
-                    import ev from 'events';
+                    import ev from 'pkg';
 
-                    const e = new ev();
+                    ev();
                     `,
                     `
-                    import ev from 'node:stream';
+                    import ev from 'other';
 
-                    const e = new ev();
+                    ev();
                     `),
                 afterRecipe: async (cu: any) => {
                     await new class extends JavaScriptVisitor<any> {
-                        override async visitNewClass(nc: J.NewClass, p: any): Promise<J | undefined> {
-                            const d = nc.constructorType?.declaringType;
+                        override async visitMethodInvocation(m: J.MethodInvocation, p: any): Promise<J | undefined> {
+                            const d = m.methodType?.declaringType;
                             named.push(d && Type.isFullyQualified(d) ? Type.FullyQualified.getFullyQualifiedName(d as any) : undefined);
-                            return super.visitNewClass(nc, p);
+                            return super.visitMethodInvocation(m, p);
                         }
                     }().visit(cu, undefined);
                 }
-            } as any, packageJson(`{"name":"t","dependencies":{"@types/node":"^20.0.0"}}`)));
+            } as any, packageJson(`{"name":"t"}`)));
         }, {unsafeCleanup: true});
-        expect(named).toEqual(["stream"]);
+        expect(named).toEqual(["other"]);
     }, 30000);
 
     test("a constructed reference's attribution moves with the binding", async () => {
         const spec = new RecipeSpec();
-        const declaring: (string | undefined)[] = [];
+        const constructors: (string | undefined)[] = [];
         spec.recipe = fromVisitor(new class extends JavaScriptVisitor<any> {
             override async visitJsCompilationUnit(cu: JS.CompilationUnit, p: any): Promise<J | undefined> {
                 maybeRebind(this, {
-                    from: {module: "events", member: "EventEmitter"},
-                    to: {module: "node:stream", member: "Stream"}
+                    from: {module: "pkg", member: "K"},
+                    to: {module: "other", member: "L"}
                 });
                 return super.visitJsCompilationUnit(cu, p);
             }
         });
         await withDir(async (repo) => {
+            installPackage(repo.path, "pkg", {
+                "package.json": `{"name": "pkg", "version": "1.0.0", "types": "index.d.ts"}`,
+                "index.d.ts": `export declare class K {}`
+            });
+            installPackage(repo.path, "other", {
+                "package.json": `{"name": "other", "version": "1.0.0", "types": "index.d.ts"}`,
+                "index.d.ts": `export declare class L {}`
+            });
             await spec.rewriteRun(npm(repo.path, {
                 //language=typescript
                 ...typescript(
                     `
-                    import { EventEmitter } from 'events';
+                    import { K } from 'pkg';
 
-                    const e = new EventEmitter();
+                    const e = new K();
                     `,
                     `
-                    import { Stream } from 'node:stream';
+                    import { L } from 'other';
 
-                    const e = new Stream();
+                    const e = new L();
                     `),
                 afterRecipe: async (cu: any) => {
                     await new class extends JavaScriptVisitor<any> {
                         override async visitNewClass(nc: J.NewClass, p: any): Promise<J | undefined> {
-                            const d = nc.constructorType?.declaringType;
-                            declaring.push(d && Type.isFullyQualified(d) ? Type.FullyQualified.getFullyQualifiedName(d as any) : undefined);
+                            constructors.push(nc.constructorType && Type.signature(nc.constructorType));
                             return super.visitNewClass(nc, p);
                         }
                     }().visit(cu, undefined);
                 }
-            } as any, packageJson(`{"name":"t","dependencies":{"lodash":"^4.17.21","lodash-es":"^4.17.21","@types/lodash":"^4.14.202","@types/lodash-es":"^4.17.12","@types/node":"^20.0.0"}}`)));
+            } as any, packageJson(`{"name":"t"}`)));
         }, {unsafeCleanup: true});
-        expect(declaring).toEqual(["stream"]);
+        expect(constructors).toEqual(["other.L{name=<constructor>,return=other.L,parameters=[]}"]);
     });
 
     test("an optionally called reference's attribution moves with the binding", async () => {
@@ -2536,7 +2549,7 @@ describe("maybeRebind", () => {
         // `request` was imported beside the moved members and stayed.
         expect(rebound).toEqual(expect.arrayContaining([
             "post() @acme/common.HttpClient{name=post,return=String,parameters=[String, @acme/common.HttpHeaders]}",
-            "new @acme/common/http{name=HttpHeaders,return=@acme/common.HttpHeaders,parameters=[]}",
+            "new @acme/common.HttpHeaders{name=<constructor>,return=@acme/common.HttpHeaders,parameters=[]}",
             "request() legacy-http{name=request,return=String,parameters=[String]}"
         ]));
     }, 60000);
@@ -3796,8 +3809,8 @@ describe("maybeRebind and the member's other spellings", () => {
                         `
                             import {L} from 'other';
                             import * as h from 'pkg';
-                            /*~~(other#L)~~>*/new L();
-                            /*~~(pkg#K)~~>*/new h.K();
+                            /*~~(other.L#<constructor>)~~>*/new L();
+                            /*~~(pkg.K#<constructor>)~~>*/new h.K();
                         `
                     ),
                     packageJson(`{"name": "t"}`)

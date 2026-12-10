@@ -313,9 +313,9 @@ export is the module only with `export =`, and `NS.Old` where the file reassigns
 Moving an ES import renames every type in the file that names what moved, following each type's
 signature but not a class's members. So does a move that only renames spellings (`NS.Old` → `NS.New`),
 where it renamed one. An AMD dependency swap rewrites no attribution. Names follow
-the type mapper. A class takes the name of its package (`@acme/common.HttpClient`), and a
-function, constant or constructor is declared on the specifier (`@acme/common/http`). A sibling
-declared beside a moved member keeps the old name.
+the type mapper. A class takes the name of its package (`@acme/common.HttpClient`), and so does
+its constructor, which the class declares. A function or constant is declared on the specifier
+(`@acme/common/http`). A sibling declared beside a moved member keeps the old name.
 
 The rewrite renames, it does not re-resolve. A moved member keeps its old declaration's parameter,
 return and member types under the new names, which is wrong where the target's API differs.

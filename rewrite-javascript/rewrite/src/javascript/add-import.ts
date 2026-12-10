@@ -3272,7 +3272,7 @@ class MovedTypes extends TypeVisitor<undefined> {
 
     /**
      * Whether `name` is the moved member as the module object `owner` declares it. That covers a
-     * function, a constant and a moved class's constructor. A sibling declared beside it is not one.
+     * function and a constant. A sibling declared beside it is not one.
      */
     private isMovedMember(name: string, owner: Type | undefined): boolean {
         return this.fromMember !== undefined && name === this.fromMember && owner !== undefined &&
