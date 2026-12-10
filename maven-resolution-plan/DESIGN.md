@@ -1,5 +1,7 @@
 # Canonical design: rewrite-maven resolution on real Maven APIs
 
+> This plan may change. See [README.md](README.md) for the decisions of 2026-12-10 that replace parts of it.
+
 2026-07-07. **This document supersedes** `design/design-full-delegation.md` and
 `design/design-incremental-strangler.md` (retained for the record). It merges the two, applies
 every finding from both adversarial critiques (`design/critique-*.md`), the four spike results

@@ -1,5 +1,11 @@
 # Replacing rewrite-maven's custom resolution with Maven APIs
 
+> **This plan may change.** Decisions made on 2026-12-10 replace parts of it:
+> - There is no `rewrite-maven-engine` module. The code lives in `rewrite-maven`.
+> - The Maven Resolver and model-builder jars are loaded in their own classloader instead of being shaded.
+> - The legacy resolution path, the selector between paths and the shadow-mode comparison are removed when this merges.
+> - Names describe the Maven concept they implement, without words such as "engine".
+
 Synthesized plan, 2026-07-07. Produced from seven parallel deep-reads of rewrite-maven,
 apache/maven-resolver (2.0.21-SNAPSHOT master), apache/maven 3.9.x, and apache/maven 4 master
 (as of 2026-07-07), followed by two independently-authored designs and adversarial critiques of
