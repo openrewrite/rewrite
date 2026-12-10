@@ -141,10 +141,10 @@ public sealed class ProcessingInstruction : Xml, Content, Misc
     public string Prefix { get; }
     public Markers Markers { get; }
     public string Name { get; }
-    public CharData ProcessingInstructions { get; }
+    public CharData? ProcessingInstructions { get; }
     public string BeforeTagDelimiterPrefix { get; }
 
-    public ProcessingInstruction(Guid id, string prefix, Markers markers, string name, CharData processingInstructions, string beforeTagDelimiterPrefix)
+    public ProcessingInstruction(Guid id, string prefix, Markers markers, string name, CharData? processingInstructions, string beforeTagDelimiterPrefix)
     {
         Id = id;
         Prefix = prefix;
@@ -158,7 +158,7 @@ public sealed class ProcessingInstruction : Xml, Content, Misc
     public ProcessingInstruction WithPrefix(string prefix) => prefix == Prefix ? this : new ProcessingInstruction(Id, prefix, Markers, Name, ProcessingInstructions, BeforeTagDelimiterPrefix);
     public ProcessingInstruction WithMarkers(Markers markers) => ReferenceEquals(markers, Markers) ? this : new ProcessingInstruction(Id, Prefix, markers, Name, ProcessingInstructions, BeforeTagDelimiterPrefix);
     public ProcessingInstruction WithName(string name) => name == Name ? this : new ProcessingInstruction(Id, Prefix, Markers, name, ProcessingInstructions, BeforeTagDelimiterPrefix);
-    public ProcessingInstruction WithProcessingInstructions(CharData processingInstructions) => ReferenceEquals(processingInstructions, ProcessingInstructions) ? this : new ProcessingInstruction(Id, Prefix, Markers, Name, processingInstructions, BeforeTagDelimiterPrefix);
+    public ProcessingInstruction WithProcessingInstructions(CharData? processingInstructions) => ReferenceEquals(processingInstructions, ProcessingInstructions) ? this : new ProcessingInstruction(Id, Prefix, Markers, Name, processingInstructions, BeforeTagDelimiterPrefix);
     public ProcessingInstruction WithBeforeTagDelimiterPrefix(string beforeTagDelimiterPrefix) => beforeTagDelimiterPrefix == BeforeTagDelimiterPrefix ? this : new ProcessingInstruction(Id, Prefix, Markers, Name, ProcessingInstructions, beforeTagDelimiterPrefix);
 }
 
