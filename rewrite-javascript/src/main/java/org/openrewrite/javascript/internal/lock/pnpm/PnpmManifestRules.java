@@ -233,6 +233,38 @@ public final class PnpmManifestRules implements ManifestRules {
         return new Saved(saved.getBareSpecifier(), saved.getCatalogName());
     }
 
+    /**
+     * An optional dependency that ignoredOptionalDependencies names, which the install after the add leaves out: from
+     * 11.28.0 pnpm add skips it ({@link PnpmRelease#skipsAnAddTheReadPackageHooksRemove}); before, it writes it into
+     * package.json and the lock both, which an install over the edited manifest does not.
+     */
+    @Override
+    public @Nullable String declinedAdd(String alias, String field, @Nullable Map<String, @Nullable Object> workspace,
+                                        @Nullable String release) {
+        Object ignored = workspace == null ? null : workspace.get("ignoredOptionalDependencies");
+        if (!"optionalDependencies".equals(field) || !(ignored instanceof List) || ((List<?>) ignored).isEmpty()) {
+            return null;
+        }
+        List<String> patterns = new ArrayList<>();
+        for (Object pattern : (List<?>) ignored) {
+            patterns.add(EcmaScript.string(pattern));
+        }
+        if (!Matcher.createMatcher(patterns).test(alias)) {
+            return null;
+        }
+        boolean skips;
+        try {
+            skips = release != null && !release.isEmpty() && PnpmReleases.isProven(release) &&
+                    PnpmReleases.installs(release).skipsAnAddTheReadPackageHooksRemove();
+        } catch (CannotKnow e) {
+            skips = false;
+        }
+        return skips ? "pnpm skips \"" + alias + "\": a package extension, readPackage hook, or override removes it " +
+                       "from the manifest, so it cannot be declared" :
+                "pnpm add writes " + alias + " into the lock, which ignoredOptionalDependencies leaves out of an " +
+                "install over the edited manifest";
+    }
+
     @Override
     public List<String> sortedOnAdd(String field) {
         return DEPENDENCY_FIELDS;

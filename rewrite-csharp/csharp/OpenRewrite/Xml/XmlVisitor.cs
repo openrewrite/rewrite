@@ -82,7 +82,7 @@ public class XmlVisitor<P> : TreeVisitor<Xml, P>
 
     public virtual Xml VisitProcessingInstruction(ProcessingInstruction pi, P p)
     {
-        return pi.WithProcessingInstructions((CharData)VisitNonNull(pi.ProcessingInstructions, p));
+        return pi.WithProcessingInstructions((CharData?)Visit(pi.ProcessingInstructions, p));
     }
 
     public virtual Xml VisitTag(Tag tag, P p)

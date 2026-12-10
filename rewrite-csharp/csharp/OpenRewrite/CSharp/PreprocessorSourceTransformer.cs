@@ -293,7 +293,148 @@ public static class PreprocessorSourceTransformer
             }
         }
 
+        AddUntakenBranchPermutations(source, directives, directiveLineToIndex, seen, result);
+
         return result;
+    }
+
+    /// <summary>
+    /// Adds a permutation for each branch with code that no permutation takes, as its code would otherwise be
+    /// lost. Some branches no set of symbols selects, as the <c>#else</c> of an <c>#if NET</c> nested in another
+    /// <c>#if NET</c>, and the targeted sets miss others, as a branch nested in an <c>#elif</c>. The permutation
+    /// defines the symbols that the conditions on the way to the branch need, and inverts each of those
+    /// conditions that still evaluates the wrong way, so that it takes the branch whatever the conditions say.
+    /// </summary>
+    private static void AddUntakenBranchPermutations(
+        string source, List<DirectiveLine> directives,
+        Dictionary<int, int>? directiveLineToIndex,
+        Dictionary<string, int> seen,
+        List<(string CleanSource, HashSet<string> DefinedSymbols)> result)
+    {
+        var sourceLines = SplitLines(source);
+        var directiveLineNumbers = directives.Select(d => d.LineNumber).ToHashSet();
+        var permutationLines = result.Select(p => SplitLines(p.CleanSource)).ToList();
+
+        for (int d = 0; d < directives.Count; d++)
+        {
+            if (directives[d].Kind == PreprocessorDirectiveKind.Endif)
+                continue;
+
+            int sectionStart = directives[d].LineNumber + 1;
+            int sectionEnd = FindNextDirectiveLineInGroup(directives, d);
+            bool hasCode = false;
+            for (int i = sectionStart; i < sectionEnd && i < sourceLines.Length; i++)
+            {
+                if (!directiveLineNumbers.Contains(i) && sourceLines[i].Trim().Length > 0)
+                {
+                    hasCode = true;
+                    break;
+                }
+            }
+            if (!hasCode || permutationLines.Any(lines => SectionHasContent(lines, sectionStart, sectionEnd)))
+                continue;
+
+            // The outcome each condition on the way to the branch needs: in each group on the way, the branches
+            // before the one on the way are not taken, and that one is
+            var outcomes = new List<(DirectiveLine Directive, bool Holds)>();
+            foreach (var branch in BranchesEnclosing(directives, d))
+            {
+                foreach (var earlier in directives.Where(e => e.GroupId == branch.GroupId &&
+                                                              e.LineNumber < branch.LineNumber))
+                    outcomes.Add((earlier, false));
+                if (branch.Kind != PreprocessorDirectiveKind.Else)
+                    outcomes.Add((branch, true));
+            }
+
+            // Defined are the symbols that a condition that must hold names, and that one that must fail negates,
+            // but not those that a condition that must hold negates, or that only one that must fail names
+            var namedToHold = new HashSet<string>();
+            var negatedToHold = new HashSet<string>();
+            var namedToFail = new HashSet<string>();
+            var negatedToFail = new HashSet<string>();
+            foreach (var (directive, holds) in outcomes)
+            {
+                ExtractConditionRequirements(StripLineComment(ExtractConditionFromDirectiveText(directive.Text)),
+                    holds ? namedToHold : namedToFail, holds ? negatedToHold : negatedToFail);
+            }
+            var defined = new HashSet<string>(namedToHold.Union(negatedToFail));
+            defined.ExceptWith(negatedToHold);
+            defined.ExceptWith(namedToFail.Except(namedToHold));
+
+            var inverted = new HashSet<int>();
+            foreach (var (directive, holds) in outcomes)
+            {
+                var condition = StripLineComment(ExtractConditionFromDirectiveText(directive.Text));
+                if (EvaluateCondition(condition, defined) != holds)
+                    inverted.Add(directive.LineNumber);
+            }
+
+            var clean = Transform(source, defined, directiveLineToIndex, inverted, ignoreFileDefines: true);
+            if (seen.ContainsKey(clean))
+                continue;
+            seen[clean] = result.Count;
+            result.Add((clean, defined));
+            permutationLines.Add(SplitLines(clean));
+        }
+    }
+
+    /// <summary>
+    /// The branch directive of each group that encloses <c>directives[index]</c>, outermost first, and that
+    /// directive itself last.
+    /// </summary>
+    private static List<DirectiveLine> BranchesEnclosing(List<DirectiveLine> directives, int index)
+    {
+        var open = new Stack<DirectiveLine>();
+        for (int i = 0; i < index; i++)
+        {
+            var directive = directives[i];
+            switch (directive.Kind)
+            {
+                case PreprocessorDirectiveKind.If:
+                    open.Push(directive);
+                    break;
+                case PreprocessorDirectiveKind.Elif:
+                case PreprocessorDirectiveKind.Else:
+                    if (open.Count > 0)
+                        open.Pop();
+                    open.Push(directive);
+                    break;
+                case PreprocessorDirectiveKind.Endif:
+                    if (open.Count > 0)
+                        open.Pop();
+                    break;
+            }
+        }
+
+        // a branch directive closes the one of its group before it
+        if (directives[index].Kind != PreprocessorDirectiveKind.If && open.Count > 0)
+            open.Pop();
+        var branches = open.Reverse().ToList();
+        branches.Add(directives[index]);
+        return branches;
+    }
+
+    /// <summary>
+    /// Puts first the permutation the build compiles: the one its preprocessor symbols select, honoring the
+    /// file's own <c>#define</c> and <c>#undef</c> as the compiler does. It is added when no permutation has its
+    /// source, defining the build's symbols that the file tests. The first permutation is the one a semantic
+    /// model attributes, and the one a reader of the first branch sees.
+    /// </summary>
+    public static void PutBuildPermutationFirst(string source, IEnumerable<string> buildSymbols,
+        HashSet<string> fileSymbols, Dictionary<int, int>? directiveLineToIndex,
+        List<(string CleanSource, HashSet<string> DefinedSymbols)> permutations)
+    {
+        var defined = new HashSet<string>(buildSymbols);
+        var clean = Transform(source, defined, directiveLineToIndex);
+        var index = permutations.FindIndex(p => p.CleanSource == clean);
+        if (index == 0)
+            return;
+        var build = index > 0
+            ? permutations[index]
+            : (clean, new HashSet<string>(defined.Where(fileSymbols.Contains)));
+        if (index > 0)
+            permutations.RemoveAt(index);
+        permutations.Insert(0, build);
     }
 
     /// <summary>

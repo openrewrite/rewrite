@@ -160,6 +160,24 @@ class ResolveDependenciesTest {
           .containsExactly(entry("name", "foo"), entry("version", "0.0.0"));
     }
 
+    /**
+     * getManifestFromResponse.test.ts of 11.28.0 (pnpm/pnpm#15535): no version is synthesized, nor a locked 0.0.0
+     * taken, the resolution stamping 0.0.0 after the readPackage hooks.
+     */
+    @Test
+    void noVersionIsSynthesizedFrom11280() {
+        PnpmRelease release = PnpmRelease.of("11.28.0");
+        assertThat(ResolveDependencies.getManifestFromResponse(response(null),
+          new WantedDependency("foo", "foo@^1.0.0", false, false), null, release))
+          .containsExactly(entry("name", "foo"));
+        assertThat(ResolveDependencies.getManifestFromResponse(response(null),
+          new WantedDependency("foo", "foo", false, false), currentPkg("foo", "0.0.0"), release))
+          .containsExactly(entry("name", "foo"));
+        assertThat(ResolveDependencies.getManifestFromResponse(response(null),
+          new WantedDependency("foo", "foo", false, false), currentPkg("foo", "0.0.0"), PnpmRelease.of("11.27.1")))
+          .containsExactly(entry("name", "foo"), entry("version", "0.0.0"));
+    }
+
     private static Map<String, @Nullable Object> manifest(@Nullable String name, String... peers) {
         Map<String, @Nullable Object> peerDependencies = new LinkedHashMap<>();
         for (int i = 0; i < peers.length; i += 2) {

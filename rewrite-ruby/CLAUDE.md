@@ -48,6 +48,16 @@ case the source is read at a node offset rather than guessed:
   the name it follows, so a `(` opening the next line is a grouped expression.
 - **Operators and index calls.** `a.+(b)` and `x&.[](i)` are ordinary calls that share
   a node with `a + b` and `x[i]`; what the source writes after the receiver decides.
+  The same distinction applies to `x.[]=(i, value)` versus `x[i] = value`. A bracket
+  call with a block is a `J.MethodInvocation` marked `BracketCall`, with an actual
+  `Rb.Block` or `Rb.BlockArgument` child; plain indexing remains `J.ArrayAccess`.
+  A recipe renaming `[]` prints an ordinary method call instead of hiding the new name.
+- **Keyword operands keep their parentheses.** Prism models no node for the parentheses
+  of `not(value)` or `defined?(value)`, so they are read from the source into a
+  `J.Parentheses` operand. `not (value)` and the statement sequence in `defined? (x; y)`
+  already have a `ParenthesesNode` of their own.
+- **Optional rescue `then`** is an `ExplicitThen` marker on the body block, whose
+  prefix holds the space before the keyword.
 - **The `=` of an endless method**, found by peeking past the parameter list.
 - **The `begin` keyword.** The implicit begin of a `def`, block or class body spans the
   whole construct, so only a node starting at the cursor has a `begin` of its own.
@@ -80,8 +90,9 @@ the block prefix is the space before the `=`, the statement prefix the space aft
 
 **A nested destructuring target is `J.Parentheses` around a bracket-less `Rb.Array`**,
 which is the same shape as the top-level target list of `Rb.MultipleAssignment`. `for`
-loops instead spread their targets across the names of one `J.VariableDeclarations`,
-which is what `J.ForEachLoop.Control` can hold.
+loops keep plain identifier targets such as `for a, b` in one `J.VariableDeclarations`;
+only splat, nested and non-identifier targets use the multiple-assignment target tree
+inside an `Rb.ExpressionStatement`. Both fit the statement slot of `J.ForEachLoop.Control`.
 
 **A pattern is an expression, and its decorations are types rather than markers.**
 `in Integer => n` is `Rb.PatternBinding` (not `Rb.RightwardAssignment`, which spells the
@@ -91,7 +102,7 @@ same token with the operands the other way round), `in a | b` is
 since Prism models no node for those parentheses. A guard is `Rb.PatternGuard` standing in
 the `J.Case` expression container, because `J.Case` has no guard slot; it carries the
 existing `Unless` marker for `in [x] unless c`. `Rb.Unary.getType()` is
-operator-dependent: `defined?` is always boolean, a pin is whatever it pins.
+operator-dependent: `defined?` is String | nil (a `JavaType.MultiCatch`), while a pin is whatever it pins.
 
 **An implicit block parameter writes nothing, so it holds nothing.** A block or lambda
 using `_1`/`_2` or `it` gets a Prism parameters node spanning the whole block; `Rb.Block`
@@ -110,6 +121,9 @@ and `module ::TopLevel` is one with an empty left operand. `J.ClassDeclaration.n
 `J.Identifier` upstream and cannot hold that, so `class Api::V1::Photos` keeps the whole
 dotted name in one identifier — losing segments is the thing to avoid, and the asymmetry is
 the price of not forking `J.ClassDeclaration`.
+An expression namespace (`class klass::Inner`) and a non-identifier rescue target
+(`rescue => obj.err`) stay text in their identifier, so a scope utility cannot see the
+expression inside.
 
 **Both printers restore the other's cursor.** `RubyPrinter` and its inner
 `RubyJavaPrinter` hand each other the cursor to print a subtree; whoever hands it over

@@ -18,6 +18,7 @@ package org.openrewrite.scala.tree;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.test.RewriteTest;
 
 import java.util.concurrent.atomic.AtomicReference;
@@ -165,6 +166,25 @@ class LiteralTest implements RewriteTest {
 
           scala("val s = \"\\uD83D\\uDE00\\uDE00\"", spec -> spec.afterRecipe(cu ->
             assertThat(firstLiteral(cu).getValue()).isEqualTo("\uD83D\uDE00\\uDE00")))
+        );
+    }
+
+    @Test
+    void hexIntLiteralAboveIntMaxIsANegativeInt() {
+        rewriteRun(
+          scala("val m = 0xFF000000", spec -> spec.afterRecipe(cu -> {
+              J.Literal literal = firstLiteral(cu);
+              assertThat(literal.getValue()).isEqualTo(0xFF000000);
+              assertThat(literal.getType()).isEqualTo(JavaType.Primitive.Int);
+          }))
+        );
+    }
+
+    @Test
+    void negativeHexLiteral() {
+        rewriteRun(
+          scala("val m = -0x1", spec -> spec.afterRecipe(cu ->
+            assertThat(firstLiteral(cu).getValue()).isEqualTo(-1)))
         );
     }
 

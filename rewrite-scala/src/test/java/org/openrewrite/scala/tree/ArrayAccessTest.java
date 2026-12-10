@@ -191,7 +191,7 @@ class ArrayAccessTest implements RewriteTest {
                 @Override
                 public J.CompilationUnit visitCompilationUnit(J.CompilationUnit cu, ExecutionContext ctx) {
                     System.out.println("=== AST Debug Output ===");
-                    System.out.println(cu.printTrimmed());
+                    System.out.println(cu.printTrimmed(getCursor()));
                     System.out.println("=== End AST Debug Output ===");
                     return super.visitCompilationUnit(cu, ctx);
                 }

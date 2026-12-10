@@ -13,11 +13,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import {emptyMarkers, markers, Markers} from "../markers";
+import {emptyMarkers, markers, Markers, MarkersKind, ParseExceptionResult} from "../markers";
 import {Parser, ParserInput, parserInputRead, Parsers} from "../parser";
 import {SourceFile} from "../tree";
 import {randomId} from "../uuid";
 import {Xml} from "./tree";
+import {PlainText} from "../text/tree";
+
+/**
+ * Markup outside a document's single root element, mirroring `XmlParserVisitor.ContentOutsideRootException`.
+ */
+class ContentOutsideRootError extends Error {
+    override name = "ContentOutsideRootException";
+}
 
 const ACCEPTED_FILE_EXTENSIONS = new Set([
     "xml", "wsdl", "xhtml", "xsd", "xsl", "xslt", "xmi", "tld", "jxb", "xjb", "jsp", "jspx", "tagx",
@@ -68,6 +76,26 @@ export class XmlParser extends Parser {
                 };
                 yield await this.requirePrintEqualsInput(document, input, text);
             } catch (e: any) {
+                if (e instanceof ContentOutsideRootError && isHtmlLike(sourcePath)) {
+                    // An HTML fragment or a page whose markup a document's single root cannot hold stays editable as
+                    // text, marked so that it is still reported as not parsed as markup
+                    const plainText: PlainText = {
+                        kind: PlainText.Kind.PlainText,
+                        id: randomId(),
+                        markers: markers({
+                            kind: MarkersKind.ParseExceptionResult,
+                            id: randomId(),
+                            parserType: this.constructor.name,
+                            exceptionType: e.name,
+                            message: e.stack ?? e.message
+                        } satisfies ParseExceptionResult as ParseExceptionResult),
+                        sourcePath,
+                        text: parserInputRead(input),
+                        snippets: []
+                    };
+                    yield plainText;
+                    continue;
+                }
                 yield this.error(input, e instanceof Error ? e : new Error(String(e)));
             }
         }
@@ -125,8 +153,9 @@ class XmlParserReader {
         } else if (this.cursor === this.source.length) {
             this.cursor = beforeRoot;
         } else {
-            throw this.error("Expected the root element");
+            throw new ContentOutsideRootError(this.error("Expected the root element").message);
         }
+        this.requireNothingAfterRoot();
         return {
             kind: Xml.Kind.Document,
             id: randomId(),
@@ -151,22 +180,8 @@ class XmlParserReader {
                 misc.push(this.parseDocTypeDecl(prefix));
             } else if (this.startsWith("<?") && !this.startsWithXmlDecl()) {
                 misc.push(this.parseProcessingInstruction(prefix));
-            } else if (this.startsWith("<%--")) {
-                misc.push(this.parseJspComment(prefix));
-            } else if (this.startsWith("<%!")) {
-                misc.push(this.parseDelimited(prefix, Xml.Kind.JspDeclaration, "<%!", "%>"));
-            } else {
-                this.cursor = start;
-                break;
-            }
-        }
-
-        const jspDirectives: Xml.JspDirective[] = [];
-        while (true) {
-            const start = this.cursor;
-            const prefix = this.markupWhitespace();
-            if (this.startsWith("<%@")) {
-                jspDirectives.push(this.parseJspDirective(prefix));
+            } else if (this.startsWithJsp()) {
+                misc.push(this.parseJsp(prefix));
             } else {
                 this.cursor = start;
                 break;
@@ -180,7 +195,7 @@ class XmlParserReader {
             markers: emptyMarkers,
             xmlDecl,
             misc,
-            jspDirectives
+            jspDirectives: []
         };
     }
 
@@ -311,14 +326,8 @@ class XmlParserReader {
                 text,
                 afterText: ""
             };
-        } else if (this.startsWith("<%--")) {
-            return this.parseJspComment(prefix);
-        } else if (this.startsWith("<%!")) {
-            return this.parseDelimited(prefix, Xml.Kind.JspDeclaration, "<%!", "%>");
-        } else if (this.startsWith("<%=")) {
-            return this.parseDelimited(prefix, Xml.Kind.JspExpression, "<%=", "%>");
-        } else if (this.startsWith("<%") && this.cursor + 2 < this.source.length && !"@-".includes(this.source[this.cursor + 2])) {
-            return this.parseDelimited(prefix, Xml.Kind.JspScriptlet, "<%", "%>");
+        } else if (this.startsWithJsp()) {
+            return this.parseJsp(prefix);
         } else if (this.startsWith("<?") && !this.startsWithXmlDecl()) {
             return this.parseProcessingInstruction(prefix);
         } else if (this.startsWithTag()) {
@@ -679,6 +688,53 @@ class XmlParserReader {
             throw this.error(`Expected '${s}' to close '${opened}'`);
         }
         return index;
+    }
+
+    private startsWithJsp(): boolean {
+        return this.startsWith("<%") && this.cursor + 2 < this.source.length;
+    }
+
+    /**
+     * A JSP element, which may appear in the prolog as well as in content, mirroring the `jsp` grammar rule.
+     */
+    private parseJsp(prefix: string): Xml.JspDirective | Xml.JspScriptlet | Xml.JspExpression |
+        Xml.JspDeclaration | Xml.JspComment {
+        if (this.startsWith("<%--")) {
+            return this.parseJspComment(prefix);
+        } else if (this.startsWith("<%!")) {
+            return this.parseDelimited(prefix, Xml.Kind.JspDeclaration, "<%!", "%>");
+        } else if (this.startsWith("<%=")) {
+            return this.parseDelimited(prefix, Xml.Kind.JspExpression, "<%=", "%>");
+        } else if (this.startsWith("<%@")) {
+            return this.parseJspDirective(prefix);
+        }
+        return this.parseDelimited(prefix, Xml.Kind.JspScriptlet, "<%", "%>");
+    }
+
+    /**
+     * What follows the root element is kept as `eof`, which a recipe never sees, so only what may follow a
+     * document's root is accepted there: whitespace, comments, processing instructions and JSP blocks.
+     */
+    private requireNothingAfterRoot(): void {
+        let i = this.cursor;
+        while (i < this.source.length) {
+            let end = -1;
+            if (isJavaWhitespace(this.source.charCodeAt(i)) || this.source.charCodeAt(i) === 0x1A) {
+                end = i + 1;
+            } else {
+                for (const [open, close] of [["<!--", "-->"], ["<%--", "--%>"], ["<%", "%>"], ["<?", "?>"]]) {
+                    if (this.source.startsWith(open, i)) {
+                        const closeAt = this.source.indexOf(close, i + open.length);
+                        end = closeAt < 0 ? -1 : closeAt + close.length;
+                        break;
+                    }
+                }
+            }
+            if (end < 0) {
+                throw new ContentOutsideRootError(this.error("Content after the root element", i).message);
+            }
+            i = end;
+        }
     }
 
     private error(message: string, at: number = this.cursor): Error {

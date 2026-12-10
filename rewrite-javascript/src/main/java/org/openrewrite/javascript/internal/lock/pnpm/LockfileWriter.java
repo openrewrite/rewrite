@@ -22,7 +22,8 @@ import java.util.Map;
 
 /**
  * Port of @pnpm/lockfile.fs src/write.ts (pnpm 11.2.2): {@code writeWantedLockfile}'s text, the whole file
- * rendered from the lock, behind the env document the existing file starts with.
+ * rendered from the lock, behind the env document the existing file starts with; for pnpm 8, of @pnpm/lockfile-file
+ * src/write.ts (pnpm 8.15.9), the lockfile v6 under its LOCKFILE_YAML_FORMAT.
  */
 final class LockfileWriter {
 
@@ -32,16 +33,32 @@ final class LockfileWriter {
     /**
      * The text {@code writeWantedLockfile} writes over {@code existing} (the file as it was, null for none).
      */
-    static String writeWantedLockfile(LockfileObject wantedLockfile, @Nullable String existing) {
-        String yamlDoc = yamlStringify(LockfileFormatConverters.convertToLockfileFile(wantedLockfile));
+    static String writeWantedLockfile(LockfileObject wantedLockfile, @Nullable String existing, PnpmRelease release) {
+        return writeWantedLockfile(wantedLockfile, existing, release, false);
+    }
+
+    /**
+     * {@link #writeWantedLockfile(LockfileObject, String, PnpmRelease)} under the {@code forceSharedFormat} option,
+     * which keeps pnpm 8 from writing a lock whose only importer is the root without importers.
+     */
+    static String writeWantedLockfile(LockfileObject wantedLockfile, @Nullable String existing, PnpmRelease release,
+                                      boolean forceSharedFormat) {
+        String yamlDoc = yamlStringify(LockfileFormatConverters.convertToLockfileFile(wantedLockfile, release,
+                forceSharedFormat), release);
         String envDoc = LockfileReader.readFirstYamlDocument(existing);
         String envPrefix = envDoc != null ?
                 LockfileReader.YAML_DOCUMENT_START + envDoc + LockfileReader.YAML_DOCUMENT_SEPARATOR : "";
         return envPrefix + yamlDoc;
     }
 
-    static String yamlStringify(Map<String, @Nullable Object> lockfile) {
-        return lockfileYamlDump(SortLockfileKeys.sortLockfileKeys(lockfile));
+    static String yamlStringify(Map<String, @Nullable Object> lockfile, PnpmRelease release) {
+        Map<String, @Nullable Object> sorted = SortLockfileKeys.sortLockfileKeys(lockfile, release);
+        if (!release.writesALockfileV6()) {
+            return lockfileYamlDump(sorted);
+        }
+        JsYamlDumper.Release jsYaml = release.dumpsBlankLinesUnderASnapshotsKey() ?
+                JsYamlDumper.Release.V0_0_7 : JsYamlDumper.Release.V0_0_6;
+        return JsYamlDumper.dump(sorted, true, jsYaml, release.neverWrapsLockfileLines() ? -1 : 1000);
     }
 
     static String lockfileYamlDump(Object obj) {

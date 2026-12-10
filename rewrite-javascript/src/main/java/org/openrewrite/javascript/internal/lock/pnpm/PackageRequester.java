@@ -22,14 +22,17 @@ import org.openrewrite.javascript.internal.lock.Host;
 import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.RootRelativePath;
 import org.openrewrite.javascript.internal.lock.WhatwgUrl;
+import org.openrewrite.javascript.semver.NodeSemver;
 
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -45,6 +48,10 @@ final class PackageRequester {
     private static final Pattern GITHUB_SHORTHAND = Pattern.compile("^[^@:/\\s.][^@:/\\s]*/[^@:/\\s]+(#.*)?$");
     private static final Pattern GIT_URL_SUFFIX = Pattern.compile("\\.git(?:#|$)");
     private static final Pattern IS_FILENAME = Pattern.compile("\\.(?:tgz|tar.gz|tar)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TARBALL_FILENAME = Pattern.compile("\\.(?:tgz|tar\\.gz|tar)$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern BZIP2_TARBALL_FILENAME = Pattern.compile("\\.(?:tar\\.bz2|tbz2|tbz)$",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern IS_FILESPEC = Pattern.compile("^(?:[./]|~/|[a-z]:)", Pattern.CASE_INSENSITIVE);
 
     private final NpmResolver npmResolver;
@@ -105,6 +112,11 @@ final class PackageRequester {
         boolean injectWorkspacePackages;
         boolean calcSpecifier;
         @Nullable String pinnedVersion;
+
+        /**
+         * The Node.js version the package's engines are checked against (11.28.0), the store's where null.
+         */
+        @Nullable String nodeVersion;
     }
 
     /**
@@ -130,6 +142,12 @@ final class PackageRequester {
          */
         private @Nullable CannotKnow unknownManifest;
 
+        /**
+         * pnpm 8's read of the fetched tarball for install scripts, which the lock records as requiresBuild
+         * ({@link PnpmRelease#writesRequiresBuild}): the registry's manifest of the version stands in for it.
+         */
+        private @Nullable Supplier<Boolean> hasInstallScripts;
+
         PackageResponse(NpmResolver.ResolveResult result, boolean isLocal, @Nullable Boolean isInstallable,
                         @Nullable Map<String, @Nullable Object> manifest, boolean updated) {
             this.id = result.id;
@@ -150,7 +168,8 @@ final class PackageRequester {
                                    RequestPackageOptions options) {
         if (!npmResolver.getRelease().atLeast(11, 0, 0) &&
             Pnpm10Profile.unsupportedSpecifier(wantedDependency.getBareSpecifier())) {
-            throw new CannotKnow(Pnpm10Profile.reason("dependency protocol " + wantedDependency.getBareSpecifier()));
+            throw new CannotKnow(Pnpm10Profile.reason(npmResolver.getRelease(),
+                    "dependency protocol " + wantedDependency.getBareSpecifier()));
         }
         ResolveDependencies.InfoFromLockfile currentPkg = options.currentPkg;
         Map<String, @Nullable Object> resolution = currentPkg == null ? null : currentPkg.getResolution();
@@ -165,6 +184,10 @@ final class PackageRequester {
             selectors.put(currentPkg.getVersion(), PreferredVersions.Selector.of("version"));
             own.put(currentPkg.getName(), selectors);
             preferredVersions = PreferredVersions.ByName.of(own);
+        }
+        if (resolution != null && options.update == null && pkgId != null && !pkgId.startsWith("file:") &&
+            !wantedDependency.isOptional() && !npmResolver.getRelease().resolvesALockedPackageFromTheRegistry()) {
+            return lockedPackage(wantedDependency, currentPkg);
         }
         boolean withCurrent = pkgId != null && resolution != null;
         NpmResolver.ResolveResult resolveResult = resolve(wantedDependency, options, preferredVersions,
@@ -224,10 +247,76 @@ final class PackageRequester {
             }
         }
         Boolean isInstallable = manifest == null ? null : packageIsInstallable(id, manifest,
-                wantedDependency.isOptional());
+                wantedDependency.isOptional(), options.nodeVersion != null ? options.nodeVersion : nodeVersion);
         PackageResponse response = new PackageResponse(resolveResult, false, isInstallable, manifest, updated);
         response.unknownManifest = unknown;
+        if (npmResolver.getRelease().writesRequiresBuild()) {
+            response.hasInstallScripts = hasInstallScripts(wantedDependency, resolveResult);
+        }
         return response;
+    }
+
+    // resolveAndFetch of pnpm 8 for a locked package it does not update, which it does not resolve: the locked id
+    // and resolution, the manifest of the tarball it fetches, which the registry's manifest of the version stands in
+    // for, and no installability, which only a resolved manifest is checked for
+    // (PnpmRelease#resolvesALockedPackageFromTheRegistry)
+    private PackageResponse lockedPackage(ResolveDependencies.WantedDependency wantedDependency,
+                                          ResolveDependencies.InfoFromLockfile currentPkg) {
+        if (currentPkg.getName() == null || currentPkg.getVersion() == null) {
+            throw new CannotKnow("the tarball of " + currentPkg.getPkgId() + ", whose name and version the lock " +
+                                 "does not tell");
+        }
+        String registryUrl = npmResolver.registryOf(wantedDependency);
+        String name = currentPkg.getName();
+        String version = currentPkg.getVersion();
+        Map<String, @Nullable Object> versionManifest = npmResolver.versionManifest(registryUrl, name, version);
+        NpmResolver.ResolveResult locked = new NpmResolver.ResolveResult();
+        locked.id = currentPkg.getPkgId();
+        locked.resolution = new LinkedHashMap<>(currentPkg.getResolution());
+        locked.resolvedVia = null;
+        PackageResponse response = new PackageResponse(locked, false, null,
+                normalizeBundledManifest(versionManifest), false);
+        if (npmResolver.getRelease().writesRequiresBuild()) {
+            response.hasInstallScripts = () -> npmResolver.hasInstallScripts(registryUrl, name, version,
+                    versionManifest);
+        }
+        return response;
+    }
+
+    private static final List<String> BUNDLED_MANIFEST_FIELDS = Arrays.asList("bin", "bundledDependencies",
+            "bundleDependencies", "dependencies", "directories", "engines", "name", "optionalDependencies", "os",
+            "peerDependencies", "peerDependenciesMeta", "scripts", "version");
+
+    // package-requester's normalizeBundledManifest (pnpm 8.15.9): the fields pnpm reads of a tarball's package.json
+    private Map<String, @Nullable Object> normalizeBundledManifest(Map<String, @Nullable Object> manifest) {
+        Map<String, @Nullable Object> picked = new LinkedHashMap<>();
+        for (String field : BUNDLED_MANIFEST_FIELDS) {
+            if (manifest.containsKey(field)) {
+                picked.put(field, manifest.get(field));
+            }
+        }
+        Object version = manifest.get("version");
+        String raw = version == null || version == Js.UNDEFINED ? "0.0.0" : Js.string(version);
+        String clean = npmResolver.getRelease().underSemver(semver -> NodeSemver.clean(raw,
+                NodeSemver.Options.LOOSE.release(semver)));
+        picked.put("version", clean != null ? clean : version);
+        return picked;
+    }
+
+    // what the fetched tarball tells pnpm 8 of its install scripts, a registry package's manifest standing in for it
+    private @Nullable Supplier<Boolean> hasInstallScripts(ResolveDependencies.WantedDependency wantedDependency,
+                                                          NpmResolver.ResolveResult resolveResult) {
+        Map<String, @Nullable Object> manifest = resolveResult.manifest;
+        if (!"npm-registry".equals(resolveResult.resolvedVia) || manifest == null) {
+            return () -> {
+                throw new CannotKnow("whether the tarball of " + resolveResult.id + " has install scripts, which " +
+                                     "pnpm records as requiresBuild");
+            };
+        }
+        String registryUrl = npmResolver.registryOf(wantedDependency);
+        String name = Js.string(manifest.get("name"));
+        String version = Js.string(manifest.get("version"));
+        return () -> npmResolver.hasInstallScripts(registryUrl, name, version, manifest);
     }
 
     // what fetching the package would read: the directory's package.json, else the lock's own record of a package
@@ -420,7 +509,7 @@ final class PackageRequester {
         if (bareSpecifier.startsWith("link:") || bareSpecifier.startsWith("workspace:")) {
             type = "directory";
         } else if (bareSpecifier.startsWith("file:")) {
-            type = IS_FILENAME.matcher(bareSpecifier).find() ? "file" : "directory";
+            type = isTarballFilename(bareSpecifier) ? "file" : "directory";
         } else if (bareSpecifier.startsWith("path:")) {
             // before 11.1.1 a path: specifier of a path's shape (a /, a tarball name) is taken as a local path
             // first (PnpmRelease#resolvesNamedRegistrySpecsBeforeLocalPaths)
@@ -443,12 +532,35 @@ final class PackageRequester {
             ResolveDependencies.WantedDependency wd, RequestPackageOptions options,
             ResolveDependencies.@Nullable InfoFromLockfile currentPkg) {
         String bareSpecifier = wd.getBareSpecifier();
-        if (bareSpecifier.endsWith(".tgz") || bareSpecifier.endsWith(".tar.gz") || bareSpecifier.endsWith(".tar") ||
-            bareSpecifier.contains("/") || IS_FILESPEC.matcher(bareSpecifier).find()) {
-            return resolveLocal(wd, options, currentPkg, IS_FILENAME.matcher(bareSpecifier).find() ? "file" :
-                    "directory");
+        boolean pathShaped = bareSpecifier.contains("/") || IS_FILESPEC.matcher(bareSpecifier).find();
+        boolean admitted = pathShaped || bareSpecifier.endsWith(".tgz") || bareSpecifier.endsWith(".tar.gz") ||
+                           bareSpecifier.endsWith(".tar");
+        boolean admittedAsTarball = pathShaped || isTarballFilename(bareSpecifier, true,
+                npmResolver.getRelease());
+        if (admitted == admittedAsTarball || !npmResolver.getRelease().readsATarballSuffixLiterallyInAnyCase() ?
+                admitted : admittedAsTarball) {
+            return resolveLocal(wd, options, currentPkg, isTarballFilename(bareSpecifier) ? "file" : "directory");
         }
         return null;
+    }
+
+    private boolean isTarballFilename(String bareSpecifier) {
+        return isTarballFilename(bareSpecifier, false, npmResolver.getRelease());
+    }
+
+    /**
+     * local-resolver's tarball name: from 11.27.1 {@code .tar.gz} read literally
+     * ({@link PnpmRelease#readsATarballSuffixLiterallyInAnyCase}), from 11.28.0 a bzip2 one too
+     * ({@link PnpmRelease#readsABzip2TarballAsALocalTarball}), each asked where its readings differ; {@code literal}
+     * where the release before 11.27.1 read it literally too.
+     */
+    static boolean isTarballFilename(String bareSpecifier, boolean literal, PnpmRelease release) {
+        boolean wildcard = IS_FILENAME.matcher(bareSpecifier).find();
+        boolean literally = TARBALL_FILENAME.matcher(bareSpecifier).find();
+        boolean before1128 = literal || wildcard == literally || !release.readsATarballSuffixLiterallyInAnyCase() ?
+                literal ? literally : wildcard : literally;
+        boolean from1128 = literally || BZIP2_TARBALL_FILENAME.matcher(bareSpecifier).find();
+        return before1128 == from1128 || !release.readsABzip2TarballAsALocalTarball() ? before1128 : from1128;
     }
 
     // local-resolver fromLocal and resolveSpec, the project's directories relative to the lock's
@@ -483,6 +595,10 @@ final class PackageRequester {
         NpmResolver.ResolveResult result = new NpmResolver.ResolveResult();
         result.resolvedVia = "local-filesystem";
         if ("file".equals(type)) {
+            if (readManifest(fetchSpec) != null) {
+                throw new JsError(JsError.ERROR, npmResolver.getRelease().expectsALocalTarballToBeAFile() ?
+                        "expected a file" : "EISDIR: illegal operation on a directory, read");
+            }
             throw new CannotKnow("tarball " + id + " (pnpm re-hashes it on every install)");
         }
         if (currentPkg != null && currentPkg.getResolution() != null && options.update == null) {
@@ -503,6 +619,19 @@ final class PackageRequester {
         return result;
     }
 
+    /**
+     * The package.json of a local directory the inputs hold, null where they hold none; {@code isFile} where they
+     * hold a file at the path itself, a tarball, which has no package.json to read.
+     */
+    @Nullable
+    Map<String, @Nullable Object> readLocalManifest(String dir) {
+        return readManifest(dir);
+    }
+
+    boolean isFile(String path) {
+        return files.containsKey(path);
+    }
+
     private @Nullable Map<String, @Nullable Object> readManifest(String dir) {
         String path = dir.isEmpty() ? "package.json" : dir + "/package.json";
         String text = files.get(path);
@@ -511,7 +640,7 @@ final class PackageRequester {
     }
 
     private @Nullable Boolean packageIsInstallable(String pkgId, Map<String, @Nullable Object> manifest,
-                                                   boolean optional) {
+                                                   boolean optional, @Nullable Object nodeVersion) {
         return force ? Boolean.TRUE : PackageIsInstallable.packageIsInstallable(pkgId, manifest, engineStrict,
                 nodeVersion, optional, supportedArchitectures, host, npmResolver.getRelease());
     }

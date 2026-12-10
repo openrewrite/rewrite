@@ -20,10 +20,14 @@ import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.ipc.http.HttpUrlConnectionSender;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
 
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.SocketAddress;
 import java.net.URI;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,14 +56,15 @@ public final class RegistryTransport {
         this.noProxy = noProxy;
     }
 
-    /** Only transport variables, without projecting the host environment into a project's config. */
-    public static Map<String, String> environment(Environment environment) {
+    /**
+     * Only the named transport variables, without projecting the host environment into a project's config. Each is
+     * read in its lower- and upper-case spelling, under its own key and kept when empty, so that differing spellings
+     * are seen and refused.
+     */
+    public static Map<String, String> environment(Environment environment, String... names) {
         Map<String, String> values = new LinkedHashMap<>();
-        for (String key : Arrays.asList("https_proxy", "http_proxy", "proxy", "no_proxy",
-                "npm_config_https_proxy", "npm_config_proxy", "npm_config_noproxy", "npm_config_ca", "npm_config_cafile",
-                "npm_config_cert", "npm_config_key", "npm_config_local_address", "npm_config_strict_ssl",
-                "npm_config_offline", "npm_config_fetch_timeout")) {
-            for (String spelling : Arrays.asList(key, key.toUpperCase(java.util.Locale.ROOT))) {
+        for (String name : names) {
+            for (String spelling : Arrays.asList(name, name.toUpperCase(java.util.Locale.ROOT))) {
                 String value = environment.getenv(spelling);
                 if (value != null) {
                     values.put(spelling, value);
@@ -109,6 +114,62 @@ public final class RegistryTransport {
         }
     }
 
+    /**
+     * Yarn 1.22.22 passes a proxy from its own settings to {@code request} explicitly, so {@code NO_PROXY} applies
+     * only to a route taken from the environment; here a proxy in the settings turns it off for both schemes. A
+     * {@code false} setting disables the environment for its scheme; an unset https proxy follows the http one, and
+     * {@code request} then falls back to {@code HTTP_PROXY} for https.
+     */
+    public static RegistryTransport yarnClassic(Map<String, ?> settings, Map<String, String> env) {
+        // request leaves rejectUnauthorized to Node, which reads NODE_TLS_REJECT_UNAUTHORIZED, unless strict-ssl is off
+        boolean customTls = text(settings.get("cafile")) != null || settings.containsKey("custom TLS") ||
+                            "0".equals(env.get("NODE_TLS_REJECT_UNAUTHORIZED"));
+        Object http = settings.get("proxy");
+        Object https = settings.get("httpsProxy");
+        if (https == null || "".equals(https)) {
+            https = settings.get("https-proxy");
+        }
+        String configuredHttp = text(http);
+        String configuredHttps = text(https);
+        if (configuredHttps == null && !Boolean.FALSE.equals(https)) {
+            configuredHttps = configuredHttp;
+        }
+        String envHttp = emptyToNull(env(env, "http_proxy"));
+        String envHttps = first(env(env, "https_proxy"), envHttp);
+        String httpRoute = configuredHttp == null && !Boolean.FALSE.equals(http) ? envHttp : configuredHttp;
+        String httpsRoute = configuredHttps == null && !Boolean.FALSE.equals(https) ? envHttps : configuredHttps;
+        if (httpRoute == null && httpsRoute == null) {
+            return customTls ? new RegistryTransport(null, null, null, true) : DEFAULT;
+        }
+        return new RegistryTransport(httpRoute, httpsRoute,
+                configuredHttp == null && configuredHttps == null ? env(env, "no_proxy") : null, customTls);
+    }
+
+    /**
+     * Yarn Berry reads neither {@code HTTP_PROXY} nor {@code NO_PROXY}: only {@code httpProxy} and
+     * {@code httpsProxy}, each for its own scheme, with no fallback and no bypass list.
+     */
+    public static RegistryTransport yarnBerry(Map<String, ?> settings) {
+        boolean customTls = text(settings.get("httpsCaFilePath")) != null || settings.containsKey("custom TLS");
+        String http = text(settings.get("httpProxy"));
+        String https = text(settings.get("httpsProxy"));
+        return http == null && https == null && !customTls ? DEFAULT :
+                new RegistryTransport(http, https, null, customTls);
+    }
+
+    /**
+     * Bun reads {@code http_proxy} for http and {@code https_proxy} for https, with no fallback between the schemes;
+     * {@code no_proxy} applies to both.
+     */
+    public static RegistryTransport bun(Map<String, String> env, boolean customTls) {
+        String http = emptyToNull(env(env, "http_proxy"));
+        String https = emptyToNull(env(env, "https_proxy"));
+        if (http == null && https == null) {
+            return customTls ? new RegistryTransport(null, null, null, true) : DEFAULT;
+        }
+        return new RegistryTransport(http, https, env(env, "no_proxy"), customTls);
+    }
+
     public static RegistryTransport pnpm(Map<String, ?> config, Map<String, String> env) {
         // PnpmOptions passes only explicitly configured fetchTimeout, after release/source filtering.
         if (config.containsKey("fetchTimeout") && config.get("fetchTimeout") != null) {
@@ -124,6 +185,9 @@ public final class RegistryTransport {
         String http = text(config.get("httpProxy"));
         if (http == null) {
             http = first(https, first(env(env, "http_proxy"), env(env, "proxy")));
+        }
+        if (emptyToNull(http) == null && emptyToNull(https) == null) {
+            return new RegistryTransport(null, null, null, customTls);
         }
         String bypass = text(config.get("noProxy"));
         if (bypass == null) {
@@ -227,51 +291,82 @@ public final class RegistryTransport {
         } catch (IllegalArgumentException e) {
             throw new CannotKnow("the registry request URL is invalid");
         }
-        String configured = "https".equalsIgnoreCase(target.getScheme()) ? httpsProxy : httpProxy;
-        if (configured == null) {
+        if (httpProxy == null && httpsProxy == null) {
             return sender;
         }
-        Proxy route;
-        if (bypasses(target.getHost())) {
-            route = Proxy.NO_PROXY;
-        } else {
-            URI proxy;
-            try {
-                proxy = URI.create(configured);
-            } catch (IllegalArgumentException e) {
-                throw new CannotKnow("the configured registry proxy URL is invalid");
-            }
-            if (!"http".equalsIgnoreCase(proxy.getScheme()) || proxy.getHost() == null ||
-                proxy.getPort() == 0 || proxy.getPort() > 65535 || proxy.getRawQuery() != null ||
-                proxy.getRawFragment() != null ||
-                proxy.getRawPath() != null && !proxy.getRawPath().isEmpty() && !"/".equals(proxy.getRawPath())) {
-                throw new CannotKnow("the configured registry proxy requires an unsupported scheme or URL capability; " +
-                                     "only an HTTP proxy is supported");
-            }
-            if (proxy.getRawUserInfo() != null) {
-                throw new CannotKnow("the configured registry proxy requires authentication; " +
-                                     "proxy credentials cannot be safely supplied by this transport");
-            }
-            route = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(proxy.getHost(),
-                    proxy.getPort() < 0 ? 80 : proxy.getPort()));
+        // Bound even where this scheme has no route, so a redirect to the other scheme is routed.
+        String configured = configuredProxy(target);
+        if (configured != null) {
+            route(target, configured); // refuse an invalid proxy before anything is bound
         }
+        ProxySelector selector = new ProxySelector() {
+            @Override
+            public List<Proxy> select(URI uri) {
+                String hopProxy = configuredProxy(uri);
+                if (hopProxy != null) {
+                    return Collections.singletonList(route(uri, hopProxy));
+                }
+                ProxySelector fallback = ProxySelector.getDefault();
+                return fallback != null ? fallback.select(uri) : Collections.singletonList(Proxy.NO_PROXY);
+            }
+
+            @Override
+            public void connectFailed(URI uri, SocketAddress address, IOException e) {
+            }
+        };
         try {
-            return sender.withProxy(route);
+            return sender.withProxySelector(selector);
         } catch (UnsupportedOperationException e) {
             throw new CannotKnow("the injected HttpSender cannot honor the configured registry proxy route; " +
-                                 "it must implement withProxy");
+                                 "it must implement withProxySelector");
         }
     }
 
-    // npm 11.19.1 @npmcli/agent and pnpm 11.10.0 checkNoProxy match hostname suffix segments.
-    // Neither interprets '*' or host:port as a wildcard/port rule. A leading dot also matches the host itself.
-    private boolean bypasses(@Nullable String hostname) {
+    private @Nullable String configuredProxy(URI target) {
+        return "https".equalsIgnoreCase(target.getScheme()) ? httpsProxy : httpProxy;
+    }
+
+    private Proxy route(URI target, String configured) {
+        if (bypasses(target)) {
+            return Proxy.NO_PROXY;
+        }
+        URI proxy;
+        try {
+            proxy = URI.create(configured);
+        } catch (IllegalArgumentException e) {
+            throw new CannotKnow("the configured registry proxy URL is invalid");
+        }
+        if (!"http".equalsIgnoreCase(proxy.getScheme()) || proxy.getHost() == null ||
+            proxy.getPort() == 0 || proxy.getPort() > 65535 || proxy.getRawQuery() != null ||
+            proxy.getRawFragment() != null ||
+            proxy.getRawPath() != null && !proxy.getRawPath().isEmpty() && !"/".equals(proxy.getRawPath())) {
+            throw new CannotKnow("the configured registry proxy requires an unsupported scheme or URL capability; " +
+                                 "only an HTTP proxy is supported");
+        }
+        if (proxy.getRawUserInfo() != null) {
+            throw new CannotKnow("the configured registry proxy requires authentication; " +
+                                 "proxy credentials cannot be safely supplied by this transport");
+        }
+        return new Proxy(Proxy.Type.HTTP, new InetSocketAddress(proxy.getHost(),
+                proxy.getPort() < 0 ? 80 : proxy.getPort()));
+    }
+
+    // npm 11.19.1 @npmcli/agent and pnpm 11.10.0 checkNoProxy match hostname suffix segments, and a leading dot also
+    // matches the host itself. As in the JDK's http.nonProxyHosts, entries match case-insensitively, a lone * bypasses
+    // every host, and a host:port entry never matches; npm and pnpm do neither of the first two.
+    private boolean bypasses(URI target) {
+        String hostname = target.getHost();
         if (hostname == null || noProxy == null) {
             return false;
         }
         hostname = hostname.toLowerCase(java.util.Locale.ROOT);
         for (String entry : noProxy.split(",")) {
-            String suffix = entry.trim().replaceAll("^\\.+|\\.+$", "").replaceAll("\\.{2,}", ".");
+            String trimmed = entry.trim();
+            if ("*".equals(trimmed)) {
+                return true;
+            }
+            String suffix = trimmed.toLowerCase(java.util.Locale.ROOT)
+                    .replaceAll("^\\.+|\\.+$", "").replaceAll("\\.{2,}", ".");
             if (!suffix.isEmpty() && (hostname.equals(suffix) || hostname.endsWith("." + suffix))) {
                 return true;
             }

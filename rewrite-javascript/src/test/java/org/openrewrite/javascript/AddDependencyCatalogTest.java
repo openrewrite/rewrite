@@ -80,20 +80,31 @@ class AddDependencyCatalogTest implements RewriteTest {
         recording.assertEveryVisitOrder(new AddDependency(name, version, null));
     }
 
-    // recorded with pnpm 9.15.9, whose add writes the version, and 10.34.6, which follows the default catalog as 11
-    // and writes pnpm-workspace.yaml sorted at every level
+    // recorded with pnpm 9.15.9, whose add writes the version
+    @Test
+    void addedAsPnpm9AddsIt() {
+        CatalogRecording recording = new CatalogRecording("pnpm", "catalog-add-pnpm9");
+        rewriteRun(
+          spec -> spec.recipe(new AddDependency("is-number", "6.0.0", null)).executionContext(recording.ctx()),
+          recording.sources()
+        );
+        recording.assertEveryVisitOrder(new AddDependency("is-number", "6.0.0", null));
+    }
+
+    // recorded with pnpm 10.34.6, which follows the default catalog as 11 and writes pnpm-workspace.yaml sorted at
+    // every level
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
-      catalog-add-pnpm9           | 9.15.9  | 6.0.0
-      catalog-add-pnpm10          | 10.34.6 | 6.0.0
-      catalog-add-pnpm10-unsorted | 10.34.6 | 7.0.0
+      catalog-add-pnpm10          | 6.0.0
+      catalog-add-pnpm10-unsorted | 7.0.0
       """)
-    void addedAsTheReleaseTheProjectNamesAddsIt(String scenario, String release, String version) {
+    void addedAsPnpm10AddsIt(String scenario, String version) {
         CatalogRecording recording = new CatalogRecording("pnpm", scenario);
         rewriteRun(
           spec -> spec.recipe(new AddDependency("is-number", version, null)).executionContext(recording.ctx()),
-          recording.sourcesWhoseInstallFails("the lock pnpm " + release + " writes")
+          recording.sources()
         );
+        recording.assertEveryVisitOrder(new AddDependency("is-number", version, null));
     }
 
     // recorded with Yarn 4.10.3 and Bun 1.3.10, which have no catalog setting for add: the version, the field sorted
@@ -204,6 +215,93 @@ class AddDependencyCatalogTest implements RewriteTest {
           yaml("""
             catalog:
               is-number: 6.0.0
+            """, s -> s.path("pnpm-workspace.yaml"))
+        );
+    }
+
+    // pnpm 11.28.0's add keeps the dependency fields the manifest held empty (pnpm/pnpm#15286, recorded with pnpm add)
+    @Test
+    void anEmptyDependencyFieldIsKeptFrom11280() {
+        rewriteRun(
+          spec -> spec.recipe(new AddDependency("is-number", "7.0.0", null)),
+          packageJson(
+            """
+              {
+                "name": "root",
+                "packageManager": "pnpm@11.28.0",
+                "devDependencies": {}
+              }
+              """,
+            """
+              {
+                "name": "root",
+                "packageManager": "pnpm@11.28.0",
+                "devDependencies": {},
+                "dependencies": {
+                  "is-number": "7.0.0"
+                }
+              }
+              """, nodeResolutionResult(PackageManager.Pnpm)),
+          yaml("""
+            catalog:
+              wrappy: 1.0.2
+            """, s -> s.path("pnpm-workspace.yaml"))
+        );
+    }
+
+    @Test
+    void anEmptyDependencyFieldIsDroppedBefore11280() {
+        rewriteRun(
+          spec -> spec.recipe(new AddDependency("is-number", "7.0.0", null)),
+          packageJson(
+            """
+              {
+                "name": "root",
+                "packageManager": "pnpm@11.27.1",
+                "devDependencies": {}
+              }
+              """,
+            """
+              {
+                "name": "root",
+                "packageManager": "pnpm@11.27.1",
+                "dependencies": {
+                  "is-number": "7.0.0"
+                }
+              }
+              """, nodeResolutionResult(PackageManager.Pnpm)),
+          yaml("""
+            catalog:
+              wrappy: 1.0.2
+            """, s -> s.path("pnpm-workspace.yaml"))
+        );
+    }
+
+    // pnpm 11.28.0's add skips an optional dependency ignoredOptionalDependencies names (pnpm/pnpm#15169); 11.27.1's
+    // writes it into package.json and the lock, where an install over the edited manifest leaves it out
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+      11.28.0 | pnpm skips "foo": a package extension, readPackage hook, or override removes it from the manifest, so it cannot be declared
+      11.27.1 | pnpm add writes foo into the lock, which ignoredOptionalDependencies leaves out of an install over the edited manifest
+      """)
+    void anIgnoredOptionalDependencyIsNotAdded(String release, String why) {
+        String manifest = """
+          {
+            "name": "root",
+            "packageManager": "pnpm@%s"
+          }
+          """.formatted(release);
+        rewriteRun(
+          spec -> spec.recipe(new AddDependency("foo", "1.0.0", "optionalDependencies"))
+            .dataTable(NodeDependencyEditsDeclined.Row.class, rows -> assertThat(rows).singleElement()
+              .extracting(NodeDependencyEditsDeclined.Row::getReason)
+              .isEqualTo("foo@1.0.0 was not added: " + why)),
+          packageJson(manifest, null, nodeResolutionResult(PackageManager.Pnpm), s -> s.noTrim().after(actual -> actual)
+            .afterRecipe(doc -> assertThat(doc.printAll(new PrintOutputCapture<>(0,
+              PrintOutputCapture.MarkerPrinter.SANITIZED))).isEqualTo(manifest))),
+          yaml("""
+            ignoredOptionalDependencies:
+              - foo
             """, s -> s.path("pnpm-workspace.yaml"))
         );
     }

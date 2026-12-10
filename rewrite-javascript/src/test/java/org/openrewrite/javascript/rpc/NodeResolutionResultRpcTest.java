@@ -30,6 +30,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static java.util.Collections.singletonList;
@@ -70,6 +71,23 @@ class NodeResolutionResultRpcTest {
         assertThat(backEdge.getResolved())
                 .as("the back-reference closing the cycle must resolve to the same instance")
                 .isSameAs(a);
+    }
+
+    @Test
+    void roundTripOverrides() {
+        // given
+        Map<String, Object> overrides = Map.of(
+                "overrides", Map.of("ms", "2.1.3", "debug", Map.of(".", "2.6.9", "ms", "2.1.2")),
+                "resolutions", Map.of("**/ms", "2.1.3"));
+        NodeResolutionResult marker = new NodeResolutionResult(UUID.randomUUID(), "my-app", "1.0.0", null,
+                "package.json", null, new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(),
+                new ArrayList<>(), new ArrayList<>(), null, null, null).withOverrides(overrides);
+
+        // when
+        NodeResolutionResult received = sendAndReceive(marker);
+
+        // then
+        assertThat(received.getOverrides()).isEqualTo(overrides);
     }
 
     private static NodeResolutionResult sendAndReceive(NodeResolutionResult marker) {

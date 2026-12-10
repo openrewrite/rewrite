@@ -56,6 +56,7 @@ final class EnvInstaller {
         EnvLockfile envLockfile = read != null ? read : EnvLockfile.createEnvLockfile();
         Map<String, @Nullable Object> lockfileConfigDeps = envLockfile.configDependencies();
         Map<String, String> depsToResolve = new LinkedHashMap<>();
+        Map<String, String> pinnedIntegrities = new LinkedHashMap<>();
         boolean lockfileChanged = false;
         for (String name : Js.keys(configDeps)) {
             Object value = configDeps.get(name);
@@ -70,8 +71,19 @@ final class EnvInstaller {
                     String[] parsed = parseIntegrity(name, spec);
                     Object tarball = value instanceof Map ? ((Map<String, @Nullable Object>) value).get("tarball") :
                             null;
-                    migrate(envLockfile, name, parsed, tarball == null || tarball == Js.UNDEFINED ?
-                            LockfileUtils.getNpmTarballUrl(name, parsed[0], registry) : tarball, registry, release);
+                    boolean hasTarball = tarball != null && tarball != Js.UNDEFINED;
+                    // from 11.23.0 one without a tarball takes its URL from the packument
+                    // (PnpmRelease#resolvesAMigratedConfigDependencyFromItsPackument)
+                    if (release.resolvesAMigratedConfigDependencyFromItsPackument()) {
+                        assertValidMigratedConfigDep(name, parsed[0], release);
+                        if (!hasTarball) {
+                            depsToResolve.put(name, parsed[0]);
+                            pinnedIntegrities.put(name, parsed[1]);
+                            continue;
+                        }
+                    }
+                    migrate(envLockfile, name, parsed, hasTarball ? tarball :
+                            LockfileUtils.getNpmTarballUrl(name, parsed[0], registry), registry, release);
                     lockfileChanged = true;
                 }
                 continue;
@@ -85,6 +97,12 @@ final class EnvInstaller {
                 if (!Js.truthy(lockfileConfigDeps.get(name))) {
                     String registry = PickRegistryForPackage.pickRegistryForPackage(registries, name, null);
                     String[] parsed = parseIntegrity(name, specifier);
+                    if (release.resolvesAMigratedConfigDependencyFromItsPackument()) {
+                        assertValidMigratedConfigDep(name, parsed[0], release);
+                        depsToResolve.put(name, parsed[0]);
+                        pinnedIntegrities.put(name, parsed[1]);
+                        continue;
+                    }
                     migrate(envLockfile, name, parsed, LockfileUtils.getNpmTarballUrl(name, parsed[0], registry),
                             registry, release);
                     lockfileChanged = true;
@@ -129,12 +147,19 @@ final class EnvInstaller {
             locked.put("specifier", specifier);
             locked.put("version", version);
             lockfileConfigDeps.put(name, locked);
+            String pinnedIntegrity = pinnedIntegrities.get(name);
+            Map<String, @Nullable Object> pkgResolution = resolution.resolution;
+            if (pinnedIntegrity != null) {
+                pkgResolution = new LinkedHashMap<>(resolution.resolution);
+                pkgResolution.put("integrity", pinnedIntegrity);
+            }
             Map<String, @Nullable Object> entry = new LinkedHashMap<>();
-            entry.put("resolution", LockfileUtils.toLockfileResolution(name, version, resolution.resolution, registry,
+            entry.put("resolution", LockfileUtils.toLockfileResolution(name, version, pkgResolution, registry,
                     null, release));
             envLockfile.packages().put(pkgKey, entry);
-            // the config dependency's optionalDependencies, from 11.2.0
-            Map<String, @Nullable Object> optionalSubdeps = Js.truthy(manifest.get("optionalDependencies")) &&
+            // the config dependency's optionalDependencies, from 11.2.0, but a migrated one's (11.23.0)
+            Map<String, @Nullable Object> optionalSubdeps = pinnedIntegrity == null &&
+                                                            Js.truthy(manifest.get("optionalDependencies")) &&
                                                             release.resolvesTheOptionalDependenciesOfAConfigDependency() ?
                     resolveOptionalSubdeps(name, manifest, envLockfile, registries, resolveFromNpm, release) : null;
             Map<String, @Nullable Object> snapshot = new LinkedHashMap<>();
@@ -263,21 +288,83 @@ final class EnvInstaller {
     }
 
     /**
-     * {@code isPackageManagerResolved}: the env document holds pnpm and @pnpm/exe at {@code pnpmVersion}.
+     * {@code isPackageManagerResolved}: the env document holds pnpm and @pnpm/exe at {@code pnpmVersion}, and from
+     * 11.20.0 nothing else ({@link PnpmRelease#resolvesAnEnvDocumentWithOtherPackageManagerEntries}).
      */
-    static boolean isPackageManagerResolved(@Nullable EnvLockfile envLockfile, String pnpmVersion) {
+    static boolean isPackageManagerResolved(@Nullable EnvLockfile envLockfile, String pnpmVersion,
+                                            PnpmRelease release) {
+        return isPackageManagerResolved(envLockfile, pnpmVersion, null, release);
+    }
+
+    /**
+     * {@link #isPackageManagerResolved(EnvLockfile, String, PnpmRelease)}, each entry also recording
+     * {@code specifier} from 11.25.0 ({@link PnpmRelease#recordsThePinAsTheEnvDocumentsSpecifier}), asked only where
+     * one does not.
+     */
+    static boolean isPackageManagerResolved(@Nullable EnvLockfile envLockfile, String pnpmVersion,
+                                            @Nullable String specifier, PnpmRelease release) {
         if (envLockfile == null) {
             return false;
         }
         Map<String, @Nullable Object> pmDeps = envLockfile.packageManagerDependencies();
-        return pmDeps != null && pnpmVersion.equals(lockedVersion(pmDeps, "pnpm")) &&
-               pnpmVersion.equals(lockedVersion(pmDeps, "@pnpm/exe"));
+        if (pmDeps != null && release.resolvesAnEnvDocumentByTheRecordsOfEachEntry()) {
+            return isResolvedByTheRecordsOfEachEntry(envLockfile, pmDeps, pnpmVersion, specifier);
+        }
+        if (pmDeps == null || !pnpmVersion.equals(lockedVersion(pmDeps, "pnpm")) ||
+            !pnpmVersion.equals(lockedVersion(pmDeps, "@pnpm/exe")) ||
+            Js.keys(pmDeps).size() != 2 && release.resolvesAnEnvDocumentWithOtherPackageManagerEntries()) {
+            return false;
+        }
+        return specifier == null || specifier.equals(locked(pmDeps, "pnpm", "specifier")) &&
+                                    specifier.equals(locked(pmDeps, "@pnpm/exe", "specifier")) ||
+               !release.recordsThePinAsTheEnvDocumentsSpecifier();
+    }
+
+    // isPackageManagerResolved of 11.28.0
+    private static boolean isResolvedByTheRecordsOfEachEntry(EnvLockfile envLockfile,
+                                                            Map<String, @Nullable Object> pmDeps, String pnpmVersion,
+                                                            @Nullable String specifier) {
+        for (String name : new String[]{"pnpm", "@pnpm/exe"}) {
+            Object dep = pmDeps.get(name);
+            if (dep == null || dep == Js.UNDEFINED) {
+                return false;
+            }
+        }
+        for (String name : Js.keys(pmDeps)) {
+            Object dep = pmDeps.get(name);
+            if (dep == null || dep == Js.UNDEFINED) {
+                throw new JsError(JsError.TYPE_ERROR, "Cannot read properties of " + Js.string(dep) +
+                                                      " (reading 'version')");
+            }
+            Object version = locked(pmDeps, name, "version");
+            if (!pnpmVersion.equals(version) || specifier != null && !specifier.equals(locked(pmDeps, name,
+                    "specifier")) || !isRecordedForInstall(envLockfile, name, pnpmVersion)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // isRecordedForInstall: the lock carries the records the bootstrap installs name@version from
+    private static boolean isRecordedForInstall(EnvLockfile envLockfile, String name, String version) {
+        String depPath = DepPath.refToRelative(version, name);
+        if (depPath == null) {
+            return false;
+        }
+        Object pkg = envLockfile.packages().get(DepPath.removeSuffix(depPath));
+        Object snapshot = envLockfile.snapshots().get(depPath);
+        return pkg != null && pkg != Js.UNDEFINED && snapshot != null && snapshot != Js.UNDEFINED;
+    }
+
+    static @Nullable Object lockedVersion(@Nullable Map<String, @Nullable Object> dependencies, String name) {
+        return locked(dependencies, name, "version");
     }
 
     @SuppressWarnings("unchecked")
-    static @Nullable Object lockedVersion(@Nullable Map<String, @Nullable Object> dependencies, String name) {
+    private static @Nullable Object locked(@Nullable Map<String, @Nullable Object> dependencies, String name,
+                                           String field) {
         Object dependency = dependencies == null ? null : dependencies.get(name);
-        return dependency instanceof Map ? ((Map<String, @Nullable Object>) dependency).get("version") : null;
+        return dependency instanceof Map ? ((Map<String, @Nullable Object>) dependency).get(field) : null;
     }
 
     /**
@@ -287,16 +374,31 @@ final class EnvInstaller {
     EnvLockfile resolvePackageManagerIntegrities(String pnpmVersion, @Nullable EnvLockfile envLockfile, boolean save,
                                                  EnvLockfile.OnDisk lockFile, NpmResolver storeController,
                                                  PnpmOptions options) {
+        return resolvePackageManagerIntegrities(pnpmVersion, null, envLockfile, save, lockFile, storeController,
+                options);
+    }
+
+    /**
+     * {@link #resolvePackageManagerIntegrities(String, EnvLockfile, boolean, EnvLockfile.OnDisk, NpmResolver,
+     * PnpmOptions)} for a pin, {@code specifier}, that {@code pnpmVersion} satisfies: from 11.25.0 the entries must
+     * record it, and are resolved from it ({@link PnpmRelease#recordsThePinAsTheEnvDocumentsSpecifier}).
+     */
+    EnvLockfile resolvePackageManagerIntegrities(String pnpmVersion, @Nullable String specifier,
+                                                 @Nullable EnvLockfile envLockfile, boolean save,
+                                                 EnvLockfile.OnDisk lockFile, NpmResolver storeController,
+                                                 PnpmOptions options) {
         EnvLockfile lockfileToUpdate = envLockfile != null ? envLockfile : save ? lockFile.readEnvLockfile() : null;
         if (lockfileToUpdate == null) {
             lockfileToUpdate = EnvLockfile.createEnvLockfile();
         }
-        if (isPackageManagerResolved(lockfileToUpdate, pnpmVersion)) {
+        if (isPackageManagerResolved(lockfileToUpdate, pnpmVersion, specifier, options.getRelease())) {
             return lockfileToUpdate;
         }
+        String wanted = specifier != null && options.getRelease().recordsThePinAsTheEnvDocumentsSpecifier() ?
+                specifier : pnpmVersion;
         Map<String, @Nullable Object> dependencies = new LinkedHashMap<>();
-        dependencies.put("pnpm", pnpmVersion);
-        dependencies.put("@pnpm/exe", pnpmVersion);
+        dependencies.put("pnpm", wanted);
+        dependencies.put("@pnpm/exe", wanted);
         Map<String, @Nullable Object> manifest = new LinkedHashMap<>();
         manifest.put("dependencies", dependencies);
         LockfileObject lockfile = resolveManifestDependencies(manifest, storeController, options);
@@ -348,9 +450,11 @@ final class EnvInstaller {
         ctx.setForceFullResolution(true);
         ctx.setRegistries(registries);
         ctx.setNamedRegistryPrefixes(options.getNamedRegistryPrefixes());
+        ctx.setNamedRegistries(NpmResolver.normalizeNamedRegistries(options.getNamedRegistries()));
         ctx.setWorkspacePackages(new LinkedHashMap<>());
         DepsResolver.Options resolverOptions = new DepsResolver.Options(false, false, false, false, false, false,
-                false, 1000, registries, true, violations -> {
+                false, 1000, registries, NpmResolver.normalizeNamedRegistries(options.getNamedRegistries()), true,
+                violations -> {
             throw new PnpmError("RESOLUTION_POLICY_VIOLATIONS_UNHANDLED", violations.size() +
                     " resolution-policy " + (violations.size() == 1 ? "violation was" : "violations were") +
                     " produced but no handleResolutionPolicyViolations callback was wired to react to them.");
@@ -407,6 +511,15 @@ final class EnvInstaller {
                 }
             }
         }
+    }
+
+    // assertValidMigratedConfigDep (11.23.0): a migrated config dependency's name and version, before the resolver
+    private static void assertValidMigratedConfigDep(String name, String version, PnpmRelease release) {
+        Map<String, @Nullable Object> dependency = new LinkedHashMap<>();
+        dependency.put(name, version);
+        ResolveDependencies.assertValidDependencyAliases(dependency, "The configDependencies in pnpm-workspace.yaml",
+                release);
+        assertValidConfigDepVersion(name, version);
     }
 
     private static void assertValidConfigDepVersion(String name, @Nullable Object version) {

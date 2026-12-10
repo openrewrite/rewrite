@@ -19,14 +19,12 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.binary.Binary;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.quark.Quark;
-import org.openrewrite.style.Style;
 
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 
 public interface SourceFile extends Tree {
 
@@ -90,22 +88,6 @@ public interface SourceFile extends Tree {
     FileAttributes getFileAttributes();
 
     <T extends SourceFile> T withFileAttributes(@Nullable FileAttributes fileAttributes);
-
-    /**
-     * @deprecated Use {@link org.openrewrite.style.Style#from(Class, SourceFile)} instead.
-     */
-    @Deprecated
-    default <S extends Style> @Nullable S getStyle(Class<S> styleClass) {
-        return Style.from(styleClass, this);
-    }
-
-    /**
-     * @deprecated Use {@link org.openrewrite.style.Style#from(Class, SourceFile, Supplier)} instead.
-     */
-    @Deprecated
-    default <S extends Style> S getStyle(Class<S> styleClass, S defaultStyle) {
-        return Style.from(styleClass, this, () -> defaultStyle);
-    }
 
     default <P> byte[] printAllAsBytes(P p) {
         return printAll(p).getBytes(getCharset() == null ? StandardCharsets.UTF_8 : getCharset());

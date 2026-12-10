@@ -96,11 +96,15 @@ final class SwitchCliVersion {
         }
         String version = Js.string(pm.getVersion());
         boolean persistLockfile = shouldPersistLockfile(pm);
-        if (!persistLockfile && (version.equals(current) || follows(version))) {
-            return new Switched(version, null);
-        }
         // the store controller and the resolution of pnpm itself take the release's bootstrap config
         Supplier<PnpmOptions> bootstrap = () -> options.packageManagerBootstrap(running());
+        if (!persistLockfile && (version.equals(current) || follows(version))) {
+            if (!version.equals(current)) {
+                // the store controller pnpm downloads the other release with, whose config it checks
+                stores.createStoreController(bootstrap.get());
+            }
+            return new Switched(version, null);
+        }
         if (lockFile == null && persistLockfile &&
             satisfies(current, version)) {
             PnpmError failure = stores.storeControllerFailure(bootstrap.get());
@@ -114,6 +118,12 @@ final class SwitchCliVersion {
         EnvLockfile envLockfile = persistLockfile ? rootLockFile.readEnvLockfile() : null;
         Object pmVersion = EnvInstaller.lockedVersion(
                 envLockfile == null ? null : envLockfile.packageManagerDependencies(), "pnpm");
+        // from 11.25.0 the running release where the locked one does not satisfy the pin and the running one does
+        // (PnpmRelease#takesTheRunningReleaseForASatisfiedPin)
+        if (!(Js.truthy(pmVersion) && satisfies(pmVersion, version)) && satisfies(current, version) &&
+            running().takesTheRunningReleaseForASatisfiedPin()) {
+            pmVersion = current;
+        }
         NpmResolver storeToUse = null;
         // the release pnpm hands over to is the locked one, else one the registry has in range: when that cannot be
         // the release that runs, resolving it only names another
@@ -129,13 +139,13 @@ final class SwitchCliVersion {
                 // pnpm warns that it cannot resolve the release and goes on
                 return new Switched(current, null);
             }
-        } else if (!EnvInstaller.isPackageManagerResolved(envLockfile, Js.string(pmVersion))) {
+        } else if (!EnvInstaller.isPackageManagerResolved(envLockfile, Js.string(pmVersion), version, running())) {
             storeToUse = stores.createStoreController(bootstrap.get());
             if (!(current.equals(pmVersion) || follows(Js.string(pmVersion)) ||
                   refusesAsBroken(Js.string(pmVersion)))) {
                 throw switchesTo(Js.string(pmVersion));
             }
-            envLockfile = envInstaller.resolvePackageManagerIntegrities(Js.string(pmVersion), envLockfile,
+            envLockfile = envInstaller.resolvePackageManagerIntegrities(Js.string(pmVersion), version, envLockfile,
                     persistLockfile, rootLockFile, storeToUse, bootstrap.get());
         }
         if (current.equals(pmVersion)) {
@@ -156,7 +166,7 @@ final class SwitchCliVersion {
         // from 11.5.3 the env document's packageManagerDependencies must be registry packages that record only an
         // integrity, ahead of the store controller (PnpmRelease#checksTheEnvDocumentBeforeSwitching)
         if (envLockfile != null && running().checksTheEnvDocumentBeforeSwitching()) {
-            assertPackageManagerLockfileUsesRegistryResolutions(envLockfile);
+            assertPackageManagerLockfileUsesRegistryResolutions(envLockfile, running());
         }
         if (storeToUse == null) {
             stores.createStoreController(bootstrap.get());
@@ -198,7 +208,7 @@ final class SwitchCliVersion {
      * pnpm/src packageManagerLockfile.ts (11.5.3): each package the env document's packageManagerDependencies reach is
      * a registry package whose resolution is an integrity alone.
      */
-    static void assertPackageManagerLockfileUsesRegistryResolutions(EnvLockfile envLockfile) {
+    static void assertPackageManagerLockfileUsesRegistryResolutions(EnvLockfile envLockfile, PnpmRelease release) {
         Map<String, @Nullable Object> packageManagerDependencies = envLockfile.packageManagerDependencies();
         if (packageManagerDependencies == null) {
             throw new PnpmError("INVALID_PACKAGE_MANAGER_LOCKFILE",
@@ -216,13 +226,13 @@ final class SwitchCliVersion {
             if (depPath == null) {
                 throw invalidPackageManagerLockfile(name);
             }
-            assertRegistryPackageManagerDependency(envLockfile, depPath, visited);
+            assertRegistryPackageManagerDependency(envLockfile, depPath, visited, release);
         }
     }
 
     @SuppressWarnings("unchecked")
     private static void assertRegistryPackageManagerDependency(EnvLockfile envLockfile, String depPath,
-                                                               Set<String> visited) {
+                                                               Set<String> visited, PnpmRelease release) {
         if (!visited.add(depPath)) {
             return;
         }
@@ -235,7 +245,7 @@ final class SwitchCliVersion {
             throw new CannotKnow("what pnpm makes of the env document's " + depPath + " (no mapping)");
         }
         Map<String, @Nullable Object> info = (Map<String, @Nullable Object>) packageInfo;
-        DepPath.DependencyPath parsed = DepPath.parse(depPath);
+        DepPath.DependencyPath parsed = DepPath.parse(depPath, release);
         if (parsed.getName() == null || parsed.getVersion() == null || parsed.getNonSemverVersion() != null ||
             info.get("id") != null ||
             info.get("name") != null && !Js.strictEquals(info.get("name"), parsed.getName()) ||
@@ -264,7 +274,7 @@ final class SwitchCliVersion {
             if (nextDepPath == null) {
                 throw invalidPackageManagerLockfile(depPath);
             }
-            assertRegistryPackageManagerDependency(envLockfile, nextDepPath, visited);
+            assertRegistryPackageManagerDependency(envLockfile, nextDepPath, visited, release);
         }
     }
 

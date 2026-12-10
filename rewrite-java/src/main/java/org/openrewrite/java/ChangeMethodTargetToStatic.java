@@ -39,7 +39,7 @@ public class ChangeMethodTargetToStatic extends Recipe {
      * See {@link  MethodMatcher} for details on the expression's syntax.
      */
     @Option(displayName = "Method pattern",
-            description = "The original method call may or may not be a static method invocation. " + MethodMatcher.METHOD_PATTERN_DESCRIPTION,
+            description = "The original method call may or may not be a static method invocation. " + MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
             example = "com.google.common.collect.ImmutableSet of(..)")
     String methodPattern;
 
@@ -84,6 +84,12 @@ public class ChangeMethodTargetToStatic extends Recipe {
     }
 
     String displayName = "Change method target to static";
+
+    @Override
+    public String getInstanceNameSuffix() {
+        String targetType = fullyQualifiedTargetTypeName.substring(fullyQualifiedTargetTypeName.lastIndexOf('.') + 1);
+        return String.format("`%s` to `%s`", methodPattern, targetType);
+    }
 
     String description = "Change method invocations to static method calls.";
 

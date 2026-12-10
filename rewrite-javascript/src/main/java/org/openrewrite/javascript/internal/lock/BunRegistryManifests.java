@@ -22,9 +22,13 @@ import org.openrewrite.javascript.internal.lock.bun.ManifestSource;
 import org.openrewrite.javascript.internal.registry.NodeRegistries;
 import org.openrewrite.javascript.internal.registry.NodeRegistryException;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
+import org.openrewrite.javascript.internal.registry.RegistryTransport;
 
 import java.net.URI;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -35,27 +39,56 @@ final class BunRegistryManifests implements ManifestSource {
 
     private final NodeRegistries registries;
     private final NpmRegistryClient client;
-    private final Map<String, String> hostNetwork;
+    private final Map<String, String> networkEnvironment;
 
     BunRegistryManifests(NodeRegistries registries, NpmRegistryClient client) {
         this(registries, client, Collections.emptyMap());
     }
 
-    BunRegistryManifests(NodeRegistries registries, NpmRegistryClient client, Map<String, String> hostNetwork) {
+    BunRegistryManifests(NodeRegistries registries, NpmRegistryClient client, Map<String, String> networkEnvironment) {
         this.registries = registries;
         this.client = client;
-        this.hostNetwork = hostNetwork;
+        this.networkEnvironment = networkEnvironment;
     }
 
     @Override
     public ManifestSource withNetworkSettings(Map<String, ?> settings) {
-        NetworkPolicy.requireDirect("Bun", settings);
-        return this;
+        Map<String, Object> unrouted = new LinkedHashMap<>(settings);
+        Map<String, String> environment = new LinkedHashMap<>();
+        for (String name : Arrays.asList("http_proxy", "https_proxy", "no_proxy")) {
+            String process = fromProcess(name);
+            for (String variable : Arrays.asList(name, name.toUpperCase(Locale.ROOT))) {
+                Object value = unrouted.remove(variable);
+                if (!(value instanceof String)) {
+                    continue;
+                }
+                if (process == null) {
+                    environment.put(variable, (String) value);
+                } else if (process.isEmpty() && !((String) value).isEmpty()) {
+                    throw new CannotKnow("conflicting process and .env registry transport environment settings");
+                }
+            }
+        }
+        Object cafile = unrouted.remove("cafile");
+        Object dotEnvRejectUnauthorized = unrouted.remove("NODE_TLS_REJECT_UNAUTHORIZED");
+        NetworkPolicy.requireDirect("Bun", unrouted);
+        environment.putAll(networkEnvironment);
+        Object rejectUnauthorized = networkEnvironment.containsKey("NODE_TLS_REJECT_UNAUTHORIZED") ?
+                networkEnvironment.get("NODE_TLS_REJECT_UNAUTHORIZED") : dotEnvRejectUnauthorized;
+        boolean customTls = cafile != null && !Boolean.FALSE.equals(cafile) && !"".equals(cafile) ||
+                            "0".equals(rejectUnauthorized) || "false".equals(rejectUnauthorized);
+        return new BunRegistryManifests(registries,
+                client.withTransport(RegistryTransport.bun(environment, customTls)), networkEnvironment);
+    }
+
+    /** A process value in either case replaces a .env value of both. */
+    private @Nullable String fromProcess(String name) {
+        String lower = networkEnvironment.get(name);
+        return lower != null ? lower : networkEnvironment.get(name.toUpperCase(Locale.ROOT));
     }
 
     @Override
     public @Nullable String packument(String registry, String name, boolean extended) {
-        NetworkPolicy.requireDirect("Bun", hostNetwork);
         try {
             NodeRegistry request = scope(name, registry);
             if (hasAuthorization(request) && hasCredentialPath(registry)) {

@@ -22,8 +22,10 @@ import org.openrewrite.groovy.format.AutoFormatVisitor;
 import org.openrewrite.groovy.format.SpacesVisitor;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.service.AutoFormatService;
-import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.style.SpacesStyle;
+import org.openrewrite.style.StyleHelper;
+
+import static java.util.Collections.singletonList;
 
 public class GroovyAutoFormatService extends AutoFormatService {
     @Override
@@ -33,6 +35,6 @@ public class GroovyAutoFormatService extends AutoFormatService {
 
     @Override
     public <P> JavaVisitor<P> spacesVisitor(SourceFile sourceFile, SpacesStyle spacesStyle, @Nullable Tree stopAfter) {
-        return new SpacesVisitor<>(spacesStyle, null, null, IntelliJ.wrappingAndBraces(), stopAfter);
+        return new SpacesVisitor<>(singletonList(StyleHelper.fromStyles(spacesStyle)), stopAfter);
     }
 }

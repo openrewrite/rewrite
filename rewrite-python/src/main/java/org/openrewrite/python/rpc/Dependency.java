@@ -15,9 +15,12 @@
  */
 package org.openrewrite.python.rpc;
 
+import lombok.AllArgsConstructor;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.rpc.request.RpcRequest;
+
+import java.util.List;
 
 /**
  * One dependency whose public API to enumerate, named by its pip coordinate. A {@code null}
@@ -26,8 +29,14 @@ import org.openrewrite.rpc.request.RpcRequest;
  * directory laid out like {@code site-packages} holding the distribution's files and
  * {@code .dist-info} when the caller has one; otherwise the distribution is found in the
  * dependency environment of the last parse.
+ * <p>
+ * {@code searchPaths} goes with {@code path}. It lists the directories the distribution's
+ * imports resolve in, such as the {@code site-packages} of its own dependencies, so that
+ * references to their types are attributed. They are searched ahead of {@code path}, so none
+ * of them may hold the distribution itself.
  */
 @Value
+@AllArgsConstructor
 public class Dependency implements RpcRequest {
     String name;
 
@@ -39,4 +48,11 @@ public class Dependency implements RpcRequest {
 
     @Nullable
     String path;
+
+    @Nullable
+    List<String> searchPaths;
+
+    public Dependency(String name, @Nullable String version, @Nullable String pythonVersion, @Nullable String path) {
+        this(name, version, pythonVersion, path, null);
+    }
 }

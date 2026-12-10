@@ -19,6 +19,8 @@ import org.intellij.lang.annotations.Language;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.*;
 import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.java.search.FindTypes;
@@ -46,6 +48,7 @@ import static org.openrewrite.java.Assertions.withSourceTypesOnClasspath;
 import static org.openrewrite.properties.Assertions.properties;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 import static org.openrewrite.test.SourceSpecs.text;
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 import static org.openrewrite.yaml.Assertions.yaml;
 
@@ -1316,7 +1319,7 @@ class ChangeTypeTest implements RewriteTest {
           spec -> spec.recipe(new ChangeType("a.Foo$Builder", "b.Target", true))
             // a.Foo is not on the classpath, so `Foo.Builder` has no type
             .typeValidationOptions(TypeValidation.none())
-            .afterTypeValidationOptions(TypeValidation.none().identifiers(true)),
+            .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.none().identifiers(true)).build()),
           java(
             """
               import a.Foo;
@@ -2790,7 +2793,7 @@ class ChangeTypeTest implements RewriteTest {
               }),
               new ChangeType("a.Response", "b.Response$Builder", true)
             )
-            .afterTypeValidationOptions(TypeValidation.none()),
+            .recipeQualityValidation(RecipeQualityValidation.builder().types(TypeValidation.none()).build()),
           java("package a; public class Response {}"),
           java("package b; public class Response { public static class Builder {} }"),
           java(
@@ -3767,17 +3770,101 @@ class ChangeTypeTest implements RewriteTest {
           xml(
             """
               <?xml version="1.0" encoding="UTF-8"?>
-              <beans xsi:schemaLocation="www.springframework.org/schema/beans">
+              <beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="www.springframework.org/schema/beans">
                 <bean id="abc" class="test.type.A"/>
               </beans>
               """,
             """
               <?xml version="1.0" encoding="UTF-8"?>
-              <beans xsi:schemaLocation="www.springframework.org/schema/beans">
+              <beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="www.springframework.org/schema/beans">
                 <bean id="abc" class="test.type.B"/>
               </beans>
               """
           )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "<!DOCTYPE beans PUBLIC '-//SPRING//DTD BEAN//EN' 'http://www.springframework.org/dtd/spring-beans.dtd'>",
+      "<!DOCTYPE beans PUBLIC '-//SPRING//DTD BEAN 2.0//EN' 'spring-beans-2.0.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'http://springframework.org/dtd/spring-beans.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'classpath:org/springframework/beans/factory/xml/spring-beans.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'C:\\schemas\\spring-beans.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'https://example.com/dtd/custom-spring-beans-v3.dtd'>",
+      "<!DOCTYPE beans PUBLIC 'custom' 'spring-beans.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'spring-beans.dtd'>",
+      "<!DOCTYPE beans SYSTEM '../dtd/spring-beans-2.0.dtd'>",
+      "<!DOCTYPE beans SYSTEM 'https://www.springframework.org/dtd/spring-beans-2.0.dtd'>"
+    })
+    void springBeansDtd(String doctype) {
+        rewriteRun(xml(doctype + "<beans><bean class='a.A1'/></beans>",
+                       doctype + "<beans><bean class='a.A2'/></beans>"));
+    }
+
+    @Test
+    void springPropertyValues() {
+        String source = """
+          <beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="www.springframework.org/schema/beans">
+            <bean class="a.A1">
+              <constructor-arg value="a.A1"/>
+              <property name="implementation" value="a.A1"/>
+              <property name="mapping">
+                <map><entry key="impl" value="a.A1"/></map>
+              </property>
+              <property name="options">
+                <props><prop key="implementation">a.A1</prop></props>
+              </property>
+              <property name="clazz"><value>a.A1</value></property>
+            </bean>
+          </beans>
+          """;
+        rewriteRun(xml(source, source.replace("a.A1", "a.A2")));
+    }
+
+    @Test
+    void prefixedSpringElements() {
+        String source = """
+          <beans:beans xmlns:beans="http://www.springframework.org/schema/beans">
+            <beans:bean class="a.A1">
+              <beans:constructor-arg type="a.A1" value="a.A1"/>
+              <beans:property value="a.A1"/>
+              <beans:property><beans:value>a.A1</beans:value></beans:property>
+              <beans:map key-type="a.A1" value-type="a.A1">
+                <beans:entry key="a.A1" value="a.A1"/>
+              </beans:map>
+              <beans:props><beans:prop key="a.A1">a.A1</beans:prop></beans:props>
+            </beans:bean>
+          </beans:beans>
+          """;
+        rewriteRun(xml(source, source.replace("a.A1", "a.A2")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"web-app", "web-fragment"})
+    void servletDeploymentDescriptor(String root) {
+        String source = """
+          <%1$s xmlns="https://jakarta.ee/xml/ns/jakartaee">
+            <filter><filter-class>a.A1</filter-class></filter>
+            <servlet><servlet-class>a.A1</servlet-class></servlet>
+            <listener><listener-class>a.A1</listener-class></listener>
+            <error-page><exception-type>a.A1</exception-type></error-page>
+          </%1$s>
+          """.formatted(root);
+        rewriteRun(xml(source, source.replace("a.A1", "a.A2"),
+          spec -> spec.path("web-app".equals(root) ? "WEB-INF/web.xml" : "META-INF/web-fragment.xml")));
+    }
+
+    @Test
+    void unrelatedDocuments() {
+        rewriteRun(
+          xml("<!DOCTYPE beans SYSTEM 'https://example.com/spring-beans/other.dtd'>" +
+              "<beans><bean class='a.A1'/></beans>"),
+          xml("<web-fragment><listener><listener-class>a.A1</listener-class></listener></web-fragment>",
+            spec -> spec.path("WEB-INF/web.xml")),
+          xml("<web-fragment><exception-type>a.A1</exception-type></web-fragment>",
+            spec -> spec.path("META-INF/web-fragment.xml")),
+          xml("<config><listener-class>a.A1</listener-class></config>", spec -> spec.path("web.xml"))
         );
     }
 
@@ -4929,6 +5016,53 @@ class ChangeTypeTest implements RewriteTest {
                   }
               }
               """
+          )
+        );
+    }
+
+    @Test
+    void changeTypeInJsp() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("com.acme.model.Owner", "com.acme.domain.PetOwner", null)),
+          jsp(
+            """
+              <%@ page import="com.acme.model.Owner, com.acme.model.OwnerRepository, com.acme.model.*" %>
+              <html>
+              <jsp:useBean id="owner" class="com.acme.model.Owner" scope="request"/>
+              </html>
+              """,
+            """
+              <%@ page import="com.acme.domain.PetOwner, com.acme.model.OwnerRepository, com.acme.model.*" %>
+              <html>
+              <jsp:useBean id="owner" class="com.acme.domain.PetOwner" scope="request"/>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void changeTypeInTagFile() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("com.acme.model.Owner", "com.acme.domain.PetOwner", null)),
+          xml(
+            """
+              <jsp:root xmlns:jsp="http://java.sun.com/JSP/Page" version="2.0">
+                <jsp:directive.tag body-content="empty" import="com.acme.model.Owner"/>
+                <jsp:directive.attribute name="owner" required="true" type="com.acme.model.Owner"/>
+                <jsp:directive.variable name-given="current" variable-class="com.acme.model.Owner"/>
+                <span>${owner.lastName}</span>
+              </jsp:root>
+              """,
+            """
+              <jsp:root xmlns:jsp="http://java.sun.com/JSP/Page" version="2.0">
+                <jsp:directive.tag body-content="empty" import="com.acme.domain.PetOwner"/>
+                <jsp:directive.attribute name="owner" required="true" type="com.acme.domain.PetOwner"/>
+                <jsp:directive.variable name-given="current" variable-class="com.acme.domain.PetOwner"/>
+                <span>${owner.lastName}</span>
+              </jsp:root>
+              """,
+            spec -> spec.path("WEB-INF/tags/owner.tagx")
           )
         );
     }

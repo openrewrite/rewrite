@@ -1,0 +1,5 @@
+catalog:
+  e: 1.0.0
+overrides:
+  e: "catalog:"
+  b: 1.0.1

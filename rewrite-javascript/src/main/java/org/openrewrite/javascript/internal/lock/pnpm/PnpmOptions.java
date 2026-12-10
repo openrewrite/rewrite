@@ -67,9 +67,9 @@ public final class PnpmOptions {
      * The settings by name: the defaults, the .npmrc's, pnpm-workspace.yaml's, then the environment's.
      */
     private final Map<String, @Nullable Object> config;
-    private final Map<String, String> transportEnvironment;
+    private final Map<String, String> processEnvironment;
     private final boolean bootstrapTransport;
-    private final boolean workspaceFetchTimeout;
+    private final Set<String> workspaceSettings;
 
     /** Request routes after this release has filtered its config sources. */
     public RegistryTransport transport() {
@@ -77,7 +77,10 @@ public final class PnpmOptions {
     }
 
     /** Selected host request settings, kept out of project placeholder expansion. */
-    public RegistryTransport transport(Map<String, String> requestEnvironment) {
+    public RegistryTransport transport(Map<String, String> networkEnvironment) {
+        // At most one is non-empty: the host selects network variables only when the process environment is unknown.
+        Map<String, String> transportEnvironment = new LinkedHashMap<>(networkEnvironment);
+        transportEnvironment.putAll(processEnvironment);
         if (bootstrapTransport) {
             return RegistryTransport.pnpmBootstrap(trustedRegistryConfig, transportEnvironment);
         }
@@ -87,26 +90,36 @@ public final class PnpmOptions {
             transportConfig.remove("fetchTimeout");
         }
         if (release.readsSettingsFromNpmrc()) {
-            // npm-conf's environment precedes workspace settings in pnpm 10.
-            String key = envVarOf(requestEnvironment, "npm_config_", "fetch_timeout");
-            if (!workspaceFetchTimeout && key != null) {
-                Object value = parseValueByType(ConfigTypes.Type.NUMBER, requestEnvironment.get(key), requestEnvironment);
-                if (value != Js.UNDEFINED) {
-                    transportConfig.put("fetchTimeout", value);
+            // npm-conf's environment follows the .npmrc files and precedes workspace settings in pnpm 10.
+            for (String setting : NETWORK_SETTINGS) {
+                String key = camelcase(setting);
+                String variable = "npm_config_" + setting.replace('-', '_');
+                String lower = transportEnvironment.get(variable);
+                String upper = transportEnvironment.get(variable.toUpperCase(Locale.ROOT));
+                if (lower != null && upper != null && !lower.equals(upper)) {
+                    throw new CannotKnow("conflicting upper- and lower-case pnpm " + key + " environment settings");
+                }
+                String value = lower != null ? lower : upper;
+                Object schema = ConfigTypes.TYPES.get(setting);
+                if (value != null && schema != null && !workspaceSettings.contains(key)) {
+                    Object parsed = parseValueBySchema(schema, value, transportEnvironment);
+                    if (parsed != Js.UNDEFINED) {
+                        transportConfig.put(key, parsed);
+                    }
                 }
             }
         } else {
-            // pnpm 11's typed environment follows the workspace. Invalid numeric values are ignored.
-            Object previous = Js.UNDEFINED;
-            for (ConfigPair pair : parseEnvVars(ENV_TYPES, requestEnvironment, release)) {
-                if (!"fetchTimeout".equals(pair.key) || pair.value == Js.UNDEFINED) {
+            // pnpm 11's typed environment follows the workspace. Invalid values are ignored.
+            Map<String, @Nullable Object> fromEnv = new LinkedHashMap<>();
+            for (ConfigPair pair : parseEnvVars(envTypes(release), transportEnvironment, release)) {
+                if (!NETWORK_SETTINGS.contains(kebabCase(pair.key)) || pair.value == Js.UNDEFINED) {
                     continue;
                 }
-                if (previous != Js.UNDEFINED && !Js.strictEquals(previous, pair.value)) {
-                    throw new CannotKnow("conflicting upper- and lower-case pnpm fetchTimeout environment settings");
+                if (fromEnv.containsKey(pair.key) && !Js.strictEquals(fromEnv.get(pair.key), pair.value)) {
+                    throw new CannotKnow("conflicting upper- and lower-case pnpm " + pair.key + " environment settings");
                 }
-                transportConfig.put("fetchTimeout", pair.value);
-                previous = pair.value;
+                fromEnv.put(pair.key, pair.value);
+                transportConfig.put(pair.key, pair.value);
             }
         }
         return RegistryTransport.pnpm(transportConfig, transportEnvironment);
@@ -162,11 +175,11 @@ public final class PnpmOptions {
                         @Nullable List<String> workspacePackagePatterns,
                         @Nullable WantedPackageManager wantedPackageManager, String packageManagerVersion,
                         PnpmRelease release, Map<String, @Nullable Object> registryConfig,
-                        Map<String, @Nullable Object> trustedRegistryConfig, Map<String, String> transportEnvironment, boolean bootstrapTransport,
-                        boolean workspaceFetchTimeout) {
-        this.workspaceFetchTimeout = workspaceFetchTimeout;
+                        Map<String, @Nullable Object> trustedRegistryConfig, Map<String, String> processEnvironment, boolean bootstrapTransport,
+                        Set<String> workspaceSettings) {
+        this.workspaceSettings = workspaceSettings;
         this.bootstrapTransport = bootstrapTransport;
-        this.transportEnvironment = transportEnvironment;
+        this.processEnvironment = processEnvironment;
         this.registryConfig = registryConfig;
         this.trustedRegistryConfig = trustedRegistryConfig;
         this.config = config;
@@ -186,7 +199,7 @@ public final class PnpmOptions {
      */
     PnpmOptions withPackageManagerVersion(String version) {
         return new PnpmOptions(config, explicitlySetKeys, catalogs, registries, packageManagerRegistries,
-                workspacePackagePatterns, wantedPackageManager, version, release, registryConfig, trustedRegistryConfig, transportEnvironment, bootstrapTransport, workspaceFetchTimeout);
+                workspacePackagePatterns, wantedPackageManager, version, release, registryConfig, trustedRegistryConfig, processEnvironment, bootstrapTransport, workspaceSettings);
     }
 
     /**
@@ -194,7 +207,7 @@ public final class PnpmOptions {
      */
     PnpmOptions withRelease(PnpmRelease release) {
         return new PnpmOptions(config, explicitlySetKeys, catalogs, registries, packageManagerRegistries,
-                workspacePackagePatterns, wantedPackageManager, packageManagerVersion, release, registryConfig, trustedRegistryConfig, transportEnvironment, bootstrapTransport, workspaceFetchTimeout);
+                workspacePackagePatterns, wantedPackageManager, packageManagerVersion, release, registryConfig, trustedRegistryConfig, processEnvironment, bootstrapTransport, workspaceSettings);
     }
 
     /**
@@ -212,7 +225,7 @@ public final class PnpmOptions {
         bootstrapConfig.put("registries", packageManagerRegistries);
         return new PnpmOptions(bootstrapConfig, explicitlySetKeys, catalogs, packageManagerRegistries,
                 packageManagerRegistries, workspacePackagePatterns, wantedPackageManager, packageManagerVersion,
-                release, trustedRegistryConfig, trustedRegistryConfig, transportEnvironment, true, workspaceFetchTimeout);
+                release, trustedRegistryConfig, trustedRegistryConfig, processEnvironment, true, workspaceSettings);
     }
 
     @Value
@@ -259,6 +272,12 @@ public final class PnpmOptions {
         if (!release.defaultsToOneDayReleaseAge()) {
             defaultOptions.put("minimum-release-age", 0.0);
             defaultOptions.put("block-exotic-subdeps", false);
+        }
+        if (release.linksWorkspacePackagesByDefault()) {
+            defaultOptions.put("link-workspace-packages", true);
+        }
+        if (!release.resolvesHighestByDefault()) {
+            defaultOptions.put("resolution-mode", "lowest-direct");
         }
         Map<String, @Nullable Object> workspaceNpmrc = npmrc == null ? new LinkedHashMap<>() :
                 readAndFilterNpmrc(npmrc, env, release, true);
@@ -308,6 +327,9 @@ public final class PnpmOptions {
                 config.put(camelcase(key), mergedConfig.get(key));
             }
         }
+        if (!release.readsExcludeLinksFromLockfile()) {
+            config.remove("excludeLinksFromLockfile");
+        }
         Set<String> explicitlySetKeys = new LinkedHashSet<>();
         if (mergedConfig.containsKey("fetch-timeout") &&
             (userConfig.containsKey("fetch-timeout") || workspaceNpmrc.containsKey("fetch-timeout") ||
@@ -321,7 +343,7 @@ public final class PnpmOptions {
         Map<String, @Nullable Object> authConfig = pickIniConfig(rawConfig);
         Map<String, String> networkRegistries = getNetworkConfigs(authConfig, release);
         Map<String, String> registriesFromNpmrc = new LinkedHashMap<>();
-        registriesFromNpmrc.put("default", normalizeRegistryUrl(authConfig.get("registry")));
+        registriesFromNpmrc.put("default", normalizeRegistryUrl(authConfig.get("registry"), release));
         registriesFromNpmrc.putAll(networkRegistries);
         Map<String, @Nullable Object> trustedRegistryConfig = new LinkedHashMap<>();
         for (Map<String, @Nullable Object> source : Arrays.asList(builtin, defaultOptions, userConfig,
@@ -352,30 +374,40 @@ public final class PnpmOptions {
             // the root manifest is read only now, converted as every read converts it
             Manifests.convertManifestAfterRead(rootManifest, release);
         }
-        if (rootManifest != null && config.get("nodeVersion") == null) {
+        if (rootManifest != null) {
+            config.put("rootProjectManifest", rootManifest);
+        }
+        if (rootManifest != null && config.get("nodeVersion") == null &&
+            !release.takesTheNodeVersionOfARangeOnlyWhereItIsDownloaded()) {
             config.put("nodeVersion", getNodeVersionFromEnginesRuntime(rootManifest, release));
         }
 
+        Map<String, @Nullable Object> rootSettings = null;
         if (rootManifest != null && release.readsSettingsFromRootManifest()) {
-            Map<String, @Nullable Object> settings = rootManifestSettings(rootManifest, env, release);
-            config.putAll(settings);
-            explicitlySetKeys.addAll(settings.keySet());
+            rootSettings = rootManifestSettings(rootManifest, env, release);
+            config.putAll(rootSettings);
+            explicitlySetKeys.addAll(rootSettings.keySet());
         }
 
+        Object npmrcLockfile = config.get("lockfile");
+        Object npmrcPackageLock = config.get("packageLock");
+        Object npmrcGitBranchLockfile = config.get("gitBranchLockfile");
         Map<String, @Nullable Map<String, @Nullable Object>> catalogs = new LinkedHashMap<>();
         List<String> patterns = null;
-        boolean workspaceFetchTimeout = false;
+        Set<String> workspaceSettings = Collections.emptySet();
         if (workspaceManifest != null) {
             Map<String, @Nullable Object> manifest = WorkspaceManifest.readWorkspaceManifest(workspaceManifest,
                     release);
-            patterns = workspacePackagePatterns(manifest);
+            patterns = workspacePackagePatterns(manifest, release);
             if (manifest != null) {
                 Map<String, @Nullable Object> newSettings = getOptionsFromPnpmSettings(manifest, rootManifest, env,
                         release);
                 if (!release.readsSettingsFromWorkspaceManifest()) {
                     newSettings.clear();
+                } else if (!release.readsEverySettingFromTheWorkspaceManifest()) {
+                    newSettings.keySet().retainAll(PICKED_WORKSPACE_SETTINGS);
                 }
-                workspaceFetchTimeout = newSettings.containsKey("fetchTimeout");
+                workspaceSettings = new LinkedHashSet<>(newSettings.keySet());
                 for (String option : CLI_OPTIONS) {
                     newSettings.put(camelcase(option), true);
                 }
@@ -388,6 +420,11 @@ public final class PnpmOptions {
                 }
                 catalogs = Catalogs.getCatalogsFromWorkspaceManifest(manifest);
             }
+        }
+        if (rootSettings != null) {
+            // installDeps spreads getOptionsFromRootManifest over the config again; the reporter reads the config's
+            config.put(CONFIG_PEER_DEPENDENCY_RULES, config.get("peerDependencyRules"));
+            config.putAll(rootSettings);
         }
 
         Map<String, String> registries = new LinkedHashMap<>(registriesFromNpmrc);
@@ -406,15 +443,23 @@ public final class PnpmOptions {
                                  ", where pnpm reads an object)");
         }
         // from 11.10.0 pnpm_config__auth's routes win over the workspace's (PnpmRelease#readsTheAuthSetting)
-        registries.putAll(jsonAuth.registries);
+        Map<String, String> declaredRegistries = workspaceRegistries instanceof Map ? new LinkedHashMap<>(registries) :
+                readDeclaredRegistries(Arrays.asList(userConfig, workspaceNpmrc), release);
+        Object declaredRegistry = config.get("registry");
+        String declaredDefault = explicitlySetKeys.contains("registry") && declaredRegistry instanceof String ?
+                normalizeRegistryUrl(declaredRegistry, release) : declaredRegistries.get("default");
+        Map<String, String> declared = new LinkedHashMap<>(registriesFromNpmrc);
+        declared.putAll(declaredRegistries);
+        registries.putAll(jsonAuth.envRegistries(declared, declaredDefault, release));
         // from 11.10.0 the registry setting (pnpm-workspace.yaml's) is the default registry, which before it is not
         // (PnpmRelease#takesTheRegistrySettingAsTheDefault), asked where it is another
         Object registrySetting = config.get("registry");
         if (explicitlySetKeys.contains("registry") && registrySetting instanceof String) {
-            String setting = normalizeRegistryUrl(registrySetting);
+            String setting = normalizeRegistryUrl(registrySetting, release);
             String current = Js.truthy(registries.get("default")) ? registries.get("default") :
                     registriesFromNpmrc.get("default");
-            if (!setting.equals(normalizeRegistryUrl(current)) && release.takesTheRegistrySettingAsTheDefault()) {
+            if (!setting.equals(normalizeRegistryUrl(current, release)) &&
+                release.takesTheRegistrySettingAsTheDefault()) {
                 registries.put("default", setting);
             }
         }
@@ -422,7 +467,7 @@ public final class PnpmOptions {
             registries.put("default", registriesFromNpmrc.get("default"));
         }
         for (Map.Entry<String, String> registry : registries.entrySet()) {
-            registry.setValue(normalizeRegistryUrl(registry.getValue()));
+            registry.setValue(normalizeRegistryUrl(registry.getValue(), release));
         }
         if (!explicitlySetKeys.contains("registry") &&
             !registries.get("default").equals(registriesFromNpmrc.get("default"))) {
@@ -430,7 +475,7 @@ public final class PnpmOptions {
         }
 
         Map<String, String> fromEnv = new LinkedHashMap<>();
-        for (ConfigPair pair : parseEnvVars(ENV_TYPES, env, release)) {
+        for (ConfigPair pair : parseEnvVars(envTypes(release), env, release)) {
             if (pair.value == Js.UNDEFINED ||
                 "fetchTimeout".equals(pair.key) && release.readsSettingsFromNpmrc()) {
                 continue;
@@ -450,9 +495,9 @@ public final class PnpmOptions {
                     throw new JsError(JsError.TYPE_ERROR, "Unexpected type of registry, expecting a string but " +
                                       "received " + Js.jsonStringify(pair.value));
                 }
-                registries.put("default", normalizeRegistryUrl(pair.value));
+                registries.put("default", normalizeRegistryUrl(pair.value, release));
                 if (packageManagerRegistries != null) {
-                    packageManagerRegistries.put("default", normalizeRegistryUrl(pair.value));
+                    packageManagerRegistries.put("default", normalizeRegistryUrl(pair.value, release));
                 }
             }
         }
@@ -462,17 +507,38 @@ public final class PnpmOptions {
             release.defaultsMinimumReleaseAgeStrict()) {
             config.put("minimumReleaseAgeStrict", true);
         }
-        Object lockfile = config.get("lockfile");
-        Object packageLock = config.get("packageLock");
+        boolean lockfileOfTheWorkspace = release.readsTheLockfileSettingFromTheWorkspaceManifest();
+        Object lockfile = lockfileOfTheWorkspace ? config.get("lockfile") : npmrcLockfile;
+        Object packageLock = lockfileOfTheWorkspace ? config.get("packageLock") : npmrcPackageLock;
         config.put("useLockfile", lockfile instanceof Boolean ? lockfile :
                 packageLock instanceof Boolean ? packageLock : false);
-        Object gitBranchLockfile = config.get("gitBranchLockfile");
+        Object gitBranchLockfile = release.readsGitBranchLockfileFromTheWorkspaceManifest() ?
+                config.get("gitBranchLockfile") : npmrcGitBranchLockfile;
         config.put("useGitBranchLockfile", gitBranchLockfile instanceof Boolean ? gitBranchLockfile : false);
         WantedPackageManager wantedPackageManager = rootManifest == null ? null :
                 withPmOnFail(getWantedPackageManager(rootManifest, release), config.get("pmOnFail"));
+        if (rootManifest != null && config.get("nodeVersion") == null &&
+            release.takesTheNodeVersionOfARangeOnlyWhereItIsDownloaded()) {
+            Object runtimeOnFail = config.get("runtimeOnFail");
+            String nodeVersion = getNodeVersionFromEnginesRuntime(rootManifest,
+                    Js.truthy(runtimeOnFail) ? runtimeOnFail : null, release);
+            config.put("nodeVersion", nodeVersion);
+            config.put(NODE_VERSION_FROM_ENGINES_RUNTIME, nodeVersion != null);
+        }
         return new PnpmOptions(config, explicitlySetKeys, catalogs, registries, packageManagerRegistries, patterns,
-                wantedPackageManager, release.toString(), release, authConfig, trustedRegistryConfig, env == null ? Collections.emptyMap() : env, false, workspaceFetchTimeout);
+                wantedPackageManager, release.toString(), release, authConfig, trustedRegistryConfig, env == null ? Collections.emptyMap() : env, false, workspaceSettings);
     }
+
+    private static final String CONFIG_PEER_DEPENDENCY_RULES = "config.peerDependencyRules";
+
+    // getConfig's context, beside the config
+    private static final String NODE_VERSION_FROM_ENGINES_RUNTIME = "context.nodeVersionFromEnginesRuntime";
+
+    // getOptionsFromPnpmSettings' pick below 10.6.0, patchedDependencies beside it
+    private static final List<String> PICKED_WORKSPACE_SETTINGS = Arrays.asList("allowNonAppliedPatches",
+            "allowedDeprecatedVersions", "configDependencies", "ignoredBuiltDependencies", "ignoredOptionalDependencies",
+            "neverBuiltDependencies", "onlyBuiltDependencies", "onlyBuiltDependenciesFile", "overrides",
+            "packageExtensions", "patchedDependencies", "peerDependencyRules", "supportedArchitectures");
 
     // config/config src/getOptionsFromRootManifest.ts: only these package.json#pnpm keys are settings.
     private static final List<String> ROOT_MANIFEST_SETTINGS = Arrays.asList(
@@ -489,13 +555,18 @@ public final class PnpmOptions {
         Object pnpm = manifest.get("pnpm");
         if (pnpm instanceof Map) {
             for (String key : ROOT_MANIFEST_SETTINGS) {
+                if ("ignoredOptionalDependencies".equals(key) && !release.readsIgnoredOptionalDependencies() ||
+                    "supportedArchitectures".equals(key) && !release.readsSupportedArchitectures()) {
+                    continue;
+                }
                 if (((Map<?, ?>) pnpm).containsKey(key)) {
                     settings.put(key, ((Map<?, ?>) pnpm).get(key));
                 }
             }
         }
         Map<String, @Nullable Object> overrides = new LinkedHashMap<>();
-        if (manifest.get("resolutions") instanceof Map) {
+        boolean ownOverrides = settings.get("overrides") != null && settings.get("overrides") != Js.UNDEFINED;
+        if (manifest.get("resolutions") instanceof Map && (release.mergesResolutionsWithOverrides() || !ownOverrides)) {
             overrides.putAll((Map<String, @Nullable Object>) manifest.get("resolutions"));
         }
         if (settings.get("overrides") instanceof Map) {
@@ -536,10 +607,15 @@ public final class PnpmOptions {
             return null;
         }
         Map<String, String> packageManagerRegistries = new LinkedHashMap<>();
-        packageManagerRegistries.put("default", normalizeRegistryUrl(trustedAuthConfig.get("registry")));
+        packageManagerRegistries.put("default", normalizeRegistryUrl(trustedAuthConfig.get("registry"), release));
         packageManagerRegistries.putAll(trustedNetworkRegistries);
         // from 11.10.0 pnpm_config__auth's routes too (PnpmRelease#readsTheAuthSetting)
-        packageManagerRegistries.putAll(jsonAuth.registries);
+        Map<String, String> trustedDeclaredRegistries = readDeclaredRegistries(Collections.singletonList(userConfig),
+                release);
+        Map<String, String> declared = new LinkedHashMap<>(trustedNetworkRegistries);
+        declared.putAll(trustedDeclaredRegistries);
+        packageManagerRegistries.putAll(jsonAuth.envRegistries(declared, trustedDeclaredRegistries.get("default"),
+                release));
         return packageManagerRegistries;
     }
 
@@ -548,15 +624,80 @@ public final class PnpmOptions {
      * after the environment's URL-scoped config, and the registry it routes each scope to.
      */
     private static final class JsonAuth {
-        static final JsonAuth NONE = new JsonAuth(Collections.emptyMap(), Collections.emptyMap());
+        static final JsonAuth NONE = new JsonAuth(Collections.emptyMap(), Collections.emptyMap(),
+                Collections.emptyList());
 
         final Map<String, @Nullable Object> auth;
         final Map<String, String> registries;
 
-        JsonAuth(Map<String, @Nullable Object> auth, Map<String, String> registries) {
+        /**
+         * The registry of each {@code @} entry, in order (11.28.0).
+         */
+        final List<String> defaultCandidates;
+
+        JsonAuth(Map<String, @Nullable Object> auth, Map<String, String> registries, List<String> defaultCandidates) {
             this.auth = auth;
             this.registries = registries;
+            this.defaultCandidates = defaultCandidates;
         }
+
+        /**
+         * {@code resolveJsonAuthRegistries} (11.28.0): the routes the entries give a registry map that the config
+         * files route as {@code declaredRegistries}, with {@code declaredDefault} the default one declares, if any.
+         */
+        Map<String, String> envRegistries(Map<String, String> declaredRegistries, @Nullable String declaredDefault,
+                                          PnpmRelease release) {
+            if (!release.keepsTheDeclaredDefaultOverAuthEntriesOfScopeRegistries()) {
+                return registries;
+            }
+            Map<String, String> envRegistries = new LinkedHashMap<>(registries);
+            envRegistries.remove("default");
+            Set<String> scopedRegistryUrls = new LinkedHashSet<>();
+            for (Map.Entry<String, String> declared : declaredRegistries.entrySet()) {
+                if (!"default".equals(declared.getKey()) && envRegistries.get(declared.getKey()) == null) {
+                    scopedRegistryUrls.add(normalizeRegistryUrl(declared.getValue(), release));
+                }
+            }
+            List<String> candidates = new ArrayList<>();
+            for (String url : defaultCandidates) {
+                if (!scopedRegistryUrls.contains(normalizeRegistryUrl(url, release))) {
+                    candidates.add(url);
+                }
+            }
+            String normalizedDefault = declaredDefault == null ? null : normalizeRegistryUrl(declaredDefault, release);
+            String selectedDefault = null;
+            if (normalizedDefault != null && candidates.size() > 1) {
+                for (String url : candidates) {
+                    if (normalizeRegistryUrl(url, release).equals(normalizedDefault)) {
+                        selectedDefault = url;
+                        break;
+                    }
+                }
+            } else if (!candidates.isEmpty()) {
+                selectedDefault = candidates.get(candidates.size() - 1);
+            }
+            if (selectedDefault != null) {
+                envRegistries.put("default", selectedDefault);
+            }
+            return envRegistries;
+        }
+    }
+
+    // readDeclaredRegistries (11.28.0): the registry= and @scope:registry= the sources set, by scope
+    private static Map<String, String> readDeclaredRegistries(List<Map<String, @Nullable Object>> sources,
+                                                              PnpmRelease release) {
+        Map<String, String> registries = new LinkedHashMap<>();
+        for (Map<String, @Nullable Object> source : sources) {
+            for (String key : Js.keys(source)) {
+                Object value = source.get(key);
+                if (!(value instanceof String) || !isRegistryKey(key)) {
+                    continue;
+                }
+                registries.put("registry".equals(key) ? "default" : key.substring(0, key.length() - ":registry".length()),
+                        normalizeRegistryUrl(value, release));
+            }
+        }
+        return registries;
     }
 
     /**
@@ -587,6 +728,7 @@ public final class PnpmOptions {
         }
         Map<String, @Nullable Object> auth = new LinkedHashMap<>();
         Map<String, String> registries = new LinkedHashMap<>();
+        List<String> defaultCandidates = new ArrayList<>();
         int entryNumber = 0;
         for (String url : Js.keys((Map<String, @Nullable Object>) parsed)) {
             Object scopes = ((Map<String, @Nullable Object>) parsed).get(url);
@@ -620,9 +762,12 @@ public final class PnpmOptions {
                 }
                 auth.put(registry[1] + ":" + ("@".equals(scope) ? "" : scope + ":") + "_authToken", token);
                 registries.put("@".equals(scope) ? "default" : scope, registry[0]);
+                if ("@".equals(scope)) {
+                    defaultCandidates.add(registry[0]);
+                }
             }
         }
-        return new JsonAuth(auth, registries);
+        return new JsonAuth(auth, registries, defaultCandidates);
     }
 
     // jsonAuthRegistryLabel: the entry's number, and its http(s) URL's origin where it has one
@@ -689,6 +834,16 @@ public final class PnpmOptions {
     @SuppressWarnings("unchecked")
     static @Nullable String getNodeVersionFromEnginesRuntime(Map<String, @Nullable Object> manifest,
                                                              PnpmRelease release) {
+        return getNodeVersionFromEnginesRuntime(manifest, null, release);
+    }
+
+    /**
+     * {@code getNodeVersionFromEnginesRuntime} of a manifest whose runtimes' {@code onFail} is
+     * {@code runtimeOnFail} where that is set ({@code applyRuntimeOnFailOverride}).
+     */
+    @SuppressWarnings("unchecked")
+    static @Nullable String getNodeVersionFromEnginesRuntime(Map<String, @Nullable Object> manifest,
+                                                             @Nullable Object runtimeOnFail, PnpmRelease release) {
         for (String enginesFieldName : new String[]{"devEngines", "engines"}) {
             Object engines = manifest.get(enginesFieldName);
             Object enginesRuntime = engines instanceof Map ? ((Map<String, @Nullable Object>) engines).get("runtime") :
@@ -720,10 +875,17 @@ public final class PnpmOptions {
                 }
                 throw new JsError(JsError.ERROR, "range.trim is not a function");
             }
-            String range = (String) version;
+            String range = release.takesTheNodeVersionOfARangeOnlyWhereItIsDownloaded() ?
+                    Js.trim((String) version) : (String) version;
             if (release.underSemver(semver -> NodeSemver.validRange(range,
                     NodeSemver.Options.DEFAULT.release(semver))) == null && release.skipsAnInvalidNodeRuntimeRange()) {
                 continue;
+            }
+            Object onFail = runtimeOnFail != null ? runtimeOnFail :
+                    ((Map<String, @Nullable Object>) nodeRuntime).get("onFail");
+            if (release.takesTheNodeVersionOfARangeOnlyWhereItIsDownloaded() && !"download".equals(onFail)) {
+                return release.underSemver(semver -> NodeSemver.valid(range,
+                        NodeSemver.Options.DEFAULT.release(semver)));
             }
             String minVersion;
             try {
@@ -743,9 +905,15 @@ public final class PnpmOptions {
      * The workspace's package patterns as getConfig takes them from a pnpm-workspace.yaml it read.
      */
     @SuppressWarnings("unchecked")
-    static List<String> workspacePackagePatterns(@Nullable Map<String, @Nullable Object> manifest) {
+    static List<String> workspacePackagePatterns(@Nullable Map<String, @Nullable Object> manifest,
+                                                 PnpmRelease release) {
         Object packages = manifest == null ? null : manifest.get("packages");
-        return packages instanceof List ? new ArrayList<>((List<String>) packages) : Collections.singletonList(".");
+        if (packages instanceof List) {
+            return new ArrayList<>((List<String>) packages);
+        }
+        // findPackages' own patterns, which it takes when getConfig leaves them unset
+        return release.takesEveryManifestOfAWorkspaceWithoutPackages() ? Arrays.asList(".", "**") :
+                Collections.singletonList(".");
     }
 
     static @Nullable WantedPackageManager getWantedPackageManager(Map<String, @Nullable Object> manifest) {
@@ -771,6 +939,10 @@ public final class PnpmOptions {
         if (!(packageManager instanceof String)) {
             throw new CannotKnow("what pnpm makes of packageManager (" + Js.typeOf(packageManager) +
                                  ", where pnpm reads a string)");
+        }
+        if (!((String) packageManager).contains("@") && release.parsesThePackageManagerInGetConfig() &&
+            !release.readsAPackageManagerWithoutAVersion()) {
+            throw new JsError(JsError.ERROR, "Cannot read properties of undefined (reading 'includes')");
         }
         // from 11.8.0 split at the first @ after a scope's, everything after it the reference
         // (PnpmRelease#splitsThePackageManagerAtItsVersionsAt); before, at each @
@@ -1010,7 +1182,9 @@ public final class PnpmOptions {
                         substituteEnv((String) rawValue, env, release);
             }
             if (isNpmrcReadableKey(key) || release.readsSettingsFromNpmrc()) {
-                if (release.readsSettingsFromNpmrc() && value instanceof String && ConfigTypes.TYPES.containsKey(key)) {
+                // npm-conf's parseField takes no url type: a registry is the string the file gives
+                if (release.readsSettingsFromNpmrc() && value instanceof String && ConfigTypes.TYPES.containsKey(key) &&
+                    !isUrlTyped(ConfigTypes.TYPES.get(key))) {
                     Object parsed = parseValueBySchema(ConfigTypes.TYPES.get(key), (String) value,
                             env == null ? Collections.emptyMap() : env);
                     if (parsed != Js.UNDEFINED) {
@@ -1028,7 +1202,8 @@ public final class PnpmOptions {
     // set; before, envReplace, whose failure keeps the value as written, every placeholder in it
     // (PnpmRelease#dropsAnUnresolvedNpmrcPlaceholder)
     private static String substituteEnv(String value, @Nullable Map<String, String> env, PnpmRelease release) {
-        String lossy = envReplaceLossy(value, env);
+        String lossy = envReplaceLossy(value, release.expandsAnOptionalNpmrcPlaceholder() ?
+                withOptionalEnvPlaceholders(value, env) : env);
         String kept;
         try {
             kept = envReplace(value, env);
@@ -1036,6 +1211,23 @@ public final class PnpmOptions {
             kept = value;
         }
         return lossy.equals(kept) || release.dropsAnUnresolvedNpmrcPlaceholder() ? lossy : kept;
+    }
+
+    private static final Pattern OPTIONAL_ENV_PLACEHOLDER = Pattern.compile("\\$\\{([^${}?]*[^${}?-])\\?}");
+
+    // withOptionalEnvPlaceholders (11.28.0): a VAR? entry for each ${VAR?}, VAR's value or ''
+    private static @Nullable Map<String, String> withOptionalEnvPlaceholders(String value,
+                                                                             @Nullable Map<String, String> env) {
+        Matcher m = OPTIONAL_ENV_PLACEHOLDER.matcher(value);
+        if (env == null || !m.find()) {
+            return env;
+        }
+        Map<String, String> envWithOptional = new LinkedHashMap<>(env);
+        do {
+            String set = env.get(m.group(1));
+            envWithOptional.put(m.group(1) + "?", set == null ? "" : set);
+        } while (m.find());
+        return envWithOptional;
     }
 
     private static final Pattern URL_SCOPED_ENV = Pattern.compile("^p?npm_config_(//.+)$", Pattern.CASE_INSENSITIVE);
@@ -1172,6 +1364,10 @@ public final class PnpmOptions {
 
     private static final List<String> NPM_AUTH_SETTINGS = Arrays.asList("ca", "cafile", "cert", "key", "registry",
             "_auth", "_authToken", "_password", "email", "keyfile", "username");
+    // The settings pnpm's requests read, which its environment variables can set
+    private static final List<String> NETWORK_SETTINGS = Arrays.asList("proxy", "https-proxy", "http-proxy",
+            "noproxy", "no-proxy", "strict-ssl", "ca", "cafile", "cert", "key", "local-address", "fetch-timeout");
+
     private static final List<String> NETWORK_INI_KEYS = Arrays.asList("https-proxy", "proxy", "no-proxy",
             "http-proxy", "local-address", "strict-ssl");
 
@@ -1218,7 +1414,7 @@ public final class PnpmOptions {
         for (String configKey : Js.keys(rawConfig)) {
             Object value = rawConfig.get(configKey);
             if (!configKey.isEmpty() && configKey.charAt(0) == '@' && configKey.endsWith(":registry")) {
-                registries.put(configKey.substring(0, configKey.indexOf(':')), normalizeRegistryUrl(value));
+                registries.put(configKey.substring(0, configKey.indexOf(':')), normalizeRegistryUrl(value, release));
                 continue;
             }
             Matcher creds = AUTH_SUFFIX.matcher(configKey);
@@ -1461,11 +1657,18 @@ public final class PnpmOptions {
      * normalize-registry-url 2.0.1.
      */
     static String normalizeRegistryUrl(@Nullable Object value) {
+        return normalizeRegistryUrl(value, PnpmRelease.PORTED);
+    }
+
+    /**
+     * The normalize-registry-url {@code release} bundles ({@link PnpmRelease#normalizesTheRegistryUrlAsAUrl}).
+     */
+    static String normalizeRegistryUrl(@Nullable Object value, PnpmRelease release) {
         if (!(value instanceof String)) {
             throw new JsError(JsError.ERROR, "`registry` should be a string");
         }
         String registry = (String) value;
-        WhatwgUrl url = WhatwgUrl.tryParse(registry);
+        WhatwgUrl url = release.normalizesTheRegistryUrlAsAUrl() ? WhatwgUrl.tryParse(registry) : null;
         if (url != null) {
             registry = url.toString();
         }
@@ -1487,9 +1690,13 @@ public final class PnpmOptions {
         }
     }
 
-    // the types config/reader parses the environment with: all but those whose schema its parser cannot read
-    private static final Function<String, @Nullable Object> ENV_TYPES = key ->
-            Arrays.asList("init-version", "node-version", "umask").contains(key) ? null : ConfigTypes.TYPES.get(key);
+    // the types config/reader parses the environment with: all but init-version and umask, and before 11.23.0
+    // node-version (PnpmRelease#readsTheNodeVersionFromTheEnvironment)
+    private static Function<String, @Nullable Object> envTypes(PnpmRelease release) {
+        return key -> "init-version".equals(key) || "umask".equals(key) ||
+                      "node-version".equals(key) && !release.readsTheNodeVersionFromTheEnvironment() ? null :
+                ConfigTypes.TYPES.get(key);
+    }
 
     /**
      * src/env.ts {@code parseEnvVars}: the {@code pnpm_config_} variables by camelCase key, {@link Js#UNDEFINED}
@@ -1528,6 +1735,11 @@ public final class PnpmOptions {
                     parseValueBySchema(schema, entry.getValue(), env)));
         }
         return pairs;
+    }
+
+    private static boolean isUrlTyped(Object schema) {
+        return schema == ConfigTypes.Type.URL ||
+               schema instanceof List && ((List<?>) schema).contains(ConfigTypes.Type.URL);
     }
 
     private static @Nullable Object parseValueBySchema(Object schema, String envVar, Map<String, String> env) {
@@ -1716,7 +1928,9 @@ public final class PnpmOptions {
             }
             Map<String, @Nullable Object> map = (Map<String, @Nullable Object>) overrides;
             if (map.isEmpty()) {
-                settings.remove("overrides");
+                if (release.dropsEmptyOverrides()) {
+                    settings.remove("overrides");
+                }
             } else if (manifest != null) {
                 Map<String, @Nullable Object> replaced = new LinkedHashMap<>();
                 for (String selector : Js.keys(map)) {
@@ -1725,20 +1939,109 @@ public final class PnpmOptions {
                 settings.put("overrides", replaced);
             }
         }
+        Object packageExtensions = settings.get("packageExtensions");
+        if (packageExtensions != null && packageExtensions != Js.UNDEFINED) {
+            try {
+                assertValidPackageExtensions(packageExtensions);
+            } catch (PnpmError e) {
+                // before 11.22.0 such a value reaches the resolution, where it fails as whatever it meets first
+                if (!release.validatesThePackageExtensionsSetting()) {
+                    throw new CannotKnow("what pnpm " + release + " makes of packageExtensions that are no objects " +
+                                         "of strings (" + e.getMessage() + ")");
+                }
+                throw e;
+            }
+        }
         if ((pnpmSettings.containsKey("update") || pnpmSettings.containsKey("audit")) &&
             release.translatesTheUpdateAndAuditSettings()) {
-            translateUpdateSettings(pnpmSettings, settings);
+            translateUpdateSettings(pnpmSettings, settings, release);
             translateAuditSettings(pnpmSettings, settings);
+        }
+        if (pnpmSettings.containsKey("virtualStoreType") && release.readsTheVirtualStoreType()) {
+            translateVirtualStoreType(pnpmSettings, settings);
+        }
+        Object tasks = settings.get("tasks");
+        if (tasks != null && tasks != Js.UNDEFINED && release.validatesTheTasksSetting()) {
+            assertValidTasks(tasks, release);
         }
         return settings;
     }
 
-    private static final List<String> AUDIT_LEVELS = Arrays.asList("info", "low", "moderate", "high", "critical");
+    private static final List<String> TASK_SETTING_FIELDS = Arrays.asList("concurrency", "dependsOn");
+
+    // assertValidTasks (11.25.0): each task an object of a positive integer concurrency and task names to depend on;
+    // from 11.27.1 a field it does not read fails only where it differs from one it reads in case
+    // (PnpmRelease#toleratesATaskSettingItDoesNotRead)
+    @SuppressWarnings("unchecked")
+    private static void assertValidTasks(Object tasks, PnpmRelease release) {
+        assertObjectSetting(tasks, "tasks");
+        for (Map.Entry<String, @Nullable Object> task : ((Map<String, @Nullable Object>) tasks).entrySet()) {
+            String taskPath = "tasks['" + task.getKey() + "']";
+            assertObjectSetting(task.getValue(), taskPath);
+            Map<String, @Nullable Object> fields = (Map<String, @Nullable Object>) task.getValue();
+            for (String field : fields.keySet()) {
+                if (TASK_SETTING_FIELDS.contains(field)) {
+                    continue;
+                }
+                String misspelled = null;
+                for (String known : TASK_SETTING_FIELDS) {
+                    if (misspelled == null && known.equalsIgnoreCase(field)) {
+                        misspelled = known;
+                    }
+                }
+                if (!release.toleratesATaskSettingItDoesNotRead()) {
+                    throw new PnpmError("INVALID_SETTING", "The \"" + taskPath + "." + field + "\" setting is not " +
+                            "a known task setting.", "A task declares \"concurrency\", \"dependsOn\".");
+                }
+                if (misspelled != null) {
+                    throw new PnpmError("INVALID_SETTING", "The \"" + taskPath + "." + field + "\" setting is not " +
+                            "a known task setting.", "Did you mean \"" + misspelled + "\"?");
+                }
+            }
+            Object concurrency = fields.get("concurrency");
+            if (concurrency != null && concurrency != Js.UNDEFINED && (!(concurrency instanceof Number) ||
+                    !Js.isInteger(((Number) concurrency).doubleValue()) || ((Number) concurrency).doubleValue() < 1)) {
+                throw new PnpmError("INVALID_SETTING", "The \"" + taskPath + ".concurrency\" setting should be a " +
+                        "positive integer, but got " + Js.jsonStringify(concurrency));
+            }
+            Object dependsOn = fields.get("dependsOn");
+            if (dependsOn == null || dependsOn == Js.UNDEFINED) {
+                continue;
+            }
+            assertStringArray(dependsOn, taskPath + ".dependsOn");
+            for (Object entry : (List<?>) dependsOn) {
+                if ("".equals(entry) || "^".equals(entry)) {
+                    throw new PnpmError("INVALID_SETTING", "The \"" + taskPath + ".dependsOn\" setting contains an " +
+                            "entry with no task name: " + Js.jsonStringify(entry));
+                }
+            }
+        }
+    }
+
+    private static final List<String> VIRTUAL_STORE_TYPES = Arrays.asList("global", "project");
+
+    // translateVirtualStoreType (11.23.0): virtualStoreType read into enableGlobalVirtualStore, never itself
+    private static void translateVirtualStoreType(Map<String, @Nullable Object> pnpmSettings,
+                                                  Map<String, @Nullable Object> settings) {
+        settings.remove("virtualStoreType");
+        Object virtualStoreType = pnpmSettings.get("virtualStoreType");
+        if (virtualStoreType == null || virtualStoreType == Js.UNDEFINED) {
+            return;
+        }
+        if (!VIRTUAL_STORE_TYPES.contains(virtualStoreType)) {
+            throw new PnpmError("INVALID_SETTING", "The \"virtualStoreType\" setting should be one of " +
+                                                   String.join(", ", VIRTUAL_STORE_TYPES) + ", but got " +
+                                                   Js.jsonStringify(virtualStoreType));
+        }
+        settings.put("enableGlobalVirtualStore", "global".equals(virtualStoreType));
+    }
+
+        private static final List<String> AUDIT_LEVELS = Arrays.asList("info", "low", "moderate", "high", "critical");
 
     // translateUpdateSettings (11.16.0): the update setting is an object, read into updateConfig, never update itself
     @SuppressWarnings("unchecked")
     private static void translateUpdateSettings(Map<String, @Nullable Object> pnpmSettings,
-                                                Map<String, @Nullable Object> settings) {
+                                                Map<String, @Nullable Object> settings, PnpmRelease release) {
         settings.remove("update");
         Object update = pnpmSettings.get("update");
         if (update == null || update == Js.UNDEFINED) {
@@ -1758,6 +2061,10 @@ public final class PnpmOptions {
         if (updateSetting.get("githubActions") != null) {
             assertBoolean(updateSetting.get("githubActions"), "update.githubActions");
             updateConfig.put("githubActions", updateSetting.get("githubActions"));
+        }
+        if (updateSetting.get("githubActionsServer") != null && release.readsTheGithubActionsServerSetting()) {
+            assertString(updateSetting.get("githubActionsServer"), "update.githubActionsServer");
+            updateConfig.put("githubActionsServer", updateSetting.get("githubActionsServer"));
         }
         settings.put("updateConfig", updateConfig);
     }
@@ -1792,6 +2099,49 @@ public final class PnpmOptions {
         }
     }
 
+    private static final String[] PACKAGE_EXTENSION_DEPENDENCY_FIELDS = {"dependencies", "optionalDependencies",
+            "peerDependencies"};
+
+    // assertValidPackageExtensions (11.22.0): each extension an object of dependency objects of strings, and of
+    // peerDependenciesMeta objects whose optional is a boolean; a null field counts as absent
+    @SuppressWarnings("unchecked")
+    private static void assertValidPackageExtensions(Object packageExtensions) {
+        assertObjectSetting(packageExtensions, "packageExtensions");
+        Map<String, @Nullable Object> extensions = (Map<String, @Nullable Object>) packageExtensions;
+        for (String selector : Js.keys(extensions)) {
+            String extensionPath = "packageExtensions['" + selector + "']";
+            Object extension = extensions.get(selector);
+            assertObjectSetting(extension, extensionPath);
+            Map<String, @Nullable Object> extensionFields = (Map<String, @Nullable Object>) extension;
+            for (String field : PACKAGE_EXTENSION_DEPENDENCY_FIELDS) {
+                Object deps = extensionFields.get(field);
+                if (deps == null || deps == Js.UNDEFINED) {
+                    continue;
+                }
+                assertObjectSetting(deps, extensionPath + "." + field);
+                for (String depName : Js.keys((Map<String, @Nullable Object>) deps)) {
+                    assertString(((Map<String, @Nullable Object>) deps).get(depName),
+                            extensionPath + "." + field + "." + depName);
+                }
+            }
+            Object peerDependenciesMeta = extensionFields.get("peerDependenciesMeta");
+            if (peerDependenciesMeta == null || peerDependenciesMeta == Js.UNDEFINED) {
+                continue;
+            }
+            assertObjectSetting(peerDependenciesMeta, extensionPath + ".peerDependenciesMeta");
+            for (String depName : Js.keys((Map<String, @Nullable Object>) peerDependenciesMeta)) {
+                String metaPath = extensionPath + ".peerDependenciesMeta." + depName;
+                Object meta = ((Map<String, @Nullable Object>) peerDependenciesMeta).get(depName);
+                assertObjectSetting(meta, metaPath);
+                Object optional = ((Map<String, @Nullable Object>) meta).get("optional");
+                if (optional == null || optional == Js.UNDEFINED) {
+                    continue;
+                }
+                assertBoolean(optional, metaPath + ".optional");
+            }
+        }
+    }
+
     private static void assertStringArray(@Nullable Object value, String settingName) {
         boolean strings = value instanceof List;
         if (strings) {
@@ -1808,6 +2158,13 @@ public final class PnpmOptions {
     private static void assertBoolean(@Nullable Object value, String settingName) {
         if (!(value instanceof Boolean)) {
             throw new PnpmError("INVALID_SETTING", "The \"" + settingName + "\" setting should be a boolean, but " +
+                                                   "got " + renderReceivedType(value));
+        }
+    }
+
+    private static void assertString(@Nullable Object value, String settingName) {
+        if (!(value instanceof String)) {
+            throw new PnpmError("INVALID_SETTING", "The \"" + settingName + "\" setting should be a string, but " +
                                                    "got " + renderReceivedType(value));
         }
     }
@@ -2012,13 +2369,32 @@ public final class PnpmOptions {
 
     /**
      * The install command's getFetchFullMetadata.ts: {@code supportedArchitectures.libc && true}, which 11.13.0
-     * removed ({@link CreateNewStoreController#createInstallStoreController}).
+     * removed ({@link CreateNewStoreController#createInstallStoreController}); pnpm 10 falls back on the root
+     * manifest's {@code pnpm.supportedArchitectures.libc}.
      */
     @Nullable
     Object getFetchFullMetadata() {
         Map<String, @Nullable Object> supportedArchitectures = getSupportedArchitectures();
         Object libc = supportedArchitectures == null ? null : supportedArchitectures.get("libc");
+        if ((libc == null || libc == Js.UNDEFINED) && release.readsSettingsFromRootManifest()) {
+            libc = getRootManifestLibc();
+        }
         return Js.truthy(libc) ? Boolean.TRUE : libc;
+    }
+
+    /**
+     * The root manifest's {@code pnpm.supportedArchitectures.libc}, which the install command below 10.14.0 passes
+     * as fetchFullMetadata ({@code && true}) alone.
+     */
+    @Nullable
+    Object getRootManifestLibc() {
+        if (!release.readsSupportedArchitectures()) {
+            return null;
+        }
+        Object manifest = config.get("rootProjectManifest");
+        Object pnpm = manifest instanceof Map ? ((Map<?, ?>) manifest).get("pnpm") : null;
+        Object supportedArchitectures = pnpm instanceof Map ? ((Map<?, ?>) pnpm).get("supportedArchitectures") : null;
+        return supportedArchitectures instanceof Map ? ((Map<?, ?>) supportedArchitectures).get("libc") : null;
     }
 
     @SuppressWarnings("unchecked")
@@ -2042,6 +2418,13 @@ public final class PnpmOptions {
     Object getNodeVersion() {
         Object nodeVersion = config.get("nodeVersion");
         return nodeVersion == Js.UNDEFINED ? null : nodeVersion;
+    }
+
+    /**
+     * Whether {@link #getNodeVersion} comes from engines.runtime, not a setting (11.28.0).
+     */
+    boolean isNodeVersionFromEnginesRuntime() {
+        return Boolean.TRUE.equals(config.get(NODE_VERSION_FROM_ENGINES_RUNTIME));
     }
 
     @SuppressWarnings("unchecked")
@@ -2094,6 +2477,20 @@ public final class PnpmOptions {
         return strings(config.get(name), name);
     }
 
+    /**
+     * {@code minimumReleaseAgeExclude} or {@code trustPolicyExclude} as createPackageVersionPolicy reads it: from
+     * 11.23.0 a single string is one entry ({@link PnpmRelease#readsASingleStringExcludeAsOneEntry}); before, its
+     * characters are.
+     */
+    @Nullable
+    List<String> getVersionPolicyPatterns(String name) {
+        Object value = config.get(name);
+        if (value instanceof String && release.readsASingleStringExcludeAsOneEntry()) {
+            return Collections.singletonList((String) value);
+        }
+        return strings(value, name);
+    }
+
     private static @Nullable List<String> strings(@Nullable Object value, String name) {
         if (value == null || value == Js.UNDEFINED) {
             return null;
@@ -2133,7 +2530,30 @@ public final class PnpmOptions {
 
     @SuppressWarnings("unchecked")
     ReportPeerDependencyIssues.@Nullable PeerDependencyRules getPeerDependencyRules() {
-        Object rules = config.get("peerDependencyRules");
+        return peerDependencyRules(config.get("peerDependencyRules"));
+    }
+
+    /**
+     * The root manifest's {@code pnpm.peerDependencyRules}, which the reporter renders the issues by below 10.6.2.
+     */
+    ReportPeerDependencyIssues.@Nullable PeerDependencyRules getRootManifestPeerDependencyRules() {
+        Object manifest = config.get("rootProjectManifest");
+        Object pnpm = manifest instanceof Map ? ((Map<?, ?>) manifest).get("pnpm") : null;
+        return peerDependencyRules(pnpm instanceof Map ? ((Map<?, ?>) pnpm).get("peerDependencyRules") : null);
+    }
+
+    /**
+     * The config's peerDependencyRules, pnpm-workspace.yaml's over the root manifest's, which the reporter renders
+     * the issues by from 10.6.2; the install takes the root manifest's over pnpm-workspace.yaml's.
+     */
+    ReportPeerDependencyIssues.@Nullable PeerDependencyRules getConfigPeerDependencyRules() {
+        return config.containsKey(CONFIG_PEER_DEPENDENCY_RULES) ?
+                peerDependencyRules(config.get(CONFIG_PEER_DEPENDENCY_RULES)) : getPeerDependencyRules();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ReportPeerDependencyIssues.@Nullable PeerDependencyRules peerDependencyRules(
+            @Nullable Object rules) {
         if (rules == null || rules == Js.UNDEFINED) {
             return null;
         }
@@ -2170,6 +2590,10 @@ public final class PnpmOptions {
     Map<String, @Nullable Object> getLockfileSettings() {
         Map<String, @Nullable Object> settings = new LinkedHashMap<>();
         settings.put("autoInstallPeers", undefinedIfAbsent(config.get("autoInstallPeers")));
+        if (getRelease().writesALockfileV6()) {
+            settings.put("excludeLinksFromLockfile", undefinedIfAbsent(config.get("excludeLinksFromLockfile")));
+            return settings;
+        }
         Object dedupePeers = config.get("dedupePeers");
         settings.put("dedupePeers", Js.truthy(dedupePeers) ? dedupePeers : Js.UNDEFINED);
         settings.put("excludeLinksFromLockfile", undefinedIfAbsent(config.get("excludeLinksFromLockfile")));

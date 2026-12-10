@@ -40,6 +40,8 @@ import java.io.*;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -75,6 +77,19 @@ public class MavenPomDownloader {
             .build();
 
     private static final Duration THROTTLE_COOLDOWN = Duration.ofSeconds(60);
+
+    /**
+     * The RFC 9209 proxy error types for a next hop that was never reached, as opposed to one that was reached and
+     * then failed to answer in time ({@code connection_read_timeout}, {@code http_response_*}).
+     */
+    private static final Set<String> NEXT_HOP_NOT_REACHED = new HashSet<>(Arrays.asList(
+            "dns_timeout",
+            "dns_error",
+            "destination_not_found",
+            "destination_unavailable",
+            "destination_ip_unroutable",
+            "connection_refused",
+            "connection_timeout"));
 
     private static final Pattern SNAPSHOT_TIMESTAMP = Pattern.compile("^(.*-)?([0-9]{8}\\.[0-9]{6}-[0-9]+)$");
 
@@ -657,30 +672,37 @@ public class MavenPomDownloader {
                         }
 
                         if (pomFileExists) {
-                            try (FileInputStream fis = new FileInputStream(pomFile)) {
-                                RawPom rawPom = RawPom.parse(fis, Objects.equals(versionMaybeDatedSnapshot, gav.getVersion()) ? null : versionMaybeDatedSnapshot);
-                                Pom pom = rawPom.toPom(inputPath, repo).withGav(resolvedGav);
-
-                                if (pom.getPackaging() == null || pom.hasJarPackaging()) {
-                                    if (!jarFileExists || jarFile.length() == 0) {
-                                        // The jar has not been downloaded, making this dependency unusable.
-                                        continue;
-                                    }
+                            byte[] pomFileBody = Files.readAllBytes(pomFile.toPath());
+                            RawPom rawPom = RawPom.parse(new ByteArrayInputStream(pomFileBody), Objects.equals(versionMaybeDatedSnapshot, gav.getVersion()) ? null : versionMaybeDatedSnapshot);
+                            File moduleFile = pomFile.toPath().resolveSibling(gav.getArtifactId() + '-' + versionMaybeDatedSnapshot + ".module").toFile();
+                            if (moduleFile.isFile() && isPublishedWithGradleMetadata(pomFileBody)) {
+                                try (FileInputStream moduleStream = new FileInputStream(moduleFile)) {
+                                    addGradleModulePlatforms(rawPom, moduleStream);
+                                } catch (IOException | UncheckedIOException ignored) {
+                                    // The module only supplements the pom, so an unreadable one must not make the pom unavailable
                                 }
-
-                                if (repo.getUri().equals(MavenRepository.MAVEN_LOCAL_DEFAULT.getUri())) {
-                                    // so that the repository path is the same regardless of username
-                                    pom = pom.withRepository(MavenRepository.MAVEN_LOCAL_USER_NEUTRAL);
-                                }
-
-                                if (!Objects.equals(versionMaybeDatedSnapshot, pom.getVersion())) {
-                                    pom = pom.withGav(pom.getGav().withDatedSnapshotVersion(versionMaybeDatedSnapshot));
-                                }
-                                mavenCache.putPom(resolvedGav, pom);
-                                ctx.getResolutionListener().downloadSuccess(resolvedGav, containingPom);
-                                sample.stop(timer.tags("outcome", "from maven local").register(Metrics.globalRegistry));
-                                return pom;
                             }
+                            Pom pom = rawPom.toPom(inputPath, repo).withGav(resolvedGav);
+
+                            if (pom.getPackaging() == null || pom.hasJarPackaging()) {
+                                if (!jarFileExists || jarFile.length() == 0) {
+                                    // The jar has not been downloaded, making this dependency unusable.
+                                    continue;
+                                }
+                            }
+
+                            if (repo.getUri().equals(MavenRepository.MAVEN_LOCAL_DEFAULT.getUri())) {
+                                // so that the repository path is the same regardless of username
+                                pom = pom.withRepository(MavenRepository.MAVEN_LOCAL_USER_NEUTRAL);
+                            }
+
+                            if (!Objects.equals(versionMaybeDatedSnapshot, pom.getVersion())) {
+                                pom = pom.withGav(pom.getGav().withDatedSnapshotVersion(versionMaybeDatedSnapshot));
+                            }
+                            mavenCache.putPom(resolvedGav, pom);
+                            ctx.getResolutionListener().downloadSuccess(resolvedGav, containingPom);
+                            sample.stop(timer.tags("outcome", "from maven local").register(Metrics.globalRegistry));
+                            return pom;
                         } else {
                             // Record the absense of the pom file
                             ctx.getResolutionListener().downloadError(gav, uris, (containingPom == null) ? null : containingPom.getRequested());
@@ -699,30 +721,12 @@ public class MavenPomDownloader {
                                     new ByteArrayInputStream(pomResponseBody),
                                     Objects.equals(versionMaybeDatedSnapshot, gav.getVersion()) ? null : versionMaybeDatedSnapshot
                             );
-                            try (BufferedReader reader = new BufferedReader(new InputStreamReader(new ByteArrayInputStream(pomResponseBody)))) {
-                                String line;
-                                while ((line = reader.readLine()) != null) {
-                                    if (line.contains("published-with-gradle-metadata")) {
-                                        // Some artifacts do not have the bom as dependency listed, we need to add it by fetching the gradle metadata module.
-                                        // It isn't strictly correct to do this from a maven standpoint, but helps with emulating Gradle dependency resolution
-                                        pomResponseBody = requestAsAuthenticatedOrAnonymous(repo, uri.toString().replaceFirst(".pom$", ".module"));
-                                        RawGradleModule module = RawGradleModule.parse(new ByteArrayInputStream(pomResponseBody));
-                                        for (Dependency dependency : module.getDependencies("apiElements", "platform", "enforcedPlatform")) {
-                                            String category = dependency.getAttributes().get("org.gradle.category");
-                                            // Platform and enforcedPlatform dependencies are BOMs that should be in dependencyManagement,
-                                            // not regular dependencies - they only provide version constraints
-                                            if ("platform".equalsIgnoreCase(category) || "enforcedPlatform".equalsIgnoreCase(category)) {
-                                                if (rawPom.getDependencyManagement() == null) {
-                                                    rawPom.setDependencyManagement(new RawPom.DependencyManagement(new RawPom.Dependencies()));
-                                                }
-                                                assert rawPom.getDependencyManagement().getDependencies() != null;
-                                                rawPom.getDependencyManagement().getDependencies().getDependencies().add(
-                                                        new RawPom.Dependency(dependency.getGroupId() == null ? "" : dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion(), "import", "pom", null, null, null)
-                                                );
-                                            }
-                                        }
-                                        break;
-                                    }
+                            try {
+                                if (isPublishedWithGradleMetadata(pomResponseBody)) {
+                                    // Some artifacts do not have the bom as dependency listed, we need to add it by fetching the gradle metadata module.
+                                    // It isn't strictly correct to do this from a maven standpoint, but helps with emulating Gradle dependency resolution
+                                    byte[] moduleBody = requestAsAuthenticatedOrAnonymous(repo, uri.toString().replaceFirst("\\.pom$", ".module"));
+                                    addGradleModulePlatforms(rawPom, new ByteArrayInputStream(moduleBody));
                                 }
                             } catch (HttpSenderResponseException e) {
                                 // Some repositories return 401 when no `.module` url is found (eg. virtual repo that is accessed unauthenticated)
@@ -1102,7 +1106,8 @@ public class MavenPomDownloader {
      */
     private ReachabilityResult reachable(MavenRepository repository, HttpSender.Method method, String url) {
         ReachabilityResult anonymous = reachable(applyTimeoutToRequest(repository, httpSender.newRequest(url).withMethod(method)));
-        if (anonymous.isReachable() || !hasAuthentication(repository)) {
+        if (anonymous.isReachable() || anonymous.getReachability() == Reachability.PROXY_COULD_NOT_CONNECT ||
+            !hasAuthentication(repository)) {
             return anonymous;
         }
         ReachabilityResult authenticated = reachable(applyAuthenticationAndTimeoutToRequest(repository, httpSender.newRequest(url).withMethod(method)));
@@ -1131,22 +1136,96 @@ public class MavenPomDownloader {
     enum Reachability {
         SUCCESS,
         ERROR,
+        PROXY_COULD_NOT_CONNECT,
         UNREACHABLE
     }
 
     private ReachabilityResult reachable(HttpSender.Request.Builder request) {
+        HttpSender.Request built = request.build();
         try {
-            sendRequest(request.build(), probeRetryPolicy);
+            sendRequest(built, probeRetryPolicy);
             return ReachabilityResult.success();
         } catch (Throwable t) {
             if (t instanceof HttpSenderResponseException) {
                 HttpSenderResponseException e = (HttpSenderResponseException) t;
                 // response was returned from the server, but it was not a 200 OK. The server therefore exists.
                 if (e.isServerReached()) {
-                    return new ReachabilityResult(Reachability.ERROR, t);
+                    return new ReachabilityResult(proxyCouldNotConnect(built.getUrl(), e) ?
+                            Reachability.PROXY_COULD_NOT_CONNECT : Reachability.ERROR, t);
                 }
             }
             return new ReachabilityResult(Reachability.UNREACHABLE, t);
+        }
+    }
+
+    /**
+     * Whether a proxy answered on its own behalf that it never reached {@code requested}'s host. That is the same
+     * event as failing to connect to the host directly. Only a 502 or 504 qualifies, and only through a
+     * {@code Proxy-Status} member naming that host as its next hop: an aggregating repository may report one of
+     * its upstreams failing alongside an answer of its own, and that must not count against the aggregator.
+     */
+    static boolean proxyCouldNotConnect(URL requested, HttpSenderResponseException e) {
+        Integer code = e.getResponseCode();
+        if (code == null || (code != 502 && code != 504)) {
+            return false;
+        }
+        for (ProxyStatus member : e.getProxyStatus()) {
+            if (NEXT_HOP_NOT_REACHED.contains(member.getError()) &&
+                member.getNextHop() != null && isNextHop(requested, member.getNextHop())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isNextHop(URL requested, String nextHop) {
+        URI hop;
+        try {
+            hop = new URI(nextHop.contains("://") ? nextHop : "//" + nextHop);
+        } catch (URISyntaxException e) {
+            return false;
+        }
+        if (hop.getHost() == null || !hop.getHost().equalsIgnoreCase(requested.getHost())) {
+            return false;
+        }
+        int hopPort = portOrDefault(hop.getPort(), hop.getScheme());
+        int requestedPort = portOrDefault(requested.getPort(), requested.getProtocol());
+        return hopPort == -1 || requestedPort == -1 || hopPort == requestedPort;
+    }
+
+    private static int portOrDefault(int port, @Nullable String scheme) {
+        if (port != -1) {
+            return port;
+        } else if ("https".equalsIgnoreCase(scheme)) {
+            return 443;
+        } else if ("http".equalsIgnoreCase(scheme)) {
+            return 80;
+        }
+        return -1;
+    }
+
+    private static boolean isPublishedWithGradleMetadata(byte[] pom) {
+        return new String(pom, StandardCharsets.UTF_8).contains("published-with-gradle-metadata");
+    }
+
+    private static void addGradleModulePlatforms(RawPom rawPom, InputStream module) {
+        for (Dependency dependency : RawGradleModule.parse(module).getDependencies("apiElements", "platform", "enforcedPlatform")) {
+            String category = dependency.getAttributes().get("org.gradle.category");
+            // Platform and enforcedPlatform dependencies are BOMs that should be in dependencyManagement,
+            // not regular dependencies - they only provide version constraints
+            if (dependency.getVersion() == null ||
+                    !("platform".equalsIgnoreCase(category) || "enforcedPlatform".equalsIgnoreCase(category))) {
+                continue;
+            }
+            if (rawPom.getDependencyManagement() == null || rawPom.getDependencyManagement().getDependencies() == null) {
+                rawPom.setDependencyManagement(new RawPom.DependencyManagement(new RawPom.Dependencies()));
+            }
+            List<RawPom.Dependency> managed = requireNonNull(rawPom.getDependencyManagement().getDependencies()).getDependencies();
+            String groupId = dependency.getGroupId() == null ? "" : dependency.getGroupId();
+            if (managed.stream().noneMatch(m -> "import".equals(m.getScope()) &&
+                    groupId.equals(m.getGroupId()) && dependency.getArtifactId().equals(m.getArtifactId()))) {
+                managed.add(new RawPom.Dependency(groupId, dependency.getArtifactId(), dependency.getVersion(), "import", "pom", null, null, null));
+            }
         }
     }
 
@@ -1214,20 +1293,38 @@ public class MavenPomDownloader {
     }
 
     private byte[] retryRequestWithCredentials(MavenRepository repo, String uriString, HttpSenderResponseException anonymousException) throws HttpSenderResponseException, IOException {
+        boolean challenged = anonymousException.isAuthenticationChallenge();
         try {
             byte[] responseBody = sendRequest(applyAuthenticationAndTimeoutToRequest(repo, httpSender.get(uriString)).build());
-            // Remember so later requests to this host authenticate preemptively
-            String endpoint = endpointOrNull(URI.create(uriString));
-            if (endpoint != null) {
-                ctx.getAuthenticationRequiredEndpoints().add(endpoint);
+            if (challenged) {
+                rememberAuthenticationRequired(uriString);
             }
             return responseBody;
         } catch (HttpSenderResponseException retryException) {
             if (retryException.isAccessDenied()) {
                 throw anonymousException;
-            } else {
-                throw retryException;
             }
+            if (challenged && retryException.isServerReached()) {
+                rememberAuthenticationRequired(uriString);
+            }
+            throw retryException;
+        }
+    }
+
+    /**
+     * Call only once a 401 has been answered with credentials the endpoint did not refuse — the same two halves
+     * Apache HttpClient's {@code AuthCache} arms on, the layer Maven Resolver's auth cache is built on. A 401 must
+     * have happened, or the endpoint never asked for credentials and recording it would attach them to every later
+     * request to a server that serves anonymously. The credentialed request, though, need only avoid a fresh
+     * challenge and not succeed: resolution asks every repository in the list for every artifact, so most
+     * credentialed requests to any one repository answer 404, and arming on a 200 alone would leave this set empty
+     * for as long as a repository serves nothing but misses — every one of which then pays another anonymous
+     * round-trip.
+     */
+    private void rememberAuthenticationRequired(String uriString) {
+        String endpoint = endpointOrNull(URI.create(uriString));
+        if (endpoint != null) {
+            ctx.getAuthenticationRequiredEndpoints().add(endpoint);
         }
     }
 
@@ -1372,6 +1469,14 @@ public class MavenPomDownloader {
 
         public boolean isAccessDenied() {
             return responseCode != null && 400 < responseCode && responseCode <= 403;
+        }
+
+        /**
+         * Only a 401 asks for credentials: a 403 is a decision about credentials already sent, and a 407 asks on
+         * the proxy's behalf, which repository credentials would not answer.
+         */
+        public boolean isAuthenticationChallenge() {
+            return responseCode != null && responseCode == 401;
         }
 
         public boolean isThrottled() {
