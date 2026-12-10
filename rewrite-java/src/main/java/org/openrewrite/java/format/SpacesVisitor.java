@@ -65,6 +65,9 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
         this(spacesStyle, emptyForInitializerPadStyle, emptyForIteratorPadStyle, IntelliJ.wrappingAndBraces(), stopAfter);
     }
 
+    /// @deprecated Use [#SpacesVisitor(SourceFile, Tree)] to format with the styles on a source file, or
+    /// [#SpacesVisitor(List, Tree)] with styles wrapped by `StyleHelper.fromStyles(...)` to pass them explicitly.
+    /// A missing `SpacesStyle` or `WrappingAndBracesStyle` falls back to the IntelliJ defaults.
     @Deprecated
     public SpacesVisitor(SpacesStyle spacesStyle, @Nullable EmptyForInitializerPadStyle emptyForInitializerPadStyle, @Nullable EmptyForIteratorPadStyle emptyForIteratorPadStyle, WrappingAndBracesStyle wrappingAndBracesStyle, @Nullable Tree stopAfter) {
         this.spacesStyle = spacesStyle;
