@@ -223,8 +223,67 @@ final class ResolveDependencyTree {
         }
     }
 
+    /**
+     * {@code resolveRootRuntimeNodeVersion} (11.28.0): the Node.js version the root project's {@code node} runtime
+     * dependency resolves to, ahead of the other dependencies, whose engines are checked as each is requested. The
+     * port's install never requests an update of it.
+     */
+    private static @Nullable String resolveRootRuntimeNodeVersion(List<Importer> importers, ResolutionContext ctx) {
+        String[] locked = findLockedRootNodeRuntime(ctx.getWantedLockfile());
+        Importer rootImporter = null;
+        for (Importer importer : importers) {
+            if (".".equals(importer.getId())) {
+                rootImporter = importer;
+                break;
+            }
+        }
+        if (rootImporter == null) {
+            return locked == null ? null : locked[1];
+        }
+        WantedDependency wantedNode = null;
+        for (WantedDependency dep : rootImporter.getWantedDependencies()) {
+            if ("node".equals(dep.getAlias()) && dep.getBareSpecifier().startsWith("runtime:")) {
+                wantedNode = dep;
+                break;
+            }
+        }
+        if (wantedNode == null) {
+            return null;
+        }
+        if (locked != null && wantedNode.getBareSpecifier().equals(locked[0])) {
+            return locked[1];
+        }
+        PackageRequester.RequestPackageOptions request = new PackageRequester.RequestPackageOptions();
+        request.lockfileDir = ctx.getLockfileDir();
+        request.preferredVersions = PreferredVersions.ByName.of(new LinkedHashMap<>());
+        request.projectDir = rootImporter.getRootDir();
+        Map<String, @Nullable Object> manifest = ctx.getStoreController().requestPackage(wantedNode, request)
+                .getManifest();
+        Object version = manifest == null ? null : manifest.get("version");
+        return version instanceof String ? (String) version : null;
+    }
+
+    // findLockedRootNodeRuntime: {specifier, version} of the root importer's node runtime dependency
+    private static String @Nullable [] findLockedRootNodeRuntime(LockfileObject lockfile) {
+        ProjectSnapshot rootImporter = lockfile.getImporters().get(".");
+        if (rootImporter == null) {
+            return null;
+        }
+        for (String depType : ProjectSnapshot.DEPENDENCIES_FIELDS) {
+            Map<String, @Nullable String> deps = rootImporter.field(depType);
+            String ref = deps == null ? null : deps.get("node");
+            if (ref != null && ref.startsWith("runtime:")) {
+                return new String[]{rootImporter.getSpecifiers().get("node"), ref.substring("runtime:".length())};
+            }
+        }
+        return null;
+    }
+
     static Result resolveDependencyTree(List<Importer> importers, ResolutionContext ctx,
                                         PreferredVersions.ByName preferredVersions) {
+        if (ctx.isCheckEnginesAgainstRootRuntime()) {
+            ctx.setNodeVersion(resolveRootRuntimeNodeVersion(importers, ctx));
+        }
         // 11.7.0's context: each importer's place in the install, by which the claims on a package's children are
         // ordered (PnpmRelease#resolvesSharedChildrenInADeterministicContext)
         for (int index = 0; index < importers.size(); index++) {

@@ -110,6 +110,11 @@ final class PackageRequester {
         boolean injectWorkspacePackages;
         boolean calcSpecifier;
         @Nullable String pinnedVersion;
+
+        /**
+         * The Node.js version the package's engines are checked against (11.28.0), the store's where null.
+         */
+        @Nullable String nodeVersion;
     }
 
     /**
@@ -240,7 +245,7 @@ final class PackageRequester {
             }
         }
         Boolean isInstallable = manifest == null ? null : packageIsInstallable(id, manifest,
-                wantedDependency.isOptional());
+                wantedDependency.isOptional(), options.nodeVersion != null ? options.nodeVersion : nodeVersion);
         PackageResponse response = new PackageResponse(resolveResult, false, isInstallable, manifest, updated);
         response.unknownManifest = unknown;
         if (npmResolver.getRelease().writesRequiresBuild()) {
@@ -621,7 +626,7 @@ final class PackageRequester {
     }
 
     private @Nullable Boolean packageIsInstallable(String pkgId, Map<String, @Nullable Object> manifest,
-                                                   boolean optional) {
+                                                   boolean optional, @Nullable Object nodeVersion) {
         return force ? Boolean.TRUE : PackageIsInstallable.packageIsInstallable(pkgId, manifest, engineStrict,
                 nodeVersion, optional, supportedArchitectures, host, npmResolver.getRelease());
     }

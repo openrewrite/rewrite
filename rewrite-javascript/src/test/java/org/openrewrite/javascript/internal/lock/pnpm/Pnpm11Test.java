@@ -970,4 +970,57 @@ class Pnpm11Test {
     void aVersionlessLinkSatisfiesAPeerFrom11280(String version) {
         PnpmRecording.assertRecorded("pnpm11/versionless-link-peer", version);
     }
+
+    /**
+     * devEngines.runtime {@code node >=18} with {@code onFail: warn}, engineStrict, and a dependency whose engines
+     * want Node.js 20: from 11.28.0 a range not downloaded leaves the host's Node.js (pnpm/pnpm#15256); before, its
+     * lower bound 18.0.0 is the nodeVersion, and pnpm fails with {@code ERR_PNPM_UNSUPPORTED_ENGINE}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aRuntimeRangeNotDownloadedLeavesTheHostsNodeFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/engines-runtime-range-not-downloaded", version);
+    }
+
+    /**
+     * devEngines.runtime {@code node ^22.0.0} downloaded and locked at 22.24.0, engineStrict, and a new dependency
+     * whose engines want 22.12.0: from 11.28.0 engines are checked against the locked runtime (pnpm/pnpm#15612);
+     * before, against the range's lower bound, and pnpm fails with {@code ERR_PNPM_UNSUPPORTED_ENGINE}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void enginesAreCheckedAgainstTheLockedRuntimeFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/engines-runtime-locked-node", version);
+    }
+
+    /**
+     * pnpm_config__auth with an {@code @} entry for the default registry and then one for the registry the workspace
+     * routes {@code @acme} to: from 11.28.0 the scope registry's entry is no default (pnpm/pnpm#15579); before, the
+     * last entry is, and the lock records each tarball of the default registry's metadata.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void anAuthEntryOfAScopeRegistryIsNoDefaultFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/auth-default-of-a-scope-registry", version);
+    }
+
+    /**
+     * An env document that pins the release that runs with another entry pinning it too, recorded in packages and
+     * snapshots: from 11.28.0 taken as it is (pnpm/pnpm#14958); before, resolved again without it.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void anEnvDocumentKeepsAnEntryOfTheSameVersionFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/env-document-same-version-entry-" + version, version);
+    }
+
+    /**
+     * An env document that pins the release that runs, without the snapshot of @pnpm/exe: from 11.28.0 resolved again
+     * (pnpm/pnpm#14958); before, taken as it is.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void anEnvDocumentWithoutASnapshotIsResolvedAgainFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/env-document-without-a-snapshot-" + version, version);
+    }
 }

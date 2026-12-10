@@ -377,7 +377,8 @@ public final class PnpmOptions {
         if (rootManifest != null) {
             config.put("rootProjectManifest", rootManifest);
         }
-        if (rootManifest != null && config.get("nodeVersion") == null) {
+        if (rootManifest != null && config.get("nodeVersion") == null &&
+            !release.takesTheNodeVersionOfARangeOnlyWhereItIsDownloaded()) {
             config.put("nodeVersion", getNodeVersionFromEnginesRuntime(rootManifest, release));
         }
 
@@ -442,7 +443,14 @@ public final class PnpmOptions {
                                  ", where pnpm reads an object)");
         }
         // from 11.10.0 pnpm_config__auth's routes win over the workspace's (PnpmRelease#readsTheAuthSetting)
-        registries.putAll(jsonAuth.registries);
+        Map<String, String> declaredRegistries = workspaceRegistries instanceof Map ? new LinkedHashMap<>(registries) :
+                readDeclaredRegistries(Arrays.asList(userConfig, workspaceNpmrc), release);
+        Object declaredRegistry = config.get("registry");
+        String declaredDefault = explicitlySetKeys.contains("registry") && declaredRegistry instanceof String ?
+                normalizeRegistryUrl(declaredRegistry, release) : declaredRegistries.get("default");
+        Map<String, String> declared = new LinkedHashMap<>(registriesFromNpmrc);
+        declared.putAll(declaredRegistries);
+        registries.putAll(jsonAuth.envRegistries(declared, declaredDefault, release));
         // from 11.10.0 the registry setting (pnpm-workspace.yaml's) is the default registry, which before it is not
         // (PnpmRelease#takesTheRegistrySettingAsTheDefault), asked where it is another
         Object registrySetting = config.get("registry");
@@ -509,11 +517,22 @@ public final class PnpmOptions {
         config.put("useGitBranchLockfile", gitBranchLockfile instanceof Boolean ? gitBranchLockfile : false);
         WantedPackageManager wantedPackageManager = rootManifest == null ? null :
                 withPmOnFail(getWantedPackageManager(rootManifest, release), config.get("pmOnFail"));
+        if (rootManifest != null && config.get("nodeVersion") == null &&
+            release.takesTheNodeVersionOfARangeOnlyWhereItIsDownloaded()) {
+            Object runtimeOnFail = config.get("runtimeOnFail");
+            String nodeVersion = getNodeVersionFromEnginesRuntime(rootManifest,
+                    Js.truthy(runtimeOnFail) ? runtimeOnFail : null, release);
+            config.put("nodeVersion", nodeVersion);
+            config.put(NODE_VERSION_FROM_ENGINES_RUNTIME, nodeVersion != null);
+        }
         return new PnpmOptions(config, explicitlySetKeys, catalogs, registries, packageManagerRegistries, patterns,
                 wantedPackageManager, release.toString(), release, authConfig, trustedRegistryConfig, env == null ? Collections.emptyMap() : env, false, workspaceSettings);
     }
 
     private static final String CONFIG_PEER_DEPENDENCY_RULES = "config.peerDependencyRules";
+
+    // getConfig's context, beside the config
+    private static final String NODE_VERSION_FROM_ENGINES_RUNTIME = "context.nodeVersionFromEnginesRuntime";
 
     // getOptionsFromPnpmSettings' pick below 10.6.0, patchedDependencies beside it
     private static final List<String> PICKED_WORKSPACE_SETTINGS = Arrays.asList("allowNonAppliedPatches",
@@ -591,7 +610,12 @@ public final class PnpmOptions {
         packageManagerRegistries.put("default", normalizeRegistryUrl(trustedAuthConfig.get("registry"), release));
         packageManagerRegistries.putAll(trustedNetworkRegistries);
         // from 11.10.0 pnpm_config__auth's routes too (PnpmRelease#readsTheAuthSetting)
-        packageManagerRegistries.putAll(jsonAuth.registries);
+        Map<String, String> trustedDeclaredRegistries = readDeclaredRegistries(Collections.singletonList(userConfig),
+                release);
+        Map<String, String> declared = new LinkedHashMap<>(trustedNetworkRegistries);
+        declared.putAll(trustedDeclaredRegistries);
+        packageManagerRegistries.putAll(jsonAuth.envRegistries(declared, trustedDeclaredRegistries.get("default"),
+                release));
         return packageManagerRegistries;
     }
 
@@ -600,15 +624,80 @@ public final class PnpmOptions {
      * after the environment's URL-scoped config, and the registry it routes each scope to.
      */
     private static final class JsonAuth {
-        static final JsonAuth NONE = new JsonAuth(Collections.emptyMap(), Collections.emptyMap());
+        static final JsonAuth NONE = new JsonAuth(Collections.emptyMap(), Collections.emptyMap(),
+                Collections.emptyList());
 
         final Map<String, @Nullable Object> auth;
         final Map<String, String> registries;
 
-        JsonAuth(Map<String, @Nullable Object> auth, Map<String, String> registries) {
+        /**
+         * The registry of each {@code @} entry, in order (11.28.0).
+         */
+        final List<String> defaultCandidates;
+
+        JsonAuth(Map<String, @Nullable Object> auth, Map<String, String> registries, List<String> defaultCandidates) {
             this.auth = auth;
             this.registries = registries;
+            this.defaultCandidates = defaultCandidates;
         }
+
+        /**
+         * {@code resolveJsonAuthRegistries} (11.28.0): the routes the entries give a registry map that the config
+         * files route as {@code declaredRegistries}, with {@code declaredDefault} the default one declares, if any.
+         */
+        Map<String, String> envRegistries(Map<String, String> declaredRegistries, @Nullable String declaredDefault,
+                                          PnpmRelease release) {
+            if (!release.keepsTheDeclaredDefaultOverAuthEntriesOfScopeRegistries()) {
+                return registries;
+            }
+            Map<String, String> envRegistries = new LinkedHashMap<>(registries);
+            envRegistries.remove("default");
+            Set<String> scopedRegistryUrls = new LinkedHashSet<>();
+            for (Map.Entry<String, String> declared : declaredRegistries.entrySet()) {
+                if (!"default".equals(declared.getKey()) && envRegistries.get(declared.getKey()) == null) {
+                    scopedRegistryUrls.add(normalizeRegistryUrl(declared.getValue(), release));
+                }
+            }
+            List<String> candidates = new ArrayList<>();
+            for (String url : defaultCandidates) {
+                if (!scopedRegistryUrls.contains(normalizeRegistryUrl(url, release))) {
+                    candidates.add(url);
+                }
+            }
+            String normalizedDefault = declaredDefault == null ? null : normalizeRegistryUrl(declaredDefault, release);
+            String selectedDefault = null;
+            if (normalizedDefault != null && candidates.size() > 1) {
+                for (String url : candidates) {
+                    if (normalizeRegistryUrl(url, release).equals(normalizedDefault)) {
+                        selectedDefault = url;
+                        break;
+                    }
+                }
+            } else if (!candidates.isEmpty()) {
+                selectedDefault = candidates.get(candidates.size() - 1);
+            }
+            if (selectedDefault != null) {
+                envRegistries.put("default", selectedDefault);
+            }
+            return envRegistries;
+        }
+    }
+
+    // readDeclaredRegistries (11.28.0): the registry= and @scope:registry= the sources set, by scope
+    private static Map<String, String> readDeclaredRegistries(List<Map<String, @Nullable Object>> sources,
+                                                              PnpmRelease release) {
+        Map<String, String> registries = new LinkedHashMap<>();
+        for (Map<String, @Nullable Object> source : sources) {
+            for (String key : Js.keys(source)) {
+                Object value = source.get(key);
+                if (!(value instanceof String) || !isRegistryKey(key)) {
+                    continue;
+                }
+                registries.put("registry".equals(key) ? "default" : key.substring(0, key.length() - ":registry".length()),
+                        normalizeRegistryUrl(value, release));
+            }
+        }
+        return registries;
     }
 
     /**
@@ -639,6 +728,7 @@ public final class PnpmOptions {
         }
         Map<String, @Nullable Object> auth = new LinkedHashMap<>();
         Map<String, String> registries = new LinkedHashMap<>();
+        List<String> defaultCandidates = new ArrayList<>();
         int entryNumber = 0;
         for (String url : Js.keys((Map<String, @Nullable Object>) parsed)) {
             Object scopes = ((Map<String, @Nullable Object>) parsed).get(url);
@@ -672,9 +762,12 @@ public final class PnpmOptions {
                 }
                 auth.put(registry[1] + ":" + ("@".equals(scope) ? "" : scope + ":") + "_authToken", token);
                 registries.put("@".equals(scope) ? "default" : scope, registry[0]);
+                if ("@".equals(scope)) {
+                    defaultCandidates.add(registry[0]);
+                }
             }
         }
-        return new JsonAuth(auth, registries);
+        return new JsonAuth(auth, registries, defaultCandidates);
     }
 
     // jsonAuthRegistryLabel: the entry's number, and its http(s) URL's origin where it has one
@@ -741,6 +834,16 @@ public final class PnpmOptions {
     @SuppressWarnings("unchecked")
     static @Nullable String getNodeVersionFromEnginesRuntime(Map<String, @Nullable Object> manifest,
                                                              PnpmRelease release) {
+        return getNodeVersionFromEnginesRuntime(manifest, null, release);
+    }
+
+    /**
+     * {@code getNodeVersionFromEnginesRuntime} of a manifest whose runtimes' {@code onFail} is
+     * {@code runtimeOnFail} where that is set ({@code applyRuntimeOnFailOverride}).
+     */
+    @SuppressWarnings("unchecked")
+    static @Nullable String getNodeVersionFromEnginesRuntime(Map<String, @Nullable Object> manifest,
+                                                             @Nullable Object runtimeOnFail, PnpmRelease release) {
         for (String enginesFieldName : new String[]{"devEngines", "engines"}) {
             Object engines = manifest.get(enginesFieldName);
             Object enginesRuntime = engines instanceof Map ? ((Map<String, @Nullable Object>) engines).get("runtime") :
@@ -772,10 +875,17 @@ public final class PnpmOptions {
                 }
                 throw new JsError(JsError.ERROR, "range.trim is not a function");
             }
-            String range = (String) version;
+            String range = release.takesTheNodeVersionOfARangeOnlyWhereItIsDownloaded() ?
+                    Js.trim((String) version) : (String) version;
             if (release.underSemver(semver -> NodeSemver.validRange(range,
                     NodeSemver.Options.DEFAULT.release(semver))) == null && release.skipsAnInvalidNodeRuntimeRange()) {
                 continue;
+            }
+            Object onFail = runtimeOnFail != null ? runtimeOnFail :
+                    ((Map<String, @Nullable Object>) nodeRuntime).get("onFail");
+            if (release.takesTheNodeVersionOfARangeOnlyWhereItIsDownloaded() && !"download".equals(onFail)) {
+                return release.underSemver(semver -> NodeSemver.valid(range,
+                        NodeSemver.Options.DEFAULT.release(semver)));
             }
             String minVersion;
             try {
@@ -1092,7 +1202,8 @@ public final class PnpmOptions {
     // set; before, envReplace, whose failure keeps the value as written, every placeholder in it
     // (PnpmRelease#dropsAnUnresolvedNpmrcPlaceholder)
     private static String substituteEnv(String value, @Nullable Map<String, String> env, PnpmRelease release) {
-        String lossy = envReplaceLossy(value, env);
+        String lossy = envReplaceLossy(value, release.expandsAnOptionalNpmrcPlaceholder() ?
+                withOptionalEnvPlaceholders(value, env) : env);
         String kept;
         try {
             kept = envReplace(value, env);
@@ -1100,6 +1211,23 @@ public final class PnpmOptions {
             kept = value;
         }
         return lossy.equals(kept) || release.dropsAnUnresolvedNpmrcPlaceholder() ? lossy : kept;
+    }
+
+    private static final Pattern OPTIONAL_ENV_PLACEHOLDER = Pattern.compile("\\$\\{([^${}?]*[^${}?-])\\?}");
+
+    // withOptionalEnvPlaceholders (11.28.0): a VAR? entry for each ${VAR?}, VAR's value or ''
+    private static @Nullable Map<String, String> withOptionalEnvPlaceholders(String value,
+                                                                             @Nullable Map<String, String> env) {
+        Matcher m = OPTIONAL_ENV_PLACEHOLDER.matcher(value);
+        if (env == null || !m.find()) {
+            return env;
+        }
+        Map<String, String> envWithOptional = new LinkedHashMap<>(env);
+        do {
+            String set = env.get(m.group(1));
+            envWithOptional.put(m.group(1) + "?", set == null ? "" : set);
+        } while (m.find());
+        return envWithOptional;
     }
 
     private static final Pattern URL_SCOPED_ENV = Pattern.compile("^p?npm_config_(//.+)$", Pattern.CASE_INSENSITIVE);
@@ -2290,6 +2418,13 @@ public final class PnpmOptions {
     Object getNodeVersion() {
         Object nodeVersion = config.get("nodeVersion");
         return nodeVersion == Js.UNDEFINED ? null : nodeVersion;
+    }
+
+    /**
+     * Whether {@link #getNodeVersion} comes from engines.runtime, not a setting (11.28.0).
+     */
+    boolean isNodeVersionFromEnginesRuntime() {
+        return Boolean.TRUE.equals(config.get(NODE_VERSION_FROM_ENGINES_RUNTIME));
     }
 
     @SuppressWarnings("unchecked")

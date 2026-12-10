@@ -730,6 +730,16 @@ final class ResolveDependencies {
         private String pnpmVersion = Main.PNPM_VERSION;
 
         /**
+         * {@code checkEnginesAgainstRootRuntime} (11.28.0, {@link PnpmRelease#checksEnginesAgainstTheRootRuntime}).
+         */
+        private boolean checkEnginesAgainstRootRuntime;
+
+        /**
+         * The Node.js version each package's engines are checked against, the store's where null.
+         */
+        private @Nullable String nodeVersion;
+
+        /**
          * The release that installs, which the resolver's modules ask what it does.
          */
         private PnpmRelease release = PnpmRelease.PORTED;
@@ -2619,6 +2629,7 @@ final class ResolveDependencies {
         request.injectWorkspacePackages = ctx.isInjectWorkspacePackages();
         request.calcSpecifier = calcSpecifier;
         request.pinnedVersion = options.pinnedVersion;
+        request.nodeVersion = ctx.getNodeVersion();
         return ctx.getLoop().request(() -> ctx.getStoreController().requestPackage(wantedDependency, request));
     }
 

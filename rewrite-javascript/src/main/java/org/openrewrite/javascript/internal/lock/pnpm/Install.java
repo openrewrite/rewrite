@@ -792,6 +792,9 @@ final class Install {
                 options.getRelease()));
         ctx.setPnpmVersion(options.getPackageManagerVersion());
         ctx.setRelease(options.getRelease());
+        ctx.setCheckEnginesAgainstRootRuntime(options.getRelease().checksEnginesAgainstTheRootRuntime() &&
+                                              (options.getNodeVersion() == null ||
+                                               options.isNodeVersionFromEnginesRuntime()));
         ctx.setRegistries(registries);
         ctx.setNamedRegistryPrefixes(options.getNamedRegistryPrefixes());
         ctx.setNamedRegistries(NpmResolver.normalizeNamedRegistries(options.getNamedRegistries()));
