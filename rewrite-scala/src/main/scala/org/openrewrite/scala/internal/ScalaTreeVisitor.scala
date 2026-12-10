@@ -8921,10 +8921,11 @@ class ScalaTreeVisitor(
 
     val cursorBefore = cursor
     val prefix = extractPrefix(tbt.span)
-    cursor = start + 1
+    cursor = Math.max(cursor, start + 1)
     val lower = if (tbt.lo.isEmpty) null else wildcardBound(">:", tbt.lo)
-    val upper = if (tbt.hi.isEmpty) null else wildcardBound("<:", tbt.hi)
-    if ((!tbt.lo.isEmpty && lower == null) || (!tbt.hi.isEmpty && upper == null)) {
+    val lowerFailed = !tbt.lo.isEmpty && lower == null
+    val upper = if (tbt.hi.isEmpty || lowerFailed) null else wildcardBound("<:", tbt.hi)
+    if (lowerFailed || (!tbt.hi.isEmpty && upper == null)) {
       cursor = cursorBefore
       return typeBoundsAsText(tbt)
     }
