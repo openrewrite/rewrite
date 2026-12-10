@@ -33,6 +33,11 @@ public class ScalaIsoVisitor<P> extends ScalaVisitor<P> {
     }
 
     @Override
+    public S.DoubleBoundedWildcard visitDoubleBoundedWildcard(S.DoubleBoundedWildcard wildcard, P p) {
+        return (S.DoubleBoundedWildcard) super.visitDoubleBoundedWildcard(wildcard, p);
+    }
+
+    @Override
     public S.Wildcard visitWildcard(S.Wildcard wildcard, P p) {
         return (S.Wildcard) super.visitWildcard(wildcard, p);
     }

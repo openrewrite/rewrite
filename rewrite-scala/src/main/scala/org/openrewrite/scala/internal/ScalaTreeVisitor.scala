@@ -62,6 +62,7 @@ import org.openrewrite.scala.marker.Curried
 import org.openrewrite.scala.marker.InfixNotation
 import org.openrewrite.scala.marker.RightAssociative
 import org.openrewrite.scala.marker.UnicodeArrow
+import org.openrewrite.scala.marker.UnderscoreWildcard
 import org.openrewrite.scala.marker.ValVarKeyword
 import org.openrewrite.scala.tree.S
 
@@ -8921,8 +8922,46 @@ class ScalaTreeVisitor(
     )
   }
 
-  private def visitTypeBoundsTree(tbt: Trees.TypeBoundsTree[?]): J.Identifier = {
-    // Wildcard type bounds: `_` in F[_], or bounds like `_ >: A <: B`
+  private def visitTypeBoundsTree(tbt: Trees.TypeBoundsTree[?]): TypeTree = {
+    val start = Math.max(0, tbt.span.start - offsetAdjustment)
+    val wildcardChar = if (tbt.span.exists && start < source.length) source.charAt(start) else '\u0000'
+    if (wildcardChar != '_' && wildcardChar != '?') {
+      return typeBoundsAsText(tbt)
+    }
+
+    val cursorBefore = cursor
+    val prefix = extractPrefix(tbt.span)
+    cursor = Math.max(cursor, start + 1)
+    val lower = if (tbt.lo.isEmpty) null else wildcardBound(">:", tbt.lo)
+    val lowerFailed = !tbt.lo.isEmpty && lower == null
+    val upper = if (tbt.hi.isEmpty || lowerFailed) null else wildcardBound("<:", tbt.hi)
+    if (lowerFailed || (!tbt.hi.isEmpty && upper == null)) {
+      cursor = cursorBefore
+      return typeBoundsAsText(tbt)
+    }
+    updateCursor(tbt.span.end)
+
+    val markers = if (wildcardChar == '_') Markers.EMPTY.add(UnderscoreWildcard.create()) else Markers.EMPTY
+    if (lower != null && upper != null) {
+      S.DoubleBoundedWildcard.build(Tree.randomId(), prefix, markers, lower, upper, typeOfTree(tbt))
+    } else if (upper != null) {
+      new J.Wildcard(Tree.randomId(), prefix, markers,
+        new JLeftPadded(upper.getBefore, J.Wildcard.Bound.Extends, Markers.EMPTY), upper.getElement)
+    } else if (lower != null) {
+      new J.Wildcard(Tree.randomId(), prefix, markers,
+        new JLeftPadded(lower.getBefore, J.Wildcard.Bound.Super, Markers.EMPTY), lower.getElement)
+    } else {
+      new J.Wildcard(Tree.randomId(), prefix, markers, null, null)
+    }
+  }
+
+  private def wildcardBound(operator: String, bound: Trees.Tree[?]): JLeftPadded[TypeTree] = {
+    val before = sourceBefore(operator)
+    val boundedType = try visitTypeTree(bound) catch { case _: UnsupportedOperationException => null }
+    if (boundedType == null) null else new JLeftPadded(before, boundedType, Markers.EMPTY)
+  }
+
+  private def typeBoundsAsText(tbt: Trees.TypeBoundsTree[?]): J.Identifier = {
     val prefix = extractPrefix(tbt.span)
     val text = extractSource(tbt.span)
     updateCursor(tbt.span.end)

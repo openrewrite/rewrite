@@ -536,6 +536,20 @@ public class ScalaVisitor<P> extends JavaVisitor<P> {
         return u;
     }
 
+    public J visitDoubleBoundedWildcard(S.DoubleBoundedWildcard wildcard, P p) {
+        S.DoubleBoundedWildcard w = wildcard;
+        w = w.withPrefix(visitSpace(w.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p));
+        w = w.withMarkers(visitMarkers(w.getMarkers(), p));
+        Expression temp = (Expression) visitExpression(w, p);
+        if (!(temp instanceof S.DoubleBoundedWildcard)) {
+            return temp;
+        }
+        w = (S.DoubleBoundedWildcard) temp;
+        w = w.getPadding().withLowerBound(visitLeftPadded(w.getPadding().getLowerBound(), JLeftPadded.Location.LANGUAGE_EXTENSION, p));
+        w = w.getPadding().withUpperBound(visitLeftPadded(w.getPadding().getUpperBound(), JLeftPadded.Location.LANGUAGE_EXTENSION, p));
+        return w;
+    }
+
     public J visitRefinedType(S.RefinedType refinedType, P p) {
         S.RefinedType r = refinedType;
         r = r.withPrefix(visitSpace(r.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p));

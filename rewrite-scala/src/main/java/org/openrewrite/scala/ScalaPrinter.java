@@ -54,6 +54,7 @@ import org.openrewrite.scala.marker.TypeAscription;
 import org.openrewrite.scala.marker.PartialFunctionLiteral;
 import org.openrewrite.scala.marker.ContextFunctionArrow;
 import org.openrewrite.scala.marker.UnderscorePlaceholderLambda;
+import org.openrewrite.scala.marker.UnderscoreWildcard;
 import org.openrewrite.scala.marker.UnicodeArrow;
 import org.openrewrite.scala.marker.ValVarKeyword;
 import org.openrewrite.scala.marker.PackageSemicolon;
@@ -735,6 +736,8 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
             return visitScalaPackageDeclaration((S.PackageDeclaration) tree, p);
         } else if (tree instanceof S.Wildcard) {
             return visitWildcard((S.Wildcard) tree, p);
+        } else if (tree instanceof S.DoubleBoundedWildcard) {
+            return visitDoubleBoundedWildcard((S.DoubleBoundedWildcard) tree, p);
         } else if (tree instanceof S.TuplePattern) {
             return visitTuplePattern((S.TuplePattern) tree, p);
         } else if (tree instanceof S.StatementExpression) {
@@ -1861,6 +1864,29 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
         p.append(')');
         afterSyntax(tuplePattern, p);
         return tuplePattern;
+    }
+
+    @Override
+    public J visitWildcard(J.Wildcard wildcard, PrintOutputCapture<P> p) {
+        beforeSyntax(wildcard, Space.Location.WILDCARD_PREFIX, p);
+        p.append(wildcard.getMarkers().findFirst(UnderscoreWildcard.class).isPresent() ? '_' : '?');
+        JLeftPadded<J.Wildcard.Bound> bound = wildcard.getPadding().getBound();
+        if (bound != null) {
+            visitSpace(bound.getBefore(), Space.Location.WILDCARD_BOUND, p);
+            p.append(bound.getElement() == J.Wildcard.Bound.Extends ? "<:" : ">:");
+        }
+        visit(wildcard.getBoundedType(), p);
+        afterSyntax(wildcard, p);
+        return wildcard;
+    }
+
+    public J visitDoubleBoundedWildcard(S.DoubleBoundedWildcard wildcard, PrintOutputCapture<P> p) {
+        beforeSyntax(wildcard, Space.Location.LANGUAGE_EXTENSION, p);
+        p.append(wildcard.getMarkers().findFirst(UnderscoreWildcard.class).isPresent() ? '_' : '?');
+        visitLeftPadded(">:", wildcard.getPadding().getLowerBound(), JLeftPadded.Location.LANGUAGE_EXTENSION, p);
+        visitLeftPadded("<:", wildcard.getPadding().getUpperBound(), JLeftPadded.Location.LANGUAGE_EXTENSION, p);
+        afterSyntax(wildcard, p);
+        return wildcard;
     }
 
     public J visitWildcard(S.Wildcard wildcard, PrintOutputCapture<P> p) {
