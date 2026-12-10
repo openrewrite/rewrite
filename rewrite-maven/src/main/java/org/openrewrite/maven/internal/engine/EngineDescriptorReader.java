@@ -17,23 +17,23 @@ package org.openrewrite.maven.internal.engine;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.maven.MavenDownloadingException;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.DistributionManagement;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Model;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Relocation;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.ModelSource;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.resolution.UnresolvableModelException;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.repository.internal.ArtifactDescriptorUtils;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.RepositorySystemSession;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.artifact.Artifact;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.artifact.ArtifactTypeRegistry;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.artifact.DefaultArtifact;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.impl.ArtifactDescriptorReader;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.repository.RemoteRepository;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.resolution.ArtifactDescriptorException;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.resolution.ArtifactDescriptorPolicy;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.resolution.ArtifactDescriptorPolicyRequest;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.resolution.ArtifactDescriptorRequest;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.resolution.ArtifactDescriptorResult;
+import org.apache.maven.model.DistributionManagement;
+import org.apache.maven.model.Model;
+import org.apache.maven.model.Relocation;
+import org.apache.maven.model.building.ModelSource;
+import org.apache.maven.model.resolution.UnresolvableModelException;
+import org.apache.maven.repository.internal.ArtifactDescriptorUtils;
+import org.eclipse.aether.RepositorySystemSession;
+import org.eclipse.aether.artifact.Artifact;
+import org.eclipse.aether.artifact.ArtifactTypeRegistry;
+import org.eclipse.aether.artifact.DefaultArtifact;
+import org.eclipse.aether.impl.ArtifactDescriptorReader;
+import org.eclipse.aether.repository.RemoteRepository;
+import org.eclipse.aether.resolution.ArtifactDescriptorException;
+import org.eclipse.aether.resolution.ArtifactDescriptorPolicy;
+import org.eclipse.aether.resolution.ArtifactDescriptorPolicyRequest;
+import org.eclipse.aether.resolution.ArtifactDescriptorRequest;
+import org.eclipse.aether.resolution.ArtifactDescriptorResult;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
@@ -172,14 +172,14 @@ class EngineDescriptorReader implements ArtifactDescriptorReader {
 
     private void populateResult(RepositorySystemSession session, ArtifactDescriptorResult result, Model model) {
         ArtifactTypeRegistry stereotypes = session.getArtifactTypeRegistry();
-        for (org.openrewrite.maven.engine.shaded.org.apache.maven.model.Repository r : model.getRepositories()) {
+        for (org.apache.maven.model.Repository r : model.getRepositories()) {
             result.addRepository(ArtifactDescriptorUtils.toRemoteRepository(r));
         }
-        for (org.openrewrite.maven.engine.shaded.org.apache.maven.model.Dependency d : model.getDependencies()) {
+        for (org.apache.maven.model.Dependency d : model.getDependencies()) {
             result.addDependency(DependencyConversions.toAether(d, stereotypes));
         }
         if (model.getDependencyManagement() != null) {
-            for (org.openrewrite.maven.engine.shaded.org.apache.maven.model.Dependency d :
+            for (org.apache.maven.model.Dependency d :
                     model.getDependencyManagement().getDependencies()) {
                 result.addManagedDependency(DependencyConversions.toAether(d, stereotypes));
             }
@@ -194,7 +194,7 @@ class EngineDescriptorReader implements ArtifactDescriptorReader {
         GroupArtifactVersion gav =
                 new GroupArtifactVersion(artifact.getGroupId(), artifact.getArtifactId(), artifact.getBaseVersion());
         List<GroupArtifact> declared = new ArrayList<>(model.getDependencies().size());
-        for (org.openrewrite.maven.engine.shaded.org.apache.maven.model.Dependency d : model.getDependencies()) {
+        for (org.apache.maven.model.Dependency d : model.getDependencies()) {
             declared.add(new GroupArtifact(d.getGroupId() == null ? "" : d.getGroupId(), d.getArtifactId()));
         }
         cc.getDeclaredDependencies().putIfAbsent(gav, declared);

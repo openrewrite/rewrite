@@ -18,8 +18,8 @@ package org.openrewrite.maven.internal.engine;
 import lombok.Value;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.cache.MavenPomCache;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.RepositorySystem;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.RepositorySystemSession;
+import org.eclipse.aether.RepositorySystem;
+import org.eclipse.aether.RepositorySystemSession;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
@@ -36,7 +36,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Per-run state the collector shares with {@link EngineDescriptorReader} and {@link PinnedVersionResolver}. Both are
  * stateless components wired into the {@link RepositorySystem} at bootstrap, so the run-specific inputs (the effective
  * settings, reactor, pom cache, request repositories, pinned versions) travel on the session's config properties — the
- * same mechanism {@link org.openrewrite.maven.engine.HttpSenderTransporterFactory} uses to resolve its sender. The
+ * same mechanism {@link org.openrewrite.maven.internal.engine.HttpSenderTransporterFactory} uses to resolve its sender. The
  * component reads it back with {@link #from} from the session it is handed.
  * <p>
  * {@link #servedBy} and {@link #descriptorFailures} are the collect's accumulating outputs: the {@code gav → repository}

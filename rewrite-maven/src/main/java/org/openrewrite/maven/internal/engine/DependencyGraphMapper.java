@@ -21,10 +21,10 @@ import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenDownloadingExceptions;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.cache.MavenPomCache;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.artifact.Artifact;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.graph.DependencyNode;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.util.graph.manager.DependencyManagerUtils;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.util.graph.transformer.ConflictResolver;
+import org.eclipse.aether.artifact.Artifact;
+import org.eclipse.aether.graph.DependencyNode;
+import org.eclipse.aether.util.graph.manager.DependencyManagerUtils;
+import org.eclipse.aether.util.graph.transformer.ConflictResolver;
 import org.openrewrite.maven.tree.*;
 
 import java.net.URI;
@@ -217,12 +217,12 @@ public class DependencyGraphMapper {
         return node;
     }
 
-    private static List<GroupArtifact> toGroupArtifacts(@Nullable Collection<org.openrewrite.maven.engine.shaded.org.eclipse.aether.graph.Exclusion> exclusions) {
+    private static List<GroupArtifact> toGroupArtifacts(@Nullable Collection<org.eclipse.aether.graph.Exclusion> exclusions) {
         if (exclusions == null || exclusions.isEmpty()) {
             return emptyList();
         }
         List<GroupArtifact> out = new ArrayList<>(exclusions.size());
-        for (org.openrewrite.maven.engine.shaded.org.eclipse.aether.graph.Exclusion e : exclusions) {
+        for (org.eclipse.aether.graph.Exclusion e : exclusions) {
             out.add(new GroupArtifact(e.getGroupId(), e.getArtifactId()));
         }
         return out;

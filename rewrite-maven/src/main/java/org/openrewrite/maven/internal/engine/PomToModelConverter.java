@@ -16,19 +16,19 @@
 package org.openrewrite.maven.internal.engine;
 
 import org.jspecify.annotations.Nullable;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Activation;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.ActivationProperty;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Build;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.DependencyManagement;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Exclusion;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Model;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Parent;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.PluginExecution;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.PluginManagement;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Prerequisites;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Repository;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.RepositoryPolicy;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.io.DefaultModelWriter;
+import org.apache.maven.model.Activation;
+import org.apache.maven.model.ActivationProperty;
+import org.apache.maven.model.Build;
+import org.apache.maven.model.DependencyManagement;
+import org.apache.maven.model.Exclusion;
+import org.apache.maven.model.Model;
+import org.apache.maven.model.Parent;
+import org.apache.maven.model.PluginExecution;
+import org.apache.maven.model.PluginManagement;
+import org.apache.maven.model.Prerequisites;
+import org.apache.maven.model.Repository;
+import org.apache.maven.model.RepositoryPolicy;
+import org.apache.maven.model.io.DefaultModelWriter;
 import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.Pom;
@@ -44,7 +44,7 @@ import java.util.Properties;
 
 /**
  * Converts a synthetic {@link Pom} (rewrite-gradle's {@code Pom.builder()} marker-approximation graphs, which have no
- * backing XML — DESIGN §0) into the shaded raw {@link Model} the model builder consumes, carrying exactly what the
+ * backing XML — DESIGN §0) into the raw {@link Model} the model builder consumes, carrying exactly what the
  * {@link Pom} carries. It is the fill for {@link ReactorWorkspace}'s null-bytes seam; real project/remote poms always
  * come from XML (printed document bytes or the pom-bytes cache region) and never touch this converter.
  */
@@ -115,9 +115,9 @@ public class PomToModelConverter {
         return result;
     }
 
-    private static List<org.openrewrite.maven.engine.shaded.org.apache.maven.model.Dependency> dependencies(
+    private static List<org.apache.maven.model.Dependency> dependencies(
             List<org.openrewrite.maven.tree.Dependency> dependencies) {
-        List<org.openrewrite.maven.engine.shaded.org.apache.maven.model.Dependency> result = new ArrayList<>(dependencies.size());
+        List<org.apache.maven.model.Dependency> result = new ArrayList<>(dependencies.size());
         for (org.openrewrite.maven.tree.Dependency d : dependencies) {
             result.add(dependency(d.getGav().getGroupId(), d.getArtifactId(), d.getVersion(),
                     d.getType(), d.getClassifier(), d.getScope(), d.getOptional(), d.getExclusions()));
@@ -125,9 +125,9 @@ public class PomToModelConverter {
         return result;
     }
 
-    private static List<org.openrewrite.maven.engine.shaded.org.apache.maven.model.Dependency> managedDependencies(
+    private static List<org.apache.maven.model.Dependency> managedDependencies(
             List<org.openrewrite.maven.tree.ManagedDependency> managed) {
-        List<org.openrewrite.maven.engine.shaded.org.apache.maven.model.Dependency> result = new ArrayList<>(managed.size());
+        List<org.apache.maven.model.Dependency> result = new ArrayList<>(managed.size());
         for (org.openrewrite.maven.tree.ManagedDependency m : managed) {
             if (m instanceof org.openrewrite.maven.tree.ManagedDependency.Imported) {
                 result.add(dependency(m.getGroupId(), m.getArtifactId(), m.getVersion(),
@@ -141,12 +141,12 @@ public class PomToModelConverter {
         return result;
     }
 
-    private static org.openrewrite.maven.engine.shaded.org.apache.maven.model.Dependency dependency(
+    private static org.apache.maven.model.Dependency dependency(
             @Nullable String groupId, String artifactId, @Nullable String version, @Nullable String type,
             @Nullable String classifier, @Nullable String scope, @Nullable String optional,
             @Nullable List<GroupArtifact> exclusions) {
-        org.openrewrite.maven.engine.shaded.org.apache.maven.model.Dependency dependency =
-                new org.openrewrite.maven.engine.shaded.org.apache.maven.model.Dependency();
+        org.apache.maven.model.Dependency dependency =
+                new org.apache.maven.model.Dependency();
         dependency.setGroupId(groupId);
         dependency.setArtifactId(artifactId);
         dependency.setVersion(version);
@@ -187,24 +187,24 @@ public class PomToModelConverter {
         return policy;
     }
 
-    private static List<org.openrewrite.maven.engine.shaded.org.apache.maven.model.License> licenses(
+    private static List<org.apache.maven.model.License> licenses(
             List<org.openrewrite.maven.tree.License> licenses) {
-        List<org.openrewrite.maven.engine.shaded.org.apache.maven.model.License> result = new ArrayList<>(licenses.size());
+        List<org.apache.maven.model.License> result = new ArrayList<>(licenses.size());
         for (org.openrewrite.maven.tree.License license : licenses) {
-            org.openrewrite.maven.engine.shaded.org.apache.maven.model.License l =
-                    new org.openrewrite.maven.engine.shaded.org.apache.maven.model.License();
+            org.apache.maven.model.License l =
+                    new org.apache.maven.model.License();
             l.setName(license.getName());
             result.add(l);
         }
         return result;
     }
 
-    private static List<org.openrewrite.maven.engine.shaded.org.apache.maven.model.Profile> profiles(
+    private static List<org.apache.maven.model.Profile> profiles(
             List<org.openrewrite.maven.tree.Profile> profiles) {
-        List<org.openrewrite.maven.engine.shaded.org.apache.maven.model.Profile> result = new ArrayList<>(profiles.size());
+        List<org.apache.maven.model.Profile> result = new ArrayList<>(profiles.size());
         for (org.openrewrite.maven.tree.Profile p : profiles) {
-            org.openrewrite.maven.engine.shaded.org.apache.maven.model.Profile profile =
-                    new org.openrewrite.maven.engine.shaded.org.apache.maven.model.Profile();
+            org.apache.maven.model.Profile profile =
+                    new org.apache.maven.model.Profile();
             profile.setId(p.getId());
             if (p.getActivation() != null) {
                 profile.setActivation(activation(p.getActivation()));
@@ -255,12 +255,12 @@ public class PomToModelConverter {
         return build;
     }
 
-    private static List<org.openrewrite.maven.engine.shaded.org.apache.maven.model.Plugin> plugins(
+    private static List<org.apache.maven.model.Plugin> plugins(
             List<org.openrewrite.maven.tree.Plugin> plugins) {
-        List<org.openrewrite.maven.engine.shaded.org.apache.maven.model.Plugin> result = new ArrayList<>(plugins.size());
+        List<org.apache.maven.model.Plugin> result = new ArrayList<>(plugins.size());
         for (org.openrewrite.maven.tree.Plugin p : plugins) {
-            org.openrewrite.maven.engine.shaded.org.apache.maven.model.Plugin plugin =
-                    new org.openrewrite.maven.engine.shaded.org.apache.maven.model.Plugin();
+            org.apache.maven.model.Plugin plugin =
+                    new org.apache.maven.model.Plugin();
             plugin.setGroupId(p.getGroupId());
             plugin.setArtifactId(p.getArtifactId());
             plugin.setVersion(p.getVersion());

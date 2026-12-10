@@ -15,15 +15,15 @@
  */
 package org.openrewrite.maven.internal.engine;
 
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Model;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.artifact.Artifact;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.artifact.ArtifactProperties;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.artifact.ArtifactType;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.artifact.ArtifactTypeRegistry;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.artifact.DefaultArtifact;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.artifact.DefaultArtifactType;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.graph.Dependency;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.graph.Exclusion;
+import org.apache.maven.model.Model;
+import org.eclipse.aether.artifact.Artifact;
+import org.eclipse.aether.artifact.ArtifactProperties;
+import org.eclipse.aether.artifact.ArtifactType;
+import org.eclipse.aether.artifact.ArtifactTypeRegistry;
+import org.eclipse.aether.artifact.DefaultArtifact;
+import org.eclipse.aether.artifact.DefaultArtifactType;
+import org.eclipse.aether.graph.Dependency;
+import org.eclipse.aether.graph.Exclusion;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -42,10 +42,10 @@ final class DependencyConversions {
     private DependencyConversions() {
     }
 
-    static List<Dependency> toAether(List<org.openrewrite.maven.engine.shaded.org.apache.maven.model.Dependency> deps,
+    static List<Dependency> toAether(List<org.apache.maven.model.Dependency> deps,
                                      ArtifactTypeRegistry stereotypes) {
         List<Dependency> out = new ArrayList<>(deps.size());
-        for (org.openrewrite.maven.engine.shaded.org.apache.maven.model.Dependency d : deps) {
+        for (org.apache.maven.model.Dependency d : deps) {
             out.add(toAether(d, stereotypes));
         }
         return out;
@@ -56,7 +56,7 @@ final class DependencyConversions {
                 toAether(model.getDependencyManagement().getDependencies(), stereotypes);
     }
 
-    static Dependency toAether(org.openrewrite.maven.engine.shaded.org.apache.maven.model.Dependency dependency,
+    static Dependency toAether(org.apache.maven.model.Dependency dependency,
                                ArtifactTypeRegistry stereotypes) {
         ArtifactType stereotype = stereotypes.get(dependency.getType());
         if (stereotype == null) {
@@ -68,7 +68,7 @@ final class DependencyConversions {
         Artifact artifact = new DefaultArtifact(dependency.getGroupId(), dependency.getArtifactId(),
                 dependency.getClassifier(), null, dependency.getVersion(), props, stereotype);
         List<Exclusion> exclusions = new ArrayList<>(dependency.getExclusions().size());
-        for (org.openrewrite.maven.engine.shaded.org.apache.maven.model.Exclusion e : dependency.getExclusions()) {
+        for (org.apache.maven.model.Exclusion e : dependency.getExclusions()) {
             exclusions.add(new Exclusion(e.getGroupId(), e.getArtifactId(), "*", "*"));
         }
         return new Dependency(artifact, dependency.getScope(),

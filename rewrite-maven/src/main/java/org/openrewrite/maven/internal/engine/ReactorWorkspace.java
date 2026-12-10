@@ -16,14 +16,14 @@
 package org.openrewrite.maven.internal.engine;
 
 import org.jspecify.annotations.Nullable;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Model;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.io.DefaultModelReader;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.io.DefaultModelWriter;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.io.ModelReader;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.resolution.WorkspaceModelResolver;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.repository.internal.MavenWorkspaceReader;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.artifact.Artifact;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.repository.WorkspaceRepository;
+import org.apache.maven.model.Model;
+import org.apache.maven.model.io.DefaultModelReader;
+import org.apache.maven.model.io.DefaultModelWriter;
+import org.apache.maven.model.io.ModelReader;
+import org.apache.maven.model.resolution.WorkspaceModelResolver;
+import org.apache.maven.repository.internal.MavenWorkspaceReader;
+import org.eclipse.aether.artifact.Artifact;
+import org.eclipse.aether.repository.WorkspaceRepository;
 import org.openrewrite.maven.internal.PomXmlRegistry;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.Parent;
@@ -45,7 +45,7 @@ import java.util.function.Function;
 /**
  * Serves the reactor (other poms in the same build) to Maven's model builder and descriptor reader, so an in-project
  * parent/BOM/module is read from its printed XML instead of the repository. Implements the resolver's
- * {@link org.openrewrite.maven.engine.shaded.org.eclipse.aether.repository.WorkspaceReader} +
+ * {@link org.eclipse.aether.repository.WorkspaceReader} +
  * {@link MavenWorkspaceReader} (artifact/model lookup) and the model-builder's {@link WorkspaceModelResolver}
  * (raw-model lookup for parents).
  * <p>

@@ -17,9 +17,9 @@ package org.openrewrite.maven.internal.engine;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.maven.MavenDownloadingException;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.ModelBuildingException;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.ModelProblem;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.resolution.UnresolvableModelException;
+import org.apache.maven.model.building.ModelBuildingException;
+import org.apache.maven.model.building.ModelProblem;
+import org.apache.maven.model.resolution.UnresolvableModelException;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;

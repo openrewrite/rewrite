@@ -15,6 +15,7 @@
  */
 package org.openrewrite.maven.internal.engine;
 
+import com.github.benmanes.caffeine.cache.stats.CacheStats;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
@@ -25,6 +26,7 @@ import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenParser;
 import org.openrewrite.maven.cache.InMemoryMavenPomCache;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.internal.MavenResolution;
 import org.openrewrite.maven.internal.PomXmlRegistry;
 import org.openrewrite.maven.internal.RawPom;
 import org.openrewrite.maven.tree.MavenResolutionResult;
@@ -33,6 +35,7 @@ import org.openrewrite.maven.tree.ResolvedManagedDependency;
 import org.openrewrite.maven.tree.ResolvedPom;
 
 import java.io.ByteArrayInputStream;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -124,7 +127,7 @@ class EngineReResolutionTest {
      * of rebuilt. Proven at the {@code ResolvedPom.resolve} facade with the memo's own hit/miss stats.
      */
     @Test
-    void memoServesUnmutatedSiblingsAndInvalidatesTheMutatedParent() throws MavenDownloadingException {
+    void memoServesUnmutatedSiblingsAndInvalidatesTheMutatedParent() throws Exception {
         ExecutionContext base = new InMemoryExecutionContext(Throwable::printStackTrace);
         MavenExecutionContextView ctx = MavenExecutionContextView.view(base);
         ctx.setPomCache(new InMemoryMavenPomCache());
@@ -151,9 +154,9 @@ class EngineReResolutionTest {
 
         // Re-resolving an unmutated sibling at a stable epoch is served from the memo, not rebuilt.
         MavenPomDownloader downloader = new MavenPomDownloader(childB.getProjectPoms(), ctx);
-        long hitsBefore = MavenEngineResolution.effectiveMemoStats(ctx).hitCount();
+        long hitsBefore = memoStats(ctx).hitCount();
         childB.getPom().resolve(ctx, downloader);
-        assertThat(MavenEngineResolution.effectiveMemoStats(ctx).hitCount())
+        assertThat(memoStats(ctx).hitCount())
                 .as("unmutated sibling served from the effective-model memo").isGreaterThan(hitsBefore);
 
         // Mutating the parent + bumping the epoch invalidates the memo: the dependent picks up the fresh value.
@@ -176,4 +179,12 @@ class EngineReResolutionTest {
         }
         throw new AssertionError("no managed 'lib' entry in " + pom.getGav());
     }
+
+    // MavenParser resolves through the MavenResolverClassLoader, whose copy of the class keeps its own memo
+    private static CacheStats memoStats(ExecutionContext ctx) throws ReflectiveOperationException {
+        Method stats = MavenResolution.get().getClass().getDeclaredMethod("effectiveMemoStats", ExecutionContext.class);
+        stats.setAccessible(true);
+        return (CacheStats) stats.invoke(null, ctx);
+    }
+
 }

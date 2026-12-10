@@ -15,14 +15,13 @@
  */
 package org.openrewrite.maven.internal.engine;
 
-import org.openrewrite.maven.engine.EngineRepositorySystemSupplier;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.impl.ArtifactDescriptorReader;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.impl.MetadataResolver;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.impl.VersionResolver;
+import org.eclipse.aether.impl.ArtifactDescriptorReader;
+import org.eclipse.aether.impl.MetadataResolver;
+import org.eclipse.aether.impl.VersionResolver;
 
 /**
  * The collect-side {@code RepositorySystem}: {@link EngineRepositorySystemSupplier} (which owns the transport-monopoly
- * and RRF-off overrides — the {@link org.openrewrite.maven.engine.HttpSenderTransporterFactory} is the sole http/https
+ * and RRF-off overrides — the {@link org.openrewrite.maven.internal.engine.HttpSenderTransporterFactory} is the sole http/https
  * transport and the {@code prefixes.txt}/groupId filter sources stay off) with three collect-specific components wired
  * in through its {@code protected create*()} hooks: {@link EngineDescriptorReader} (poms read via Phase 2's model
  * building), {@link PinnedVersionResolver} (pinned snapshots win transitively), and {@link RegionMetadataResolver}

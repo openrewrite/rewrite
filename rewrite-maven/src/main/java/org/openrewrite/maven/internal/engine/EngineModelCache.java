@@ -15,9 +15,9 @@
  */
 package org.openrewrite.maven.internal.engine;
 
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.ModelCache;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.RepositoryCache;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.RepositorySystemSession;
+import org.apache.maven.model.building.ModelCache;
+import org.eclipse.aether.RepositoryCache;
+import org.eclipse.aether.RepositorySystemSession;
 
 /**
  * The model builder's {@link ModelCache} (flat {@code (g,a,v,tag) → Object} for {@code RAW} models and {@code IMPORT}

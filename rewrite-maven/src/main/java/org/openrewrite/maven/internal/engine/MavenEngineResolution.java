@@ -25,14 +25,13 @@ import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenDownloadingExceptions;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenSettings;
-import org.openrewrite.maven.engine.MavenEngine;
-import org.openrewrite.maven.engine.SessionConfig;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Model;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Repository;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.RepositoryPolicy;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.RepositorySystemSession;
+import org.apache.maven.model.Model;
+import org.apache.maven.model.Repository;
+import org.apache.maven.model.RepositoryPolicy;
+import org.eclipse.aether.RepositorySystemSession;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.internal.MavenResolution;
 import org.openrewrite.maven.internal.MissingDependencyPoms;
 import org.openrewrite.maven.internal.PomXmlRegistry;
 import org.openrewrite.maven.tree.MavenRepository;
@@ -56,23 +55,27 @@ import static java.util.Collections.emptyMap;
 /**
  * Resolves a pom's effective model and dependency graph with Maven's model builder and Maven Resolver.
  */
-public final class MavenEngineResolution {
+public final class MavenEngineResolution implements MavenResolution {
 
-    private static final String ENGINE_HANDLE_KEY = "org.openrewrite.maven.internal.engine.handle";
-    private static final String COLLECTOR_HANDLE_KEY = "org.openrewrite.maven.internal.engine.collector";
-    private static final String EFFECTIVE_MEMO_KEY = "org.openrewrite.maven.internal.engine.effectiveMemo";
+    // The context keeps instances of this package's classes, so a key is per classloader: a test that uses this class
+    // directly next to the MavenResolverClassLoader would otherwise read the other copy's instances
+    private static final String LOADER = "@" + Integer.toHexString(System.identityHashCode(MavenEngineResolution.class.getClassLoader()));
+    private static final String ENGINE_HANDLE_KEY = "org.openrewrite.maven.internal.engine.handle" + LOADER;
+    private static final String COLLECTOR_HANDLE_KEY = "org.openrewrite.maven.internal.engine.collector" + LOADER;
+    private static final String EFFECTIVE_MEMO_KEY = "org.openrewrite.maven.internal.engine.effectiveMemo" + LOADER;
 
     private static final Scope[] RESOLVE_SCOPES = {Scope.Compile, Scope.Runtime, Scope.Test, Scope.Provided};
 
-    private MavenEngineResolution() {
+    public MavenEngineResolution() {
     }
 
-    public static ResolvedPom effectivePom(Pom requested, Iterable<String> activeProfiles,
+    @Override
+    public ResolvedPom effectivePom(Pom requested, Iterable<String> activeProfiles,
                                            MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingException {
         return buildEngineEffective(requested, toList(activeProfiles), downloader, ctx).pom;
     }
 
-    // The engine's effective pom plus the shaded Maven Model and settings the dependency collector needs. The effective
+    // The engine's effective pom plus the Maven Model and settings the dependency collector needs. The effective
     // model already had every scope's direct deps DM-injected by model building; the collector seeds a single verbose
     // collect from it (DESIGN §4.2). Model builds are served warm from the bytes cache, so rebuilding here (rather than
     // stashing the Model on the frozen ResolvedPom) stays cheap.
@@ -215,11 +218,8 @@ public final class MavenEngineResolution {
 
     // --- dependency-graph routing ---------------------------------------------------------------------------------
 
-    /**
-     * Collects the dependency graph once and projects all four scopes. A direct dependency's failure carries the
-     * projection of every scope that resolved as its partial result.
-     */
-    public static Map<Scope, List<ResolvedDependency>> dependencyGraph(
+    @Override
+    public Map<Scope, List<ResolvedDependency>> dependencyGraph(
             ResolvedPom pom, Iterable<String> activeProfiles, MavenPomDownloader downloader, ExecutionContext ctx)
             throws MavenDownloadingExceptions {
         // A Maven-1 pom (<pomVersion>) is deliberately parsed without dependency resolution, so recipes like
@@ -243,10 +243,8 @@ public final class MavenEngineResolution {
         return graph.dependencies;
     }
 
-    /**
-     * The direct dependencies in one scope, without their transitive dependencies, which are not collected.
-     */
-    public static List<ResolvedDependency> directDependencies(
+    @Override
+    public List<ResolvedDependency> directDependencies(
             ResolvedPom pom, Scope scope, MavenPomDownloader downloader, ExecutionContext ctx)
             throws MavenDownloadingExceptions {
         if (pom.getRequested().getObsoletePomVersion() != null) {
@@ -267,10 +265,8 @@ public final class MavenEngineResolution {
         return new ArrayList<>();
     }
 
-    /**
-     * One scope of {@link #dependencyGraph}.
-     */
-    public static List<ResolvedDependency> dependencyGraphScope(
+    @Override
+    public List<ResolvedDependency> dependencyGraphScope(
             ResolvedPom pom, Scope scope, MavenPomDownloader downloader, ExecutionContext ctx)
             throws MavenDownloadingExceptions {
         if (pom.getRequested().getObsoletePomVersion() != null) {

@@ -18,24 +18,24 @@ package org.openrewrite.maven.internal.engine;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.maven.cache.MavenPomCache;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Build;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Dependency;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.DependencyManagement;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Exclusion;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.InputLocation;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Model;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Plugin;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.PluginExecution;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Profile;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Repository;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.RepositoryPolicy;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.DefaultModelBuildingRequest;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.ModelBuildingRequest;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.ModelBuildingResult;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.ModelProblemCollector;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.inheritance.DefaultInheritanceAssembler;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.normalization.DefaultModelNormalizer;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.profile.DefaultProfileInjector;
+import org.apache.maven.model.Build;
+import org.apache.maven.model.Dependency;
+import org.apache.maven.model.DependencyManagement;
+import org.apache.maven.model.Exclusion;
+import org.apache.maven.model.InputLocation;
+import org.apache.maven.model.Model;
+import org.apache.maven.model.Plugin;
+import org.apache.maven.model.PluginExecution;
+import org.apache.maven.model.Profile;
+import org.apache.maven.model.Repository;
+import org.apache.maven.model.RepositoryPolicy;
+import org.apache.maven.model.building.DefaultModelBuildingRequest;
+import org.apache.maven.model.building.ModelBuildingRequest;
+import org.apache.maven.model.building.ModelBuildingResult;
+import org.apache.maven.model.building.ModelProblemCollector;
+import org.apache.maven.model.inheritance.DefaultInheritanceAssembler;
+import org.apache.maven.model.normalization.DefaultModelNormalizer;
+import org.apache.maven.model.profile.DefaultProfileInjector;
 import org.openrewrite.maven.tree.*;
 
 import java.util.*;
@@ -473,7 +473,7 @@ public class EffectivePomMapper {
                 continue;
             }
             result.add(new org.openrewrite.maven.tree.Plugin(
-                    unshade(plugin.getGroupId()),
+                    plugin.getGroupId(),
                     plugin.getArtifactId(),
                     plugin.getVersion(),
                     plugin.getExtensions(),
@@ -497,15 +497,6 @@ public class EffectivePomMapper {
                     configuration));
         }
         return result;
-    }
-
-    // Maven's super-POM is a shaded classpath resource, so a plugin declared without a groupId inherits its default
-    // groupId through the relocation prefix (`…engine.shaded.org.apache.maven.plugins`). Strip it so the projected
-    // coordinate is the real `org.apache.maven.plugins` legacy records (phase2-b2 deviation #5).
-    private static final String SHADED_PREFIX = "org.openrewrite.maven.engine.shaded.";
-
-    private static @Nullable String unshade(@Nullable String groupId) {
-        return groupId != null && groupId.startsWith(SHADED_PREFIX) ? groupId.substring(SHADED_PREFIX.length()) : groupId;
     }
 
     private static List<org.openrewrite.maven.tree.Dependency> dependencies(List<Dependency> dependencies) {

@@ -16,7 +16,7 @@
 package org.openrewrite.maven.internal.engine;
 
 import lombok.Value;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Profile;
+import org.apache.maven.model.Profile;
 
 import java.util.ArrayList;
 

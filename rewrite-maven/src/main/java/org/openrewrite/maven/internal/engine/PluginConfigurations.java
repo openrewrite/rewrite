@@ -21,13 +21,13 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import org.jspecify.annotations.Nullable;
-import org.openrewrite.maven.engine.shaded.org.codehaus.plexus.util.xml.Xpp3Dom;
+import org.codehaus.plexus.util.xml.Xpp3Dom;
 
 import java.util.Iterator;
 import java.util.Map;
 
 /**
- * Bidirectional bridge between a Maven {@code <configuration>} {@link Xpp3Dom} (what the shaded model builder hands back
+ * Bidirectional bridge between a Maven {@code <configuration>} {@link Xpp3Dom} (what the model builder hands back
  * from {@code Plugin#getConfiguration()}) and the Jackson {@link JsonNode} shape {@code MavenXmlMapper} produces for
  * {@link org.openrewrite.maven.tree.Plugin#getConfiguration()}: an {@link ObjectNode} keyed by child element name, leaf
  * text as a trimmed {@link TextNode}, repeated siblings as an {@link ArrayNode}, attributes as plain sibling fields

@@ -17,14 +17,14 @@ package org.openrewrite.maven.internal.engine;
 
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.ModelBuildingResult;
+import org.apache.maven.model.building.ModelBuildingResult;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 
 import java.util.Map;
 
 /**
- * What {@link EngineEffectivePom#build} hands B2: either the shaded {@link ModelBuildingResult} (effective model + raw
+ * What {@link EngineEffectivePom#build} hands B2: either the {@link ModelBuildingResult} (effective model + raw
  * lineage via {@code getModelIds}/{@code getRawModel} + {@code getActivePomProfiles}) or the mapped failure — a
  * {@link org.openrewrite.maven.MavenDownloadingException} for an unresolvable parent/BOM, a
  * {@link org.openrewrite.maven.internal.MavenParsingException} for a Maven-fatal validation problem (cycles,

@@ -15,12 +15,12 @@
  */
 package org.openrewrite.maven.internal.engine;
 
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.RepositorySystemSession;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.artifact.Artifact;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.impl.VersionResolver;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.resolution.VersionRequest;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.resolution.VersionResolutionException;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.resolution.VersionResult;
+import org.eclipse.aether.RepositorySystemSession;
+import org.eclipse.aether.artifact.Artifact;
+import org.eclipse.aether.impl.VersionResolver;
+import org.eclipse.aether.resolution.VersionRequest;
+import org.eclipse.aether.resolution.VersionResolutionException;
+import org.eclipse.aether.resolution.VersionResult;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 
 /**

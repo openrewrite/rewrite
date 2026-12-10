@@ -16,9 +16,7 @@
 package org.openrewrite.maven.internal.engine;
 
 import org.junit.jupiter.api.Test;
-import org.openrewrite.maven.engine.EngineRepositorySystemSupplier;
-import org.openrewrite.maven.engine.HttpSenderTransporterFactory;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.spi.connector.transport.TransporterFactory;
+import org.eclipse.aether.spi.connector.transport.TransporterFactory;
 
 import java.util.Map;
 

@@ -16,14 +16,14 @@
 package org.openrewrite.maven.internal.engine;
 
 import org.jspecify.annotations.Nullable;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Dependency;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Parent;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Repository;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.RepositoryPolicy;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.ModelSource;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.StringModelSource;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.resolution.ModelResolver;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.resolution.UnresolvableModelException;
+import org.apache.maven.model.Dependency;
+import org.apache.maven.model.Parent;
+import org.apache.maven.model.Repository;
+import org.apache.maven.model.RepositoryPolicy;
+import org.apache.maven.model.building.ModelSource;
+import org.apache.maven.model.building.StringModelSource;
+import org.apache.maven.model.resolution.ModelResolver;
+import org.apache.maven.model.resolution.UnresolvableModelException;
 import org.openrewrite.maven.tree.MavenRepository;
 
 import java.nio.charset.StandardCharsets;

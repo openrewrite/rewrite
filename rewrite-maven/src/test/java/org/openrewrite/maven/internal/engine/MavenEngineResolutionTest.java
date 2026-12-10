@@ -110,7 +110,7 @@ class MavenEngineResolutionTest {
                 emptyList());
         MavenPomDownloader downloader = new MavenPomDownloader(emptyMap(), ctx);
 
-        assertThat(MavenEngineResolution.dependencyGraph(pom, emptyList(), downloader, ctx))
+        assertThat(new MavenEngineResolution().dependencyGraph(pom, emptyList(), downloader, ctx))
                 .containsOnlyKeys(Scope.Compile, Scope.Runtime, Scope.Test, Scope.Provided)
                 .allSatisfy((scope, dependencies) -> assertThat(dependencies).isEmpty());
     }

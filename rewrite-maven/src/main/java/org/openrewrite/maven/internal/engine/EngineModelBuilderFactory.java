@@ -15,15 +15,15 @@
  */
 package org.openrewrite.maven.internal.engine;
 
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Model;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.DefaultModelBuilder;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.DefaultModelBuilderFactory;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.ModelBuildingRequest;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.ModelProblem;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.ModelProblemCollector;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.ModelProblemCollectorRequest;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.management.PluginManagementInjector;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.validation.ModelValidator;
+import org.apache.maven.model.Model;
+import org.apache.maven.model.building.DefaultModelBuilder;
+import org.apache.maven.model.building.DefaultModelBuilderFactory;
+import org.apache.maven.model.building.ModelBuildingRequest;
+import org.apache.maven.model.building.ModelProblem;
+import org.apache.maven.model.building.ModelProblemCollector;
+import org.apache.maven.model.building.ModelProblemCollectorRequest;
+import org.apache.maven.model.management.PluginManagementInjector;
+import org.apache.maven.model.validation.ModelValidator;
 
 /**
  * Stock Maven 3.9 {@link DefaultModelBuilderFactory} except for a no-op {@link PluginManagementInjector}: rewrite's

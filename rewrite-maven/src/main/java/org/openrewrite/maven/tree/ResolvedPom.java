@@ -33,7 +33,7 @@ import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.cache.MavenPomCache;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
-import org.openrewrite.maven.internal.engine.MavenEngineResolution;
+import org.openrewrite.maven.internal.MavenResolution;
 import org.openrewrite.maven.internal.VersionRequirement;
 import org.openrewrite.maven.tree.ManagedDependency.Defined;
 import org.openrewrite.maven.tree.ManagedDependency.Imported;
@@ -210,7 +210,7 @@ public class ResolvedPom implements Heavyweight {
             return this;
         }
 
-        ResolvedPom resolved = MavenEngineResolution.effectivePom(requested, activeProfiles, downloader, ctx);
+        ResolvedPom resolved = MavenResolution.get().effectivePom(requested, activeProfiles, downloader, ctx);
 
         if (!getVersion().equals(resolved.getVersion())) {
             return resolved;
@@ -414,7 +414,7 @@ public class ResolvedPom implements Heavyweight {
     }
 
     public List<ResolvedDependency> resolveDependencies(Scope scope, MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingExceptions {
-        return MavenEngineResolution.dependencyGraphScope(this, scope, downloader, ctx);
+        return MavenResolution.get().dependencyGraphScope(this, scope, downloader, ctx);
     }
 
     /**
@@ -424,6 +424,6 @@ public class ResolvedPom implements Heavyweight {
      * transitive POM downloads.
      */
     public List<ResolvedDependency> resolveDirectDependencies(Scope scope, MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingExceptions {
-        return MavenEngineResolution.directDependencies(this, scope, downloader, ctx);
+        return MavenResolution.get().directDependencies(this, scope, downloader, ctx);
     }
 }

@@ -20,9 +20,9 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.cache.MavenPomCache;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Dependency;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.DependencyManagement;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Model;
+import org.apache.maven.model.Dependency;
+import org.apache.maven.model.DependencyManagement;
+import org.apache.maven.model.Model;
 import org.openrewrite.maven.tree.GroupArtifactClassifierType;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.ManagedDependency;
@@ -43,7 +43,7 @@ import java.util.Set;
 
 /**
  * Reconstructs {@code bomGav}/{@code requestedBom} for dependency-management entries that arrived through a
- * {@code scope=import} BOM. Maven 3.9 {@link org.openrewrite.maven.engine.shaded.org.apache.maven.model.InputLocation}
+ * {@code scope=import} BOM. Maven 3.9 {@link org.apache.maven.model.InputLocation}
  * attributes an imported entry to the model that <em>defined</em> the version, which for a multi-level BOM (a BOM that
  * inherits its own management from a parent BOM) is the parent BOM, not the directly-imported one rewrite reports
  * (SPIKE-RESULTS §4b). So instead of trusting the location, this resolves each directly-imported BOM's effective

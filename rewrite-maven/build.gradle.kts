@@ -1,7 +1,45 @@
+import java.util.zip.ZipFile
 import nl.javadude.gradle.plugins.license.LicenseExtension
 
 plugins {
     id("org.openrewrite.build.language-library")
+}
+
+// Maven Resolver and Maven's model builder are bundled as resources, not dependencies, and MavenResolverClassLoader loads
+// them. Maven exports its own versions of these classes to every plugin and drops them from plugin dependencies.
+val mavenResolver: Configuration by configurations.creating
+configurations.named("compileOnly").configure { extendsFrom(mavenResolver) }
+configurations.named("testImplementation").configure { extendsFrom(mavenResolver) }
+
+val bundleMavenResolver by tasks.registering(Sync::class) {
+    val jars = mavenResolver
+    inputs.files(jars)
+    into(layout.buildDirectory.dir("generated/mavenResolverBundle"))
+    into("META-INF/rewrite/maven-resolver") {
+        from({ jars.map { zipTree(it) } })
+        // No DI container reads sisu indexes or plexus descriptors, and jar metadata would misidentify rewrite-maven
+        exclude("META-INF/**", "**/module-info.class")
+        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    }
+    // Each bundled jar's license and notice, as its license requires
+    doLast {
+        val licenses = destinationDir.resolve("META-INF/rewrite/maven-resolver-licenses")
+        jars.forEach { jar ->
+            ZipFile(jar).use { zip ->
+                zip.entries().asSequence()
+                    .filter { !it.isDirectory && Regex("META-INF/(LICENSE|NOTICE)[^/]*").matches(it.name) }
+                    .forEach { entry ->
+                        val target = licenses.resolve(jar.nameWithoutExtension).resolve(entry.name.substringAfter("META-INF/"))
+                        target.parentFile.mkdirs()
+                        zip.getInputStream(entry).use { input -> target.outputStream().use { input.copyTo(it) } }
+                    }
+            }
+        }
+    }
+}
+
+sourceSets.named("main") {
+    resources.srcDir(bundleMavenResolver)
 }
 
 dependencies {
@@ -26,13 +64,18 @@ dependencies {
     // needed by AddDependency
     implementation(project(":rewrite-java"))
 
-    // The shaded Maven-resolver/model-builder engine. Consume its `shadowRuntimeElements` variant (the fat jar,
-    // `bundling=shadowed`) rather than the plain project() dependency: a plain project() resolves the engine's
-    // classes-directory secondary variant, which holds only the engine's own classes (referencing the UN-relocated
-    // org.eclipse.aether.* stack) and none of the relocated org.openrewrite.maven.engine.shaded.* types the adapters
-    // compile against. shadowRuntimeElements is jar-only (no classes-directory secondary variant), so the relocated
-    // stack lands on both the compile and runtime classpaths.
-    implementation(project(path = ":rewrite-maven-engine", configuration = "shadowRuntimeElements"))
+    // Maven Resolver and Maven's model builder, bootstrapped without a DI container. HttpSender is the only transport,
+    // so the Apache HTTP transport and its client are left out.
+    mavenResolver("org.apache.maven.resolver:maven-resolver-supplier-mvn3:2.0.20") {
+        exclude(group = "org.apache.maven.resolver", module = "maven-resolver-transport-apache")
+        exclude(group = "org.apache.httpcomponents", module = "httpclient")
+        exclude(group = "org.apache.httpcomponents", module = "httpcore")
+        exclude(group = "commons-codec", module = "commons-codec")
+        exclude(group = "com.google.errorprone", module = "error_prone_annotations")
+        exclude(group = "org.slf4j", module = "slf4j-api")
+    }
+    // The resolver logs through slf4j, bound to whatever the host provides. 2.0.x is what the resolver targets.
+    implementation("org.slf4j:slf4j-api:2.0.+")
 
     compileOnly("org.rocksdb:rocksdbjni:10.2.1")
     compileOnly(project(":rewrite-yaml"))

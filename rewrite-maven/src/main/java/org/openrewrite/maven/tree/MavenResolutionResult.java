@@ -29,7 +29,7 @@ import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenDownloadingExceptions;
 import org.openrewrite.maven.MavenSettings;
 import org.openrewrite.maven.internal.MavenPomDownloader;
-import org.openrewrite.maven.internal.engine.MavenEngineResolution;
+import org.openrewrite.maven.internal.MavenResolution;
 
 import java.nio.file.Path;
 import java.util.*;
@@ -185,7 +185,7 @@ public class MavenResolutionResult implements Marker, Heavyweight {
 
     public MavenResolutionResult resolveDependencies(MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingExceptions {
         try {
-            return withDependencies(MavenEngineResolution.dependencyGraph(pom, getActiveProfiles(), downloader, ctx));
+            return withDependencies(MavenResolution.get().dependencyGraph(pom, getActiveProfiles(), downloader, ctx));
         } catch (MavenDownloadingExceptions e) {
             // Re-attach the partial model with the full marker, keeping its id, parent, modules and settings
             Map<Scope, List<ResolvedDependency>> partial = e.getPartialResult() == null ?

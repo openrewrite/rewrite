@@ -16,8 +16,8 @@
 package org.openrewrite.maven.internal.engine;
 
 import org.junit.jupiter.api.Test;
-import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Model;
-import org.openrewrite.maven.engine.shaded.org.eclipse.aether.artifact.DefaultArtifact;
+import org.apache.maven.model.Model;
+import org.eclipse.aether.artifact.DefaultArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.Parent;
 import org.openrewrite.maven.tree.Pom;
