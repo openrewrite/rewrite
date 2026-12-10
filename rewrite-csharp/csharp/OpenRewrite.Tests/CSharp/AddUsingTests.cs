@@ -179,6 +179,98 @@ public class AddUsingTests : RewriteTest
             """, after);
     }
 
+    [Fact]
+    public void UnsortedFileAppendsBeforeAliasAndStaticUsings()
+    {
+        var after = ApplyAddUsing(
+            """
+            using System.Xml;
+            using System;
+            using static System.Math;
+            using Text = System.Text.StringBuilder;
+
+            public class C
+            {
+                private Task field;
+            }
+            """,
+            "System.Threading.Tasks.Task");
+
+        Assert.Equal(
+            """
+            using System.Xml;
+            using System;
+            using System.Threading.Tasks;
+            using static System.Math;
+            using Text = System.Text.StringBuilder;
+
+            public class C
+            {
+                private Task field;
+            }
+            """, after);
+    }
+
+    [Fact]
+    public void SortedFileInsertsBeforeTrailingAliases()
+    {
+        var after = ApplyAddUsing(
+            """
+            using System;
+            using App.Models;
+            using Address = App.Models.Address;
+
+            public class C
+            {
+                private RandomNumberGenerator field;
+            }
+            """,
+            "System.Security.Cryptography.RandomNumberGenerator");
+
+        Assert.Equal(
+            """
+            using System;
+            using System.Security.Cryptography;
+            using App.Models;
+            using Address = App.Models.Address;
+
+            public class C
+            {
+                private RandomNumberGenerator field;
+            }
+            """, after);
+    }
+
+    [Fact]
+    public void NamespaceUsingGoesAboveAFileOfOnlyAliases()
+    {
+        var after = ApplyAddUsing(
+            """
+            // header
+
+            using Text = System.Text.StringBuilder;
+
+            public class C
+            {
+                private Task field;
+            }
+            """,
+            "System.Threading.Tasks.Task");
+
+        Assert.Equal(
+            """
+            // header
+
+            using System.Threading.Tasks;
+            using Text = System.Text.StringBuilder;
+
+            public class C
+            {
+                private Task field;
+            }
+            """, after);
+    }
+
     /// <summary>
     /// Visual Studio's "System directives first" order is not ordinal-sorted; the insertion
     /// point honors it when that is the order the file already satisfies.
