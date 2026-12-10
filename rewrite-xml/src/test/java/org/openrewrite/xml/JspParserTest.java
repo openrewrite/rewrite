@@ -307,6 +307,27 @@ class JspParserTest implements RewriteTest {
     }
 
     @Test
+    void legacyVoidElements() {
+        rewriteRun(
+          jsp(
+            """
+              <html>
+              <frameset cols="20%,80%">
+                <frame src="menu.jsp" name="menu">
+                <frame src="main.jsp" name="main">
+              </frameset>
+              <body>
+                <basefont size="3">
+                <bgsound src="intro.wav">
+                <keygen name="key">
+              </body>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
     void springBootWelcomePage() {
         rewriteRun(
           jsp(
