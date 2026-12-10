@@ -2146,10 +2146,21 @@ class PythonTypeMapping:
         if not isinstance(node.func, ast.Attribute):
             return None
         callee = self._descriptor_of(node.func)
-        if callee.get('kind') != 'boundMethod':
+        # A receiver ty only partly knows, `Unknown | dict`, types the callee as
+        # `Unknown | <bound method dict.setdefault>`; the members it knows decide.
+        candidates = ([self._type_registry.get(m) or {} for m in callee.get('members', [])]
+                      if callee.get('kind') == 'union' else [callee])
+        declaring_ids = set()
+        for candidate in candidates:
+            kind = candidate.get('kind')
+            if kind == 'dynamic':
+                continue
+            if kind != 'boundMethod' or candidate.get('declaringClassId') is None:
+                return None
+            declaring_ids.add(candidate['declaringClassId'])
+        if len(declaring_ids) != 1:
             return None
-        declaring_id = callee.get('declaringClassId')
-        return None if declaring_id is None else self._resolve_declaring_type(declaring_id)
+        return self._resolve_declaring_type(declaring_ids.pop())
 
     def _descriptor_of(self, node: ast.expr) -> Dict[str, Any]:
         """The TypeDescriptor ty gave a node, empty when it typed the node as nothing."""
@@ -2251,13 +2262,15 @@ class PythonTypeMapping:
             return self._create_class_type('bytes')
 
         elif kind == 'union':
-            # Unwrap union: use first non-None member as declaring type
+            # The first member that names a type, so `Unknown | dict` is owned by `dict`.
             for member_id in descriptor.get('members', []):
                 member = self._type_registry.get(member_id)
                 if member:
                     if member.get('kind') == 'instance' and member.get('className') in ('None', 'NoneType'):
                         continue
-                    return self._resolve_declaring_type(member_id)
+                    result = self._resolve_declaring_type(member_id)
+                    if result is not None:
+                        return result
 
         elif kind == 'classLiteral':
             return self._class_reference(descriptor)
@@ -2319,20 +2332,6 @@ class PythonTypeMapping:
             elif isinstance(receiver, ast.Tuple):
                 return self._create_class_type('tuple')
 
-            # Try to build a fully qualified name from the attribute chain
-            parts = []
-            current = receiver
-            while isinstance(current, ast.Attribute):
-                parts.append(current.attr)
-                current = current.value
-            if isinstance(current, ast.Name):
-                parts.append(current.id)
-
-            # Only create a class type if we have an attribute chain (len > 1)
-            if len(parts) > 1:
-                parts.reverse()
-                fqn = '.'.join(parts)
-                return self._create_class_type(fqn)
         return None
 
     def _get_parameter_types(self, node: ast.Call) -> Optional[List[JavaType]]:

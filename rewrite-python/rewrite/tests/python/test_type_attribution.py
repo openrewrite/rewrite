@@ -5206,3 +5206,94 @@ class TestSessionTypeFallback:
         # Iterating and membership see only the file's own descriptors.
         assert list(registry) == [2]
         assert 1 not in registry
+
+
+@requires_ty_types_cli
+class TestCallsOnProjectInstances:
+    """A call on an instance of a class the project defines is owned by that class,
+    named after the module defining it, however the instance was reached."""
+
+    PACKAGE = {
+        'acme/__init__.py': 'from acme._client import Client\n',
+        'acme/_client.py': '''
+            class Transport:
+                def send(self, data: bytes) -> int:
+                    return len(data)
+
+
+            class Client:
+                def __init__(self) -> None:
+                    self.transport = Transport()
+
+                def get(self, url: str) -> str:
+                    return url
+
+                def fetch(self, data: bytes) -> int:
+                    return self.transport.send(data)
+            ''',
+    }
+
+    def _method_types(self, main_filename='m.py', src=None):
+        files = {**self.PACKAGE, 'm.py': src} if src is not None else self.PACKAGE
+        cu, tmpdir, client = _parse_with_types(files, main_filename)
+        try:
+            return [(mi.name.simple_name, mi.method_type) for mi in _collect_method_invocations(cu)]
+        finally:
+            _cleanup_parse(tmpdir, client)
+
+    @staticmethod
+    def _owner(method_types, name):
+        [method_type] = [t for n, t in method_types if n == name]
+        return method_type.declaring_type.fully_qualified_name
+
+    def test_a_call_on_a_locally_constructed_instance(self):
+        method_types = self._method_types(src='''
+            from acme._client import Client
+
+
+            def run():
+                client = Client()
+                return client.get("/")
+            ''')
+        [(_, get)] = [(n, t) for n, t in method_types if n == 'get']
+        assert get.declaring_type.fully_qualified_name == 'acme._client.Client'
+        assert get.return_type == JavaType.Primitive.String
+
+    def test_a_call_on_an_attribute_of_self(self):
+        assert self._owner(self._method_types('acme/_client.py'), 'send') == 'acme._client.Transport'
+
+    @pytest.mark.parametrize('src', [
+        'from acme import Client\n\nClient().get("/")\n',
+        'import acme\n\nacme.Client().get("/")\n',
+        'from acme import Client\n\nc = Client()\nc.get("/")\n',
+    ], ids=['from-import', 'module-attribute', 'assigned'])
+    def test_a_call_through_a_reexported_import_names_the_defining_module(self, src):
+        assert self._owner(self._method_types(src=src), 'get') == 'acme._client.Client'
+
+    def test_a_receiver_ty_only_partly_knows_is_owned_by_the_member_it_knows(self):
+        method_types = self._method_types(src='''
+            from acme import Client
+
+
+            def run(payload):
+                (payload or Client()).get("/")
+                (payload or "x").upper()
+            ''')
+        assert self._owner(method_types, 'get') == 'acme._client.Client'
+        assert self._owner(method_types, 'upper') == 'str'
+
+    def test_a_class_ty_only_partly_knows_owns_a_call_through_it(self):
+        method_types = self._method_types(src='''
+            from acme import Client
+
+
+            def run(fallback, flag):
+                owner = fallback if flag else Client
+                owner.get(Client(), "/")
+            ''')
+        assert self._owner(method_types, 'get') == 'acme._client.Client'
+
+    def test_an_unknown_receiver_is_not_named_after_its_spelling(self):
+        method_types = self._method_types(src='def run(obj):\n    obj.options.get("x")\n')
+        [(_, get)] = method_types
+        assert isinstance(get.declaring_type, JavaType.Unknown)
