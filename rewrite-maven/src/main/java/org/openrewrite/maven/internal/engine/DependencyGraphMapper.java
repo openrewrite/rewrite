@@ -37,7 +37,7 @@ import static java.util.Collections.emptyMap;
  * Projects the single verbose collect ({@link EngineCollectOutcome}) into the frozen per-scope
  * {@code Map<Scope, List<ResolvedDependency>>} (DESIGN §4.2). One mediated graph, four projections:
  * <ul>
- *   <li>Per-scope root seeding matches the legacy filter ({@code dScope == scope || dScope.transitiveOf(scope) == scope},
+ *   <li>Per-scope root seeding follows {@link Scope#isDirectlyIncludedIn(Scope)},
  *       root propagation scope {@code Compile}); children are scope-filtered exactly as {@code doResolveDependencies}.</li>
  *   <li>Winner nodes only: conflict losers ({@code NODE_DATA_WINNER}) are skipped, so each node links to its single
  *       nearest-declaring parent — the legacy "already resolved → skip the second edge" shape.</li>
@@ -107,7 +107,7 @@ public class DependencyGraphMapper {
         LinkedHashMap<GroupArtifactClassifierType, Frame> seeds = new LinkedHashMap<>();
         for (DependencyNode child : winners(root)) {
             Scope dScope = scopeOf(child);
-            if (dScope == scope || dScope.transitiveOf(scope) == scope) {
+            if (dScope.isDirectlyIncludedIn(scope)) {
                 seeds.putIfAbsent(gact(child), new Frame(child, Scope.Compile, null, matchRequested(child, requestedDependencies, rootPom)));
             }
         }
@@ -395,7 +395,7 @@ public class DependencyGraphMapper {
         List<MavenDownloadingException> out = new ArrayList<>();
         for (MavenDownloadingException failure : failures) {
             Scope declared = declaredScope(failure.getRoot(), requestedDependencies);
-            if (declared == scope || declared.transitiveOf(scope) == scope) {
+            if (declared.isDirectlyIncludedIn(scope)) {
                 out.add(failure);
             }
         }

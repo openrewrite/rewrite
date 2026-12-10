@@ -32,7 +32,10 @@ import org.openrewrite.maven.engine.shaded.org.eclipse.aether.RepositorySystemSe
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.Pom;
 
+import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -98,6 +101,7 @@ public class EngineEffectivePom {
         DefaultModelBuilder builder = EngineModelBuilderFactory.shared();
         DefaultModelBuildingRequest request = new DefaultModelBuildingRequest();
         request.setModelSource(new StringModelSource(new String(requestedPomXml, StandardCharsets.UTF_8), sourceLabel(requested)));
+        request.setPomFile(pomFile(requested));
         request.setModelResolver(new EngineModelResolver(bridge, reactor, requestRepositories));
         request.setWorkspaceModelResolver(reactor);
         request.setModelCache(new EngineModelCache(
@@ -107,7 +111,8 @@ public class EngineEffectivePom {
         request.setTwoPhaseBuilding(false);
         request.setLocationTracking(locationTracking);
         request.setProfiles(settings.getExternalProfiles());
-        request.setActiveProfileIds(settings.getActiveProfiles());
+        request.setActiveProfileIds(settings.activeProfileIds());
+        request.setInactiveProfileIds(settings.inactiveProfileIds());
         request.setSystemProperties(systemProperties(MavenExecutionContextView.view(ctx).getActivationSystemProperties()));
         request.setUserProperties(userProperties(settings.getUserProperties()));
 
@@ -127,6 +132,13 @@ public class EngineEffectivePom {
 
     private static String sourceLabel(Pom requested) {
         return requested.getSourcePath() != null ? requested.getSourcePath().toString() : requested.getGav().toString();
+    }
+
+    // Maven derives ${project.basedir} and file-based profile activation from the pom's location, and rejects a
+    // system-scope path that is not absolute. The model source is set, so Maven never reads this file.
+    private static File pomFile(Pom requested) {
+        Path sourcePath = requested.getSourcePath();
+        return (sourcePath != null ? sourcePath : Paths.get("pom.xml")).toAbsolutePath().toFile();
     }
 
     // Maven's own precedence has POM properties beat system properties, so os/jdk profile activation reads these

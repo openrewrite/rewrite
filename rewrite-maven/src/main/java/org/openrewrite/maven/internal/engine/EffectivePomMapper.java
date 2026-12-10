@@ -85,8 +85,9 @@ public class EffectivePomMapper {
                 dependencyManagement(result, requested, servedBy, lineageIdBySourceId, rootModelId, properties);
         List<org.openrewrite.maven.tree.Dependency> requestedDependencies =
                 requestedDependencies(result, requested, servedBy, lineage, rootModelId);
-        List<MavenRepository> repositories = repositories(effective.getRepositories(), knownModelIds);
-        List<MavenRepository> pluginRepositories = repositories(effective.getPluginRepositories(), knownModelIds);
+        Set<String> settingsRepositories = settingsRepositories(result);
+        List<MavenRepository> repositories = repositories(effective.getRepositories(), knownModelIds, settingsRepositories);
+        List<MavenRepository> pluginRepositories = repositories(effective.getPluginRepositories(), knownModelIds, settingsRepositories);
         List<org.openrewrite.maven.tree.Plugin> plugins = plugins(buildPlugins(effective), knownModelIds);
         List<org.openrewrite.maven.tree.Plugin> pluginManagement = plugins(buildPluginManagement(effective), knownModelIds);
 
@@ -321,16 +322,38 @@ public class EffectivePomMapper {
 
     // ---- repositories ----
 
-    private static List<MavenRepository> repositories(List<Repository> repositories, Set<String> knownModelIds) {
+    private static List<MavenRepository> repositories(List<Repository> repositories, Set<String> knownModelIds,
+                                                      Set<String> settingsRepositories) {
         List<MavenRepository> result = new ArrayList<>();
         for (Repository repo : repositories) {
-            if (!isKnownModel(repo.getLocation(""), knownModelIds)) {
+            InputLocation location = repo.getLocation("");
+            if (!isKnownModel(location, knownModelIds) ||
+                    (location == null && settingsRepositories.contains(repositoryKey(repo)))) {
                 continue;
             }
             result.add(new MavenRepository(repo.getId(), repo.getUrl(),
                     enabled(repo.getReleases()), enabled(repo.getSnapshots()), false, null, null, null, null));
         }
         return result;
+    }
+
+    // Repositories that active settings.xml profiles inject into the effective model. Like MavenPomDownloader, rewrite
+    // applies settings at download time and keeps only the repositories the pom and its parents declare.
+    private static Set<String> settingsRepositories(ModelBuildingResult result) {
+        Set<String> keys = new HashSet<>();
+        for (Profile profile : result.getActiveExternalProfiles()) {
+            for (Repository repo : profile.getRepositories()) {
+                keys.add(repositoryKey(repo));
+            }
+            for (Repository repo : profile.getPluginRepositories()) {
+                keys.add(repositoryKey(repo));
+            }
+        }
+        return keys;
+    }
+
+    private static String repositoryKey(Repository repo) {
+        return repo.getId() + "|" + repo.getUrl();
     }
 
     // Maps an InputLocation source modelId (raw g:a:v, possibly with ${...}) to the interpolated lineage id it belongs

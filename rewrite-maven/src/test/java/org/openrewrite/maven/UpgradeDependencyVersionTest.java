@@ -726,6 +726,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>parent</artifactId>
                   <version>5.0.6</version>
+                  <packaging>pom</packaging>
               </project>
               """,
             SourceSpec::skip
@@ -778,6 +779,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>parent</artifactId>
                   <version>5.0.5</version>
+                  <packaging>pom</packaging>
               </project>
               """,
             SourceSpec::skip

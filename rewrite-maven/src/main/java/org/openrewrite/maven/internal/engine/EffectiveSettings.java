@@ -18,6 +18,8 @@ package org.openrewrite.maven.internal.engine;
 import lombok.Value;
 import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Profile;
 
+import java.util.ArrayList;
+
 import java.util.List;
 import java.util.Map;
 
@@ -37,4 +39,36 @@ public class EffectiveSettings {
 
     /** {@code -D}-equivalent user properties (parser {@code .property()} + ctx), Maven's interpolation inputs. */
     Map<String, String> userProperties;
+
+    /**
+     * The ids in {@link #getActiveProfiles()} without a {@code !} or {@code -} prefix.
+     */
+    public List<String> activeProfileIds() {
+        List<String> ids = new ArrayList<>();
+        for (String profile : activeProfiles) {
+            String id = profile.trim();
+            if (!id.isEmpty() && !isDeactivation(id)) {
+                ids.add(id);
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * The ids that {@code -P !id} or {@code -P -id} deactivates, which Maven applies over any activation.
+     */
+    public List<String> inactiveProfileIds() {
+        List<String> ids = new ArrayList<>();
+        for (String profile : activeProfiles) {
+            String id = profile.trim();
+            if (isDeactivation(id)) {
+                ids.add(id.substring(1).trim());
+            }
+        }
+        return ids;
+    }
+
+    private static boolean isDeactivation(String id) {
+        return !id.isEmpty() && (id.charAt(0) == '!' || id.charAt(0) == '-');
+    }
 }

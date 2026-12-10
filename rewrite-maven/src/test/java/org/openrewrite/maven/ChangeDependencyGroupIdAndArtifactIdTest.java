@@ -4572,6 +4572,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   <groupId>com.mycompany.app</groupId>
                   <artifactId>parent-project</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <properties>
                     <search.version>5.11.12.Final</search.version>
                   </properties>

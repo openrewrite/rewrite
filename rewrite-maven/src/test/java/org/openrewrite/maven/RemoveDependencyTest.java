@@ -180,6 +180,7 @@ class RemoveDependencyTest implements RewriteTest {
                       <artifactId>local-lib</artifactId>
                       <version>1.0</version>
                       <scope>system</scope>
+                      <systemPath>${project.basedir}/lib/local-lib.jar</systemPath>
                     </dependency>
                   </dependencies>
                 </dependencyManagement>
@@ -209,6 +210,7 @@ class RemoveDependencyTest implements RewriteTest {
                       <artifactId>local-lib</artifactId>
                       <version>1.0</version>
                       <scope>system</scope>
+                      <systemPath>${project.basedir}/lib/local-lib.jar</systemPath>
                     </dependency>
                   </dependencies>
                 </dependencyManagement>
