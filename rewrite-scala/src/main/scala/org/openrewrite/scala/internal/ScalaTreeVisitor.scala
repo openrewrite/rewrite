@@ -8917,12 +8917,10 @@ class ScalaTreeVisitor(
     val wildcardChar = if (tbt.span.exists && start < source.length) source.charAt(start) else '\u0000'
     if ((wildcardChar != '_' && wildcardChar != '?') || (!tbt.lo.isEmpty && !tbt.hi.isEmpty)) {
       // TODO map `_ >: L <: H`, which J.Wildcard can't hold
-      val prefix = extractPrefix(tbt.span)
-      val text = extractSource(tbt.span)
-      updateCursor(tbt.span.end)
-      return ident(text, prefix)
+      return typeBoundsAsText(tbt)
     }
 
+    val cursorBefore = cursor
     val prefix = extractPrefix(tbt.span)
     cursor = start + 1
     val (bound, boundTree) =
@@ -8930,9 +8928,11 @@ class ScalaTreeVisitor(
       else if (!tbt.lo.isEmpty) (J.Wildcard.Bound.Super, tbt.lo)
       else (null, null)
     val paddedBound = if (bound == null) null else new JLeftPadded(sourceBefore(if (bound == J.Wildcard.Bound.Extends) "<:" else ">:"), bound, Markers.EMPTY)
-    val boundedType: NameTree = if (boundTree == null) null else visitTypeTree(boundTree) match {
-      case tt: TypeTree => tt
-      case null => throw unmappedException(boundTree)
+    val boundedType: NameTree = if (boundTree == null) null else
+      try visitTypeTree(boundTree) catch { case _: UnsupportedOperationException => null }
+    if (boundTree != null && boundedType == null) {
+      cursor = cursorBefore
+      return typeBoundsAsText(tbt)
     }
     updateCursor(tbt.span.end)
     new J.Wildcard(
@@ -8942,6 +8942,13 @@ class ScalaTreeVisitor(
       paddedBound,
       boundedType
     )
+  }
+
+  private def typeBoundsAsText(tbt: Trees.TypeBoundsTree[?]): J.Identifier = {
+    val prefix = extractPrefix(tbt.span)
+    val text = extractSource(tbt.span)
+    updateCursor(tbt.span.end)
+    ident(text, prefix)
   }
 
   private def visitTypeAlias(td: Trees.TypeDef[?]): S.TypeAlias = {

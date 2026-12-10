@@ -200,6 +200,19 @@ class WildcardTest implements RewriteTest {
         );
     }
 
+    @Test
+    void unmappableBoundRoundTrips() {
+        rewriteRun(
+          scala(
+            """
+              object Test {
+                def a(list: List[_ <: [X] =>> List[X]]): Int = list.size
+              }
+              """
+          )
+        );
+    }
+
     private static Consumer<SourceSpec<S.CompilationUnit>> wildcards(Consumer<List<J.Wildcard>> assertion) {
         return spec -> spec.afterRecipe(cu -> {
             List<J.Wildcard> found = new ArrayList<>();
