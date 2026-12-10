@@ -183,47 +183,15 @@ public class MavenResolutionResult implements Marker, Heavyweight {
         return null;
     }
 
-    private static final Scope[] RESOLVE_SCOPES = new Scope[]{Scope.Compile, Scope.Runtime, Scope.Test, Scope.Provided};
-
     public MavenResolutionResult resolveDependencies(MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingExceptions {
         try {
-            Map<Scope, List<ResolvedDependency>> dependencies = MavenEngineResolution.dependencyGraph(
-                    pom, getActiveProfiles(), downloader, ctx, () -> legacyResolveDependencies(downloader, ctx));
-            return withDependencies(dependencies);
+            return withDependencies(MavenEngineResolution.dependencyGraph(pom, getActiveProfiles(), downloader, ctx));
         } catch (MavenDownloadingExceptions e) {
-            // Re-attach the partial model with the full marker (id/parent/modules/settings preserved), whether the
-            // failure came from the legacy pass or the engine mapper's minimal partial result.
+            // Re-attach the partial model with the full marker, keeping its id, parent, modules and settings
             Map<Scope, List<ResolvedDependency>> partial = e.getPartialResult() == null ?
                     new LinkedHashMap<>() : e.getPartialResult().getDependencies();
             throw e.setPartialResult(withDependencies(partial));
         }
-    }
-
-    // The legacy all-scopes pass: resolve each scope, aggregating one exception per (root GA, failed GAV) across scopes.
-    private Map<Scope, List<ResolvedDependency>> legacyResolveDependencies(MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingExceptions {
-        Map<Scope, List<ResolvedDependency>> dependencies = new LinkedHashMap<>();
-        MavenDownloadingExceptions exceptions = null;
-
-        Map<GroupArtifact, Set<GroupArtifactVersion>> exceptionsInLowerScopes = new HashMap<>();
-        for (Scope scope : RESOLVE_SCOPES) {
-            try {
-                dependencies.put(scope, pom.resolveDependencies(scope, downloader, ctx));
-            } catch (MavenDownloadingExceptions e) {
-                for (MavenDownloadingException exception : e.getExceptions()) {
-                    if (exceptionsInLowerScopes.computeIfAbsent(new GroupArtifact(
-                            exception.getRoot().getGroupId() == null ? "" : exception.getRoot().getGroupId(),
-                            exception.getRoot().getArtifactId()), ga -> new HashSet<>()).add(exception.getFailedOn())) {
-                        exceptions = MavenDownloadingExceptions.append(exceptions, exception);
-                    }
-                }
-            } catch (IllegalStateException e) {
-                throw new IllegalStateException("Unable to resolve dependencies of " + pom.getGav(), e);
-            }
-        }
-        if (exceptions != null) {
-            throw exceptions.setPartialResult(withDependencies(dependencies));
-        }
-        return dependencies;
     }
 
     public Map<Path, Pom> getProjectPoms() {

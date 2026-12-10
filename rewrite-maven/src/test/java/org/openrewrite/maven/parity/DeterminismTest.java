@@ -15,25 +15,25 @@
  */
 package org.openrewrite.maven.parity;
 
-import org.openrewrite.maven.internal.parity.*;
-
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.openrewrite.maven.internal.engine.EngineFixtureHarness;
+import org.openrewrite.maven.internal.parity.ResolutionDiff;
+import org.openrewrite.maven.internal.parity.ResolutionSnapshot;
 
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Old-vs-old gate: every fixture resolves twice with completely fresh, isolated caches and
- * contexts; the two snapshots must have an empty diff. Doubles as a nondeterminism audit of the
- * legacy engine — findings become ledger entries and masks, never silent tolerance.
+ * Every fixture resolves twice with completely fresh, isolated caches and contexts; the two
+ * snapshots must have an empty diff.
  */
 class DeterminismTest {
 
     static List<String> fixtures() {
-        return ParityHarness.fixtureNames();
+        return EngineFixtureHarness.fixtureNames();
     }
 
     @Test
@@ -44,19 +44,19 @@ class DeterminismTest {
     @ParameterizedTest
     @MethodSource("fixtures")
     void resolveTwiceIdentically(String fixture) {
-        ResolutionSnapshot first = ParityHarness.resolve(fixture).snapshot();
-        ResolutionSnapshot second = ParityHarness.resolve(fixture).snapshot();
+        ResolutionSnapshot first = EngineFixtureHarness.parse(fixture).snapshot();
+        ResolutionSnapshot second = EngineFixtureHarness.parse(fixture).snapshot();
 
-        ResolutionDiff diff = ResolutionDiff.between(first, second).masked(SnapshotNormalizer.loadMasks());
+        ResolutionDiff diff = ResolutionDiff.between(first, second);
         assertThat(diff.isEmpty())
-          .as(() -> "Legacy engine resolved fixture '%s' nondeterministically:%n%s".formatted(fixture, diff.render()))
+          .as(() -> "Fixture '%s' resolved nondeterministically:%n%s".formatted(fixture, diff.render()))
           .isTrue();
     }
 
     @ParameterizedTest
     @MethodSource("fixtures")
     void resolutionsAreHermeticAndErrorFree(String fixture) {
-        ResolutionSnapshot snapshot = ParityHarness.resolve(fixture).snapshot();
+        ResolutionSnapshot snapshot = EngineFixtureHarness.parse(fixture).snapshot();
         assertThat(snapshot.getJson().get("errors")).isEmpty();
         // Any surviving absolute path or port would make snapshots machine-dependent
         assertThat(snapshot.toJson()).doesNotContain("file:///Users", "file:///home", "file:///tmp", "localhost:");

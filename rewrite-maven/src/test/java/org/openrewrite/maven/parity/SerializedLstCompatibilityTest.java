@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.internal.ObjectMappers;
 import org.openrewrite.marker.Marker;
+import org.openrewrite.maven.internal.engine.EngineFixtureHarness;
 import org.openrewrite.maven.tree.*;
 
 import java.io.InputStream;
@@ -173,7 +174,7 @@ class SerializedLstCompatibilityTest {
     @Disabled("Run manually to regenerate the committed payload")
     @Test
     void regenerateCurrentPayload() throws Exception {
-        ParityHarness.Resolution resolution = ParityHarness.resolve("bom-import-single");
+        EngineFixtureHarness.Parsed resolution = EngineFixtureHarness.parse("bom-import-single");
         String json = MAPPER.writerFor(Marker.class).withDefaultPrettyPrinter()
           .writeValueAsString(resolution.getMarker());
 

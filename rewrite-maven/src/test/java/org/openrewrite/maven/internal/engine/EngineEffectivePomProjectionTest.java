@@ -21,7 +21,6 @@ import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenParser;
 import org.openrewrite.maven.cache.InMemoryMavenPomCache;
-import org.openrewrite.maven.internal.ResolutionEngineSelector;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.ResolvedManagedDependency;
 import org.openrewrite.maven.tree.ResolvedPom;
@@ -35,22 +34,21 @@ import static org.openrewrite.java.Assertions.mavenProject;
 import static org.openrewrite.maven.Assertions.pomXml;
 
 /**
- * Pins the {@link EffectivePomMapper} / {@link EngineModelResolver} / {@link BomGavAttributor} Phase-2-D fixes against
- * the real engine (MAVEN mode), independent of the shadow differential. Hermetic — effective-pom construction only, so
- * dependency resolution is skipped and every referenced pom is a reactor sibling.
+ * Pins the {@link EffectivePomMapper} / {@link EngineModelResolver} / {@link BomGavAttributor} Phase-2-D fixes.
+ * Hermetic — effective-pom construction only, so dependency resolution is skipped and every referenced pom is a
+ * reactor sibling.
  */
 class EngineEffectivePomProjectionTest implements RewriteTest {
 
     @Override
     public void defaults(RecipeSpec spec) {
         ExecutionContext ctx = new InMemoryExecutionContext();
-        ctx.putMessage(ResolutionEngineSelector.ENGINE_KEY, "maven");
         MavenExecutionContextView.view(ctx).setPomCache(new InMemoryMavenPomCache());
         spec.executionContext(ctx)
                 .parser(MavenParser.builder().skipDependencyResolution(true));
     }
 
-    // A ${...} gav is interpolated from the merged properties, mirroring legacy's projected gav.
+    // A ${...} gav is interpolated from the merged properties.
     @Test
     void ciFriendlyGavInterpolated() {
         rewriteRun(

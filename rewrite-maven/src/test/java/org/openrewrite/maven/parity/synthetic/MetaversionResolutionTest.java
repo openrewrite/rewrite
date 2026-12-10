@@ -16,7 +16,6 @@
 package org.openrewrite.maven.parity.synthetic;
 
 import org.junit.jupiter.api.Test;
-import org.openrewrite.maven.internal.ResolutionEngineSelector;
 import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.Scope;
 
@@ -31,8 +30,8 @@ import static org.openrewrite.maven.parity.synthetic.SyntheticHarness.rootPom;
 /**
  * A {@code RELEASE}/{@code LATEST} metaversion declared as a direct dependency's version resolves through
  * merged {@code maven-metadata.xml} before collection (the engine's {@code EngineDependencyCollector} seeds the concrete
- * version so the descriptor read no longer requests {@code artifact-LATEST.pom}). Pins the engine (MAVEN mode) resolving
- * {@code RELEASE} to {@code <release>} and {@code LATEST} to {@code <latest>}, hermetically.
+ * version so the descriptor read no longer requests {@code artifact-LATEST.pom}). Pins {@code RELEASE} resolving to
+ * {@code <release>} and {@code LATEST} to {@code <latest>}, hermetically.
  */
 class MetaversionResolutionTest {
     private static final String G = "org.parity.synthetic";
@@ -69,10 +68,7 @@ class MetaversionResolutionTest {
 
             SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
               rootPom(dependencies(G + ":meta:RELEASE")),
-              ctx -> {
-                  ctx.putMessage(ResolutionEngineSelector.ENGINE_KEY, "maven");
-                  ctx.setRepositories(List.of(repo.repo("central")));
-              });
+              ctx -> ctx.setRepositories(List.of(repo.repo("central"))));
 
             assertThat(single(resolution).getGav().getVersion()).isEqualTo("1.5");
         }
@@ -86,10 +82,7 @@ class MetaversionResolutionTest {
 
             SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
               rootPom(dependencies(G + ":meta:LATEST")),
-              ctx -> {
-                  ctx.putMessage(ResolutionEngineSelector.ENGINE_KEY, "maven");
-                  ctx.setRepositories(List.of(repo.repo("central")));
-              });
+              ctx -> ctx.setRepositories(List.of(repo.repo("central"))));
 
             assertThat(single(resolution).getGav().getVersion()).isEqualTo("2.0");
         }

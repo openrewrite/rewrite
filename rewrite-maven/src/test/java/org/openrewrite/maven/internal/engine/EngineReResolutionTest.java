@@ -26,7 +26,6 @@ import org.openrewrite.maven.MavenParser;
 import org.openrewrite.maven.cache.InMemoryMavenPomCache;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.internal.RawPom;
-import org.openrewrite.maven.internal.ResolutionEngineSelector;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedManagedDependency;
@@ -43,7 +42,7 @@ import static java.util.Arrays.asList;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The Phase-2c gate for {@code UpdateMavenModel}-style re-resolution under the MAVEN engine: mutating a reactor parent's
+ * The Phase-2c gate for {@code UpdateMavenModel}-style re-resolution: mutating a reactor parent's
  * managed version and refreshing the {@link PomXmlRegistry} + bumping the reactor epoch (exactly what
  * {@code UpdateMavenModel} does) makes a child's re-resolved effective pom pick up the mutation — the XML-first
  * bytes-refresh + epoch path, proven at the {@code ResolvedPom.resolve} facade.
@@ -83,15 +82,14 @@ class EngineReResolutionTest {
             "</project>\n";
 
     @Test
-    void mutateParentThenReResolveChildUnderMavenPicksUpTheMutation() throws MavenDownloadingException {
+    void mutateParentThenReResolveChildPicksUpTheMutation() throws MavenDownloadingException {
         ExecutionContext base = new InMemoryExecutionContext(Throwable::printStackTrace);
-        base.putMessage(ResolutionEngineSelector.ENGINE_KEY, "maven");
         MavenExecutionContextView ctx = MavenExecutionContextView.view(base);
         ctx.setPomCache(new InMemoryMavenPomCache());
         ctx.setAddCentralRepository(false);
         ctx.setAddLocalRepository(false);
 
-        // Initial parse of the reactor (parent + child) under the MAVEN engine.
+        // Initial parse of the reactor (parent + child).
         MavenResolutionResult childResult = null;
         for (SourceFile parsed : MavenParser.builder().build().parseInputs(asList(
                 Parser.Input.fromString(PARENT_PATH, parentPom("1.0")),
@@ -127,7 +125,6 @@ class EngineReResolutionTest {
     @Test
     void memoServesUnmutatedSiblingsAndInvalidatesTheMutatedParent() throws MavenDownloadingException {
         ExecutionContext base = new InMemoryExecutionContext(Throwable::printStackTrace);
-        base.putMessage(ResolutionEngineSelector.ENGINE_KEY, "maven");
         MavenExecutionContextView ctx = MavenExecutionContextView.view(base);
         ctx.setPomCache(new InMemoryMavenPomCache());
         ctx.setAddCentralRepository(false);

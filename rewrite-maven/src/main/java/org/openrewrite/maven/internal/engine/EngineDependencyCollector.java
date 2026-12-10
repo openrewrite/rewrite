@@ -46,6 +46,7 @@ import org.openrewrite.maven.engine.shaded.org.eclipse.aether.resolution.Resolut
 import org.openrewrite.maven.engine.shaded.org.eclipse.aether.supplier.SessionBuilderSupplier;
 import org.openrewrite.maven.engine.shaded.org.eclipse.aether.util.graph.manager.DependencyManagerUtils;
 import org.openrewrite.maven.engine.shaded.org.eclipse.aether.util.graph.transformer.ConflictResolver;
+import org.openrewrite.maven.engine.shaded.org.eclipse.aether.util.graph.traverser.StaticDependencyTraverser;
 import org.openrewrite.maven.engine.shaded.org.eclipse.aether.util.repository.AuthenticationBuilder;
 import org.openrewrite.maven.engine.shaded.org.eclipse.aether.util.repository.SimpleArtifactDescriptorPolicy;
 import org.openrewrite.maven.engine.shaded.org.eclipse.aether.util.repository.SimpleResolutionErrorPolicy;
@@ -90,6 +91,15 @@ public class EngineDependencyCollector implements Closeable {
     public EngineCollectOutcome collect(Model rootEffectiveModel, Pom requested,
                                         List<MavenRepository> requestRepositories, EffectiveSettings settings,
                                         ReactorWorkspace reactor, Path scratch, ExecutionContext ctx) {
+        return collect(rootEffectiveModel, requested, requestRepositories, settings, reactor, scratch, ctx, false);
+    }
+
+    /**
+     * @param directOnly Whether to read only the direct dependencies' descriptors, without their transitive dependencies.
+     */
+    public EngineCollectOutcome collect(Model rootEffectiveModel, Pom requested,
+                                        List<MavenRepository> requestRepositories, EffectiveSettings settings,
+                                        ReactorWorkspace reactor, Path scratch, ExecutionContext ctx, boolean directOnly) {
         MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
         MavenPomCache pomCache = mctx.getPomCache();
         Path materializeDir = scratch.resolve("materialize");
@@ -98,7 +108,7 @@ public class EngineDependencyCollector implements Closeable {
                 requestRepositories, mctx.getPinnedSnapshotVersions(), servedBy, declaredDependencies);
 
         try (CloseableSession session = newSession(scratch.resolve("lrm"),
-                HttpSenderExecutionContextView.view(ctx).getHttpSender(), cc)) {
+                HttpSenderExecutionContextView.view(ctx).getHttpSender(), cc, directOnly)) {
             List<MavenDownloadingException> hardFailures = new ArrayList<>();
             CollectRequest request = collectRequest(session, rootEffectiveModel, requestRepositories, cc, hardFailures);
             DependencyNode root;
@@ -226,8 +236,13 @@ public class EngineDependencyCollector implements Closeable {
     // Mirrors MavenEngine.newSession (its Maven-3.9 session-factory template) and adds the verbose collect config and
     // the per-run CollectContext. A separate system+session from MavenEngine's because the collector needs the
     // EngineDescriptorReader wired into the RepositorySystem.
-    private CloseableSession newSession(Path localRepositoryScratch, HttpSender sender, CollectContext cc) {
-        return new SessionBuilderSupplier(system).get()
+    private CloseableSession newSession(Path localRepositoryScratch, HttpSender sender, CollectContext cc, boolean directOnly) {
+        RepositorySystemSession.SessionBuilder builder = new SessionBuilderSupplier(system).get();
+        if (directOnly) {
+            // Direct dependencies' descriptors are still read, for their repository and type, but not descended into
+            builder.setDependencyTraverser(new StaticDependencyTraverser(false));
+        }
+        return builder
                 .setCache(repositoryCache)
                 .setConfigProperty(ConfigurationProperties.USER_AGENT, userAgent())
                 .withLocalRepositoryBaseDirectories(localRepositoryScratch)

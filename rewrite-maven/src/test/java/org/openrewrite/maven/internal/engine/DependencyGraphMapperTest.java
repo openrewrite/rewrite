@@ -31,7 +31,6 @@ import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Model;
 import org.openrewrite.maven.engine.shaded.org.eclipse.aether.RepositorySystemSession.CloseableSession;
 import org.openrewrite.maven.internal.RawPom;
 import org.openrewrite.maven.internal.engine.EngineFixtureHarness.GraphResolution;
-import org.openrewrite.maven.parity.ParityHarness;
 import org.openrewrite.maven.tree.*;
 
 import java.io.ByteArrayInputStream;
@@ -47,10 +46,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Unit probes on {@link DependencyGraphMapper} output: the instance-identity contracts (§4.2 / a3 §2) and the
- * partial-failure aggregation shape. The full fixture differential lives in
- * {@code org.openrewrite.maven.parity.EngineDependencyGraphComparisonTest}; this pins the invariants a snapshot diff
- * cannot see (object {@code ==} sharing) and the failure path a hermetic fixture cannot easily stage.
+ * Unit probes on {@link DependencyGraphMapper} output: the instance-identity contracts (§4.2 / a3 §2), per-scope
+ * membership, and the partial-failure aggregation shape.
  */
 class DependencyGraphMapperTest {
 
@@ -69,7 +66,7 @@ class DependencyGraphMapperTest {
         List<Dependency> requested = mrr.getPom().getRequestedDependencies();
 
         // depth-0 requested threading: the requested is a requested-pom instance, and getResolvedDependency resolves it
-        // by reference (to some scope's instance — it scans scopes in reverse-ordinal order, as legacy does).
+        // by reference (to some scope's instance — it scans scopes in reverse-ordinal order).
         for (ResolvedDependency direct : compile) {
             if (direct.getDepth() == 0) {
                 assertTrue(requested.stream().anyMatch(r -> r == direct.getRequested()),
@@ -94,21 +91,16 @@ class DependencyGraphMapperTest {
         assertNotSame(compileA, runtimeA, "instances are never shared across scopes");
     }
 
-    // (c) The per-scope membership matrix on a fixture with all four scopes + optional + provided matches legacy exactly.
+    // (c) The per-scope membership matrix on a fixture with all four scopes + optional + provided.
     @Test
-    void perScopeMembershipMatchesLegacy() {
-        Map<Scope, List<ResolvedDependency>> engine = EngineFixtureHarness.resolveGraph("scope-matrix").getDependencies();
-        Map<Scope, List<ResolvedDependency>> legacy = ParityHarness.resolve("scope-matrix").getMarker().getDependencies();
+    void perScopeMembership() {
+        Map<Scope, List<ResolvedDependency>> dependencies = EngineFixtureHarness.resolveGraph("scope-matrix").getDependencies();
 
-        for (Scope scope : new Scope[]{Scope.Compile, Scope.Runtime, Scope.Test, Scope.Provided}) {
-            assertEquals(coordinates(legacy.get(scope)), coordinates(engine.get(scope)),
-                    () -> "scope " + scope + " membership must match legacy");
-        }
-        // Sanity: the four scopes are genuinely different (the fixture exercises scope filtering, not a degenerate case).
-        assertThat(coordinates(engine.get(Scope.Compile))).contains("c-dep", "c-trans", "o-dep")
-                .doesNotContain("r-dep", "t-dep", "p-dep");
-        assertThat(coordinates(engine.get(Scope.Test))).contains("t-dep", "r-dep");
-        assertThat(coordinates(engine.get(Scope.Provided))).contains("p-dep").doesNotContain("t-dep");
+        assertThat(coordinates(dependencies.get(Scope.Compile))).containsExactly("c-dep", "c-trans", "o-dep", "p-dep");
+        assertThat(coordinates(dependencies.get(Scope.Runtime))).containsExactly("c-dep", "c-trans", "o-dep", "r-dep", "r-trans");
+        assertThat(coordinates(dependencies.get(Scope.Test)))
+                .containsExactly("c-dep", "c-trans", "o-dep", "p-dep", "r-dep", "r-trans", "t-dep");
+        assertThat(coordinates(dependencies.get(Scope.Provided))).containsExactly("p-dep");
     }
 
     // (d) A direct dependency failing in one scope keeps the complete model: the resolvable scopes are fully populated
@@ -143,7 +135,7 @@ class DependencyGraphMapperTest {
             MavenDownloadingException failure = thrown.getExceptions().get(0);
             assertEquals("down", failure.getRoot().getArtifactId());
 
-            // Resolvable scopes are populated; the failing Test scope is omitted (mirrors the legacy per-scope catch).
+            // Resolvable scopes are populated; the failing Test scope is omitted.
             assertThat(partial).containsKeys(Scope.Compile, Scope.Runtime, Scope.Provided).doesNotContainKey(Scope.Test);
             assertThat(coordinates(partial.get(Scope.Compile))).containsExactly("present");
         }

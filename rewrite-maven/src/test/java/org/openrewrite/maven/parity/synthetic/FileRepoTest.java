@@ -32,9 +32,9 @@ import static org.openrewrite.maven.parity.synthetic.SyntheticHarness.dependenci
 import static org.openrewrite.maven.parity.synthetic.SyntheticHarness.rootPom;
 
 /**
- * {@code file://} repository semantics beyond slice A's fixtures: {@code maven-metadata-local.xml}
+ * {@code file://} repository semantics beyond slice A's fixtures: {@code maven-metadata.xml}
  * is the metadata source, a jar-packaging pom without a (non-empty) sibling jar is unusable, and
- * a pom-less jar still resolves via a synthesized pom (a2 §1.2, a4 catalog #63/#64).
+ * a pom-less jar stays in the graph (a2 §1.2, a4 catalog #63/#64).
  */
 class FileRepoTest {
     private static final String G = "org.parity.synthetic";
@@ -58,11 +58,11 @@ class FileRepoTest {
     }
 
     @Test
-    void mavenMetadataLocalIsTheMetadataSource() throws IOException {
+    void mavenMetadataIsTheMetadataSource() throws IOException {
         artifact("repo", "rel", "2.0", pomXml(G, "rel", "2.0"), new byte[]{1});
         Path artifactRoot = tmp.resolve("repo/org/parity/synthetic/rel");
         //language=xml
-        Files.writeString(artifactRoot.resolve("maven-metadata-local.xml"), """
+        Files.writeString(artifactRoot.resolve("maven-metadata.xml"), """
           <metadata>
               <groupId>org.parity.synthetic</groupId>
               <artifactId>rel</artifactId>
@@ -76,9 +76,9 @@ class FileRepoTest {
               </versioning>
           </metadata>
           """);
-        // Decoy in the non-local name: reading it would resolve LATEST to a version that is not there
+        // Decoy in the local name: reading it would resolve LATEST to a version that is not there
         //language=xml
-        Files.writeString(artifactRoot.resolve("maven-metadata.xml"), """
+        Files.writeString(artifactRoot.resolve("maven-metadata-local.xml"), """
           <metadata>
               <groupId>org.parity.synthetic</groupId>
               <artifactId>rel</artifactId>
@@ -91,12 +91,10 @@ class FileRepoTest {
           </metadata>
           """);
 
-        // Legacy-pinned: legacy treats any file:// repo like a local repository and reads
-        // maven-metadata-local.xml (a2 §1.2); the engine reads the remote maven-metadata.xml name,
-        // as real Maven does for a file:// remote repository.
+        // Like real Maven, a file:// remote repository is read under the remote maven-metadata.xml name
         SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
           rootPom(dependencies(G + ":rel:LATEST")),
-          SyntheticHarness.legacyPinned(ctx -> ctx.setRepositories(List.of(fileRepo("repo")))), tmp);
+          ctx -> ctx.setRepositories(List.of(fileRepo("repo"))), tmp);
 
         assertThat(resolution.failed()).isFalse();
         assertThat(resolution.marker().getDependencies().get(Scope.Compile).get(0).getGav().getVersion())
@@ -154,15 +152,14 @@ class FileRepoTest {
           .isEqualTo(G + ":parent-only:1.0");
     }
 
+    // Like Maven, a dependency whose POM is missing stays in the graph without transitive dependencies
     @Test
-    void pomlessJarResolvesThroughSynthesizedPom() throws IOException {
+    void jarWithoutPomStaysInTheGraph() throws IOException {
         artifact("repo1", "nopom", "1.0", null, new byte[]{1});
 
-        // Legacy-pinned: pom-less-jar stub synthesis is legacy transport; the engine deliberately
-        // fails a jar dependency whose pom is missing (matching real Maven).
         SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
           rootPom(dependencies(G + ":nopom:1.0")),
-          SyntheticHarness.legacyPinned(ctx -> ctx.setRepositories(List.of(fileRepo("repo1")))), tmp);
+          ctx -> ctx.setRepositories(List.of(fileRepo("repo1"))), tmp);
 
         assertThat(resolution.failed()).isFalse();
         var node = resolution.snapshot().getJson().at("/scopes/Compile/0");

@@ -25,8 +25,6 @@ import org.openrewrite.ipc.http.HttpUrlConnectionSender;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenParser;
 import org.openrewrite.maven.cache.InMemoryMavenPomCache;
-import org.openrewrite.maven.internal.ResolutionEngineSelector;
-import org.openrewrite.maven.parity.ParityHarness;
 import org.openrewrite.maven.internal.parity.RecordingResolutionListener;
 import org.openrewrite.maven.internal.parity.ResolutionSnapshot;
 import org.openrewrite.maven.internal.parity.SnapshotNormalizer;
@@ -44,7 +42,7 @@ import static java.util.Collections.singletonList;
 import static java.util.Objects.requireNonNull;
 
 /**
- * {@link ParityHarness}'s counterpart for synthetic (MockWebServer / file://) repositories:
+ * Resolves poms against synthetic (MockWebServer / file://) repositories through
  * the standard MavenParser path with central and local repositories disabled and all errors and
  * events captured. Unlike the fixture harness, a resolution failure is representable: dependency
  * download failures keep the complete model with resolvable scopes populated
@@ -55,28 +53,6 @@ class SyntheticHarness {
 
     static Resolution resolve(@Language("xml") String pomXml, Consumer<MavenExecutionContextView> customize, Path... normalizerRoots) {
         return new Session(customize).resolve(pomXml, normalizerRoots);
-    }
-
-    /**
-     * Pins the LEGACY engine for a test that validates legacy-only transport mechanics (pom-less jar synthesis,
-     * HTML-index derivation, dated-snapshot projection, dead-endpoint bookkeeping). Explain the reason at the use
-     * site; these tests document legacy transport until the legacy engine's deletion.
-     */
-    static Consumer<MavenExecutionContextView> legacyPinned(Consumer<MavenExecutionContextView> customize) {
-        return ctx -> {
-            ctx.putMessage(ResolutionEngineSelector.ENGINE_KEY, "legacy");
-            customize.accept(ctx);
-        };
-    }
-
-    /**
-     * True when the suite is launched under {@code -Dorg.openrewrite.maven.resolution.engine=shadow}. The {@link Session}
-     * pins legacy in this case (see its constructor), so the dual-run never fires and transport correctness is asserted
-     * as in legacy. These guards keep the exact request-log / HEAD-shape assertions legacy-scoped: harmless while the pin
-     * is in place, and a safety net if a future test lifts the pin (both engines against one mock would double-count).
-     */
-    static boolean shadowMode() {
-        return "shadow".equalsIgnoreCase(System.getProperty("org.openrewrite.maven.resolution.engine"));
     }
 
     //language=xml
@@ -135,17 +111,6 @@ class SyntheticHarness {
             ctx.setAddLocalRepository(false);
             ctx.setResolutionListener(listener);
             HttpSenderExecutionContextView.view(ctx).setHttpSender(new FailFastHttpsSender());
-            // This suite validates the LEGACY downloader's transport semantics (negative caching, snapshot
-            // timestamps, mirrors, HTML-index derivation, pom-less jar synthesis) against single-engine stateful
-            // mocks. Both engines share that same downloader for byte fetch, so under the dual-engine SHADOW oracle
-            // the only divergences are known engine-side projection differences (datedSnapshot threading,
-            // html-index derivation, error-message shape, ctx-injected repo universe) — not new parity bugs the
-            // oracle should compare. The transport suite therefore pins legacy in every mode; per-engine parity is
-            // exercised by the hermetic parity fixtures and the census. A test wanting the engine (e.g. a MAVEN-mode
-            // pin) overrides this via customize, which runs last.
-            if (shadowMode()) {
-                ctx.putMessage(ResolutionEngineSelector.ENGINE_KEY, "legacy");
-            }
             customize.accept(ctx);
         }
 

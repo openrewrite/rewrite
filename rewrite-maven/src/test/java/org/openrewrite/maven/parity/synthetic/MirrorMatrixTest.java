@@ -225,8 +225,7 @@ class MirrorMatrixTest {
             // Partial-failure contract: the marker survives the snapshot dependency failure; the error is surfaced
             assertThat(resolution.failed()).isFalse();
             assertThat(resolution.errored()).isTrue();
-            // The failure names the snapshot coordinate in the surfaced error; the legacy downloadError
-            // listener event is deliberately not part of the engine path's event contract
+            // The failure names the snapshot coordinate in the surfaced error, not a downloadError listener event
             assertThat(resolution.errors())
               .anyMatch(t -> mentions(t, G + ":snap:1.0-SNAPSHOT"));
             assertThat(mirrorRepo.artifactRequests())

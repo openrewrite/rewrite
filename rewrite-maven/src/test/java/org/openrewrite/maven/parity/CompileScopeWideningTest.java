@@ -33,16 +33,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code compile} via another path must land in the compile classpath, because Maven selects a coordinate's effective
  * scope as the widest across every path to its winning version. {@code io.grpc:grpc-core:1.60.1} declares
  * {@code error_prone_annotations:2.20.0} at {@code runtime} directly (nearest, depth 1) while {@code grpc-api} declares
- * it {@code compile} (depth 2); {@code mvn dependency:tree} keeps it {@code compile} ("scope not updated to compile"),
- * as does the legacy engine. The mapper previously read the raw declared {@code runtime} scope and dropped it from the
- * compile classpath.
+ * it {@code compile} (depth 2); {@code mvn dependency:tree} keeps it {@code compile} ("scope not updated to compile").
+ * The mapper previously read the raw declared {@code runtime} scope and dropped it from the compile classpath.
  */
 class CompileScopeWideningTest {
 
     @Test
     void wideningToCompileMatchesMaven() {
         ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
-        ctx.putMessage("org.openrewrite.maven.resolution.engine", "maven");
         MavenExecutionContextView.view(ctx).setPomCache(new InMemoryMavenPomCache());
         SourceFile sf = MavenParser.builder().build().parse(ctx,
                 "<project><groupId>org.probe</groupId><artifactId>app</artifactId><version>1</version>" +

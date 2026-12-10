@@ -103,9 +103,8 @@ class NestedImportBomTest {
 
     // Root cause of the above: a transitively imported BOM carries a <profile> activated by a property-value NEGATION
     // (`release-mode != downstream`, active when the property is unset). Maven activates it and includes its managed
-    // entries; the engine must too. (Legacy's env-var-based activation drops them — the parity flip, masked by
-    // `dm-superset:$.pom.dependencyManagement`.) This is the minimal stand-in for infinispan-bom's `community` profile
-    // inside spring-boot-dependencies:3.2.4.
+    // entries; the engine must too. This is the minimal stand-in for infinispan-bom's `community` profile inside
+    // spring-boot-dependencies:3.2.4.
     @Test
     void profileNegationActivatedImportsAreIncluded(@TempDir Path tmp) throws Exception {
         try (MockMavenServer server = new MockMavenServer();

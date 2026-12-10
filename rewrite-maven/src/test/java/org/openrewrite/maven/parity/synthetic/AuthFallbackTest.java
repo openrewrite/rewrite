@@ -94,9 +94,7 @@ class AuthFallbackTest {
             assertThat(resolution.errors()).isNotEmpty();
             // 401 is a deterministic client error: one pom GET, then negatively cached (the engine
             // reads the descriptor once and has no pom-less-jar HEAD probe)
-            if (!SyntheticHarness.shadowMode()) {
-                assertThat(repo.requests()).containsExactly("GET " + X_POM);
-            }
+            assertThat(repo.requests()).containsExactly("GET " + X_POM);
         }
     }
 
@@ -107,10 +105,8 @@ class AuthFallbackTest {
               pomWithRepo(repo), settingsWithServer("auth-repo", "admin", "secret"));
 
             assertThat(resolution.failed()).isFalse();
-            if (!SyntheticHarness.shadowMode()) {
-                assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM);
-                assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization")).isEqualTo(BASIC);
-            }
+            assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM);
+            assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization")).isEqualTo(BASIC);
             assertThat(resolution.snapshot().getJson().at("/scopes/Compile/0/gav").asText())
               .isEqualTo(G + ":x:1.0");
         }
@@ -136,19 +132,17 @@ class AuthFallbackTest {
               pomWithRepo(repo), settingsWithServer("auth-repo", "admin", "secret"));
 
             assertThat(resolution.failed()).isFalse();
-            if (!SyntheticHarness.shadowMode()) {
-                assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM, "GET " + X_POM);
-                assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization")).isEqualTo(BASIC);
-                assertThat(repo.recordedArtifacts().get(1).getHeader("Authorization")).isNull();
-            }
+            assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM, "GET " + X_POM);
+            assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization")).isEqualTo(BASIC);
+            assertThat(repo.recordedArtifacts().get(1).getHeader("Authorization")).isNull();
         }
     }
 
     /**
      * Unresolvable {@code ${...}} placeholder credentials still resolve anonymously — but on the
-     * POM path the legacy engine first sends the literal placeholder as basic auth and only
-     * recovers through the anonymous retry, unlike {@code MavenArtifactDownloader} (and Maven),
-     * which skip unresolved credentials up front.
+     * POM path the literal placeholder is first sent as basic auth and only recovers through the
+     * anonymous retry, unlike {@code MavenArtifactDownloader} (and Maven), which skip unresolved
+     * credentials up front.
      */
     @Test
     void unresolvedPlaceholderCredentialsFallBackToAnonymous() {
@@ -158,16 +152,12 @@ class AuthFallbackTest {
               settingsWithServer("auth-repo", "${env.PARITY_NO_SUCH_USER}", "${env.PARITY_NO_SUCH_PASSWORD}"));
 
             assertThat(resolution.failed()).isFalse();
-            // The placeholder leaks to the server before the anonymous retry succeeds. Legacy-scoped: under the
-            // shadow oracle the engine (Maven) skips unresolved credentials up front, so the two engines' request logs
-            // differ in shape and interleave — this divergence itself is what flips when the engine becomes the default.
-            if (!SyntheticHarness.shadowMode()) {
-                assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM, "GET " + X_POM);
-                assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization"))
-                  .isEqualTo("Basic " + Base64.getEncoder().encodeToString(
-                    "${env.PARITY_NO_SUCH_USER}:${env.PARITY_NO_SUCH_PASSWORD}".getBytes()));
-                assertThat(repo.recordedArtifacts().get(1).getHeader("Authorization")).isNull();
-            }
+            // The placeholder leaks to the server before the anonymous retry succeeds
+            assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM, "GET " + X_POM);
+            assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization"))
+              .isEqualTo("Basic " + Base64.getEncoder().encodeToString(
+                "${env.PARITY_NO_SUCH_USER}:${env.PARITY_NO_SUCH_PASSWORD}".getBytes()));
+            assertThat(repo.recordedArtifacts().get(1).getHeader("Authorization")).isNull();
         }
     }
 }

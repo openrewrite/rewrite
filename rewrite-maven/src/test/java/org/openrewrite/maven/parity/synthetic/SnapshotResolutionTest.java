@@ -32,8 +32,8 @@ import static org.openrewrite.maven.parity.synthetic.SyntheticHarness.rootPom;
 /**
  * Dated-snapshot resolution from {@code maven-metadata.xml}: classifier-aware
  * {@code <snapshotVersions>} selection, the {@code <snapshot>} timestamp/buildNumber fallback,
- * context-pinned snapshot versions, and per-repository snapshot policy (a2 §1.4). Both engines
- * thread the timestamped form as {@code datedSnapshotVersion}; the engine's pinned-snapshot
+ * context-pinned snapshot versions, and per-repository snapshot policy (a2 §1.4). The
+ * timestamped form is threaded as {@code datedSnapshotVersion}; the pinned-snapshot
  * short-circuit is additionally pinned by {@code EngineDependencyCollectorTest}.
  */
 class SnapshotResolutionTest {
@@ -89,11 +89,9 @@ class SnapshotResolutionTest {
             assertThat(gav.getVersion()).isEqualTo("1.0-SNAPSHOT");
             assertThat(gav.getDatedSnapshotVersion()).isEqualTo("1.0-20260101.010101-3");
             // Metadata and pom fetched once; later scopes hit the cache
-            if (!SyntheticHarness.shadowMode()) {
-                assertThat(repo.requests()).containsExactly(
-                  "GET " + METADATA_PATH,
-                  "GET " + pomPath(G, "snap", "1.0-SNAPSHOT", "1.0-20260101.010101-3"));
-            }
+            assertThat(repo.requests()).containsExactly(
+              "GET " + METADATA_PATH,
+              "GET " + pomPath(G, "snap", "1.0-SNAPSHOT", "1.0-20260101.010101-3"));
             assertThat(resolution.snapshot().getJson().at("/scopes/Compile/0/dated").asText())
               .isEqualTo("1.0-<ts>");
         }
@@ -103,9 +101,7 @@ class SnapshotResolutionTest {
     void snapshotVersionSelectedByClassifier() {
         try (MockMavenRepo repo = new MockMavenRepo()) {
             repo.serve(METADATA_PATH, METADATA_WITH_SNAPSHOT_VERSIONS);
-            // The pom is served at both dated paths: legacy fetches it at the classifier's dated version, while the
-            // engine (like Maven itself) fetches it at the pom's own <snapshotVersion>.
-            repo.serve(pomPath(G, "snap", "1.0-SNAPSHOT", "1.0-20251231.235959-2"), pomXml(G, "snap", "1.0-SNAPSHOT"));
+            // Like Maven, the pom is fetched at the pom's own <snapshotVersion>, not the classifier's
             repo.serve(pomPath(G, "snap", "1.0-SNAPSHOT", "1.0-20260101.010101-3"), pomXml(G, "snap", "1.0-SNAPSHOT"));
 
             SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
@@ -161,12 +157,10 @@ class SnapshotResolutionTest {
               });
 
             assertThat(single(resolution).getGav().getDatedSnapshotVersion()).isEqualTo("1.0-20260201.000000-9");
-            // The metadata is never requested (pinned) in either mode.
+            // The metadata is never requested (pinned)
             assertThat(repo.requests()).noneMatch(r -> r.contains("maven-metadata"));
-            if (!SyntheticHarness.shadowMode()) {
-                assertThat(repo.requests())
-                  .containsExactly("GET " + pomPath(G, "snap", "1.0-SNAPSHOT", "1.0-20260201.000000-9"));
-            }
+            assertThat(repo.requests())
+              .containsExactly("GET " + pomPath(G, "snap", "1.0-SNAPSHOT", "1.0-20260201.000000-9"));
         }
     }
 

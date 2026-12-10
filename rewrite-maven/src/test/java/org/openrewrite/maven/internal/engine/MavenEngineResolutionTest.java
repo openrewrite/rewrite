@@ -18,18 +18,11 @@ package org.openrewrite.maven.internal.engine;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
-import org.openrewrite.Parser;
-import org.openrewrite.SourceFile;
-import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenExecutionContextView;
-import org.openrewrite.maven.MavenParser;
 import org.openrewrite.maven.cache.InMemoryMavenPomCache;
 import org.openrewrite.maven.internal.MavenPomDownloader;
-import org.openrewrite.maven.internal.ResolutionEngineSelector;
 import org.openrewrite.maven.tree.*;
 
-import java.net.URISyntaxException;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -37,7 +30,7 @@ import java.util.List;
 import java.util.Map;
 
 import static java.util.Collections.*;
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 class MavenEngineResolutionTest {
 
@@ -75,122 +68,50 @@ class MavenEngineResolutionTest {
         assertThat(PomXmlRegistry.injectedProperties(ctx)).containsEntry("k", "v");
     }
 
-    // ---- mode routing (LEGACY / MAVEN / SHADOW) ----
-
     @Test
-    void legacyModeProducesLegacyPluginOrder() {
-        ResolvedPom pom = resolve("plugins-executions", "legacy").getPom();
-        // The legacy resolver re-appends the parent-merged enforcer to the end.
-        assertThat(pluginGas(pom)).containsExactly("org.parity.plugins:own-plugin", "org.apache.maven.plugins:maven-enforcer-plugin");
-    }
-
-    @Test
-    void mavenModeProducesEnginePluginOrder() {
-        ResolvedPom pom = resolve("plugins-executions", "maven").getPom();
-        // The engine yields Maven-correct inherited-first order, proving MAVEN routing returns the engine pom.
+    void inheritedPluginsComeFirst() {
+        ResolvedPom pom = EngineFixtureHarness.parse("plugins-executions").getMarker().getPom();
         assertThat(pluginGas(pom)).containsExactly("org.apache.maven.plugins:maven-enforcer-plugin", "org.parity.plugins:own-plugin");
     }
 
+    // Each scope lists direct dependencies in declaration order, then their transitive dependencies
     @Test
-    void shadowModeReturnsEngineResultAndMasksTheExpectedPluginFlip() {
-        // The only legacy-vs-engine $.pom diff on this fixture is the expected plugin-order flip; masks absorb it,
-        // so shadow does not throw and returns the ENGINE plugin order (shadow never changes behavior relative to the
-        // MAVEN default).
-        ResolvedPom pom = resolve("plugins-executions", "shadow").getPom();
-        assertThat(pluginGas(pom)).containsExactly("org.apache.maven.plugins:maven-enforcer-plugin", "org.parity.plugins:own-plugin");
+    void dependencyGraphPopulatesEveryScope() {
+        Map<Scope, List<String>> scopes = scopeGavs(EngineFixtureHarness.parse("scope-matrix").getMarker());
+        assertThat(scopes.get(Scope.Compile)).containsExactly(
+                "org.parity:c-dep:1.0", "org.parity:p-dep:1.0", "org.parity:o-dep:1.0", "org.parity:c-trans:1.0");
+        assertThat(scopes.get(Scope.Runtime)).containsExactly(
+                "org.parity:c-dep:1.0", "org.parity:r-dep:1.0", "org.parity:o-dep:1.0", "org.parity:c-trans:1.0",
+                "org.parity:r-trans:1.0");
+        assertThat(scopes.get(Scope.Test)).containsExactly(
+                "org.parity:c-dep:1.0", "org.parity:r-dep:1.0", "org.parity:t-dep:1.0", "org.parity:p-dep:1.0",
+                "org.parity:o-dep:1.0", "org.parity:c-trans:1.0", "org.parity:r-trans:1.0");
+        assertThat(scopes.get(Scope.Provided)).containsExactly("org.parity:p-dep:1.0");
     }
 
-    // ---- shadow comparison: report both outcomes ----
-
+    // Active-profile dependencies follow profile declaration order, not activation precedence
     @Test
-    void identicalPomsDoNotDiff() {
-        MavenResolutionResult mrr = resolve("parent-chain", "legacy");
-        MavenEngineResolution.assertShadowParity(mrr.getPom().getRequested(), emptyList(), emptyMap(),
-                new MavenEngineResolution.Attempt(mrr.getPom(), null),
-                new MavenEngineResolution.Attempt(mrr.getPom(), null));
-    }
-
-    @Test
-    void differentPomsAreAnUnexplainedDiff() {
-        MavenResolutionResult a = resolve("parent-chain", "legacy");
-        MavenResolutionResult b = resolve("bom-import-single", "legacy");
-        assertThatThrownBy(() -> MavenEngineResolution.assertShadowParity(a.getPom().getRequested(), emptyList(), emptyMap(),
-                new MavenEngineResolution.Attempt(a.getPom(), null),
-                new MavenEngineResolution.Attempt(b.getPom(), null)))
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("$.pom");
+    void activeProfileDependenciesFollowDeclarationOrder() {
+        Map<Scope, List<String>> scopes = scopeGavs(EngineFixtureHarness.parse("profile-activation").getMarker());
+        for (Scope scope : new Scope[]{Scope.Compile, Scope.Runtime, Scope.Test}) {
+            assertThat(scopes.get(scope)).as("scope %s", scope)
+                    .containsExactly("org.parity:jdk-dep:1.0", "org.parity:explicit-dep:1.0");
+        }
     }
 
     @Test
-    void oneEngineThrowingWhileTheOtherSucceedsIsReportedAsAnOutcomeMismatch() {
-        MavenResolutionResult mrr = resolve("parent-chain", "legacy");
-        MavenDownloadingException failure = new MavenDownloadingException(
-                "boom", null, new GroupArtifactVersion("g", "a", "1"));
-        assertThatThrownBy(() -> MavenEngineResolution.assertShadowParity(mrr.getPom().getRequested(), emptyList(), emptyMap(),
-                new MavenEngineResolution.Attempt(mrr.getPom(), null),
-                new MavenEngineResolution.Attempt(null, failure)))
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("outcome mismatch")
-                .hasMessageContaining("legacy: resolved")
-                .hasMessageContaining("engine: threw MavenDownloadingException");
-    }
-
-    @Test
-    void bothEnginesThrowingIsAConsistentOutcome() {
-        MavenResolutionResult mrr = resolve("parent-chain", "legacy");
-        MavenDownloadingException failure = new MavenDownloadingException(
-                "boom", null, new GroupArtifactVersion("g", "a", "1"));
-        // Both failed: the effective-pom outcome agrees, so no assertion (the failing scopes are Phase-3's concern).
-        MavenEngineResolution.assertShadowParity(mrr.getPom().getRequested(), emptyList(), emptyMap(),
-                new MavenEngineResolution.Attempt(null, failure),
-                new MavenEngineResolution.Attempt(null, failure));
-    }
-
-    // ---- dependency-graph routing (LEGACY / MAVEN / SHADOW at the resolveDependencies level) ----
-
-    @Test
-    void dependencyResolutionRoutesAcrossModesAndAgrees() {
-        Map<Scope, List<String>> legacy = scopeGavs(resolve("scope-matrix", "legacy"));
-        Map<Scope, List<String>> maven = scopeGavs(resolve("scope-matrix", "maven"));
-        // Every scope is populated on both the legacy and the engine (MAVEN) path, and the engine's projection agrees
-        // with legacy on this clean fixture — proving MAVEN routes resolveDependencies through the collect+map.
-        assertThat(legacy).containsKeys(Scope.Compile, Scope.Runtime, Scope.Test, Scope.Provided);
-        assertThat(maven).isEqualTo(legacy);
-    }
-
-    @Test
-    void shadowDependencyModeReturnsEngineGraphWithoutThrowing() {
-        // SHADOW routes both engines through resolveDependencies, diffs pom+scopes+errors, and (masks absorbing the
-        // expected flips) returns the engine graph. Reaching here without an AssertionError also proves the re-entrancy
-        // guard: the legacy pass calls pom.resolveDependencies(scope) per scope while the facade is dispatching, and
-        // those nested calls run legacy rather than re-collecting/re-comparing.
-        Map<Scope, List<String>> shadow = scopeGavs(resolve("scope-matrix", "shadow"));
-        Map<Scope, List<String>> maven = scopeGavs(resolve("scope-matrix", "maven"));
-        assertThat(shadow).isEqualTo(maven);
-    }
-
-    @Test
-    void mavenModeNeverInvokesTheLegacyAllScopesLambda() {
+    void dependencyFreePomResolvesOffline() throws Exception {
         ExecutionContext ctx = new InMemoryExecutionContext();
-        ctx.putMessage(ResolutionEngineSelector.ENGINE_KEY, "legacy");
         MavenExecutionContextView.view(ctx).setPomCache(new InMemoryMavenPomCache());
-        // A dependency-free pom resolves offline on the engine, so the routing is observable without any download.
         ResolvedPom pom = new ResolvedPom(
                 Pom.builder().sourcePath(Paths.get("pom.xml"))
                         .gav(new ResolvedGroupArtifactVersion(null, "com.example", "leaf", "1.0.0", null)).build(),
                 emptyList());
         MavenPomDownloader downloader = new MavenPomDownloader(emptyMap(), ctx);
 
-        Map<Scope, List<ResolvedDependency>> sentinel = singletonMap(Scope.Compile, emptyList());
-        // LEGACY dispatches to the lambda and returns it verbatim.
-        assertThatCode(() -> assertThat(MavenEngineResolution.dependencyGraph(pom, emptyList(), downloader, ctx, () -> sentinel))
-                .isSameAs(sentinel)).doesNotThrowAnyException();
-
-        // MAVEN must never run the legacy lambda (it routes to the engine instead).
-        ctx.putMessage(ResolutionEngineSelector.ENGINE_KEY, "maven");
-        assertThatCode(() -> MavenEngineResolution.dependencyGraph(pom, emptyList(), downloader, ctx, () -> {
-            throw new AssertionError("legacy lambda must not run in MAVEN mode");
-        })).doesNotThrowAnyException();
+        assertThat(MavenEngineResolution.dependencyGraph(pom, emptyList(), downloader, ctx))
+                .containsOnlyKeys(Scope.Compile, Scope.Runtime, Scope.Test, Scope.Provided)
+                .allSatisfy((scope, dependencies) -> assertThat(dependencies).isEmpty());
     }
 
     // ---- helpers ----
@@ -205,35 +126,5 @@ class MavenEngineResolutionTest {
 
     private static List<String> pluginGas(ResolvedPom pom) {
         return pom.getPlugins().stream().map(p -> p.getGroupId() + ":" + p.getArtifactId()).collect(java.util.stream.Collectors.toList());
-    }
-
-    private static MavenResolutionResult resolve(String fixture, String engine) {
-        Path fixtureDir = fixturesRoot().resolve(fixture);
-        Path repoDir = fixtureDir.resolve("repo");
-        ExecutionContext base = new InMemoryExecutionContext(Throwable::printStackTrace);
-        base.putMessage(ResolutionEngineSelector.ENGINE_KEY, engine);
-        MavenExecutionContextView ctx = MavenExecutionContextView.view(base);
-        ctx.setPomCache(new InMemoryMavenPomCache());
-        ctx.setRepositories(singletonList(MavenRepository.builder()
-                .id("fixture").uri(repoDir.toUri().toString()).knownToExist(true).build()));
-        ctx.setAddCentralRepository(false);
-        ctx.setAddLocalRepository(false);
-
-        MavenParser parser = MavenParser.builder()
-                .property("parity.repo.url", repoDir.toUri().toString())
-                .build();
-        SourceFile doc = parser.parseInputs(singletonList(Parser.Input.fromFile(fixtureDir.resolve("pom.xml"))), fixtureDir, ctx)
-                .findFirst().orElseThrow(() -> new IllegalStateException("did not parse " + fixture));
-        return doc.getMarkers().findFirst(MavenResolutionResult.class)
-                .orElseThrow(() -> new IllegalStateException("no MavenResolutionResult for " + fixture));
-    }
-
-    private static Path fixturesRoot() {
-        URL url = MavenEngineResolutionTest.class.getResource("/parity/fixtures");
-        try {
-            return Paths.get(java.util.Objects.requireNonNull(url).toURI());
-        } catch (URISyntaxException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }
