@@ -13,6 +13,7 @@ The table below catalogs every Scala syntax element, the LST element it maps to,
 | Compilation unit | `S.CompilationUnit` | `package foo; class Bar { }` | Scala files have top-level statements (vals, defs, expressions) outside classes. `J.CompilationUnit` only holds `List<ClassDeclaration>`, not arbitrary statements. |
 | Tuple pattern / destructuring | `S.TuplePattern` | `val (a, b) = (1, 2)` | Java has no destructuring bind. A tuple pattern contains an ordered list of names that bind simultaneously, which has no `J` equivalent. |
 | Underscore placeholder | `S.Wildcard` | `list.map(_ * 2)`, `add(5, _)` | Represents `_` as an *expression* (partially applied argument or placeholder lambda body). `J.Wildcard` is a *type* wildcard (`? extends T`), not an expression. |
+| Wildcard with both bounds | `S.DoubleBoundedWildcard` | `List[_ >: Int <: AnyVal]`, `List[? >: L <: H]` | `J.Wildcard` holds a single bound, which covers `_`, `_ <: H` and `_ >: L`. Only the two-bound form needs its own type. Carries `UnderscoreWildcard` like `J.Wildcard`. |
 | Block expression | `S.BlockExpression` | `val x = { val t = 1; t + 1 }` | In Scala, `{ ... }` is an expression that returns its last value. `J.Block` is a statement, not an expression, so it cannot appear on the right side of an assignment. |
 
 ### Scala-specific markers

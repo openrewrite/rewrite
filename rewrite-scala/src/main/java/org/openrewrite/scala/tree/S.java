@@ -740,6 +740,111 @@ public interface S extends J {
     }
 
     /**
+     * A type wildcard with both a lower and an upper bound, {@code List[_ >: L <: H]} or
+     * {@code List[? >: L <: H]}. {@link J.Wildcard} holds a single bound, so it covers {@code _},
+     * {@code _ <: H} and {@code _ >: L}, and only this form needs its own type. Like {@code J.Wildcard},
+     * it carries {@link org.openrewrite.scala.marker.UnderscoreWildcard} when spelled with {@code _}.
+     * Each bound's {@code before} space is the whitespace before its {@code >:} or {@code <:}.
+     */
+    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @RequiredArgsConstructor
+    @AllArgsConstructor(access = AccessLevel.PRIVATE)
+    final class DoubleBoundedWildcard implements S, TypeTree, Expression {
+
+        @Nullable
+        @NonFinal
+        transient WeakReference<Padding> padding;
+
+        @With @Getter @EqualsAndHashCode.Include
+        UUID id;
+
+        @With @Getter
+        Space prefix;
+
+        @With @Getter
+        Markers markers;
+
+        JLeftPadded<TypeTree> lowerBound;
+
+        JLeftPadded<TypeTree> upperBound;
+
+        @With @Getter
+        @Nullable
+        JavaType type;
+
+        public static DoubleBoundedWildcard build(UUID id, Space prefix, Markers markers,
+                                                  JLeftPadded<TypeTree> lowerBound, JLeftPadded<TypeTree> upperBound,
+                                                  @Nullable JavaType type) {
+            return new DoubleBoundedWildcard(null, id, prefix, markers, lowerBound, upperBound, type);
+        }
+
+        public TypeTree getLowerBound() {
+            return lowerBound.getElement();
+        }
+
+        public DoubleBoundedWildcard withLowerBound(TypeTree lowerBound) {
+            return getPadding().withLowerBound(this.lowerBound.withElement(lowerBound));
+        }
+
+        public TypeTree getUpperBound() {
+            return upperBound.getElement();
+        }
+
+        public DoubleBoundedWildcard withUpperBound(TypeTree upperBound) {
+            return getPadding().withUpperBound(this.upperBound.withElement(upperBound));
+        }
+
+        @Override
+        public <P> J acceptScala(ScalaVisitor<P> v, P p) {
+            return v.visitDoubleBoundedWildcard(this, p);
+        }
+
+        @Override
+        public CoordinateBuilder.Expression getCoordinates() {
+            return new CoordinateBuilder.Expression(this);
+        }
+
+        public Padding getPadding() {
+            Padding p;
+            if (this.padding == null) {
+                p = new Padding(this);
+                this.padding = new WeakReference<>(p);
+            } else {
+                p = this.padding.get();
+                if (p == null || p.t != this) {
+                    p = new Padding(this);
+                    this.padding = new WeakReference<>(p);
+                }
+            }
+            return p;
+        }
+
+        @RequiredArgsConstructor
+        public static class Padding {
+            private final DoubleBoundedWildcard t;
+
+            public JLeftPadded<TypeTree> getLowerBound() {
+                return t.lowerBound;
+            }
+
+            public DoubleBoundedWildcard withLowerBound(JLeftPadded<TypeTree> lowerBound) {
+                return t.lowerBound == lowerBound ? t :
+                        new DoubleBoundedWildcard(null, t.id, t.prefix, t.markers, lowerBound, t.upperBound, t.type);
+            }
+
+            public JLeftPadded<TypeTree> getUpperBound() {
+                return t.upperBound;
+            }
+
+            public DoubleBoundedWildcard withUpperBound(JLeftPadded<TypeTree> upperBound) {
+                return t.upperBound == upperBound ? t :
+                        new DoubleBoundedWildcard(null, t.id, t.prefix, t.markers, t.lowerBound, upperBound, t.type);
+            }
+        }
+    }
+
+    /**
      * Represents a wildcard/underscore placeholder in expressions.
      * Used for partially applied functions (e.g., add(5, _)) and pattern matching.
      * This is NOT for type wildcards (use J.Wildcard) or import wildcards (use * in J.Import).
