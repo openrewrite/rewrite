@@ -21,6 +21,7 @@ import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.RootRelativePath;
 import org.openrewrite.javascript.internal.lock.Ssri;
 import org.openrewrite.javascript.internal.lock.V8Date;
+import org.openrewrite.javascript.internal.lock.V8Sort;
 import org.openrewrite.javascript.internal.lock.WhatwgUrl;
 import org.openrewrite.javascript.semver.NodeSemver;
 
@@ -358,9 +359,12 @@ final class NpmResolver {
                 return local;
             }
             String localVersion = pickMatchingLocalVersionOrNull(workspacePkgsMatchingName, spec);
-            if (localVersion != null &&
-                (NodeSemver.compare(localVersion, pickedVersion, NodeSemver.Options.DEFAULT) > 0 ||
-                 opts.preferWorkspacePackages)) {
+            if (localVersion != null && (release.takesAWorkspaceVersionAsHighAsTheRegistryPick() ?
+                    opts.preferWorkspacePackages ||
+                    NodeSemver.valid(localVersion, NodeSemver.Options.DEFAULT) != null &&
+                    NodeSemver.compare(localVersion, pickedVersion, NodeSemver.Options.DEFAULT) >= 0 :
+                    NodeSemver.compare(localVersion, pickedVersion, NodeSemver.Options.DEFAULT) > 0 ||
+                    opts.preferWorkspacePackages)) {
                 ResolveResult local = resolveFromLocalPackage(workspacePkgsMatchingName.get(localVersion), spec,
                         wantedDependency, opts);
                 local.latest = latestOf(meta);
@@ -687,13 +691,27 @@ final class NpmResolver {
                 new PickPackageFromMeta.RegistryPackageSpec("range", spec.getName(), "*", null) : spec);
         if (localVersion == null) {
             List<String> available = new ArrayList<>(matchingName.keySet());
-            NodeSemver.rsort(available, NodeSemver.Options.DEFAULT);
+            if (release.matchesANonSemverWorkspaceVersion()) {
+                V8Sort.sort(available, NpmResolver::rcompareVersions);
+            } else {
+                NodeSemver.rsort(available, NodeSemver.Options.DEFAULT);
+            }
             throw new PnpmError("NO_MATCHING_VERSION_INSIDE_WORKSPACE", "In " + displayDir(projectDir) +
                     ": No matching version found for " + wantedDependency.getAlias() + "@" +
                     wantedDependency.getBareSpecifier() + " inside the workspace" +
                     (available.isEmpty() ? "" : ". Available versions: " + String.join(", ", available)));
         }
         return resolveFromLocalPackage(matchingName.get(localVersion), spec, wantedDependency, opts);
+    }
+
+    private static int rcompareVersions(String a, String b) {
+        boolean aIsSemver = NodeSemver.valid(a, NodeSemver.Options.DEFAULT) != null;
+        boolean bIsSemver = NodeSemver.valid(b, NodeSemver.Options.DEFAULT) != null;
+        if (aIsSemver != bIsSemver) {
+            return aIsSemver ? -1 : 1;
+        }
+        int bySemver = aIsSemver ? NodeSemver.compare(b, a, NodeSemver.Options.DEFAULT) : 0;
+        return bySemver != 0 ? bySemver : Integer.signum(b.compareTo(a));
     }
 
     private static String displayDir(String projectDir) {
@@ -705,9 +723,14 @@ final class NpmResolver {
         List<String> localVersions = new ArrayList<>(versions.keySet());
         switch (spec.getType()) {
             case "tag":
-                return NodeSemver.maxSatisfying(localVersions, "*", NodeSemver.Options.INCLUDE_PRERELEASE);
+                return release.matchesANonSemverWorkspaceVersion() ? resolveWorkspaceRange("*", localVersions, release) :
+                        NodeSemver.maxSatisfying(localVersions, "*", NodeSemver.Options.INCLUDE_PRERELEASE);
             case "version":
-                return versions.containsKey(spec.getFetchSpec()) ? spec.getFetchSpec() : null;
+                if (versions.containsKey(spec.getFetchSpec())) {
+                    return spec.getFetchSpec();
+                }
+                return release.matchesAWorkspaceVersionByItsRange() ?
+                        resolveWorkspaceRange(spec.getFetchSpec(), localVersions, release) : null;
             case "range":
                 return resolveWorkspaceRange(spec.getFetchSpec(), localVersions, release);
             default:
@@ -719,7 +742,19 @@ final class NpmResolver {
     static @Nullable String resolveWorkspaceRange(String range, List<String> versions, PnpmRelease release) {
         if ("*".equals(range) || "^".equals(range) || "~".equals(range) ||
             range.isEmpty() && release.readsABareWorkspaceSpecAsAny()) {
-            return NodeSemver.maxSatisfying(versions, "*", NodeSemver.Options.INCLUDE_PRERELEASE);
+            String max = NodeSemver.maxSatisfying(versions, "*", NodeSemver.Options.INCLUDE_PRERELEASE);
+            if (max != null || !release.matchesANonSemverWorkspaceVersion()) {
+                return max;
+            }
+            for (String version : versions) {
+                if (max == null || version.compareTo(max) > 0) {
+                    max = version;
+                }
+            }
+            return max;
+        }
+        if (release.matchesANonSemverWorkspaceVersion() && versions.contains(range)) {
+            return range;
         }
         return release.underSemver(semver -> NodeSemver.maxSatisfying(versions, range,
                 NodeSemver.Options.LOOSE.release(semver)));

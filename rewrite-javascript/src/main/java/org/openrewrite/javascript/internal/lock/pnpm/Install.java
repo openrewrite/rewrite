@@ -354,7 +354,7 @@ final class Install {
             reason = "lockfileVersion " + Js.string(wantedLockfile.getLockfileVersion());
         } else if (!Verification.allProjectsAreUpToDate(projects, options.getCatalogs(),
                 options.isTrue("autoInstallPeers"), options.isTrue("excludeLinksFromLockfile"),
-                options.getLinkWorkspacePackagesDepth() >= 0, wantedLockfile, workspacePackages, inputs.getFiles(),
+                options.getLinkWorkspacePackagesDepth() >= 0, wantedLockfile, workspacePackages, filesWithManifests(),
                 lockDir, options.getIgnoredOptionalDependencies(), options.getRelease())) {
             reason = "projects not up to date with the lock";
         }
@@ -471,7 +471,7 @@ final class Install {
         Predicate<LockfileObject> isLockfileUpToDate = lockfile ->
                 Verification.allProjectsAreUpToDate(projects, options.getCatalogs(),
                         options.isTrue("autoInstallPeers"), options.isTrue("excludeLinksFromLockfile"),
-                        options.getLinkWorkspacePackagesDepth() >= 0, lockfile, workspacePackages, inputs.getFiles(),
+                        options.getLinkWorkspacePackagesDepth() >= 0, lockfile, workspacePackages, filesWithManifests(),
                         lockDir, options.getIgnoredOptionalDependencies(), release);
         TryFastUpdateOverrides.Options rewriteOptions = hasAsyncDrift ? new TryFastUpdateOverrides.Options(
                 options.isTrue("lockfileIncludeTarballUrl"), lockfileSettings.getOverrides(),
@@ -571,7 +571,7 @@ final class Install {
         Predicate<LockfileObject> isLockfileUpToDate = lockfile ->
                 Verification.allProjectsAreUpToDate(projects, options.getCatalogs(),
                         options.isTrue("autoInstallPeers"), options.isTrue("excludeLinksFromLockfile"),
-                        options.getLinkWorkspacePackagesDepth() >= 0, lockfile, workspacePackages, inputs.getFiles(),
+                        options.getLinkWorkspacePackagesDepth() >= 0, lockfile, workspacePackages, filesWithManifests(),
                         lockDir, options.getIgnoredOptionalDependencies(), release);
         TryFastUpdateOverrides.Options rewriteOptions = new TryFastUpdateOverrides.Options(
                 options.isTrue("lockfileIncludeTarballUrl"), lockfileSettings.getOverrides(),
@@ -710,14 +710,18 @@ final class Install {
                 new ResolveDependencies.WantedDependency(alias, bareSpecifier, false, false), request);
     }
 
-    private PackageRequester packageRequester(StrictInstallOptions opts) {
-        PnpmOptions options = opts.getConfig();
+    private Map<String, String> filesWithManifests() {
         Map<String, String> files = new LinkedHashMap<>(inputs.getFiles());
         for (Map.Entry<String, String> manifest : inputs.getManifests().entrySet()) {
             files.put(manifest.getKey().isEmpty() ? "package.json" : manifest.getKey() + "/package.json",
                     manifest.getValue());
         }
-        return new PackageRequester(opts.getOpts().getStoreController(), files, inputs.getHost(),
+        return files;
+    }
+
+    private PackageRequester packageRequester(StrictInstallOptions opts) {
+        PnpmOptions options = opts.getConfig();
+        return new PackageRequester(opts.getOpts().getStoreController(), filesWithManifests(), inputs.getHost(),
                 options.isTrue("engineStrict"), options.isTrue("force"), options.getNodeVersion(),
                 options.getSupportedArchitectures(), registry.withOptions(options), options.getNodeDownloadMirrors());
     }
