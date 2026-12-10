@@ -30,6 +30,7 @@ import org.openrewrite.java.JavadocVisitor;
 import org.openrewrite.java.internal.PackageNameUtils;
 import org.openrewrite.java.internal.TypesInUse;
 import org.openrewrite.java.search.FindTypes;
+import org.openrewrite.java.service.AnnotationService;
 import org.openrewrite.marker.Markers;
 
 import java.beans.Transient;
@@ -130,24 +131,6 @@ public interface J extends Tree {
             return withTypeExpression(typeExpression.withType(type));
         }
 
-        /**
-         * @deprecated Use {@link org.openrewrite.java.service.AnnotationService#getAllAnnotations(Cursor)} instead.
-         */
-        @Deprecated
-        public List<Annotation> getAllAnnotations() {
-            List<J.Annotation> allAnnotations = annotations;
-            List<J.Annotation> moreAnnotations;
-            if (typeExpression instanceof FieldAccess &&
-                !(moreAnnotations = ((FieldAccess) typeExpression).getName().getAnnotations()).isEmpty()) {
-                if (allAnnotations.isEmpty()) {
-                    allAnnotations = moreAnnotations;
-                } else {
-                    allAnnotations = new ArrayList<>(annotations);
-                    allAnnotations.addAll(moreAnnotations);
-                }
-            }
-            return allAnnotations;
-        }
 
         @Override
         public <P> J acceptJava(JavaVisitor<P> v, P p) {
@@ -1039,24 +1022,6 @@ public interface J extends Tree {
         }
 
         /**
-         * @return The pattern of this case statement.
-         * @deprecated Prior to Java 12, there could only be one pattern. Use {@link #getExpressions()} instead.
-         */
-        @Deprecated
-        public Expression getPattern() {
-            return getExpressions().get(0);
-        }
-
-        /**
-         * @return A new Case instance with the assigned pattern.
-         * @deprecated Prior to Java 12, there could only be one pattern. Use {@link #withExpressions(List)} instead.
-         */
-        @Deprecated
-        public Case withPattern(@Nullable Expression pattern) {
-            return withExpressions(ListUtils.mapFirst(getExpressions(), first -> pattern));
-        }
-
-        /**
          * @deprecated As of Java 21 this is referred to as case labels and can be broader than just Expressions.
          * Use {@link #getCaseLabels} and {@link #withCaseLabels(List)} instead.
          */
@@ -1197,29 +1162,6 @@ public interface J extends Tree {
 
             public Case withStatements(JContainer<Statement> statements) {
                 return t.statements == statements ? t : new Case(t.id, t.prefix, t.markers, t.type, null, null, t.caseLabels, t.guard, statements, t.body);
-            }
-
-            /**
-             * @deprecated As of Java 21 this is referred to as case labels and can be broader than just Expressions.
-             * Use {@link #getCaseLabels} and {@link #withCaseLabels(JContainer)} instead.
-             */
-            @Deprecated
-            public JContainer<Expression> getExpressions() {
-                return JContainer.build(t.caseLabels.getBefore(), t.caseLabels.getElements().stream().filter(Expression.class::isInstance).map(Expression.class::cast).map(JRightPadded::build).collect(toList()), t.caseLabels.getMarkers());
-            }
-
-            /**
-             * @deprecated As of Java 21 this is referred to as case labels and can be broader than just Expressions.
-             * Use {@link #getCaseLabels} and {@link #withCaseLabels(JContainer)} instead.
-             */
-            @Deprecated
-            public Case withExpressions(JContainer<Expression> expressions) {
-                if (t.getExpressions() == expressions) {
-                    return t;
-                } else if (t.caseLabels.getElements().stream().allMatch(Expression.class::isInstance)) {
-                    return new Case(t.id, t.prefix, t.markers, t.type, null, expressions, null, t.guard, t.statements, t.body);
-                }
-                throw new IllegalStateException("caseLabels contains an entry that is not an Expression, use withCaseLabels instead.");
             }
 
             public JContainer<J> getCaseLabels() {
@@ -2947,7 +2889,9 @@ public interface J extends Tree {
 
                 // the compiler doesn't type attribute static imports of classes
                 Expression target = qualid.getTarget();
-                if (fq == null) {
+                // a member's owner may be typed without its members, as a Scala object is
+                boolean typedAsMember = qualid.getType() instanceof JavaType.Method || qualid.getType() instanceof JavaType.Variable;
+                if (fq == null && !typedAsMember) {
                     String possibleInnerClassFqn = getTypeName(qualid);
                     String possibleInnerClassName = possibleInnerClassFqn.substring(possibleInnerClassFqn.lastIndexOf('$') + 1);
                     if ("*".equals(possibleInnerClassName)) {
@@ -3202,18 +3146,6 @@ public interface J extends Tree {
             return p;
         }
 
-        @Deprecated
-        public InstanceOf(UUID id, Space prefix, Markers markers, JRightPadded<Expression> expression, J clazz, @Nullable J pattern, @Nullable JavaType type) {
-            this.id = id;
-            this.prefix = prefix;
-            this.markers = markers;
-            this.expression = expression;
-            this.clazz = clazz;
-            this.pattern = pattern;
-            this.type = type;
-            this.modifier = null;
-        }
-
         @RequiredArgsConstructor
         public static class Padding {
             private final InstanceOf t;
@@ -3223,16 +3155,6 @@ public interface J extends Tree {
             }
 
             public InstanceOf withExpression(JRightPadded<Expression> expression) {
-                return t.expression == expression ? t : new InstanceOf(t.id, t.prefix, t.markers, expression, t.clazz, t.pattern, t.type, t.modifier);
-            }
-
-            @Deprecated
-            public JRightPadded<Expression> getExpr() {
-                return t.expression;
-            }
-
-            @Deprecated
-            public InstanceOf withExpr(JRightPadded<Expression> expression) {
                 return t.expression == expression ? t : new InstanceOf(t.id, t.prefix, t.markers, expression, t.clazz, t.pattern, t.type, t.modifier);
             }
         }
@@ -3638,16 +3560,6 @@ public interface J extends Tree {
                 }
 
                 public Parameters withParameters(List<JRightPadded<J>> parameters) {
-                    return t.parameters == parameters ? t : new Parameters(t.id, t.prefix, t.markers, t.parenthesized, parameters);
-                }
-
-                @Deprecated
-                public List<JRightPadded<J>> getParams() {
-                    return t.parameters;
-                }
-
-                @Deprecated
-                public Parameters withParams(List<JRightPadded<J>> parameters) {
                     return t.parameters == parameters ? t : new Parameters(t.id, t.prefix, t.markers, t.parenthesized, parameters);
                 }
             }
@@ -6263,6 +6175,7 @@ public interface J extends Tree {
         @With
         @Nullable
         @Getter
+        @Deprecated
         Space varargs;
 
         List<JRightPadded<NamedVariable>> variables;
@@ -6290,16 +6203,8 @@ public interface J extends Tree {
          * @deprecated Use {@link org.openrewrite.java.service.AnnotationService#getAllAnnotations(Cursor)} instead.
          */
         @Deprecated
-        // gather annotations from everywhere they may occur
         public List<J.Annotation> getAllAnnotations() {
-            List<Annotation> allAnnotations = new ArrayList<>(leadingAnnotations);
-            for (J.Modifier modifier : modifiers) {
-                allAnnotations.addAll(modifier.getAnnotations());
-            }
-            if (typeExpression instanceof J.AnnotatedType) {
-                allAnnotations.addAll(((J.AnnotatedType) typeExpression).getAnnotations());
-            }
-            return allAnnotations;
+            return new AnnotationService().getAllAnnotations(new Cursor(null, this));
         }
 
         public JavaType.@Nullable FullyQualified getTypeAsFullyQualified() {

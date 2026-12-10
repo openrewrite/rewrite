@@ -1,0 +1,4 @@
+patchedDependencies:
+  b@1.0.0: patches/b.patch
+overrides:
+  b: 1.0.1

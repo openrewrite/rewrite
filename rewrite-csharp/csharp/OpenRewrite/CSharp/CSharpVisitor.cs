@@ -113,6 +113,7 @@ public class CSharpVisitor<P> : JavaVisitor<P>
             RangeExpression rang => VisitRangeExpression(rang, p),
             IndexerDeclaration idxd => VisitIndexerDeclaration(idxd, p),
             DelegateDeclaration deld => VisitDelegateDeclaration(deld, p),
+            ExtensionBlockDeclaration ebd => VisitExtensionBlockDeclaration(ebd, p),
             ConversionOperatorDeclaration cod => VisitConversionOperatorDeclaration(cod, p),
             OperatorDeclaration opd => VisitOperatorDeclaration(opd, p),
             EnumDeclaration enumd => VisitEnumDeclaration(enumd, p),
@@ -172,6 +173,16 @@ public class CSharpVisitor<P> : JavaVisitor<P>
         if (marker is RecordClass recordClass)
         {
             return recordClass.WithPrefix(VisitSpace(recordClass.Prefix, p));
+        }
+        if (marker is SemicolonPrefix semicolonPrefix)
+        {
+            return semicolonPrefix.WithPrefix(VisitSpace(semicolonPrefix.Prefix, p));
+        }
+        if (marker is ConstraintParentheses parentheses)
+        {
+            return parentheses
+                .WithPrefix(VisitSpace(parentheses.Prefix, p))
+                .WithInside(VisitSpace(parentheses.Inside, p));
         }
 
         return base.VisitMarker(marker, p);
@@ -1214,6 +1225,24 @@ public class CSharpVisitor<P> : JavaVisitor<P>
             .WithIdentifierName((Identifier)Visit(node.IdentifierName, p)!)
             .WithTypeParameters(VisitContainer(node.TypeParameters, p))
             .WithParameters(VisitContainer(node.Parameters, p)!);
+    }
+
+    public virtual J VisitExtensionBlockDeclaration(ExtensionBlockDeclaration extensionBlock, P p)
+    {
+        extensionBlock = extensionBlock
+            .WithPrefix(VisitSpace(extensionBlock.Prefix, p))
+            .WithMarkers(VisitMarkers(extensionBlock.Markers, p));
+
+        var stmtResult = VisitStatement(extensionBlock, p);
+        if (stmtResult is not ExtensionBlockDeclaration node) return stmtResult;
+
+        return node
+            .WithAttributeLists(ListUtils.Map(node.AttributeLists, al => Visit(al, p) as AttributeList))
+            .WithModifiers(VisitModifiers(node.Modifiers, p))
+            .WithExtensionKeyword((Keyword)Visit(node.ExtensionKeyword, p)!)
+            .WithTypeParameters(VisitContainer(node.TypeParameters, p))
+            .WithParameters(VisitContainer(node.Parameters, p)!)
+            .WithBody((Block)Visit(node.Body, p)!);
     }
 
     public virtual J VisitConversionOperatorDeclaration(ConversionOperatorDeclaration conversion, P p)

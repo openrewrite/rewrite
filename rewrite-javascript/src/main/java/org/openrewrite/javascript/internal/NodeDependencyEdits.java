@@ -18,7 +18,10 @@ package org.openrewrite.javascript.internal;
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.DataTable;
+import org.openrewrite.DataTableExecutionContextView;
+import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.RecipeScheduler;
 import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.TreeVisitor;
@@ -34,6 +37,7 @@ import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 import org.openrewrite.javascript.table.NodeDependencyEditsDeclined;
 import org.openrewrite.javascript.table.NodeLockRegenerationFailures;
 import org.openrewrite.json.tree.Json;
+import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.text.PlainText;
 import org.openrewrite.yaml.YamlParser;
@@ -98,10 +102,12 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     private final Map<Path, Map<String, String>> editedManifests = new HashMap<>();
     private int editedManifestsAt = -1;
     private final List<String> pending = new ArrayList<>();
+    private final Map<Path, List<String>> warnedThisCycle = new HashMap<>();
     private @Nullable Decider decider;
     private @Nullable SourceFile visiting;
     private int version;
     private boolean linked;
+    private String failedRegenerationWarning = "lock regeneration failed; dependency edits were not made";
 
     public NodeDependencyEdits(Rows rows) {
         this(rows, null, false);
@@ -126,6 +132,15 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
     }
 
     /**
+     * Warn of a failed lock regeneration with {@code warning}, followed by the failure's detail, in place of saying
+     * the dependency edits were not made.
+     */
+    public NodeDependencyEdits warningOnFailedRegeneration(String warning) {
+        this.failedRegenerationWarning = warning;
+        return this;
+    }
+
+    /**
      * The rows a recipe writes: a failed regeneration (named after {@code packageName} when it names no package) and a
      * declined edit.
      */
@@ -135,6 +150,12 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
             @Override
             public void failure(ExecutionContext ctx, Path packageJson, LockFileRegeneration.Failure failure) {
                 failures.insertRow(ctx, LockFileRegeneration.failureRow(packageJson, failure, packageName));
+            }
+
+            @Override
+            public void failureAtEndOfRun(ExecutionContext ctx, Path packageJson, LockFileRegeneration.Failure failure) {
+                DataTableExecutionContextView.view(ctx).getDataTableStore().insertRow(failures, ctx,
+                        LockFileRegeneration.failureRow(packageJson, failure, packageName));
             }
 
             @Override
@@ -185,6 +206,11 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
      */
     public List<SourceFile> decideAll(ExecutionContext ctx, Decider decider) {
         this.decider = decider;
+        // a deferred manifest is decided again from this cycle's scan
+        Deferrals deferrals = ctx.getMessage(DEFERRED);
+        if (deferrals != null && deferrals.cycle < ctx.getCycle()) {
+            deferrals.pending.clear();
+        }
         PackageJsonHelper.addFileEditor(ctx, this);
         linkWorkspaceMembers();
         for (Path project : new TreeMap<>(scan.projects).keySet()) {
@@ -277,7 +303,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                 if (!(tree instanceof SourceFile)) {
                     return tree;
                 }
-                SourceFile sf = (SourceFile) tree;
+                SourceFile sf = withoutStaleWarning(ctx, withoutDeferralWarning(ctx, (SourceFile) tree));
                 Path p = sf.getSourcePath();
                 pending.clear();
                 SourceFile out;
@@ -286,11 +312,12 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                     if (managed.get(p) != null && captured(p) == null) {
                         out = visitManaged(ctx, requireNonNull(managed.get(p)), sf);
                     } else if (captured(p) != null) {
-                        out = visitManifest(ctx, sf);
+                        out = visitManifest(ctx, sf,
+                                getCursor().getRoot().getMessage(KEEP_MARKERS_OF_STALE_LOCKS, false));
                     } else if (scan.lockToPackage.containsKey(p)) {
                         out = visitLock(ctx, sf);
                     } else {
-                        return tree;
+                        return sf;
                     }
                 } finally {
                     visiting = null;
@@ -298,9 +325,27 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                 for (String warning : pending) {
                     out = warn(out, warning);
                 }
+                List<String> added = warningsAdded(sf, out);
+                if (!added.isEmpty()) {
+                    warnedThisCycle.put(p, added);
+                }
                 return out;
             }
         };
+    }
+
+    private static List<String> warningsAdded(SourceFile before, SourceFile after) {
+        Set<String> had = new HashSet<>();
+        for (Markup.Warn warn : before.getMarkers().findAll(Markup.Warn.class)) {
+            had.add(warn.getMessage());
+        }
+        List<String> added = new ArrayList<>();
+        for (Markup.Warn warn : after.getMarkers().findAll(Markup.Warn.class)) {
+            if (!had.contains(warn.getMessage())) {
+                added.add(warn.getMessage());
+            }
+        }
+        return added;
     }
 
     private SourceFile visitManaged(ExecutionContext ctx, ManagedFile file, SourceFile sf) {
@@ -321,7 +366,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         return leftAs.equals(text) ? sf : out;
     }
 
-    private SourceFile visitManifest(ExecutionContext ctx, SourceFile sf) {
+    private SourceFile visitManifest(ExecutionContext ctx, SourceFile sf, boolean keepMarkersOfStaleLocks) {
         Path p = sf.getSourcePath();
         NodeDependencyScan.Manifest at = NodeDependencyScan.Manifest.of(sf, resolved);
         visited.put(p, at.getText());
@@ -333,7 +378,11 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         if (decision != null && !decision.withdrawn && (decision.manifestEdit != null || holdsCatalogEdits(p))) {
             Regeneration r = regeneration(ctx, p);
             Json.Document edited = sf instanceof Json.Document ? editOf(p).apply((Json.Document) sf) : null;
-            if (edited != null && edited != sf) {
+            if (edited != null && edited != sf && keepMarkersOfStaleLocks && leftStale(p)) {
+                // the marker keeps recording what the lock holds, so a later cycle sees the manifest changed
+                Json.Document kept = edited.withMarkers(sf.getMarkers());
+                out = print(kept).equals(print(sf)) ? sf : kept;
+            } else if (edited != null && edited != sf) {
                 out = PackageJsonHelper.withResolvedDeps(PackageJsonHelper.refreshMarker(edited), r.result,
                         r.installs);
             }
@@ -353,14 +402,26 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         return out;
     }
 
+    /**
+     * Keep, in the cycle of the given cursor, the marker of a manifest whose lock is left stale, so that the next
+     * cycle sees the manifest changed from what its lock holds. Only for a run that regenerates such locks then.
+     */
+    public static void keepMarkersOfStaleLocks(Cursor cursor) {
+        cursor.getRoot().putMessage(KEEP_MARKERS_OF_STALE_LOCKS, true);
+    }
+
+    private boolean leftStale(Path packageJson) {
+        Path lock = NodeDependencyScan.lockFor(scan, packageJson);
+        return lock != null && warnedStale.contains(lock);
+    }
+
     private SourceFile visitLock(ExecutionContext ctx, SourceFile sf) {
         Path p = sf.getSourcePath();
         String text = print(sf);
         visited.put(p, text);
         LockFileRegeneration.Failure rejected = rejectedLocks.get(p);
         if (rejected != null) {
-            SourceFile out = warn(sf, "lock regeneration failed; dependency edits were not made: " +
-                                      rejected.getDetail());
+            SourceFile out = warn(sf, failedRegenerationWarning + ": " + rejected.getDetail());
             left.put(p, text);
             return out;
         }
@@ -370,15 +431,34 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         if (result != null && result.isSuccess()) {
             String content = requireNonNull(result.getLockFileContent());
             out = content.equals(text) ? sf : PackageJsonHelper.reparseLock(sf, content);
+            regenerated(ctx, p);
         } else if (result != null) {
             failure(ctx, requireNonNull(importer), requireNonNull(result.getFailure()));
             out = warn(sf, "lock regeneration failed: " + result.getErrorMessage());
         } else {
             String beside = writtenBeside(ctx, p);
             out = beside == null || beside.equals(text) ? sf : PackageJsonHelper.reparseLock(sf, beside);
+            for (Path member : membersLeavingStale(p)) {
+                String why = p + " is left as it is: yarn run at its workspace root installs " + member +
+                             " too, whose edit regenerates only the lock beside it";
+                failure(ctx, member, new LockFileRegeneration.Failure(LockFileRegeneration.Kind.CANNOT_KNOW,
+                        LockFileRegeneration.Reason.RESOLUTION_REQUIRED, null, why));
+                out = warn(out, why);
+            }
         }
         left.put(p, out == sf ? text : print(out));
         return out;
+    }
+
+    private List<Path> membersLeavingStale(Path lock) {
+        List<Path> members = new ArrayList<>();
+        for (Decision decision : decisions.values()) {
+            if (!decision.withdrawn && decision.edits() &&
+                lock.equals(NodeDependencyScan.workspaceLockLeftStale(scan, decision.path))) {
+                members.add(decision.path);
+            }
+        }
+        return members;
     }
 
     // what the regeneration of the lock beside p writes at p besides that lock: npm's yarn.lock
@@ -466,8 +546,8 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         if (previousOutputs.equals(outputs(ctx, decision))) {
             for (Path lock : otherwise) {
                 if (scan.lockToPackage.containsKey(lock) && warnedStale.add(lock)) {
-                    cannotKnow(ctx, path, "a recipe before this one changed " + changed + " after this recipe wrote " +
-                                          "the lock from its earlier revision (" + lock + ")");
+                    staleUntilRegenerated(ctx, path, lock, "a recipe before this one changed " + changed +
+                                                           " after this recipe wrote the lock from its earlier revision (" + lock + ")");
                 }
             }
             return;
@@ -476,9 +556,200 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
         withdrawn.withdrawn = true;
         install(withdrawn);
         rebuild();
-        cannotKnow(ctx, path, "a recipe before this one changed " + changed + " after files visited earlier were " +
-                              "written by this recipe's decision then" + (previous.description == null ? "" : ", " +
-                              previous.description + "; it is now " + decision.description));
+        String why = "a recipe before this one changed " + changed + " after files visited earlier were " +
+                     "written by this recipe's decision then" + (previous.description == null ? "" : ", " +
+                     previous.description + "; it is now " + decision.description);
+        if (!deferToNextCycle(ctx, path, why)) {
+            cannotKnow(ctx, path, why);
+        }
+    }
+
+    /**
+     * Warn that {@code lock} no longer installs {@code path} as an earlier recipe left it, but report it only if no
+     * recipe regenerates the lock before the run ends: a later one in the run, or the same in a later cycle, may.
+     */
+    private void staleUntilRegenerated(ExecutionContext ctx, Path path, Path lock, String why) {
+        pending.add(why);
+        Deferrals deferrals = ctx.computeMessageIfAbsent(DEFERRED, k -> new Deferrals());
+        deferrals.stale.put(lock, new Stale(new Deferral(rows, new LockFileRegeneration.Failure(
+                LockFileRegeneration.Kind.CANNOT_KNOW, LockFileRegeneration.Reason.RESOLUTION_REQUIRED, null, why)),
+                path, visiting == null ? null : visiting.getSourcePath(), why, ctx.getCycle()));
+        // put, as a cycle's context keeps only the messages put in it for the run
+        ctx.putMessage(DEFERRED, deferrals);
+    }
+
+    private static void regenerated(ExecutionContext ctx, Path lock) {
+        Deferrals deferrals = ctx.getMessage(DEFERRED);
+        Stale stale = deferrals == null ? null : deferrals.stale.get(lock);
+        if (stale != null) {
+            stale.regenerated = true;
+        }
+    }
+
+    // a lock regenerated since it was warned stale withdraws the warning from the file it was left on
+    private static SourceFile withoutStaleWarning(ExecutionContext ctx, SourceFile sf) {
+        Deferrals deferrals = ctx.getMessage(DEFERRED);
+        if (deferrals == null) {
+            return sf;
+        }
+        Set<String> withdrawn = new HashSet<>();
+        for (Stale stale : deferrals.stale.values()) {
+            if (stale.regenerated && sf.getSourcePath().equals(stale.warned)) {
+                withdrawn.add(stale.why);
+                stale.warned = null;
+            }
+        }
+        if (withdrawn.isEmpty()) {
+            return sf;
+        }
+        List<Marker> kept = new ArrayList<>();
+        for (Marker marker : sf.getMarkers().getMarkers()) {
+            if (!(marker instanceof Markup.Warn && withdrawn.contains(((Markup.Warn) marker).getMessage()))) {
+                kept.add(marker);
+            }
+        }
+        return sf.withMarkers(sf.getMarkers().withMarkers(kept));
+    }
+
+    /**
+     * Leave {@code path} to the next cycle, whose scan reads it as the recipes before this one leave it, unless it was
+     * deferred before in this run. The deferral is a new message, which counts as this recipe's change, so the cycle's
+     * end asks {@link #deferredThisCycle()} whether to run another.
+     */
+    private boolean deferToNextCycle(ExecutionContext ctx, Path path, String why) {
+        Deferrals deferrals = ctx.computeMessageIfAbsent(DEFERRED, k -> new Deferrals());
+        if (!deferrals.ever.add(path)) {
+            return false;
+        }
+        deferrals.cycle = ctx.getCycle();
+        deferrals.pending.put(path, new Deferral(rows, new LockFileRegeneration.Failure(
+                LockFileRegeneration.Kind.CANNOT_KNOW, LockFileRegeneration.Reason.RESOLUTION_REQUIRED, null, why)));
+        // warned as before in case no cycle follows; the next cycle removes the warning, and those the overturned
+        // decision left on the files of path's project visited earlier
+        pending.add(why);
+        if (visiting != null) {
+            deferrals.warned.computeIfAbsent(visiting.getSourcePath(), k -> new HashSet<>()).add(why);
+        }
+        Set<Path> project = new LinkedHashSet<>();
+        project.add(path);
+        Path lock = NodeDependencyScan.lockFor(scan, path);
+        if (lock != null) {
+            project.add(lock);
+        }
+        ManagedFile file = managedOf(path);
+        if (file != null) {
+            project.add(file.path);
+        }
+        for (Path visited : project) {
+            for (String warning : warnedThisCycle.getOrDefault(visited, Collections.emptyList())) {
+                deferrals.warned.computeIfAbsent(visited, k -> new HashSet<>()).add(warning);
+            }
+        }
+        ctx.putMessage(DEFERRED, deferrals);
+        return true;
+    }
+
+    // a later cycle decides a deferred manifest again, so the warning its deferral left is withdrawn
+    private static SourceFile withoutDeferralWarning(ExecutionContext ctx, SourceFile sf) {
+        Deferrals deferrals = ctx.getMessage(DEFERRED);
+        Set<String> overturned = deferrals == null || deferrals.cycle >= ctx.getCycle() ? null :
+                deferrals.warned.remove(sf.getSourcePath());
+        if (overturned == null) {
+            return sf;
+        }
+        List<Marker> kept = new ArrayList<>();
+        for (Marker marker : sf.getMarkers().getMarkers()) {
+            if (!(marker instanceof Markup.Warn && overturned.contains(((Markup.Warn) marker).getMessage()))) {
+                kept.add(marker);
+            }
+        }
+        return sf.withMarkers(sf.getMarkers().withMarkers(kept));
+    }
+
+    /**
+     * Whether a dependency recipe left a manifest to the next cycle in the cycle now running.
+     */
+    public static boolean deferredThisCycle() {
+        ExecutionContext ctx = RecipeScheduler.currentContext();
+        Deferrals deferrals = ctx == null ? null : ctx.getMessage(DEFERRED);
+        return deferrals != null && !deferrals.pending.isEmpty() && deferrals.cycle == ctx.getCycle();
+    }
+
+    /**
+     * Whether this cycle warned a lock stale that no recipe has regenerated since.
+     */
+    public static boolean staleThisCycle() {
+        ExecutionContext ctx = RecipeScheduler.currentContext();
+        Deferrals deferrals = ctx == null ? null : ctx.getMessage(DEFERRED);
+        if (deferrals == null) {
+            return false;
+        }
+        for (Stale stale : deferrals.stale.values()) {
+            if (!stale.regenerated && stale.cycle == ctx.getCycle()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Report the manifests left to a next cycle that the run ended before.
+     */
+    public static void reportUnresolvedDeferrals(ExecutionContext ctx) {
+        Deferrals deferrals = ctx.getMessage(DEFERRED);
+        if (deferrals == null) {
+            return;
+        }
+        for (Map.Entry<Path, Deferral> pending : deferrals.pending.entrySet()) {
+            pending.getValue().rows.failureAtEndOfRun(ctx, pending.getKey(), pending.getValue().failure);
+        }
+        deferrals.pending.clear();
+        for (Stale stale : deferrals.stale.values()) {
+            if (!stale.regenerated) {
+                stale.deferral.rows.failureAtEndOfRun(ctx, stale.path, stale.deferral.failure);
+            }
+        }
+        deferrals.stale.clear();
+    }
+
+    private static final String DEFERRED = "org.openrewrite.javascript.dependencyEditsDeferred";
+    private static final String KEEP_MARKERS_OF_STALE_LOCKS = "org.openrewrite.javascript.keepMarkersOfStaleLocks";
+
+    private static final class Deferrals {
+        int cycle;
+        final Set<Path> ever = new HashSet<>();
+        final Map<Path, Set<String>> warned = new HashMap<>();
+        final Map<Path, Deferral> pending = new LinkedHashMap<>();
+
+        // by lock, those warned stale
+        final Map<Path, Stale> stale = new LinkedHashMap<>();
+    }
+
+    private static final class Stale {
+        final Deferral deferral;
+        final Path path;
+        @Nullable Path warned;
+        final String why;
+        final int cycle;
+        boolean regenerated;
+
+        Stale(Deferral deferral, Path path, @Nullable Path warned, String why, int cycle) {
+            this.deferral = deferral;
+            this.path = path;
+            this.warned = warned;
+            this.why = why;
+            this.cycle = cycle;
+        }
+    }
+
+    private static final class Deferral {
+        final Rows rows;
+        final LockFileRegeneration.Failure failure;
+
+        Deferral(Rows rows, LockFileRegeneration.Failure failure) {
+            this.rows = rows;
+            this.failure = failure;
+        }
     }
 
     private void install(Decision decision) {
@@ -600,7 +871,7 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
                         continue;
                     }
                     decision.editNothing();
-                    decision.warn("lock regeneration failed; dependency edits were not made: " + failure.getDetail());
+                    decision.warn(failedRegenerationWarning + ": " + failure.getDetail());
                     rejectedEdits.put(decision.path, failure);
                     cancelled = true;
                 }
@@ -1045,6 +1316,14 @@ public final class NodeDependencyEdits implements PackageJsonHelper.FileEditor {
      */
     public interface Rows {
         void failure(ExecutionContext ctx, Path packageJson, LockFileRegeneration.Failure failure);
+
+        /**
+         * A failure reported once the run's cycles are over, which a data table admitting rows only from the first
+         * cycle would drop.
+         */
+        default void failureAtEndOfRun(ExecutionContext ctx, Path packageJson, LockFileRegeneration.Failure failure) {
+            failure(ctx, packageJson, failure);
+        }
 
         void declined(ExecutionContext ctx, Path path, String reason);
     }

@@ -155,7 +155,8 @@ final class InstallDeps {
 
     // projects that depend on each other in a cycle, an error under disallowWorkspaceCycles
     private static void checkWorkspaceCycles(PnpmOptions opts, ProjectsGraph.Result projectsGraph) {
-        if (opts.isTrue("ignoreWorkspaceCycles") || !opts.isTrue("disallowWorkspaceCycles")) {
+        if (opts.isTrue("ignoreWorkspaceCycles") || !opts.isTrue("disallowWorkspaceCycles") ||
+            !opts.getRelease().readsDisallowWorkspaceCycles()) {
             return;
         }
         GraphSequencer.Result<String> sequencedGraph = GraphSequencer.sequenceGraph(projectsGraph.getGraph());

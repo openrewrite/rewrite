@@ -53,6 +53,13 @@ export function addDependency(options: AddDependencyOptions): Promise<Recipe> {
 export interface RemoveDependencyOptions {
     packageName: string;
     scope?: NpmDependencyScope;
+    /**
+     * Keep the dependency in a `package.json` while a source still imports a package matching one of these globs, by
+     * `import`, `export ... from`, `require()` or `import()`: the nearest `package.json` above that source declaring
+     * the dependency. Imports are read before the cycle's edits, so the recipe runs another cycle, in which it removes
+     * the dependency where an earlier recipe removed the last import.
+     */
+    unlessImporting?: string[];
 }
 
 /**
@@ -128,4 +135,13 @@ export function upgradeTransitiveDependencyVersion(
         "org.openrewrite.javascript.UpgradeTransitiveDependencyVersion",
         options,
     );
+}
+
+/**
+ * Regenerate the lock file of each `package.json` whose dependencies or `engines` an earlier recipe changed without
+ * regenerating it, as a recipe editing `package.json` directly does. Place it after such recipes in a composite.
+ * Delegates to the Java recipe `org.openrewrite.javascript.RegenerateLockFiles` via RPC.
+ */
+export function regenerateLockFiles(): Promise<Recipe> {
+    return prepareJavaRecipe("org.openrewrite.javascript.RegenerateLockFiles");
 }

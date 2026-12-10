@@ -337,7 +337,7 @@ public class RubyVisitor<P> extends JavaVisitor<P> {
         } else {
             h = (Rb.Heredoc) temp;
         }
-        h = h.withValue((J.Literal) visit(h.getValue(), p));
+        h = h.withValue((Expression) visit(h.getValue(), p));
         h = h.withEnd(visitSpace(h.getEnd(), RubySpace.Location.HEREDOC_END, p));
         return h.withType(visitType(h.getType(), p));
     }

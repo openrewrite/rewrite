@@ -67,7 +67,7 @@ final class PatchingConfig {
         for (Map.Entry<String, String> entry : patchedDependencies.entrySet()) {
             String key = entry.getKey();
             PatchInfo info = new PatchInfo(entry.getValue(), key);
-            DepPath.DependencyPath parsed = DepPath.parse(key);
+            DepPath.DependencyPath parsed = DepPath.parse(key, release);
             String name = parsed.getName();
             if (Js.truthy(name) && Js.truthy(parsed.getVersion())) {
                 result.computeIfAbsent(name, n -> new PatchGroup()).exact.put(parsed.getVersion(), info);

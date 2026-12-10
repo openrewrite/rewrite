@@ -25,7 +25,6 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
-import static java.util.Collections.emptyList;
 import static java.util.Collections.newSetFromMap;
 
 public abstract class DynamicDispatchRpcCodec<T> implements RpcCodec<T> {
@@ -151,15 +150,25 @@ public abstract class DynamicDispatchRpcCodec<T> implements RpcCodec<T> {
         // classloaders that weren't visible when this class's static initializer ran.
         discoverFrom(Thread.currentThread().getContextClassLoader());
         discoverFrom(t.getClass().getClassLoader());
-        for (DynamicDispatchRpcCodec<?> codec : CODEC_BY_TYPE.getOrDefault(sourceFileType, emptyList())) {
-            if (codec.getType().isAssignableFrom(t.getClass())) {
-                return (RpcCodec<T>) codec;
+        List<DynamicDispatchRpcCodec<?>> keyed = CODEC_BY_TYPE.get(sourceFileType);
+        if (keyed != null) {
+            for (DynamicDispatchRpcCodec<?> codec : keyed) {
+                if (codec.getType().isAssignableFrom(t.getClass())) {
+                    return (RpcCodec<T>) codec;
+                }
+            }
+            if (t instanceof RpcCodec) {
+                // The language has no codec for this value, which has its own. Another language's
+                // codec for a type they share, such as a marker, writes that language's comments
+                // and would desynchronize the queue.
+                return null;
             }
         }
-        // Defense-in-depth: the keyed bucket missed. This happens when {@code sourceFileType}
+        // Defense-in-depth: no codec of this source file type fits. This happens when {@code sourceFileType}
         // is a proxy/subclass runtime class name rather
         // than the canonical registered type, including when such a string arrives from a
-        // remote. Scan all registered codecs for one assignable from the instance's runtime
+        // remote. It also happens for a tree a recipe converted to another language, such as
+        // plain text. Scan all registered codecs for one assignable from the instance's runtime
         // type. {@code getType()} is a language marker interface (e.g. Xml, Json), so at most
         // one language's codec is assignable from a given tree instance.
         for (List<DynamicDispatchRpcCodec<?>> bucket : CODEC_BY_TYPE.values()) {

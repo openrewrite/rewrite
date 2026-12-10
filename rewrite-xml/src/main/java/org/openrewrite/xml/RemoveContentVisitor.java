@@ -43,6 +43,10 @@ public class RemoveContentVisitor<P> extends XmlVisitor<P> {
                     List<Content> contents = new ArrayList<>(t.getContent());
                     int indexOf = contents.indexOf(content);
                     contents.remove(indexOf);
+                    while (removePrecedingComment && content instanceof Xml.Tag && indexOf < contents.size() &&
+                           contents.get(indexOf) instanceof Xml.Comment && !contents.get(indexOf).getPrefix().contains("\n")) {
+                        contents.remove(indexOf);
+                    }
 
                     if (indexOf < contents.size() && content.getPrefix().contains("\n") &&
                         !contents.get(indexOf).getPrefix().contains("\n")) {

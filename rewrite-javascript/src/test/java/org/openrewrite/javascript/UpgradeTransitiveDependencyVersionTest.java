@@ -245,6 +245,10 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
     void pnpmAfterAnEarlierRecipeChangedTheReleaseInEveryVisitOrder() {
         Scenario s = new Scenario("pnpm/override-recipe-release-changed-earlier");
         s.release = "9.15.9";
+        // where the lock is visited before the root, the decision is the pinned release's: one the engine does not
+        // reproduce, so that nothing is written before the root's edit overturns it
+        Scenario unreproduced = new Scenario("pnpm/override-recipe-release-changed-earlier");
+        unreproduced.release = "9.13.1";
         Recipe recipe = new CompositeRecipe(Arrays.asList(new ChangeValue("$.packageManager", "\"pnpm@11.2.2\""),
           new UpgradeTransitiveDependencyVersion("is-number", "7.0.0", null)));
         for (List<Source> order : orders(s.workspaceSources(PackageManager.Pnpm))) {
@@ -253,7 +257,10 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
             if (root < paths.indexOf("pnpm-workspace.yaml") && root < paths.indexOf("pnpm-lock.yaml")) {
                 inOrder(s, recipe, order);
             } else {
-                overturned(s, recipe, order, "it is now pnpm-workspace.yaml for pnpm 11");
+                overturned(unreproduced, recipe, order.stream().map(source -> "package.json".equals(source.path) ?
+                  new Source(source.path, requireNonNull(source.before).replace("pnpm@9.15.9", "pnpm@9.13.1"),
+                    source.after, source.marker) : source).collect(toList()),
+                  "it is now pnpm-workspace.yaml for pnpm 11");
             }
         }
     }
@@ -399,12 +406,12 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
 
     @Test
     void pnpm10NullPnpmFieldBesideResolutionsWritesResolutions() {
-        otherPnpmRelease("pnpm/override-pnpm10-recipe-null-pnpm-resolutions", null, "10.34.6");
+        recordedPnpmRelease("pnpm/override-pnpm10-recipe-null-pnpm-resolutions", null, "10.34.6");
     }
 
     @Test
     void pnpm9NullPnpmFieldBesideResolutionsWritesResolutions() {
-        otherPnpmRelease("pnpm/override-pnpm9-recipe-null-pnpm-resolutions", null, "9.15.9");
+        recordedPnpmRelease("pnpm/override-pnpm9-recipe-null-pnpm-resolutions", null, "9.15.9");
     }
 
     /**
@@ -566,27 +573,27 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
 
     @Test
     void pnpm10WritesTheWorkspaceManifestAndTheLockIsCannotKnow() {
-        otherPnpmRelease("pnpm/override-pnpm10-recipe-workspace", "is-odd", "10.34.6");
+        recordedPnpmRelease("pnpm/override-pnpm10-recipe-workspace", "is-odd", "10.34.6");
     }
 
     @Test
     void pnpm10WithAPnpmFieldWritesPnpmOverrides() {
-        otherPnpmRelease("pnpm/override-pnpm10-recipe-pnpm-field", null, "10.34.6");
+        recordedPnpmRelease("pnpm/override-pnpm10-recipe-pnpm-field", null, "10.34.6");
     }
 
     @Test
     void pnpm10BesideResolutionsWritesPnpmOverrides() {
-        otherPnpmRelease("pnpm/override-pnpm10-recipe-beside-resolutions", null, "10.34.6");
+        recordedPnpmRelease("pnpm/override-pnpm10-recipe-beside-resolutions", null, "10.34.6");
     }
 
     @Test
     void pnpm10WithAPnpmFieldBesideWorkspaceOverridesWritesTheWorkspaceManifest() {
-        otherPnpmRelease("pnpm/override-pnpm10-recipe-pnpm-field-workspace-overrides", null, "10.34.6");
+        recordedPnpmRelease("pnpm/override-pnpm10-recipe-pnpm-field-workspace-overrides", null, "10.34.6");
     }
 
     @Test
     void pnpm9WritesPnpmOverrides() {
-        otherPnpmRelease("pnpm/override-pnpm9-reads-pnpm-field", null, "9.15.9");
+        recordedPnpmRelease("pnpm/override-pnpm9-reads-pnpm-field", null, "9.15.9");
     }
 
     @Test
@@ -949,24 +956,17 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
         return orders;
     }
 
-    // the edit is declined and the lock warned: pnpm 11.2.2 hands the install to the release the project names
-    private void otherPnpmRelease(String scenario, @Nullable String path, String release) {
+    // the edit as the recording's release made it, the release the project names and the one that built the LST
+    private void recordedPnpmRelease(String scenario, @Nullable String path, String release) {
         Scenario s = new Scenario(scenario);
         s.release = release;
         List<SourceSpecs> sources = new ArrayList<>();
-        sources.add(s.root(PackageManager.Pnpm, s.file("pkg-before"), true));
+        sources.add(s.root(PackageManager.Pnpm, s.file("pkg")));
         if (s.file("workspace-before") != null) {
-            sources.add(yaml(s.file("workspace-before"), spec -> spec.path("pnpm-workspace.yaml").noTrim()));
+            sources.add(s.workspace());
         }
-        sources.add(pnpmLock(s.file("before"), null, spec -> spec.noTrim().afterRecipe(lock ->
-          assertThat(lock.getMarkers().findFirst(Markup.Warn.class)).hasValueSatisfying(warn ->
-            assertThat(warn.getMessage()).contains("the lock pnpm " + release + " writes")))));
-        rewriteRun(
-          spec -> s.spec(spec, "7.0.0", path)
-            .dataTable(NodeLockRegenerationFailures.Row.class, rows -> assertThat(rows).singleElement()
-              .satisfies(row -> assertThat(row.getDetail()).contains("the lock pnpm " + release + " writes"))),
-          sources.toArray(new SourceSpecs[0])
-        );
+        sources.add(s.lock(PackageManager.Pnpm, s.file("after")));
+        rewriteRun(spec -> s.spec(spec, "7.0.0", path), sources.toArray(new SourceSpecs[0]));
     }
 
     private static void noWarning(SourceFile file) {

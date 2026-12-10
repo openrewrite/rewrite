@@ -50,6 +50,13 @@ class JsonPrinter extends JsonVisitor<PrintOutputCapture> {
         return identifier;
     }
 
+    protected async visitLines(lines: Json.Lines, p: PrintOutputCapture): Promise<Json | undefined> {
+        await this.beforeSyntax(lines, p);
+        await this.visitRightPaddedWithSuffix(lines.records, "", p);
+        this.afterSyntax(lines, p);
+        return lines;
+    }
+
     protected async visitLiteral(literal: Json.Literal, p: PrintOutputCapture): Promise<Json | undefined> {
         await this.beforeSyntax(literal, p);
         p.append(literal.source);

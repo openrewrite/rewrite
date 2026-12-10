@@ -1,0 +1,50 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+
+  a:
+    dependencies:
+      b:
+        specifier: workspace:^
+        version: link:../b
+
+  app:
+    dependencies:
+      a:
+        specifier: workspace:*
+        version: file:a(b@b)
+      b:
+        specifier: workspace:*
+        version: link:../b
+      is-odd:
+        specifier: 1.0.0
+        version: 1.0.0
+    dependenciesMeta:
+      a:
+        injected: true
+
+  b: {}
+
+packages:
+
+  a@file:a:
+    resolution: {directory: a, type: directory}
+    peerDependencies:
+      b: workspace:^
+
+  is-odd@1.0.0:
+    resolution: {integrity: sha512-KspRRVHHEOF0LtJXUHyU4TaNpKrTEfb8wehfQWaXcL46HB295pZhteGQS0qVQgwRhn5+CJf8Ch0h+PHcrPquIg==}
+
+snapshots:
+
+  a@file:a(b@b):
+    dependencies:
+      b: link:b
+
+  is-odd@1.0.0: {}

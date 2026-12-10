@@ -34,6 +34,7 @@ import org.openrewrite.marketplace.ThrowingRecipeBundleReader;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenSettings;
 import org.openrewrite.maven.SharedMavenPomCacheExtension;
+import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.utilities.MavenArtifactDownloader;
 
 import java.nio.file.Files;
@@ -41,8 +42,10 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MavenRecipeBundleReaderTest {
     private static final RecipeBundle REWRITE_CORE_BUNDLE =
@@ -51,11 +54,12 @@ class MavenRecipeBundleReaderTest {
     @TempDir
     Path tempDir;
 
+    InMemoryExecutionContext ctx;
     MavenRecipeBundleResolver resolver;
 
     @BeforeEach
     void setUp() {
-        InMemoryExecutionContext ctx = SharedMavenPomCacheExtension.shareDownloads(
+        ctx = SharedMavenPomCacheExtension.shareDownloads(
                 new InMemoryExecutionContext(Throwable::printStackTrace));
         HttpSenderExecutionContextView.view(ctx).setHttpSender(new HttpUrlConnectionSender());
         MavenExecutionContextView.view(ctx)
@@ -188,5 +192,42 @@ class MavenRecipeBundleReaderTest {
         assertThat(reader.getBundle().getVersion())
                 .as("a blank version should resolve to a concrete release, not the literal RELEASE constraint")
                 .matches("\\d+\\.\\d+\\.\\d+");
+    }
+
+    @Test
+    void failedDownloadDoesNotLeaveTruncatedClasspath() throws Exception {
+        // given
+        List<Path> fullClasspath = ((MavenRecipeBundleReader) resolver.resolve(REWRITE_CORE_BUNDLE)).classpath();
+        assertThat(fullClasspath).hasSizeGreaterThan(3);
+
+        AtomicInteger downloads = new AtomicInteger();
+        MavenArtifactDownloader flakyDownloader = new MavenArtifactDownloader(
+                SharedArtifactCache.get(),
+                null,
+                new HttpUrlConnectionSender(),
+                Throwable::printStackTrace,
+                ctx
+        ) {
+            @Override
+            public Path downloadArtifact(ResolvedDependency dependency) {
+                if (downloads.incrementAndGet() == 3) {
+                    throw new IllegalStateException("503 for " + dependency.getGav());
+                }
+                return super.downloadArtifact(dependency);
+            }
+        };
+        try (MavenRecipeBundleResolver flakyResolver = new MavenRecipeBundleResolver(ctx, flakyDownloader, RecipeClassLoader::new)) {
+            MavenRecipeBundleReader reader = (MavenRecipeBundleReader) flakyResolver.resolve(REWRITE_CORE_BUNDLE);
+            assertThatThrownBy(reader::classpath).hasMessageStartingWith("503 for ");
+            assertThat(reader.classpath).isNull();
+            assertThat(reader.recipeJar).isNull();
+
+            // when
+            List<Path> classpath = reader.classpath();
+
+            // then
+            assertThat(classpath).containsExactlyElementsOf(fullClasspath);
+            assertThat(fullClasspath).contains(reader.recipeJar);
+        }
     }
 }
