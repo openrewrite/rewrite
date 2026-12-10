@@ -55,11 +55,13 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
         this(StyleHelper.getStyle(SpacesStyle.class, styles, (Supplier<SpacesStyle>) IntelliJ::spaces), StyleHelper.getStyle(EmptyForInitializerPadStyle.class, styles), StyleHelper.getStyle(EmptyForIteratorPadStyle.class, styles), StyleHelper.getStyle(WrappingAndBracesStyle.class, styles, (Supplier<WrappingAndBracesStyle>) IntelliJ::wrappingAndBraces), stopAfter);
     }
 
+    /// @deprecated Use [#SpacesVisitor(SourceFile, Tree)] or [#SpacesVisitor(List, Tree)].
     @Deprecated
     public SpacesVisitor(SpacesStyle spacesStyle, @Nullable Tree stopAfter) {
         this(spacesStyle, null, null, IntelliJ.wrappingAndBraces(), stopAfter);
     }
 
+    /// @deprecated Use [#SpacesVisitor(SourceFile, Tree)] or [#SpacesVisitor(List, Tree)].
     @Deprecated
     public SpacesVisitor(SpacesStyle spacesStyle, @Nullable EmptyForInitializerPadStyle emptyForInitializerPadStyle, @Nullable EmptyForIteratorPadStyle emptyForIteratorPadStyle, @Nullable Tree stopAfter) {
         this(spacesStyle, emptyForInitializerPadStyle, emptyForIteratorPadStyle, IntelliJ.wrappingAndBraces(), stopAfter);
