@@ -29,7 +29,13 @@ import org.openrewrite.maven.engine.shaded.org.apache.maven.model.PluginExecutio
 import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Profile;
 import org.openrewrite.maven.engine.shaded.org.apache.maven.model.Repository;
 import org.openrewrite.maven.engine.shaded.org.apache.maven.model.RepositoryPolicy;
+import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.DefaultModelBuildingRequest;
+import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.ModelBuildingRequest;
 import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.ModelBuildingResult;
+import org.openrewrite.maven.engine.shaded.org.apache.maven.model.building.ModelProblemCollector;
+import org.openrewrite.maven.engine.shaded.org.apache.maven.model.inheritance.DefaultInheritanceAssembler;
+import org.openrewrite.maven.engine.shaded.org.apache.maven.model.normalization.DefaultModelNormalizer;
+import org.openrewrite.maven.engine.shaded.org.apache.maven.model.profile.DefaultProfileInjector;
 import org.openrewrite.maven.tree.*;
 
 import java.util.*;
@@ -88,8 +94,9 @@ public class EffectivePomMapper {
         Set<String> settingsRepositories = settingsRepositories(result);
         List<MavenRepository> repositories = repositories(effective.getRepositories(), knownModelIds, settingsRepositories);
         List<MavenRepository> pluginRepositories = repositories(effective.getPluginRepositories(), knownModelIds, settingsRepositories);
-        List<org.openrewrite.maven.tree.Plugin> plugins = plugins(buildPlugins(effective), knownModelIds);
-        List<org.openrewrite.maven.tree.Plugin> pluginManagement = plugins(buildPluginManagement(effective), knownModelIds);
+        Model uninterpolated = uninterpolatedModel(result, lineage);
+        List<org.openrewrite.maven.tree.Plugin> plugins = plugins(buildPlugins(uninterpolated), knownModelIds);
+        List<org.openrewrite.maven.tree.Plugin> pluginManagement = plugins(buildPluginManagement(uninterpolated), knownModelIds);
 
         ResolvedPom resolved = ResolvedPom.builder()
                 .requested(requested)
@@ -413,6 +420,38 @@ public class EffectivePomMapper {
     }
 
     // ---- plugins ----
+
+    // Maven's duplicate merging, profile injection and inheritance over the raw models, without interpolation, so
+    // plugins keep their ${...} references and ResolvedPom.getValue computes their values from the properties.
+    private static Model uninterpolatedModel(ModelBuildingResult result, List<String> lineage) {
+        ModelBuildingRequest request = new DefaultModelBuildingRequest();
+        ModelProblemCollector problems = problem -> {
+        };
+        DefaultModelNormalizer normalizer = new DefaultModelNormalizer();
+        DefaultProfileInjector profileInjector = new DefaultProfileInjector();
+        List<Model> models = new ArrayList<>();
+        for (String id : lineage) {
+            Model raw = id.isEmpty() ? null : result.getRawModel(id);
+            if (raw == null) {
+                // The super-POM, whose plugins rewrite does not carry
+                continue;
+            }
+            Model model = raw.clone();
+            normalizer.mergeDuplicates(model, request, problems);
+            for (Profile profile : result.getActivePomProfiles(id)) {
+                profileInjector.injectProfile(model, profile, request, problems);
+            }
+            models.add(model);
+        }
+        if (models.isEmpty()) {
+            return result.getEffectiveModel();
+        }
+        DefaultInheritanceAssembler inheritance = new DefaultInheritanceAssembler();
+        for (int i = models.size() - 2; i >= 0; i--) {
+            inheritance.assembleModelInheritance(models.get(i), models.get(i + 1), request, problems);
+        }
+        return models.get(0);
+    }
 
     private static List<Plugin> buildPlugins(Model effective) {
         Build build = effective.getBuild();

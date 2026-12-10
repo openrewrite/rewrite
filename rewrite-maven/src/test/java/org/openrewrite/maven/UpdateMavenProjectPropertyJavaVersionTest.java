@@ -693,6 +693,7 @@ class UpdateMavenProjectPropertyJavaVersionTest implements RewriteTest {
                   <groupId>com.example</groupId>
                   <artifactId>example-parent</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
                   <modelVersion>4.0</modelVersion>
                   <build>
                       <plugins>
