@@ -470,6 +470,30 @@ class PnpmReleaseTest {
           .hasMessageContaining("Invalid comparator: >=x.y");
     }
 
+    // the nodeVersion getConfig reads from a root manifest whose devEngines.runtime is node at version with onFail
+    private static @Nullable Object nodeVersion(String workspace, String version, String onFail, String release) {
+        return options(workspace, null, obj("{'devEngines':{'runtime':{'name':'node','version':'" + version +
+                                            "','onFail':'" + onFail + "'}}}"), Collections.emptyMap(), release)
+          .getNodeVersion();
+    }
+
+    /**
+     * config/reader index.ts getNodeVersionFromEnginesRuntime (11.28.0, pnpm/pnpm#15256): a runtime's range gives
+     * nodeVersion, its lower bound, only where it is downloaded, runtimeOnFail applied first, and an exact version
+     * otherwise; before, the lower bound of any range.
+     */
+    @Test
+    void takesTheNodeVersionOfARangeOnlyWhereItIsDownloadedFrom11280() {
+        assertThat(nodeVersion("", ">=18", "warn", "11.28.0")).isNull();
+        assertThat(nodeVersion("", ">=18", "warn", "11.27.1")).isEqualTo("18.0.0");
+        assertThat(nodeVersion("runtimeOnFail: download\n", ">=18", "warn", "11.28.0")).isEqualTo("18.0.0");
+        assertThat(nodeVersion("runtimeOnFail: warn\n", ">=18", "download", "11.28.0")).isNull();
+        assertThat(nodeVersion("", ">=18", "download", "11.28.0")).isEqualTo("18.0.0");
+        assertThat(nodeVersion("", " 18.1.0 ", "warn", "11.28.0")).isEqualTo("18.1.0");
+        assertThat(options("", null, obj("{'devEngines':{'runtime':{'name':'node','version':'18.1.0'}}}"),
+          Collections.emptyMap(), "11.28.0").isNodeVersionFromEnginesRuntime()).isTrue();
+    }
+
     /**
      * config/reader loadNpmrcFiles.ts (11.4.0): an .npmrc's unscoped credentials are pinned to its registry, where a
      * credential scoped there already wins; before, the unscoped ones are checked as the default registry's.
@@ -826,6 +850,22 @@ class PnpmReleaseTest {
           .containsEntry("@org", "https://.test/");
         assertThat(options("", npmrc, null, Collections.emptyMap(), "11.1.2").getRegistries())
           .containsEntry("@org", "https://${unset}.test/");
+    }
+
+    /**
+     * config/reader loadNpmrcFiles.ts substituteEnv (11.28.0, pnpm/pnpm#15565): the user .npmrc's {@code ${VAR?}} is
+     * VAR's value, or empty where VAR is unset; before, it names a variable {@code VAR?}, and is dropped.
+     */
+    @Test
+    void expandsAnOptionalNpmrcPlaceholderFrom11280() {
+        String userNpmrc = "@acme:registry=${ACME_REG?}\n@other:registry=https://${UNSET?}other.test/\n";
+        Map<String, String> env = Collections.singletonMap("ACME_REG", "http://localhost:4873/");
+        assertThat(PnpmOptions.load("", null, userNpmrc, null, env, release("11.28.0")).getRegistries())
+          .containsEntry("@acme", "http://localhost:4873/")
+          .containsEntry("@other", "https://other.test/");
+        assertThat(PnpmOptions.load("", null, userNpmrc, null, env, release("11.27.1")).getRegistries())
+          .doesNotContainEntry("@acme", "http://localhost:4873/")
+          .containsEntry("@other", "https://other.test/");
     }
 
     /**
@@ -1547,6 +1587,58 @@ class PnpmReleaseTest {
                                                    "not match the registry's published metadata (" + REGISTRY +
                                                    "foo/-/x-1.0.0.tgz)");
         assertThat(verifyTarball("11.5.1", "https://evil.example/foo-1.0.0.tgz").isOk()).isTrue();
+    }
+
+    // the verification of name 1.0.0 locked at lockedTarball, where @acme's registry is https://acme.example/ and each
+    // registry lists the version's tarball under its own URL
+    private static ResolutionVerifier.Result verifyScopeRegistryTarball(String release, String name,
+                                                                        String lockedTarball) {
+        RegistryMetadata eachRegistrysOwn = new RegistryMetadata() {
+            @Override
+            public @Nullable String packument(String registry, String packageName, boolean fullMetadata) {
+                return "{\"name\":\"" + packageName + "\",\"dist-tags\":{\"latest\":\"1.0.0\"},\"versions\":{" +
+                       "\"1.0.0\":{\"name\":\"" + packageName + "\",\"version\":\"1.0.0\",\"dist\":{" +
+                       "\"integrity\":\"sha512-x\",\"tarball\":\"" + registry + packageName + "/-/x-1.0.0.tgz\"}}}}";
+            }
+
+            @Override
+            public @Nullable String attestations(String registry, String packageName, String version) {
+                return null;
+            }
+
+            @Override
+            public @Nullable String document(String url) {
+                return null;
+            }
+        };
+        Map<String, String> registries = new LinkedHashMap<>();
+        registries.put("default", REGISTRY);
+        registries.put("@acme", "https://acme.example/");
+        registries.put("@own", "https://own.example/");
+        NpmResolutionVerifier verifier = NpmResolutionVerifier.createNpmResolutionVerifier(
+          NpmResolutionVerifier.Options.builder()
+            .minimumReleaseAge(0.0)
+            .registries(registries)
+            .fetch(eachRegistrysOwn)
+            .now(NOW)
+            .release(release(release))
+            .build());
+        assertThat(verifier).isNotNull();
+        return verifier.verify(obj("{'integrity':'sha512-x','tarball':'" + lockedTarball + "'}"), name, "1.0.0", null);
+    }
+
+    /**
+     * resolving/npm-resolver createNpmResolutionVerifier.ts pickRegistryForVersion (11.28.0, pnpm/pnpm#15579): a
+     * locked tarball URL is matched against the scope registries too, a scoped package's own alone; before, against
+     * the named registries, else the package's registry.
+     */
+    @Test
+    void matchesALockedTarballAgainstTheScopeRegistriesFrom11280() {
+        String onAcme = "https://acme.example/foo/-/x-1.0.0.tgz";
+        assertThat(verifyScopeRegistryTarball("11.28.0", "foo", onAcme).isOk()).isTrue();
+        assertThat(verifyScopeRegistryTarball("11.27.1", "foo", onAcme).getCode()).isEqualTo("TARBALL_URL_MISMATCH");
+        assertThat(verifyScopeRegistryTarball("11.28.0", "@own/lib", "https://acme.example/@own/lib/-/x-1.0.0.tgz")
+          .getCode()).isEqualTo("TARBALL_URL_MISMATCH");
     }
 
     /**
@@ -3411,5 +3503,106 @@ class PnpmReleaseTest {
     void dropsOnlyTheRuntimesTheEnginesFieldNamesFrom11151() {
         assertThat(json(ignoringRuntimes("11.15.1"))).isEqualTo("{'bun':'runtime:1.2.0','foo':'1.0.0'}");
         assertThat(json(ignoringRuntimes("11.15.0"))).isEqualTo("{'foo':'1.0.0'}");
+    }
+
+    // a Node.js mirror serving the documents whose URLs end with the given keys, and no registry
+    private static RegistryMetadata nodeMirror(String... urlSuffixesAndDocuments) {
+        return new RegistryMetadata() {
+            @Override
+            public @Nullable String packument(String registry, String name, boolean fullMetadata) {
+                return null;
+            }
+
+            @Override
+            public @Nullable String attestations(String registry, String name, String version) {
+                return null;
+            }
+
+            @Override
+            public @Nullable String document(String url) {
+                for (int i = 0; i < urlSuffixesAndDocuments.length; i += 2) {
+                    if (url.endsWith(urlSuffixesAndDocuments[i])) {
+                        return urlSuffixesAndDocuments[i + 1];
+                    }
+                }
+                return null;
+            }
+        };
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> nodeVariants(RegistryMetadata mirror, String version, String release) {
+        ResolveDependencies.WantedDependency node = new ResolveDependencies.WantedDependency("node",
+          "runtime:rc/" + version, false, false);
+        NpmResolver.ResolveResult resolved = NodeRuntimeResolver.resolveNodeRuntime(mirror, node, null, null,
+          Collections.singletonMap("rc", "https://mirror.test/rc/"), "linux", release(release));
+        assertThat(resolved).isNotNull();
+        return (List<Object>) resolved.resolution.get("variants");
+    }
+
+    /**
+     * engine/runtime/node-resolver src/index.ts and normalizeArch.ts (11.28.0, pnpm/pnpm#15386): a win32 x64 asset
+     * of a Node.js below 20 also targets win32 arm64, a darwin x64 one below 16 darwin arm64, and a win32 arm64 asset
+     * below 20 is fetched as the x64 one; before, each asset targets its own platform and cpu alone.
+     */
+    @Test
+    void targetsArm64WithAnOlderX64NodeAssetFrom11280() {
+        RegistryMetadata node18 = nodeMirror("/rc/index.json", "[{\"version\":\"v18.20.0\",\"lts\":false}]",
+          "/rc/v18.20.0/SHASUMS256.txt", "c3  node-v18.20.0-win-x64.zip\nd4  node-v18.20.0-win-arm64.zip\n");
+        assertThat(json(nodeVariants(node18, "18.20.0", "11.28.0"))).isEqualTo(
+          "[{'targets':[{'os':'win32','cpu':'x64'},{'os':'win32','cpu':'arm64'}],'resolution':{'type':'binary'," +
+          "'archive':'zip','bin':{'node':'node.exe'},'integrity':'sha256-ww==','url':" +
+          "'https://mirror.test/rc/v18.20.0/node-v18.20.0-win-x64.zip','prefix':'node-v18.20.0-win-x64'}}," +
+          "{'targets':[{'os':'win32','cpu':'arm64'}],'resolution':{'type':'binary','archive':'zip'," +
+          "'bin':{'node':'node.exe'},'integrity':'sha256-1A==','url':" +
+          "'https://mirror.test/rc/v18.20.0/node-v18.20.0-win-x64.zip','prefix':'node-v18.20.0-win-x64'}}]");
+        assertThat(json(nodeVariants(node18, "18.20.0", "11.27.1"))).isEqualTo(
+          "[{'targets':[{'os':'win32','cpu':'x64'}],'resolution':{'type':'binary','archive':'zip'," +
+          "'bin':{'node':'node.exe'},'integrity':'sha256-ww==','url':" +
+          "'https://mirror.test/rc/v18.20.0/node-v18.20.0-win-x64.zip','prefix':'node-v18.20.0-win-x64'}}," +
+          "{'targets':[{'os':'win32','cpu':'arm64'}],'resolution':{'type':'binary','archive':'zip'," +
+          "'bin':{'node':'node.exe'},'integrity':'sha256-1A==','url':" +
+          "'https://mirror.test/rc/v18.20.0/node-v18.20.0-win-arm64.zip','prefix':'node-v18.20.0-win-arm64'}}]");
+
+        RegistryMetadata node14 = nodeMirror("/rc/index.json", "[{\"version\":\"v14.21.3\",\"lts\":false}]",
+          "/rc/v14.21.3/SHASUMS256.txt", "c3  node-v14.21.3-darwin-x64.tar.gz\n");
+        assertThat(json(nodeVariants(node14, "14.21.3", "11.28.0"))).startsWith(
+          "[{'targets':[{'os':'darwin','cpu':'x64'},{'os':'darwin','cpu':'arm64'}],");
+        assertThat(json(nodeVariants(node14, "14.21.3", "11.27.1"))).startsWith(
+          "[{'targets':[{'os':'darwin','cpu':'x64'}],");
+
+        RegistryMetadata node22 = nodeMirror("/rc/index.json", "[{\"version\":\"v22.11.0\",\"lts\":false}]",
+          "/rc/v22.11.0/SHASUMS256.txt", "c3  node-v22.11.0-win-x64.zip\n");
+        assertThat(json(nodeVariants(node22, "22.11.0", "11.28.0"))).startsWith(
+          "[{'targets':[{'os':'win32','cpu':'x64'}],");
+    }
+
+    /**
+     * engine/runtime/node-resolver src/index.ts (11.27.1, pnpm/pnpm#14854): only a 404 from unofficial-builds leaves
+     * a release's musl assets out, which status the inputs do not hold; before, any failure leaves them out.
+     */
+    @Test
+    void leavesOutMuslAssetsOnlyOnA404From11271() {
+        RegistryMetadata noMusl = nodeMirror("/release/index.json", "[{\"version\":\"v22.0.0\",\"lts\":false}]",
+          "//nodejs.org/download/release/v22.0.0/SHASUMS256.txt", "aa  node-v22.0.0-linux-x64.tar.gz\n");
+        RegistryMetadata musl = nodeMirror("/release/index.json", "[{\"version\":\"v22.0.0\",\"lts\":false}]",
+          "unofficial-builds.nodejs.org/download/release/v22.0.0/SHASUMS256.txt",
+          "bb  node-v22.0.0-linux-x64-musl.tar.gz\n",
+          "//nodejs.org/download/release/v22.0.0/SHASUMS256.txt", "aa  node-v22.0.0-linux-x64.tar.gz\n");
+        ResolveDependencies.WantedDependency node = new ResolveDependencies.WantedDependency("node",
+          "runtime:22.0.0", false, false);
+
+        assertThatThrownBy(() -> NodeRuntimeResolver.resolveNodeRuntime(noMusl, node, null, null, null, "linux",
+          release("11.27.1")))
+          .isInstanceOf(CannotKnow.class)
+          .hasMessageContaining("unofficial-builds.nodejs.org/download/release/v22.0.0/SHASUMS256.txt");
+        NpmResolver.ResolveResult without = NodeRuntimeResolver.resolveNodeRuntime(noMusl, node, null, null, null,
+          "linux", release("11.27.0"));
+        assertThat(without).isNotNull();
+        assertThat((List<?>) without.resolution.get("variants")).hasSize(1);
+        NpmResolver.ResolveResult with = NodeRuntimeResolver.resolveNodeRuntime(musl, node, null, null, null,
+          "linux", release("11.27.1"));
+        assertThat(with).isNotNull();
+        assertThat((List<?>) with.resolution.get("variants")).hasSize(2);
     }
 }

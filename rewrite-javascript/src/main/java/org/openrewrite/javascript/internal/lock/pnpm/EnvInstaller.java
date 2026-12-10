@@ -307,6 +307,9 @@ final class EnvInstaller {
             return false;
         }
         Map<String, @Nullable Object> pmDeps = envLockfile.packageManagerDependencies();
+        if (pmDeps != null && release.resolvesAnEnvDocumentByTheRecordsOfEachEntry()) {
+            return isResolvedByTheRecordsOfEachEntry(envLockfile, pmDeps, pnpmVersion, specifier);
+        }
         if (pmDeps == null || !pnpmVersion.equals(lockedVersion(pmDeps, "pnpm")) ||
             !pnpmVersion.equals(lockedVersion(pmDeps, "@pnpm/exe")) ||
             Js.keys(pmDeps).size() != 2 && release.resolvesAnEnvDocumentWithOtherPackageManagerEntries()) {
@@ -315,6 +318,42 @@ final class EnvInstaller {
         return specifier == null || specifier.equals(locked(pmDeps, "pnpm", "specifier")) &&
                                     specifier.equals(locked(pmDeps, "@pnpm/exe", "specifier")) ||
                !release.recordsThePinAsTheEnvDocumentsSpecifier();
+    }
+
+    // isPackageManagerResolved of 11.28.0
+    private static boolean isResolvedByTheRecordsOfEachEntry(EnvLockfile envLockfile,
+                                                            Map<String, @Nullable Object> pmDeps, String pnpmVersion,
+                                                            @Nullable String specifier) {
+        for (String name : new String[]{"pnpm", "@pnpm/exe"}) {
+            Object dep = pmDeps.get(name);
+            if (dep == null || dep == Js.UNDEFINED) {
+                return false;
+            }
+        }
+        for (String name : Js.keys(pmDeps)) {
+            Object dep = pmDeps.get(name);
+            if (dep == null || dep == Js.UNDEFINED) {
+                throw new JsError(JsError.TYPE_ERROR, "Cannot read properties of " + Js.string(dep) +
+                                                      " (reading 'version')");
+            }
+            Object version = locked(pmDeps, name, "version");
+            if (!pnpmVersion.equals(version) || specifier != null && !specifier.equals(locked(pmDeps, name,
+                    "specifier")) || !isRecordedForInstall(envLockfile, name, pnpmVersion)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // isRecordedForInstall: the lock carries the records the bootstrap installs name@version from
+    private static boolean isRecordedForInstall(EnvLockfile envLockfile, String name, String version) {
+        String depPath = DepPath.refToRelative(version, name);
+        if (depPath == null) {
+            return false;
+        }
+        Object pkg = envLockfile.packages().get(DepPath.removeSuffix(depPath));
+        Object snapshot = envLockfile.snapshots().get(depPath);
+        return pkg != null && pkg != Js.UNDEFINED && snapshot != null && snapshot != Js.UNDEFINED;
     }
 
     static @Nullable Object lockedVersion(@Nullable Map<String, @Nullable Object> dependencies, String name) {

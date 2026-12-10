@@ -931,6 +931,15 @@ public final class PnpmRelease {
     }
 
     /**
+     * {@code nodeVersion} comes from a node runtime's range only where it is downloaded ({@code onFail: download},
+     * runtimeOnFail applied first), its lower bound; otherwise from an exact version, a range leaving the host's
+     * Node.js (pnpm/pnpm#15256), from 11.28.0; before, from the lower bound of any range.
+     */
+    boolean takesTheNodeVersionOfARangeOnlyWhereItIsDownloaded() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
      * pnpm-workspace.yaml's {@code update} and {@code audit} settings are objects, read into updateConfig, auditConfig
      * and auditLevel ({@code ERR_PNPM_INVALID_SETTING} otherwise), and {@code update} no longer sets the install's
      * update, from 11.16.0; before, both are read as they are.
@@ -1084,6 +1093,14 @@ public final class PnpmRelease {
     }
 
     /**
+     * An .npmrc's {@code ${VAR?}} is VAR's value, or empty where VAR is unset (pnpm/pnpm#15565), from 11.28.0;
+     * before, it names a variable {@code VAR?}, which no environment sets.
+     */
+    boolean expandsAnOptionalNpmrcPlaceholder() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
      * The environment's {@code npm_config_//…} and {@code pnpm_config_//…} variables set their {@code //…} key (a
      * registry's credentials, certificates) after the project's .npmrc, the pnpm one winning, from 11.6.0; before,
      * they set nothing.
@@ -1109,6 +1126,15 @@ public final class PnpmRelease {
      */
     boolean readsTheAuthSetting() {
         return atLeast(11, 10, 0);
+    }
+
+    /**
+     * Of pnpm_config__auth's {@code @} entries, one for a registry a config file routes a scope to is no default, and
+     * among several left the default a config file declares wins, else the last ({@code resolveJsonAuthRegistries},
+     * pnpm/pnpm#15579), from 11.28.0; before, the last {@code @} entry is the default.
+     */
+    boolean keepsTheDeclaredDefaultOverAuthEntriesOfScopeRegistries() {
+        return atLeast(11, 28, 0);
     }
 
     // @pnpm/store.connection-manager src/createNewStoreController.ts, @pnpm/store.index (ReadOnlyStoreIndex)
@@ -1231,6 +1257,15 @@ public final class PnpmRelease {
      */
     boolean resolvesAnEnvDocumentWithOtherPackageManagerEntries() {
         return atLeast(11, 20, 0);
+    }
+
+    /**
+     * The env document holds the release where it has pnpm and @pnpm/exe and every entry, another one too, pins the
+     * release and has its packages and snapshots records (pnpm/pnpm#14958), from 11.28.0; before, pnpm and
+     * @pnpm/exe pin it, records or not.
+     */
+    boolean resolvesAnEnvDocumentByTheRecordsOfEachEntry() {
+        return atLeast(11, 28, 0);
     }
 
     /**
@@ -1431,6 +1466,34 @@ public final class PnpmRelease {
      */
     boolean trimsRuntimeVersions() {
         return atLeast(11, 9, 0);
+    }
+
+    /**
+     * Only a 404 from unofficial-builds.nodejs.org leaves the musl assets out, any other answer failing the resolve
+     * (pnpm/pnpm#14854), from 11.27.1; before, any failure to read them leaves them out.
+     */
+    boolean leavesOutMuslAssetsOnlyOnA404() {
+        return atLeast(11, 27, 1);
+    }
+
+    /**
+     * An x64 asset also targets arm64 where that Node.js has no arm64 build, darwin below 16 and win32 below 20, and
+     * a win32 arm64 asset below 20 is fetched as the x64 one (pnpm/pnpm#15386), from 11.28.0; before, each asset
+     * targets its own platform and cpu, and only a darwin arm64 one below 16 is fetched as x64.
+     */
+    boolean targetsArm64WithAnOlderX64NodeAsset() {
+        return atLeast(11, 28, 0);
+    }
+
+    // @pnpm/installing.deps-resolver src/resolveDependencyTree.ts (resolveRootRuntimeNodeVersion)
+
+    /**
+     * Where {@code nodeVersion} is not configured, or comes from engines.runtime, each package's engines are checked
+     * against the Node.js the root project's {@code node} runtime dependency resolves to, its locked version where
+     * its specifier is unchanged (pnpm/pnpm#15612), from 11.28.0; before, against {@code nodeVersion}.
+     */
+    boolean checksEnginesAgainstTheRootRuntime() {
+        return atLeast(11, 28, 0);
     }
 
     // @pnpm/pkg-manifest.utils src/convertEnginesRuntimeToDependencies.ts
@@ -1852,6 +1915,15 @@ public final class PnpmRelease {
      */
     boolean bindsALockedTarballUrlToTheRegistry() {
         return atLeast(11, 5, 2);
+    }
+
+    /**
+     * A locked tarball URL is matched, longest first, against the scope registries beside the named ones, a scoped
+     * package's own scope registry alone where it has one (pnpm/pnpm#15579), from 11.28.0; before, against the named
+     * registries, else the package's registry.
+     */
+    boolean matchesALockedTarballAgainstTheScopeRegistries() {
+        return atLeast(11, 28, 0);
     }
 
     /**
