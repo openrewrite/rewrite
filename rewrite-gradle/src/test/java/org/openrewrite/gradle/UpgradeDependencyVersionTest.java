@@ -3307,7 +3307,11 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @ParameterizedTest
     @ValueSource(strings = {
       "$springCloudVersion",
-      "${springCloudVersion}"
+      "${springCloudVersion}",
+      "${property(\"springCloudVersion\")}",
+      "${project.property(\"springCloudVersion\")}",
+      "${findProperty(\"springCloudVersion\")}",
+      "${project.findProperty(\"springCloudVersion\")}"
     })
     void upgradesSpringDependencyManagementPluginMavenBomVersionPropertyWithKotlinDSL(String versionRef) {
         rewriteRun(
@@ -3337,6 +3341,33 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               springCloudVersion=2023.0.6
               """,
             spec -> spec.path("gradle.properties")
+          )
+        );
+    }
+
+    @Test
+    void doesNotChangeVariableNamedLikeFieldOfSpringDependencyManagementPluginMavenBomWithKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.cloud", "spring-cloud-dependencies", "2023.0.x", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              object Versions {
+                  const val springCloud = "2021.0.8"
+              }
+              val springCloud = "2021.0.8"
+
+              dependencyManagement {
+                  imports {
+                      mavenBom("org.springframework.cloud:spring-cloud-dependencies:${Versions.springCloud}")
+                  }
+              }
+              """
           )
         );
     }
@@ -3611,6 +3642,45 @@ class UpgradeDependencyVersionTest implements RewriteTest {
                   }
               }
               """.formatted(declaration.formatted("4.1.141.Final"))
+          )
+        );
+    }
+
+    @Test
+    void upgradesExtraPropertyReferencedByPropertyCallOfSpringDependencyManagementEntryWithKotlinDSL() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-codec-http", "4.1.141.Final", null)),
+          buildGradleKts(
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              extra["nettyVersion"] = "4.1.136.Final"
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:${property("nettyVersion")}")
+                  }
+              }
+              """,
+            """
+              plugins {
+                  java
+                  id("io.spring.dependency-management") version "1.1.7"
+              }
+              repositories { mavenCentral() }
+
+              extra["nettyVersion"] = "4.1.141.Final"
+
+              dependencyManagement {
+                  dependencies {
+                      dependency("io.netty:netty-codec-http:${property("nettyVersion")}")
+                  }
+              }
+              """
           )
         );
     }
