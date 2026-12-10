@@ -2380,6 +2380,73 @@ describe("maybeRebind", () => {
         expect(named).toEqual(["other"]);
     }, 30000);
 
+    test("a whole-module move carries the constructor of the class the module exports", async () => {
+        const spec = new RecipeSpec();
+        spec.recipe = fromVisitor(new class extends JavaScriptVisitor<any> {
+            override async visitJsCompilationUnit(cu: JS.CompilationUnit, p: any): Promise<J | undefined> {
+                maybeRebind(this, {from: {module: "pkg"}, to: {module: "other"}});
+                return super.visitJsCompilationUnit(cu, p);
+            }
+        });
+        const after = `import ev from 'other';\n\nconst e = new ev(1);\n`;
+        let rebound: string[] = [];
+        let parsed: string[] = [];
+        await withDir(async (repo) => {
+            for (const name of ["pkg", "other"]) {
+                installPackage(repo.path, name, {
+                    "package.json": `{"name": "${name}", "version": "1.0.0", "types": "index.d.ts"}`,
+                    "index.d.ts": `export default class K { constructor(n: number); }`
+                });
+            }
+            await spec.rewriteRun(npm(repo.path, {
+                ...typescript(`import ev from 'pkg';\n\nconst e = new ev(1);\n`, after),
+                afterRecipe: async (cu: JS.CompilationUnit) => {
+                    rebound = await attributionOf(cu);
+                }
+            } as any, packageJson(`{"name":"t"}`)));
+            await new RecipeSpec().rewriteRun(npm(repo.path, {
+                ...typescript(after),
+                afterRecipe: async (cu: JS.CompilationUnit) => {
+                    parsed = await attributionOf(cu);
+                }
+            } as any, packageJson(`{"name":"t"}`)));
+        }, {unsafeCleanup: true});
+        expect(rebound).toEqual(parsed);
+        expect(rebound).toContain("new other.K{name=<constructor>,return=other.K,parameters=[double]}");
+    }, 30000);
+
+    test("a whole-module move leaves the package's class names alone while another module of the package stays bound", async () => {
+        const spec = new RecipeSpec();
+        spec.recipe = fromVisitor(new class extends JavaScriptVisitor<any> {
+            override async visitJsCompilationUnit(cu: JS.CompilationUnit, p: any): Promise<J | undefined> {
+                maybeRebind(this, {from: {module: "pkg"}, to: {module: "other"}});
+                return super.visitJsCompilationUnit(cu, p);
+            }
+        });
+        let attribution: string[] = [];
+        await withDir(async (repo) => {
+            installPackage(repo.path, "pkg", {
+                "package.json": `{"name": "pkg", "version": "1.0.0", "types": "index.d.ts"}`,
+                "index.d.ts": `export default class K { constructor(n: number); }`,
+                "sub/index.d.ts": `export declare class S {}`
+            });
+            installPackage(repo.path, "other", {
+                "package.json": `{"name": "other", "version": "1.0.0", "types": "index.d.ts"}`,
+                "index.d.ts": `export default class K { constructor(n: number); }`
+            });
+            await spec.rewriteRun(npm(repo.path, {
+                ...typescript(
+                    `import ev from 'pkg';\nimport {S} from 'pkg/sub';\n\nnew ev(1);\nnew S();\n`,
+                    `import ev from 'other';\nimport {S} from 'pkg/sub';\n\nnew ev(1);\nnew S();\n`
+                ),
+                afterRecipe: async (cu: JS.CompilationUnit) => {
+                    attribution = await attributionOf(cu);
+                }
+            } as any, packageJson(`{"name":"t"}`)));
+        }, {unsafeCleanup: true});
+        expect(attribution).toContain("new pkg.S{name=<constructor>,return=pkg.S,parameters=[]}");
+    }, 30000);
+
     test("a constructed reference's attribution moves with the binding", async () => {
         const spec = new RecipeSpec();
         const constructors: (string | undefined)[] = [];

@@ -315,7 +315,8 @@ signature but not a class's members. So does a move that only renames spellings 
 where it renamed one. An AMD dependency swap rewrites no attribution. Names follow
 the type mapper. A class takes the name of its package (`@acme/common.HttpClient`), and so does
 its constructor, which the class declares. A function or constant is declared on the specifier
-(`@acme/common/http`). A sibling declared beside a moved member keeps the old name.
+(`@acme/common/http`). A sibling declared beside a moved member keeps the old name. A whole-module
+move to another package carries every class named after the old package, under its own name.
 
 The rewrite renames, it does not re-resolve. A moved member keeps its old declaration's parameter,
 return and member types under the new names, which is wrong where the target's API differs.
@@ -324,6 +325,8 @@ A name another binding in the file shares stays as it is:
 
 - a module object, on a whole-module move, while the file binds that module some other way too
 - a class name, while another subpath of the same package exports a class of that name
+- every class name of the package, on a whole-module move, while the file binds another module of
+  that package, or one whose name starts with the package's and a dot (`chart.js` beside `chart`)
 
 A type that reaches the moved name through another import follows the move too. Where the result
 differs from a fresh parse:

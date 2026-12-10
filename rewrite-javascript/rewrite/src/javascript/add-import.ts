@@ -3152,17 +3152,25 @@ function movedTypesIn(
     const requiresOfModule = requires.filter(d => sameModule(requiredModuleOfDeclaration(d)!, from.module));
     const fromPackage = packageOf(from.module);
     const member = declaredMember(from);
-    return new MovedTypes(from, to, {
-        module: ofModule.length + requiresOfModule.length > 1 || ofModule.some(imp => !isOnlyMember(imp)) ||
-            requiresOfModule.some(d => !isOnlyRequired(d)),
-        className: member !== undefined && imports.filter(imp => {
+    const boundModules = [
+        ...imports.flatMap(imp => importedModule(imp) ?? []),
+        ...requires.map(d => requiredModuleOfDeclaration(d)!)
+    ];
+    const className = member === undefined ?
+        boundModules.some(module => !sameModule(module, from.module) &&
+            (packageOf(module) === fromPackage || module.startsWith(`${fromPackage}.`))) :
+        imports.filter(imp => {
             const module = importedModule(imp);
             return module !== undefined && packageOf(module) === fromPackage &&
                 importBinds(imp, module, member) !== undefined;
         }).length + requires.filter(d => {
             const module = requiredModuleOfDeclaration(d)!;
             return packageOf(module) === fromPackage && requireBinds(d, module, member) !== undefined;
-        }).length > (bindingMoves ? 1 : 0)
+        }).length > (bindingMoves ? 1 : 0);
+    return new MovedTypes(from, to, {
+        module: ofModule.length + requiresOfModule.length > 1 || ofModule.some(imp => !isOnlyMember(imp)) ||
+            requiresOfModule.some(d => !isOnlyRequired(d)),
+        className
     });
 }
 
@@ -3187,6 +3195,7 @@ class MovedTypes extends TypeVisitor<undefined> {
     private readonly answered = new Map<Type, Type | undefined>();
     private readonly modules = new Map<Type, Type.FullyQualified>();
     private readonly classes: ReadonlyMap<string, string>;
+    private readonly movedPackage?: {from: string; to: string};
     private readonly fromMember?: string;
     private readonly toMember?: string;
     private readonly from: {module: string; member?: string};
@@ -3209,6 +3218,11 @@ class MovedTypes extends TypeVisitor<undefined> {
         this.toMember = declaredMember(to);
         if (this.fromMember === undefined) {
             this.classes = new Map(shared.module ? [] : [[from.module, qualifiedName(to)]]);
+            const fromPackage = packageOf(from.module);
+            const toPackage = packageOf(to.module);
+            if (!shared.module && !shared.className && fromPackage !== toPackage) {
+                this.movedPackage = {from: fromPackage, to: toPackage};
+            }
         } else {
             // A default export declares no member name, so the class keeps its own.
             const toClass = `${packageOf(to.module)}.${this.toMember ?? this.fromMember}`;
@@ -3249,8 +3263,15 @@ class MovedTypes extends TypeVisitor<undefined> {
             interfaces: aClass.interfaces && await mapAsync(aClass.interfaces, i => this.visit(i, p)),
             typeParameters: aClass.typeParameters && await mapAsync(aClass.typeParameters, t => this.visit(t, p))
         });
-        const moved = this.classes.get(visited.fullyQualifiedName);
+        const moved = this.classes.get(visited.fullyQualifiedName) ?? this.inMovedPackage(visited.fullyQualifiedName);
         return moved === undefined ? visited : {...visited, fullyQualifiedName: moved} as Type.Class;
+    }
+
+    private inMovedPackage(fullyQualifiedName: string): string | undefined {
+        const moved = this.movedPackage;
+        return moved && fullyQualifiedName.startsWith(`${moved.from}.`) ?
+            moved.to + fullyQualifiedName.substring(moved.from.length) :
+            undefined;
     }
 
     protected override async visitMethod(method: Type.Method, p: undefined): Promise<Type | undefined> {
