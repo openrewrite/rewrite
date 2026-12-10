@@ -126,38 +126,50 @@ public class EngineDependencyCollector implements Closeable {
         }
 
         List<MavenDownloadingException> directFailures = new ArrayList<>(hardFailures);
-        List<GroupArtifactVersion> toleratedTransitive = new ArrayList<>();
+        List<GroupArtifactVersion> tolerated = new ArrayList<>();
+        List<MavenDownloadingException> missingDirectPoms = new ArrayList<>();
         cc.getDescriptorFailures().forEach((gav, failure) -> {
             NodeInfo info = nodes.get(gav);
             int depth = info == null ? -1 : info.depth;
-            // Maven tolerates a missing/invalid descriptor during collect, but rewrite (matching the legacy downloader)
-            // fails a dependency whose POM 404s — a genuinely-unavailable artifact makes a real build fail. An INVALID
-            // descriptor of a pom that exists (e.g. an obsolete Maven-1 format) is tolerated at every depth, as Maven's
-            // IGNORE_INVALID policy and rewrite's lenient parser both do: the dependency resolves, contributing no
-            // transitives. A missing POM fails a direct (depth-1) dependency unconditionally; a transitive one only when
-            // it is a resolved-graph member (a1 §3.9) — a pom-typed entry, an optional dependency, or a conflict-loser
-            // (a superseded version legacy never downloads) is left tolerated.
-            boolean failsBuild = failure.isMissing() && (depth == 1 ||
+            // Like Maven, a dependency whose POM every repository reports not found, or whose POM is invalid, stays in
+            // the graph without transitive dependencies; CacheBridge has reported each such POM to the resolution
+            // listener. A POM that could not be fetched for another reason, such as a server error or a refused
+            // credential, fails the build as in Maven: for a direct dependency, or for a transitive one that is a
+            // resolved-graph member rather than a pom-typed entry, an optional dependency or a conflict loser.
+            boolean notFound = failure.isMissing() && notFoundEverywhere(failure);
+            boolean failsBuild = failure.isMissing() && !notFound && (depth == 1 ||
                     (depth >= 2 && info != null && info.jarLike && !info.optional && info.winner));
+            // Attribute the failure to its direct (depth-1) ancestor so the mapper fails only the scopes that ancestor
+            // participates in; a direct failure is its own root. The message embeds the GAV as MavenPomDownloader's
+            // does ("Unable to download POM: <gav>."), so coordinate-grepping consumers keep working.
+            GroupArtifactVersion root0 = info != null && info.directAncestor != null ? info.directAncestor : gav;
+            MavenDownloadingException ex = new MavenDownloadingException(
+                    "Unable to download POM: " + gav + ".", null, gav).setRoot(root0);
+            if (!failure.getRepositoryResponses().isEmpty()) {
+                ex.setRepositoryResponses(failure.getRepositoryResponses());
+            }
             if (failsBuild) {
-                // Attribute the failure to its direct (depth-1) ancestor so the mapper fails only the scopes that
-                // ancestor participates in; a direct failure is its own root. The message embeds the GAV to mirror
-                // MavenPomDownloader's ("Unable to download POM: <gav>.") so coordinate-grepping consumers keep working.
-                GroupArtifactVersion root0 = info != null && info.directAncestor != null ? info.directAncestor : gav;
-                String message = "Unable to download POM: " + gav + ".";
-                MavenDownloadingException ex =
-                        new MavenDownloadingException(message, null, gav).setRoot(root0);
-                if (!failure.getRepositoryResponses().isEmpty()) {
-                    ex.setRepositoryResponses(failure.getRepositoryResponses());
-                }
                 directFailures.add(ex);
             } else {
-                toleratedTransitive.add(gav);
+                tolerated.add(gav);
+                if (notFound && depth == 1) {
+                    missingDirectPoms.add(ex);
+                }
             }
         });
 
         return new EngineCollectOutcome(root, cc.getServedBy(), cc.getDeclaredDependencies(), cycles, directFailures,
-                toleratedTransitive, cc.getDescriptorReads().get());
+                tolerated, missingDirectPoms, cc.getDescriptorReads().get());
+    }
+
+    // Every repository answered that it does not have the POM, as opposed to failing to answer
+    private static boolean notFoundEverywhere(CollectContext.DescriptorFailure failure) {
+        for (String response : failure.getRepositoryResponses().values()) {
+            if (!response.startsWith("not found")) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private CollectRequest collectRequest(RepositorySystemSession session, Model model,

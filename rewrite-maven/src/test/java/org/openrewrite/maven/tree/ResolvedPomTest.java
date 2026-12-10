@@ -27,7 +27,6 @@ import org.openrewrite.ParseExceptionResult;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.test.RewriteTest;
-import org.openrewrite.test.TypeValidation;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -489,13 +488,8 @@ class ResolvedPomTest implements RewriteTest {
                 }
             });
             rewriteRun(
-              spec -> spec.executionContext(ctx)
-                .typeValidationOptions(TypeValidation.builder().dependencyModel(false).build()),
-              pomXml(POM_WITH_DEPENDENCY,
-                spec -> spec.afterRecipe(doc ->
-                  assertThat(doc.getMarkers().findFirst(ParseExceptionResult.class))
-                    .hasValueSatisfying(per -> assertThat(per.getMessage())
-                      .contains("Unable to download POM: com.some:some-artifact:1"))))
+              spec -> spec.executionContext(ctx),
+              pomXml(POM_WITH_DEPENDENCY)
             );
             assertThat(downloadErrorArgs).hasSize(1);
         }
@@ -520,13 +514,8 @@ class ResolvedPomTest implements RewriteTest {
                 }
             });
             rewriteRun(
-              spec -> spec.executionContext(ctx)
-                .typeValidationOptions(TypeValidation.builder().dependencyModel(false).build()),
-              pomXml(POM_WITH_DEPENDENCY,
-                spec -> spec.afterRecipe(doc ->
-                  assertThat(doc.getMarkers().findFirst(ParseExceptionResult.class))
-                    .hasValueSatisfying(per -> assertThat(per.getMessage())
-                      .contains("Unable to download POM: com.some:some-artifact:1"))))
+              spec -> spec.executionContext(ctx),
+              pomXml(POM_WITH_DEPENDENCY)
             );
             assertThat(downloadErrorArgs).hasSize(1);
         }

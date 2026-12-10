@@ -89,14 +89,15 @@ class HttpSenderTransporter extends AbstractTransporter {
     /**
      * The one method driving all of Maven's negative caching. A deterministic 4xx (client error unlikely to change:
      * everything except 408/425/429) means the resource is authoritatively absent, so {@code ERROR_NOT_FOUND}; anything
-     * else (5xx, timeouts, the transient 4xx, connection failures) is a transfer error, so {@code ERROR_OTHER}. Mirrors
-     * {@code HttpSenderResponseException.isClientSideException()}.
+     * else (5xx, timeouts, the transient 4xx, connection failures) is a transfer error, so {@code ERROR_OTHER}. A
+     * refused credential (401&ndash;403) says nothing about whether the resource exists, so it is a transfer error too.
      */
     @Override
     public int classify(Throwable error) {
         for (Throwable t = error; t != null; t = t.getCause()) {
             if (t instanceof HttpResponseException) {
-                return isDeterministicClientError(((HttpResponseException) t).statusCode) ? ERROR_NOT_FOUND : ERROR_OTHER;
+                int code = ((HttpResponseException) t).statusCode;
+                return isDeterministicClientError(code) && !isAccessDenied(code) ? ERROR_NOT_FOUND : ERROR_OTHER;
             }
         }
         return ERROR_OTHER;

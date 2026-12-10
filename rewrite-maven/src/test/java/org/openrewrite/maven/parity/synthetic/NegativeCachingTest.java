@@ -60,9 +60,9 @@ class NegativeCachingTest {
             String pom = rootPom(dependencies(G + ":missing:1.0"));
 
             SyntheticHarness.Resolution first = new SyntheticHarness.Session(customize).resolve(pom);
-            // Partial-failure contract: the marker survives with resolvable scopes; the failure is surfaced as an error
+            // Like Maven, the dependency whose POM is missing stays in the graph without transitive dependencies
             assertThat(first.failed()).isFalse();
-            assertThat(first.errored()).isTrue();
+            assertThat(first.errored()).isFalse();
             // One pom GET for the whole resolution: the engine reads the descriptor once and the
             // deterministic 404 is negatively cached; no pom-less-jar HEAD probe on the engine path
             if (!SyntheticHarness.shadowMode()) {
@@ -73,7 +73,7 @@ class NegativeCachingTest {
             assertThat(second.failed()).isFalse();
             if (!SyntheticHarness.shadowMode()) {
                 assertThat(repo.requests()).hasSize(1); // zero new requests
-                assertThat(second.errors()).hasSize(1); // the cached failure is still surfaced
+                assertThat(second.errors()).isEmpty();
             }
         }
     }

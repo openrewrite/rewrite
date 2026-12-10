@@ -35,10 +35,10 @@ import java.util.Map;
  * the dependency cycles Maven recorded and tolerated ({@code CollectResult.getCycles()}), and the per-node failures the
  * collector surfaces.
  * <p>
- * {@code directFailures} are the direct (depth-1) dependencies whose descriptor Maven's policy tolerated but rewrite
- * fails on — already shaped as {@link MavenDownloadingException} with root-GA attribution, for the mapper to aggregate.
- * {@code toleratedTransitiveFailures} are the transitive descriptors Maven tolerated and rewrite tolerates too, exposed
- * so the mapper can emit warn events without failing the resolution.
+ * {@code directFailures} are the failures that fail the resolution, such as a collect Maven itself gave up on, already
+ * shaped as {@link MavenDownloadingException} with root-GA attribution for the mapper to aggregate.
+ * {@code toleratedFailures} are the dependencies whose POM was missing or invalid, which, as in Maven, stay in the graph
+ * without transitive dependencies.
  */
 @Value
 public class EngineCollectOutcome {
@@ -55,7 +55,10 @@ public class EngineCollectOutcome {
 
     List<MavenDownloadingException> directFailures;
 
-    List<GroupArtifactVersion> toleratedTransitiveFailures;
+    List<GroupArtifactVersion> toleratedFailures;
+
+    /** The direct dependencies among {@code toleratedFailures} whose own POM no repository had. */
+    List<MavenDownloadingException> missingDirectPoms;
 
     /** Effective-model builds this collect performed (0 on a warm re-collect served entirely from the DataPool). */
     int descriptorReads;

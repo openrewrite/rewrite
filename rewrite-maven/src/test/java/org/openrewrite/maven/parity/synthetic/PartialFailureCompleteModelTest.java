@@ -15,6 +15,7 @@
  */
 package org.openrewrite.maven.parity.synthetic;
 
+import okhttp3.mockwebserver.MockResponse;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.tree.MavenResolutionResult;
@@ -34,7 +35,9 @@ class PartialFailureCompleteModelTest {
         try (MockMavenRepo repo = new MockMavenRepo()) {
             repo.serve(MockMavenRepo.pomPath("org.parity", "a", "1.0", "1.0"),
               MockMavenRepo.pomXml("org.parity", "a", "1.0"));
-            // org.parity:missing is never served: pom GET and jar HEAD both 404
+            // org.parity:down answers with a server error, so its POM is unavailable rather than missing
+            repo.serve(MockMavenRepo.pomPath("org.parity", "down", "1.0", "1.0"),
+              request -> new MockResponse().setResponseCode(500));
 
             SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
               SyntheticHarness.rootPom(
@@ -42,7 +45,7 @@ class PartialFailureCompleteModelTest {
                 """
                 <dependencies>
                     <dependency><groupId>org.parity</groupId><artifactId>a</artifactId><version>1.0</version></dependency>
-                    <dependency><groupId>org.parity</groupId><artifactId>missing</artifactId><version>1.0</version><scope>test</scope></dependency>
+                    <dependency><groupId>org.parity</groupId><artifactId>down</artifactId><version>1.0</version><scope>test</scope></dependency>
                 </dependencies>
                 """),
               ctx -> {
@@ -55,17 +58,19 @@ class PartialFailureCompleteModelTest {
             assertThat(marker.getDependencies()).doesNotContainKey(Scope.Test);
             assertThat(resolution.errors())
               .anySatisfy(t -> assertThat(t).isInstanceOf(MavenDownloadingException.class)
-                .hasMessageContaining("org.parity:missing:1.0"));
+                .hasMessageContaining("org.parity:down:1.0"));
         }
     }
 
     @Test
     void allScopesFailingStillKeepsTheMarker() {
         try (MockMavenRepo repo = new MockMavenRepo()) {
+            repo.serve(MockMavenRepo.pomPath("org.parity", "down", "1.0", "1.0"),
+              request -> new MockResponse().setResponseCode(500));
             SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
               SyntheticHarness.rootPom(
                 SyntheticHarness.repositories("mock=" + repo.url()) +
-                SyntheticHarness.dependencies("org.parity:missing:1.0")),
+                SyntheticHarness.dependencies("org.parity:down:1.0")),
               ctx -> {
               });
 

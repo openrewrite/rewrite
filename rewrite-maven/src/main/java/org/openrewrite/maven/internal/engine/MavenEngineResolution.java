@@ -413,6 +413,7 @@ public final class MavenEngineResolution {
         if (EngineProfiler.ENABLED) {
             EngineProfiler.collectNanos.addAndGet(System.nanoTime() - tCollect);
         }
+        MissingDependencyPoms.record(ctx, requested.getSourcePath(), outcome.getMissingDirectPoms());
         DependencyGraphMapper mapper = new DependencyGraphMapper(MavenExecutionContextView.view(ctx).getPomCache());
         long tProject = EngineProfiler.ENABLED ? System.nanoTime() : 0;
         try {

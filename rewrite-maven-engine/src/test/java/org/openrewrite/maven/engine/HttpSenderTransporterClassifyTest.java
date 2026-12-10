@@ -27,8 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * {@code classify()} drives all of Maven's negative caching, so it is tested exhaustively. A deterministic 4xx
- * (everything except 408/425/429) means the resource is authoritatively absent — {@code ERROR_NOT_FOUND}; anything
- * else is a transfer error — {@code ERROR_OTHER}.
+ * (everything except 408/425/429, and except a refused credential, 401&ndash;403) means the resource is authoritatively
+ * absent — {@code ERROR_NOT_FOUND}; anything else is a transfer error — {@code ERROR_OTHER}.
  */
 class HttpSenderTransporterClassifyTest {
 
@@ -52,7 +52,7 @@ class HttpSenderTransporterClassifyTest {
     @Test
     void classifyMapsEveryHttpStatus() {
         for (int code = 400; code <= 599; code++) {
-            int expected = (code <= 499 && code != 408 && code != 425 && code != 429)
+            int expected = (code <= 499 && code != 408 && code != 425 && code != 429 && (code < 401 || code > 403))
                     ? Transporter.ERROR_NOT_FOUND : Transporter.ERROR_OTHER;
             assertEquals(expected, transporter.classify(new HttpSenderTransporter.HttpResponseException(code)),
                     "classify(HTTP " + code + ")");
@@ -63,6 +63,15 @@ class HttpSenderTransporterClassifyTest {
     void transientClientErrorsAreNotNotFound() {
         // 408/425/429 are likely to change on retry — never negatively cached.
         for (int code : new int[]{408, 425, 429}) {
+            assertEquals(Transporter.ERROR_OTHER,
+                    transporter.classify(new HttpSenderTransporter.HttpResponseException(code)), "HTTP " + code);
+        }
+    }
+
+    @Test
+    void refusedCredentialsAreNotNotFound() {
+        // A 401-403 says nothing about whether the resource exists, so it is never negatively cached
+        for (int code : new int[]{401, 402, 403}) {
             assertEquals(Transporter.ERROR_OTHER,
                     transporter.classify(new HttpSenderTransporter.HttpResponseException(code)), "HTTP " + code);
         }

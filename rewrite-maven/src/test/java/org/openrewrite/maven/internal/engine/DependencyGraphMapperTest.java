@@ -116,12 +116,13 @@ class DependencyGraphMapperTest {
     @Test
     void partialFailureKeepsCompleteModelAndSurfacesError(@TempDir Path tmp) throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
-            server.pom(G, "present", "1", project("present", "jar", ""));
-            // test:missing is never served → its descriptor 404s.
+            // test:down answers with a server error, so its POM is unavailable rather than missing
+            server.pom(G, "present", "1", project("present", "jar", ""))
+                    .unavailable(G, "down", "1");
             String rootXml = project("root", "jar",
                     "<dependencies>" +
                     dep("present", "1") +
-                    "<dependency><groupId>" + G + "</groupId><artifactId>missing</artifactId><version>1</version>" +
+                    "<dependency><groupId>" + G + "</groupId><artifactId>down</artifactId><version>1</version>" +
                     "<scope>test</scope></dependency>" +
                     "</dependencies>");
 
@@ -130,7 +131,7 @@ class DependencyGraphMapperTest {
             ExecutionContext ctx = ctx();
             try {
                 map(server, tmp, ctx, rootXml);
-                fail("expected a MavenDownloadingExceptions for the missing test-scoped dependency");
+                fail("expected a MavenDownloadingExceptions for the unavailable test-scoped dependency");
             } catch (MavenDownloadingExceptions e) {
                 thrown = e;
                 assertNotNull(e.getPartialResult(), "the complete model is carried as partialResult");
@@ -140,7 +141,7 @@ class DependencyGraphMapperTest {
             // The error is surfaced once, attributed to the failed dependency.
             assertEquals(1, thrown.getExceptions().size(), "one exception, deduped across scopes");
             MavenDownloadingException failure = thrown.getExceptions().get(0);
-            assertEquals("missing", failure.getRoot().getArtifactId());
+            assertEquals("down", failure.getRoot().getArtifactId());
 
             // Resolvable scopes are populated; the failing Test scope is omitted (mirrors the legacy per-scope catch).
             assertThat(partial).containsKeys(Scope.Compile, Scope.Runtime, Scope.Provided).doesNotContainKey(Scope.Test);

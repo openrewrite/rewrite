@@ -21,6 +21,7 @@ import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.internal.engine.MissingDependencyPoms;
 import org.openrewrite.maven.internal.engine.PomXmlRegistry;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.xml.tree.Xml;
@@ -200,7 +201,8 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
             return document;
         }
         markDirtyForAmbiguityRecipes(ctx, document, updated);
-        return document.withMarkers(document.getMarkers().computeByType(getResolutionResult(),
+        Xml.Document warned = MissingDependencyPoms.warn(ctx, document);
+        return warned.withMarkers(warned.getMarkers().computeByType(getResolutionResult(),
                 (original, ignored) -> updated));
     }
 

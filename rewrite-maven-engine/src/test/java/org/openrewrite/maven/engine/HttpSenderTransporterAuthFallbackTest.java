@@ -126,7 +126,7 @@ class HttpSenderTransporterAuthFallbackTest {
                 HttpSenderTransporter.HttpResponseException.class, () -> get(transporter, "both-denied.pom"));
         assertEquals(403, thrown.statusCode, "no credentials: the single anonymous request's 403 propagates");
         assertEquals(1, server.getRequestCount(), "no fallback attempted without credentials");
-        assertEquals(Transporter.ERROR_NOT_FOUND, transporter.classify(thrown));
+        assertEquals(Transporter.ERROR_OTHER, transporter.classify(thrown), "a refused credential is not a missing resource");
     }
 
     private static MockResponse body(String content) {

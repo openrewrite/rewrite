@@ -246,22 +246,38 @@ class EngineDependencyCollectorTest {
     // (i) A jar-typed transitive whose POM 404s fails at any depth (legacy + real Maven both fail it);
     // the collect still completes over the partial graph so the resolvable scopes are projected.
     @Test
-    void missingJarTransitiveFails(@TempDir Path tmp) throws Exception {
+    void missingJarTransitiveIsTolerated(@TempDir Path tmp) throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", deps(dep("gone", "1"))));
             String rootXml = project("root", "jar", deps(dep("a", "1")));
 
             EngineCollectOutcome outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
 
+            assertNotNull(outcome.getRoot());
+            assertTrue(outcome.getDirectFailures().isEmpty(), () -> "a missing POM is tolerated: " + outcome.getDirectFailures());
+            assertFalse(withArtifactId(walk(outcome.getRoot()), "gone").isEmpty(), "the dependency stays in the graph");
+            assertTrue(outcome.getMissingDirectPoms().isEmpty(), "only direct dependencies are flagged");
+        }
+    }
+
+    @Test
+    void unavailableJarTransitiveFails(@TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "a", "1", project("a", "jar", deps(dep("down", "1"))))
+                    .unavailable(G, "down", "1");
+            String rootXml = project("root", "jar", deps(dep("a", "1")));
+
+            EngineCollectOutcome outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+
             assertNotNull(outcome.getRoot(), "collect completes over the partial graph");
             assertTrue(outcome.getDirectFailures().stream().anyMatch(e -> e.getFailedOn() != null &&
-                            "gone".equals(e.getFailedOn().getArtifactId())),
+                            "down".equals(e.getFailedOn().getArtifactId())),
                     () -> "the unavailable jar transitive is a failure: " + outcome.getDirectFailures());
         }
     }
 
     @Test
-    void missingDirectFails(@TempDir Path tmp) throws Exception {
+    void missingDirectIsToleratedAndFlagged(@TempDir Path tmp) throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "present", "1", project("present", "jar", ""));
             String rootXml = project("root", "jar", deps(dep("present", "1"), dep("gone", "1")));
@@ -269,9 +285,25 @@ class EngineDependencyCollectorTest {
             EngineCollectOutcome outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
 
             assertNotNull(outcome.getRoot());
-            assertEquals(1, outcome.getDirectFailures().size(), () -> "the missing direct dependency fails");
+            assertTrue(outcome.getDirectFailures().isEmpty(), () -> "a missing POM is tolerated: " + outcome.getDirectFailures());
+            assertEquals(1, outcome.getMissingDirectPoms().size());
+            assertEquals("gone", outcome.getMissingDirectPoms().get(0).getRoot().getArtifactId());
+        }
+    }
+
+    @Test
+    void unavailableDirectFails(@TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "present", "1", project("present", "jar", ""))
+                    .unavailable(G, "down", "1");
+            String rootXml = project("root", "jar", deps(dep("present", "1"), dep("down", "1")));
+
+            EngineCollectOutcome outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+
+            assertNotNull(outcome.getRoot());
+            assertEquals(1, outcome.getDirectFailures().size(), () -> "the unavailable direct dependency fails");
             MavenDownloadingException failure = outcome.getDirectFailures().get(0);
-            assertEquals("gone", failure.getRoot().getArtifactId());
+            assertEquals("down", failure.getRoot().getArtifactId());
         }
     }
 

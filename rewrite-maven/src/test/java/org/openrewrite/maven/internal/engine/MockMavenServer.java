@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -38,6 +39,7 @@ class MockMavenServer implements AutoCloseable {
 
     private final MockWebServer server = new MockWebServer();
     private final Map<String, byte[]> pomsByPath = new ConcurrentHashMap<>();
+    private final Set<String> unavailablePaths = ConcurrentHashMap.newKeySet();
     final List<String> requests = new CopyOnWriteArrayList<>();
 
     MockMavenServer() {
@@ -45,6 +47,9 @@ class MockMavenServer implements AutoCloseable {
             @Override
             public @NonNull MockResponse dispatch(RecordedRequest request) {
                 requests.add(request.getMethod() + " " + request.getPath());
+                if (unavailablePaths.contains(request.getPath())) {
+                    return new MockResponse().setResponseCode(500);
+                }
                 byte[] body = pomsByPath.get(request.getPath());
                 if (body == null) {
                     return new MockResponse().setResponseCode(404);
@@ -65,6 +70,12 @@ class MockMavenServer implements AutoCloseable {
 
     MockMavenServer pom(String groupId, String artifactId, String version, String xml) {
         pomsByPath.put(path(groupId, artifactId, version), xml.getBytes(StandardCharsets.UTF_8));
+        return this;
+    }
+
+    /** Answer requests for this pom with a server error, so it is unavailable rather than missing. */
+    MockMavenServer unavailable(String groupId, String artifactId, String version) {
+        unavailablePaths.add(path(groupId, artifactId, version));
         return this;
     }
 
