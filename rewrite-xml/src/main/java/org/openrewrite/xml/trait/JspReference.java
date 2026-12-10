@@ -20,11 +20,14 @@ import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.trait.Reference;
 import org.openrewrite.xml.XmlVisitor;
+import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Xml;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -64,12 +67,22 @@ public class JspReference implements Reference {
         }
         if (tree instanceof Xml.Attribute) {
             Xml.Attribute attribute = (Xml.Attribute) tree;
-            return attribute.withValue(attribute.getValue().withValue(replaceName(attribute.getValueAsString(), renamed)));
+            String text = replaceName(attribute.getValueAsString(), renamed);
+            return attribute.withValue(attribute.getValue().withValue(text));
         } else if (tree instanceof Xml.Tag) {
-            Xml.Tag tag = (Xml.Tag) tree;
-            return tag.getValue().map(text -> tag.withValue(replaceName(text, renamed))).orElse(tag);
+            return renameInCharData((Xml.Tag) tree, renamed);
         }
         return tree;
+    }
+
+    /// Entity and character references are their own [Xml.CharData], so each piece is renamed separately to keep
+    /// them escaped.
+    @SuppressWarnings("unchecked")
+    private Xml.Tag renameInCharData(Xml.Tag tag, String renamed) {
+        return tag.withContent(ListUtils.map((List<Content>) tag.getContent(), content ->
+                content instanceof Xml.CharData ?
+                        ((Xml.CharData) content).withText(replaceName(((Xml.CharData) content).getText(), renamed)) :
+                        content));
     }
 
     private String replaceName(String text, String renamed) {
@@ -86,19 +99,20 @@ public class JspReference implements Reference {
             if (!(sourceFile instanceof Xml.Document)) {
                 return false;
             }
-            String fileName = sourceFile.getSourcePath().getFileName().toString().toLowerCase(Locale.ROOT);
+            String fileName = lowerCaseFileName(sourceFile);
             return fileName.endsWith(".jsp") || fileName.endsWith(".jspf") || fileName.endsWith(".jspx") ||
                    fileName.endsWith(".tag") || fileName.endsWith(".tagx") || fileName.endsWith(".tld");
         }
 
         @Override
         public Set<Reference> getReferences(SourceFile sourceFile) {
-            boolean tld = sourceFile.getSourcePath().getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".tld");
+            boolean tld = lowerCaseFileName(sourceFile).endsWith(".tld");
             return new XmlVisitor<Set<Reference>>() {
                 @Override
                 public Xml visitJspDirective(Xml.JspDirective directive, Set<Reference> refs) {
                     for (Xml.Attribute attribute : directive.getAttributes()) {
-                        addDirectiveReferences(directive.getType(), attribute, new Cursor(getCursor(), attribute), refs);
+                        Cursor attributeCursor = new Cursor(getCursor(), attribute);
+                        addDirectiveReferences(directive.getType(), attribute, attributeCursor, refs);
                     }
                     return directive;
                 }
@@ -107,8 +121,8 @@ public class JspReference implements Reference {
                 public Xml visitTag(Xml.Tag tag, Set<Reference> refs) {
                     String name = tag.getName();
                     if (tld) {
-                        if (isTldTypeElement(Namespaced.extractLocalName(name), getCursor()) && tag.getValue().isPresent()) {
-                            addTypeReferences(tag.getValue().get(), getCursor(), refs);
+                        if (isTldTypeElement(Namespaced.extractLocalName(name), getCursor())) {
+                            tag.getValue().ifPresent(value -> addTypeReferences(value, getCursor(), refs));
                         }
                     } else if (name.startsWith("jsp:directive.")) {
                         String directive = name.substring("jsp:directive.".length());
@@ -121,7 +135,8 @@ public class JspReference implements Reference {
                                 case "class":
                                 case "type":
                                 case "beanName":
-                                    addTypeReferences(attribute.getValueAsString(), new Cursor(getCursor(), attribute), refs);
+                                    Cursor attributeCursor = new Cursor(getCursor(), attribute);
+                                    addTypeReferences(attribute.getValueAsString(), attributeCursor, refs);
                                     break;
                                 default:
                                     break;
@@ -133,7 +148,12 @@ public class JspReference implements Reference {
             }.reduce(sourceFile, new HashSet<>());
         }
 
-        private static void addDirectiveReferences(String directive, Xml.Attribute attribute, Cursor cursor, Set<Reference> refs) {
+        private static String lowerCaseFileName(SourceFile sourceFile) {
+            return sourceFile.getSourcePath().getFileName().toString().toLowerCase(Locale.ROOT);
+        }
+
+        private static void addDirectiveReferences(String directive, Xml.Attribute attribute, Cursor cursor,
+                                                   Set<Reference> refs) {
             switch (directive + " " + attribute.getKeyAsString()) {
                 case "page import":
                 case "tag import":
@@ -178,10 +198,13 @@ public class JspReference implements Reference {
         /// The TLD elements the JSP schemas type as a fully qualified class, type or method signature, by parent.
         private static boolean isTldTypeElement(String element, Cursor cursor) {
             Object parent = cursor.getParentTreeCursor().getValue();
-            String parentName = parent instanceof Xml.Tag ? Namespaced.extractLocalName(((Xml.Tag) parent).getName()) : "";
+            String parentName = parent instanceof Xml.Tag ?
+                    Namespaced.extractLocalName(((Xml.Tag) parent).getName()) : "";
             switch (element) {
                 case "tag-class":
                 case "tei-class":
+                case "tagclass":
+                case "teiclass":
                     return "tag".equals(parentName);
                 case "function-class":
                 case "function-signature":

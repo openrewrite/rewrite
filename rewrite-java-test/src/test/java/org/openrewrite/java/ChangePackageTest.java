@@ -2921,6 +2921,11 @@ class ChangePackageTest implements RewriteTest {
                   <function-class>com.acme.web.Functions</function-class>
                   <function-signature>java.lang.String format(com.acme.web.Money, java.util.Locale)</function-signature>
                 </function>
+                <function>
+                  <name>total</name>
+                  <function-class>com.acme.web.Functions</function-class>
+                  <function-signature>com.acme.web.Money total(java.util.List&lt;com.acme.web.Money&gt;)</function-signature>
+                </function>
               </taglib>
               """,
             """
@@ -2934,6 +2939,11 @@ class ChangePackageTest implements RewriteTest {
                   <name>format</name>
                   <function-class>com.acme.ui.Functions</function-class>
                   <function-signature>java.lang.String format(com.acme.ui.Money, java.util.Locale)</function-signature>
+                </function>
+                <function>
+                  <name>total</name>
+                  <function-class>com.acme.ui.Functions</function-class>
+                  <function-signature>com.acme.ui.Money total(java.util.List&lt;com.acme.ui.Money&gt;)</function-signature>
                 </function>
               </taglib>
               """,

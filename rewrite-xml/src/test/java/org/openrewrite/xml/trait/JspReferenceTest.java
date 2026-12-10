@@ -157,6 +157,26 @@ class JspReferenceTest implements RewriteTest {
     }
 
     @Test
+    void jsp11TagLibraryDescriptor() {
+        rewriteRun(xml(
+          """
+            <taglib>
+              <tlibversion>1.0</tlibversion>
+              <shortname>acme</shortname>
+              <tag>
+                <name>price</name>
+                <tagclass>com.acme.web.tags.PriceTag</tagclass>
+                <teiclass>com.acme.web.tags.PriceTei</teiclass>
+              </tag>
+            </taglib>
+            """,
+          spec -> spec.path("WEB-INF/acme.tld").beforeRecipe(doc -> assertThat(doc.getReferences().getReferences())
+            .extracting(Reference::getValue)
+            .containsExactlyInAnyOrder("com.acme.web.tags.PriceTag", "com.acme.web.tags.PriceTei"))
+        ));
+    }
+
+    @Test
     void notInOtherHtmlOrXml() {
         rewriteRun(
           xml(
