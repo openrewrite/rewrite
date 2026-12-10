@@ -578,7 +578,8 @@ final class ResolvePeers {
                     duplicates.add(depPaths);
                 }
             }
-            Map<String, String> allDepPathsMap = deduplicateAll(depGraph, duplicates, release);
+            Map<String, String> allDepPathsMap = release.dedupesPeerDependentsByChildDepPaths() ?
+                    deduplicateAll(depGraph, duplicates, release) : deduplicateByChildAliases(depGraph, duplicates);
             for (ProjectToResolve project : projects) {
                 Map<String, String> deps = dependenciesByProjectId.get(project.getId());
                 for (Map.Entry<String, String> dep : deps.entrySet()) {
@@ -617,6 +618,43 @@ final class ResolvePeers {
             return all;
         }
         return depPathsMap;
+    }
+
+    private static Map<String, String> deduplicateByChildAliases(Map<String, DependenciesGraphNode> depGraph,
+                                                                 List<Set<String>> duplicates) {
+        Map<String, String> depPathsMap = new LinkedHashMap<>();
+        for (Set<String> depPaths : duplicates) {
+            List<String> currentDepPaths = new ArrayList<>(depPaths);
+            currentDepPaths.sort(Comparator.comparingInt(depPath -> nodeDepsCount(depGraph.get(depPath))));
+            while (!currentDepPaths.isEmpty()) {
+                String depPath1 = currentDepPaths.remove(currentDepPaths.size() - 1);
+                List<String> nextDepPaths = new ArrayList<>();
+                while (!currentDepPaths.isEmpty()) {
+                    String depPath2 = currentDepPaths.remove(currentDepPaths.size() - 1);
+                    if (hasMoreDepsAndEveryChildAlias(depGraph.get(depPath1), depGraph.get(depPath2))) {
+                        depPathsMap.put(depPath2, depPath1);
+                    } else {
+                        nextDepPaths.add(depPath2);
+                    }
+                }
+                currentDepPaths = nextDepPaths;
+            }
+        }
+        for (DependenciesGraphNode node : depGraph.values()) {
+            for (Map.Entry<String, String> child : node.getChildren().entrySet()) {
+                String mapped = depPathsMap.get(child.getValue());
+                if (mapped != null) {
+                    child.setValue(mapped);
+                }
+            }
+        }
+        return depPathsMap;
+    }
+
+    private static boolean hasMoreDepsAndEveryChildAlias(DependenciesGraphNode node1, DependenciesGraphNode node2) {
+        return nodeDepsCount(node1) > nodeDepsCount(node2) &&
+               node1.getChildren().keySet().containsAll(node2.getChildren().keySet()) &&
+               node1.getResolvedPeerNames().containsAll(node2.getResolvedPeerNames());
     }
 
     private static List<Set<String>> deduplicateDepPaths(List<Set<String>> duplicates,

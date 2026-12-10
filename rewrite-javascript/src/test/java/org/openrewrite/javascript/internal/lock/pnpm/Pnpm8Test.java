@@ -103,11 +103,11 @@ class Pnpm8Test {
 
     @Test
     void everySupportedReleaseIsRecordedOrAliasedToARecording() {
-        assertThat(pnpm8Releases()).containsExactly("8.6.2", "8.6.3", "8.6.4", "8.6.5", "8.6.6", "8.6.7", "8.6.8",
-          "8.6.9", "8.6.10", "8.6.11", "8.6.12", "8.7.0", "8.7.1", "8.7.2", "8.7.3", "8.7.4", "8.7.5", "8.7.6",
-          "8.8.0", "8.9.0", "8.9.1", "8.9.2", "8.10.0", "8.10.1", "8.10.2", "8.10.3", "8.10.4", "8.10.5", "8.11.0",
-          "8.12.0", "8.12.1", "8.13.0", "8.13.1", "8.14.0", "8.14.1", "8.14.2", "8.14.3", "8.15.0", "8.15.1", "8.15.2",
-          "8.15.3", "8.15.4", "8.15.5", "8.15.6", "8.15.7", "8.15.8", "8.15.9");
+        assertThat(pnpm8Releases()).containsExactly("8.6.0", "8.6.1", "8.6.2", "8.6.3", "8.6.4", "8.6.5", "8.6.6",
+          "8.6.7", "8.6.8", "8.6.9", "8.6.10", "8.6.11", "8.6.12", "8.7.0", "8.7.1", "8.7.2", "8.7.3", "8.7.4",
+          "8.7.5", "8.7.6", "8.8.0", "8.9.0", "8.9.1", "8.9.2", "8.10.0", "8.10.1", "8.10.2", "8.10.3", "8.10.4",
+          "8.10.5", "8.11.0", "8.12.0", "8.12.1", "8.13.0", "8.13.1", "8.14.0", "8.14.1", "8.14.2", "8.14.3", "8.15.0",
+          "8.15.1", "8.15.2", "8.15.3", "8.15.4", "8.15.5", "8.15.6", "8.15.7", "8.15.8", "8.15.9");
         for (Map.Entry<String, String> alias : RECORDED_AS.entrySet()) {
             assertThat(PnpmReleases.isProven(alias.getKey())).as(alias.getKey()).isTrue();
             assertThat(RECORDED_AS).as(alias.getValue()).doesNotContainKey(alias.getValue());
@@ -138,7 +138,7 @@ class Pnpm8Test {
         for (String version : pnpm8Releases().collect(Collectors.toList())) {
             assertThat(PnpmReleases.runs(version)).hasToString(version);
         }
-        assertThatThrownBy(() -> PnpmReleases.runs("8.6.1")).isInstanceOf(CannotKnow.class);
+        assertThatThrownBy(() -> PnpmReleases.runs("8.5.1")).isInstanceOf(CannotKnow.class);
         assertThatThrownBy(() -> PnpmReleases.runs("8.0.0")).isInstanceOf(CannotKnow.class);
     }
 
@@ -166,7 +166,7 @@ class Pnpm8Test {
      * setting, resolved in full, which installs the missing peer; before, the lock is up to date, written as it was.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"8.5.1", "8.6.2", "8.15.9"})
+    @ValueSource(strings = {"8.5.1", "8.6.0", "8.6.2", "8.15.9"})
     void aLockOfAnotherAutoInstallPeers(String version) {
         PnpmRecording.assertRecorded("pnpm8/settings-compared", version);
     }
@@ -457,7 +457,7 @@ class Pnpm8Test {
      * refuses to write.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"8.6.2", "8.10.5", "8.11.0", "8.15.9"})
+    @ValueSource(strings = {"8.6.0", "8.6.2", "8.10.5", "8.11.0", "8.15.9"})
     void aTarballOnAnotherHost(String version) {
         if (PnpmRelease.of(version).keysAPackageByItsRegistry()) {
             PnpmRecording.assertRecorded("pnpm8/off-host-tarball", version);
@@ -474,8 +474,40 @@ class Pnpm8Test {
      * A peer two direct dependencies provide, one under an alias at a higher version: from 8.6.4 (pnpm/pnpm#6709) the
      * provider that is no alias wins; before, the higher version.
      */
+    /**
+     * A complete lockfileVersion {@code '6.0'} lock with nothing changed: 8.6.0 and 8.6.1 take only their own
+     * {@code '6.1'} as up to date (pnpm/pnpm#6557), so they resolve it in full, and 8.6.0 dedupes its peer dependents
+     * anew; from 8.6.2 (pnpm/pnpm#6664) it is up to date and written as it was.
+     */
     @ParameterizedTest
-    @ValueSource(strings = {"8.6.2", "8.6.3", "8.6.4", "8.15.9"})
+    @ValueSource(strings = {"8.6.0", "8.6.1", "8.6.2", "8.15.9"})
+    void aLockOfVersion60(String version) {
+        PnpmRecording.assertRecorded("pnpm8/lock-version-6-0", version);
+    }
+
+    /**
+     * The complete lockfileVersion {@code '6.1'} lock 8.6.1 wrote, with nothing changed: up to date for 8.6.0 and
+     * 8.6.1, whose own version it is, and from 8.6.2, which takes it beside {@code '6.0'} (pnpm/pnpm#6664).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.6.0", "8.6.1", "8.6.2", "8.15.9"})
+    void aLockOfVersion61(String version) {
+        PnpmRecording.assertRecorded("pnpm8/lock-version-6-1", version);
+    }
+
+    /**
+     * Two variants of a package with peers, one whose children's aliases include the other's while their children
+     * differ ({@code p@1.0.0} beside {@code p@2.0.0}): until 8.6.1 (pnpm/pnpm#6606) dedupe-peer-dependents compares the
+     * aliases and merges the smaller into the larger; from 8.6.1 it compares the dep paths and keeps both.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.6.0", "8.6.1", "8.6.2", "8.15.9"})
+    void peerDependentsDedupedByTheirChildren(String version) {
+        PnpmRecording.assertRecorded("pnpm8/peer-dedupe-aliases", version);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"8.6.0", "8.6.2", "8.6.3", "8.6.4", "8.15.9"})
     void aPeerProvidedUnderAnAlias(String version) {
         PnpmRecording.assertRecorded("pnpm8/peer-provider-alias", version);
     }
@@ -485,7 +517,7 @@ class Pnpm8Test {
      * preferred versions a subtree inherits share their maps with every other, so it takes that version.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"8.6.2", "8.6.5", "8.6.6", "8.15.9"})
+    @ValueSource(strings = {"8.6.0", "8.6.2", "8.6.5", "8.6.6", "8.15.9"})
     void preferredVersionsSharedBetweenSubtrees(String version) {
         PnpmRecording.assertRecorded("pnpm8/preferred-versions-shared", version);
     }
@@ -495,7 +527,7 @@ class Pnpm8Test {
      * it applies; before, the dependency's range must be a subset of the override's.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"8.6.2", "8.6.11", "8.6.12", "8.15.9"})
+    @ValueSource(strings = {"8.6.0", "8.6.2", "8.6.11", "8.6.12", "8.15.9"})
     void anOverrideOfAnIntersectingRange(String version) {
         PnpmRecording.assertRecorded("pnpm8/override-subset", version);
     }
@@ -505,7 +537,7 @@ class Pnpm8Test {
      * release resolves them alike.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"8.6.2", "8.6.4", "8.6.7", "8.6.8", "8.15.9"})
+    @ValueSource(strings = {"8.6.0", "8.6.2", "8.6.4", "8.6.7", "8.6.8", "8.15.9"})
     void rangesOfOrGroups(String version) {
         PnpmRecording.assertRecorded("pnpm8/semver-or-groups", version);
     }
@@ -515,7 +547,7 @@ class Pnpm8Test {
      * it resolves in full, which writes the same lock.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"8.6.2", "8.6.7", "8.6.8", "8.15.9"})
+    @ValueSource(strings = {"8.6.0", "8.6.2", "8.6.7", "8.6.8", "8.15.9"})
     void aLinkedDistTag(String version) {
         PnpmRecording.assertRecorded("pnpm8/linked-dist-tag", version);
     }

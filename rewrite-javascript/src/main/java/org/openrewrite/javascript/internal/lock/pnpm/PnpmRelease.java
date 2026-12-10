@@ -2867,6 +2867,15 @@ public final class PnpmRelease {
         return atLeast(8, 12, 0);
     }
 
+    /**
+     * dedupe-peer-dependents compares the dep paths of two variants' children, re-sorts what is left and runs again
+     * until nothing changes, from 8.6.1 (pnpm/pnpm#6606); before, it compares their children's aliases in one pass,
+     * so a variant whose aliases another's include is merged into it even where their children differ.
+     */
+    boolean dedupesPeerDependentsByChildDepPaths() {
+        return atLeast(8, 6, 1);
+    }
+
     // yaml, whose document @pnpm/workspace.workspace-manifest-writer writes pnpm-workspace.yaml as
     // (WorkspaceManifestWriter, internal.lock.YamlDocument)
 
