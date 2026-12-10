@@ -44,6 +44,7 @@ import static org.openrewrite.java.Assertions.mavenProject;
 import static org.openrewrite.java.Assertions.srcMainJava;
 import static org.openrewrite.properties.Assertions.properties;
 import static org.openrewrite.test.SourceSpecs.text;
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 import static org.openrewrite.yaml.Assertions.yaml;
 
@@ -2861,4 +2862,83 @@ class ChangePackageTest implements RewriteTest {
         );
     }
 
+    @Test
+    void changePackageInJsp() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("javax.servlet", "jakarta.servlet", true)),
+          jsp(
+            """
+              <%@ page contentType="text/html" import="java.util.List, javax.servlet.http.*,
+                  javax.servlet.jsp.PageContext" %>
+              <%@ page import="javax.servlet.ServletContext" %>
+              <html>
+              <jsp:useBean id="cart" class="com.acme.Cart" type="javax.servlet.http.HttpSessionBindingListener" scope="session"/>
+              </html>
+              """,
+            """
+              <%@ page contentType="text/html" import="java.util.List, jakarta.servlet.http.*,
+                  jakarta.servlet.jsp.PageContext" %>
+              <%@ page import="jakarta.servlet.ServletContext" %>
+              <html>
+              <jsp:useBean id="cart" class="com.acme.Cart" type="jakarta.servlet.http.HttpSessionBindingListener" scope="session"/>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void changePackageInJspRenamesPackageAndTypeImportsOfTheSameValueOnce() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("com.acme.model", "com.acme.domain", true)),
+          jsp(
+            """
+              <%@ page import="com.acme.model.*, com.acme.model.Owner, com.acme.model.sub.Pet, com.acme.modeling.Tool" %>
+              <html></html>
+              """,
+            """
+              <%@ page import="com.acme.domain.*, com.acme.domain.Owner, com.acme.domain.sub.Pet, com.acme.modeling.Tool" %>
+              <html></html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void changePackageInTagLibraryDescriptor() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePackage("com.acme.web", "com.acme.ui", true)),
+          xml(
+            """
+              <taglib xmlns="http://java.sun.com/xml/ns/javaee" version="2.1">
+                <tag>
+                  <name>price</name>
+                  <tag-class>com.acme.web.tags.PriceTag</tag-class>
+                  <attribute><name>value</name><type>com.acme.web.Money</type></attribute>
+                </tag>
+                <function>
+                  <name>format</name>
+                  <function-class>com.acme.web.Functions</function-class>
+                  <function-signature>java.lang.String format(com.acme.web.Money, java.util.Locale)</function-signature>
+                </function>
+              </taglib>
+              """,
+            """
+              <taglib xmlns="http://java.sun.com/xml/ns/javaee" version="2.1">
+                <tag>
+                  <name>price</name>
+                  <tag-class>com.acme.ui.tags.PriceTag</tag-class>
+                  <attribute><name>value</name><type>com.acme.ui.Money</type></attribute>
+                </tag>
+                <function>
+                  <name>format</name>
+                  <function-class>com.acme.ui.Functions</function-class>
+                  <function-signature>java.lang.String format(com.acme.ui.Money, java.util.Locale)</function-signature>
+                </function>
+              </taglib>
+              """,
+            spec -> spec.path("WEB-INF/acme.tld")
+          )
+        );
+    }
 }

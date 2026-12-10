@@ -28,6 +28,7 @@ import org.openrewrite.test.SourceSpec;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 
 @SuppressWarnings("RedundantThrows")
@@ -787,4 +788,20 @@ class FindTypesTest implements RewriteTest {
         );
     }
 
+    @Test
+    void jspImport() {
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("javax.servlet.http.HttpSession", false)),
+          jsp(
+            """
+              <%@ page import="java.util.List, javax.servlet.http.HttpSession" %>
+              <html></html>
+              """,
+            """
+              <%@ page <!--~~>-->import="java.util.List, javax.servlet.http.HttpSession" %>
+              <html></html>
+              """
+          )
+        );
+    }
 }

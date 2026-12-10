@@ -265,7 +265,9 @@ public class UsesType<P> extends TreeVisitor<Tree, P> {
 
         @Override
         public boolean matchesReference(Reference reference) {
-            return reference.getKind() == Reference.Kind.TYPE && reference.getValue().startsWith(subPackagePrefix);
+            String value = reference.getValue();
+            return reference.getKind() == Reference.Kind.TYPE && value.startsWith(subPackagePrefix) ||
+                   reference.getKind() == Reference.Kind.PACKAGE && (value.equals(prefix) || value.startsWith(subPackagePrefix));
         }
 
         @Override
@@ -288,7 +290,8 @@ public class UsesType<P> extends TreeVisitor<Tree, P> {
 
         @Override
         public boolean matchesReference(Reference reference) {
-            return reference.getKind() == Reference.Kind.TYPE && reference.getValue().startsWith(name + '.');
+            return reference.getKind() == Reference.Kind.TYPE && reference.getValue().startsWith(name + '.') ||
+                   reference.getKind() == Reference.Kind.PACKAGE && reference.getValue().equals(name);
         }
 
         @Override
