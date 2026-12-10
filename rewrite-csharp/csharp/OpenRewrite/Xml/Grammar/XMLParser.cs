@@ -23,7 +23,7 @@
 // </auto-generated>
 //------------------------------------------------------------------------------
 
-// Generated from /Users/andrew/conductor/workspaces/rewrite/la-paz/rewrite-xml/src/main/antlr/XMLParser.g4 by ANTLR 4.13.2
+// Generated from rewrite-xml/src/main/antlr/XMLParser.g4 by ANTLR 4.13.2
 
 // Unreachable code detected
 #pragma warning disable 0162
@@ -48,7 +48,7 @@ using DFA = Antlr4.Runtime.Dfa.DFA;
 
 [System.CodeDom.Compiler.GeneratedCode("ANTLR", "4.13.2")]
 [System.CLSCompliant(false)]
-public partial class XMLParser : Parser {
+public partial class XMLParser : XMLParserBase {
 	protected static DFA[] decisionToDFA;
 	protected static PredictionContextCache sharedContextCache = new PredictionContextCache();
 	public const int
@@ -56,29 +56,29 @@ public partial class XMLParser : Parser {
 		UTF_ENCODING_BOM=8, QUESTION_MARK=9, SPECIAL_OPEN_XML=10, OPEN=11, SPECIAL_OPEN=12, 
 		DTD_OPEN=13, JSP_COMMENT=14, JSP_DECLARATION=15, JSP_EXPRESSION=16, JSP_SCRIPTLET=17, 
 		TEXT=18, DTD_CLOSE=19, DTD_SUBSET_OPEN=20, DTD_S=21, DOCTYPE=22, DTD_SUBSET_CLOSE=23, 
-		MARKUP_OPEN=24, DTS_SUBSET_S=25, MARK_UP_CLOSE=26, MARKUP_S=27, MARKUP_TEXT=28, 
-		MARKUP_SUBSET=29, PI_S=30, PI_TEXT=31, CLOSE=32, SPECIAL_CLOSE=33, SLASH_CLOSE=34, 
-		S=35, DIRECTIVE_OPEN=36, DIRECTIVE_CLOSE=37, SLASH=38, EQUALS=39, STRING=40, 
-		Name=41;
+		MARKUP_OPEN=24, DTS_SUBSET_S=25, MARK_UP_CLOSE=26, MARKUP_S=27, MARKUP_STRING=28, 
+		MARKUP_TEXT=29, MARKUP_SUBSET=30, PI_S=31, PI_TEXT=32, CLOSE=33, SPECIAL_CLOSE=34, 
+		SLASH_CLOSE=35, S=36, DIRECTIVE_OPEN=37, DIRECTIVE_CLOSE=38, SLASH=39, 
+		EQUALS=40, STRING=41, Name=42;
 	public const int
 		RULE_document = 0, RULE_prolog = 1, RULE_xmldecl = 2, RULE_misc = 3, RULE_doctypedecl = 4, 
 		RULE_intsubset = 5, RULE_markupdecl = 6, RULE_declSep = 7, RULE_externalid = 8, 
 		RULE_processinginstruction = 9, RULE_content = 10, RULE_element = 11, 
-		RULE_jspdirective = 12, RULE_jspscriptlet = 13, RULE_jspexpression = 14, 
-		RULE_jspdeclaration = 15, RULE_jspcomment = 16, RULE_reference = 17, RULE_attribute = 18, 
-		RULE_chardata = 19;
+		RULE_voidClose = 12, RULE_jspdirective = 13, RULE_jspscriptlet = 14, RULE_jspexpression = 15, 
+		RULE_jspdeclaration = 16, RULE_jspcomment = 17, RULE_reference = 18, RULE_attribute = 19, 
+		RULE_chardata = 20;
 	public static readonly string[] ruleNames = {
 		"document", "prolog", "xmldecl", "misc", "doctypedecl", "intsubset", "markupdecl", 
 		"declSep", "externalid", "processinginstruction", "content", "element", 
-		"jspdirective", "jspscriptlet", "jspexpression", "jspdeclaration", "jspcomment", 
-		"reference", "attribute", "chardata"
+		"voidClose", "jspdirective", "jspscriptlet", "jspexpression", "jspdeclaration", 
+		"jspcomment", "reference", "attribute", "chardata"
 	};
 
 	private static readonly string[] _LiteralNames = {
 		null, null, null, null, null, null, null, null, null, "'?'", null, "'<'", 
 		null, null, null, null, null, null, null, null, null, null, null, null, 
-		null, null, null, null, null, null, null, null, null, null, "'/>'", null, 
-		"'%@'", "'%'", "'/'", "'='"
+		null, null, null, null, null, null, null, null, null, null, null, "'/>'", 
+		null, "'%@'", "'%'", "'/'", "'='"
 	};
 	private static readonly string[] _SymbolicNames = {
 		null, "WS", "COMMENT", "CDATA", "ParamEntityRef", "EntityRef", "CharRef", 
@@ -86,9 +86,9 @@ public partial class XMLParser : Parser {
 		"SPECIAL_OPEN", "DTD_OPEN", "JSP_COMMENT", "JSP_DECLARATION", "JSP_EXPRESSION", 
 		"JSP_SCRIPTLET", "TEXT", "DTD_CLOSE", "DTD_SUBSET_OPEN", "DTD_S", "DOCTYPE", 
 		"DTD_SUBSET_CLOSE", "MARKUP_OPEN", "DTS_SUBSET_S", "MARK_UP_CLOSE", "MARKUP_S", 
-		"MARKUP_TEXT", "MARKUP_SUBSET", "PI_S", "PI_TEXT", "CLOSE", "SPECIAL_CLOSE", 
-		"SLASH_CLOSE", "S", "DIRECTIVE_OPEN", "DIRECTIVE_CLOSE", "SLASH", "EQUALS", 
-		"STRING", "Name"
+		"MARKUP_STRING", "MARKUP_TEXT", "MARKUP_SUBSET", "PI_S", "PI_TEXT", "CLOSE", 
+		"SPECIAL_CLOSE", "SLASH_CLOSE", "S", "DIRECTIVE_OPEN", "DIRECTIVE_CLOSE", 
+		"SLASH", "EQUALS", "STRING", "Name"
 	};
 	public static readonly IVocabulary DefaultVocabulary = new Vocabulary(_LiteralNames, _SymbolicNames);
 
@@ -161,24 +161,24 @@ public partial class XMLParser : Parser {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 41;
+			State = 43;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==UTF_ENCODING_BOM) {
 				{
-				State = 40;
+				State = 42;
 				Match(UTF_ENCODING_BOM);
 				}
 			}
 
-			State = 43;
-			prolog();
 			State = 45;
+			prolog();
+			State = 47;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==OPEN) {
 				{
-				State = 44;
+				State = 46;
 				element();
 				}
 			}
@@ -244,43 +244,43 @@ public partial class XMLParser : Parser {
 			int _alt;
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 48;
+			State = 50;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==SPECIAL_OPEN_XML) {
 				{
-				State = 47;
+				State = 49;
 				xmldecl();
 				}
 			}
 
-			State = 53;
+			State = 55;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			while ((((_la) & ~0x3f) == 0 && ((1L << _la) & 61444L) != 0)) {
 				{
 				{
-				State = 50;
+				State = 52;
 				misc();
 				}
 				}
-				State = 55;
+				State = 57;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			}
-			State = 59;
+			State = 61;
 			ErrorHandler.Sync(this);
 			_alt = Interpreter.AdaptivePredict(TokenStream,4,Context);
 			while ( _alt!=2 && _alt!=global::Antlr4.Runtime.Atn.ATN.INVALID_ALT_NUMBER ) {
 				if ( _alt==1 ) {
 					{
 					{
-					State = 56;
+					State = 58;
 					jspdirective();
 					}
 					} 
 				}
-				State = 61;
+				State = 63;
 				ErrorHandler.Sync(this);
 				_alt = Interpreter.AdaptivePredict(TokenStream,4,Context);
 			}
@@ -337,23 +337,23 @@ public partial class XMLParser : Parser {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 62;
+			State = 64;
 			Match(SPECIAL_OPEN_XML);
-			State = 66;
+			State = 68;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			while (_la==Name) {
 				{
 				{
-				State = 63;
+				State = 65;
 				attribute();
 				}
 				}
-				State = 68;
+				State = 70;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			}
-			State = 69;
+			State = 71;
 			Match(SPECIAL_CLOSE);
 			}
 		}
@@ -412,36 +412,36 @@ public partial class XMLParser : Parser {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 76;
+			State = 78;
 			ErrorHandler.Sync(this);
 			switch (TokenStream.LA(1)) {
 			case COMMENT:
 				{
-				State = 71;
+				State = 73;
 				Match(COMMENT);
 				}
 				break;
 			case DTD_OPEN:
 				{
-				State = 72;
+				State = 74;
 				doctypedecl();
 				}
 				break;
 			case SPECIAL_OPEN:
 				{
-				State = 73;
+				State = 75;
 				processinginstruction();
 				}
 				break;
 			case JSP_DECLARATION:
 				{
-				State = 74;
+				State = 76;
 				jspdeclaration();
 				}
 				break;
 			case JSP_COMMENT:
 				{
-				State = 75;
+				State = 77;
 				jspcomment();
 				}
 				break;
@@ -509,43 +509,43 @@ public partial class XMLParser : Parser {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 78;
-			Match(DTD_OPEN);
-			State = 79;
-			Match(DOCTYPE);
 			State = 80;
-			Match(Name);
+			Match(DTD_OPEN);
 			State = 81;
+			Match(DOCTYPE);
+			State = 82;
+			Match(Name);
+			State = 83;
 			externalid();
-			State = 85;
+			State = 87;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			while (_la==STRING) {
 				{
 				{
-				State = 82;
+				State = 84;
 				Match(STRING);
 				}
 				}
-				State = 87;
+				State = 89;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			}
-			State = 92;
+			State = 94;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==DTD_SUBSET_OPEN) {
 				{
-				State = 88;
-				Match(DTD_SUBSET_OPEN);
-				State = 89;
-				intsubset();
 				State = 90;
+				Match(DTD_SUBSET_OPEN);
+				State = 91;
+				intsubset();
+				State = 92;
 				Match(DTD_SUBSET_CLOSE);
 				}
 			}
 
-			State = 94;
+			State = 96;
 			Match(DTD_CLOSE);
 			}
 		}
@@ -604,25 +604,25 @@ public partial class XMLParser : Parser {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 100;
+			State = 102;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			while ((((_la) & ~0x3f) == 0 && ((1L << _la) & 16781332L) != 0)) {
 				{
-				State = 98;
+				State = 100;
 				ErrorHandler.Sync(this);
 				switch (TokenStream.LA(1)) {
 				case COMMENT:
 				case SPECIAL_OPEN:
 				case MARKUP_OPEN:
 					{
-					State = 96;
+					State = 98;
 					markupdecl();
 					}
 					break;
 				case ParamEntityRef:
 					{
-					State = 97;
+					State = 99;
 					declSep();
 					}
 					break;
@@ -630,7 +630,7 @@ public partial class XMLParser : Parser {
 					throw new NoViableAltException(this);
 				}
 				}
-				State = 102;
+				State = 104;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			}
@@ -650,13 +650,17 @@ public partial class XMLParser : Parser {
 	public partial class MarkupdeclContext : ParserRuleContext {
 		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode MARKUP_OPEN() { return GetToken(XMLParser.MARKUP_OPEN, 0); }
 		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode MARK_UP_CLOSE() { return GetToken(XMLParser.MARK_UP_CLOSE, 0); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] MARKUP_SUBSET() { return GetTokens(XMLParser.MARKUP_SUBSET); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode MARKUP_SUBSET(int i) {
+			return GetToken(XMLParser.MARKUP_SUBSET, i);
+		}
 		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] MARKUP_TEXT() { return GetTokens(XMLParser.MARKUP_TEXT); }
 		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode MARKUP_TEXT(int i) {
 			return GetToken(XMLParser.MARKUP_TEXT, i);
 		}
-		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] MARKUP_SUBSET() { return GetTokens(XMLParser.MARKUP_SUBSET); }
-		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode MARKUP_SUBSET(int i) {
-			return GetToken(XMLParser.MARKUP_SUBSET, i);
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] MARKUP_STRING() { return GetTokens(XMLParser.MARKUP_STRING); }
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode MARKUP_STRING(int i) {
+			return GetToken(XMLParser.MARKUP_STRING, i);
 		}
 		[System.Diagnostics.DebuggerNonUserCode] public ProcessinginstructionContext processinginstruction() {
 			return GetRuleContext<ProcessinginstructionContext>(0);
@@ -691,50 +695,75 @@ public partial class XMLParser : Parser {
 		EnterRule(_localctx, 12, RULE_markupdecl);
 		int _la;
 		try {
-			State = 119;
+			int _alt;
+			State = 127;
 			ErrorHandler.Sync(this);
 			switch (TokenStream.LA(1)) {
 			case MARKUP_OPEN:
 				EnterOuterAlt(_localctx, 1);
 				{
 				{
-				State = 103;
-				Match(MARKUP_OPEN);
 				State = 105;
+				Match(MARKUP_OPEN);
+				State = 109;
 				ErrorHandler.Sync(this);
-				switch ( Interpreter.AdaptivePredict(TokenStream,11,Context) ) {
-				case 1:
-					{
-					State = 104;
-					Match(MARKUP_TEXT);
+				_alt = Interpreter.AdaptivePredict(TokenStream,11,Context);
+				while ( _alt!=2 && _alt!=global::Antlr4.Runtime.Atn.ATN.INVALID_ALT_NUMBER ) {
+					if ( _alt==1 ) {
+						{
+						{
+						State = 106;
+						_la = TokenStream.LA(1);
+						if ( !(_la==MARKUP_STRING || _la==MARKUP_TEXT) ) {
+						ErrorHandler.RecoverInline(this);
+						}
+						else {
+							ErrorHandler.ReportMatch(this);
+						    Consume();
+						}
+						}
+						} 
 					}
-					break;
+					State = 111;
+					ErrorHandler.Sync(this);
+					_alt = Interpreter.AdaptivePredict(TokenStream,11,Context);
 				}
-				State = 110;
+				State = 115;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 				while (_la==MARKUP_SUBSET) {
 					{
 					{
-					State = 107;
+					State = 112;
 					Match(MARKUP_SUBSET);
 					}
 					}
-					State = 112;
+					State = 117;
 					ErrorHandler.Sync(this);
 					_la = TokenStream.LA(1);
 				}
-				State = 114;
+				State = 121;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
-				if (_la==MARKUP_TEXT) {
+				while (_la==MARKUP_STRING || _la==MARKUP_TEXT) {
 					{
-					State = 113;
-					Match(MARKUP_TEXT);
+					{
+					State = 118;
+					_la = TokenStream.LA(1);
+					if ( !(_la==MARKUP_STRING || _la==MARKUP_TEXT) ) {
+					ErrorHandler.RecoverInline(this);
 					}
+					else {
+						ErrorHandler.ReportMatch(this);
+					    Consume();
+					}
+					}
+					}
+					State = 123;
+					ErrorHandler.Sync(this);
+					_la = TokenStream.LA(1);
 				}
-
-				State = 116;
+				State = 124;
 				Match(MARK_UP_CLOSE);
 				}
 				}
@@ -742,14 +771,14 @@ public partial class XMLParser : Parser {
 			case SPECIAL_OPEN:
 				EnterOuterAlt(_localctx, 2);
 				{
-				State = 117;
+				State = 125;
 				processinginstruction();
 				}
 				break;
 			case COMMENT:
 				EnterOuterAlt(_localctx, 3);
 				{
-				State = 118;
+				State = 126;
 				Match(COMMENT);
 				}
 				break;
@@ -800,7 +829,7 @@ public partial class XMLParser : Parser {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 121;
+			State = 129;
 			Match(ParamEntityRef);
 			}
 		}
@@ -848,12 +877,12 @@ public partial class XMLParser : Parser {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 124;
+			State = 132;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			if (_la==Name) {
 				{
-				State = 123;
+				State = 131;
 				Match(Name);
 				}
 			}
@@ -909,23 +938,23 @@ public partial class XMLParser : Parser {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 126;
+			State = 134;
 			Match(SPECIAL_OPEN);
-			State = 128;
+			State = 138;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
-			do {
+			while (_la==PI_TEXT) {
 				{
 				{
-				State = 127;
+				State = 135;
 				Match(PI_TEXT);
 				}
 				}
-				State = 130;
+				State = 140;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
-			} while ( _la==PI_TEXT );
-			State = 132;
+			}
+			State = 141;
 			Match(SPECIAL_CLOSE);
 			}
 		}
@@ -997,61 +1026,61 @@ public partial class XMLParser : Parser {
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 144;
+			State = 153;
 			ErrorHandler.Sync(this);
 			switch (TokenStream.LA(1)) {
 			case OPEN:
 				{
-				State = 134;
+				State = 143;
 				element();
 				}
 				break;
 			case EntityRef:
 			case CharRef:
 				{
-				State = 135;
+				State = 144;
 				reference();
 				}
 				break;
 			case SPECIAL_OPEN:
 				{
-				State = 136;
+				State = 145;
 				processinginstruction();
 				}
 				break;
 			case CDATA:
 				{
-				State = 137;
+				State = 146;
 				Match(CDATA);
 				}
 				break;
 			case COMMENT:
 				{
-				State = 138;
+				State = 147;
 				Match(COMMENT);
 				}
 				break;
 			case JSP_SCRIPTLET:
 				{
-				State = 139;
+				State = 148;
 				jspscriptlet();
 				}
 				break;
 			case JSP_EXPRESSION:
 				{
-				State = 140;
+				State = 149;
 				jspexpression();
 				}
 				break;
 			case JSP_DECLARATION:
 				{
-				State = 141;
+				State = 150;
 				jspdeclaration();
 				}
 				break;
 			case JSP_COMMENT:
 				{
-				State = 142;
+				State = 151;
 				jspcomment();
 				}
 				break;
@@ -1059,7 +1088,7 @@ public partial class XMLParser : Parser {
 			case QUESTION_MARK:
 			case TEXT:
 				{
-				State = 143;
+				State = 152;
 				chardata();
 				}
 				break;
@@ -1080,6 +1109,7 @@ public partial class XMLParser : Parser {
 	}
 
 	public partial class ElementContext : ParserRuleContext {
+		public IToken name;
 		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] OPEN() { return GetTokens(XMLParser.OPEN); }
 		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode OPEN(int i) {
 			return GetToken(XMLParser.OPEN, i);
@@ -1088,24 +1118,27 @@ public partial class XMLParser : Parser {
 		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode Name(int i) {
 			return GetToken(XMLParser.Name, i);
 		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode SLASH_CLOSE() { return GetToken(XMLParser.SLASH_CLOSE, 0); }
 		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode[] CLOSE() { return GetTokens(XMLParser.CLOSE); }
 		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode CLOSE(int i) {
 			return GetToken(XMLParser.CLOSE, i);
 		}
-		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode SLASH() { return GetToken(XMLParser.SLASH, 0); }
 		[System.Diagnostics.DebuggerNonUserCode] public AttributeContext[] attribute() {
 			return GetRuleContexts<AttributeContext>();
 		}
 		[System.Diagnostics.DebuggerNonUserCode] public AttributeContext attribute(int i) {
 			return GetRuleContext<AttributeContext>(i);
 		}
+		[System.Diagnostics.DebuggerNonUserCode] public VoidCloseContext voidClose() {
+			return GetRuleContext<VoidCloseContext>(0);
+		}
+		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode SLASH() { return GetToken(XMLParser.SLASH, 0); }
 		[System.Diagnostics.DebuggerNonUserCode] public ContentContext[] content() {
 			return GetRuleContexts<ContentContext>();
 		}
 		[System.Diagnostics.DebuggerNonUserCode] public ContentContext content(int i) {
 			return GetRuleContext<ContentContext>(i);
 		}
-		[System.Diagnostics.DebuggerNonUserCode] public ITerminalNode SLASH_CLOSE() { return GetToken(XMLParser.SLASH_CLOSE, 0); }
 		public ElementContext(ParserRuleContext parent, int invokingState)
 			: base(parent, invokingState)
 		{
@@ -1136,83 +1169,130 @@ public partial class XMLParser : Parser {
 		int _la;
 		try {
 			int _alt;
-			State = 174;
+			EnterOuterAlt(_localctx, 1);
+			{
+			State = 155;
+			Match(OPEN);
+			State = 156;
+			_localctx.name = Match(Name);
+			State = 160;
 			ErrorHandler.Sync(this);
-			switch ( Interpreter.AdaptivePredict(TokenStream,21,Context) ) {
-			case 1:
-				EnterOuterAlt(_localctx, 1);
+			_la = TokenStream.LA(1);
+			while (_la==Name) {
 				{
-				State = 146;
-				Match(OPEN);
-				State = 147;
-				Match(Name);
-				State = 151;
-				ErrorHandler.Sync(this);
-				_la = TokenStream.LA(1);
-				while (_la==Name) {
-					{
-					{
-					State = 148;
-					attribute();
-					}
-					}
-					State = 153;
-					ErrorHandler.Sync(this);
-					_la = TokenStream.LA(1);
+				{
+				State = 157;
+				attribute();
 				}
-				State = 154;
-				Match(CLOSE);
-				State = 158;
-				ErrorHandler.Sync(this);
-				_alt = Interpreter.AdaptivePredict(TokenStream,19,Context);
-				while ( _alt!=2 && _alt!=global::Antlr4.Runtime.Atn.ATN.INVALID_ALT_NUMBER ) {
-					if ( _alt==1 ) {
-						{
-						{
-						State = 155;
-						content();
-						}
-						} 
-					}
-					State = 160;
-					ErrorHandler.Sync(this);
-					_alt = Interpreter.AdaptivePredict(TokenStream,19,Context);
 				}
-				State = 161;
-				Match(OPEN);
 				State = 162;
-				Match(SLASH);
-				State = 163;
-				Match(Name);
-				State = 164;
-				Match(CLOSE);
-				}
-				break;
-			case 2:
-				EnterOuterAlt(_localctx, 2);
-				{
-				State = 165;
-				Match(OPEN);
-				State = 166;
-				Match(Name);
-				State = 170;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
-				while (_la==Name) {
-					{
-					{
-					State = 167;
-					attribute();
-					}
-					}
-					State = 172;
-					ErrorHandler.Sync(this);
-					_la = TokenStream.LA(1);
-				}
-				State = 173;
+			}
+			State = 180;
+			ErrorHandler.Sync(this);
+			switch (TokenStream.LA(1)) {
+			case SLASH_CLOSE:
+				{
+				State = 163;
 				Match(SLASH_CLOSE);
 				}
 				break;
+			case CLOSE:
+				{
+				State = 164;
+				Match(CLOSE);
+				State = 178;
+				ErrorHandler.Sync(this);
+				switch ( Interpreter.AdaptivePredict(TokenStream,20,Context) ) {
+				case 1:
+					{
+					State = 165;
+					if (!(isUnclosedVoidElement((_localctx.name!=null?_localctx.name.Text:null)))) throw new FailedPredicateException(this, "isUnclosedVoidElement($name.text)");
+					State = 166;
+					voidClose();
+					}
+					break;
+				case 2:
+					{
+					State = 167;
+					if (!(!isUnclosedVoidElement((_localctx.name!=null?_localctx.name.Text:null)))) throw new FailedPredicateException(this, "!isUnclosedVoidElement($name.text)");
+					State = 171;
+					ErrorHandler.Sync(this);
+					_alt = Interpreter.AdaptivePredict(TokenStream,19,Context);
+					while ( _alt!=2 && _alt!=global::Antlr4.Runtime.Atn.ATN.INVALID_ALT_NUMBER ) {
+						if ( _alt==1 ) {
+							{
+							{
+							State = 168;
+							content();
+							}
+							} 
+						}
+						State = 173;
+						ErrorHandler.Sync(this);
+						_alt = Interpreter.AdaptivePredict(TokenStream,19,Context);
+					}
+					State = 174;
+					Match(OPEN);
+					State = 175;
+					Match(SLASH);
+					State = 176;
+					Match(Name);
+					State = 177;
+					Match(CLOSE);
+					}
+					break;
+				}
+				}
+				break;
+			default:
+				throw new NoViableAltException(this);
+			}
+			}
+		}
+		catch (RecognitionException re) {
+			_localctx.exception = re;
+			ErrorHandler.ReportError(this, re);
+			ErrorHandler.Recover(this, re);
+		}
+		finally {
+			ExitRule();
+		}
+		return _localctx;
+	}
+
+	public partial class VoidCloseContext : ParserRuleContext {
+		public VoidCloseContext(ParserRuleContext parent, int invokingState)
+			: base(parent, invokingState)
+		{
+		}
+		public override int RuleIndex { get { return RULE_voidClose; } }
+		[System.Diagnostics.DebuggerNonUserCode]
+		public override void EnterRule(IParseTreeListener listener) {
+			IXMLParserListener typedListener = listener as IXMLParserListener;
+			if (typedListener != null) typedListener.EnterVoidClose(this);
+		}
+		[System.Diagnostics.DebuggerNonUserCode]
+		public override void ExitRule(IParseTreeListener listener) {
+			IXMLParserListener typedListener = listener as IXMLParserListener;
+			if (typedListener != null) typedListener.ExitVoidClose(this);
+		}
+		[System.Diagnostics.DebuggerNonUserCode]
+		public override TResult Accept<TResult>(IParseTreeVisitor<TResult> visitor) {
+			IXMLParserVisitor<TResult> typedVisitor = visitor as IXMLParserVisitor<TResult>;
+			if (typedVisitor != null) return typedVisitor.VisitVoidClose(this);
+			else return visitor.VisitChildren(this);
+		}
+	}
+
+	[RuleVersion(0)]
+	public VoidCloseContext voidClose() {
+		VoidCloseContext _localctx = new VoidCloseContext(Context, State);
+		EnterRule(_localctx, 24, RULE_voidClose);
+		try {
+			EnterOuterAlt(_localctx, 1);
+			{
 			}
 		}
 		catch (RecognitionException re) {
@@ -1264,34 +1344,34 @@ public partial class XMLParser : Parser {
 	[RuleVersion(0)]
 	public JspdirectiveContext jspdirective() {
 		JspdirectiveContext _localctx = new JspdirectiveContext(Context, State);
-		EnterRule(_localctx, 24, RULE_jspdirective);
+		EnterRule(_localctx, 26, RULE_jspdirective);
 		int _la;
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 176;
+			State = 184;
 			Match(OPEN);
-			State = 177;
+			State = 185;
 			Match(DIRECTIVE_OPEN);
-			State = 178;
+			State = 186;
 			Match(Name);
-			State = 182;
+			State = 190;
 			ErrorHandler.Sync(this);
 			_la = TokenStream.LA(1);
 			while (_la==Name) {
 				{
 				{
-				State = 179;
+				State = 187;
 				attribute();
 				}
 				}
-				State = 184;
+				State = 192;
 				ErrorHandler.Sync(this);
 				_la = TokenStream.LA(1);
 			}
-			State = 185;
+			State = 193;
 			Match(DIRECTIVE_CLOSE);
-			State = 186;
+			State = 194;
 			Match(CLOSE);
 			}
 		}
@@ -1334,11 +1414,11 @@ public partial class XMLParser : Parser {
 	[RuleVersion(0)]
 	public JspscriptletContext jspscriptlet() {
 		JspscriptletContext _localctx = new JspscriptletContext(Context, State);
-		EnterRule(_localctx, 26, RULE_jspscriptlet);
+		EnterRule(_localctx, 28, RULE_jspscriptlet);
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 188;
+			State = 196;
 			Match(JSP_SCRIPTLET);
 			}
 		}
@@ -1381,11 +1461,11 @@ public partial class XMLParser : Parser {
 	[RuleVersion(0)]
 	public JspexpressionContext jspexpression() {
 		JspexpressionContext _localctx = new JspexpressionContext(Context, State);
-		EnterRule(_localctx, 28, RULE_jspexpression);
+		EnterRule(_localctx, 30, RULE_jspexpression);
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 190;
+			State = 198;
 			Match(JSP_EXPRESSION);
 			}
 		}
@@ -1428,11 +1508,11 @@ public partial class XMLParser : Parser {
 	[RuleVersion(0)]
 	public JspdeclarationContext jspdeclaration() {
 		JspdeclarationContext _localctx = new JspdeclarationContext(Context, State);
-		EnterRule(_localctx, 30, RULE_jspdeclaration);
+		EnterRule(_localctx, 32, RULE_jspdeclaration);
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 192;
+			State = 200;
 			Match(JSP_DECLARATION);
 			}
 		}
@@ -1475,11 +1555,11 @@ public partial class XMLParser : Parser {
 	[RuleVersion(0)]
 	public JspcommentContext jspcomment() {
 		JspcommentContext _localctx = new JspcommentContext(Context, State);
-		EnterRule(_localctx, 32, RULE_jspcomment);
+		EnterRule(_localctx, 34, RULE_jspcomment);
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 194;
+			State = 202;
 			Match(JSP_COMMENT);
 			}
 		}
@@ -1523,12 +1603,12 @@ public partial class XMLParser : Parser {
 	[RuleVersion(0)]
 	public ReferenceContext reference() {
 		ReferenceContext _localctx = new ReferenceContext(Context, State);
-		EnterRule(_localctx, 34, RULE_reference);
+		EnterRule(_localctx, 36, RULE_reference);
 		int _la;
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 196;
+			State = 204;
 			_la = TokenStream.LA(1);
 			if ( !(_la==EntityRef || _la==CharRef) ) {
 			ErrorHandler.RecoverInline(this);
@@ -1580,15 +1660,15 @@ public partial class XMLParser : Parser {
 	[RuleVersion(0)]
 	public AttributeContext attribute() {
 		AttributeContext _localctx = new AttributeContext(Context, State);
-		EnterRule(_localctx, 36, RULE_attribute);
+		EnterRule(_localctx, 38, RULE_attribute);
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 198;
+			State = 206;
 			Match(Name);
-			State = 199;
+			State = 207;
 			Match(EQUALS);
-			State = 200;
+			State = 208;
 			Match(STRING);
 			}
 		}
@@ -1633,12 +1713,12 @@ public partial class XMLParser : Parser {
 	[RuleVersion(0)]
 	public ChardataContext chardata() {
 		ChardataContext _localctx = new ChardataContext(Context, State);
-		EnterRule(_localctx, 38, RULE_chardata);
+		EnterRule(_localctx, 40, RULE_chardata);
 		int _la;
 		try {
 			EnterOuterAlt(_localctx, 1);
 			{
-			State = 202;
+			State = 210;
 			_la = TokenStream.LA(1);
 			if ( !((((_la) & ~0x3f) == 0 && ((1L << _la) & 262784L) != 0)) ) {
 			ErrorHandler.RecoverInline(this);
@@ -1660,73 +1740,89 @@ public partial class XMLParser : Parser {
 		return _localctx;
 	}
 
+	public override bool Sempred(RuleContext _localctx, int ruleIndex, int predIndex) {
+		switch (ruleIndex) {
+		case 11: return element_sempred((ElementContext)_localctx, predIndex);
+		}
+		return true;
+	}
+	private bool element_sempred(ElementContext _localctx, int predIndex) {
+		switch (predIndex) {
+		case 0: return isUnclosedVoidElement((_localctx.name!=null?_localctx.name.Text:null));
+		case 1: return !isUnclosedVoidElement((_localctx.name!=null?_localctx.name.Text:null));
+		}
+		return true;
+	}
+
 	private static int[] _serializedATN = {
-		4,1,41,205,2,0,7,0,2,1,7,1,2,2,7,2,2,3,7,3,2,4,7,4,2,5,7,5,2,6,7,6,2,7,
+		4,1,42,213,2,0,7,0,2,1,7,1,2,2,7,2,2,3,7,3,2,4,7,4,2,5,7,5,2,6,7,6,2,7,
 		7,7,2,8,7,8,2,9,7,9,2,10,7,10,2,11,7,11,2,12,7,12,2,13,7,13,2,14,7,14,
-		2,15,7,15,2,16,7,16,2,17,7,17,2,18,7,18,2,19,7,19,1,0,3,0,42,8,0,1,0,1,
-		0,3,0,46,8,0,1,1,3,1,49,8,1,1,1,5,1,52,8,1,10,1,12,1,55,9,1,1,1,5,1,58,
-		8,1,10,1,12,1,61,9,1,1,2,1,2,5,2,65,8,2,10,2,12,2,68,9,2,1,2,1,2,1,3,1,
-		3,1,3,1,3,1,3,3,3,77,8,3,1,4,1,4,1,4,1,4,1,4,5,4,84,8,4,10,4,12,4,87,9,
-		4,1,4,1,4,1,4,1,4,3,4,93,8,4,1,4,1,4,1,5,1,5,5,5,99,8,5,10,5,12,5,102,
-		9,5,1,6,1,6,3,6,106,8,6,1,6,5,6,109,8,6,10,6,12,6,112,9,6,1,6,3,6,115,
-		8,6,1,6,1,6,1,6,3,6,120,8,6,1,7,1,7,1,8,3,8,125,8,8,1,9,1,9,4,9,129,8,
-		9,11,9,12,9,130,1,9,1,9,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,
-		10,3,10,145,8,10,1,11,1,11,1,11,5,11,150,8,11,10,11,12,11,153,9,11,1,11,
-		1,11,5,11,157,8,11,10,11,12,11,160,9,11,1,11,1,11,1,11,1,11,1,11,1,11,
-		1,11,5,11,169,8,11,10,11,12,11,172,9,11,1,11,3,11,175,8,11,1,12,1,12,1,
-		12,1,12,5,12,181,8,12,10,12,12,12,184,9,12,1,12,1,12,1,12,1,13,1,13,1,
-		14,1,14,1,15,1,15,1,16,1,16,1,17,1,17,1,18,1,18,1,18,1,18,1,19,1,19,1,
-		19,0,0,20,0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,0,2,1,
-		0,5,6,3,0,7,7,9,9,18,18,219,0,41,1,0,0,0,2,48,1,0,0,0,4,62,1,0,0,0,6,76,
-		1,0,0,0,8,78,1,0,0,0,10,100,1,0,0,0,12,119,1,0,0,0,14,121,1,0,0,0,16,124,
-		1,0,0,0,18,126,1,0,0,0,20,144,1,0,0,0,22,174,1,0,0,0,24,176,1,0,0,0,26,
-		188,1,0,0,0,28,190,1,0,0,0,30,192,1,0,0,0,32,194,1,0,0,0,34,196,1,0,0,
-		0,36,198,1,0,0,0,38,202,1,0,0,0,40,42,5,8,0,0,41,40,1,0,0,0,41,42,1,0,
-		0,0,42,43,1,0,0,0,43,45,3,2,1,0,44,46,3,22,11,0,45,44,1,0,0,0,45,46,1,
-		0,0,0,46,1,1,0,0,0,47,49,3,4,2,0,48,47,1,0,0,0,48,49,1,0,0,0,49,53,1,0,
-		0,0,50,52,3,6,3,0,51,50,1,0,0,0,52,55,1,0,0,0,53,51,1,0,0,0,53,54,1,0,
-		0,0,54,59,1,0,0,0,55,53,1,0,0,0,56,58,3,24,12,0,57,56,1,0,0,0,58,61,1,
-		0,0,0,59,57,1,0,0,0,59,60,1,0,0,0,60,3,1,0,0,0,61,59,1,0,0,0,62,66,5,10,
-		0,0,63,65,3,36,18,0,64,63,1,0,0,0,65,68,1,0,0,0,66,64,1,0,0,0,66,67,1,
-		0,0,0,67,69,1,0,0,0,68,66,1,0,0,0,69,70,5,33,0,0,70,5,1,0,0,0,71,77,5,
-		2,0,0,72,77,3,8,4,0,73,77,3,18,9,0,74,77,3,30,15,0,75,77,3,32,16,0,76,
-		71,1,0,0,0,76,72,1,0,0,0,76,73,1,0,0,0,76,74,1,0,0,0,76,75,1,0,0,0,77,
-		7,1,0,0,0,78,79,5,13,0,0,79,80,5,22,0,0,80,81,5,41,0,0,81,85,3,16,8,0,
-		82,84,5,40,0,0,83,82,1,0,0,0,84,87,1,0,0,0,85,83,1,0,0,0,85,86,1,0,0,0,
-		86,92,1,0,0,0,87,85,1,0,0,0,88,89,5,20,0,0,89,90,3,10,5,0,90,91,5,23,0,
-		0,91,93,1,0,0,0,92,88,1,0,0,0,92,93,1,0,0,0,93,94,1,0,0,0,94,95,5,19,0,
-		0,95,9,1,0,0,0,96,99,3,12,6,0,97,99,3,14,7,0,98,96,1,0,0,0,98,97,1,0,0,
-		0,99,102,1,0,0,0,100,98,1,0,0,0,100,101,1,0,0,0,101,11,1,0,0,0,102,100,
-		1,0,0,0,103,105,5,24,0,0,104,106,5,28,0,0,105,104,1,0,0,0,105,106,1,0,
-		0,0,106,110,1,0,0,0,107,109,5,29,0,0,108,107,1,0,0,0,109,112,1,0,0,0,110,
-		108,1,0,0,0,110,111,1,0,0,0,111,114,1,0,0,0,112,110,1,0,0,0,113,115,5,
-		28,0,0,114,113,1,0,0,0,114,115,1,0,0,0,115,116,1,0,0,0,116,120,5,26,0,
-		0,117,120,3,18,9,0,118,120,5,2,0,0,119,103,1,0,0,0,119,117,1,0,0,0,119,
-		118,1,0,0,0,120,13,1,0,0,0,121,122,5,4,0,0,122,15,1,0,0,0,123,125,5,41,
-		0,0,124,123,1,0,0,0,124,125,1,0,0,0,125,17,1,0,0,0,126,128,5,12,0,0,127,
-		129,5,31,0,0,128,127,1,0,0,0,129,130,1,0,0,0,130,128,1,0,0,0,130,131,1,
-		0,0,0,131,132,1,0,0,0,132,133,5,33,0,0,133,19,1,0,0,0,134,145,3,22,11,
-		0,135,145,3,34,17,0,136,145,3,18,9,0,137,145,5,3,0,0,138,145,5,2,0,0,139,
-		145,3,26,13,0,140,145,3,28,14,0,141,145,3,30,15,0,142,145,3,32,16,0,143,
-		145,3,38,19,0,144,134,1,0,0,0,144,135,1,0,0,0,144,136,1,0,0,0,144,137,
-		1,0,0,0,144,138,1,0,0,0,144,139,1,0,0,0,144,140,1,0,0,0,144,141,1,0,0,
-		0,144,142,1,0,0,0,144,143,1,0,0,0,145,21,1,0,0,0,146,147,5,11,0,0,147,
-		151,5,41,0,0,148,150,3,36,18,0,149,148,1,0,0,0,150,153,1,0,0,0,151,149,
-		1,0,0,0,151,152,1,0,0,0,152,154,1,0,0,0,153,151,1,0,0,0,154,158,5,32,0,
-		0,155,157,3,20,10,0,156,155,1,0,0,0,157,160,1,0,0,0,158,156,1,0,0,0,158,
-		159,1,0,0,0,159,161,1,0,0,0,160,158,1,0,0,0,161,162,5,11,0,0,162,163,5,
-		38,0,0,163,164,5,41,0,0,164,175,5,32,0,0,165,166,5,11,0,0,166,170,5,41,
-		0,0,167,169,3,36,18,0,168,167,1,0,0,0,169,172,1,0,0,0,170,168,1,0,0,0,
-		170,171,1,0,0,0,171,173,1,0,0,0,172,170,1,0,0,0,173,175,5,34,0,0,174,146,
-		1,0,0,0,174,165,1,0,0,0,175,23,1,0,0,0,176,177,5,11,0,0,177,178,5,36,0,
-		0,178,182,5,41,0,0,179,181,3,36,18,0,180,179,1,0,0,0,181,184,1,0,0,0,182,
-		180,1,0,0,0,182,183,1,0,0,0,183,185,1,0,0,0,184,182,1,0,0,0,185,186,5,
-		37,0,0,186,187,5,32,0,0,187,25,1,0,0,0,188,189,5,17,0,0,189,27,1,0,0,0,
-		190,191,5,16,0,0,191,29,1,0,0,0,192,193,5,15,0,0,193,31,1,0,0,0,194,195,
-		5,14,0,0,195,33,1,0,0,0,196,197,7,0,0,0,197,35,1,0,0,0,198,199,5,41,0,
-		0,199,200,5,39,0,0,200,201,5,40,0,0,201,37,1,0,0,0,202,203,7,1,0,0,203,
-		39,1,0,0,0,23,41,45,48,53,59,66,76,85,92,98,100,105,110,114,119,124,130,
-		144,151,158,170,174,182
+		2,15,7,15,2,16,7,16,2,17,7,17,2,18,7,18,2,19,7,19,2,20,7,20,1,0,3,0,44,
+		8,0,1,0,1,0,3,0,48,8,0,1,1,3,1,51,8,1,1,1,5,1,54,8,1,10,1,12,1,57,9,1,
+		1,1,5,1,60,8,1,10,1,12,1,63,9,1,1,2,1,2,5,2,67,8,2,10,2,12,2,70,9,2,1,
+		2,1,2,1,3,1,3,1,3,1,3,1,3,3,3,79,8,3,1,4,1,4,1,4,1,4,1,4,5,4,86,8,4,10,
+		4,12,4,89,9,4,1,4,1,4,1,4,1,4,3,4,95,8,4,1,4,1,4,1,5,1,5,5,5,101,8,5,10,
+		5,12,5,104,9,5,1,6,1,6,5,6,108,8,6,10,6,12,6,111,9,6,1,6,5,6,114,8,6,10,
+		6,12,6,117,9,6,1,6,5,6,120,8,6,10,6,12,6,123,9,6,1,6,1,6,1,6,3,6,128,8,
+		6,1,7,1,7,1,8,3,8,133,8,8,1,9,1,9,5,9,137,8,9,10,9,12,9,140,9,9,1,9,1,
+		9,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,1,10,3,10,154,8,10,1,11,
+		1,11,1,11,5,11,159,8,11,10,11,12,11,162,9,11,1,11,1,11,1,11,1,11,1,11,
+		1,11,5,11,170,8,11,10,11,12,11,173,9,11,1,11,1,11,1,11,1,11,3,11,179,8,
+		11,3,11,181,8,11,1,12,1,12,1,13,1,13,1,13,1,13,5,13,189,8,13,10,13,12,
+		13,192,9,13,1,13,1,13,1,13,1,14,1,14,1,15,1,15,1,16,1,16,1,17,1,17,1,18,
+		1,18,1,19,1,19,1,19,1,19,1,20,1,20,1,20,0,0,21,0,2,4,6,8,10,12,14,16,18,
+		20,22,24,26,28,30,32,34,36,38,40,0,3,1,0,28,29,1,0,5,6,3,0,7,7,9,9,18,
+		18,226,0,43,1,0,0,0,2,50,1,0,0,0,4,64,1,0,0,0,6,78,1,0,0,0,8,80,1,0,0,
+		0,10,102,1,0,0,0,12,127,1,0,0,0,14,129,1,0,0,0,16,132,1,0,0,0,18,134,1,
+		0,0,0,20,153,1,0,0,0,22,155,1,0,0,0,24,182,1,0,0,0,26,184,1,0,0,0,28,196,
+		1,0,0,0,30,198,1,0,0,0,32,200,1,0,0,0,34,202,1,0,0,0,36,204,1,0,0,0,38,
+		206,1,0,0,0,40,210,1,0,0,0,42,44,5,8,0,0,43,42,1,0,0,0,43,44,1,0,0,0,44,
+		45,1,0,0,0,45,47,3,2,1,0,46,48,3,22,11,0,47,46,1,0,0,0,47,48,1,0,0,0,48,
+		1,1,0,0,0,49,51,3,4,2,0,50,49,1,0,0,0,50,51,1,0,0,0,51,55,1,0,0,0,52,54,
+		3,6,3,0,53,52,1,0,0,0,54,57,1,0,0,0,55,53,1,0,0,0,55,56,1,0,0,0,56,61,
+		1,0,0,0,57,55,1,0,0,0,58,60,3,26,13,0,59,58,1,0,0,0,60,63,1,0,0,0,61,59,
+		1,0,0,0,61,62,1,0,0,0,62,3,1,0,0,0,63,61,1,0,0,0,64,68,5,10,0,0,65,67,
+		3,38,19,0,66,65,1,0,0,0,67,70,1,0,0,0,68,66,1,0,0,0,68,69,1,0,0,0,69,71,
+		1,0,0,0,70,68,1,0,0,0,71,72,5,34,0,0,72,5,1,0,0,0,73,79,5,2,0,0,74,79,
+		3,8,4,0,75,79,3,18,9,0,76,79,3,32,16,0,77,79,3,34,17,0,78,73,1,0,0,0,78,
+		74,1,0,0,0,78,75,1,0,0,0,78,76,1,0,0,0,78,77,1,0,0,0,79,7,1,0,0,0,80,81,
+		5,13,0,0,81,82,5,22,0,0,82,83,5,42,0,0,83,87,3,16,8,0,84,86,5,41,0,0,85,
+		84,1,0,0,0,86,89,1,0,0,0,87,85,1,0,0,0,87,88,1,0,0,0,88,94,1,0,0,0,89,
+		87,1,0,0,0,90,91,5,20,0,0,91,92,3,10,5,0,92,93,5,23,0,0,93,95,1,0,0,0,
+		94,90,1,0,0,0,94,95,1,0,0,0,95,96,1,0,0,0,96,97,5,19,0,0,97,9,1,0,0,0,
+		98,101,3,12,6,0,99,101,3,14,7,0,100,98,1,0,0,0,100,99,1,0,0,0,101,104,
+		1,0,0,0,102,100,1,0,0,0,102,103,1,0,0,0,103,11,1,0,0,0,104,102,1,0,0,0,
+		105,109,5,24,0,0,106,108,7,0,0,0,107,106,1,0,0,0,108,111,1,0,0,0,109,107,
+		1,0,0,0,109,110,1,0,0,0,110,115,1,0,0,0,111,109,1,0,0,0,112,114,5,30,0,
+		0,113,112,1,0,0,0,114,117,1,0,0,0,115,113,1,0,0,0,115,116,1,0,0,0,116,
+		121,1,0,0,0,117,115,1,0,0,0,118,120,7,0,0,0,119,118,1,0,0,0,120,123,1,
+		0,0,0,121,119,1,0,0,0,121,122,1,0,0,0,122,124,1,0,0,0,123,121,1,0,0,0,
+		124,128,5,26,0,0,125,128,3,18,9,0,126,128,5,2,0,0,127,105,1,0,0,0,127,
+		125,1,0,0,0,127,126,1,0,0,0,128,13,1,0,0,0,129,130,5,4,0,0,130,15,1,0,
+		0,0,131,133,5,42,0,0,132,131,1,0,0,0,132,133,1,0,0,0,133,17,1,0,0,0,134,
+		138,5,12,0,0,135,137,5,32,0,0,136,135,1,0,0,0,137,140,1,0,0,0,138,136,
+		1,0,0,0,138,139,1,0,0,0,139,141,1,0,0,0,140,138,1,0,0,0,141,142,5,34,0,
+		0,142,19,1,0,0,0,143,154,3,22,11,0,144,154,3,36,18,0,145,154,3,18,9,0,
+		146,154,5,3,0,0,147,154,5,2,0,0,148,154,3,28,14,0,149,154,3,30,15,0,150,
+		154,3,32,16,0,151,154,3,34,17,0,152,154,3,40,20,0,153,143,1,0,0,0,153,
+		144,1,0,0,0,153,145,1,0,0,0,153,146,1,0,0,0,153,147,1,0,0,0,153,148,1,
+		0,0,0,153,149,1,0,0,0,153,150,1,0,0,0,153,151,1,0,0,0,153,152,1,0,0,0,
+		154,21,1,0,0,0,155,156,5,11,0,0,156,160,5,42,0,0,157,159,3,38,19,0,158,
+		157,1,0,0,0,159,162,1,0,0,0,160,158,1,0,0,0,160,161,1,0,0,0,161,180,1,
+		0,0,0,162,160,1,0,0,0,163,181,5,35,0,0,164,178,5,33,0,0,165,166,4,11,0,
+		1,166,179,3,24,12,0,167,171,4,11,1,1,168,170,3,20,10,0,169,168,1,0,0,0,
+		170,173,1,0,0,0,171,169,1,0,0,0,171,172,1,0,0,0,172,174,1,0,0,0,173,171,
+		1,0,0,0,174,175,5,11,0,0,175,176,5,39,0,0,176,177,5,42,0,0,177,179,5,33,
+		0,0,178,165,1,0,0,0,178,167,1,0,0,0,179,181,1,0,0,0,180,163,1,0,0,0,180,
+		164,1,0,0,0,181,23,1,0,0,0,182,183,1,0,0,0,183,25,1,0,0,0,184,185,5,11,
+		0,0,185,186,5,37,0,0,186,190,5,42,0,0,187,189,3,38,19,0,188,187,1,0,0,
+		0,189,192,1,0,0,0,190,188,1,0,0,0,190,191,1,0,0,0,191,193,1,0,0,0,192,
+		190,1,0,0,0,193,194,5,38,0,0,194,195,5,33,0,0,195,27,1,0,0,0,196,197,5,
+		17,0,0,197,29,1,0,0,0,198,199,5,16,0,0,199,31,1,0,0,0,200,201,5,15,0,0,
+		201,33,1,0,0,0,202,203,5,14,0,0,203,35,1,0,0,0,204,205,7,1,0,0,205,37,
+		1,0,0,0,206,207,5,42,0,0,207,208,5,40,0,0,208,209,5,41,0,0,209,39,1,0,
+		0,0,210,211,7,2,0,0,211,41,1,0,0,0,23,43,47,50,55,61,68,78,87,94,100,102,
+		109,115,121,127,132,138,153,160,171,178,180,190
 	};
 
 	public static readonly ATN _ATN =

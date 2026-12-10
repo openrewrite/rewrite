@@ -34,14 +34,16 @@ dependencies {
     // For Levenshtein distance of mismatched recipes
     implementation("org.apache.commons:commons-text:latest.release")
 
-    implementation("io.micrometer:micrometer-core:1.9.+")
+    implementation("io.micrometer:micrometer-core:latest.release")
     implementation("org.yaml:snakeyaml:latest.release")
 
-    implementation("io.moderne:jsonrpc:latest.integration")
+    implementation("io.moderne:jsonrpc:latest.release")
     implementation("org.objenesis:objenesis:latest.release")
 
     testImplementation("org.assertj:assertj-core:latest.release")
     testImplementation("org.junit-pioneer:junit-pioneer:latest.release")
+    testImplementation("com.google.jimfs:jimfs:latest.release")
+    testImplementation("com.google.guava:guava:latest.release")
     testImplementation(project(":rewrite-test"))
 }
 

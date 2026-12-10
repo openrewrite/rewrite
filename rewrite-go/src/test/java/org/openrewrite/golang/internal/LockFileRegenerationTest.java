@@ -18,15 +18,24 @@ package org.openrewrite.golang.internal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.openrewrite.golang.RegenerateGoSum;
+import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import static java.util.Collections.emptyMap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assumptions.assumeThat;
 import static org.openrewrite.test.SourceSpecs.text;
 
 class LockFileRegenerationTest implements RewriteTest {
+
+  @Override
+  public void defaults(RecipeSpec spec) {
+    spec.recipe(new RegenerateGoSum());
+  }
 
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
@@ -60,13 +69,34 @@ class LockFileRegenerationTest implements RewriteTest {
 
     @Test
     @Timeout(value = 120, unit = TimeUnit.SECONDS)
+    void seedsLocallyReplacedSiblingModule() {
+        // given a submodule that resolves its parent module through a local `replace`, alongside a public dependency
+        assumeThat(GoExecutor.GO.find()).isNotNull();
+        Map<String, String> workspace = new LinkedHashMap<>();
+        workspace.put("go.mod", "module example.com/root\n\ngo 1.21\n");
+        workspace.put("sub/go.mod",
+          "module example.com/root/sub\n\ngo 1.21\n\n" +
+          "require example.com/root v0.0.0-00010101000000-000000000000\n\n" +
+          "require rsc.io/quote v1.5.2\n\n" +
+          "replace example.com/root => ../\n");
+
+        // when the sibling go.mod is seeded into the workspace and go.sum is regenerated from the sub directory
+        LockFileRegeneration.Result result = LockFileRegeneration.GO_SUM.regenerate(
+          workspace, "sub", null, emptyMap());
+
+        // then the local replacement resolves and the public dependency is locked
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(result.getLockFileContent()).contains("rsc.io/quote v1.5.2 h1:");
+    }
+
+    @Test
+    @Timeout(value = 120, unit = TimeUnit.SECONDS)
     void populatesGoSumFromGoMod() {
         // given
         assumeThat(GoExecutor.GO.find()).isNotNull();
 
         // when / then
         rewriteRun(
-          spec -> spec.recipe(new RegenerateGoSum()),
           text(
             """
             module example.com/foo
@@ -100,7 +130,6 @@ class LockFileRegenerationTest implements RewriteTest {
 
         // when / then
         rewriteRun(
-          spec -> spec.recipe(new RegenerateGoSum()),
           text(
             """
             module example.com/foo
@@ -137,7 +166,6 @@ class LockFileRegenerationTest implements RewriteTest {
 
         // when / then
         rewriteRun(
-          spec -> spec.recipe(new RegenerateGoSum()),
           text(
             """
             module example.com/foo

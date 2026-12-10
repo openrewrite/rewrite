@@ -24,6 +24,7 @@ import (
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/matcher"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/recipe"
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/java"
+	"github.com/openrewrite/rewrite/rewrite-go/pkg/visitor"
 )
 
 // isSourceFile reports whether t is a source-file root for gating purposes.
@@ -41,6 +42,8 @@ func isSourceFile(t java.Tree) bool {
 type IsSourceFileVisitor struct {
 	pattern string
 }
+
+func (*IsSourceFileVisitor) IsHeavyweight() {}
 
 func NewIsSourceFile(filePattern string) *IsSourceFileVisitor {
 	return &IsSourceFileVisitor{pattern: filePattern}
@@ -68,6 +71,8 @@ type UsesTypeVisitor struct {
 	pattern string
 }
 
+func (*UsesTypeVisitor) IsHeavyweight() {}
+
 func NewUsesType(fullyQualifiedType string) *UsesTypeVisitor {
 	return &UsesTypeVisitor{pattern: fullyQualifiedType}
 }
@@ -84,13 +89,13 @@ func (v *UsesTypeVisitor) Visit(t java.Tree, _ any) java.Tree {
 
 func (v *UsesTypeVisitor) treeUsesType(t java.Tree) bool {
 	found := false
-	java.WalkTree(t, func(node java.Tree) bool {
+	visitor.Walk(t, func(node java.Tree) bool {
 		jt := nodeType(node)
 		if jt == nil {
 			return true
 		}
 		if fq, ok := jt.(java.FullyQualified); ok {
-			fqn := fq.GetFullyQualifiedName()
+			fqn := java.FQNOf(fq)
 			if fqn != "" && matchTypeGlob(v.pattern, fqn) {
 				found = true
 				return false
@@ -133,6 +138,8 @@ type UsesMethodVisitor struct {
 	matcher *matcher.MethodMatcher
 }
 
+func (*UsesMethodVisitor) IsHeavyweight() {}
+
 func NewUsesMethod(methodPattern string) *UsesMethodVisitor {
 	return &UsesMethodVisitor{matcher: matcher.NewMethodMatcher(methodPattern)}
 }
@@ -149,7 +156,7 @@ func (v *UsesMethodVisitor) Visit(t java.Tree, _ any) java.Tree {
 
 func (v *UsesMethodVisitor) treeUsesMethod(t java.Tree) bool {
 	found := false
-	java.WalkTree(t, func(node java.Tree) bool {
+	visitor.Walk(t, func(node java.Tree) bool {
 		if mi, ok := node.(*java.MethodInvocation); ok {
 			if v.matcher.Matches(mi) {
 				found = true

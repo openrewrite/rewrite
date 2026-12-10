@@ -19,16 +19,21 @@ import dotty.tools.dotc.ast.{Trees, untpd, tpd}
 import dotty.tools.dotc.core.Constants.*
 import dotty.tools.dotc.core.Contexts.*
 import dotty.tools.dotc.core.Flags
+import dotty.tools.dotc.core.StdNames.nme
 import dotty.tools.dotc.util.Spans
 import org.openrewrite.Tree
 import org.openrewrite.java.tree.*
 import org.openrewrite.java.marker.ImplicitReturn
 import org.openrewrite.java.marker.OmitParentheses
+import org.openrewrite.java.marker.Quoted
 import org.openrewrite.marker.Markers
 import org.openrewrite.scala.marker.AmpersandIntersection
 import org.openrewrite.scala.marker.DottedMatch
-import org.openrewrite.scala.marker.ExtraConstructorParamLists
+import org.openrewrite.scala.marker.EtaExpansion
 import org.openrewrite.scala.marker.Implicit
+import org.openrewrite.scala.marker.ImplicitArguments
+import org.openrewrite.scala.marker.ImplicitConversion
+import org.openrewrite.scala.marker.ImplicitImport
 import org.openrewrite.scala.marker.InfixTypeNotation
 import org.openrewrite.scala.marker.LambdaParameter
 import org.openrewrite.scala.marker.IndentedSyntax
@@ -37,25 +42,34 @@ import org.openrewrite.scala.marker.OmitImportBraces
 import org.openrewrite.scala.marker.PackageObject
 import org.openrewrite.scala.marker.SObject
 import org.openrewrite.scala.marker.Semicolon
+import org.openrewrite.scala.marker.TrailingComma
 import org.openrewrite.scala.marker.TypeProjection
 import org.openrewrite.scala.marker.ScalaForLoop
 import org.openrewrite.scala.marker.BlockArgument
 import org.openrewrite.scala.marker.CommaContinuation
 import org.openrewrite.scala.marker.FunctionApplication
+import org.openrewrite.scala.marker.ExtraConstructorParamLists
+import org.openrewrite.scala.marker.GivenConditionArrow
+import org.openrewrite.scala.marker.GivenWith
+import org.openrewrite.scala.marker.ParameterClause
 import org.openrewrite.scala.marker.AsInstanceOfPrefix
 import org.openrewrite.scala.marker.TypeAscription
 import org.openrewrite.scala.marker.UnderscorePlaceholderLambda
 import org.openrewrite.scala.marker.PartialFunctionLiteral
+import org.openrewrite.scala.marker.ProcedureSyntax
 import org.openrewrite.scala.marker.ContextFunctionArrow
 import org.openrewrite.scala.marker.Curried
 import org.openrewrite.scala.marker.InfixNotation
 import org.openrewrite.scala.marker.RightAssociative
+import org.openrewrite.scala.marker.UnicodeArrow
+import org.openrewrite.scala.marker.UnderscoreWildcard
 import org.openrewrite.scala.marker.ValVarKeyword
 import org.openrewrite.scala.tree.S
 
 import java.util
 import java.util.{Collections, Arrays}
 import scala.jdk.CollectionConverters.*
+import scala.util.control.NonFatal
 
 /**
  * Visitor that traverses the Scala compiler AST and builds OpenRewrite LST nodes.
@@ -67,8 +81,18 @@ class ScalaTreeVisitor(
 )(implicit ctx: Context) {
 
   private var cursor = 0
+  private var lastConsumedSemicolon = -1
   private var isInImportContext = false
   private var currentSyntheticParams: Set[String] = Set.empty
+  private var inPattern = false
+  private var assignmentTarget: Trees.Tree[?] = null
+  private val namedArgumentCalls = new java.util.IdentityHashMap[Trees.NamedArg[?], Trees.Apply[?]]()
+
+  private def patternContext[T](pattern: Boolean)(visit: => T): T = {
+    val saved = inPattern
+    inPattern = pattern
+    try visit finally inPattern = saved
+  }
 
   /** Look up JavaType by span (primary) or name (fallback). */
   private def typeFor(span: Spans.Span): JavaType = typeMapping.map(_.typeFor(span)).orNull
@@ -80,16 +104,67 @@ class ScalaTreeVisitor(
 
   /** Look up JavaType.Variable by span (primary) or name (fallback). */
   private def variableTypeFor(span: Spans.Span): JavaType.Variable = typeMapping.map(_.variableTypeFor(span)).orNull
-  private def variableTypeForName(name: String): JavaType.Variable = typeMapping.map(_.variableTypeForName(name)).orNull
+  private def variableTypeForName(name: String, span: Spans.Span): JavaType.Variable = typeMapping.map(_.variableTypeForName(name, span)).orNull
 
   /** Resolve a fully-qualified type name to a JavaType. */
   private def typeForFqn(fqn: String): JavaType = typeMapping.map(_.typeForFqn(fqn)).orNull
 
-  /** Extract JavaType from a tree node: try span-based, then direct .tpe, then name-based. */
+  private def ofNode[T](tree: Trees.Tree[?])(lookup: (ScalaTypeMapping, untpd.Tree) => Option[T]): Option[T] =
+    typeMapping.flatMap(lookup(_, tree.asInstanceOf[untpd.Tree]))
+
+  /** Look up JavaType by the node's own typed tree, falling back to its span. */
+  private def typeAt(tree: Trees.Tree[?]): JavaType =
+    ofNode(tree)(_.typeOf(_)).getOrElse(typeFor(tree.span))
+
+  private def methodTypeAt(tree: Trees.Tree[?]): JavaType.Method =
+    ofNode(tree)(_.methodTypeOf(_)).getOrElse(methodTypeFor(tree.span))
+
+  private def variableTypeAt(tree: Trees.Tree[?]): JavaType.Variable =
+    ofNode(tree)(_.variableTypeOf(_)).getOrElse(variableTypeFor(tree.span))
+
+  /** Mark what the typer did to the node's value beyond typing it as written. */
+  private def withAdaptationMarkers(tree: Trees.Tree[?], j: J): J = {
+    if (j == null || typeMapping.isEmpty) return j
+    var markers = j.getMarkers
+    ofNode(tree)(_.implicitConversionOf(_)).foreach { (conversion, convertedType) =>
+      markers = markers.computeByType(new ImplicitConversion(Tree.randomId(), conversion, convertedType), (_, m) => m)
+    }
+    ofNode(tree)(_.etaExpansionOf(_)).foreach { (method, functionType) =>
+      markers = markers.computeByType(new EtaExpansion(Tree.randomId(), method, functionType), (_, m) => m)
+    }
+    ofNode(tree)(_.implicitArgumentsOf(_)).foreach { arguments =>
+      markers = markers.computeByType(new ImplicitArguments(Tree.randomId(), arguments), (_, m) => m)
+    }
+    if (markers eq j.getMarkers) j else j.withMarkers(markers)
+  }
+
+  /** Dotty sometimes produces an extra erroneous ValDef/TypeDef element in a comma-separated
+    * list when the source has a trailing comma (e.g. `class Foo(x: Int,)` produces two ValDef
+    * entries — the real `x` and an `<error>` artifact). Strip it so the LST has the right count. */
+  private def stripTrailingCommaArtifact[T <: Trees.Tree[?]](nodes: List[T]): List[T] = {
+    if (nodes.nonEmpty) {
+      val last = nodes.last
+      val name = last match {
+        case vd: Trees.ValDef[?] => vd.name.toString
+        case td: Trees.TypeDef[?] => td.name.toString
+        case _ => ""
+      }
+      if (name.isEmpty || name.startsWith("<")) nodes.init else nodes
+    } else nodes
+  }
+
+  /** Extract JavaType from a tree node: try its own typed tree, then span-based, then direct .tpe, then name-based. */
   private def typeOfTree(tree: Trees.Tree[?]): JavaType = {
-    // 1. Span-based lookup (matches untpd spans to tpd tree via start position)
+    ofNode(tree)(_.typeOf(_)) match {
+      case Some(t) => return t
+      case None =>
+    }
+    // 1. Span-based lookup (matches untpd spans to tpd tree via source range)
     if (tree.span.exists) {
-      val result = typeFor(tree.span)
+      val result = tree match {
+        case _: untpd.Function => typeMapping.map(_.closureTypeFor(tree.span)).orNull
+        case _ => typeFor(tree.span)
+      }
       if (result != null) return result
     }
     // 2. Direct .tpe (works if tree is already typed)
@@ -100,7 +175,7 @@ class ScalaTreeVisitor(
         if (result != null) return result
       }
     } catch {
-      case _: Throwable =>
+      case NonFatal(_) =>
     }
     // 3. Name-based fallback
     tree match {
@@ -120,6 +195,10 @@ class ScalaTreeVisitor(
 
   /** Extract JavaType.Method from a tree node. */
   private def methodTypeOfTree(tree: Trees.Tree[?]): JavaType.Method = {
+    ofNode(tree)(_.methodTypeOf(_)) match {
+      case Some(t) => return t
+      case None =>
+    }
     // 1. Span-based lookup
     if (tree.span.exists) {
       val result = methodTypeFor(tree.span)
@@ -140,7 +219,7 @@ class ScalaTreeVisitor(
         if (result != null) return result
       }
     } catch {
-      case _: Throwable =>
+      case NonFatal(_) =>
     }
     // 3. Name-based fallback — try to resolve method name from tree structure
     tree match {
@@ -158,6 +237,10 @@ class ScalaTreeVisitor(
 
   /** Extract JavaType.Variable from a tree node. */
   private def variableTypeOfTree(tree: Trees.Tree[?]): JavaType.Variable = {
+    ofNode(tree)(_.variableTypeOf(_)) match {
+      case Some(t) => return t
+      case None =>
+    }
     // 1. Span-based lookup
     if (tree.span.exists) {
       val result = variableTypeFor(tree.span)
@@ -171,16 +254,16 @@ class ScalaTreeVisitor(
         if (result != null) return result
       }
     } catch {
-      case _: Throwable => // fall through to name-based lookup
+      case NonFatal(_) => // fall through to name-based lookup
     }
     // Fallback: try name-based lookup for untyped trees
     tree match {
-      case id: Trees.Ident[?] => variableTypeForName(id.name.toString)
-      case vd: Trees.ValDef[?] => variableTypeForName(vd.name.toString)
+      case id: Trees.Ident[?] => variableTypeForName(id.name.toString, id.span)
+      case vd: Trees.ValDef[?] => variableTypeForName(vd.name.toString, vd.span)
       case _ => null
     }
   }
-  
+
   def getCursor: Int = cursor
 
   def getSourceText: String = source
@@ -193,17 +276,34 @@ class ScalaTreeVisitor(
       cursor = adjustedPosition
     }
   }
-  
+
   def visitTree(tree: Trees.Tree[?]): J = {
+    rememberNamedArgumentCalls(tree)
+    withAdaptationMarkers(tree, visitTreeAsWritten(tree))
+  }
+
+  /** Curried calls map their inner applications without visiting them as trees of their own. */
+  private def rememberNamedArgumentCalls(tree: Trees.Tree[?]): Unit = tree match {
+    case app: Trees.Apply[?] =>
+      app.args.foreach {
+        case namedArg: Trees.NamedArg[?] => namedArgumentCalls.put(namedArg, app)
+        case _ =>
+      }
+      rememberNamedArgumentCalls(app.fun)
+    case typeApply: Trees.TypeApply[?] => rememberNamedArgumentCalls(typeApply.fun)
+    case _ =>
+  }
+
+  private def visitTreeAsWritten(tree: Trees.Tree[?]): J = {
     tree match {
       // `Trees.TypeTree.isEmpty` returns true for compiler-synthesized inferred types
       // (because they have no symbol yet in the untyped tree), so this case must come
-      // *before* the general `tree.isEmpty` short-circuit that routes to visitUnknown.
+      // *before* the general `tree.isEmpty` short-circuit that routes to unmappedException.
       case tt: Trees.TypeTree[?] => visitSyntheticTypeTree(tt)
-      case _ if tree.isEmpty => visitUnknown(tree)
+      case _ if tree.isEmpty => throw unmappedException(tree)
       case lit: Trees.Literal[?] => visitLiteral(lit)
       case num: untpd.Number => visitNumber(num)
-      case id: Trees.Ident[?] => visitIdent(id)
+      case id: Trees.Ident[?] => visitReference(id)
       case app: Trees.Apply[?] => visitApply(app)
       case sel: Trees.Select[?] => visitSelect(sel)
       case infixOp: untpd.InfixOp => visitInfixOp(infixOp)
@@ -215,7 +315,8 @@ class ScalaTreeVisitor(
       case pkg: Trees.PackageDef[?] => visitPackageDef(pkg)
       case newTree: Trees.New[?] => visitNew(newTree)
       case vd: Trees.ValDef[?] => visitValDef(vd)
-      case md: untpd.ModuleDef if isGivenWithBody(md, md.mods) => preserveGivenWithBodyAsText(md.span)
+      case md: untpd.ModuleDef if isStructuralGiven(md, md.mods) =>
+        visitStructuralGiven(md, md.mods, md.name.toString, md.nameSpan, md.impl, isObject = true)
       case md: untpd.ModuleDef => visitModuleDef(md)
       case asg: Trees.Assign[?] => visitAssign(asg)
       case ifTree: Trees.If[?] => visitIf(ifTree)
@@ -223,8 +324,8 @@ class ScalaTreeVisitor(
       case forTree: untpd.ForDo => visitForDo(forTree)
       case xmlb: untpd.XMLBlock => visitXmlLiteral(xmlb)
       case block: Trees.Block[?] => visitBlock(block)
-      case td: Trees.TypeDef[?] if td.isClassDef && isGivenWithBody(td, td.mods) =>
-        preserveGivenWithBodyAsText(td.span)
+      case td: Trees.TypeDef[?] if td.isClassDef && isStructuralGiven(td, td.mods) =>
+        visitStructuralGiven(td, td.mods, td.name.toString, td.nameSpan, td.rhs.asInstanceOf[Trees.Template[?]], isObject = false)
       case td: Trees.TypeDef[?] if td.isClassDef => visitClassDef(td)
       case td: Trees.TypeDef[?] => visitTypeAlias(td)
       case pd: untpd.PatDef => visitPatDef(pd)
@@ -246,6 +347,8 @@ class ScalaTreeVisitor(
       case na: Trees.NamedArg[?] => visitNamedArg(na)
       case bnt: Trees.ByNameTypeTree[?] => visitByNameTypeTree(bnt)
       case tbt: Trees.TypeBoundsTree[?] => visitTypeBoundsTree(tbt)
+      case lt: untpd.LambdaTypeTree => visitLambdaTypeTree(lt)
+      case mt: untpd.MatchTypeTree => visitMatchTypeTree(mt)
       case bind: Trees.Bind[?] => visitBind(bind)
       case alt: Trees.Alternative[?] => visitAlternative(alt)
       case stt: Trees.SingletonTypeTree[?] => visitSingletonTypeTree(stt)
@@ -254,16 +357,25 @@ class ScalaTreeVisitor(
       case mac: untpd.MacroTree => visitMacroTree(mac)
       case ext: untpd.ExtMethods => visitExtMethods(ext)
       case forYield: untpd.ForYield => visitForYield(forYield)
-      case _ => visitUnknown(tree)
+      case _ => throw unmappedException(tree)
     }
   }
-  
+
   private def visitLiteral(lit: Trees.Literal[?]): J.Literal = {
+    // An `()` the author wrote parses as an empty `Tuple`, so a unit literal is always the
+    // compiler's: no source text to print, and a `BoxedUnit` value no LST consumer accepts.
+    if (lit.const.tag == UnitTag) {
+      throw unmappedException(lit)
+    }
     val prefix = extractPrefix(lit.span)
-    val value = lit.const.value
+    val value = lit.const.value match {
+      case s: String => escapeLoneSurrogates(s)
+      case c: Character if Character.isSurrogate(c) => escapeLoneSurrogates(c.toString)
+      case v => v
+    }
     val valueSource = extractSource(lit.span)
     val javaType = constantToJavaType(lit.const)
-    
+
     new J.Literal(
       Tree.randomId(),
       prefix,
@@ -274,7 +386,32 @@ class ScalaTreeVisitor(
       javaType
     )
   }
-  
+
+  /**
+   * Jackson's Smile writer rejects a lone surrogate, so the literal's value spells each one as its
+   * `\uXXXX` escape. A surrogate pair is a valid code point and stays decoded.
+   */
+  private def escapeLoneSurrogates(s: String): String = {
+    var sb: java.lang.StringBuilder = null
+    var i = 0
+    while (i < s.length) {
+      val c = s.charAt(i)
+      if (Character.isHighSurrogate(c) && i + 1 < s.length && Character.isLowSurrogate(s.charAt(i + 1))) {
+        if (sb != null) sb.append(c).append(s.charAt(i + 1))
+        i += 2
+      } else {
+        if (Character.isSurrogate(c)) {
+          if (sb == null) sb = new java.lang.StringBuilder(s.length + 5).append(s, 0, i)
+          sb.append("\\u").append(Integer.toHexString(c).toUpperCase)
+        } else if (sb != null) {
+          sb.append(c)
+        }
+        i += 1
+      }
+    }
+    if (sb == null) s else sb.toString
+  }
+
   private def visitNumber(num: untpd.Number): J.Literal = {
     val prefix = extractPrefix(num.span)
     val rawSource = extractSource(num.span)
@@ -288,15 +425,12 @@ class ScalaTreeVisitor(
 
     // Parse the number to determine its type and value
     val (value: Any, javaType: JavaType.Primitive) = parseSource match {
-      case s if s.startsWith("0x") || s.startsWith("0X") =>
-        // Hexadecimal literal
-        val hexStr = s.substring(2)
-        val longVal = java.lang.Long.parseLong(hexStr, 16)
-        if (longVal <= Integer.MAX_VALUE) {
-          (java.lang.Integer.valueOf(longVal.toInt), JavaType.Primitive.Int)
-        } else {
-          (java.lang.Long.valueOf(longVal), JavaType.Primitive.Long)
-        }
+      case s if s.matches("-?0[xX].*") =>
+        val negative = s.startsWith("-")
+        val magnitude = java.lang.Long.parseUnsignedLong(s.substring(if (negative) 3 else 2), 16)
+        val bits = if (negative) -magnitude else magnitude
+        // A hex Int literal names its 32 bits, so 0xFF000000 is -16777216.
+        (java.lang.Integer.valueOf(bits.toInt), JavaType.Primitive.Int)
       case s if s.endsWith("L") || s.endsWith("l") =>
         (java.lang.Long.valueOf(s.dropRight(1)), JavaType.Primitive.Long)
       case s if s.endsWith("F") || s.endsWith("f") =>
@@ -313,7 +447,7 @@ class ScalaTreeVisitor(
             (java.lang.Long.valueOf(s), JavaType.Primitive.Long)
         }
     }
-    
+
     new J.Literal(
       Tree.randomId(),
       prefix,
@@ -324,7 +458,7 @@ class ScalaTreeVisitor(
       javaType
     )
   }
-  
+
   private def visitIdent(id: Trees.Ident[?]): J = {
     val prefix = extractPrefix(id.span)
     val sourceText = extractSource(id.span) // Extract source to move cursor
@@ -346,12 +480,18 @@ class ScalaTreeVisitor(
       )
       wildcard
     } else {
-      // Preserve backtick-quoted form when source uses it — id.name.toString strips the backticks.
-      if (sourceText.startsWith("`") && sourceText.endsWith("`") && sourceText.length >= 2) {
-        simpleName = sourceText
-      }
-      ident(simpleName, prefix, typeOfTree(id), variableTypeOfTree(id))
+      // Record backtick quoting with a Quoted marker — id.name.toString already gives the bare name.
+      val quoted = sourceText.startsWith("`") && sourceText.endsWith("`") && sourceText.length >= 2
+      ident(simpleName, prefix, typeOfTree(id), variableTypeOfTree(id), quoted = quoted)
     }
+  }
+
+  private def visitReference(id: Trees.Ident[?]): J = visitIdent(id) match {
+    case name: J.Identifier if !isInImportContext && !inPattern =>
+      argumentlessCallOf(id).fold[J](name) { methodType =>
+        argumentlessInvocation(name.getPrefix, null, name.withPrefix(Space.EMPTY), methodType)
+      }
+    case other => other
   }
 
   private def visitApply(app: Trees.Apply[?]): J = {
@@ -359,7 +499,7 @@ class ScalaTreeVisitor(
     // Unary operations like "-x" are parsed as Apply(Select(x, unary_-), List())
     // Constructor calls like "new Person()" are parsed as Apply(New(Person), List())
     // Annotations like "@deprecated" are parsed as Apply(Select(New(Ident(deprecated)), <init>), List())
-    
+
     // Check if this is an annotation pattern (will be handled specially when called from visitClassDef)
     // Annotations look like Apply(Select(New(...), <init>), args) with @ in source
     // Constructor calls look the same but have "new" in source
@@ -383,12 +523,19 @@ class ScalaTreeVisitor(
       }
       checkAnnotation(app.fun)
     }
-    
+
     if (isAnnotationPattern) {
       // This is an annotation - convert to J.Annotation
-      return visitAnnotation(app)
+      return patternContext(pattern = false)(visitAnnotation(app))
     }
-    
+
+    if (inPattern) app.fun match {
+      case sel: Trees.Select[?] if sel.name.toString == "<init>" =>
+      case id: Trees.Ident[?] if id.name.toString == "<init>" =>
+      case _: Trees.Ident[?] | _: Trees.Select[?] | _: Trees.TypeApply[?] => return visitExtractorPattern(app)
+      case _ =>
+    }
+
     app.fun match {
       case newTree: Trees.New[?] =>
         // This is a constructor call with arguments (shouldn't happen in Scala 3)
@@ -399,7 +546,7 @@ class ScalaTreeVisitor(
           case newTree: Trees.New[?] =>
             visitNewClassWithArgs(newTree, app)
           case _ =>
-            visitUnknown(app)
+            throw unmappedException(app)
         }
       case sel: Trees.Select[?] if app.args.isEmpty && isUnaryOperator(sel.name.toString) =>
         // This is a unary operation
@@ -486,15 +633,16 @@ class ScalaTreeVisitor(
           }
           val closeParen = positionOfNext(")", cursor)
           if (closeParen >= 0) cursor = closeParen + 1
+          if (app.args.isEmpty) args.addAll(noArguments(parenInterior(openIdx, closeParen)))
         }
 
         updateCursor(app.span.end)
-        val mt = typeFor(app.span) match { case m: JavaType.Method => m; case _ => null }
+        val mt = methodTypeAt(app)
         val nameId = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
           Collections.emptyList(), "apply", null, null)
         new J.MethodInvocation(Tree.randomId(), prefix,
           Markers.build(markers),
-          JRightPadded.build(select), null, nameId,
+          JRightPadded.build(select), null, typedMethodName(nameId, mt),
           JContainer.build(argContainerPrefix, args, Markers.EMPTY), mt)
     }
   }
@@ -539,24 +687,25 @@ class ScalaTreeVisitor(
     }
     val closeParen = positionOfNext(")", cursor)
     if (closeParen >= 0) cursor = closeParen + 1
+    if (app.args.isEmpty) args.addAll(noArguments(parenInterior(openIdx, closeParen)))
     updateCursor(app.span.end)
-    val mt = typeFor(app.span) match { case m: JavaType.Method => m; case _ => null }
+    val mt = methodTypeAt(app)
     new J.MethodInvocation(Tree.randomId(), prefix, Markers.EMPTY,
-      null, null, nameId,
+      null, null, typedMethodName(nameId, mt),
       JContainer.build(argsBefore, args, Markers.EMPTY), mt)
   }
 
   private def visitUnary(sel: Trees.Select[?]): J = {
     val expr = visitTree(sel.qualifier).asInstanceOf[Expression]
     val operator = mapUnaryOperator(sel.name.toString)
-    
+
     new J.Unary(
       Tree.randomId(),
       Space.EMPTY,
       Markers.EMPTY,
       JLeftPadded.build(operator),
       expr,
-      typeFor(sel.span)
+      typeAt(sel)
     )
   }
 
@@ -566,11 +715,11 @@ class ScalaTreeVisitor(
       case _ => false
     }
   }
-  
+
   private def visitAnnotation(app: Trees.Apply[?]): J = {
     val prefix = extractPrefix(app.span)
-    
-    
+
+
     // Extract the annotation type and arguments
     // Handle both direct Select(New(...), <init>) and TypeApply(Select(New(...), <init>), types)
     def extractAnnotationTypeTree(fun: Trees.Tree[?]): Option[Trees.Tree[?]] = fun match {
@@ -584,21 +733,21 @@ class ScalaTreeVisitor(
     }
     val tpt = extractAnnotationTypeTree(app.fun) match {
       case Some(t) => t
-      case None => return visitUnknown(app)
+      case None => throw unmappedException(app)
     }
     val args = app.args
 
     // Create the annotation type: an Ident for a simple name (@deprecated) or a
     // Select chain for a qualified name (@scala.annotation.implicitNotFound).
     val annotTypeTree: NameTree = tpt match {
-      case id: Trees.Ident[?] => ident(id.name.toString)
+      case id: Trees.Ident[?] => ident(id.name.toString, typeInfo = typeAt(id), quoted = isBacktickQuoted(id.span))
       case sel: Trees.Select[?] =>
         // Qualified name: skip the leading '@', then map the Select chain to a J.FieldAccess.
         val selStart = Math.max(0, sel.span.start - offsetAdjustment)
         if (selStart > cursor) cursor = selStart
         visitTree(sel) match {
           case nt: NameTree => nt
-          case _ => return visitUnknown(app)
+          case _ => throw unmappedException(app)
         }
       case at: Trees.AppliedTypeTree[?] =>
         // Parameterized annotation type like @throws[Exception]; skip the leading '@'
@@ -608,11 +757,11 @@ class ScalaTreeVisitor(
         if (atStart > cursor) cursor = atStart
         visitTree(at) match {
           case nt: NameTree => nt
-          case _ => return visitUnknown(app)
+          case _ => throw unmappedException(app)
         }
-      case _ => return visitUnknown(app)
+      case _ => throw unmappedException(app)
     }
-    
+
     // Advance cursor past "@AnnotName(" before visiting arguments
     if (args.nonEmpty && args.head.span.exists) {
       val firstArgStart = Math.max(0, args.head.span.start - offsetAdjustment)
@@ -636,7 +785,7 @@ class ScalaTreeVisitor(
           val expr = visitTree(arg) match {
             case e: Expression => e
             case j: J => new S.StatementExpression(Tree.randomId(), j)
-            case _ => visitUnknown(arg)
+            case null => throw unmappedException(arg)
           }
           updateCursor(arg.span.end)
           expr
@@ -644,7 +793,7 @@ class ScalaTreeVisitor(
         ")"
       )
     }
-    
+
     val annotation = new J.Annotation(
       Tree.randomId(),
       prefix,
@@ -652,13 +801,13 @@ class ScalaTreeVisitor(
       annotTypeTree,
       arguments
     )
-    
+
     updateCursor(app.span.end)
-    
-    
+
+
     annotation
   }
-  
+
   private def mapUnaryOperator(op: String): J.Unary.Type = op match {
     case "unary_-" => J.Unary.Type.Negative
     case "unary_+" => J.Unary.Type.Positive
@@ -666,19 +815,19 @@ class ScalaTreeVisitor(
     case "unary_~" => J.Unary.Type.Complement
     case _ => J.Unary.Type.Not // default
   }
-  
+
   private def visitPrefixOp(prefixOp: untpd.PrefixOp): J = {
     val prefix = extractPrefix(prefixOp.span)
     val operator = mapPrefixOperator(prefixOp.op.name.toString)
-    
+
     // Update cursor to the end of the operator
     updateCursor(prefixOp.op.span.end)
-    
+
     // Now visit the expression
     val expr = visitTree(prefixOp.od) match {
       case e: Expression => e
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => return visitUnknown(prefixOp)
+      case null => throw unmappedException(prefixOp)
     }
 
     new J.Unary(
@@ -690,7 +839,7 @@ class ScalaTreeVisitor(
       JavaType.Primitive.Boolean
     )
   }
-  
+
   private def visitPostfixOp(postfixOp: untpd.PostfixOp): J = {
     // Check if this is a member reference (method _)
     postfixOp.op match {
@@ -698,7 +847,7 @@ class ScalaTreeVisitor(
         // This is a member reference like "greet _"
         // Extract prefix for the entire member reference expression
         val prefix = extractPrefix(postfixOp.span)
-        
+
         // Visit the containing expression (e.g., "greet")
         // It already has its content, we just need to convert it to a J node
         val expr = visitTree(postfixOp.od) match {
@@ -706,12 +855,12 @@ class ScalaTreeVisitor(
           case fa: J.FieldAccess => fa.withPrefix(Space.EMPTY)
           case mi: J.MethodInvocation => mi.withPrefix(Space.EMPTY)
           case e: Expression => e  // For other expressions, keep as is
-          case _ => return visitUnknown(postfixOp)
+          case _ => throw unmappedException(postfixOp)
         }
-        
+
         // Update cursor to the end of the expression to avoid duplication
         updateCursor(postfixOp.span.end)
-        
+
         // Extract the space between the method and underscore
         // Use the od (operand) span and op span to find the space
         val spaceBeforeUnderscore = if (postfixOp.od.span.exists && postfixOp.op.span.exists) {
@@ -736,7 +885,7 @@ class ScalaTreeVisitor(
         } else {
           Space.EMPTY
         }
-        
+
         // Create a member reference
         new J.MemberReference(
           Tree.randomId(),
@@ -744,12 +893,12 @@ class ScalaTreeVisitor(
           Markers.EMPTY,
           JRightPadded.build(expr),
           null, // No type parameters for now
-          JLeftPadded.build(ident("_", spaceBeforeUnderscore, typeFor(postfixOp.span))),
-          typeFor(postfixOp.span),
-          methodTypeFor(postfixOp.span),
-          variableTypeFor(postfixOp.span)
+          JLeftPadded.build(ident("_", spaceBeforeUnderscore, typeAt(postfixOp))),
+          typeAt(postfixOp),
+          methodTypeAt(postfixOp),
+          variableTypeAt(postfixOp)
         )
-        
+
       case _ =>
         // Scala postfix call `obj op` is equivalent to `obj.op` — model it as a
         // J.MethodInvocation with no arguments and the InfixNotation marker so the
@@ -759,10 +908,11 @@ class ScalaTreeVisitor(
         val selectExpr = visitTree(postfixOp.od) match {
           case e: Expression => e
           case j: J => new S.StatementExpression(Tree.randomId(), j)
-          case _ => return visitUnknown(postfixOp)
+          case null => throw unmappedException(postfixOp)
         }
 
         val opName = postfixOp.op.name.toString
+        val opQuoted = isBacktickQuoted(postfixOp.op.span)
         val odEnd = Math.max(0, postfixOp.od.span.end - offsetAdjustment)
         val opStart = Math.max(0, postfixOp.op.span.start - offsetAdjustment)
         val namePrefix = if (odEnd <= opStart && odEnd >= 0 && opStart <= source.length) {
@@ -773,7 +923,8 @@ class ScalaTreeVisitor(
 
         updateCursor(postfixOp.span.end)
 
-        val name = ident(opName, namePrefix, typeFor(postfixOp.op.span))
+        val postfixMethodType = methodTypeAt(postfixOp)
+        val name = typedMethodName(ident(opName, namePrefix, typeAt(postfixOp.op), quoted = opQuoted), postfixMethodType)
 
         val markersList = new util.ArrayList[org.openrewrite.marker.Marker]()
         markersList.add(InfixNotation.create())
@@ -785,12 +936,12 @@ class ScalaTreeVisitor(
           JRightPadded.build(selectExpr),
           null,
           name,
-          JContainer.build(Space.EMPTY, new util.ArrayList[JRightPadded[Expression]](), Markers.EMPTY),
-          methodTypeFor(postfixOp.span)
+          JContainer.build(Space.EMPTY, noArguments(Space.EMPTY), Markers.EMPTY),
+          postfixMethodType
         )
     }
   }
-  
+
   private def mapPrefixOperator(op: String): J.Unary.Type = op match {
     case "!" => J.Unary.Type.Not
     case "+" => J.Unary.Type.Positive
@@ -798,15 +949,21 @@ class ScalaTreeVisitor(
     case "~" => J.Unary.Type.Complement
     case _ => J.Unary.Type.Not // default
   }
-  
+
   private def visitFunctionApplication(app: Trees.Apply[?], id: Trees.Ident[?]): J.MethodInvocation = {
     val prefix = extractPrefix(app.span)
 
-    // In Scala, arr(0) is syntactic sugar for arr.apply(0)
-    // We'll represent it as a method invocation with "apply" as the method name
-
-    // The select is the identifier (e.g., "arr")
-    val select = visitIdent(id).asInstanceOf[Expression]
+    // `greet(x)` calling a method `greet` maps like Java's unqualified call: no select, name `greet`.
+    // `arr(0)`, `f(x)`, `List(1)` desugar to `<ident>.apply(...)`: select is the identifier, name is `apply`.
+    val methodType = methodTypeOfTree(app)
+    val callee = visitIdent(id).asInstanceOf[Expression]
+    val directCallName: Option[J.Identifier] = callee match {
+      case name: J.Identifier if name.getSimpleName != "apply" && (
+        if (methodType != null) methodType.getName == name.getSimpleName
+        else typeMapping.exists(_.refersToMethodWithParameters(id.asInstanceOf[untpd.Tree]))) =>
+        Some(name.withType(methodType).withFieldType(null))
+      case _ => None
+    }
 
     // Detect argument delimiter form:
     //   `{ ... }` — block argument (`Seq { 1 }`)
@@ -821,8 +978,9 @@ class ScalaTreeVisitor(
     val args = new util.ArrayList[JRightPadded[Expression]]()
     var argContainerPrefix = Space.EMPTY
     val markers = new util.ArrayList[org.openrewrite.marker.Marker]()
-    import org.openrewrite.scala.marker.FunctionApplication
-    markers.add(FunctionApplication.create())
+    if (directCallName.isEmpty) {
+      markers.add(FunctionApplication.create())
+    }
 
     if (isBlockArg) {
       // Block argument: Seq { 1 } — mark as block arg and visit args directly
@@ -873,7 +1031,7 @@ class ScalaTreeVisitor(
         val expr: Expression = visited match {
           case e: Expression => e
           case j: J => new S.StatementExpression(Tree.randomId(), j)
-          case _ => null
+          case null => null
         }
         if (expr != null) {
           val isLast = i == app.args.length - 1
@@ -901,30 +1059,33 @@ class ScalaTreeVisitor(
       if (closeParenPos >= 0) {
         cursor = closeParenPos + 1
       }
+      if (app.args.isEmpty) args.addAll(noArguments(parenInterior(parenPos, closeParenPos)))
     }
 
-    val methodName = ident("apply")
+    val (select, methodName) = directCallName match {
+      case Some(name) => (null, name)
+      case None => (JRightPadded.build(callee), typedMethodName(ident("apply"), methodType))
+    }
 
     new J.MethodInvocation(
       Tree.randomId(),
       prefix,
       Markers.build(markers),
-      JRightPadded.build(select),
+      select,
       null, // typeParameters
       methodName,
       JContainer.build(argContainerPrefix, args, Markers.EMPTY),
-      methodTypeOfTree(app)
+      methodType
     )
   }
 
   private def visitMethodInvocation(app: Trees.Apply[?]): J = {
-    val savedCursor = cursor
     val prefix = extractPrefix(app.span)
 
     // Note: We deliberately don't create J.ArrayAccess for explicit .apply() calls.
     // In Scala, arr.apply(0) is an explicit method call and should be represented as such.
     // Only the implicit apply syntax arr(0) gets the FunctionApplication marker (handled in visitFunctionApplication).
-    
+
     // Check for special cases like Array creation
     app.fun match {
       case sel: Trees.Select[?] if sel.name.toString == "apply" =>
@@ -938,25 +1099,26 @@ class ScalaTreeVisitor(
             // Preserve full source including ()
             val text = extractSource(app.span)
             updateCursor(app.span.end)
-            return ident(text, prefix, typeFor(app.span))
+            return ident(text, prefix, typeAt(app))
           case _ =>
             // Continue with regular method invocation (including explicit .apply() calls)
         }
       case _ =>
         // Continue with regular method invocation
     }
-    
+
     // Handle the method call target
     var select: Expression = null
     var selectAfterSpace: Space = Space.EMPTY
     var methodName: String = ""
+    var methodNameQuoted: Boolean = false
     var typeParamsContainer: JContainer[Expression] = null
     app.fun match {
       case sel: Trees.Select[?] =>
         val target = visitTree(sel.qualifier) match {
           case expr: Expression => expr
           case j: J => new S.StatementExpression(Tree.randomId(), j)
-          case _ => cursor = savedCursor; return visitUnknown(app)
+          case null => throw unmappedException(app)
         }
 
         // Capture space between qualifier and the `.` (for multi-line chains)
@@ -973,9 +1135,11 @@ class ScalaTreeVisitor(
         select = target
         selectAfterSpace = selectAfter
         methodName = sel.name.toString
+        methodNameQuoted = isBacktickQuoted(sel.nameSpan)
 
       case id: Trees.Ident[?] =>
         methodName = id.name.toString
+        methodNameQuoted = isBacktickQuoted(id.span)
 
       case typeApp: Trees.TypeApply[?] =>
         // TypeApply as method invocation target (e.g., Option.apply[String]("hi"), __P__.p[int])
@@ -985,7 +1149,7 @@ class ScalaTreeVisitor(
             val target = visitTree(sel.qualifier) match {
               case expr: Expression => expr
               case j: J => new S.StatementExpression(Tree.randomId(), j)
-              case _ => cursor = savedCursor; return visitUnknown(app)
+              case null => throw unmappedException(app)
             }
             val dotPos = positionOfNext(".", cursor)
             val selectAfter = if (dotPos > cursor) ScalaSpace.format(source, cursor, dotPos) else Space.EMPTY
@@ -998,14 +1162,16 @@ class ScalaTreeVisitor(
             select = target
             selectAfterSpace = selectAfter
             methodName = sel.name.toString
+            methodNameQuoted = isBacktickQuoted(sel.nameSpan)
             typeParamsContainer = parseTypeApplyArgs(typeApp)
           case id: Trees.Ident[?] =>
             val nameEnd = if (id.span.exists) Math.max(0, id.span.end - offsetAdjustment) else cursor
             if (nameEnd > cursor) cursor = nameEnd
             methodName = id.name.toString
+            methodNameQuoted = isBacktickQuoted(id.span)
             typeParamsContainer = parseTypeApplyArgs(typeApp)
           case _ =>
-            cursor = savedCursor; return visitUnknown(app)
+            throw unmappedException(app)
         }
 
       case innerApp: Trees.Apply[?] =>
@@ -1019,7 +1185,7 @@ class ScalaTreeVisitor(
           val adjustedEnd = Math.max(0, app.span.end - offsetAdjustment)
           if (adjustedEnd > cursor && adjustedEnd <= source.length) cursor = adjustedEnd
         }
-        val methodType = typeFor(app.span) match { case m: JavaType.Method => m; case _ => null }
+        val methodType = methodTypeAt(app)
 
         val fn = asExpression(visitApply(innerApp))
         val innerEnd = Math.max(0, innerApp.span.end - offsetAdjustment)
@@ -1108,16 +1274,17 @@ class ScalaTreeVisitor(
         }
         val closeParen = positionOfNext(")", cursor)
         if (closeParen >= 0) cursor = closeParen + 1
+        if (app.args.isEmpty) outerArgs.addAll(noArguments(parenInterior(openIdx, closeParen)))
         if (app.span.exists) {
           val end = Math.max(0, app.span.end - offsetAdjustment)
           if (end > cursor && end <= source.length) cursor = end
         }
-        val mt = typeFor(app.span) match { case m: JavaType.Method => m; case _ => null }
+        val mt = methodTypeAt(app)
         val nameId = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
           Collections.emptyList(), "apply", null, null)
         return new J.MethodInvocation(Tree.randomId(), prefix,
           Markers.build(Collections.singletonList(FunctionApplication.create())),
-          JRightPadded.build(select), null, nameId,
+          JRightPadded.build(select), null, typedMethodName(nameId, mt),
           JContainer.build(Space.EMPTY, outerArgs, Markers.EMPTY), mt)
     }
 
@@ -1144,7 +1311,7 @@ class ScalaTreeVisitor(
             // Keep the block as-is — the printer uses BlockArgument marker to print { }
             val blockExpr = new S.StatementExpression(Tree.randomId(), block)
             args.add(JRightPadded.build(blockExpr.asInstanceOf[Expression]))
-          case _ => cursor = savedCursor; return visitUnknown(app)
+          case _ => throw unmappedException(app)
         }
       }
     } else if (isColonArg) {
@@ -1165,7 +1332,7 @@ class ScalaTreeVisitor(
           case stmt: Statement =>
             val stmtExpr = new S.StatementExpression(Tree.randomId(), stmt)
             args.add(JRightPadded.build(stmtExpr.asInstanceOf[Expression]))
-          case _ => cursor = savedCursor; return visitUnknown(app)
+          case _ => throw unmappedException(app)
         }
       }
     } else {
@@ -1201,7 +1368,7 @@ class ScalaTreeVisitor(
             // Statements like throw are expressions in Scala — wrap
             val stmtExpr = new S.StatementExpression(Tree.randomId(), stmt)
             args.add(new JRightPadded(stmtExpr.asInstanceOf[Expression], afterSpace, Markers.EMPTY))
-          case _ => cursor = savedCursor; return visitUnknown(app)
+          case _ => throw unmappedException(app)
         }
       }
 
@@ -1211,6 +1378,16 @@ class ScalaTreeVisitor(
         if (closeParenPos >= 0) {
           cursor = closeParenPos + 1
         }
+      } else {
+        val appEnd = if (app.span.exists) Math.min(source.length, Math.max(0, app.span.end - offsetAdjustment)) else source.length
+        val funEnd = if (app.fun.span.exists) Math.max(0, app.fun.span.end - offsetAdjustment) else cursor
+        val searchStart = Math.max(cursor, funEnd)
+        val (parenIndex, closeIndex) = locateEmptyParentheses(searchStart, appEnd)
+        if (closeIndex >= 0) {
+          argContainerPrefix = ScalaSpace.format(source, searchStart, parenIndex)
+          cursor = closeIndex + 1
+        }
+        args.addAll(noArguments(parenInterior(parenIndex, closeIndex)))
       }
     }
 
@@ -1235,7 +1412,8 @@ class ScalaTreeVisitor(
       case _ => Space.EMPTY
     }
 
-    val name = ident(methodName, nameSpace)
+    val methodType = methodTypeOfTree(app)
+    val name = typedMethodName(ident(methodName, nameSpace, quoted = methodNameQuoted), methodType)
 
     val argContainer = JContainer.build(
       argContainerPrefix,
@@ -1263,27 +1441,27 @@ class ScalaTreeVisitor(
       typeParamsContainer,
       name,
       argContainer,
-      methodTypeOfTree(app)
+      methodType
     )
   }
 
   private def visitArrayAccess(app: Trees.Apply[?], sel: Trees.Select[?]): J = {
     val prefix = extractPrefix(app.span)
-    
+
     // Visit the array/collection expression
     val array = visitTree(sel.qualifier) match {
       case expr: Expression => expr
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => return visitUnknown(app)
+      case null => throw unmappedException(app)
     }
 
     // Visit the index expression
     val index = visitTree(app.args.head) match {
       case expr: Expression => expr
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => return visitUnknown(app)
+      case null => throw unmappedException(app)
     }
-    
+
     // Create the dimension with the index
     val dimension = new J.ArrayDimension(
       Tree.randomId(),
@@ -1291,36 +1469,36 @@ class ScalaTreeVisitor(
       Markers.EMPTY,
       JRightPadded.build(index)
     )
-    
+
     new J.ArrayAccess(
       Tree.randomId(),
       prefix,
       Markers.EMPTY,
       array,
       dimension,
-      typeFor(app.span)
+      typeAt(app)
     )
   }
 
   private def visitNewArray(app: Trees.Apply[?], sel: Trees.Select[?]): J = {
     val prefix = extractPrefix(app.span)
-    
+
     // In Scala, Array(1, 2, 3) is syntactic sugar for Array.apply(1, 2, 3)
     // We need to map this to J.NewArray
-    
+
     // For now, we'll assume no explicit type parameters (handled elsewhere)
     val typeExpression: TypeTree = null
-    
+
     // Visit array dimensions (empty for Scala array literals)
     val dimensions = Collections.emptyList[J.ArrayDimension]()
-    
+
     // Visit the array initializer elements
     val elements = new util.ArrayList[Expression]()
     for (arg <- app.args) {
       visitTree(arg) match {
         case expr: Expression => elements.add(expr)
         case j: J => elements.add(new S.StatementExpression(Tree.randomId(), j))
-        case _ => return visitUnknown(app)
+        case null => throw unmappedException(app)
       }
     }
 
@@ -1345,7 +1523,7 @@ class ScalaTreeVisitor(
       typeExpression,
       dimensions,
       initializer,
-      typeFor(app.span)
+      typeAt(app)
     )
   }
 
@@ -1367,24 +1545,24 @@ class ScalaTreeVisitor(
       nameStart <= source.length &&
       source.substring(qualifierEnd, nameStart).indexOf('.') >= 0
   }
-  
+
   private def visitBinary(sel: Trees.Select[?], right: Trees.Tree[?], appSpan: Option[Spans.Span] = None): J = {
     // For method calls like "1.+(2)", we need to handle the full span from the Apply node
     val prefix = appSpan match {
       case Some(span) if span.exists => extractPrefix(span)
       case _ => Space.EMPTY
     }
-    
+
     val left = visitTree(sel.qualifier).asInstanceOf[Expression]
     val operator = mapOperator(sel.name.toString)
     val rightExpr = visitTree(right).asInstanceOf[Expression]
-    
+
     appSpan.foreach { span =>
       if (span.exists) {
         updateCursor(span.end)
       }
     }
-    
+
     new J.Binary(
       Tree.randomId(),
       prefix,
@@ -1416,27 +1594,27 @@ class ScalaTreeVisitor(
     case "<<" => J.Binary.Type.LeftShift
     case ">>" => J.Binary.Type.RightShift
     case ">>>" => J.Binary.Type.UnsignedRightShift
-    case _ => 
+    case _ =>
       // For custom operators or method calls, we'll need a different approach
       // For now, treat as method reference
       J.Binary.Type.Addition // placeholder
   }
-  
+
   private def visitSelect(sel: Trees.Select[?]): J = {
     {
       // Map Select to J.FieldAccess
       // Extract prefix for this select
       val prefix = extractPrefix(sel.span)
-      
+
       // Visit the qualifier (target) - this could be an identifier, another select, etc.
       val target = visitTree(sel.qualifier) match {
         case expr: Expression => expr
         case j: J => new S.StatementExpression(Tree.randomId(), j)
-        case _ =>
+        case null =>
           // If the qualifier doesn't produce a J at all, fall back to Unknown
-          return visitUnknown(sel)
+          throw unmappedException(sel)
       }
-      
+
       // Extract space before the dot/hash and after it (for the name prefix)
       val qualifierEnd = sel.qualifier.span.end
       val nameStart = sel.nameSpan.start
@@ -1473,44 +1651,77 @@ class ScalaTreeVisitor(
 
       // Create the name identifier with type from the Select node.
       // sel.name.toString strips backticks for names with special characters (e.g. text/html(UTF-8)),
-      // so we reconstruct the backtick-quoted form when the source has one.
+      // so we take the raw source slice for the bare name and record quoting with a Quoted marker.
       // nameSpan covers only the raw name (without backticks); the opening backtick sits at
       // nameSpan.start-1 and the closing one at nameSpan.end in the source.
-      val nameStr = {
+      val (nameStr, nameQuoted) = {
         val ns = sel.nameSpan
         if (ns.exists) {
           val adjStart = Math.max(0, ns.start - offsetAdjustment)
           val adjEnd = Math.max(0, ns.end - offsetAdjustment)
           if (adjStart >= 0 && adjEnd <= source.length && adjEnd > adjStart) {
-            if (adjStart > 0 && source.charAt(adjStart - 1) == '`' && adjEnd < source.length && source.charAt(adjEnd) == '`')
-              "`" + source.substring(adjStart, adjEnd) + "`"
-            else
-              source.substring(adjStart, adjEnd)
-          } else sel.name.toString
-        } else sel.name.toString
+            val quoted = adjStart > 0 && source.charAt(adjStart - 1) == '`' && adjEnd < source.length && source.charAt(adjEnd) == '`'
+            (source.substring(adjStart, adjEnd), quoted)
+          } else (sel.name.toString, false)
+        } else (sel.name.toString, false)
       }
-      val name = ident(nameStr, dotSpace, typeOfTree(sel), variableTypeOfTree(sel))
-      
+      val name = ident(nameStr, dotSpace, typeOfTree(sel), variableTypeOfTree(sel), quoted = nameQuoted)
+
       if (sel.span.exists) {
         updateCursor(sel.span.end)
       }
-      
+
       val faMarkers = if (isTypeProjection) {
         Markers.build(Collections.singletonList(new TypeProjection(Tree.randomId())))
       } else Markers.EMPTY
 
-      new J.FieldAccess(
-        Tree.randomId(),
-        prefix,
-        faMarkers,
-        target,
-        new JLeftPadded(beforeDotSpace, name, Markers.EMPTY),
-        null
-      )
+      argumentlessCallOf(sel) match {
+        case Some(methodType) if !isTypeProjection =>
+          argumentlessInvocation(prefix, new JRightPadded(target, beforeDotSpace, Markers.EMPTY), name, methodType)
+        case _ =>
+          new J.FieldAccess(
+            Tree.randomId(),
+            prefix,
+            faMarkers,
+            target,
+            new JLeftPadded(beforeDotSpace, name, Markers.EMPTY),
+            name.getType
+          )
+      }
     }
   }
-  
+
+  /** An assignment target names the member being written, even when the write goes through a setter. */
+  private def argumentlessCallOf(reference: Trees.Tree[?]): Option[JavaType.Method] =
+    if (reference eq assignmentTarget) None
+    else typeMapping.flatMap(_.argumentlessCallOf(reference.asInstanceOf[untpd.Tree]))
+
+  private def argumentlessInvocation(
+    prefix: Space,
+    select: JRightPadded[Expression],
+    name: J.Identifier,
+    methodType: JavaType.Method
+  ): J.MethodInvocation =
+    new J.MethodInvocation(
+      Tree.randomId(),
+      prefix,
+      Markers.EMPTY,
+      select,
+      null,
+      typedMethodName(name, methodType),
+      JContainer.build(Space.EMPTY, noArguments(Space.EMPTY),
+        Markers.build(Collections.singletonList(new OmitParentheses(Tree.randomId())))),
+      methodType
+    )
+
+  private def visitAssignmentTarget(lhs: Trees.Tree[?]): J = {
+    val enclosingTarget = assignmentTarget
+    assignmentTarget = lhs
+    try visitTree(lhs) finally assignmentTarget = enclosingTarget
+  }
+
   private def visitInfixOp(infixOp: untpd.InfixOp): J = {
+    if (inPattern) return visitInfixExtractorPattern(infixOp)
     val opName = infixOp.op.name.toString
 
     // Compound assignment like +=, -=, *=, etc. Must end with a single '=' and base
@@ -1529,12 +1740,12 @@ class ScalaTreeVisitor(
     if (isCompoundAssign(opName)) {
       // This is a compound assignment like +=, -=, *=, /=
       val prefix = extractPrefix(infixOp.span)
-      
+
       // Visit the left side (variable)
-      val variable = visitTree(infixOp.left) match {
+      val variable = visitAssignmentTarget(infixOp.left) match {
         case expr: Expression => expr
         case j: J => new S.StatementExpression(Tree.randomId(), j)
-        case _ => return visitUnknown(infixOp)
+        case null => throw unmappedException(infixOp)
       }
 
       // Map the operator
@@ -1551,18 +1762,18 @@ class ScalaTreeVisitor(
         case "<<" => J.AssignmentOperation.Type.LeftShift
         case ">>" => J.AssignmentOperation.Type.RightShift
         case ">>>" => J.AssignmentOperation.Type.UnsignedRightShift
-        case _ => return visitUnknown(infixOp) // unreachable: isCompoundAssign filters
+        case _ => throw unmappedException(infixOp) // unreachable: isCompoundAssign filters
       }
-      
+
       // Extract space around the operator
       val leftEnd = Math.max(0, infixOp.left.span.end - offsetAdjustment)
       val opStart = Math.max(0, infixOp.op.span.start - offsetAdjustment)
       val opEnd = Math.max(0, infixOp.op.span.end - offsetAdjustment)
       val rightStart = Math.max(0, infixOp.right.span.start - offsetAdjustment)
-      
+
       var operatorSpace = Space.EMPTY
       var valueSpace = Space.EMPTY
-      
+
       if (leftEnd <= opStart && leftEnd >= cursor && opStart <= source.length) {
         operatorSpace = ScalaSpace.format(source, leftEnd, opStart)
       }
@@ -1570,13 +1781,13 @@ class ScalaTreeVisitor(
       if (opEnd <= rightStart && opEnd >= cursor && rightStart <= source.length) {
         valueSpace = ScalaSpace.format(source, opEnd, rightStart)
       }
-      
+
       // Visit the right side (value) — `x += if (cond) 1 else 2` wraps Statement as Expression
       cursor = Math.max(0, infixOp.right.span.start - offsetAdjustment)
       val value = visitTree(infixOp.right) match {
         case expr: Expression => expr
         case j: J => new S.StatementExpression(Tree.randomId(), j)
-        case _ => return visitUnknown(infixOp)
+        case null => throw unmappedException(infixOp)
       }
 
       // Update cursor to the end
@@ -1599,26 +1810,26 @@ class ScalaTreeVisitor(
       visitInfixMethodCall(infixOp)
     }
   }
-  
+
   private def visitBinaryOperation(infixOp: untpd.InfixOp): J = {
     val prefix = extractPrefix(infixOp.span)
-    
+
     // Visit left expression
     val left = visitTree(infixOp.left) match {
       case expr: Expression => expr
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => return visitUnknown(infixOp)
+      case null => throw unmappedException(infixOp)
     }
 
     // Map operator
     val operator = mapOperator(infixOp.op.name.toString)
-    
+
     // Extract operator space
     val leftEnd = Math.max(0, infixOp.left.span.end - offsetAdjustment)
-    val opStart = Math.max(0, infixOp.op.span.start - offsetAdjustment) 
+    val opStart = Math.max(0, infixOp.op.span.start - offsetAdjustment)
     val opEnd = Math.max(0, infixOp.op.span.end - offsetAdjustment)
     val rightStart = Math.max(0, infixOp.right.span.start - offsetAdjustment)
-    
+
     var operatorSpace = Space.format(" ")
     var rightSpace = Space.format(" ")
 
@@ -1629,13 +1840,13 @@ class ScalaTreeVisitor(
     if (opEnd <= rightStart && opEnd >= cursor && rightStart <= source.length) {
       rightSpace = ScalaSpace.format(source, opEnd, rightStart)
     }
-    
+
     // Visit right expression
     cursor = Math.max(0, infixOp.right.span.start - offsetAdjustment)
     val right = visitTree(infixOp.right) match {
       case expr: Expression => expr
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => return visitUnknown(infixOp)
+      case null => throw unmappedException(infixOp)
     }
 
     // Update cursor
@@ -1659,10 +1870,11 @@ class ScalaTreeVisitor(
     val leftExpr = visitTree(infixOp.left) match {
       case expr: Expression => expr
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => return visitUnknown(infixOp)
+      case null => throw unmappedException(infixOp)
     }
 
     val methodName = infixOp.op.name.toString
+    val methodNameQuoted = isBacktickQuoted(infixOp.op.span)
     // Scala: any operator ending in ':' is right-associative, so `a op: b` means `b.op:(a)`.
     val rightAssoc = methodName.endsWith(":")
 
@@ -1690,7 +1902,6 @@ class ScalaTreeVisitor(
     }
 
     // Visit the right-hand-side expression as it appears in source
-    val savedCursorArg = cursor
     val rightExpr = visitTree(infixOp.right) match {
       case expr: Expression => expr
       case block: J.Block =>
@@ -1700,11 +1911,12 @@ class ScalaTreeVisitor(
         // A compound statement as the right operand, e.g. `x := y.match\n  case _ => ...`
         // where the dotted `.match` binds to `y`, making the J.Switch the infix argument.
         new S.StatementExpression(Tree.randomId(), j)
-      case _ => cursor = savedCursorArg; return visitUnknown(infixOp)
+      case null => throw unmappedException(infixOp)
     }
 
     // Create the method name identifier
-    val name = ident(methodName, methodNameSpace)
+    val infixMethodType = methodTypeOfTree(infixOp)
+    val name = typedMethodName(ident(methodName, methodNameSpace, quoted = methodNameQuoted), infixMethodType)
 
     // For right-associative operators, store semantically: select = right, argument = left.
     // The printer checks for RightAssociative to restore the syntactic order on output.
@@ -1727,37 +1939,119 @@ class ScalaTreeVisitor(
       null, // typeParameters
       name,
       JContainer.build(Space.EMPTY, args, Markers.EMPTY),
-      methodTypeOfTree(infixOp)
+      infixMethodType
     )
+  }
+
+  /**
+   * An extractor pattern `Some(v)`, `Array(x, y)` or `NonFatal(e)` is a call of the extractor's
+   * `unapply` or `unapplySeq` that matches rather than constructs, so it maps to a
+   * `J.DeconstructionPattern` like a Java record pattern instead of an invocation.
+   */
+  private def visitExtractorPattern(app: Trees.Apply[?]): J.DeconstructionPattern = {
+    val prefix = extractPrefix(app.span)
+    val extractor = patternContext(pattern = false)(app.fun match {
+      case ta: Trees.TypeApply[?] => visitParameterizedType(ta, ta.fun, ta.args)
+      case fun => visitTree(fun)
+    })
+    if (extractor == null) throw unmappedException(app.fun)
+    val deconstructor = withExtractorType(extractor, methodTypeOfTree(app))
+
+    val openParen = positionOfNext("(")
+    val beforeParen = if (openParen > cursor) ScalaSpace.format(source, cursor, openParen) else Space.EMPTY
+    if (openParen >= 0) cursor = openParen + 1
+    val nested = new util.ArrayList[JRightPadded[J]]()
+    if (app.args.isEmpty) {
+      val closeParen = positionOfNext(")")
+      if (closeParen > cursor) {
+        nested.add(JRightPadded.build(new J.Empty(Tree.randomId(), ScalaSpace.format(source, cursor, closeParen), Markers.EMPTY)))
+      }
+    }
+    for ((arg, i) <- app.args.zipWithIndex) {
+      val pattern = visitTree(arg)
+      if (pattern == null) throw unmappedException(arg)
+      val argEnd = Math.max(cursor, Math.max(0, arg.span.end - offsetAdjustment))
+      val isLast = i == app.args.length - 1
+      val delimiter = positionOfNext(if (isLast) ")" else ",", argEnd)
+      val trailingComma = if (isLast) positionOfNext(",", argEnd) else -1
+      val padded = if (trailingComma >= 0 && trailingComma < delimiter) {
+        val beforeComma = if (trailingComma > argEnd) ScalaSpace.format(source, argEnd, trailingComma) else Space.EMPTY
+        val after = if (delimiter > trailingComma + 1) ScalaSpace.format(source, trailingComma + 1, delimiter) else Space.EMPTY
+        new JRightPadded[J](pattern, after, Markers.EMPTY.add(TrailingComma.create(beforeComma)))
+      } else {
+        JRightPadded.build(pattern).withAfter(if (delimiter > argEnd) ScalaSpace.format(source, argEnd, delimiter) else Space.EMPTY)
+      }
+      if (delimiter >= 0) cursor = delimiter + 1
+      nested.add(padded)
+    }
+    updateCursor(app.span.end)
+
+    new J.DeconstructionPattern(Tree.randomId(), prefix, Markers.EMPTY, deconstructor,
+      JContainer.build(beforeParen, nested, Markers.EMPTY), typeOfTree(app))
+  }
+
+  /** An infix extractor pattern such as `h :: t`, which matches `::(h, t)`. */
+  private def visitInfixExtractorPattern(infixOp: untpd.InfixOp): J.DeconstructionPattern = {
+    val prefix = extractPrefix(infixOp.span)
+    val left = visitTree(infixOp.left)
+    if (left == null) throw unmappedException(infixOp.left)
+
+    val opStart = Math.max(0, infixOp.op.span.start - offsetAdjustment)
+    val beforeOp = if (opStart > cursor) ScalaSpace.format(source, cursor, opStart) else Space.EMPTY
+    cursor = Math.max(cursor, Math.max(0, infixOp.op.span.end - offsetAdjustment))
+    val op = withExtractorType(
+      ident(infixOp.op.name.toString, beforeOp, quoted = isBacktickQuoted(infixOp.op.span)),
+      methodTypeOfTree(infixOp))
+
+    val right = visitTree(infixOp.right)
+    if (right == null) throw unmappedException(infixOp.right)
+    updateCursor(infixOp.span.end)
+
+    val nested = new util.ArrayList[JRightPadded[J]]()
+    nested.add(JRightPadded.build(left))
+    nested.add(JRightPadded.build(right))
+    new J.DeconstructionPattern(Tree.randomId(), prefix, Markers.build(Collections.singletonList(InfixNotation.create())),
+      op, JContainer.build(Space.EMPTY, nested, Markers.EMPTY), typeOfTree(infixOp))
+  }
+
+  /** An extractor name the typer left untyped, like the operator of `h :: t`, is typed by the owner of its `unapply`. */
+  private def withExtractorType(extractor: J, unapply: JavaType.Method): Expression = {
+    val extractorType = if (unapply == null) null else unapply.getDeclaringType
+    extractor match {
+      case id: J.Identifier if extractorType != null && (id.getType == null || id.getType.isInstanceOf[JavaType.Unknown]) =>
+        id.withType(extractorType)
+      case e: Expression => e
+      case _ => throw new IllegalStateException(s"Extractor did not map to an Expression: ${extractor.getClass.getName}")
+    }
   }
 
   private def visitParentheses(parens: untpd.Parens): J = {
     // Extract prefix - but check if cursor is already at the opening paren
     val adjustedStart = Math.max(0, parens.span.start - offsetAdjustment)
     val adjustedEnd = Math.max(0, parens.span.end - offsetAdjustment)
-    
-    
-    
+
+
+
     val prefix = if (cursor <= adjustedStart) {
       extractPrefix(parens.span)
     } else {
       // Cursor is already past the start, don't extract prefix
       Space.EMPTY
     }
-    
+
     // Update cursor to skip the opening parenthesis
     if (cursor == adjustedStart) {
       cursor = adjustedStart + 1
     }
-    
+
     // Try to access the inner expression directly
     // Parens might have a field like 'tree' or 'expr'
     val innerTree = try {
       // Try different possible field names
-      val treeField = parens.getClass.getDeclaredFields.find(f => 
+      val treeField = parens.getClass.getDeclaredFields.find(f =>
         f.getName.contains("tree") || f.getName.contains("expr") || f.getName.contains("arg")
       )
-      
+
       treeField match {
         case Some(field) =>
           field.setAccessible(true)
@@ -1767,21 +2061,21 @@ class ScalaTreeVisitor(
           if (parens.productArity > 0) {
             parens.productElement(0).asInstanceOf[Trees.Tree[?]]
           } else {
-            return visitUnknown(parens)
+            throw unmappedException(parens)
           }
       }
     } catch {
-      case _: Exception => return visitUnknown(parens)
+      case _: Exception => throw unmappedException(parens)
     }
-    
+
     // Visit the inner tree. Scala's `(if (x) a else b)` — inner may be a Statement;
     // wrap via StatementExpression to keep printing round-trippable.
     val innerExpr = visitTree(innerTree) match {
       case expr: Expression => expr
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => return visitUnknown(parens)
+      case null => throw unmappedException(parens)
     }
-    
+
     // Extract space before the closing parenthesis
     val innerEnd = innerTree.span.end
     val parenEnd = parens.span.end
@@ -1796,7 +2090,7 @@ class ScalaTreeVisitor(
     } else {
       Space.EMPTY
     }
-    
+
     // Update cursor to just after the closing parenthesis
     // The span might include extra characters, so we need to find the actual closing paren
     val spanText = source.substring(adjustedStart, Math.min(adjustedEnd, source.length))
@@ -1806,7 +2100,7 @@ class ScalaTreeVisitor(
     } else {
       updateCursor(parens.span.end)
     }
-    
+
     new J.Parentheses[Expression](
       Tree.randomId(),
       prefix,
@@ -1814,7 +2108,7 @@ class ScalaTreeVisitor(
       JRightPadded.build(innerExpr).withAfter(closingSpace)
     )
   }
-  
+
   private def visitNewClassWithArgs(newTree: Trees.New[?], app: Trees.Apply[?]): J = {
     // For curried constructor calls `new Foo(a)(b)`, the inner `Apply(Select(New(Foo), <init>), List(a))`
     // has a span starting at `Foo` rather than `new`. Locate the `new` keyword explicitly so we don't
@@ -1837,15 +2131,13 @@ class ScalaTreeVisitor(
     } else {
       Space.EMPTY
     }
-    
+
     // Visit the type being instantiated
     val clazz = visitTree(newTree.tpt) match {
-      case typeTree: TypeTree => typeTree.withPrefix(typeSpace)
-      case id: J.Identifier => id.withPrefix(typeSpace)
-      case fieldAccess: J.FieldAccess => fieldAccess.withPrefix(typeSpace)
-      case _ => return visitUnknown(app)
+      case typeTree: TypeTree => typeTree.withPrefix[TypeTree](typeSpace)
+      case _ => throw unmappedException(app)
     }
-    
+
     // Extract space before parentheses
     val typeEnd = Math.max(0, newTree.tpt.span.end - offsetAdjustment)
     val argsStart = if (app.args.nonEmpty) {
@@ -1853,9 +2145,10 @@ class ScalaTreeVisitor(
     } else {
       Math.max(0, app.span.end - offsetAdjustment) - 1 // Looking for the closing paren
     }
-    
+
     var beforeParenSpace = Space.EMPTY
     var hasParentheses = false
+    var emptyParenInterior = ""
     if (typeEnd < argsStart && typeEnd >= cursor && argsStart <= source.length) {
       val between = source.substring(typeEnd, argsStart)
       val parenIndex = positionOfNextIn(between, "(", 0)
@@ -1863,21 +2156,22 @@ class ScalaTreeVisitor(
         hasParentheses = true
         beforeParenSpace = Space.format(between.substring(0, parenIndex))
         cursor = typeEnd + parenIndex + 1
+        if (app.args.isEmpty) {
+          emptyParenInterior = between.substring(parenIndex + 1)
+        }
       }
     } else if (app.args.isEmpty && typeEnd >= cursor) {
       // Check if there are parentheses for empty args
       val endBound = Math.min(source.length, Math.max(0, app.span.end - offsetAdjustment))
-      if (typeEnd < endBound) {
-        val after = source.substring(typeEnd, endBound)
-        hasParentheses = after.contains("(") && after.contains(")")
-        if (hasParentheses) {
-          val parenIndex = positionOfNextIn(after, "(", 0)
-          beforeParenSpace = Space.format(after.substring(0, parenIndex))
-          cursor = typeEnd + positionOfNextIn(after, ")", 0) + 1
-        }
+      val (parenIndex, closeIndex) = locateEmptyParentheses(typeEnd, endBound)
+      if (closeIndex >= 0) {
+        hasParentheses = true
+        beforeParenSpace = Space.format(source.substring(typeEnd, parenIndex))
+        emptyParenInterior = source.substring(parenIndex + 1, closeIndex)
+        cursor = closeIndex + 1
       }
     }
-    
+
     // Visit arguments
     val args = new util.ArrayList[JRightPadded[Expression]]()
     for (i <- app.args.indices) {
@@ -1939,24 +2233,22 @@ class ScalaTreeVisitor(
             else Space.EMPTY
           } else Space.EMPTY
           args.add(new JRightPadded[Expression](stmtExpr, afterSpace, Markers.EMPTY))
-        case _ => return visitUnknown(app)
+        case null => throw unmappedException(app)
       }
     }
-    
+
     // Update cursor to the end
     updateCursor(app.span.end)
-    
+
     val argContainer = if (!hasParentheses && args.isEmpty) {
-      // No parentheses and no arguments - e.g. "new Person"
-      null
+      omittedNewClassArguments()
     } else if (args.isEmpty) {
-      // Empty parentheses - e.g. "new Person()"
-      JContainer.build(beforeParenSpace, Collections.emptyList[JRightPadded[Expression]](), Markers.EMPTY)
+      emptyNewClassArguments(beforeParenSpace, emptyParenInterior)
     } else {
       // Has arguments - e.g. "new Person(name, age)"
       JContainer.build(beforeParenSpace, args, Markers.EMPTY)
     }
-    
+
     new J.NewClass(
       Tree.randomId(),
       prefix,
@@ -1966,7 +2258,7 @@ class ScalaTreeVisitor(
       clazz,
       argContainer,
       null, // body for anonymous classes
-      {
+      ofNode(app)(_.methodTypeOf(_)).getOrElse {
         // Try span-based lookup first
         val mt = methodTypeOfTree(app)
         if (mt != null) mt
@@ -1991,14 +2283,35 @@ class ScalaTreeVisitor(
     )
   }
 
+  private def omittedNewClassArguments(): JContainer[Expression] =
+    JContainer.build(Space.EMPTY, noArguments(Space.EMPTY),
+      Markers.build(Collections.singletonList(new OmitParentheses(Tree.randomId()))))
+
+  private def noArguments(interior: Space): util.List[JRightPadded[Expression]] =
+    Collections.singletonList(JRightPadded.build[Expression](new J.Empty(Tree.randomId(), interior, Markers.EMPTY)))
+
+  private def parenInterior(open: Int, close: Int): Space =
+    if (open >= 0 && close > open) ScalaSpace.format(source, open + 1, close) else Space.EMPTY
+
+  private def locateEmptyParentheses(from: Int, until: Int): (Int, Int) = {
+    if (from < 0 || from >= until || until > source.length) return (-1, -1)
+    val text = source.substring(from, until)
+    val open = positionOfNextIn(text, "(", 0)
+    val close = if (open >= 0) positionOfNextIn(text, ")", open + 1) else -1
+    if (close >= 0) (from + open, from + close) else (-1, -1)
+  }
+
+  private def emptyNewClassArguments(beforeParen: Space, interior: String): JContainer[Expression] =
+    JContainer.build(beforeParen, noArguments(ScalaSpace.format(interior)), Markers.EMPTY)
+
   private def visitNew(newTree: Trees.New[?]): J = {
     // Anonymous classes in Scala are represented as New nodes with Template bodies
     // Example: new Runnable { def run() = ... }
     // The Template contains the parent types and the body implementation
-    
+
     // Extract prefix but skip the "new" keyword
     var prefix = extractPrefix(newTree.span)
-    
+
     // Skip past "new" in the source if present. Leave the whitespace after "new"
     // for the clazz.prefix (or body.prefix when clazz is null) so it round-trips faithfully.
     if (newTree.span.exists) {
@@ -2015,7 +2328,7 @@ class ScalaTreeVisitor(
         }
       }
     }
-    
+
     // The New node's tpt is the Template containing the anonymous class definition
     newTree.tpt match {
       case template: Trees.Template[?] =>
@@ -2030,10 +2343,10 @@ class ScalaTreeVisitor(
 
         // Extract the first parent's class type and constructor arguments (if any).
         // For multi-parent (mixin) Templates, only the first parent may carry args.
-        val (firstClazz, args): (TypeTree, JContainer[Expression]) = parents.headOption match {
+        val (firstClazz, args) = parents.headOption match {
           case None =>
             // `new {}` — no parents at all (anonymous class extending the implicit Object)
-            (null, null)
+            (null, omittedNewClassArguments())
           case Some(firstParent) =>
             // Peel nested curried constructor applies. For `new Foo(1)(2) { ... }`
             // the parent is `Apply(Apply(Select(New(Foo), <init>), List(1)), List(2))`;
@@ -2110,7 +2423,7 @@ class ScalaTreeVisitor(
                         val visitedArg: Expression = argJ match {
                           case e: Expression => e.withPrefix(argPrefix).asInstanceOf[Expression]
                           case j: J => new S.StatementExpression(Tree.randomId(), j).asInstanceOf[Expression].withPrefix(argPrefix).asInstanceOf[Expression]
-                          case _ => visitUnknown(arg).asInstanceOf[Expression].withPrefix(argPrefix).asInstanceOf[Expression]
+                          case null => throw unmappedException(arg)
                         }
                         args.add(new JRightPadded[Expression](visitedArg, Space.EMPTY, Markers.EMPTY))
                       }
@@ -2137,7 +2450,16 @@ class ScalaTreeVisitor(
 
                       JContainer.build(beforeParenSpace, args, Markers.EMPTY)
                     } else {
-                      null
+                      val typeEnd = Math.max(0, newInner.tpt.span.end - offsetAdjustment)
+                      val appEnd = Math.min(source.length, Math.max(0, app.span.end - offsetAdjustment))
+                      val searchStart = Math.max(cursor, typeEnd)
+                      val (parenIndex, closeIndex) = locateEmptyParentheses(searchStart, appEnd)
+                      if (closeIndex >= 0) {
+                        updateCursor(closeIndex + 1)
+                        emptyNewClassArguments(Space.format(source.substring(searchStart, parenIndex)), source.substring(parenIndex + 1, closeIndex))
+                      } else {
+                        omittedNewClassArguments()
+                      }
                     }
 
                     // Capture any remaining curried parameter lists verbatim.
@@ -2151,12 +2473,12 @@ class ScalaTreeVisitor(
 
                     (typeTree, argContainer)
                   case _ =>
-                    (visitUnknown(sel.qualifier).asInstanceOf[TypeTree], null)
+                    throw unmappedException(sel.qualifier)
                 }
             } else {
                 // Simple interface/trait: new Runnable { ... }
                 val typeTree = visitTree(firstParent).asInstanceOf[TypeTree]
-                (typeTree, null)
+                (typeTree, omittedNewClassArguments())
             }
         }
 
@@ -2173,13 +2495,13 @@ class ScalaTreeVisitor(
           for (i <- 1 until parents.size - 1) {
             val tt = visitTree(parents(i)) match {
               case t: TypeTree => t
-              case _ => return visitUnknown(parents(i))
+              case _ => throw unmappedException(parents(i))
             }
             mixinElements.add(new JRightPadded[TypeTree](tt, sourceBefore("with"), Markers.EMPTY))
           }
           val lastTt = visitTree(parents.last) match {
             case t: TypeTree => t
-            case _ => return visitUnknown(parents.last)
+            case _ => throw unmappedException(parents.last)
           }
           mixinElements.add(JRightPadded.build(lastTt))
           new J.IntersectionType(
@@ -2249,15 +2571,21 @@ class ScalaTreeVisitor(
 
           // Convert body statements
           val statementPaddings = new util.ArrayList[JRightPadded[Statement]]()
+          Option(selfType(template)).foreach(self => statementPaddings.add(JRightPadded.build[Statement](self)))
+          val bodyEnd = if (newTree.span.exists) Math.max(0, newTree.span.end - offsetAdjustment) else source.length
+          if (!isBraceless) {
+            consumeEmptyStatements(bodyEnd, statementPaddings)
+          }
 
-          bodyStatements.foreach { stmt =>
-            val stmtJ = visitTree(stmt)
-            if (stmtJ.isInstanceOf[Statement]) {
-              statementPaddings.add(new JRightPadded[Statement](
-                stmtJ.asInstanceOf[Statement],
-                Space.EMPTY,
-                Markers.EMPTY
-              ))
+          for (idx <- bodyStatements.indices) {
+            val stmt = bodyStatements(idx)
+            visitTree(stmt) match {
+              case stmtJ: Statement =>
+                val nextStart = if (idx + 1 < bodyStatements.size) {
+                  Math.max(0, bodyStatements(idx + 1).span.start - offsetAdjustment)
+                } else bodyEnd
+                addStatement(statementPaddings, stmtJ, Math.max(0, stmt.span.end - offsetAdjustment), nextStart)
+              case _ =>
             }
           }
 
@@ -2315,7 +2643,7 @@ class ScalaTreeVisitor(
 
       case _ =>
         // Not an anonymous class, shouldn't happen in visitNew
-        visitUnknown(newTree)
+        throw unmappedException(newTree)
     }
   }
 
@@ -2327,8 +2655,8 @@ class ScalaTreeVisitor(
         new J.Import(
           Tree.randomId(),
           prefix,
-          Markers.EMPTY,
-          JLeftPadded.build(false),
+          implicitImportMarkers(imp, Markers.EMPTY),
+          JLeftPadded.build(isStaticImport(imp)),
           qualid,
           null
         )
@@ -2375,7 +2703,7 @@ class ScalaTreeVisitor(
     keyword: String
   ): ImportShape.Value = {
     val text = spanSource(tree)
-    val hasBraces = text.contains("{") || text.contains(" as ") || text.contains("=>")
+    val hasBraces = text.contains("{") || text.contains(" as ") || containsArrow(text, "=>")
     val startsWithKeyword = text.trim.startsWith(keyword)
     if (startsWithKeyword) {
       if (hasBraces) ImportShape.Brace else ImportShape.Simple
@@ -2413,7 +2741,7 @@ class ScalaTreeVisitor(
     val markers = Markers.EMPTY.addIfAbsent(new CommaContinuation(Tree.randomId()))
 
     if (keyword == "import") {
-      new J.Import(Tree.randomId(), prefix, markers, JLeftPadded.build(false), qualid, null)
+      new J.Import(Tree.randomId(), prefix, implicitImportMarkers(tree, markers), JLeftPadded.build(isStaticImport(tree)), qualid, null)
     } else {
       new S.Export(Tree.randomId(), prefix, markers, qualid)
     }
@@ -2439,10 +2767,10 @@ class ScalaTreeVisitor(
           case is @ untpd.ImportSelector(sIdent: Trees.Ident[?], untpd.EmptyTree, untpd.EmptyTree) =>
             if (cursor < source.length && source.charAt(cursor) == '.') cursor += 1
             val selName = wildcardOrName(is, sIdent, tree.span)
-            val displaySelName = if (cursor < source.length && source.charAt(cursor) == '`') "`" + selName + "`" else selName
-            val selectorType: JavaType = lookupSelectorType(tree.expr, selName)
+            val selQuoted = cursor < source.length && source.charAt(cursor) == '`'
+            val imported = importedBySelector(tree, is, selName)
             new J.FieldAccess(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
-              id, JLeftPadded.build(ident(displaySelName, Space.EMPTY, selectorType)), selectorType)
+              id, JLeftPadded.build(ident(selName, Space.EMPTY, imported.nameType, quoted = selQuoted)), imported.symbolType)
           case _ =>
             throw new IllegalStateException("Unexpected non-simple selector in continuation")
         }
@@ -2459,10 +2787,10 @@ class ScalaTreeVisitor(
         case is @ untpd.ImportSelector(idTree: Trees.Ident[?], untpd.EmptyTree, untpd.EmptyTree) =>
           if (cursor < source.length && source.charAt(cursor) == '.') cursor += 1
           val selectorName = wildcardOrName(is, idTree, tree.span)
-          val displaySelectorName = if (cursor < source.length && source.charAt(cursor) == '`') "`" + selectorName + "`" else selectorName
-          val selectorType: JavaType = lookupSelectorType(tree.expr, selectorName)
+          val selectorQuoted = cursor < source.length && source.charAt(cursor) == '`'
+          val imported = importedBySelector(tree, is, selectorName)
           qualid = new J.FieldAccess(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
-            qualid, JLeftPadded.build(ident(displaySelectorName, Space.EMPTY, selectorType)), selectorType)
+            qualid, JLeftPadded.build(ident(selectorName, Space.EMPTY, imported.nameType, quoted = selectorQuoted)), imported.symbolType)
         case _ =>
       }
     }
@@ -2593,7 +2921,7 @@ class ScalaTreeVisitor(
       val p = indexOfNextNonWhitespace(selStart)
       val selPrefix = ScalaSpace.format(source.substring(selStart, p))
       cursor = p
-      val selectorNode = parseImportSelector(sel)
+      val selectorNode = parseImportSelector(tree, keyword, sel)
       selectorElems.add(new JRightPadded(selectorNode.withPrefix(selPrefix), Space.EMPTY, Markers.EMPTY))
       if (cursor < adjustedEnd) cursor = adjustedEnd
       val selectorContainerB: JContainer[S.ImportSelector] =
@@ -2627,7 +2955,7 @@ class ScalaTreeVisitor(
       val selPrefix = ScalaSpace.format(source.substring(selStart, p))
       cursor = p
 
-      val selectorNode = parseImportSelector(sel)
+      val selectorNode = parseImportSelector(tree, keyword, sel)
 
       val afterSel = cursor
       val q = indexOfNextNonWhitespace(afterSel)
@@ -2685,7 +3013,7 @@ class ScalaTreeVisitor(
    * The prefix space is set by the caller; this method produces a selector
    * with `Space.EMPTY` prefix.
    */
-  private def parseImportSelector(sel: untpd.ImportSelector): S.ImportSelector = {
+  private def parseImportSelector(tree: Trees.ImportOrExport[?], keyword: String, sel: untpd.ImportSelector): S.ImportSelector = {
     if (sel.isGiven) {
       val kw = "given"
       if (cursor + kw.length > source.length || !source.startsWith(kw, cursor)) {
@@ -2728,35 +3056,44 @@ class ScalaTreeVisitor(
       val nameStartAbs = Math.max(0, sel.imported.span.start - offsetAdjustment)
       val nameEndAbs = Math.max(0, sel.imported.span.end - offsetAdjustment)
       val displayName = source.substring(nameStartAbs, nameEndAbs)
-      val nameIdent = ident(displayName, Space.EMPTY, null)
+      val imported = ofNode(tree)(_.importedOf(_, sel.imported.name)).getOrElse(Imported(null, null, isImplicit = false))
+      val nameIdent = ident(displayName, Space.EMPTY, imported.nameType)
       cursor = nameEndAbs
+      val isImplicitImport = imported.isImplicit && keyword == "import"
+      val selectorMarkers = if (isImplicitImport) Markers.EMPTY.add(new ImplicitImport(Tree.randomId())) else Markers.EMPTY
 
       sel.renamed match {
         case untpd.EmptyTree =>
           S.ImportSelector.build(
-            Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+            Tree.randomId(), Space.EMPTY, selectorMarkers,
             false, null, false, false, nameIdent, null, false
           )
         case renamed: Trees.Ident[?] =>
           val p = indexOfNextNonWhitespace(cursor)
           val beforeArrow = ScalaSpace.format(source.substring(cursor, p))
           val useAsKeyword = source.startsWith("as", p)
-          val useArrow = source.startsWith("=>", p)
+          val useUnicodeArrow = source.startsWith(unicodeArrowOf("=>"), p)
+          val useArrow = source.startsWith("=>", p) || useUnicodeArrow
           if (!useAsKeyword && !useArrow) {
             throw new IllegalStateException(
               s"Expected '=>' or 'as' between selector name and alias at position $p"
             )
           }
-          cursor = p + 2
+          cursor = p + (if (useUnicodeArrow) 1 else 2)
 
           val renamedStartAbs = Math.max(0, renamed.span.start - offsetAdjustment)
           val renamedEndAbs = Math.max(0, renamed.span.end - offsetAdjustment)
           val aliasPrefix = ScalaSpace.format(source.substring(cursor, renamedStartAbs))
           val aliasDisplay = source.substring(renamedStartAbs, renamedEndAbs)
           cursor = renamedEndAbs
-          val aliasIdent = ident(aliasDisplay, aliasPrefix, null)
+          val isHidden = renamed.name == nme.WILDCARD
+          val aliasIdent =
+            if (isHidden) ident(aliasDisplay, aliasPrefix, null)
+            else ident(aliasDisplay, aliasPrefix, imported.nameType)
+          val arrowMarkers = unicodeArrowMarkers(useUnicodeArrow)
           S.ImportSelector.build(
-            Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+            Tree.randomId(), Space.EMPTY,
+            if (isImplicitImport && !isHidden) arrowMarkers.add(new ImplicitImport(Tree.randomId())) else arrowMarkers,
             false, null, false, false, nameIdent,
             new JLeftPadded(beforeArrow, aliasIdent, Markers.EMPTY),
             useAsKeyword
@@ -2777,7 +3114,7 @@ class ScalaTreeVisitor(
    *
    * Returns the leading `Space` (whitespace + comments before the keyword) and
    * the qualid. Advances the cursor past the end of the import/export. If the
-   * shape can't be modelled, raises via `visitUnknown` so the caller sees a
+   * shape can't be modelled, raises via `unmappedException` so the caller sees a
    * failure rather than a degraded value.
    */
   private def buildImportOrExportQualid(
@@ -2830,8 +3167,30 @@ class ScalaTreeVisitor(
   }
 
   /**
+   * What the single selector of a simple import or export imports. Without a typing of the
+   * import, a selector naming a class is still attributed by its fully qualified name.
+   */
+  private def importedBySelector(tree: Trees.ImportOrExport[?], is: untpd.ImportSelector, selectorName: String): Imported =
+    if (is.isWildcard) Imported(null, null, isImplicit = false)
+    else ofNode(tree)(_.importedOf(_, is.imported.name)).getOrElse {
+      val tpe = lookupSelectorType(tree.expr, selectorName)
+      Imported(tpe, tpe, isImplicit = false)
+    }
+
+  /** An import of an object's or class's term members is static, as Java models one. */
+  private def isStaticImport(tree: Trees.ImportOrExport[?]): java.lang.Boolean =
+    Boolean.box(ofNode(tree)((mapping, node) => Some(mapping.selectsMembersOfType(node))).getOrElse(false))
+
+  private def implicitImportMarkers(tree: Trees.ImportOrExport[?], markers: Markers): Markers =
+    tree.selectors match {
+      case List(is: untpd.ImportSelector) if !is.isWildcard && ofNode(tree)(_.importedOf(_, is.imported.name)).exists(_.isImplicit) =>
+        markers.add(new ImplicitImport(Tree.randomId()))
+      case _ => markers
+    }
+
+  /**
    * Best-effort type lookup for a selector by FQN. Useful for imports
-   * (`scala.collection.mutable` resolves to a known type); for exports the
+   * (`scala.collection.immutable.List` resolves to a known type); for exports the
    * selector usually names a member of a local value, so this typically
    * returns `null` — which is the desired behavior.
    */
@@ -2852,19 +3211,19 @@ class ScalaTreeVisitor(
     val adjustedEnd = Math.max(0, tree.span.end - offsetAdjustment)
     if (adjustedStart < 0 || adjustedEnd > source.length || adjustedEnd <= adjustedStart) return false
     val text = source.substring(adjustedStart, adjustedEnd)
-    !text.contains("{") && !text.contains(" as ") && !text.contains("=>") &&
+    !text.contains("{") && !text.contains(" as ") && !containsArrow(text, "=>") &&
       text.trim.startsWith(keyword)
   }
-  
-  
-  
+
+
+
   private def visitPackageDef(pkg: Trees.PackageDef[?]): J = {
     // Package definitions at the statement level should not be converted to statements
     // They are handled at the compilation unit level
     // Return null to indicate this node should be skipped
     null
   }
-  
+
   private def visitLambdaParameter(vd: Trees.ValDef[?]): J = {
     import dotty.tools.dotc.core.Flags
     import org.openrewrite.scala.marker.LambdaParameter
@@ -2893,6 +3252,15 @@ class ScalaTreeVisitor(
         else rawName
       } else rawName
     }
+
+    // `displayName` is the source form (backticks kept) used below for source-position math;
+    // the identifier itself carries the bare name and a Quoted marker.
+    val identNameQuoted = displayName.length >= 2 && displayName.startsWith("`") && displayName.endsWith("`")
+    val identName = if (identNameQuoted) displayName.substring(1, displayName.length - 1) else displayName
+    val variableType = variableTypeAt(vd)
+    val paramType = if (variableType != null) variableType.getType else null
+    // A `_` parameter is a fresh `_$N` variable the source never names
+    val paramVariableType = if (identName == "_") null else variableType
 
     // Detect `implicit` modifier on the lambda parameter. The Scala 3 parser
     // exposes it on `vd.mods` but it sits in the source *before* `vd.span.start`
@@ -2938,9 +3306,9 @@ class ScalaTreeVisitor(
     // that can carry it.
     if (!hasExplicitType || vd.tpt == untpd.EmptyTree) {
       if (implicitModifier == null) {
-        ident(displayName, prefix)
+        ident(identName, prefix, paramType, paramVariableType, quoted = identNameQuoted)
       } else {
-        val name = ident(displayName, namePrefix)
+        val name = ident(identName, namePrefix, paramType, paramVariableType, quoted = identNameQuoted)
         val variable = new J.VariableDeclarations.NamedVariable(
           Tree.randomId(),
           Space.EMPTY,
@@ -2948,7 +3316,7 @@ class ScalaTreeVisitor(
           name,
           Collections.emptyList(),
           null,
-          null
+          paramVariableType
         )
         new J.VariableDeclarations(
           Tree.randomId(),
@@ -2958,13 +3326,12 @@ class ScalaTreeVisitor(
           Collections.singletonList(implicitModifier),
           null,
           null,
-          Collections.emptyList(),
           Collections.singletonList(JRightPadded.build(variable))
         )
       }
     } else {
       // With a type, we need a full variable declaration
-      val name = ident(displayName, namePrefix)
+      val name = ident(identName, namePrefix, paramType, paramVariableType, quoted = identNameQuoted)
 
       // Extract the type
       val sourceText = extractSource(vd.span)
@@ -3001,7 +3368,7 @@ class ScalaTreeVisitor(
         name,
         Collections.emptyList(),
         null,
-        null
+        paramVariableType
       )
 
       val modifiers: java.util.List[J.Modifier] =
@@ -3017,28 +3384,20 @@ class ScalaTreeVisitor(
         modifiers,
         typeExpr,
         if (beforeColon != Space.EMPTY) beforeColon else null,
-        Collections.emptyList(),
         Collections.singletonList(JRightPadded.build(variable))
       )
     }
   }
-  
+
   private def visitValDef(vd: Trees.ValDef[?], isLambdaParam: Boolean = false): J = {
-    val savedCursorEntry = cursor  // Save for fallback to visitUnknown
+    val savedCursorEntry = cursor  // Save for fallback to unmappedException
     // For lambda parameters, don't look for val/var keywords
     if (isLambdaParam) {
       return visitLambdaParameter(vd)
     }
-    
-    // Special handling for variables with annotations
+
     val hasAnnotations = vd.mods != null && vd.mods.annotations.nonEmpty
-    val prefix = if (hasAnnotations) {
-      // Don't extract prefix yet - annotations will consume their own prefix
-      Space.EMPTY
-    } else {
-      extractPrefix(vd.span)
-    }
-    
+
     // Handle annotations first
     val leadingAnnotations = new util.ArrayList[J.Annotation]()
     if (hasAnnotations) {
@@ -3049,12 +3408,14 @@ class ScalaTreeVisitor(
         }
       }
     }
-    
+
+    val prefix = if (hasAnnotations) hoistAnnotationPrefix(leadingAnnotations) else extractPrefix(vd.span)
+
     // Extract modifiers and keywords from source
     // When we have annotations, cursor is positioned after them
     val adjustedStart = if (hasAnnotations) cursor else Math.max(0, vd.span.start - offsetAdjustment)
     val adjustedEnd = Math.max(0, vd.span.end - offsetAdjustment)
-    
+
     // Extract source to find modifier keywords and val/var
     var valVarKeyword = ""
     var beforeValVarRaw = ""
@@ -3063,7 +3424,7 @@ class ScalaTreeVisitor(
     val modifiers = new util.ArrayList[J.Modifier]()
     var hasExplicitFinal = false
     var hasExplicitLazy = false
-    
+
     // Track the position right after the last modifier keyword (excluding any trailing whitespace).
     // Used later to compute beforeValVar — the whitespace between the last modifier and val/var/given.
     var lastModifierKeywordEnd = -1
@@ -3111,7 +3472,7 @@ class ScalaTreeVisitor(
         lastModifierKeywordEnd = modifierEndPos
         if (modifierEndPos < sourceSnippet.length && sourceSnippet.charAt(modifierEndPos) == ' ') modifierEndPos += 1
       }
-      
+
       // Check for remaining modifiers (in any order) before val/var/def
       // These include: implicit, override, abstract, final, lazy, sealed
       var scanning = true
@@ -3161,7 +3522,7 @@ class ScalaTreeVisitor(
           scanning = false
         }
       }
-      
+
       // Now find val/var/given after modifiers
       val afterModifiers = sourceSnippet.substring(modifierEndPos)
       val valIndex = findKeyword(afterModifiers, "val")
@@ -3174,7 +3535,7 @@ class ScalaTreeVisitor(
         ).filter(_._1 >= 0).sortBy(_._1)
         if (candidates.nonEmpty) candidates.head else (-1, "")
       }
-      
+
       if (keywordStart >= 0) {
         // Whitespace between the last modifier keyword (or start of snippet, if none) and val/var/given.
         val totalKeywordPos = modifierEndPos + keywordStart
@@ -3183,11 +3544,11 @@ class ScalaTreeVisitor(
           beforeValVarRaw = sourceSnippet.substring(gapStart, totalKeywordPos)
           beforeValVar = Space.format(beforeValVarRaw)
         }
-        
+
         // Move cursor past all modifiers and the keyword
         cursor = adjustedStart + modifierEndPos + keywordStart + keyword.length
         valVarKeyword = keyword
-        
+
         // Extract space after val/var/given
         // Look for the variable name in the source
         val varNameStr = vd.name.toString
@@ -3203,7 +3564,7 @@ class ScalaTreeVisitor(
         }
       }
     }
-    
+
     // Val is implicitly final in Scala (but don't add it if we already have explicit final)
     val isGiven = valVarKeyword == "given"
     val isFinal = valVarKeyword == "val" || isGiven
@@ -3220,7 +3581,7 @@ class ScalaTreeVisitor(
         Collections.emptyList()
       ))
     }
-    
+
     // Detect backtick-quoted name once, while cursor still sits at the raw name.
     // (After the type-annotation path runs, cursor moves past the type.)
     val rawValName = vd.name.toString
@@ -3237,7 +3598,7 @@ class ScalaTreeVisitor(
       val rawNameLen = rawValName.length
       val nameEnd = cursor + rawNameLen + (if (nameIsBacktickQuoted) 1 else 0)
       val typeStart = Math.max(0, vd.tpt.span.start - offsetAdjustment)
-      
+
       if (nameEnd < typeStart && typeStart <= source.length) {
         val between = source.substring(nameEnd, typeStart)
         val colonIndex = positionOfNextIn(between, ":", 0)
@@ -3247,7 +3608,7 @@ class ScalaTreeVisitor(
           cursor = typeStart
         }
       }
-      
+
       // Visit the type. Prefer visitTypeTree so type-position shapes that share an
       // untyped node with a value expression (tuple `(A, B)`, function `A => B`,
       // repeated `T*`) map to proper TypeTrees rather than a source-text identifier.
@@ -3265,14 +3626,14 @@ class ScalaTreeVisitor(
         ident(typeText, afterColon)
       }
     }
-    
+
     // Check if this is a tuple pattern
     val isTuplePattern = {
       // Look ahead in source to see if we have a tuple pattern like (a, b)
       val lookAhead = source.substring(cursor, Math.min(cursor + 100, source.length))
       lookAhead.trim.startsWith("(") && vd.name.toString == "<pat>"
     }
-    
+
     // Extract variable name or tuple pattern
     val varName: VariableDeclarator = if (isTuplePattern) {
       // This is a tuple pattern like (a, b)
@@ -3280,7 +3641,7 @@ class ScalaTreeVisitor(
       if (tupleStart >= 0) {
         val beforeTuple = ScalaSpace.format(source, cursor, tupleStart)
         cursor = tupleStart + 1 // Move past opening paren
-        
+
         // Find the matching closing paren
         var parenCount = 1
         var tupleEnd = cursor
@@ -3289,12 +3650,12 @@ class ScalaTreeVisitor(
           else if (source.charAt(tupleEnd) == ')') parenCount -= 1
           if (parenCount > 0) tupleEnd += 1
         }
-        
+
         // Parse the elements inside the tuple
         val elements = new util.ArrayList[JRightPadded[Expression]]()
         val tupleContent = source.substring(cursor, tupleEnd)
         val parts = tupleContent.split(",")
-        
+
         for (i <- parts.indices) {
           val part = parts(i).trim
           val beforePart = if (i == 0) Space.EMPTY else Space.SINGLE_SPACE
@@ -3303,9 +3664,9 @@ class ScalaTreeVisitor(
           val rightPadding = if (isLast) Space.EMPTY else Space.EMPTY
           elements.add(JRightPadded.build(elem.asInstanceOf[Expression]).withAfter(rightPadding))
         }
-        
+
         cursor = tupleEnd + 1 // Move past closing paren
-        
+
         S.TuplePattern.build(
           Tree.randomId(),
           beforeTuple,
@@ -3318,14 +3679,15 @@ class ScalaTreeVisitor(
         ident(vd.name.toString, afterValVar)
       }
     } else {
-      // Preserve backtick-quoted form when source uses it — vd.name.toString strips the backticks.
+      // Record backtick quoting with a Quoted marker — vd.name.toString gives the bare name.
       // The opening backtick (if any) was already consumed into afterValVar by the index-based
       // search above. Use the flag captured before the type-annotation path moved the cursor.
       if (nameIsBacktickQuoted) {
-        // Move the opening backtick out of afterValVar (back) and onto the identifier name itself.
+        // Drop the opening backtick from afterValVar so the prefix stays pure whitespace;
+        // the printer re-adds both backticks from the Quoted marker.
         val afterValVarStr = afterValVar.getWhitespace
         val newAfterValVar = if (afterValVarStr.endsWith("`")) Space.format(afterValVarStr.dropRight(1)) else afterValVar
-        ident("`" + rawValName + "`", newAfterValVar, typeOfTree(vd), variableTypeOfTree(vd))
+        ident(rawValName, newAfterValVar, typeOfTree(vd), variableTypeOfTree(vd), quoted = true)
       } else {
         ident(rawValName, afterValVar, typeOfTree(vd), variableTypeOfTree(vd))
       }
@@ -3338,15 +3700,15 @@ class ScalaTreeVisitor(
       val extra = if (nameIsBacktickQuoted) 1 else 0
       cursor = cursor + rawValName.length + extra
     }
-    
+
     // Handle initializer
     var beforeEquals = Space.EMPTY
     var initializer: Expression = null
-    
-    
+
+
     if (vd.rhs != null && !vd.rhs.isEmpty) {
     }
-    
+
     // Check for the special underscore initializer first
     if (vd.rhs != null && vd.rhs.toString == "Ident(_)") {
       // Handle uninitialized var: var x: Int = _
@@ -3360,7 +3722,7 @@ class ScalaTreeVisitor(
           val afterEqualsStr = beforeUnderscore.substring(equalsIndex + 1)
           val afterEquals = Space.format(afterEqualsStr)
           cursor = underscoreIndex + 1
-          
+
           // Create a wildcard for the underscore (Scala's default initializer)
           initializer = new S.Wildcard(
             Tree.randomId(),
@@ -3381,10 +3743,10 @@ class ScalaTreeVisitor(
           beforeEquals = Space.format(beforeRhs.substring(0, equalsIndex))
           val afterEqualsStr = beforeRhs.substring(equalsIndex + 1)
           cursor = rhsStart
-          
+
           // Visit the initializer
           val rhsTree = visitTree(vd.rhs)
-          
+
           rhsTree match {
             case block: J.Block =>
               // In Scala, blocks are expressions. Wrap in S.StatementExpression
@@ -3392,10 +3754,10 @@ class ScalaTreeVisitor(
                 Tree.randomId(),
                 block.withPrefix(Space.format(afterEqualsStr))
               )
-              
+
             case expr: Expression =>
               initializer = expr.withPrefix(Space.format(afterEqualsStr))
-              
+
             case stmt: Statement =>
               // Statements like if/else, match, try are expressions in Scala.
               // Wrap in S.StatementExpression to use as initializer.
@@ -3405,10 +3767,10 @@ class ScalaTreeVisitor(
         }
       }
     }
-    
+
     // Update cursor to end of ValDef
     updateCursor(vd.span.end)
-    
+
     // Create variable declarator
     val namedVariable = new J.VariableDeclarations.NamedVariable(
       Tree.randomId(),
@@ -3417,11 +3779,14 @@ class ScalaTreeVisitor(
       varName, // VariableDeclarator - J.Identifier implements this
       Collections.emptyList(), // dimensionsAfterName - not used in Scala
       if (initializer != null) JLeftPadded.build(initializer).withBefore(beforeEquals) else null,
-      null // variableType - will be set later by type attribution
+      varName match {
+        case id: J.Identifier => id.getFieldType
+        case _ => null
+      }
     )
-    
+
     val declarator = JRightPadded.build(namedVariable)
-    
+
     // Create the variable declarations
     // In Scala, we need to put the type expression in the overall declaration
     // even though it's syntactically attached to each variable
@@ -3445,28 +3810,152 @@ class ScalaTreeVisitor(
       modifiers,
       typeExpression,
       varargs, // Space before colon (repurposed from Java varargs)
-      Collections.emptyList(),
       Collections.singletonList(declarator)
     )
   }
-  
+
   /**
-   * Detect Scala 3 `given X with { ... }` (and the anonymous variant) lowered by
-   * Dotty into a synthesized ClassDef/ModuleDef. The synthesized definitions don't
-   * map cleanly to J.ClassDeclaration with the current modeling. Until form 3 has
-   * proper structured handling, we preserve the original source text via
-   * S.PatternDefinition. A `ModuleDef`/`ClassDef` with the `Given` flag is always a
-   * synthesized given-with-body — no other construct produces that combination.
+   * A structural `given` defines the instance it provides, as in `given Ord[Int] with { ... }` or `given Foo(1)`.
+   * Dotty parses it as an object, or as a class when it takes type parameters or using clauses.
+   * Nothing else is a `ModuleDef` or class `TypeDef` with the `Given` flag.
    */
-  private def isGivenWithBody(t: Trees.Tree[?], mods: untpd.Modifiers): Boolean = {
+  private def isStructuralGiven(t: Trees.Tree[?], mods: untpd.Modifiers): Boolean = {
     mods != null && mods.is(Flags.Given) && t.span.exists
   }
 
-  private def preserveGivenWithBodyAsText(span: dotty.tools.dotc.util.Spans.Span): S.PatternDefinition = {
-    val txtPrefix = extractPrefix(span)
-    val txt = extractSource(span)
-    updateCursor(span.end)
-    new S.PatternDefinition(Tree.randomId(), txtPrefix, Markers.EMPTY, txt)
+  /**
+   * Maps a structural given to the [[J.ClassDeclaration]] of the object or class Dotty parses it as.
+   * An anonymous given has an empty name, as an anonymous method-shaped given alias does in [[visitDefDef]].
+   * Its first using clause is the primary constructor.
+   */
+  private def visitStructuralGiven(t: Trees.Tree[?], mods: untpd.Modifiers, name: String, nameSpan: Spans.Span,
+                                   template: Trees.Template[?], isObject: Boolean): J.ClassDeclaration = {
+    val leadingAnnotations = new util.ArrayList[J.Annotation]()
+    val hasAnnotations = mods.annotations.nonEmpty
+    for (annot <- mods.annotations) {
+      visitTree(annot) match {
+        case ann: J.Annotation => leadingAnnotations.add(ann)
+        case _ =>
+      }
+    }
+    val prefix = if (hasAnnotations) hoistAnnotationPrefix(leadingAnnotations) else extractPrefix(t.span)
+
+    val end = Math.max(0, t.span.end - offsetAdjustment)
+    val givenIndex = positionOfNextIn(source, "given", cursor)
+    if (givenIndex < 0 || givenIndex >= end) {
+      throw new IllegalStateException("No given keyword in a given definition: " + extractSource(t.span))
+    }
+    val (modifiers, lastModifierEnd) = extractModifiersFromText(mods, source.substring(cursor, givenIndex))
+    cursor += lastModifierEnd
+    val beforeGiven = ScalaSpace.format(source, cursor, givenIndex)
+    cursor = givenIndex + "given".length
+    val kind = new J.ClassDeclaration.Kind(Tree.randomId(), beforeGiven, Markers.EMPTY,
+      Collections.emptyList(), J.ClassDeclaration.Kind.Type.Class)
+
+    val nameIdentifier = if (name.nonEmpty && nameSpan.exists) {
+      val (nameSpace, displayName, nameEnd, quoted) = backtickAwareName(cursor,
+        Math.max(0, nameSpan.start - offsetAdjustment), Math.max(0, nameSpan.end - nameSpan.start), name)
+      cursor = nameEnd
+      ident(displayName, nameSpace, quoted = quoted)
+    } else ident("", Space.EMPTY)
+
+    val sourceParents = template.parents.filter(p => p.span.exists && !p.span.isSynthetic)
+    if (sourceParents.isEmpty) {
+      throw unmappedException(t)
+    }
+    val firstParentStart = Math.max(0, sourceParents.head.span.start - offsetAdjustment)
+    def nextIsFirstParent(from: Int): Boolean = indexOfNextNonWhitespace(from) == firstParentStart
+
+    // `given name: [T] => Parent` puts the colon after the name, where `given name: Parent` puts it before the parent.
+    var arrowForm = false
+    var beforeNameColon: Space = null
+    if (name.nonEmpty) {
+      val next = indexOfNextNonWhitespace(cursor)
+      if (next < firstParentStart && source.charAt(next) == ':' && !nextIsFirstParent(next + 1)) {
+        arrowForm = true
+        beforeNameColon = ScalaSpace.format(source, cursor, next)
+        cursor = next + 1
+      }
+    }
+
+    val typeParameters = templateTypeParameters(template)
+    var beforeTypeParametersArrow: Space = null
+    if (typeParameters != null) {
+      val next = indexOfNextNonWhitespace(cursor)
+      if (source.startsWith("=>", next) && !nextIsFirstParent(next + 2)) {
+        arrowForm = true
+        beforeTypeParametersArrow = ScalaSpace.format(source, cursor, next)
+        cursor = next + 2
+      }
+    }
+
+    val primaryConstructor = templatePrimaryConstructor(template, end, conditionsEnd = firstParentStart)
+
+    val next = indexOfNextNonWhitespace(cursor)
+    val keyword = if (source.startsWith("=>", next)) {
+      arrowForm = true
+      Some("=>")
+    } else if (source.charAt(next) == ':') Some(":") else None
+    if (!nextIsFirstParent(keyword.fold(next)(next + _.length))) {
+      throw unmappedException(t)
+    }
+    val (extendings, implementings) = templateParents(sourceParents, keyword)
+
+    val bodyStart = indexOfNextNonWhitespace(cursor)
+    val body = if (bodyStart >= end) {
+      emptyBody()
+    } else if (source.startsWith("with", bodyStart)) {
+      val beforeWith = ScalaSpace.format(source, cursor, bodyStart)
+      cursor = bodyStart + "with".length
+      val brace = indexOfNextNonWhitespace(cursor)
+      if (source.charAt(brace) == '{') {
+        val beforeBrace = ScalaSpace.format(source, cursor, brace)
+        cursor = brace + 1
+        templateBody(template, t.span, beforeWith, isClassBraceless = false,
+          Markers.build(Collections.singletonList(GivenWith.create(beforeBrace))))
+      } else {
+        templateBody(template, t.span, beforeWith, isClassBraceless = true,
+          Markers.build(Collections.singletonList(GivenWith.create(Space.EMPTY))))
+      }
+    } else if (source.charAt(bodyStart) == '{' || source.charAt(bodyStart) == ':') {
+      val beforeBody = ScalaSpace.format(source, cursor, bodyStart)
+      cursor = bodyStart + 1
+      templateBody(template, t.span, beforeBody, isClassBraceless = source.charAt(bodyStart) == ':', Markers.EMPTY)
+    } else {
+      throw unmappedException(t)
+    }
+    updateCursor(t.span.end)
+
+    val markers = new util.ArrayList[org.openrewrite.marker.Marker]()
+    markers.add(org.openrewrite.scala.marker.Given(Tree.randomId()))
+    if (isObject) {
+      markers.add(SObject.create())
+      // A singleton is final, as visitModuleDef makes every object
+      if (!modifiers.stream().anyMatch(_.getType == J.Modifier.Type.Final)) {
+        modifiers.add(new J.Modifier(Tree.randomId(), Space.EMPTY,
+          Markers.build(Collections.singletonList(new Implicit(Tree.randomId()))), null, J.Modifier.Type.Final,
+          Collections.emptyList()))
+      }
+    }
+    if (arrowForm) {
+      markers.add(GivenConditionArrow.create(beforeNameColon, beforeTypeParametersArrow))
+    }
+    new J.ClassDeclaration(
+      Tree.randomId(),
+      prefix,
+      Markers.build(markers),
+      leadingAnnotations,
+      modifiers,
+      kind,
+      nameIdentifier,
+      typeParameters,
+      primaryConstructor,
+      extendings,
+      implementings,
+      null,
+      body,
+      TypeUtils.asFullyQualified(typeOfTree(t))
+    )
   }
 
 /**
@@ -3489,7 +3978,7 @@ class ScalaTreeVisitor(
       cursor = typeStart
       visitTypeTree(vd.tpt) match {
         case tt: TypeTree => tt.withPrefix(typePrefix)
-        case _ =>
+        case null =>
           // Fall back to source-text identifier — preserves printing fidelity but
           // intentionally drops rich typing for unmapped type expressions.
           val tText = extractSource(vd.tpt.span)
@@ -3561,11 +4050,19 @@ class ScalaTreeVisitor(
     )
   }
 
+  /** `J.ClassDeclaration.body` is non-null, so `case class Point(x: Int)` gets an empty block that prints nothing. */
+  private def emptyBody(): J.Block =
+    new J.Block(
+      Tree.randomId(),
+      Space.EMPTY,
+      Markers.build(Collections.singletonList(new OmitBraces(Tree.randomId()))),
+      JRightPadded.build(false),
+      Collections.emptyList(),
+      Space.EMPTY
+    )
+
   private def visitModuleDef(md: untpd.ModuleDef): J.ClassDeclaration = {
     val hasAnnotations = md.mods != null && md.mods.annotations.nonEmpty
-    // When annotations are present they own the leading whitespace; otherwise
-    // the prefix lives on the ModuleDef itself.
-    val prefix = if (hasAnnotations) Space.EMPTY else extractPrefix(md.span)
 
     val leadingAnnotations = new util.ArrayList[J.Annotation]()
     if (hasAnnotations) {
@@ -3576,6 +4073,8 @@ class ScalaTreeVisitor(
         }
       }
     }
+
+    val prefix = if (hasAnnotations) hoistAnnotationPrefix(leadingAnnotations) else extractPrefix(md.span)
 
     // Extract the source text to find modifiers
     val adjustedStart = Math.max(0, md.span.start - offsetAdjustment)
@@ -3601,7 +4100,7 @@ class ScalaTreeVisitor(
         modifierText = sourceSnippet.substring(0, objectIndex)
       }
     }
-    
+
     // Extract modifiers from text
     val (modifiers, extractedLastModEnd) = extractModifiersFromText(md.mods, modifierText)
     var lastModEnd = extractedLastModEnd
@@ -3650,7 +4149,7 @@ class ScalaTreeVisitor(
         ))
       }
     }
-    
+
     // Objects are implicitly final. Only synthesize the implicit modifier when the
     // source didn't already spell out `final` (e.g. `final object Foo`); otherwise the
     // explicit modifier extracted above is kept and printed verbatim.
@@ -3666,7 +4165,7 @@ class ScalaTreeVisitor(
         Collections.emptyList()
       ).withMarkers(Markers.build(Collections.singletonList(new Implicit(Tree.randomId())))))
     }
-    
+
     // Find where "object"/"case" keyword ends
     val keywordLen = if (isEnumCase) "case".length else "object".length
     val objectKeywordPos = if (objectIndex >= 0) {
@@ -3674,7 +4173,7 @@ class ScalaTreeVisitor(
     } else {
       cursor
     }
-    
+
     // Extract space between modifiers and "object" keyword
     val kindPrefix = if (!modifiers.isEmpty && objectIndex > 0) {
       val afterModifiers = if (modifierText.contains("case")) {
@@ -3686,10 +4185,10 @@ class ScalaTreeVisitor(
     } else {
       Space.EMPTY
     }
-    
+
     // Update cursor to after "object" keyword
     cursor = objectKeywordPos
-    
+
     // Create the class kind
     val kindType = if (isEnumCase) J.ClassDeclaration.Kind.Type.Enum else J.ClassDeclaration.Kind.Type.Class
     val kind = new J.ClassDeclaration.Kind(
@@ -3699,34 +4198,34 @@ class ScalaTreeVisitor(
       Collections.emptyList(),
       kindType
     )
-    
+
     // Extract space between "object" and the name, accounting for backtick-quoted names.
-    val (nameSpace, displayName, nameEndCursor) = if (md.nameSpan.exists) {
+    val (nameSpace, displayName, nameEndCursor, nameQuoted) = if (md.nameSpan.exists) {
       val rawNameStart = Math.max(0, md.nameSpan.start - offsetAdjustment)
       val rawNameLen = Math.max(0, md.nameSpan.end - md.nameSpan.start)
       backtickAwareName(objectKeywordPos, rawNameStart, rawNameLen, md.name.toString)
     } else {
-      (Space.format(" "), md.name.toString, cursor)
+      (Space.format(" "), md.name.toString, cursor, false)
     }
 
     // Extract object name
-    val name = ident(displayName, nameSpace)
+    val name = ident(displayName, nameSpace, quoted = nameQuoted)
 
     // Update cursor to after the name (past closing backtick if present)
     if (md.nameSpan.exists) {
       cursor = nameEndCursor
     }
-    
+
     // Objects cannot have type parameters
     val typeParameters: JContainer[J.TypeParameter] = null
-    
-    // Objects cannot have constructor parameters  
+
+    // Objects cannot have constructor parameters
     val primaryConstructor: JContainer[Statement] = null
-    
+
     // Extract extends/with clauses from the implementation template
     var extendings: JLeftPadded[TypeTree] = null
     var implementings: JContainer[TypeTree] = null
-    
+
     md.impl match {
       case tmpl: Trees.Template[?] if tmpl.parents.nonEmpty =>
         // Handle extends/with clauses similar to classes
@@ -3749,14 +4248,14 @@ class ScalaTreeVisitor(
             }
           }
         }
-        
+
         // Now visit the parent with cursor positioned correctly
         val firstParent = tmpl.parents.head
         val savedCursorExtends = cursor
         val visitedFirstParent = visitTree(firstParent)
         val extendsType: TypeTree = parentTypeTree(visitedFirstParent) match {
           case tt: TypeTree => tt
-          case _ =>
+          case null =>
             updateCursor(firstParent.span.end)
             ident(extractSource(firstParent.span), visitedFirstParent.getPrefix).asInstanceOf[TypeTree]
         }
@@ -3766,7 +4265,7 @@ class ScalaTreeVisitor(
         // Handle additional parents as implements (with clauses)
         if (tmpl.parents.size > 1) {
           val implementsList = new util.ArrayList[JRightPadded[TypeTree]]()
-          
+
           // Find space before first "with"
           var containerSpace = Space.format(" ")
           if (cursor < source.length && tmpl.parents(1).span.exists) {
@@ -3780,17 +4279,17 @@ class ScalaTreeVisitor(
               }
             }
           }
-          
+
           for (i <- 1 until tmpl.parents.size) {
             val parent = tmpl.parents(i)
             val visitedParent = visitTree(parent)
             val implType: TypeTree = parentTypeTree(visitedParent) match {
               case tt: TypeTree => tt
-              case _ =>
+              case null =>
                 updateCursor(parent.span.end)
                 ident(extractSource(parent.span), visitedParent.getPrefix).asInstanceOf[TypeTree]
             }
-            
+
             // For subsequent traits, extract space between them
             var trailingSpace = Space.EMPTY
             if (i < tmpl.parents.size - 1 && parent.span.exists && tmpl.parents(i + 1).span.exists) {
@@ -3808,15 +4307,15 @@ class ScalaTreeVisitor(
                 }
               }
             }
-            
+
             implementsList.add(new JRightPadded(implType, trailingSpace, Markers.EMPTY))
           }
           implementings = JContainer.build(containerSpace, implementsList, Markers.EMPTY)
         }
-        
+
       case _ =>
     }
-    
+
     // Extract body
     val body = md.impl match {
       case tmpl: Trees.Template[?] if tmpl.body.nonEmpty =>
@@ -3841,10 +4340,14 @@ class ScalaTreeVisitor(
 
         // Create a block from the template body
         val statements = new util.ArrayList[JRightPadded[Statement]]()
+        Option(selfType(tmpl)).foreach(self => statements.add(JRightPadded.build[Statement](self)))
         val visitedSpans = new java.util.HashSet[Int]()
         // Sort by source position to preserve source order (Dotty may reorder imports)
         val sortedBody = tmpl.body.sortBy(s => if (s.span.exists) s.span.start else Int.MaxValue)
-        sortedBody.foreach { stat =>
+        val objectEndForBody = if (md.span.exists) Math.max(0, md.span.end - offsetAdjustment) else source.length
+        consumeEmptyStatements(objectEndForBody, statements)
+        for (idx <- sortedBody.indices) {
+          val stat = sortedBody(idx)
           val isSynth = stat.span.isSynthetic || {
             def containsTripleQuestion(t: Trees.Tree[?]): Boolean = t match {
               case sel: Trees.Select[?] => sel.name.toString == "$qmark$qmark$qmark" || sel.name.toString == "???" || containsTripleQuestion(sel.qualifier)
@@ -3856,11 +4359,18 @@ class ScalaTreeVisitor(
             containsTripleQuestion(stat)
           }
           if (stat.span.exists && !isSynth && visitedSpans.add(stat.span.start)) {
-            visitTree(stat) match {
-              case stmt: Statement => statements.add(JRightPadded.build(stmt))
-              case expr: Expression =>
-                statements.add(JRightPadded.build(new S.ExpressionStatement(Tree.randomId(), expr)))
-              case _ =>
+            val visitedStmt: Statement = visitTree(stat) match {
+              case stmt: Statement => stmt
+              case expr: Expression => new S.ExpressionStatement(Tree.randomId(), expr)
+              case _ => null
+            }
+            if (visitedStmt != null) {
+              val statEnd = Math.max(0, stat.span.end - offsetAdjustment)
+              val nextStart = sortedBody.drop(idx + 1)
+                .find(s => s.span.exists && !s.span.isSynthetic)
+                .map(s => Math.max(0, s.span.start - offsetAdjustment))
+                .getOrElse(objectEndForBody)
+              addStatement(statements, visitedStmt, statEnd, nextStart)
             }
           }
         }
@@ -3884,7 +4394,7 @@ class ScalaTreeVisitor(
             }
           }
         }
-        
+
         val blockMarkers = if (isBraceless) {
           Markers.build(Collections.singletonList(new IndentedSyntax(Tree.randomId())))
         } else Markers.EMPTY
@@ -3898,23 +4408,14 @@ class ScalaTreeVisitor(
           endSpace
         )
 
-      case _ =>
-        // Empty body - object without braces
-        new J.Block(
-          Tree.randomId(),
-          Space.EMPTY,
-          Markers.EMPTY,
-          JRightPadded.build(false),
-          Collections.emptyList(),
-          Space.EMPTY
-        ).withMarkers(Markers.build(Collections.singletonList(new OmitBraces(Tree.randomId()))))
+      case _ => emptyBody()
     }
-    
+
     // Update cursor to end of module def
     if (md.span.exists) {
       cursor = Math.max(cursor, md.span.end - offsetAdjustment)
     }
-    
+
     // Create the class declaration with SObject marker (and PackageObject for `package object`)
     val objectMarkers = if (isPackageObject) {
       Markers.build(Arrays.asList(SObject.create(), PackageObject(Tree.randomId())))
@@ -3941,13 +4442,13 @@ class ScalaTreeVisitor(
 
   private def visitAssign(asg: Trees.Assign[?]): J = {
     val prefix = extractPrefix(asg.span)
-    
+
     // Visit the left-hand side. LHS is typically an Identifier/Select but be tolerant
     // of unusual J types by wrapping via StatementExpression.
-    val variable = visitTree(asg.lhs) match {
+    val variable = visitAssignmentTarget(asg.lhs) match {
       case expr: Expression => expr
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => return visitUnknown(asg)
+      case null => throw unmappedException(asg)
     }
 
     // Find the position of the equals sign
@@ -3957,10 +4458,10 @@ class ScalaTreeVisitor(
     var valueSpace = Space.EMPTY
     var isCompoundAssignment = false
     var compoundOperator: J.AssignmentOperation.Type = null
-    
+
     if (lhsEnd < rhsStart && lhsEnd >= cursor && rhsStart <= source.length) {
       val between = source.substring(lhsEnd, rhsStart)
-      
+
       // Check for compound assignment operators
       val compoundPattern = """(\s*)([\+\-\*/%&\|\^]|<<|>>|>>>)=(\s*)""".r
       compoundPattern.findFirstMatchIn(between) match {
@@ -3996,18 +4497,18 @@ class ScalaTreeVisitor(
           }
       }
     }
-    
+
     // Visit the right-hand side (value). Scala allows block/if/match on RHS:
     // `x = if (cond) 1 else 2` — wrap Statement results via StatementExpression.
     val value = visitTree(asg.rhs) match {
       case expr: Expression => expr
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => return visitUnknown(asg)
+      case null => throw unmappedException(asg)
     }
-    
+
     // Update cursor to the end of the assignment
     updateCursor(asg.span.end)
-    
+
     if (isCompoundAssignment) {
       // Check if rhs is a binary operation with lhs as the left operand
       // Scala desugars x += 5 to x = x + 5
@@ -4024,7 +4525,7 @@ class ScalaTreeVisitor(
           }
         case _ => value
       }
-      
+
       new J.AssignmentOperation(
         Tree.randomId(),
         prefix,
@@ -4081,7 +4582,7 @@ class ScalaTreeVisitor(
         }
       }
     }
-    
+
     // For if conditions, we need to handle Parens specially - extract the inner expression
     val conditionExpr = ifTree.cond match {
       case parens: untpd.Parens =>
@@ -4090,10 +4591,10 @@ class ScalaTreeVisitor(
         // Get the inner expression from Parens
         val innerTree = try {
           // Try different possible field names
-          val treeField = parens.getClass.getDeclaredFields.find(f => 
+          val treeField = parens.getClass.getDeclaredFields.find(f =>
             f.getName.contains("tree") || f.getName.contains("expr") || f.getName.contains("arg")
           )
-          
+
           treeField match {
             case Some(field) =>
               field.setAccessible(true)
@@ -4112,14 +4613,14 @@ class ScalaTreeVisitor(
         innerTree
       case other => other
     }
-    
+
     // Visit the condition expression
     val condition = visitTree(conditionExpr) match {
       case expr: Expression => expr
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => return visitUnknown(ifTree)
+      case null => throw unmappedException(ifTree)
     }
-    
+
     // Extract space after condition
     var afterCondSpace = Space.EMPTY
     ifTree.cond match {
@@ -4165,9 +4666,9 @@ class ScalaTreeVisitor(
       case j: J =>
         // Wrap any non-Statement J (like Identifier, Literal) in StatementExpression
         JRightPadded.build(new S.StatementExpression(Tree.randomId(), j).asInstanceOf[Statement])
-      case _ => return visitUnknown(ifTree)
+      case null => throw unmappedException(ifTree)
     }
-    
+
     // Handle optional else branch
     val elsePart = if (ifTree.elsep.isEmpty) {
       null
@@ -4184,7 +4685,7 @@ class ScalaTreeVisitor(
           cursor = thenEnd + elseIndex + 4 // "else" is 4 chars
         }
       }
-      
+
       visitTree(ifTree.elsep) match {
         case stmt: Statement =>
           new J.If.Else(
@@ -4202,10 +4703,10 @@ class ScalaTreeVisitor(
             Markers.EMPTY,
             JRightPadded.build(new S.StatementExpression(Tree.randomId(), j).asInstanceOf[Statement])
           )
-        case _ => return visitUnknown(ifTree)
+        case null => throw unmappedException(ifTree)
       }
     }
-    
+
     // Update cursor to end of the if expression
     updateCursor(ifTree.span.end)
 
@@ -4227,7 +4728,7 @@ class ScalaTreeVisitor(
       elsePart
     )
   }
-  
+
   private def visitWhileDo(whileTree: Trees.WhileDo[?]): J = {
     // Scala 2 `do <body> while (<cond>)` — its span starts at the `do` keyword
     // rather than `while`; route to visitDoWhile (which documents the desugared
@@ -4272,7 +4773,7 @@ class ScalaTreeVisitor(
         }
       }
     }
-    
+
     // For while conditions, we need to handle Parens specially - extract the inner expression
     val conditionExpr = whileTree.cond match {
       case parens: untpd.Parens =>
@@ -4280,10 +4781,10 @@ class ScalaTreeVisitor(
         cursor = cursor + 1
         // Get the inner expression from Parens
         val innerTree = try {
-          val treeField = parens.getClass.getDeclaredFields.find(f => 
+          val treeField = parens.getClass.getDeclaredFields.find(f =>
             f.getName.contains("tree") || f.getName.contains("expr") || f.getName.contains("arg")
           )
-          
+
           treeField match {
             case Some(field) =>
               field.setAccessible(true)
@@ -4301,14 +4802,14 @@ class ScalaTreeVisitor(
         innerTree
       case other => other
     }
-    
+
     // Visit the condition expression
     val condition = visitTree(conditionExpr) match {
       case expr: Expression => expr
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => return visitUnknown(whileTree)
+      case null => throw unmappedException(whileTree)
     }
-    
+
     // Extract space after condition
     var afterCondSpace = Space.EMPTY
     whileTree.cond match {
@@ -4348,7 +4849,7 @@ class ScalaTreeVisitor(
     val body = visitTree(whileTree.body) match {
       case stmt: Statement => JRightPadded.build(stmt)
       case j: J => JRightPadded.build(new S.StatementExpression(Tree.randomId(), j).asInstanceOf[Statement])
-      case _ => return visitUnknown(whileTree)
+      case null => throw unmappedException(whileTree)
     }
 
     // Update cursor to end of the while loop
@@ -4378,7 +4879,6 @@ class ScalaTreeVisitor(
    * stat and the condition is the block's result expression (a `Parens`).
    */
   private def visitDoWhile(whileTree: Trees.WhileDo[?], condBlock: Trees.Block[?]): J = {
-    val savedCursor = cursor
     val prefix = extractPrefix(whileTree.span)
 
     // Move past the `do` keyword so the body picks up its own prefix.
@@ -4388,18 +4888,18 @@ class ScalaTreeVisitor(
     val bodyStmt: Statement = visitTree(condBlock.stats.head) match {
       case stmt: Statement => stmt
       case j: J => new S.StatementExpression(Tree.randomId(), j).asInstanceOf[Statement]
-      case _ => cursor = savedCursor; return visitUnknown(whileTree)
+      case null => throw unmappedException(whileTree)
     }
 
     // Space between the body and the `while` keyword.
     val whileIdx = positionOfNext("while", cursor)
-    if (whileIdx < 0) { cursor = savedCursor; return visitUnknown(whileTree) }
+    if (whileIdx < 0) { throw unmappedException(whileTree) }
     val beforeWhile = if (whileIdx > cursor) ScalaSpace.format(source, cursor, whileIdx) else Space.EMPTY
     cursor = whileIdx + 5
 
     // Space between `while` and the opening parenthesis.
     val parenIdx = positionOfNext("(", cursor)
-    if (parenIdx < 0) { cursor = savedCursor; return visitUnknown(whileTree) }
+    if (parenIdx < 0) { throw unmappedException(whileTree) }
     val condParenPrefix = if (parenIdx > cursor) ScalaSpace.format(source, cursor, parenIdx) else Space.EMPTY
     cursor = parenIdx + 1
 
@@ -4411,7 +4911,7 @@ class ScalaTreeVisitor(
     val condition = visitTree(condTree) match {
       case expr: Expression => expr
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => cursor = savedCursor; return visitUnknown(whileTree)
+      case null => throw unmappedException(whileTree)
     }
 
     // Space before the closing parenthesis.
@@ -4504,7 +5004,7 @@ class ScalaTreeVisitor(
       case ident: Trees.Ident[?] => ident.name.toString
       case _ =>
         // Complex patterns not yet supported
-        return visitUnknown(forTree)
+        throw unmappedException(forTree)
     }
 
     // Extract prefix space before the variable name
@@ -4523,13 +5023,15 @@ class ScalaTreeVisitor(
     updateCursor(genFrom.pat.span.end)
 
     // Find "<-" in source between variable and iterable, extract after-variable space
+    var unicodeArrow = false
     val arrowSpace = {
       val exprStart = Math.max(0, genFrom.expr.span.start - offsetAdjustment)
       val searchRegion = if (exprStart > cursor) source.substring(cursor, exprStart) else ""
-      val arrowIdx = positionOfNextIn(searchRegion, "<-", 0)
+      val (arrowIdx, arrowLen) = positionOfNextArrowIn(searchRegion, "<-", 0)
       if (arrowIdx >= 0) {
         val spaceBeforeArrow = searchRegion.substring(0, arrowIdx)
-        cursor = cursor + arrowIdx + 2 // Skip past "<-"
+        cursor = cursor + arrowIdx + arrowLen
+        unicodeArrow = arrowLen == 1
         Space.format(spaceBeforeArrow)
       } else {
         Space.EMPTY
@@ -4551,7 +5053,7 @@ class ScalaTreeVisitor(
             Tree.randomId(),
             Space.EMPTY,
             Markers.EMPTY,
-            ident(varName, Space.EMPTY, typeFor(genFrom.pat.span)),
+            ident(varName, Space.EMPTY, typeAt(genFrom.pat)),
             Collections.emptyList(),
             null,
             null
@@ -4564,7 +5066,7 @@ class ScalaTreeVisitor(
     val iterable = visitTree(genFrom.expr) match {
       case expr: Expression => expr
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => return visitUnknown(forTree)
+      case null => throw unmappedException(forTree)
     }
 
     // Find the closing delimiter ')' or '}' after the iterable.
@@ -4604,7 +5106,7 @@ class ScalaTreeVisitor(
     val body: Statement = bodyJ match {
       case stmt: Statement => stmt
       case j: J => new S.StatementExpression(Tree.randomId(), j).asInstanceOf[Statement]
-      case _ => visitUnknown(forTree.body).asInstanceOf[Statement]
+      case null => throw unmappedException(forTree.body)
     }
 
     updateCursor(forTree.span.end)
@@ -4612,13 +5114,13 @@ class ScalaTreeVisitor(
     val forEachLoop = new J.ForEachLoop(
       Tree.randomId(),
       prefix,
-      Markers.EMPTY.addIfAbsent(ScalaForLoop.create()),
+      unicodeArrowMarkers(unicodeArrow).addIfAbsent(ScalaForLoop.create()),
       control,
       JRightPadded.build(body)
     )
     forEachLoop
   }
-  
+
   private def visitBlock(block: Trees.Block[?]): J.Block = {
     val blockStart = Math.max(0, block.span.start - offsetAdjustment)
     val blockEndAdj = Math.max(0, block.span.end - offsetAdjustment)
@@ -4661,9 +5163,18 @@ class ScalaTreeVisitor(
         hasBraces = true
       }
     }
-    
-    val statements = new util.ArrayList[JRightPadded[Statement]]()
 
+    // Dotty closes an auxiliary constructor's body with a unit literal that spans no source,
+    // so dropping it leaves the cursor where the last statement ended.
+    val isSyntheticUnit = block.expr match {
+      case lit: Trees.Literal[?] => lit.const.tag == UnitTag
+      case _ => false
+    }
+
+    val statements = new util.ArrayList[JRightPadded[Statement]]()
+    if (hasBraces) {
+      consumeEmptyStatements(blockEndAdj, statements)
+    }
 
     // Visit all statements in the block
     for (i <- block.stats.indices) {
@@ -4677,13 +5188,13 @@ class ScalaTreeVisitor(
         case null => // Skip null statements (e.g., package declarations)
         case stmt: Statement =>
           // Extract trailing space after this statement.
-          // A procedure-syntax method (method-level OmitBraces marker) has an
+          // A procedure-syntax method with a body (ProcedureSyntax marker) has an
           // unreliable dotty span end — it overshoots the real closing `}` because
           // of the synthetic `???` body the parser substitutes. `reparseProcedureBody`
           // already advanced the cursor to just past the real `}`, so trust the cursor
           // here; otherwise the whitespace/comments before the next statement are lost.
           val isProcedureMethod = stmt match {
-            case md: J.MethodDeclaration => md.getMarkers.findFirst(classOf[OmitBraces]).isPresent
+            case md: J.MethodDeclaration => md.getMarkers.findFirst(classOf[ProcedureSyntax]).isPresent
             case _ => false
           }
           val statEnd = if (isProcedureMethod) cursor else Math.max(0, stat.span.end - offsetAdjustment)
@@ -4695,50 +5206,26 @@ class ScalaTreeVisitor(
             // Last statement - look for closing brace
             Math.max(0, block.span.end - offsetAdjustment) - 1
           }
-          
-          var trailingSpace = Space.EMPTY
-          var rpMarkers = Markers.EMPTY
-          val trailStart = Math.max(statEnd, cursor)
-          if (trailStart > 0 && trailStart <= source.length && source.charAt(trailStart - 1) == ';') {
-            // A `;` already absorbed into the statement's span, which the forward scan
-            // below can't see — same recognition and cursor catch-up as
-            // consumeTrailingSemicolon (which documents the Dotty span behavior).
-            rpMarkers = Markers.EMPTY.add(new Semicolon(Tree.randomId()))
-            cursor = Math.max(cursor, trailStart)
-          } else if (trailStart < nextStart && nextStart <= source.length) {
-            val between = source.substring(trailStart, nextStart)
-            // An explicit ';' separator appears before any newline and with only
-            // horizontal whitespace between it and the preceding statement.
-            val semiIdx = {
-              var idx = -1
-              var j = 0
-              while (idx < 0 && j < between.length) {
-                val c = between.charAt(j)
-                if (c == ';') idx = j
-                else if (c == '\n' || c == '\r') j = between.length
-                else if (c != ' ' && c != '\t') j = between.length
-                else j += 1
-              }
-              idx
-            }
-            if (semiIdx >= 0) {
-              trailingSpace = if (semiIdx > 0) Space.format(between.substring(0, semiIdx)) else Space.EMPTY
-              rpMarkers = Markers.EMPTY.add(new Semicolon(Tree.randomId()))
-              cursor = trailStart + semiIdx + 1
-            } else {
-              trailingSpace = Space.format(between)
+
+          val semicolonLimit = if (i == block.stats.length - 1 && isSyntheticUnit) blockEndAdj else nextStart
+          var (trailingSpace, rpMarkers) = consumeTrailingSemicolon(statEnd, semicolonLimit)
+          if (rpMarkers.getMarkers.isEmpty) {
+            val trailStart = Math.max(statEnd, cursor)
+            if (trailStart < nextStart && nextStart <= source.length) {
+              trailingSpace = Space.format(source.substring(trailStart, nextStart))
               cursor = nextStart
             }
           }
 
           statements.add(new JRightPadded[Statement](stmt, trailingSpace, rpMarkers))
+          consumeEmptyStatements(nextStart, statements)
         case _ => // Skip non-statement nodes
       }
     }
-    
+
     // Handle the expression part of the block (if any)
     // Skip synthetic ??? added by compiler for procedure syntax
-    val isSyntheticExpr = if (!block.expr.isEmpty) {
+    val isSyntheticExpr = if (!block.expr.isEmpty && !isSyntheticUnit) {
       def hasTripleQ(t: Trees.Tree[?]): Boolean = t match {
         case sel: Trees.Select[?] => sel.name.toString == "???" || sel.name.toString == "$qmark$qmark$qmark" || hasTripleQ(sel.qualifier)
         case id: Trees.Ident[?] => id.name.toString == "???" || id.name.toString == "$qmark$qmark$qmark"
@@ -4762,7 +5249,7 @@ class ScalaTreeVisitor(
         else cursor = blockEnd2
       }
     }
-    if (!block.expr.isEmpty && !isSyntheticExpr) {
+    if (!block.expr.isEmpty && !isSyntheticExpr && !isSyntheticUnit) {
       // Visit the expression and check if it's a synthetic ??? that slipped through.
       // Detect structurally (a `Predef.???`-style field access), never by string-matching
       // the printed output — user code such as the string literal `"???"` is not synthetic.
@@ -4806,7 +5293,10 @@ class ScalaTreeVisitor(
         }
       }
     }
-    
+    if (hasBraces) {
+      consumeEmptyStatements(blockEndAdj, statements)
+    }
+
     // Extract end padding before closing brace
     val blockEnd = Math.max(0, block.span.end - offsetAdjustment)
     var endPadding = Space.EMPTY
@@ -4817,10 +5307,10 @@ class ScalaTreeVisitor(
         endPadding = Space.format(remaining.substring(0, braceIndex))
       }
     }
-    
+
     // Update cursor to end of the block
     updateCursor(block.span.end)
-    
+
     val blockMarkers = if (!hasBraces) {
       Markers.build(Collections.singletonList(new OmitBraces(Tree.randomId())))
     } else Markers.EMPTY
@@ -4834,17 +5324,10 @@ class ScalaTreeVisitor(
       endPadding
     )
   }
-  
+
   private def visitClassDef(td: Trees.TypeDef[?]): J.ClassDeclaration = {
-    // Special handling for classes with annotations
     val hasAnnotations = td.mods.annotations.nonEmpty
-    val prefix = if (hasAnnotations) {
-      // Don't extract prefix yet - annotations will consume their own prefix
-      Space.EMPTY
-    } else {
-      extractPrefix(td.span)
-    }
-    
+
     // Handle annotations first
     val leadingAnnotations = new util.ArrayList[J.Annotation]()
     for (annot <- td.mods.annotations) {
@@ -4853,10 +5336,12 @@ class ScalaTreeVisitor(
         case _ => // Skip if not mapped to annotation
       }
     }
-    
+
+    val prefix = if (hasAnnotations) hoistAnnotationPrefix(leadingAnnotations) else extractPrefix(td.span)
+
     // After processing annotations, we need to find where modifiers/class keyword start
     // The cursor should now be positioned after the last annotation
-    
+
     // Extract the source text to find modifiers and class/trait keyword
     val adjustedStart = Math.max(0, td.span.start - offsetAdjustment)
     val adjustedEnd = Math.max(0, td.span.end - offsetAdjustment)
@@ -4866,7 +5351,7 @@ class ScalaTreeVisitor(
     var isEnum = false
     var isEnumCaseClass = false
     var sourceSnippet = ""
-    
+
     // Use cursor position (after annotations) instead of adjustedStart
     if (cursor >= 0 && adjustedEnd <= source.length && cursor <= adjustedEnd) {
       sourceSnippet = source.substring(cursor, adjustedEnd)
@@ -4902,7 +5387,7 @@ class ScalaTreeVisitor(
         modifierText = sourceSnippet.substring(0, classIndex)
       }
     }
-    
+
     // Extract modifiers
     val (modifiers, lastModEnd) = extractModifiersFromText(td.mods, modifierText)
     var endOfModifiers = lastModEnd
@@ -4946,12 +5431,12 @@ class ScalaTreeVisitor(
     }
 
     // Extract space between the kind keyword and the name, accounting for backtick-quoted names.
-    val (nameSpace, displayClassName, classNameEndCursor) = if (td.nameSpan.exists) {
+    val (nameSpace, displayClassName, classNameEndCursor, classNameQuoted) = if (td.nameSpan.exists) {
       val rawNameStart = Math.max(0, td.nameSpan.start - offsetAdjustment)
       val rawNameLen = Math.max(0, td.nameSpan.end - td.nameSpan.start)
       backtickAwareName(cursor, rawNameStart, rawNameLen, td.name.toString)
     } else {
-      (Space.format(" "), td.name.toString, cursor)
+      (Space.format(" "), td.name.toString, cursor, false)
     }
 
     val kindType = if (isEnum) {
@@ -4971,287 +5456,33 @@ class ScalaTreeVisitor(
     )
 
     // Extract class name
-    val name = ident(displayClassName, nameSpace)
+    val name = ident(displayClassName, nameSpace, quoted = classNameQuoted)
 
     // Update cursor to after name (past closing backtick if present)
     if (td.nameSpan.exists && classNameEndCursor > cursor && classNameEndCursor <= source.length) {
       cursor = classNameEndCursor
     }
-    
+
     // Extract template early to access type parameters
     val template = td.rhs match {
       case tmpl: Trees.Template[?] => tmpl
       case _ => null
     }
-    
-    // Extract type parameters from the template  
-    val typeParameters: JContainer[J.TypeParameter] = if (template != null && template.constr.paramss.nonEmpty) {
-      // Check if the first param list contains type parameters (TypeDef nodes)
-      val firstParamList = template.constr.paramss.head
-      val typeParams = firstParamList.collect { case tparam: Trees.TypeDef[?] => tparam }
-      
-      if (typeParams.nonEmpty) {
-        // Look for opening bracket in source
-        var bracketStart = cursor
-        if (cursor < source.length) {
-          val searchEnd = Math.min(cursor + 100, source.length)
-          val searchText = source.substring(cursor, searchEnd)
-          val bracketIdx = positionOfNextIn(searchText, "[", 0)
-          if (bracketIdx >= 0) {
-            bracketStart = cursor + bracketIdx
-          }
-        }
-        
-        val openingBracketSpace = if (bracketStart > cursor) {
-          ScalaSpace.format(source, cursor, bracketStart)
-        } else {
-          Space.EMPTY
-        }
-        
-        // Update cursor to after opening bracket
-        cursor = bracketStart + 1
-        
-        // Convert TypeDef nodes to J.TypeParameter
-        val jTypeParams = new util.ArrayList[JRightPadded[J.TypeParameter]]()
-        typeParams.zipWithIndex.foreach { case (tparam, idx) =>
-          val jTypeParam = visitTypeParameter(tparam)
-          val isLast = idx == typeParams.size - 1
 
-          val afterParam: Space = if (!isLast && cursor < source.length) {
-            val commaPos = positionOfNext(",", cursor)
-            if (commaPos >= 0) {
-              val before = ScalaSpace.format(source, cursor, commaPos)
-              cursor = commaPos + 1
-              before
-            } else Space.EMPTY
-          } else if (isLast && cursor < source.length) {
-            // Capture whitespace between last type parameter and closing `]`
-            val closePos = positionOfNext("]", cursor)
-            if (closePos >= 0) ScalaSpace.format(source, cursor, closePos)
-            else Space.EMPTY
-          } else Space.EMPTY
+    val typeParameters = templateTypeParameters(template)
 
-          jTypeParams.add(new JRightPadded(jTypeParam, afterParam, Markers.EMPTY))
-        }
-        
-        // Update cursor to after closing bracket.
-        // Use cursor (not span.end) since visitTypeParameter advances past [_].
-        if (cursor < source.length) {
-          val searchEnd = Math.min(cursor + 20, source.length)
-          val afterParams = source.substring(cursor, searchEnd)
-          val closeBracketIdx = positionOfNextIn(afterParams, "]", 0)
-          if (closeBracketIdx >= 0) {
-            cursor = cursor + closeBracketIdx + 1
-          }
-        }
-        
-        JContainer.build(openingBracketSpace, jTypeParams, Markers.EMPTY)
-      } else {
-        null
-      }
-    } else {
-      null
-    }
-    
-    // Handle constructor parameters - build a proper JContainer<Statement> of J.VariableDeclarations.
-    // The first paramss list may contain TypeDefs (type params, already consumed above); we only
-    // process the first list of value (ValDef) parameters here. Additional param clauses
-    // (curried `(x)(y)` constructors) are not yet modeled.
-    val firstValueParamList: Option[List[Trees.ValDef[?]]] = if (template != null) {
-      template.constr.paramss.collectFirst {
-        case lst if lst.forall(_.isInstanceOf[Trees.ValDef[?]]) =>
-          lst.collect { case vd: Trees.ValDef[?] => vd }
-      }
-    } else None
+    val primaryConstructor = templatePrimaryConstructor(template,
+      if (td.span.exists) Math.max(0, td.span.end - offsetAdjustment) else source.length)
 
-    // Source has a primary-constructor parameter list iff the next non-whitespace char is `(`.
-    val ctorParenPos: Int = {
-      var i = cursor
-      while (i < source.length && source.charAt(i).isWhitespace) i += 1
-      if (i < source.length && source.charAt(i) == '(') i else -1
-    }
 
-    val primaryConstructor: JContainer[Statement] = if (ctorParenPos >= 0) {
-      val params = firstValueParamList.getOrElse(Nil)
-      val parenSpace = ScalaSpace.format(source, cursor, ctorParenPos)
-      cursor = ctorParenPos + 1
-
-      val jParams = new util.ArrayList[JRightPadded[Statement]]()
-      params.zipWithIndex.foreach { case (vd, idx) =>
-        val isLast = idx == params.size - 1
-        val param = visitConstructorParameter(vd, isFirstInList = idx == 0)
-        val paramEnd = if (vd.span.exists) Math.max(0, vd.span.end - offsetAdjustment) else cursor
-        cursor = Math.max(cursor, paramEnd)
-        val afterParam: Space = if (!isLast) {
-          val nextParamStart = if (params(idx + 1).span.exists) Math.max(0, params(idx + 1).span.start - offsetAdjustment) else cursor
-          if (cursor < nextParamStart && nextParamStart <= source.length) {
-            val between = source.substring(cursor, nextParamStart)
-            val commaIdx = positionOfNextIn(between, ",", 0)
-            if (commaIdx >= 0) {
-              val before = Space.format(between.substring(0, commaIdx))
-              cursor = cursor + commaIdx + 1
-              before
-            } else Space.EMPTY
-          } else Space.EMPTY
-        } else {
-          // Capture whitespace between last parameter and closing `)`
-          if (cursor < source.length) {
-            val remaining = source.substring(cursor, Math.min(cursor + 500, source.length))
-            val closeParen = positionOfNextIn(remaining, ")", 0)
-            if (closeParen >= 0) Space.format(remaining.substring(0, closeParen)) else Space.EMPTY
-          } else Space.EMPTY
-        }
-        jParams.add(new JRightPadded(param.asInstanceOf[Statement], afterParam, Markers.EMPTY))
-      }
-
-      // Advance cursor past closing `)`
-      if (cursor < source.length) {
-        val remaining = source.substring(cursor, Math.min(cursor + 500, source.length))
-        val closeParen = positionOfNextIn(remaining, ")", 0)
-        if (closeParen >= 0) cursor = cursor + closeParen + 1
-      }
-
-      // Scala 3 allows curried constructor param lists: `class C(a: Int)(using Executor)`.
-      // J.ClassDeclaration only models the first list; collect the rest verbatim from source
-      // so the printer can re-emit them. Stops at the first non-`(` non-whitespace char.
-      val extraListsBuf = new StringBuilder
-      var scanCursor = cursor
-      var keepScanning = true
-      while (keepScanning) {
-        var probe = scanCursor
-        while (probe < source.length && source.charAt(probe).isWhitespace) probe += 1
-        if (probe < source.length && source.charAt(probe) == '(') {
-          val closePos = positionOfMatchingClose('(', ')', probe + 1)
-          if (closePos >= 0) {
-            extraListsBuf.append(source.substring(scanCursor, closePos + 1))
-            scanCursor = closePos + 1
-          } else {
-            keepScanning = false
-          }
-        } else {
-          keepScanning = false
-        }
-      }
-      val containerMarkers: Markers = if (extraListsBuf.nonEmpty) {
-        cursor = scanCursor
-        Markers.build(Collections.singletonList(
-          org.openrewrite.scala.marker.ExtraConstructorParamLists(
-            Tree.randomId(), extraListsBuf.toString)))
-      } else Markers.EMPTY
-
-      JContainer.build(parenSpace, jParams, containerMarkers)
-    } else {
-      // No `(` in source — non-constructor class definition. Emit an empty container
-      // marked with OmitParentheses so the printer skips emitting `(...)`.
-      JContainer.build(Space.EMPTY, new util.ArrayList[JRightPadded[Statement]](),
-        Markers.build(Collections.singletonList(new OmitParentheses(Tree.randomId()))))
-    }
-    
-    // Extract extends/implements from Template
-    var extendings: JLeftPadded[TypeTree] = null
-    var implementings: JContainer[TypeTree] = null
-    
     // Filter out synthetic parents added by the compiler (e.g., implicit "extends Object")
     // Only keep parents that have real source spans
     val sourceParents = if (template != null) {
       template.parents.filter(p => p.span.exists && !p.span.isSynthetic)
     } else Nil
 
-    if (sourceParents.nonEmpty) {
-        // In Scala, the first parent after the primary constructor is the extends clause
-        // Additional parents are the with clauses (implements in Java)
+    val (extendings, implementings) = templateParents(sourceParents, Some("extends"))
 
-        // First, we need to find where "extends" keyword starts in the source
-        // Start searching for "extends" from the current cursor position.
-        // The cursor has been advanced past class name, type parameters,
-        // and constructor parameters by earlier processing.
-        val extendsKeywordPos = cursor
-        
-        // Look for "extends" keyword in source
-        var extendsSpace = Space.EMPTY
-        if (extendsKeywordPos < source.length && sourceParents.head.span.exists) {
-          val firstParentStart = Math.max(0, sourceParents.head.span.start - offsetAdjustment)
-          if (extendsKeywordPos < firstParentStart && firstParentStart <= source.length) {
-            val betweenText = source.substring(extendsKeywordPos, firstParentStart)
-            val extendsIndex = positionOfNextIn(betweenText, "extends", 0)
-            if (extendsIndex >= 0) {
-              extendsSpace = Space.format(betweenText.substring(0, extendsIndex))
-              // Update cursor to after "extends" keyword
-              cursor = extendsKeywordPos + extendsIndex + "extends".length
-            }
-          }
-        }
-        
-        // First parent is the extends clause
-        val firstParent = sourceParents.head
-        val savedCursorExtends = cursor
-        val visitedFirstParent = visitTree(firstParent)
-        val extendsType: TypeTree = parentTypeTree(visitedFirstParent) match {
-          case tt: TypeTree => tt
-          case _ =>
-            // Intersection type or other complex parent — preserve source
-            updateCursor(firstParent.span.end)
-            ident(extractSource(firstParent.span), visitedFirstParent.getPrefix).asInstanceOf[TypeTree]
-        }
-        
-        extendings = new JLeftPadded(extendsSpace, extendsType, Markers.EMPTY)
-        
-        // Update cursor to after first parent
-        if (firstParent.span.exists) {
-          cursor = Math.max(cursor, firstParent.span.end - offsetAdjustment)
-        }
-        
-        // Handle additional parents as implements (with clauses)
-        if (sourceParents.size > 1) {
-          val implementsList = new util.ArrayList[JRightPadded[TypeTree]]()
-          
-          // Extract space before the first "with" or "extends" (if no extends clause)
-          var containerSpace = Space.EMPTY
-          if (extendings == null && sourceParents.nonEmpty) {
-            // No extends clause, so first trait uses "extends"
-            val firstParent = sourceParents.head
-            if (firstParent.span.exists) {
-              containerSpace = sourceBefore("extends")
-            }
-          } else if (extendings != null && sourceParents.size > 1) {
-            // We have extends, so look for first "with"
-            containerSpace = sourceBefore("with")
-          }
-          
-          for (i <- 1 until sourceParents.size) {
-            val parent = sourceParents(i)
-            val savedCursorWith = cursor
-
-            val implType: TypeTree = parentTypeTree(visitTree(parent)) match {
-              case tt: TypeTree => tt
-              case _ =>
-                cursor = savedCursorWith
-                visitUnknown(parent)
-            }
-            
-            // Build the right-padded element
-            val rightPadded = if (i < sourceParents.size - 1) {
-              // Not the last element, look for space before next "with"
-              val afterSpace = sourceBefore("with")
-              new JRightPadded(implType, afterSpace, Markers.EMPTY)
-            } else {
-              // Last element, no trailing space needed
-              JRightPadded.build(implType)
-            }
-            
-            implementsList.add(rightPadded)
-          }
-          
-          if (!implementsList.isEmpty) {
-            implementings = JContainer.build(
-              containerSpace,
-              implementsList,
-              Markers.EMPTY
-            )
-          }
-        }
-    }
-    
     // Handle the body - TypeDef has rhs which should be a Template for classes
     // For classes without explicit body, we should NOT print empty braces
     val hasExplicitBody = td.rhs match {
@@ -5278,7 +5509,7 @@ class ScalaTreeVisitor(
         }
       case _ => false
     }
-    
+
     val body = if (hasExplicitBody) {
       td.rhs match {
         case template: Trees.Template[?] =>
@@ -5331,104 +5562,18 @@ class ScalaTreeVisitor(
           } else {
             Space.EMPTY
           }
-          
-          // Visit the template body to get statements
-          val statements = new util.ArrayList[JRightPadded[Statement]]()
-          
-          // Visit each statement in the template body.
-          // When traversing the typed tree, the compiler duplicates constructor params
-          // into the body. Track visited spans to avoid processing the same source twice.
-          val visitedSpans = new java.util.HashSet[Int]()
-          // Sort by source position to preserve source order
-          val sortedBody = template.body.sortBy(s => if (s.span.exists) s.span.start else Int.MaxValue)
-          val classEndForBody = if (td.span.exists) Math.max(0, td.span.end - offsetAdjustment) else source.length
-          for (idx <- sortedBody.indices) {
-            val stat = sortedBody(idx)
-            val isSyntheticStat = stat.span.isSynthetic || {
-              def hasTripleQ(t: Trees.Tree[?]): Boolean = t match {
-                case sel: Trees.Select[?] => sel.name.toString == "???" || sel.name.toString == "$qmark$qmark$qmark" || hasTripleQ(sel.qualifier)
-                case id: Trees.Ident[?] => id.name.toString == "???" || id.name.toString == "$qmark$qmark$qmark"
-                case app: Trees.Apply[?] => hasTripleQ(app.fun)
-                case ta: Trees.TypeApply[?] => hasTripleQ(ta.fun)
-                case _ => false
-              }
-              hasTripleQ(stat)
-            }
-            if (stat.span.exists && !isSyntheticStat) {
-              if (visitedSpans.add(stat.span.start)) {
-                val visitedStmt: Statement = visitTree(stat) match {
-                  case null => null
-                  case stmt: Statement => stmt
-                  case expr: Expression => new S.ExpressionStatement(Tree.randomId(), expr)
-                  case _ => null
-                }
-                if (visitedStmt != null) {
-                  val statEnd = Math.max(0, stat.span.end - offsetAdjustment)
-                  val nextStart = {
-                    var k = idx + 1
-                    var ns = classEndForBody
-                    while (k < sortedBody.size) {
-                      val s = sortedBody(k)
-                      if (s.span.exists && !s.span.isSynthetic) {
-                        ns = Math.max(0, s.span.start - offsetAdjustment)
-                        k = sortedBody.size
-                      } else {
-                        k += 1
-                      }
-                    }
-                    ns
-                  }
-                  val (trailingSpace, rpMarkers) = consumeTrailingSemicolon(statEnd, nextStart)
-                  statements.add(new JRightPadded[Statement](visitedStmt, trailingSpace, rpMarkers))
-                }
-              }
-            }
-          }
-          
-          // Extract end space
-          val endSpace = if (td.span.exists) {
-            val classEnd = Math.max(0, td.span.end - offsetAdjustment)
-            if (isClassBraceless) {
-              if (cursor < classEnd) {
-                val es = ScalaSpace.format(source, cursor, Math.min(classEnd, source.length))
-                cursor = classEnd
-                es
-              } else Space.EMPTY
-            } else if (cursor < classEnd && classEnd <= source.length) {
-              val remaining = source.substring(cursor, classEnd)
-              val closeBraceIndex = remaining.lastIndexOf("}")
-              if (closeBraceIndex >= 0) {
-                cursor = classEnd
-                Space.format(remaining.substring(0, closeBraceIndex))
-              } else Space.EMPTY
-            } else Space.EMPTY
-          } else Space.EMPTY
 
-          val classBlockMarkers = if (isClassBraceless) {
-            Markers.build(Collections.singletonList(new IndentedSyntax(Tree.randomId())))
-          } else Markers.EMPTY
-
-          new J.Block(
-            Tree.randomId(),
-            bodyPrefix,
-            classBlockMarkers,
-            JRightPadded.build(false),
-            statements,
-            endSpace
-          )
-        case _ =>
-          // Fallback - shouldn't happen if hasExplicitBody is true
-          null
+          templateBody(template, td.span, bodyPrefix, isClassBraceless, Markers.EMPTY)
+        case other => throw unmappedException(other)
       }
     } else {
-      // For classes without body (like "class Empty"), return null
-      null
+      emptyBody()
     }
-    
+
     if (td.span.exists) {
       updateCursor(td.span.end)
     }
-    
+
     val classDeclMarkers = if (isEnumCaseClass) {
       Markers.build(Collections.singletonList(SObject.create()))
     } else Markers.EMPTY
@@ -5450,7 +5595,456 @@ class ScalaTreeVisitor(
       TypeUtils.asFullyQualified(typeOfTree(td))
     )
   }
-  
+
+  /** The type parameter clause of a class or `given`, or null when the source has none. */
+  private def templateTypeParameters(template: Trees.Template[?]): JContainer[J.TypeParameter] =
+    if (template != null && template.constr.paramss.nonEmpty) {
+      // Check if the first param list contains type parameters (TypeDef nodes)
+      val firstParamList = template.constr.paramss.head
+      val typeParams = firstParamList.collect { case tparam: Trees.TypeDef[?] => tparam }
+
+      if (typeParams.nonEmpty) typeParameterClause(typeParams) else null
+    } else {
+      null
+    }
+
+  private def typeParameterClause(typeParams: List[Trees.TypeDef[?]]): JContainer[J.TypeParameter] = {
+    // Look for opening bracket in source
+    var bracketStart = cursor
+    if (cursor < source.length) {
+      val searchEnd = Math.min(cursor + 100, source.length)
+      val searchText = source.substring(cursor, searchEnd)
+      val bracketIdx = positionOfNextIn(searchText, "[", 0)
+      if (bracketIdx >= 0) {
+        bracketStart = cursor + bracketIdx
+      }
+    }
+
+    val openingBracketSpace = if (bracketStart > cursor) {
+      ScalaSpace.format(source, cursor, bracketStart)
+    } else {
+      Space.EMPTY
+    }
+
+    // Update cursor to after opening bracket
+    cursor = bracketStart + 1
+
+    val effectiveTypeParams = stripTrailingCommaArtifact(typeParams)
+    val jTypeParams = new util.ArrayList[JRightPadded[J.TypeParameter]]()
+    effectiveTypeParams.zipWithIndex.foreach { case (tparam, idx) =>
+      val jTypeParam = visitTypeParameter(tparam)
+      val isLast = idx == effectiveTypeParams.size - 1
+      var trailingCommaPrefix: Space = null
+
+      val afterParam: Space = if (!isLast && cursor < source.length) {
+        val commaPos = positionOfNext(",", cursor)
+        if (commaPos >= 0) {
+          val before = ScalaSpace.format(source, cursor, commaPos)
+          cursor = commaPos + 1
+          before
+        } else Space.EMPTY
+      } else if (isLast && cursor < source.length) {
+        val closePos = positionOfNext("]", cursor)
+        if (closePos >= 0) {
+          val betweenStr = source.substring(cursor, closePos)
+          val commaIdx = positionOfNextIn(betweenStr, ",", 0)
+          if (commaIdx >= 0) {
+            trailingCommaPrefix = Space.format(betweenStr.substring(0, commaIdx))
+            cursor = cursor + commaIdx + 1
+            ScalaSpace.format(source, cursor, closePos)
+          } else {
+            ScalaSpace.format(source, cursor, closePos)
+          }
+        } else Space.EMPTY
+      } else Space.EMPTY
+
+      val markers = if (trailingCommaPrefix != null) Markers.EMPTY.add(TrailingComma.create(trailingCommaPrefix)) else Markers.EMPTY
+      jTypeParams.add(new JRightPadded(jTypeParam, afterParam, markers))
+    }
+
+    // Update cursor to after closing bracket.
+    // Use cursor (not span.end) since visitTypeParameter advances past [_].
+    if (cursor < source.length) {
+      val searchEnd = Math.min(cursor + 20, source.length)
+      val afterParams = source.substring(cursor, searchEnd)
+      val closeBracketIdx = positionOfNextIn(afterParams, "]", 0)
+      if (closeBracketIdx >= 0) {
+        cursor = cursor + closeBracketIdx + 1
+      }
+    }
+
+    JContainer.build(openingBracketSpace, jTypeParams, Markers.EMPTY)
+  }
+
+  /**
+   * The parameters of every term clause of a class's or given's constructor, in order, ending before `end`. The
+   * first parameter of a later clause carries a [[ParameterClause]]. A given's conditions, before `conditionsEnd`
+   * where what it implements starts, may be separated by `=>`, and one written as a bare type has no parentheses.
+   */
+  private def templatePrimaryConstructor(template: Trees.Template[?], end: Int, conditionsEnd: Int = -1): JContainer[Statement] = {
+    // Dotty drops a given's empty `()` condition, so only non-empty clauses are matched against the source.
+    var clauses: List[List[Trees.ValDef[?]]] = if (template == null) Nil else template.constr.paramss.collect {
+      case clause if clause.nonEmpty && clause.forall(_.isInstanceOf[Trees.ValDef[?]]) =>
+        stripTrailingCommaArtifact(clause.collect { case vd: Trees.ValDef[?] => vd })
+    }
+    val parameters = new util.ArrayList[JRightPadded[Statement]]()
+
+    def nextClause(open: Int): List[Trees.ValDef[?]] =
+      if (source.charAt(indexOfNextNonWhitespace(open + 1)) == ')') Nil
+      else clauses match {
+        case clause :: rest =>
+          clauses = rest
+          clause
+        case Nil => throw new IllegalStateException("A parameter clause the compiler did not parse: " +
+          source.substring(open, Math.min(end, source.length)))
+      }
+
+    def addParameter(vd: Trees.ValDef[?], isFirstInList: Boolean, clause: ParameterClause): Unit = {
+      val parameter = visitConstructorParameter(vd, isFirstInList)
+      val marked = if (clause == null) parameter else parameter.withMarkers(parameter.getMarkers.add(clause))
+      parameters.add(JRightPadded.build[Statement](marked))
+    }
+
+    def parenthesizedClause(params: List[Trees.ValDef[?]], clause: ParameterClause): Unit = {
+      params.zipWithIndex.foreach { case (vd, idx) =>
+        val isLast = idx == params.size - 1
+        val param = visitConstructorParameter(vd, isFirstInList = idx == 0)
+        val paramEnd = if (vd.span.exists) Math.max(0, vd.span.end - offsetAdjustment) else cursor
+        cursor = Math.max(cursor, paramEnd)
+
+        var trailingCommaPrefix: Space = null
+        val afterParam: Space = if (!isLast) {
+          val nextParamStart = if (params(idx + 1).span.exists) Math.max(0, params(idx + 1).span.start - offsetAdjustment) else cursor
+          if (cursor < nextParamStart && nextParamStart <= source.length) {
+            val between = source.substring(cursor, nextParamStart)
+            val commaIdx = positionOfNextIn(between, ",", 0)
+            if (commaIdx >= 0) {
+              val before = Space.format(between.substring(0, commaIdx))
+              cursor = cursor + commaIdx + 1
+              before
+            } else Space.EMPTY
+          } else Space.EMPTY
+        } else {
+          // Capture whitespace between last parameter and closing `)`,
+          // handling a possible trailing comma.
+          if (cursor < source.length) {
+            val remaining = source.substring(cursor, Math.min(cursor + 500, source.length))
+            val closeParen = positionOfNextIn(remaining, ")", 0)
+            if (closeParen >= 0) {
+              val between = remaining.substring(0, closeParen)
+              val commaIdx = positionOfNextIn(between, ",", 0)
+              if (commaIdx >= 0) {
+                trailingCommaPrefix = Space.format(between.substring(0, commaIdx))
+                cursor = cursor + commaIdx + 1
+                Space.format(between.substring(commaIdx + 1))
+              } else {
+                Space.format(between)
+              }
+            } else Space.EMPTY
+          } else Space.EMPTY
+        }
+        val paramMarkers = if (trailingCommaPrefix != null) {
+          Markers.EMPTY.add(TrailingComma.create(trailingCommaPrefix))
+        } else {
+          Markers.EMPTY
+        }
+        val marked = if (idx == 0 && clause != null) param.withMarkers(param.getMarkers.add(clause)) else param
+        parameters.add(new JRightPadded(marked.asInstanceOf[Statement], afterParam, paramMarkers))
+      }
+
+      // Advance cursor past closing `)`
+      if (cursor < source.length) {
+        val remaining = source.substring(cursor, Math.min(cursor + 500, source.length))
+        val closeParen = positionOfNextIn(remaining, ")", 0)
+        if (closeParen >= 0) {
+          if (params.isEmpty && clause != null) {
+            // An empty later clause holds a J.Empty to carry its marker, as an empty Java parameter list does.
+            parameters.add(new JRightPadded[Statement](
+              new J.Empty(Tree.randomId(), Space.EMPTY, Markers.build(Collections.singletonList(clause))),
+              ScalaSpace.format(source, cursor, cursor + closeParen), Markers.EMPTY))
+          }
+          cursor = cursor + closeParen + 1
+        }
+      }
+    }
+
+    def bareClause(clause: ParameterClause): Unit = clauses match {
+      case List(vd) :: rest =>
+        clauses = rest
+        addParameter(vd, isFirstInList = true, clause)
+      case _ => throw new IllegalStateException("A condition written as a type is not one parameter: " +
+        source.substring(cursor, Math.min(end, source.length)))
+    }
+
+    // A given's parent may itself start with `(`, as in `given (Ord[Int]) with {}`
+    val limit = if (conditionsEnd >= 0) conditionsEnd else end
+
+    // The clauses after the first, `(a)(b)` in a class or old-style given, `(a) => (b) =>` in a 3.6 given.
+    def laterClauses(): Unit = {
+      var more = true
+      while (more) {
+        val next = indexOfNextNonWhitespace(cursor)
+        if (next < limit && source.charAt(next) == '(') {
+          val prefix = ScalaSpace.format(source, cursor, next)
+          cursor = next + 1
+          parenthesizedClause(nextClause(next), ParameterClause.create(null, prefix, true))
+        } else if (conditionsEnd >= 0 && source.startsWith("=>", next) && indexOfNextNonWhitespace(next + 2) < conditionsEnd) {
+          val beforeArrow = ScalaSpace.format(source, cursor, next)
+          cursor = next + 2
+          val open = indexOfNextNonWhitespace(cursor)
+          if (source.charAt(open) == '(') {
+            val prefix = ScalaSpace.format(source, cursor, open)
+            cursor = open + 1
+            parenthesizedClause(nextClause(open), ParameterClause.create(beforeArrow, prefix, true))
+          } else {
+            bareClause(ParameterClause.create(beforeArrow, Space.EMPTY, false))
+          }
+        } else {
+          more = false
+        }
+      }
+    }
+
+    val first = indexOfNextNonWhitespace(cursor)
+    if (first < limit && source.charAt(first) == '(') {
+      val before = ScalaSpace.format(source, cursor, first)
+      cursor = first + 1
+      parenthesizedClause(nextClause(first), null)
+      laterClauses()
+      JContainer.build(before, parameters, Markers.EMPTY)
+    } else {
+      if (conditionsEnd >= 0 && clauses.nonEmpty && first < conditionsEnd) {
+        bareClause(null)
+        laterClauses()
+      }
+      JContainer.build(Space.EMPTY, parameters, Markers.build(Collections.singletonList(new OmitParentheses(Tree.randomId()))))
+    }
+  }
+
+  /**
+   * The first parent as the extends clause, after `keyword` when the source has one, and the
+   * rest, separated by `with`, as the implements clause.
+   */
+  private def templateParents(sourceParents: List[Trees.Tree[?]], keyword: Option[String]): (JLeftPadded[TypeTree], JContainer[TypeTree]) = {
+    var extendings: JLeftPadded[TypeTree] = null
+    var implementings: JContainer[TypeTree] = null
+    if (sourceParents.nonEmpty) {
+
+        // The cursor is past the name, type parameters and constructor parameters.
+        val extendsKeywordPos = cursor
+
+        var extendsSpace = Space.EMPTY
+        if (keyword.isDefined && extendsKeywordPos < source.length && sourceParents.head.span.exists) {
+          val firstParentStart = Math.max(0, sourceParents.head.span.start - offsetAdjustment)
+          if (extendsKeywordPos < firstParentStart && firstParentStart <= source.length) {
+            val betweenText = source.substring(extendsKeywordPos, firstParentStart)
+            val extendsIndex = positionOfNextIn(betweenText, keyword.get, 0)
+            if (extendsIndex >= 0) {
+              extendsSpace = ScalaSpace.format(betweenText.substring(0, extendsIndex))
+              cursor = extendsKeywordPos + extendsIndex + keyword.get.length
+            }
+          }
+        }
+
+        // First parent is the extends clause
+        val firstParent = sourceParents.head
+        val savedCursorExtends = cursor
+        val visitedFirstParent = visitTree(firstParent)
+        val extendsType: TypeTree = parentTypeTree(visitedFirstParent) match {
+          case tt: TypeTree => tt
+          case null =>
+            // Intersection type or other complex parent — preserve source
+            updateCursor(firstParent.span.end)
+            ident(extractSource(firstParent.span), visitedFirstParent.getPrefix).asInstanceOf[TypeTree]
+        }
+
+        extendings = new JLeftPadded(extendsSpace, extendsType, Markers.EMPTY)
+
+        // Update cursor to after first parent
+        if (firstParent.span.exists) {
+          cursor = Math.max(cursor, firstParent.span.end - offsetAdjustment)
+        }
+
+        // Handle additional parents as implements (with clauses)
+        if (sourceParents.size > 1) {
+          val implementsList = new util.ArrayList[JRightPadded[TypeTree]]()
+
+          val containerSpace = sourceBefore("with")
+
+          for (i <- 1 until sourceParents.size) {
+            val parent = sourceParents(i)
+            val savedCursorWith = cursor
+
+            val implType: TypeTree = parentTypeTree(visitTree(parent)) match {
+              case tt: TypeTree => tt
+              case null =>
+                cursor = savedCursorWith
+                throw unmappedException(parent)
+            }
+
+            // Build the right-padded element
+            val rightPadded = if (i < sourceParents.size - 1) {
+              // Not the last element, look for space before next "with"
+              val afterSpace = sourceBefore("with")
+              new JRightPadded(implType, afterSpace, Markers.EMPTY)
+            } else {
+              // Last element, no trailing space needed
+              JRightPadded.build(implType)
+            }
+
+            implementsList.add(rightPadded)
+          }
+
+          if (!implementsList.isEmpty) {
+            implementings = JContainer.build(
+              containerSpace,
+              implementsList,
+              Markers.EMPTY
+            )
+          }
+        }
+    }
+    (extendings, implementings)
+  }
+
+  /**
+   * The self type opening the template's body, or null when it has none. The cursor must be just past what opens
+   * the body.
+   */
+  private def selfType(template: Trees.Template[?]): S.SelfType = {
+    val self = template.self
+    if (self.isEmpty || !self.span.exists) return null
+    val prefix = extractPrefix(self.span)
+    // Dotty names the self of `this: T =>` `_`
+    val (name, nameEnd, quoted) =
+      if (self.name.toString == "_") ("this", cursor + "this".length, false)
+      else if (source.charAt(cursor) == '`') (self.name.toString, source.indexOf('`', cursor + 1) + 1, true)
+      else (self.name.toString, cursor + self.name.toString.length, false)
+    cursor = nameEnd
+    val variableType = Option(variableTypeAt(self)).map(_.withName(name)).orNull
+    val (beforeColon, typeExpression) =
+      if (self.tpt.isEmpty || !self.tpt.span.exists) (null, null)
+      else {
+        val beforeColon = sourceBefore(":")
+        val typeExpression = visitTypeTree(self.tpt)
+        updateCursor(self.tpt.span.end)
+        (if (beforeColon.isEmpty) null else beforeColon, typeExpression)
+      }
+    val variable = new J.VariableDeclarations.NamedVariable(
+      Tree.randomId(),
+      Space.EMPTY,
+      Markers.EMPTY,
+      ident(name, Space.EMPTY, if (variableType == null) null else variableType.getType, variableType, quoted),
+      Collections.emptyList(),
+      null,
+      variableType
+    )
+    val declaration = new J.VariableDeclarations(
+      Tree.randomId(),
+      Space.EMPTY,
+      Markers.EMPTY,
+      Collections.emptyList(),
+      Collections.emptyList(),
+      typeExpression,
+      beforeColon,
+      Collections.singletonList(JRightPadded.build(variable))
+    )
+    S.SelfType.build(Tree.randomId(), prefix, Markers.EMPTY, new JRightPadded(declaration, sourceBefore("=>"), Markers.EMPTY))
+  }
+
+  /**
+   * The body of a class or `given`, from the cursor just past what opens it to the end of `span`.
+   * An indentation-based body gets `IndentedSyntax` added to `markers`.
+   */
+  private def templateBody(template: Trees.Template[?], span: dotty.tools.dotc.util.Spans.Span, bodyPrefix: Space,
+                           isClassBraceless: Boolean, markers: Markers): J.Block = {
+    // Visit the template body to get statements
+    val statements = new util.ArrayList[JRightPadded[Statement]]()
+    Option(selfType(template)).foreach(self => statements.add(JRightPadded.build[Statement](self)))
+
+    // Visit each statement in the template body.
+    // When traversing the typed tree, the compiler duplicates constructor params
+    // into the body. Track visited spans to avoid processing the same source twice.
+    val visitedSpans = new java.util.HashSet[Int]()
+    // Sort by source position to preserve source order
+    val sortedBody = template.body.sortBy(s => if (s.span.exists) s.span.start else Int.MaxValue)
+    val classEndForBody = if (span.exists) Math.max(0, span.end - offsetAdjustment) else source.length
+    consumeEmptyStatements(classEndForBody, statements)
+    for (idx <- sortedBody.indices) {
+      val stat = sortedBody(idx)
+      val isSyntheticStat = stat.span.isSynthetic || {
+        def hasTripleQ(t: Trees.Tree[?]): Boolean = t match {
+          case sel: Trees.Select[?] => sel.name.toString == "???" || sel.name.toString == "$qmark$qmark$qmark" || hasTripleQ(sel.qualifier)
+          case id: Trees.Ident[?] => id.name.toString == "???" || id.name.toString == "$qmark$qmark$qmark"
+          case app: Trees.Apply[?] => hasTripleQ(app.fun)
+          case ta: Trees.TypeApply[?] => hasTripleQ(ta.fun)
+          case _ => false
+        }
+        hasTripleQ(stat)
+      }
+      if (stat.span.exists && !isSyntheticStat) {
+        if (visitedSpans.add(stat.span.start)) {
+          val visitedStmt: Statement = visitTree(stat) match {
+            case null => null
+            case stmt: Statement => stmt
+            case expr: Expression => new S.ExpressionStatement(Tree.randomId(), expr)
+            case _ => null
+          }
+          if (visitedStmt != null) {
+            val statEnd = Math.max(0, stat.span.end - offsetAdjustment)
+            val nextStart = {
+              var k = idx + 1
+              var ns = classEndForBody
+              while (k < sortedBody.size) {
+                val s = sortedBody(k)
+                if (s.span.exists && !s.span.isSynthetic) {
+                  ns = Math.max(0, s.span.start - offsetAdjustment)
+                  k = sortedBody.size
+                } else {
+                  k += 1
+                }
+              }
+              ns
+            }
+            addStatement(statements, visitedStmt, statEnd, nextStart)
+          }
+        }
+      }
+    }
+
+    // Extract end space
+    val endSpace = if (span.exists) {
+      val classEnd = Math.max(0, span.end - offsetAdjustment)
+      if (isClassBraceless) {
+        if (cursor < classEnd) {
+          val es = ScalaSpace.format(source, cursor, Math.min(classEnd, source.length))
+          cursor = classEnd
+          es
+        } else Space.EMPTY
+      } else if (cursor < classEnd && classEnd <= source.length) {
+        val remaining = source.substring(cursor, classEnd)
+        val closeBraceIndex = remaining.lastIndexOf("}")
+        if (closeBraceIndex >= 0) {
+          cursor = classEnd
+          Space.format(remaining.substring(0, closeBraceIndex))
+        } else Space.EMPTY
+      } else Space.EMPTY
+    } else Space.EMPTY
+
+    val classBlockMarkers = if (isClassBraceless) {
+      markers.add(new IndentedSyntax(Tree.randomId()))
+    } else markers
+
+    new J.Block(
+      Tree.randomId(),
+      bodyPrefix,
+      classBlockMarkers,
+      JRightPadded.build(false),
+      statements,
+      endSpace
+    )
+  }
+
   private def visitReturn(ret: Trees.Return[?]): J = {
     val prefix = extractPrefix(ret.span)
 
@@ -5468,13 +6062,13 @@ class ScalaTreeVisitor(
       visitTree(ret.expr) match {
         case expression: Expression => expression
         case j: J => new S.StatementExpression(Tree.randomId(), j)
-        case _ => return visitUnknown(ret)
+        case null => throw unmappedException(ret)
       }
     }
-    
+
     // Update cursor to the end of the return statement
     updateCursor(ret.span.end)
-    
+
     new J.Return(
       Tree.randomId(),
       prefix,
@@ -5497,12 +6091,12 @@ class ScalaTreeVisitor(
     val exception = visitTree(thr.expr) match {
       case expr: Expression => expr
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => return visitUnknown(thr)
+      case null => throw unmappedException(thr)
     }
-    
+
     // Update cursor to the end of the throw statement
     updateCursor(thr.span.end)
-    
+
     new J.Throw(
       Tree.randomId(),
       prefix,
@@ -5510,7 +6104,7 @@ class ScalaTreeVisitor(
       exception
     )
   }
-  
+
   private def visitTypeApply(ta: Trees.TypeApply[?]): J = {
     val savedCursor = cursor
     // TypeApply represents a type application like List.empty[Int] or obj.asInstanceOf[Type]
@@ -5519,15 +6113,15 @@ class ScalaTreeVisitor(
         // Check if this is asInstanceOf
         if (sel.name.toString == "asInstanceOf" && ta.args.size == 1) {
           // This is a type cast operation: obj.asInstanceOf[Type]
-          
+
           // Visit the expression being cast (with its own prefix)
           // The expression (sel.qualifier) is the object before .asInstanceOf
           val expr = visitTree(sel.qualifier) match {
             case e: Expression => e
             case j: J => new S.StatementExpression(Tree.randomId(), j)
-            case _ => return visitUnknown(ta)
+            case null => throw unmappedException(ta)
           }
-          
+
           // Capture whitespace between the qualifier and ".asInstanceOf"
           // (e.g. when ".asInstanceOf" sits on its own line as part of a chain).
           val asInstanceOfEnd = Math.max(0, sel.span.end - offsetAdjustment)
@@ -5541,7 +6135,7 @@ class ScalaTreeVisitor(
             }
 
           updateCursor(sel.span.end)
-          
+
           // Now handle the type argument in brackets
           // Extract any space before the opening bracket
           val typeArgStart = ta.args.head.span.start - offsetAdjustment
@@ -5558,15 +6152,15 @@ class ScalaTreeVisitor(
           } else {
             Space.EMPTY
           }
-          
+
           // Visit the target type. Use the type-position helper so that function types
           // (`A => B`), tuple types, union/intersection types, etc. are mapped to a
           // `TypeTree` rather than being misread as expressions.
           val targetType = visitTypeTree(ta.args.head) match {
             case tt: TypeTree => tt
-            case _ => return visitUnknown(ta)
+            case null => throw unmappedException(ta)
           }
-          
+
           // Update cursor past the closing bracket
           updateCursor(ta.span.end)
 
@@ -5590,11 +6184,11 @@ class ScalaTreeVisitor(
             expr
           )
         }
-        
+
         // Check if this is isInstanceOf
         if (sel.name.toString == "isInstanceOf" && ta.args.size == 1) {
           // This is a type check operation: obj.isInstanceOf[Type]
-          
+
           // Extract prefix
           val startPos = Math.max(0, ta.span.start - offsetAdjustment)
           val prefix = if (startPos > cursor && startPos <= source.length) {
@@ -5602,15 +6196,15 @@ class ScalaTreeVisitor(
           } else {
             Space.EMPTY
           }
-          
+
           // Update cursor to start of the expression (sel.qualifier)
           cursor = Math.max(0, sel.qualifier.span.start - offsetAdjustment)
-          
+
           // Visit the expression being checked
           val expr = visitTree(sel.qualifier) match {
             case e: Expression => e
             case j: J => new S.StatementExpression(Tree.randomId(), j)
-            case _ => return visitUnknown(ta)
+            case null => throw unmappedException(ta)
           }
 
           // Capture whitespace between the qualifier and ".isInstanceOf"
@@ -5638,7 +6232,7 @@ class ScalaTreeVisitor(
           // (`A => B`), tuple/union/intersection types map to a `TypeTree`.
           val clazz = visitTypeTree(ta.args.head) match {
             case tt: TypeTree => tt
-            case _ => return visitUnknown(ta)
+            case null => throw unmappedException(ta)
           }
 
           // Update cursor to the end of the TypeApply
@@ -5651,7 +6245,8 @@ class ScalaTreeVisitor(
             new JRightPadded(expr, exprAfterSpace, Markers.EMPTY),
             clazz,
             null, // pattern (not used in Scala)
-            null  // type
+            null, // type
+            null  // modifier
           )
         }
 
@@ -5676,17 +6271,18 @@ class ScalaTreeVisitor(
         }
         val typeParams = parseTypeApplyArgs(ta)
         val omitParens = Markers.build(Collections.singletonList(new OmitParentheses(Tree.randomId())))
-        val args = JContainer.build(Space.EMPTY, Collections.emptyList[JRightPadded[Expression]](), omitParens)
+        val args = JContainer.build(Space.EMPTY, noArguments(Space.EMPTY), omitParens)
         updateCursor(ta.span.end)
+        val mt = methodTypeOfTree(ta)
         return new J.MethodInvocation(
           Tree.randomId(),
           prefix,
           Markers.EMPTY,
           null,
           typeParams,
-          ident(name),
+          typedMethodName(ident(name), mt),
           args,
-          methodTypeOfTree(ta)
+          mt
         )
 
       case _ =>
@@ -5703,11 +6299,11 @@ class ScalaTreeVisitor(
           }
         }
         cursor = endPos
-        return ident(text, prefix, typeFor(ta.span))
+        return ident(text, prefix, typeAt(ta))
     }
 
     // Shouldn't reach here — all cases return above
-    visitUnknown(ta)
+    throw unmappedException(ta)
   }
 
   /**
@@ -5723,7 +6319,7 @@ class ScalaTreeVisitor(
     val qual = visitTree(sel.qualifier) match {
       case e: Expression => e
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => cursor = savedCursor; return visitUnknown(ta)
+      case null => throw unmappedException(ta)
     }
 
     // Capture space between qualifier and the `.`
@@ -5745,9 +6341,10 @@ class ScalaTreeVisitor(
 
     // Empty value-argument container with OmitParentheses marker
     val omitParens = Markers.build(Collections.singletonList(new OmitParentheses(Tree.randomId())))
-    val args = JContainer.build(Space.EMPTY, Collections.emptyList[JRightPadded[Expression]](), omitParens)
+    val args = JContainer.build(Space.EMPTY, noArguments(Space.EMPTY), omitParens)
 
     updateCursor(ta.span.end)
+    val mt = methodTypeOfTree(ta)
 
     new J.MethodInvocation(
       Tree.randomId(),
@@ -5755,9 +6352,9 @@ class ScalaTreeVisitor(
       Markers.EMPTY,
       new JRightPadded(qual, selectAfter, Markers.EMPTY),
       typeParams,
-      name,
+      typedMethodName(name, mt),
       args,
-      methodTypeOfTree(ta)
+      mt
     )
   }
 
@@ -5779,14 +6376,14 @@ class ScalaTreeVisitor(
         else visitTree(arg) match {
           case e: Expression => e
           case j: J => new S.StatementExpression(Tree.randomId(), j)
-          case _ => visitUnknown(arg)
+          case null => throw unmappedException(arg)
         }
       },
       "]",
       beforeBracket
     )
   }
-  
+
   private def visitAppliedTypeTree(at: Trees.AppliedTypeTree[?]): J = {
     // Dotty's parser desugars `A with B` (and `&` intersections introduced via
     // `makeAndType`) into an AppliedTypeTree whose `tpt` is a synthetic, zero-
@@ -5795,15 +6392,17 @@ class ScalaTreeVisitor(
     if (isWithIntersectionType(at)) {
       return visitWithIntersectionType(at)
     }
+    visitParameterizedType(at, at.tpt, at.args)
+  }
 
-    // AppliedTypeTree represents a parameterized type like List[String]
-    val savedCursor = cursor
+  /** A parameterized type like `List[String]`, or the type-applied extractor `Box[Int]` of a pattern `Box[Int](q)`. */
+  private def visitParameterizedType(at: Trees.Tree[?], tpt: Trees.Tree[?], args: List[Trees.Tree[?]]): J.ParameterizedType = {
     val prefix = extractPrefix(at.span)
 
     // Visit the base type (e.g., List, Map, Option)
-    val clazz = visitTree(at.tpt) match {
+    val clazz = visitTree(tpt) match {
       case nt: NameTree => nt
-      case _ => cursor = savedCursor; return visitUnknown(at)
+      case _ => throw unmappedException(at)
     }
 
     // Find bracket positions in absolute source coordinates, skipping comments.
@@ -5814,7 +6413,7 @@ class ScalaTreeVisitor(
     val closeBracketAbs = if (atEndAbs > atStart && atEndAbs <= source.length && source.charAt(atEndAbs - 1) == ']') atEndAbs - 1 else -1
 
     if (openBracketAbs < 0 || closeBracketAbs < 0 || openBracketAbs >= atEndAbs) {
-      cursor = savedCursor; return visitUnknown(at)
+      throw unmappedException(at)
     }
     val openBracketIdx = openBracketAbs - atStart
     val closeBracketIdx = closeBracketAbs - atStart
@@ -5831,17 +6430,17 @@ class ScalaTreeVisitor(
     } else {
       Space.EMPTY
     }
-    
+
     // Process type arguments
     val typeArgs = new util.ArrayList[JRightPadded[Expression]]()
-    
-    if (at.args.nonEmpty) {
+
+    if (args.nonEmpty) {
       // Position cursor right after the opening bracket so that the first arg's
       // own prefix-extraction picks up any whitespace between `[` and the arg.
       cursor = openBracketAbs + 1
 
-      for (i <- at.args.indices) {
-        val arg = at.args(i)
+      for (i <- args.indices) {
+        val arg = args(i)
         // Prefer the type-position helper so function types (`A => B`), tuple/union/
         // intersection types map to a TypeTree rather than being misread as expressions.
         val tt = visitTypeTree(arg)
@@ -5849,11 +6448,11 @@ class ScalaTreeVisitor(
         else visitTree(arg) match {
           case expr: Expression => expr
           case j: J => new S.StatementExpression(Tree.randomId(), j)
-          case _ => cursor = savedCursor; return visitUnknown(at)
+          case null => throw unmappedException(at)
         }
 
         // Extract trailing comma/space
-        val isLast = i == at.args.size - 1
+        val isLast = i == args.size - 1
         val afterSpace = if (isLast) {
           // Space before closing bracket
           val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
@@ -5866,12 +6465,12 @@ class ScalaTreeVisitor(
         } else {
           // Look for comma and space after it
           val argEnd = Math.max(0, arg.span.end - offsetAdjustment)
-          val nextArgStart = if (i + 1 < at.args.size) {
-            Math.max(0, at.args(i + 1).span.start - offsetAdjustment)
+          val nextArgStart = if (i + 1 < args.size) {
+            Math.max(0, args(i + 1).span.start - offsetAdjustment)
           } else {
             closeBracketAbs
           }
-          
+
           if (argEnd < nextArgStart && argEnd < this.source.length && nextArgStart <= this.source.length) {
             val between = this.source.substring(argEnd, nextArgStart)
             val commaIdx = positionOfNextIn(between, ",", 0)
@@ -5887,21 +6486,21 @@ class ScalaTreeVisitor(
             Space.EMPTY
           }
         }
-        
+
         typeArgs.add(JRightPadded.build(argTree).withAfter(afterSpace))
       }
     }
-    
+
     // Update cursor to the end of the AppliedTypeTree
     updateCursor(at.span.end)
-    
+
     // Create the type parameters container
     val typeParameters = JContainer.build(
       beforeOpenBracket,
       typeArgs,
       Markers.EMPTY
     )
-    
+
     val paramType = parameterizedTypeForAppliedTypeTree(clazz, typeArgs, typeOfTree(at))
 
     new J.ParameterizedType(
@@ -5999,7 +6598,7 @@ class ScalaTreeVisitor(
       // the gap between `cursor` and the part's span.start to capture the
       // whitespace after the previous `with` keyword.
       val tt = visitTypeTree(parts(i))
-      if (tt == null) return visitUnknown(parts(i))
+      if (tt == null) throw unmappedException(parts(i))
       val isLast = i == parts.size - 1
       val afterSpace = if (isLast) Space.EMPTY else sourceBefore("with")
       elements.add(new JRightPadded[TypeTree](tt, afterSpace, Markers.EMPTY))
@@ -6044,21 +6643,16 @@ class ScalaTreeVisitor(
     val isGivenDefDef = dd.mods != null && dd.mods.is(Flags.Given)
     if (dd.nameSpan.exists) {
       val nameEnd = Math.max(0, dd.nameSpan.end - offsetAdjustment)
-      var i = nameEnd
-      while (i < source.length && source.charAt(i).isWhitespace) i += 1
+      var i = indexOfNextNonWhitespace(nameEnd)
       // Skip a `[...]` type parameter list. After the type params, an ordinary
       // def may have `()` (regular method) or `:`/`=` (parameterless method).
       if (i < source.length && source.charAt(i) == '[') {
         val closePos = positionOfMatchingClose('[', ']', i + 1)
-        i = if (closePos >= 0) closePos + 1 else source.length
-        while (i < source.length && source.charAt(i).isWhitespace) i += 1
+        i = indexOfNextNonWhitespace(if (closePos >= 0) closePos + 1 else source.length)
       }
-      if (i < source.length) {
-        val nextCh = source.charAt(i)
-        if (nextCh == ':' || nextCh == '=') {
-          hasParensInSource = false
-        }
-      }
+      // Only `(` opens a parameter list. A parameterless def can also continue with a
+      // procedure body (`def d { ... }`) or with nothing at all (`def h`).
+      hasParensInSource = i < source.length && source.charAt(i) == '('
     } else if (adjustedStart < adjustedEnd && adjustedEnd <= source.length) {
       val defSource = source.substring(adjustedStart, adjustedEnd)
       val keyword = if (isGivenDefDef) "given" else "def"
@@ -6247,15 +6841,15 @@ class ScalaTreeVisitor(
     // render it as `this` rather than leaking the internal `<init>` name.
     val rawName = if (dd.name.toString == "<init>") "this" else dd.name.toString
 
-    val (nameSpace, displayMethodName, methodNameEndCursor) = if (dd.nameSpan.exists) {
+    val (nameSpace, displayMethodName, methodNameEndCursor, methodNameQuoted) = if (dd.nameSpan.exists) {
       val rawNameStart = Math.max(0, dd.nameSpan.start - offsetAdjustment)
       val rawNameLen = Math.max(0, dd.nameSpan.end - dd.nameSpan.start)
       backtickAwareName(defKeywordPos, rawNameStart, rawNameLen, rawName)
     } else {
-      (Space.format(" "), rawName, cursor)
+      (Space.format(" "), rawName, cursor, false)
     }
 
-    val name = ident(displayMethodName, nameSpace)
+    val name = ident(displayMethodName, nameSpace, quoted = methodNameQuoted)
 
     if (dd.nameSpan.exists) {
       cursor = Math.max(cursor, methodNameEndCursor)
@@ -6278,10 +6872,12 @@ class ScalaTreeVisitor(
         val bracketSpace = if (bracketIdx > 0) Space.format(searchText.substring(0, bracketIdx)) else Space.EMPTY
         cursor = cursor + bracketIdx + 1
 
+        val effectiveTypeParams = stripTrailingCommaArtifact(typeParams)
         val jTypeParams = new util.ArrayList[JRightPadded[J.TypeParameter]]()
-        typeParams.zipWithIndex.foreach { case (tp, idx) =>
+        effectiveTypeParams.zipWithIndex.foreach { case (tp, idx) =>
           val jtp = visitTypeParameter(tp)
-          val isLast = idx == typeParams.size - 1
+          val isLast = idx == effectiveTypeParams.size - 1
+          var trailingCommaPrefix: Space = null
           val afterParam = if (cursor < source.length) {
             if (!isLast) {
               val s = source.substring(cursor, Math.min(cursor + 200, source.length))
@@ -6291,14 +6887,23 @@ class ScalaTreeVisitor(
                 Space.format(s.substring(0, commaIdx))
               } else Space.EMPTY
             } else {
-              // Capture whitespace between last type parameter and closing `]`
               val s = source.substring(cursor, Math.min(cursor + 200, source.length))
               val closeIdx = positionOfNextIn(s, "]", 0)
-              if (closeIdx >= 0) Space.format(s.substring(0, closeIdx))
-              else Space.EMPTY
+              if (closeIdx >= 0) {
+                val betweenStr = s.substring(0, closeIdx)
+                val commaIdx = positionOfNextIn(betweenStr, ",", 0)
+                if (commaIdx >= 0) {
+                  trailingCommaPrefix = Space.format(betweenStr.substring(0, commaIdx))
+                  cursor = cursor + commaIdx + 1
+                  Space.format(s.substring(commaIdx + 1, closeIdx))
+                } else {
+                  Space.format(s.substring(0, closeIdx))
+                }
+              } else Space.EMPTY
             }
           } else Space.EMPTY
-          jTypeParams.add(new JRightPadded(jtp, afterParam, Markers.EMPTY))
+          val markers = if (trailingCommaPrefix != null) Markers.EMPTY.add(TrailingComma.create(trailingCommaPrefix)) else Markers.EMPTY
+          jTypeParams.add(new JRightPadded(jtp, afterParam, markers))
         }
 
         val afterSearch = source.substring(cursor, Math.min(cursor + 200, source.length))
@@ -6312,7 +6917,8 @@ class ScalaTreeVisitor(
     } else null
 
     // Visit a parameter list from source, returning J.Lambda.Parameters and advancing cursor past `)`
-    def visitParamListAsLambdaParams(params: List[Trees.ValDef[?]]): J.Lambda.Parameters = {
+    def visitParamListAsLambdaParams(rawParams: List[Trees.ValDef[?]]): J.Lambda.Parameters = {
+      val params = stripTrailingCommaArtifact(rawParams)
       val parenIdx = positionOfNextIn(source, "(", cursor)
       val parenSpace = if (parenIdx > cursor) Space.format(source.substring(cursor, parenIdx)) else Space.EMPTY
       if (parenIdx >= 0) cursor = parenIdx + 1
@@ -6321,6 +6927,7 @@ class ScalaTreeVisitor(
       params.zipWithIndex.foreach { case (vd, idx) =>
         val param = visitMethodParameter(vd)
         val isLast = idx == params.size - 1
+        var trailingCommaPrefix: Space = null
         val afterParam = if (!isLast) {
           val paramEnd = Math.max(0, vd.span.end - offsetAdjustment)
           cursor = Math.max(cursor, paramEnd)
@@ -6335,18 +6942,26 @@ class ScalaTreeVisitor(
             } else Space.EMPTY
           } else Space.EMPTY
         } else {
-          // Capture whitespace between last parameter and closing `)` so
-          // multi-line parameter lists with `)` on its own line round-trip.
           val paramEnd = Math.max(0, vd.span.end - offsetAdjustment)
           val lookupStart = Math.max(cursor, paramEnd)
           if (lookupStart < source.length) {
             val remaining = source.substring(lookupStart, Math.min(lookupStart + 200, source.length))
             val closeParen = positionOfNextIn(remaining, ")", 0)
-            if (closeParen >= 0) Space.format(remaining.substring(0, closeParen))
-            else Space.EMPTY
+            if (closeParen >= 0) {
+              val betweenStr = remaining.substring(0, closeParen)
+              val commaIdx = positionOfNextIn(betweenStr, ",", 0)
+              if (commaIdx >= 0) {
+                trailingCommaPrefix = Space.format(betweenStr.substring(0, commaIdx))
+                cursor = lookupStart + commaIdx + 1
+                Space.format(betweenStr.substring(commaIdx + 1))
+              } else {
+                Space.format(betweenStr)
+              }
+            } else Space.EMPTY
           } else Space.EMPTY
         }
-        jParams.add(new JRightPadded(param.asInstanceOf[J], afterParam, Markers.EMPTY))
+        val markers = if (trailingCommaPrefix != null) Markers.EMPTY.add(TrailingComma.create(trailingCommaPrefix)) else Markers.EMPTY
+        jParams.add(new JRightPadded(param.asInstanceOf[J], afterParam, markers))
       }
 
       // Find closing paren — search the full remaining source (comment-aware) so a
@@ -6393,14 +7008,16 @@ class ScalaTreeVisitor(
         val parenSpace = if (parenIdx > cursor) Space.format(source.substring(cursor, parenIdx)) else Space.EMPTY
         if (parenIdx >= 0) cursor = parenIdx + 1
 
+        val effectiveFirstList = stripTrailingCommaArtifact(firstList)
         val jParams = new util.ArrayList[JRightPadded[Statement]]()
-        firstList.zipWithIndex.foreach { case (vd, idx) =>
+        effectiveFirstList.zipWithIndex.foreach { case (vd, idx) =>
           val param = visitMethodParameter(vd)
-          val isLast = idx == firstList.size - 1
+          val isLast = idx == effectiveFirstList.size - 1
+          var trailingCommaPrefix: Space = null
           val afterParam = if (!isLast) {
             val paramEnd = Math.max(0, vd.span.end - offsetAdjustment)
             cursor = Math.max(cursor, paramEnd)
-            val nextParamStart = Math.max(0, firstList(idx + 1).span.start - offsetAdjustment)
+            val nextParamStart = Math.max(0, effectiveFirstList(idx + 1).span.start - offsetAdjustment)
             if (cursor < nextParamStart && nextParamStart <= source.length) {
               val between = source.substring(cursor, nextParamStart)
               val commaIdx = positionOfNextIn(between, ",", 0)
@@ -6411,48 +7028,53 @@ class ScalaTreeVisitor(
               } else Space.EMPTY
             } else Space.EMPTY
           } else {
-            // Capture whitespace between last parameter and closing `)` so
-            // multi-line parameter lists with `)` on its own line round-trip.
             val paramEnd = Math.max(0, vd.span.end - offsetAdjustment)
             val lookupStart = Math.max(cursor, paramEnd)
             if (lookupStart < source.length) {
               val remaining = source.substring(lookupStart, Math.min(lookupStart + 200, source.length))
               val closeParen = positionOfNextIn(remaining, ")", 0)
-              if (closeParen >= 0) Space.format(remaining.substring(0, closeParen))
-              else Space.EMPTY
+              if (closeParen >= 0) {
+                val betweenStr = remaining.substring(0, closeParen)
+                val commaIdx = positionOfNextIn(betweenStr, ",", 0)
+                if (commaIdx >= 0) {
+                  trailingCommaPrefix = Space.format(betweenStr.substring(0, commaIdx))
+                  cursor = lookupStart + commaIdx + 1
+                  Space.format(betweenStr.substring(commaIdx + 1))
+                } else {
+                  Space.format(betweenStr)
+                }
+              } else Space.EMPTY
             } else Space.EMPTY
           }
-          jParams.add(new JRightPadded(param.asInstanceOf[Statement], afterParam, Markers.EMPTY))
+          val markers = if (trailingCommaPrefix != null) Markers.EMPTY.add(TrailingComma.create(trailingCommaPrefix)) else Markers.EMPTY
+          jParams.add(new JRightPadded(param.asInstanceOf[Statement], afterParam, markers))
         }
-        val lastParamEnd = if (firstList.nonEmpty) Math.max(0, firstList.last.span.end - offsetAdjustment) else cursor
+        val lastParamEnd = if (effectiveFirstList.nonEmpty) Math.max(0, effectiveFirstList.last.span.end - offsetAdjustment) else cursor
         cursor = Math.max(cursor, lastParamEnd)
         if (cursor < source.length) {
           val closeParen = positionOfNextIn(source, ")", cursor)
           if (closeParen >= 0) cursor = closeParen + 1
         }
 
-        // Build additional param lists as J.Lambda.Parameters for later wrapping
-        for (extraList <- valueParamLists.tail) {
-          val extraParams = extraList.collect { case vd: Trees.ValDef[?] => vd }
-          if (extraParams.nonEmpty) {
-            curriedParamLists.add(visitParamListAsLambdaParams(extraParams))
-          }
-        }
-
         JContainer.build(parenSpace, jParams, Markers.EMPTY)
       } else if (hasParensInSource) {
         buildEmptyParamList()
       } else {
-        // Parameterless method — mark so printer omits ()
         JContainer.build(Space.EMPTY, new util.ArrayList[JRightPadded[Statement]](),
-          Markers.build(Collections.singletonList(new org.openrewrite.scala.marker.OmitBraces(Tree.randomId()))))
+          Markers.build(Collections.singletonList(new OmitParentheses(Tree.randomId()))))
       }
     } else if (hasParensInSource) {
       buildEmptyParamList()
     } else {
-      // Parameterless method — mark so printer omits ()
       JContainer.build(Space.EMPTY, new util.ArrayList[JRightPadded[Statement]](),
-        Markers.build(Collections.singletonList(new org.openrewrite.scala.marker.OmitBraces(Tree.randomId()))))
+        Markers.build(Collections.singletonList(new OmitParentheses(Tree.randomId()))))
+    }
+
+    // Build additional param lists as J.Lambda.Parameters for later wrapping
+    if (valueParamLists.nonEmpty) {
+      for (extraList <- valueParamLists.tail) {
+        curriedParamLists.add(visitParamListAsLambdaParams(extraList.collect { case vd: Trees.ValDef[?] => vd }))
+      }
     }
 
     // Handle return type `: ReturnType` — only if explicitly written in source
@@ -6522,13 +7144,15 @@ class ScalaTreeVisitor(
               }
               val statements = new util.ArrayList[JRightPadded[Statement]]()
               statements.add(JRightPadded.build(stmtExpr))
-              new J.Block(Tree.randomId(), beforeEquals,
+              // A braceless body's block covers only what follows `=`, so the space after the
+              // `=` belongs to its statement.
+              new J.Block(Tree.randomId(), Space.EMPTY,
                 Markers.build(Collections.singletonList(new org.openrewrite.scala.marker.OmitBraces(Tree.randomId()))),
                 JRightPadded.build(false), statements, Space.EMPTY)
             case stmt: Statement =>
               val statements = new util.ArrayList[JRightPadded[Statement]]()
               statements.add(JRightPadded.build(stmt))
-              new J.Block(Tree.randomId(), beforeEquals,
+              new J.Block(Tree.randomId(), Space.EMPTY,
                 Markers.build(Collections.singletonList(new org.openrewrite.scala.marker.OmitBraces(Tree.randomId()))),
                 JRightPadded.build(false), statements, Space.EMPTY)
             case _ => null
@@ -6575,8 +7199,10 @@ class ScalaTreeVisitor(
 
     // Build method markers
     val markerList = new util.ArrayList[org.openrewrite.marker.Marker]()
-    if (isProcedureSyntax) {
-      markerList.add(new OmitBraces(Tree.randomId()))
+    // An abstract def without a result type is the declaration form of procedure syntax.
+    val isProcedureDeclaration = !isGivenAlias && dd.rhs == untpd.EmptyTree && returnTypeExpression == null
+    if (isProcedureSyntax || isProcedureDeclaration) {
+      markerList.add(new ProcedureSyntax(Tree.randomId()))
     }
     if (isCurried) {
       markerList.add(new Curried(Tree.randomId()))
@@ -6689,14 +7315,16 @@ class ScalaTreeVisitor(
     // Space between modifiers (or annotations) and the parameter name. Use the backtick-aware
     // helper so `case class CC(`type`: String)` keeps both backticks — `vd.name.toString` strips
     // them, and the closing backtick lives one past `vd.nameSpan.end`.
-    val (namePrefix, displayName, nameEndCursor) =
+    val (namePrefix, displayName, nameEndCursor, nameQuoted) =
       if (vd.nameSpan.exists && !anonymousParam) {
         val rawNameLen = Math.max(0, vd.nameSpan.end - vd.nameSpan.start)
         backtickAwareName(cursor, nameStart, rawNameLen, rawParamName)
       } else {
-        (Space.EMPTY, rawParamName, cursor)
+        (Space.EMPTY, rawParamName, cursor, false)
       }
-    val paramName = ident(displayName, namePrefix, variableTypeOfTree(vd))
+    val paramVariableType = variableTypeOfTree(vd)
+    val paramName = ident(displayName, namePrefix, if (paramVariableType != null) paramVariableType.getType else null,
+      paramVariableType, quoted = nameQuoted)
     if (vd.nameSpan.exists && !anonymousParam) {
       cursor = Math.max(cursor, nameEndCursor)
     }
@@ -6762,7 +7390,7 @@ class ScalaTreeVisitor(
       paramName,
       Collections.emptyList(),
       if (initializer != null) new JLeftPadded(initBefore, initializer, Markers.EMPTY) else null,
-      variableTypeOfTree(vd)
+      paramVariableType
     )
 
     cursor = Math.max(cursor, paramEnd)
@@ -6775,7 +7403,6 @@ class ScalaTreeVisitor(
       paramModifiers,
       typeExpr,
       if (beforeColon != Space.EMPTY) beforeColon else null,
-      Collections.emptyList(),
       Collections.singletonList(JRightPadded.build(variable))
     )
   }
@@ -6849,14 +7476,16 @@ class ScalaTreeVisitor(
       } else paramSource.contains(rawParamName)
     }
     val anonymousParam: Boolean = isUsing && (rawParamName.matches("x\\$\\d+") || !nameInSource)
-    val (namePrefix, displayParamName, paramNameEnd) =
+    val (namePrefix, displayParamName, paramNameEnd, paramNameQuoted) =
       if (vd.nameSpan.exists && !anonymousParam) {
         val rawNameStart = Math.max(0, vd.nameSpan.start - offsetAdjustment)
         val rawNameLen = Math.max(0, vd.nameSpan.end - vd.nameSpan.start)
         backtickAwareName(cursor, rawNameStart, rawNameLen, rawParamName)
-      } else (Space.EMPTY, rawParamName, cursor)
+      } else (Space.EMPTY, rawParamName, cursor, false)
 
-    val paramName = ident(displayParamName, namePrefix, variableTypeOfTree(vd))
+    val paramVariableType = variableTypeOfTree(vd)
+    val paramName = ident(displayParamName, namePrefix,
+      if (paramVariableType != null) paramVariableType.getType else null, paramVariableType, quoted = paramNameQuoted)
 
     if (vd.nameSpan.exists && !anonymousParam) {
       cursor = Math.max(cursor, paramNameEnd)
@@ -6921,7 +7550,7 @@ class ScalaTreeVisitor(
       paramName,
       Collections.emptyList(),
       if (initializer != null) new JLeftPadded(initBefore, initializer, Markers.EMPTY) else null,
-      variableTypeOfTree(vd)
+      paramVariableType
     )
 
     updateCursor(vd.span.end)
@@ -6934,7 +7563,6 @@ class ScalaTreeVisitor(
       paramModifiers,
       typeExpr,
       if (beforeColon != Space.EMPTY) beforeColon else null,
-      Collections.emptyList(),
       Collections.singletonList(JRightPadded.build(variable))
     )
   }
@@ -7082,7 +7710,6 @@ class ScalaTreeVisitor(
   }
 
   private def visitMatchTree(matchTree: Trees.Match[?]): J = {
-    val savedCursor = cursor
     visitMatchImpl(matchTree)
   }
 
@@ -7116,7 +7743,7 @@ class ScalaTreeVisitor(
     val selector = visitTree(matchTree.selector) match {
       case expr: Expression => expr
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => return visitUnknown(matchTree)
+      case null => throw unmappedException(matchTree)
     }
 
     val ms = if (cursor < source.length) source.substring(cursor, Math.min(cursor + 30, source.length)) else ""
@@ -7155,13 +7782,18 @@ class ScalaTreeVisitor(
    * catch patterns get the same rich modelling (extractors, alternatives, bindings)
    * instead of being crammed into an identifier name.
    */
-  private def buildCase(caseDef: Trees.CaseDef[?]): JRightPadded[Statement] = {
+  private def buildCase(caseDef: Trees.CaseDef[?], typeLevel: Boolean = false): JRightPadded[Statement] = {
     val casePrefix = extractPrefix(caseDef.span)
     val cs = Math.max(0, caseDef.span.start - offsetAdjustment); if (cs >= cursor) cursor = cs
     val ck = if (cursor < source.length) source.substring(cursor, Math.min(cursor + 20, source.length)) else ""
     val cki = positionOfNextIn(ck, "case", 0); if (cki >= 0) cursor = cursor + cki + 4
 
-    val patternJ = visitTree(caseDef.pat) match { case j: J => j; case _ => ident("_", Space.format(" ")) }
+    val patternJ =
+      if (typeLevel) caseDef.pat match {
+        case wildcard: Trees.Ident[?] if wildcard.name.toString == "_" => visitTree(wildcard)
+        case pat => visitTypeTree(pat) match { case j: J => j; case null => throw unmappedException(pat) }
+      }
+      else patternContext(pattern = true)(visitTree(caseDef.pat)) match { case j: J => j; case null => ident("_", Space.format(" ")) }
 
     // Handle guard: `case x if condition =>`
     // Store space-before-if in label's after space so the printer can emit it.
@@ -7170,7 +7802,8 @@ class ScalaTreeVisitor(
     var guard: Expression = null
     var labelAfter = Space.EMPTY
     var guardArrowSpace = Space.EMPTY
-    if (!caseDef.guard.isEmpty && caseDef.guard.span.exists) {
+    val hasGuard = !caseDef.guard.isEmpty && caseDef.guard.span.exists
+    if (hasGuard) {
       val ifPos = positionOfNext("if")
       if (ifPos > cursor) labelAfter = ScalaSpace.format(source, cursor, ifPos)
       if (ifPos >= 0) cursor = ifPos + 2  // past "if"
@@ -7178,25 +7811,31 @@ class ScalaTreeVisitor(
       guardResult match {
         case expr: Expression => guard = expr
         case j: J => guard = new S.StatementExpression(Tree.randomId(), j)
-        case _ =>
+        case null =>
       }
-      val arrowPos = positionOfNext("=>", cursor)
-      if (arrowPos >= cursor) guardArrowSpace = ScalaSpace.format(source, cursor, arrowPos)
-    } else {
-      val arrowPos = positionOfNext("=>", cursor)
-      if (arrowPos >= cursor) labelAfter = ScalaSpace.format(source, cursor, arrowPos)
+    }
+    val (arrowPos, arrowLen) = positionOfNextArrow("=>", cursor)
+    if (arrowPos >= cursor) {
+      if (hasGuard) guardArrowSpace = ScalaSpace.format(source, cursor, arrowPos)
+      else labelAfter = ScalaSpace.format(source, cursor, arrowPos)
+      cursor = arrowPos + arrowLen
     }
     val labels = new util.ArrayList[JRightPadded[J]]()
     labels.add(JRightPadded.build(patternJ).withAfter(labelAfter))
 
-    val as = if (cursor < source.length) source.substring(cursor, Math.min(cursor + 200, source.length)) else ""
-    val ai = positionOfNextIn(as, "=>", 0); if (ai >= 0) { val aa = positionOfNext("=>", cursor); if (aa >= 0) cursor = aa + 2 }
-
-    val caseBodyJ = visitTree(caseDef.body) match { case j: J => JRightPadded.build(j); case _ => null }
+    val caseBodyJ = (if (typeLevel) visitTypeTree(caseDef.body) else visitTree(caseDef.body)) match {
+      case j: J => JRightPadded.build(j)
+      case null => null
+    }
     // Compute the end of the body's actual content from the AST (not from
     // the cursor, which may have overshot when Dotty's body span included
     // the `;` or part of the next case).
+    val isBracedBody = caseBodyJ != null && (caseBodyJ.getElement match {
+      case jb: J.Block => !jb.getMarkers.findFirst(classOf[OmitBraces]).isPresent
+      case _ => false
+    })
     val bodyContentEnd: Int = caseDef.body match {
+      case b: Trees.Block[?] if isBracedBody && b.span.exists => Math.max(0, b.span.end - offsetAdjustment)
       case b: Trees.Block[?] =>
         if (!b.expr.isEmpty && b.expr.span.exists) Math.max(0, b.expr.span.end - offsetAdjustment)
         else if (b.stats.nonEmpty && b.stats.last.span.exists) Math.max(0, b.stats.last.span.end - offsetAdjustment)
@@ -7211,16 +7850,18 @@ class ScalaTreeVisitor(
     // `;`, preserve it via a Semicolon marker on the JRightPadded wrapping
     // the case (e.g. `case a => x; case b => y`).
     var caseRpMarkers = Markers.EMPTY
-    val caseRpAfter = Space.EMPTY
+    var caseRpAfter = Space.EMPTY
     val nextNonWs = indexOfNextNonWhitespace(bodyContentEnd)
-    if (nextNonWs < source.length && source.charAt(nextNonWs) == ';') {
+    if (nextNonWs < source.length && source.charAt(nextNonWs) == ';' && nextNonWs != lastConsumedSemicolon) {
+      caseRpAfter = ScalaSpace.format(source, bodyContentEnd, nextNonWs)
       caseRpMarkers = Markers.EMPTY.add(new Semicolon(Tree.randomId()))
       cursor = nextNonWs + 1
+      lastConsumedSemicolon = nextNonWs
     }
 
     val statementsContainer: JContainer[Statement] =
       JContainer.build(guardArrowSpace, java.util.Collections.emptyList[JRightPadded[Statement]](), Markers.EMPTY)
-    val jCase = new J.Case(Tree.randomId(), casePrefix, Markers.EMPTY, J.Case.Type.Rule,
+    val jCase = new J.Case(Tree.randomId(), casePrefix, unicodeArrowMarkers(arrowLen == 1), J.Case.Type.Rule,
       null, null, JContainer.build(Space.EMPTY, labels, Markers.EMPTY), guard, statementsContainer, caseBodyJ)
     new JRightPadded[Statement](jCase.asInstanceOf[Statement], caseRpAfter, caseRpMarkers)
   }
@@ -7256,7 +7897,7 @@ class ScalaTreeVisitor(
     }
     if (qualName == null) {
       updateCursor(thisTree.span.end)
-      ident("this", prefix, typeFor(thisTree.span))
+      ident("this", prefix, typeAt(thisTree))
     } else {
       // Qualified `this`, e.g. `Outer.this`, modeled as a field access onto the `this` keyword.
       val afterQual = Math.max(0, thisTree.span.start - offsetAdjustment) + qualName.length
@@ -7267,10 +7908,10 @@ class ScalaTreeVisitor(
       val namePrefix = ScalaSpace.format(source, dotIdx + 1, thisStart)
       val qualifier = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
         Collections.emptyList(), qualName, null, null)
-      val thisName = ident("this", namePrefix, typeFor(thisTree.span))
+      val thisName = ident("this", namePrefix, typeAt(thisTree))
       updateCursor(thisTree.span.end)
       new J.FieldAccess(Tree.randomId(), prefix, Markers.EMPTY, qualifier,
-        new JLeftPadded(beforeDot, thisName, Markers.EMPTY), typeFor(thisTree.span))
+        new JLeftPadded(beforeDot, thisName, Markers.EMPTY), typeAt(thisTree))
     }
   }
 
@@ -7289,7 +7930,7 @@ class ScalaTreeVisitor(
       // Plain `super` — model as J.Identifier so the printer round-trips simply.
       updateCursor(superTree.span.end)
       return new J.Identifier(Tree.randomId(), prefix, Markers.EMPTY, Collections.emptyList(),
-        "super", typeFor(superTree.span), null)
+        "super", typeAt(superTree), null)
     }
 
     val qualifierIdent: J.Identifier = if (outerName != null) {
@@ -7304,7 +7945,7 @@ class ScalaTreeVisitor(
 
     updateCursor(superTree.span.end)
     new S.QualifiedSuper(Tree.randomId(), prefix, Markers.EMPTY,
-      qualifierIdent, mixIdent, typeFor(superTree.span))
+      qualifierIdent, mixIdent, typeAt(superTree))
   }
 
   /**
@@ -7365,7 +8006,7 @@ class ScalaTreeVisitor(
     val prefix = extractPrefix(interp.span)
     val interpStart = Math.max(0, interp.span.start - offsetAdjustment)
     val interpName = interp.id.toString
-    val interpolator = ident(interpName)
+    val interpolator = ident(interpName, typeInfo = methodTypeAt(interp))
     cursor = Math.max(cursor, interpStart + interpName.length)
     val delimiter = if (source.startsWith("\"\"\"", cursor)) "\"\"\"" else "\""
     cursor = Math.min(source.length, cursor + delimiter.length)
@@ -7492,12 +8133,15 @@ class ScalaTreeVisitor(
     val prefix = extractPrefix(namedArg.span)
     val nameText = namedArg.name.toString
 
-    // Detect backtick-quoted name and preserve the backticks on the identifier.
-    // namedArg.name.toString strips them, but the source may show `name`.
+    // Detect backtick-quoted name and record it with a Quoted marker.
+    // namedArg.name.toString strips the backticks, but the source may show `name`.
     val spanStart = Math.max(0, namedArg.span.start - offsetAdjustment)
     val isBacktickQuoted = isBacktickQuotedNameAt(spanStart + 1, nameText.length)
-    val displayName = if (isBacktickQuoted) "`" + nameText + "`" else nameText
-    val nameId = ident(displayName)
+    val parameter = Option(namedArgumentCalls.get(namedArg))
+      .flatMap(call => typeMapping.flatMap(_.parameterOf(call.asInstanceOf[untpd.Tree], nameText)))
+      .orNull
+    val nameId = ident(nameText, typeInfo = if (parameter != null) parameter.getType else null,
+      fieldType = parameter, quoted = isBacktickQuoted)
 
     // Advance past name (and surrounding backticks if any), then find "="
     val nameLen = if (isBacktickQuoted) nameText.length + 2 else nameText.length
@@ -7511,18 +8155,19 @@ class ScalaTreeVisitor(
     val arg = visitTree(namedArg.arg) match {
       case expr: Expression => expr
       case stmt: Statement => new S.StatementExpression(Tree.randomId(), stmt).asInstanceOf[Expression]
-      case other => visitUnknown(namedArg)
+      case other => throw unmappedException(namedArg)
     }
     updateCursor(namedArg.span.end)
     new J.Assignment(Tree.randomId(), prefix, Markers.EMPTY, nameId,
-      JLeftPadded.build(arg).withBefore(beforeEq), typeFor(namedArg.span))
+      JLeftPadded.build(arg).withBefore(beforeEq), typeAt(namedArg))
   }
 
   private def visitBind(bind: Trees.Bind[?]): S.Binding = {
     // At-binding pattern: `p@Person(name, _)`, `all@List(head, _*)`, `msg@(_: String)`.
     val prefix = extractPrefix(bind.span)
     val nameStr = bind.name.toString
-    val name = ident(nameStr)
+    val bound = variableTypeAt(bind)
+    val name = ident(nameStr, typeInfo = if (bound != null) bound.getType else null, fieldType = bound)
     cursor = cursor + nameStr.length
     val atPos = positionOfNext("@", cursor)
     val beforeAt = if (atPos >= cursor) ScalaSpace.format(source, cursor, atPos) else Space.EMPTY
@@ -7530,11 +8175,11 @@ class ScalaTreeVisitor(
     val pattern: Expression = visitTree(bind.body) match {
       case e: Expression => e
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => throw new UnsupportedOperationException(
+      case null => throw new UnsupportedOperationException(
         s"Bind body did not produce an Expression: ${bind.body.getClass.getSimpleName}")
     }
     updateCursor(bind.span.end)
-    new S.Binding(Tree.randomId(), prefix, Markers.EMPTY, name, beforeAt, pattern, typeFor(bind.span))
+    new S.Binding(Tree.randomId(), prefix, Markers.EMPTY, name, beforeAt, pattern, typeAt(bind))
   }
 
   private def visitAlternative(alt: Trees.Alternative[?]): S.Alternative = {
@@ -7552,7 +8197,7 @@ class ScalaTreeVisitor(
       val pat: Expression = visitTree(t) match {
         case e: Expression => e
         case j: J => new S.StatementExpression(Tree.randomId(), j)
-        case _ => throw new UnsupportedOperationException(
+        case null => throw new UnsupportedOperationException(
           s"Alternative pattern did not produce an Expression: ${t.getClass.getSimpleName}")
       }
       // Extract space before the `|` (for all but the last pattern)
@@ -7580,25 +8225,25 @@ class ScalaTreeVisitor(
   }
 
   private def visitSingletonTypeTree(stt: Trees.SingletonTypeTree[?]): S.SingletonType = {
-    // Singleton type reference: `None.type`, `obj.type`, `foo.bar.type`
+    // Singleton type reference: `None.type`, `obj.type`, `foo.bar.type`, or a literal type like `"a"`
     val prefix = extractPrefix(stt.span)
     val qualifier = visitTree(stt.ref) match {
       case e: Expression => e
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => throw new UnsupportedOperationException(
+      case null => throw new UnsupportedOperationException(
         s"SingletonTypeTree.ref did not produce an Expression: ${stt.ref.getClass.getSimpleName}")
     }
-    // After visiting qualifier, cursor is at the end of qualifier.
-    // The remaining source should be whitespace followed by ".type".
+    // After visiting qualifier, cursor is at the end of qualifier. The remaining source is
+    // whitespace followed by ".type", or empty for a literal type.
     val endPos = Math.max(0, stt.span.end - offsetAdjustment)
     val between = if (cursor < endPos && endPos <= source.length) source.substring(cursor, endPos) else ""
     val dotIdx = positionOfNextIn(between, ".", 0)
     val beforeType = if (dotIdx > 0) Space.format(between.substring(0, dotIdx)) else Space.EMPTY
     cursor = endPos
-    new S.SingletonType(Tree.randomId(), prefix, Markers.EMPTY, qualifier, beforeType, typeFor(stt.span))
+    new S.SingletonType(Tree.randomId(), prefix, Markers.EMPTY, qualifier, beforeType, typeAt(stt))
   }
 
-  private def visitRefinedTypeTree(rtt: Trees.RefinedTypeTree[?]): S.RefinedType = {
+  private def visitRefinedTypeTree(rtt: Trees.RefinedTypeTree[?]): TypeTree = {
     // Structural type refinement: `Any { def greet(): String }`
     // The rtt's own span may not include leading whitespace cleanly. Instead of
     // relying on extractPrefix(rtt.span), compute the prefix from where the parent
@@ -7625,6 +8270,16 @@ class ScalaTreeVisitor(
     val braceSearchEnd = Math.min(source.length, Math.max(0, rtt.span.end - offsetAdjustment))
     var braceIdx = positionOfNext("{", cursor)
     if (braceIdx < 0 || braceIdx > braceSearchEnd) braceIdx = -1
+    // See ScalaCompilerBridge.hideExistentialKeywords.
+    val forSomeIdx = if (parent != null && braceIdx > cursor) {
+      val i = positionOfNextIn(source.substring(cursor, braceIdx), "forSome", 0)
+      if (i >= 0) cursor + i else -1
+    } else -1
+    val beforeForSome = if (forSomeIdx >= 0) {
+      val before = ScalaSpace.format(source, cursor, forSomeIdx)
+      cursor = forSomeIdx + "forSome".length
+      before
+    } else null
     val blockPrefix = if (braceIdx > cursor) ScalaSpace.format(source, cursor, braceIdx) else Space.EMPTY
     if (braceIdx >= 0) cursor = braceIdx + 1
 
@@ -7632,6 +8287,10 @@ class ScalaTreeVisitor(
     val stmts = new util.ArrayList[JRightPadded[Statement]]()
     import scala.jdk.CollectionConverters.*
     val refList = rtt.refinements.asJava
+    val refinementEnd = Math.max(0, rtt.span.end - offsetAdjustment)
+    if (braceIdx >= 0) {
+      consumeEmptyStatements(refinementEnd, stmts)
+    }
     var i = 0
     while (i < refList.size) {
       val ref = refList.get(i)
@@ -7642,18 +8301,26 @@ class ScalaTreeVisitor(
         case _ => throw new UnsupportedOperationException(
           s"Refinement member did not produce a Statement: ${ref.getClass.getSimpleName}")
       }
-      stmts.add(JRightPadded.build(stmt))
+      val nextStart = if (i + 1 < refList.size && refList.get(i + 1).span.exists) {
+        Math.max(0, refList.get(i + 1).span.start - offsetAdjustment)
+      } else refinementEnd
+      addStatement(stmts, stmt, Math.max(0, ref.span.end - offsetAdjustment), nextStart)
       i += 1
     }
 
-    val endPos = Math.max(0, rtt.span.end - offsetAdjustment)
+    val endPos = refinementEnd
     val remaining = if (cursor < endPos && endPos <= source.length) source.substring(cursor, endPos) else ""
     val closeIdx = remaining.lastIndexOf('}')
     val endSpace = if (closeIdx > 0) Space.format(remaining.substring(0, closeIdx)) else Space.EMPTY
     cursor = endPos
     val refinements = new J.Block(Tree.randomId(), blockPrefix, Markers.EMPTY,
       JRightPadded.build(false), stmts, endSpace)
-    new S.RefinedType(Tree.randomId(), prefix, Markers.EMPTY, parent, refinements, typeFor(rtt.span))
+    if (beforeForSome != null) {
+      S.ExistentialType.build(Tree.randomId(), prefix, Markers.EMPTY, parent,
+        new JLeftPadded(beforeForSome, refinements, Markers.EMPTY), typeAt(rtt))
+    } else {
+      new S.RefinedType(Tree.randomId(), prefix, Markers.EMPTY, parent, refinements, typeAt(rtt))
+    }
   }
 
   private def visitAnnotated(ann: Trees.Annotated[?]): J = {
@@ -7690,11 +8357,11 @@ class ScalaTreeVisitor(
       val expr: Expression = arg match {
         case e: Expression => e
         case j: J => new S.StatementExpression(Tree.randomId(), j)
-        case _ => throw new UnsupportedOperationException(
+        case null => throw new UnsupportedOperationException(
           s"Annotated.arg did not produce an Expression: ${ann.arg.getClass.getSimpleName}")
       }
       new S.AnnotatedExpression(Tree.randomId(), prefix, Markers.EMPTY,
-        expr, beforeColon, annotation, typeFor(ann.span))
+        expr, beforeColon, annotation, typeAt(ann))
     }
   }
 
@@ -7728,12 +8395,12 @@ class ScalaTreeVisitor(
     val expr: Expression = visitTree(mac.expr) match {
       case e: Expression => e
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => throw new UnsupportedOperationException(
+      case null => throw new UnsupportedOperationException(
         s"MacroTree.expr did not produce an Expression: ${mac.expr.getClass.getSimpleName}")
     }
 
     updateCursor(mac.span.end)
-    new S.Macro(Tree.randomId(), prefix, Markers.EMPTY, kind, expr, typeFor(mac.span))
+    new S.Macro(Tree.randomId(), prefix, Markers.EMPTY, kind, expr, typeAt(mac))
   }
 
   private def visitExtMethods(ext: untpd.ExtMethods): S.ExtensionMethods = {
@@ -7835,6 +8502,9 @@ class ScalaTreeVisitor(
     }
 
     val methodStmts = new util.ArrayList[JRightPadded[Statement]]()
+    if (!isExtBraceless) {
+      consumeEmptyStatements(extEnd, methodStmts)
+    }
     val methods = ext.methods.asJava
     var i = 0
     while (i < methods.size) {
@@ -7844,7 +8514,8 @@ class ScalaTreeVisitor(
         case _ => throw new UnsupportedOperationException(
           s"Extension method did not produce a Statement: ${m.getClass.getSimpleName}")
       }
-      methodStmts.add(JRightPadded.build(mStmt))
+      val nextStart = if (i + 1 < methods.size) Math.max(0, methods.get(i + 1).span.start - offsetAdjustment) else extEnd
+      addStatement(methodStmts, mStmt, Math.max(0, m.span.end - offsetAdjustment), nextStart)
       i += 1
     }
 
@@ -7876,10 +8547,12 @@ class ScalaTreeVisitor(
       val bracketSpace = if (bracketIdx > 0) Space.format(searchText.substring(0, bracketIdx)) else Space.EMPTY
       cursor = cursor + bracketIdx + 1
 
+      val effectiveTypeParams = stripTrailingCommaArtifact(typeParams)
       val jTypeParams = new util.ArrayList[JRightPadded[J.TypeParameter]]()
-      typeParams.zipWithIndex.foreach { case (tp, idx) =>
+      effectiveTypeParams.zipWithIndex.foreach { case (tp, idx) =>
         val jtp = visitTypeParameter(tp)
-        val isLast = idx == typeParams.size - 1
+        val isLast = idx == effectiveTypeParams.size - 1
+        var trailingCommaPrefix: Space = null
         val afterParam = if (cursor < source.length) {
           if (!isLast) {
             val s = source.substring(cursor, Math.min(cursor + 200, source.length))
@@ -7891,10 +8564,21 @@ class ScalaTreeVisitor(
           } else {
             val s = source.substring(cursor, Math.min(cursor + 200, source.length))
             val closeIdx = positionOfNextIn(s, "]", 0)
-            if (closeIdx >= 0) Space.format(s.substring(0, closeIdx)) else Space.EMPTY
+            if (closeIdx >= 0) {
+              val betweenStr = s.substring(0, closeIdx)
+              val commaIdx = positionOfNextIn(betweenStr, ",", 0)
+              if (commaIdx >= 0) {
+                trailingCommaPrefix = Space.format(betweenStr.substring(0, commaIdx))
+                cursor = cursor + commaIdx + 1
+                Space.format(s.substring(commaIdx + 1, closeIdx))
+              } else {
+                Space.format(s.substring(0, closeIdx))
+              }
+            } else Space.EMPTY
           }
         } else Space.EMPTY
-        jTypeParams.add(new JRightPadded(jtp, afterParam, Markers.EMPTY))
+        val markers = if (trailingCommaPrefix != null) Markers.EMPTY.add(TrailingComma.create(trailingCommaPrefix)) else Markers.EMPTY
+        jTypeParams.add(new JRightPadded(jtp, afterParam, markers))
       }
 
       val afterSearch = source.substring(cursor, Math.min(cursor + 200, source.length))
@@ -7907,7 +8591,7 @@ class ScalaTreeVisitor(
 
   /** Build a single for-comprehension enumerator from a dotty tree. */
   private def buildForEnumerator(enumTree: Trees.Tree[?], isLast: Boolean, closeBracketPos: Int): JRightPadded[S.For.Enumerator] = {
-    val (kind, lhsTree, rhsTree, opStr): (S.For.Enumerator.Kind, Trees.Tree[?], Trees.Tree[?], String) = enumTree match {
+    val (kind, lhsTree, rhsTree, opStr) = enumTree match {
       case g: untpd.GenFrom => (S.For.Enumerator.Kind.Generator, g.pat, g.expr, "<-")
       case g: untpd.GenAlias => (S.For.Enumerator.Kind.Assignment, g.pat, g.expr, "=")
       case _ => (S.For.Enumerator.Kind.Guard, null, enumTree, "if")
@@ -7932,20 +8616,24 @@ class ScalaTreeVisitor(
       if (kind == S.For.Enumerator.Kind.Assignment && isGivenEnumeratorPat(lhsTree)) {
         lhs = buildGivenEnumeratorLhs(lhsTree)
       } else {
-        lhs = visitTree(lhsTree)
+        lhs = patternContext(pattern = true)(visitTree(lhsTree))
       }
     }
 
     val rhsStart = Math.max(0, rhsTree.span.start - offsetAdjustment)
     val between = if (cursor < rhsStart && rhsStart <= source.length) source.substring(cursor, rhsStart) else ""
+    var unicodeArrow = false
     val beforeOp: Space = kind match {
       case S.For.Enumerator.Kind.Guard =>
         // cursor is past `if`; capture space between `if` and rhs
         if (between.nonEmpty) Space.format(between) else Space.EMPTY
       case _ =>
-        val opIdx = positionOfNextIn(between, opStr, 0)
+        val (opIdx, opLen) =
+          if (kind == S.For.Enumerator.Kind.Generator) positionOfNextArrowIn(between, opStr, 0)
+          else (positionOfNextIn(between, opStr, 0), opStr.length)
         val s = if (opIdx >= 0) Space.format(between.substring(0, opIdx)) else Space.EMPTY
-        if (opIdx >= 0) cursor = cursor + opIdx + opStr.length
+        if (opIdx >= 0) cursor = cursor + opIdx + opLen
+        unicodeArrow = opLen == 1
         s
     }
     if (kind == S.For.Enumerator.Kind.Guard) cursor = rhsStart
@@ -7953,7 +8641,7 @@ class ScalaTreeVisitor(
     val rhs: Expression = visitTree(rhsTree) match {
       case e: Expression => e
       case j: J => new S.StatementExpression(Tree.randomId(), j)
-      case _ => throw new UnsupportedOperationException(
+      case null => throw new UnsupportedOperationException(
         s"For enumerator rhs did not produce an Expression: ${rhsTree.getClass.getSimpleName}")
     }
 
@@ -7991,7 +8679,7 @@ class ScalaTreeVisitor(
       } else Space.EMPTY
     }
 
-    val enumerator = new S.For.Enumerator(Tree.randomId(), enumPrefix, Markers.EMPTY,
+    val enumerator = new S.For.Enumerator(Tree.randomId(), enumPrefix, unicodeArrowMarkers(unicodeArrow),
       kind, lhs, beforeOp, rhs)
     new JRightPadded(enumerator, after, rpMarkers)
   }
@@ -8062,7 +8750,7 @@ class ScalaTreeVisitor(
       val varargs: Space = if (beforeColon != Space.EMPTY) beforeColon else null
       new J.VariableDeclarations(Tree.randomId(), Space.EMPTY, markers,
         new util.ArrayList[J.Annotation](), modifiers, typeExpr, varargs,
-        Collections.emptyList(), Collections.singletonList(JRightPadded.build(namedVariable)))
+        Collections.singletonList(JRightPadded.build(namedVariable)))
     }
   }
 
@@ -8105,11 +8793,12 @@ class ScalaTreeVisitor(
       } else {
         val afterClose = indexOfNextNonWhitespace(j)
         afterClose < source.length &&
-          (source.startsWith("<-", afterClose) || source.charAt(afterClose) == '=')
+          (source.startsWith("<-", afterClose) || source.startsWith(unicodeArrowOf("<-"), afterClose) ||
+            source.charAt(afterClose) == '=')
       }
     }
 
-    val (openIdx, openBracket): (Int, Char) = {
+    val (openIdx, openBracket) = {
       var i = cursor
       while (i < source.length && source.charAt(i).isWhitespace) i += 1
       if (i < source.length && source.charAt(i) == '{') {
@@ -8215,12 +8904,17 @@ class ScalaTreeVisitor(
    */
   private def visitByNameTypeTree(bnt: Trees.ByNameTypeTree[?]): S.FunctionType = {
     val prefix = extractPrefix(bnt.span)
-    val beforeArrow = sourceBefore("=>")
+    val (arrowIdx, arrowLen) = positionOfNextArrow("=>")
+    val beforeArrow = if (arrowIdx < 0) Space.EMPTY else {
+      val s = Space.format(source.substring(cursor, arrowIdx))
+      cursor = arrowIdx + arrowLen
+      s
+    }
     val returnType = visitTypeTree(bnt.result)
     S.FunctionType.build(
       Tree.randomId(),
       prefix,
-      Markers.EMPTY,
+      unicodeArrowMarkers(arrowLen == 1),
       false,
       JContainer.empty[TypeTree](),
       new JLeftPadded(beforeArrow, returnType, Markers.EMPTY),
@@ -8228,26 +8922,246 @@ class ScalaTreeVisitor(
     )
   }
 
-  private def visitTypeBoundsTree(tbt: Trees.TypeBoundsTree[?]): J.Identifier = {
-    // Wildcard type bounds: `_` in F[_], or bounds like `_ >: A <: B`
+  private def visitTypeBoundsTree(tbt: Trees.TypeBoundsTree[?]): TypeTree = {
+    val start = Math.max(0, tbt.span.start - offsetAdjustment)
+    val wildcardChar = if (tbt.span.exists && start < source.length) source.charAt(start) else '\u0000'
+    if (wildcardChar != '_' && wildcardChar != '?') {
+      return typeBoundsAsText(tbt)
+    }
+
+    val cursorBefore = cursor
+    val prefix = extractPrefix(tbt.span)
+    cursor = Math.max(cursor, start + 1)
+    val lower = if (tbt.lo.isEmpty) null else wildcardBound(">:", tbt.lo)
+    val lowerFailed = !tbt.lo.isEmpty && lower == null
+    val upper = if (tbt.hi.isEmpty || lowerFailed) null else wildcardBound("<:", tbt.hi)
+    if (lowerFailed || (!tbt.hi.isEmpty && upper == null)) {
+      cursor = cursorBefore
+      return typeBoundsAsText(tbt)
+    }
+    updateCursor(tbt.span.end)
+
+    val markers = if (wildcardChar == '_') Markers.EMPTY.add(UnderscoreWildcard.create()) else Markers.EMPTY
+    if (lower != null && upper != null) {
+      S.DoubleBoundedWildcard.build(Tree.randomId(), prefix, markers, lower, upper, typeOfTree(tbt))
+    } else if (upper != null) {
+      new J.Wildcard(Tree.randomId(), prefix, markers,
+        new JLeftPadded(upper.getBefore, J.Wildcard.Bound.Extends, Markers.EMPTY), upper.getElement)
+    } else if (lower != null) {
+      new J.Wildcard(Tree.randomId(), prefix, markers,
+        new JLeftPadded(lower.getBefore, J.Wildcard.Bound.Super, Markers.EMPTY), lower.getElement)
+    } else {
+      new J.Wildcard(Tree.randomId(), prefix, markers, null, null)
+    }
+  }
+
+  private def wildcardBound(operator: String, bound: Trees.Tree[?]): JLeftPadded[TypeTree] = {
+    val before = sourceBefore(operator)
+    val boundedType = try visitTypeTree(bound) catch { case _: UnsupportedOperationException => null }
+    if (boundedType == null) null else new JLeftPadded(before, boundedType, Markers.EMPTY)
+  }
+
+  private def typeBoundsAsText(tbt: Trees.TypeBoundsTree[?]): J.Identifier = {
     val prefix = extractPrefix(tbt.span)
     val text = extractSource(tbt.span)
     updateCursor(tbt.span.end)
     ident(text, prefix)
   }
 
+  private lazy val typeAliasModifierKeywords: List[(String, J.Modifier.Type)] =
+    definitionModifierKeywords :+ ("opaque", J.Modifier.Type.LanguageExtension) :+ ("infix", J.Modifier.Type.LanguageExtension)
+
   private def visitTypeAlias(td: Trees.TypeDef[?]): S.TypeAlias = {
     val prefix = extractPrefix(td.span)
-    val text = extractSource(td.span)
+
+    val leadingAnnotations = new util.ArrayList[J.Annotation]()
+    if (td.mods != null) {
+      for (annot <- td.mods.annotations) {
+        visitTree(annot) match {
+          case ann: J.Annotation => leadingAnnotations.add(ann)
+          case _ => throw unmappedException(annot)
+        }
+      }
+    }
+
+    val nameStart = Math.max(0, td.nameSpan.start - offsetAdjustment)
+    val typeKeyword = positionOfNext("type")
+    if (!td.nameSpan.exists || typeKeyword < 0 || typeKeyword >= nameStart) throw unmappedException(td)
+    val modifierText = source.substring(cursor, typeKeyword)
+    val (modifiers, lastModifierEnd) = parseModifierKeywords(modifierText, typeAliasModifierKeywords)
+    if (indexOfNextNonWhitespace(cursor + lastModifierEnd) < typeKeyword) throw unmappedException(td)
+    modifiers.add(new J.Modifier(Tree.randomId(), ScalaSpace.format(source, cursor + lastModifierEnd, typeKeyword),
+      Markers.EMPTY, "type", J.Modifier.Type.LanguageExtension, Collections.emptyList()))
+    cursor = typeKeyword + "type".length
+
+    val rawName = td.name.toString
+    val (nameSpace, displayName, nameEnd, quoted) =
+      backtickAwareName(cursor, nameStart, Math.max(0, td.nameSpan.end - td.nameSpan.start), rawName)
+    cursor = nameEnd
+
+    val (typeParams, rhs) = td.rhs match {
+      case lt: untpd.LambdaTypeTree if indexOfNextNonWhitespace(cursor) < source.length &&
+        source.charAt(indexOfNextNonWhitespace(cursor)) == '[' => (lt.tparams, lt.body)
+      case other => (Nil, other)
+    }
+    val typeParameters = if (typeParams.nonEmpty) typeParameterClause(typeParams) else null
+
+    var lowerBound: JLeftPadded[TypeTree] = null
+    var upperBound: JLeftPadded[TypeTree] = null
+    var initializer: JLeftPadded[TypeTree] = null
+    rhs match {
+      case tb: Trees.TypeBoundsTree[?] =>
+        if (!tb.lo.isEmpty) lowerBound = typeBound(">:", tb.lo)
+        if (!tb.hi.isEmpty) upperBound = typeBound("<:", tb.hi)
+        if (!tb.alias.isEmpty) initializer = typeBound("=", tb.alias)
+      case mt: untpd.MatchTypeTree if !mt.bound.isEmpty =>
+        upperBound = typeBound("<:", mt.bound)
+        initializer = typeBound("=", mt)
+      case other =>
+        initializer = typeBound("=", other)
+    }
     updateCursor(td.span.end)
-    new S.TypeAlias(Tree.randomId(), prefix, Markers.EMPTY, text)
+
+    val aliasedType = if (initializer == null) null else initializer.getElement match {
+      case typed: TypedTree => typed.getType
+      case _ => null
+    }
+    S.TypeAlias.build(
+      Tree.randomId(),
+      prefix,
+      Markers.EMPTY,
+      leadingAnnotations,
+      modifiers,
+      ident(displayName, nameSpace, quoted = quoted),
+      typeParameters,
+      lowerBound,
+      upperBound,
+      initializer,
+      aliasedType
+    )
   }
 
+  private def typeBound(operator: String, tree: Trees.Tree[?]): JLeftPadded[TypeTree] = {
+    val before = sourceBefore(operator)
+    val boundedType = visitTypeTree(tree)
+    if (boundedType == null) throw unmappedException(tree)
+    new JLeftPadded(before, boundedType, Markers.EMPTY)
+  }
+
+  private def visitLambdaTypeTree(lt: untpd.LambdaTypeTree): S.TypeLambda = {
+    val prefix = extractPrefix(lt.span)
+    val typeParameters = typeParameterClause(lt.tparams)
+    val body = typeBound("=>>", lt.body)
+    updateCursor(lt.span.end)
+    S.TypeLambda.build(Tree.randomId(), prefix, Markers.EMPTY, typeParameters, body, typeOfTree(lt))
+  }
+
+  /** A match type `X match { case P => R }`. A bound on it belongs to the enclosing type alias. */
+  private def visitMatchTypeTree(mt: untpd.MatchTypeTree): S.MatchType = {
+    val prefix = extractPrefix(mt.selector.span)
+    val selector = visitTypeTree(mt.selector)
+    if (selector == null) throw unmappedException(mt.selector)
+    val beforeMatch = sourceBefore("match")
+    val afterMatch = indexOfNextNonWhitespace(cursor)
+    val isBraceForm = afterMatch < source.length && source.charAt(afterMatch) == '{'
+    val beforeBrace = if (isBraceForm) sourceBefore("{") else Space.EMPTY
+    val cases = new util.ArrayList[JRightPadded[Statement]]()
+    for (caseDef <- mt.cases) {
+      cases.add(buildCase(caseDef, typeLevel = true))
+    }
+    val end = if (isBraceForm) sourceBefore("}") else Space.EMPTY
+    updateCursor(mt.span.end)
+    val casesBlock = new J.Block(Tree.randomId(), beforeBrace, Markers.EMPTY, JRightPadded.build(false), cases, end)
+    val markers = if (isBraceForm) Markers.EMPTY else Markers.EMPTY.add(new IndentedSyntax(Tree.randomId()))
+    S.MatchType.build(Tree.randomId(), prefix, markers,
+      new JRightPadded[TypeTree](selector, beforeMatch, Markers.EMPTY), casesBlock, typeOfTree(mt))
+  }
+
+  /**
+   * `val`/`var` with one or more patterns, or an enum's `case A, B` list. The keyword becomes the last
+   * modifier, as `def` does in [[visitDefDef]].
+   */
   private def visitPatDef(pd: untpd.PatDef): S.PatternDefinition = {
-    val prefix = extractPrefix(pd.span)
-    val text = extractSource(pd.span)
+    val leadingAnnotations = new util.ArrayList[J.Annotation]()
+    val hasAnnotations = pd.mods != null && pd.mods.annotations.nonEmpty
+    if (hasAnnotations) {
+      for (annot <- pd.mods.annotations) {
+        visitTree(annot) match {
+          case ann: J.Annotation => leadingAnnotations.add(ann)
+          case _ =>
+        }
+      }
+    }
+    val prefix = if (hasAnnotations) hoistAnnotationPrefix(leadingAnnotations) else extractPrefix(pd.span)
+
+    val end = Math.max(0, pd.span.end - offsetAdjustment)
+    val firstPatternStart = pd.pats.headOption.filter(_.span.exists).map(effectiveStart).getOrElse(end)
+    val header = if (cursor <= firstPatternStart && firstPatternStart <= source.length) source.substring(cursor, firstPatternStart) else ""
+    // Skips comments, which may spell a keyword, as in `private /* val */ val (a, b)`
+    val (keywordIndex, keyword) = List("val", "var", "case")
+      .map(k => (positionOfNextIn(header, k, 0), k))
+      .filter(_._1 >= 0)
+      .sortBy(_._1)
+      .headOption
+      .getOrElse((-1, ""))
+    if (keywordIndex < 0) {
+      throw new IllegalStateException("No val, var or case keyword in a pattern definition: " + header)
+    }
+    val modifierText = header.substring(0, keywordIndex)
+    val (modifiers, lastModifierEnd) = extractModifiersFromText(pd.mods, modifierText)
+    val keywordPrefix = if (lastModifierEnd <= modifierText.length) modifierText.substring(lastModifierEnd) else ""
+    // `val` is Final, as it is on a plain val, so hasModifier(Final) answers alike for both
+    modifiers.add(new J.Modifier(Tree.randomId(), ScalaSpace.format(keywordPrefix), Markers.EMPTY, keyword,
+      if (keyword == "val") J.Modifier.Type.Final else J.Modifier.Type.LanguageExtension, Collections.emptyList()))
+    cursor = cursor + keywordIndex + keyword.length
+
+    val patterns = new util.ArrayList[JRightPadded[J]]()
+    val pats = pd.pats
+    for (i <- pats.indices) {
+      val pattern: J = patternContext(pattern = true)(visitTree(pats(i))) match {
+        case j: J => j
+        case _ => throw new IllegalStateException("Unmapped pattern in a pattern definition: " + pats(i))
+      }
+      var after = Space.EMPTY
+      if (i < pats.size - 1) {
+        val comma = positionOfNext(",")
+        after = ScalaSpace.format(source, cursor, comma)
+        cursor = comma + 1
+      }
+      patterns.add(JRightPadded.build(pattern).withAfter(after))
+    }
+
+    var typeExpression: JLeftPadded[TypeTree] = null
+    if (pd.tpt != null && !pd.tpt.isEmpty && pd.tpt.span.exists && pd.tpt.span.start != pd.tpt.span.end) {
+      val colon = positionOfNext(":")
+      val beforeColon = ScalaSpace.format(source, cursor, colon)
+      cursor = colon + 1
+      typeExpression = JLeftPadded.build(visitTypeTree(pd.tpt)).withBefore(beforeColon)
+    }
+
+    var initializer: JLeftPadded[Expression] = null
+    if (pd.rhs != null && !pd.rhs.isEmpty && pd.rhs.span.exists) {
+      val rhsStart = effectiveStart(pd.rhs)
+      val beforeRhs = source.substring(cursor, rhsStart)
+      val equals = positionOfNextIn(beforeRhs, "=", 0)
+      if (equals < 0) {
+        throw new IllegalStateException("No = before the value of a pattern definition: " + beforeRhs)
+      }
+      val beforeEquals = ScalaSpace.format(beforeRhs.substring(0, equals))
+      val afterEquals = ScalaSpace.format(beforeRhs.substring(equals + 1))
+      cursor = rhsStart
+      val value: Expression = visitTree(pd.rhs) match {
+        case block: J.Block => new S.StatementExpression(Tree.randomId(), block.withPrefix(afterEquals))
+        case expr: Expression => expr.withPrefix[Expression](afterEquals)
+        case stmt: Statement => new S.StatementExpression(Tree.randomId(), stmt.withPrefix[Statement](afterEquals))
+        case _ => throw unmappedException(pd.rhs)
+      }
+      initializer = JLeftPadded.build(value).withBefore(beforeEquals)
+    }
+
     updateCursor(pd.span.end)
-    new S.PatternDefinition(Tree.randomId(), prefix, Markers.EMPTY, text)
+    S.PatternDefinition.build(Tree.randomId(), prefix, Markers.EMPTY, leadingAnnotations, modifiers,
+      JContainer.build(Space.EMPTY, patterns, Markers.EMPTY), typeExpression, initializer)
   }
 
   /**
@@ -8264,7 +9178,7 @@ class ScalaTreeVisitor(
    * `S.FunctionType`. For other tree shapes, delegates to `visitTree` and accepts any result
    * that is already a `TypeTree`.
    */
-  private def visitTypeTree(tpt: Trees.Tree[?]): TypeTree = tpt match {
+  private def visitTypeTree(tpt: Trees.Tree[?]): TypeTree = patternContext(pattern = false)(tpt match {
     case f: untpd.Function => visitFunctionType(f)
     case po: untpd.PostfixOp if po.op != null && po.op.name.toString == "*" =>
       visitRepeatedType(po)
@@ -8272,13 +9186,14 @@ class ScalaTreeVisitor(
     case parens: untpd.Parens => visitParenthesizedType(parens)
     case infix: untpd.InfixOp if infix.op != null =>
       visitTypeOperatorInfix(infix)
+    case lt: untpd.LambdaTypeTree => visitLambdaTypeTree(lt)
+    case mt: untpd.MatchTypeTree => visitMatchTypeTree(mt)
     case _ =>
       visitTree(tpt) match {
         case tt: TypeTree => tt
-        case id: J.Identifier => id
         case _ => null
       }
-  }
+  })
 
   /**
    * Type-level infix operators are parsed as an `untpd.InfixOp`. They are modeled
@@ -8342,11 +9257,13 @@ class ScalaTreeVisitor(
     val prefix = extractPrefix(infix.span)
     val parts = flattenTypeInfix(infix, "&")
     val elements = new util.ArrayList[JRightPadded[TypeTree]](parts.size)
-    for (i <- parts.indices) {
+    var i = 0
+    while (i < parts.size) {
       val tt = visitTypeTree(parts(i))
       if (tt == null) return ident(extractSource(infix.span), prefix)
       val afterSpace = if (i == parts.size - 1) Space.EMPTY else sourceBefore("&")
       elements.add(new JRightPadded[TypeTree](tt, afterSpace, Markers.EMPTY))
+      i += 1
     }
     updateCursor(infix.span.end)
     new J.IntersectionType(
@@ -8361,11 +9278,13 @@ class ScalaTreeVisitor(
     val prefix = extractPrefix(infix.span)
     val parts = flattenTypeInfix(infix, "|")
     val elements = new util.ArrayList[JRightPadded[Expression]](parts.size)
-    for (i <- parts.indices) {
+    var i = 0
+    while (i < parts.size) {
       val operand = visitUnionOperand(parts(i))
       if (operand == null) return ident(extractSource(infix.span), prefix)
       val afterSpace = if (i == parts.size - 1) Space.EMPTY else sourceBefore("|")
       elements.add(new JRightPadded[Expression](operand, afterSpace, Markers.EMPTY))
+      i += 1
     }
     updateCursor(infix.span.end)
     S.UnionType.build(
@@ -8378,20 +9297,14 @@ class ScalaTreeVisitor(
   }
 
   /**
-   * Visit a single union operand as an `Expression`. Most operands are types
-   * (identifiers, parameterized types) that are also `Expression`s. Singleton
-   * literal types like `"resize"` are parsed by Dotty as `SingletonTypeTree(Literal)`;
-   * the literal itself *is* the type (there is no `.type` suffix in source), so we
-   * visit the inner literal directly rather than producing an `S.SingletonType`
-   * (which would print a spurious `.type`). Returns null for an operand that cannot
-   * be represented as an `Expression` (e.g. a nested intersection), signalling the
-   * caller to fall back to source preservation.
+   * Visit a single union operand as an `Expression`. Most operands are types that are also
+   * `Expression`s. A bare `Literal` is an `Expression` but not a `TypeTree`, so it is visited
+   * directly. Returns null for an operand that cannot be represented as an `Expression`
+   * (e.g. a nested intersection), signalling the caller to fall back to source preservation.
    */
   private def visitUnionOperand(tree: Trees.Tree[?]): Expression = tree match {
     case _: Trees.Literal[?] =>
       asExpression(visitTree(tree))
-    case stt: Trees.SingletonTypeTree[?] if stt.ref.isInstanceOf[Trees.Literal[?]] =>
-      asExpression(visitTree(stt.ref))
     case _ =>
       visitTypeTree(tree) match {
         case e: Expression => e
@@ -8475,7 +9388,15 @@ class ScalaTreeVisitor(
     val prefix = extractPrefix(po.span)
     val elementType = visitTypeTree(po.od)
     val innerEnd = if (po.od.span.exists) Math.max(0, po.od.span.end - offsetAdjustment) else cursor
-    val starStart = if (po.op.span.exists) Math.max(0, po.op.span.start - offsetAdjustment) else innerEnd
+    val repeatedEnd = if (po.span.exists) Math.min(source.length, Math.max(0, po.span.end - offsetAdjustment)) else source.length
+    val starStart =
+      if (po.op.span.exists && po.op.span.start != po.op.span.end) {
+        Math.max(0, po.op.span.start - offsetAdjustment)
+      } else {
+        val searchStart = Math.min(Math.max(cursor, innerEnd), repeatedEnd)
+        val found = positionOfNext("*", searchStart)
+        if (found >= 0 && found < repeatedEnd) found else innerEnd
+      }
     val beforeStar = if (cursor < starStart && starStart <= source.length) {
       ScalaSpace.format(source, cursor, starStart)
     } else Space.EMPTY
@@ -8508,8 +9429,11 @@ class ScalaTreeVisitor(
       source.substring(funcStart, funcEnd)
     } else ""
 
-    // Find the arrow within the function-type source.
-    val relArrowIdx = positionOfNextIn(funcSource, "=>", 0)
+    // Find the arrow within the function-type source, after the last parameter so that an
+    // arrow nested in a parameter type (e.g. `(=> Int) => Int`) isn't mistaken for it.
+    val arrowSearchFrom = func.args.lastOption.filter(_.span.exists)
+      .map(a => Math.max(0, a.span.end - offsetAdjustment - funcStart)).getOrElse(0)
+    val (relArrowIdx, arrowLen) = positionOfNextArrowIn(funcSource, "=>", arrowSearchFrom)
     val arrowAbs = if (relArrowIdx >= 0) funcStart + relArrowIdx else funcEnd
 
     // Detect whether the parameter list is parenthesized. A single unnamed param like
@@ -8585,9 +9509,9 @@ class ScalaTreeVisitor(
       ScalaSpace.format(source, cursor, arrowTokenStart)
     } else Space.EMPTY
 
-    // Move past the arrow (`=>` is always the last two characters of the token).
+    // Move past the arrow (`=>`/`⇒` is always the end of the token).
     if (arrowAbs >= cursor) {
-      cursor = arrowAbs + 2
+      cursor = arrowAbs + arrowLen
     }
 
     // The return type's own prefix (extracted by visitTree) will carry the space
@@ -8598,7 +9522,7 @@ class ScalaTreeVisitor(
 
     val funcMarkers = if (isContextArrow)
       Markers.build(Collections.singletonList(new ContextFunctionArrow(java.util.UUID.randomUUID())))
-    else Markers.EMPTY
+    else unicodeArrowMarkers(arrowLen == 1)
 
     S.FunctionType.build(
       Tree.randomId(),
@@ -8624,40 +9548,56 @@ class ScalaTreeVisitor(
 
   /**
    * For an identifier whose raw (backtick-stripped) name occupies `[rawNameStart, rawNameStart + rawNameLen)`
-   * in `source`, returns the display name to put on the `J.Identifier` and the cursor position to advance to
+   * in `source`, returns the bare name to put on the `J.Identifier`, whether it is backtick-quoted (so the
+   * caller can attach a [[org.openrewrite.java.marker.Quoted]] marker), and the cursor position to advance to
    * (just past the closing backtick, if the source is backtick-quoted). The `prefix` covers `[prefixStart, openOfName)`,
    * where `openOfName` is the opening backtick when quoted and `rawNameStart` otherwise — this ensures the prefix
    * stays pure whitespace.
    */
-  private def backtickAwareName(prefixStart: Int, rawNameStart: Int, rawNameLen: Int, rawName: String): (Space, String, Int) = {
+  private def backtickAwareName(prefixStart: Int, rawNameStart: Int, rawNameLen: Int, rawName: String): (Space, String, Int, Boolean) = {
     if (isBacktickQuotedNameAt(rawNameStart, rawNameLen)) {
       val openTick = rawNameStart - 1
       val prefix = if (prefixStart < openTick) ScalaSpace.format(source, prefixStart, openTick) else Space.EMPTY
-      (prefix, "`" + rawName + "`", rawNameStart + rawNameLen + 1)
+      (prefix, rawName, rawNameStart + rawNameLen + 1, true)
     } else {
       val prefix = if (prefixStart < rawNameStart) ScalaSpace.format(source, prefixStart, rawNameStart) else Space.EMPTY
-      (prefix, rawName, rawNameStart + rawNameLen)
+      (prefix, rawName, rawNameStart + rawNameLen, false)
     }
   }
 
-  private def visitUnknown(tree: Trees.Tree[?]): Nothing = {
+  private def unmappedException(tree: Trees.Tree[?]): UnsupportedOperationException = {
     val adjStart = Math.max(0, tree.span.start - offsetAdjustment)
     val adjEnd = Math.max(0, tree.span.end - offsetAdjustment)
     val sourceText = if (adjStart < adjEnd && adjEnd <= source.length) source.substring(adjStart, adjEnd) else ""
-    throw new UnsupportedOperationException(
+    new UnsupportedOperationException(
       s"Unmapped Scala AST node: ${tree.getClass.getSimpleName} " +
       s"at ${tree.span} source=${sourceText.take(80).replace('\n', ' ')}"
     )
   }
-  
+
+  /**
+   * Takes the whitespace and comments preceding the first annotation as the declaration's
+   * own prefix, leaving that annotation's prefix empty: as in the Java LST, a declaration
+   * owns the space ahead of it even when an annotation comes first in source.
+   */
+  private def hoistAnnotationPrefix(annotations: util.List[J.Annotation]): Space = {
+    if (annotations.isEmpty) {
+      Space.EMPTY
+    } else {
+      val first = annotations.get(0)
+      annotations.set(0, first.withPrefix(Space.EMPTY))
+      first.getPrefix
+    }
+  }
+
   def extractPrefix(span: Spans.Span): Space = {
     if (!span.exists) {
       return Space.EMPTY
     }
-    
+
     val start = cursor
     val adjustedTreeStart = Math.max(0, span.start - offsetAdjustment)
-    
+
     if (adjustedTreeStart > cursor && adjustedTreeStart <= source.length) {
       cursor = adjustedTreeStart
       // Use Space.format to properly extract comments from whitespace
@@ -8666,15 +9606,15 @@ class ScalaTreeVisitor(
       Space.EMPTY
     }
   }
-  
+
   private def extractSource(span: Spans.Span): String = {
     if (!span.exists) {
       return ""
     }
-    
+
     val adjustedStart = Math.max(0, span.start - offsetAdjustment)
     val adjustedEnd = Math.max(0, span.end - offsetAdjustment)
-    
+
     if (adjustedStart >= 0 && adjustedEnd <= source.length && adjustedEnd > adjustedStart) {
       cursor = adjustedEnd
       val result = source.substring(adjustedStart, adjustedEnd)
@@ -8683,7 +9623,7 @@ class ScalaTreeVisitor(
       ""
     }
   }
-  
+
   /**
    * Build a `JContainer` of comma-separated elements. For each item in
    * `items`, the caller's `convert` function is applied (advancing the cursor
@@ -8705,7 +9645,7 @@ class ScalaTreeVisitor(
    */
   private def parentTypeTree(visited: J): TypeTree = visited match {
     case tt: TypeTree => tt
-    case nc: J.NewClass if nc.getClazz != null && nc.getPadding.getArguments != null =>
+    case nc: J.NewClass if nc.getClazz != null && !nc.getPadding.getArguments.getMarkers.findFirst(classOf[OmitParentheses]).isPresent =>
       S.ConstructorInvocation.build(
         Tree.randomId(),
         nc.getPrefix,
@@ -8749,16 +9689,45 @@ class ScalaTreeVisitor(
    * Build a `J.Identifier` with sensible defaults (random id, empty markers,
    * no annotations). Mirrors the JS parser's `mapIdentifier` convenience.
    */
+  /**
+   * Whether the name at `nameSpan` is backtick-quoted in the source. Dotty's `name.toString`
+   * strips the backticks that escape reserved words or special characters (e.g. `type`), so
+   * callers detect the quoting here and record it with a [[org.openrewrite.java.marker.Quoted]]
+   * marker rather than baking the backticks into the identifier name. For a Select the nameSpan
+   * excludes the backticks (they sit at start-1 and end); for an Ident the span includes them.
+   */
+  private def isBacktickQuoted(nameSpan: Spans.Span): Boolean = {
+    if (nameSpan.exists) {
+      val adjStart = Math.max(0, nameSpan.start - offsetAdjustment)
+      val adjEnd = Math.max(0, nameSpan.end - offsetAdjustment)
+      if (adjEnd > adjStart && adjEnd <= source.length) {
+        val text = source.substring(adjStart, adjEnd)
+        if (text.length >= 2 && text.charAt(0) == '`' && text.charAt(text.length - 1) == '`') {
+          return true
+        }
+        if (adjStart > 0 && adjEnd < source.length &&
+            source.charAt(adjStart - 1) == '`' && source.charAt(adjEnd) == '`') {
+          return true
+        }
+      }
+    }
+    false
+  }
+
+  private def typedMethodName(name: J.Identifier, methodType: JavaType.Method): J.Identifier =
+    if (methodType == null) name else name.withType(methodType).withFieldType(null)
+
   private def ident(
     name: String,
     prefix: Space = Space.EMPTY,
     typeInfo: JavaType = null,
-    fieldType: JavaType.Variable = null
+    fieldType: JavaType.Variable = null,
+    quoted: Boolean = false
   ): J.Identifier =
     new J.Identifier(
       Tree.randomId(),
       prefix,
-      Markers.EMPTY,
+      if (quoted) Markers.build(Collections.singletonList(new Quoted(Tree.randomId()))) else Markers.EMPTY,
       Collections.emptyList(),
       name,
       typeInfo,
@@ -8775,19 +9744,19 @@ class ScalaTreeVisitor(
     if (delimIndex < 0) {
       Space.EMPTY
     } else {
-      val prefix = source.substring(cursor, delimIndex)
+      val prefix = ScalaSpace.format(source, cursor, delimIndex)
       cursor = delimIndex + untilDelim.length
-      Space.format(prefix)
+      prefix
     }
   }
-  
+
   /**
    * Extract whitespace between the current cursor position and the given position.
    */
   private def spaceBetween(startPos: Int, endPos: Int): Space = {
     val adjustedStart = Math.max(0, startPos - offsetAdjustment)
     val adjustedEnd = Math.max(0, endPos - offsetAdjustment)
-    
+
     if (adjustedStart >= cursor && adjustedEnd > adjustedStart && adjustedEnd <= source.length) {
       val spaceText = source.substring(cursor, adjustedStart)
       cursor = adjustedStart
@@ -8796,7 +9765,7 @@ class ScalaTreeVisitor(
       Space.EMPTY
     }
   }
-  
+
   /**
    * Find the position of the next occurrence of a delimiter, skipping over line
    * (`//...`) and block (`/* ... */`) comments. When the delimiter is a word
@@ -8841,6 +9810,27 @@ class ScalaTreeVisitor(
     }
     -1
   }
+
+  /** The deprecated Scala 2 unicode glyph of an ASCII arrow token: `⇒` for `=>`, `←` for `<-`. */
+  private def unicodeArrowOf(asciiArrow: String): String =
+    if (asciiArrow == "<-") "\u2190" else "\u21D2"
+
+  /** As {@link positionOfNextIn} for an arrow token, also matching its unicode glyph.
+   *  Returns the index of whichever form comes first and that token's length. */
+  private def positionOfNextArrowIn(text: String, asciiArrow: String, startFrom: Int): (Int, Int) = {
+    val ascii = positionOfNextIn(text, asciiArrow, startFrom)
+    val unicode = positionOfNextIn(text, unicodeArrowOf(asciiArrow), startFrom)
+    if (unicode >= 0 && (ascii < 0 || unicode < ascii)) (unicode, 1) else (ascii, asciiArrow.length)
+  }
+
+  private def positionOfNextArrow(asciiArrow: String, startFrom: Int = cursor): (Int, Int) =
+    positionOfNextArrowIn(source, asciiArrow, startFrom)
+
+  private def containsArrow(text: String, asciiArrow: String): Boolean =
+    text.contains(asciiArrow) || text.contains(unicodeArrowOf(asciiArrow))
+
+  private def unicodeArrowMarkers(unicode: Boolean): Markers =
+    if (unicode) Markers.build(Collections.singletonList(UnicodeArrow.create())) else Markers.EMPTY
 
   /** Returns the index of the bracket that matches the open bracket assumed to be at
    *  {@code afterOpen - 1}, searching forward from {@code afterOpen} in {@code source}.
@@ -8899,21 +9889,19 @@ class ScalaTreeVisitor(
         val close = positionOfMatchingClose(c, if (c == '(') ')' else ']', i + 1)
         i = if (close >= 0) close + 1 else end
       } else if (c == '{') return true
-      else if (c == '=') return false
+      // Procedure syntax has no result type, so a `:` here starts one, possibly a
+      // structural type whose `{` is not the body.
+      else if (c == '=' || c == ':') return false
       else i += 1
     }
     false
   }
 
   /**
-   * Skip whitespace and Scala comments (`/* ... */` and `//`) and return the
-   * position of the next significant character. Returns `source.length` if no
-   * such character exists.
-   */
-  /**
    * After visiting a statement that ended at `statEnd`, detect an explicit `;`
-   * separator on the same line and consume it. Returns the JRightPadded
-   * trailing space and markers; advances `cursor`.
+   * separator before `nextStart` and consume it. Only whitespace and comments may
+   * precede it, possibly spanning lines. Returns the JRightPadded trailing space
+   * and markers; advances `cursor`.
    */
   private def consumeTrailingSemicolon(statEnd: Int, nextStart: Int): (Space, Markers) = {
     val trailStart = Math.max(statEnd, cursor)
@@ -8922,33 +9910,61 @@ class ScalaTreeVisitor(
     // forward scan below would miss it, dropping the explicit separator on print.
     // Recognize that already-absorbed `;` here so it is preserved via the marker.
     if (trailStart > 0 && trailStart <= source.length && source.charAt(trailStart - 1) == ';') {
+      // A nested statement list (e.g. a braceless body) may already own this `;`.
+      if (lastConsumedSemicolon == trailStart - 1) {
+        return (Space.EMPTY, Markers.EMPTY)
+      }
       // The cursor may still sit before the `;` when the statement visit didn't
       // consume its full span — move past it so it doesn't leak into whitespace.
       cursor = Math.max(cursor, trailStart)
+      lastConsumedSemicolon = trailStart - 1
       return (Space.EMPTY, Markers.EMPTY.add(new Semicolon(Tree.randomId())))
     }
-    if (trailStart >= nextStart || nextStart > source.length) {
+    val limit = Math.min(nextStart, source.length)
+    if (trailStart >= limit) {
       return (Space.EMPTY, Markers.EMPTY)
     }
-    val between = source.substring(trailStart, nextStart)
-    var semiIdx = -1
-    var j = 0
-    while (semiIdx < 0 && j < between.length) {
-      val c = between.charAt(j)
-      if (c == ';') semiIdx = j
-      else if (c == '\n' || c == '\r') j = between.length
-      else if (c != ' ' && c != '\t') j = between.length
-      else j += 1
-    }
-    if (semiIdx >= 0) {
-      val trailing = if (semiIdx > 0) Space.format(between.substring(0, semiIdx)) else Space.EMPTY
-      cursor = trailStart + semiIdx + 1
-      (trailing, Markers.EMPTY.add(new Semicolon(Tree.randomId())))
+    val semiIdx = indexOfNextNonWhitespace(trailStart)
+    if (semiIdx < limit && source.charAt(semiIdx) == ';') {
+      cursor = semiIdx + 1
+      lastConsumedSemicolon = semiIdx
+      (ScalaSpace.format(source, trailStart, semiIdx), Markers.EMPTY.add(new Semicolon(Tree.randomId())))
     } else {
       (Space.EMPTY, Markers.EMPTY)
     }
   }
 
+  /**
+   * Consume each further `;` before `limit` as an empty statement, as Java models `;;`.
+   */
+  private[internal] def consumeEmptyStatements(limit: Int, statements: util.List[JRightPadded[Statement]]): Unit = {
+    val end = Math.min(limit, source.length)
+    var semiIdx = indexOfNextNonWhitespace(cursor)
+    while (semiIdx < end && source.charAt(semiIdx) == ';') {
+      val empty = new J.Empty(Tree.randomId(), ScalaSpace.format(source, cursor, semiIdx), Markers.EMPTY)
+      statements.add(new JRightPadded[Statement](empty, Space.EMPTY, Markers.EMPTY.add(new Semicolon(Tree.randomId()))))
+      cursor = semiIdx + 1
+      lastConsumedSemicolon = semiIdx
+      semiIdx = indexOfNextNonWhitespace(cursor)
+    }
+  }
+
+  /**
+   * Add `stmt` to `statements` along with its `;` separator and any empty statements
+   * that follow it before `nextStart`.
+   */
+  private[internal] def addStatement(statements: util.List[JRightPadded[Statement]], stmt: Statement,
+                                     statEnd: Int, nextStart: Int): Unit = {
+    val (trailingSpace, rpMarkers) = consumeTrailingSemicolon(statEnd, nextStart)
+    statements.add(new JRightPadded[Statement](stmt, trailingSpace, rpMarkers))
+    consumeEmptyStatements(nextStart, statements)
+  }
+
+  /**
+   * Skip whitespace and Scala comments (`/* ... */` and `//`) and return the
+   * position of the next significant character. Returns `source.length` if no
+   * such character exists.
+   */
   private def indexOfNextNonWhitespace(startFrom: Int = cursor): Int = {
     var i = startFrom
     while (i < source.length) {
@@ -8956,9 +9972,21 @@ class ScalaTreeVisitor(
       if (Character.isWhitespace(c)) {
         i += 1
       } else if (c == '/' && i + 1 < source.length && source.charAt(i + 1) == '*') {
-        val close = source.indexOf("*/", i + 2)
-        if (close < 0) return source.length
-        i = close + 2
+        // Scala block comments nest, so the first `*/` may close only an inner one
+        var depth = 1
+        i += 2
+        while (depth > 0) {
+          if (i + 1 >= source.length) return source.length
+          if (source.charAt(i) == '/' && source.charAt(i + 1) == '*') {
+            depth += 1
+            i += 2
+          } else if (source.charAt(i) == '*' && source.charAt(i + 1) == '/') {
+            depth -= 1
+            i += 2
+          } else {
+            i += 1
+          }
+        }
       } else if (c == '/' && i + 1 < source.length && source.charAt(i + 1) == '/') {
         val nl = source.indexOf('\n', i + 2)
         if (nl < 0) return source.length
@@ -8969,7 +9997,7 @@ class ScalaTreeVisitor(
     }
     i
   }
-  
+
   /** Find a keyword in text, ensuring it's a whole word (not part of an identifier). */
   private def findKeyword(text: String, keyword: String): Int = {
     var pos = 0
@@ -9006,7 +10034,7 @@ class ScalaTreeVisitor(
 
     var lastEnd = 0
     for ((pos, kw, mt) <- present) {
-      val spaceBefore = if (pos > lastEnd) Space.format(text.substring(lastEnd, pos)) else Space.EMPTY
+      val spaceBefore = if (pos > lastEnd) ScalaSpace.format(text, lastEnd, pos) else Space.EMPTY
 
       // `private[scope]` / `protected[scope]` qualified access
       var fullKw = kw
@@ -9057,7 +10085,7 @@ class ScalaTreeVisitor(
     // `private[scope]`, where the simple `Flags.Private` bit may not be set.
     parseModifierKeywords(modifierText, definitionModifierKeywords)
   }
-  
+
   private def constantToJavaType(const: Constant): JavaType.Primitive = const.tag match {
     case BooleanTag => JavaType.Primitive.Boolean
     case ByteTag => JavaType.Primitive.Byte
@@ -9071,7 +10099,7 @@ class ScalaTreeVisitor(
     case NullTag => JavaType.Primitive.Null
     case _ => null
   }
-  
+
   private def visitTypeParameter(tparam: Trees.TypeDef[?]): J.TypeParameter = {
     val prefix = extractPrefix(tparam.span)
 
@@ -9096,18 +10124,22 @@ class ScalaTreeVisitor(
       val paramSource = source.substring(adjustedStart, adjustedEnd)
       // Capture leading whitespace (e.g., space after annotation) as name prefix
       val stripped = paramSource.stripLeading()
+      val baseName =
+        if (nameStr.startsWith("_$") && stripped.dropWhile(c => c == '+' || c == '-').startsWith("_")) "_"
+        else nameStr
+      nameStr = baseName
       if (stripped.length < paramSource.length) {
         namePrefix = Space.format(paramSource.substring(0, paramSource.length - stripped.length))
       }
       // Check if it starts with + or - (after stripping whitespace)
       if (stripped.startsWith("+") || stripped.startsWith("-")) {
         val variance = stripped.charAt(0)
-        nameStr = variance + tparam.name.toString
+        nameStr = variance.toString + baseName
         cursor = adjustedStart + (paramSource.length - stripped.length) + 1
       }
       // Check for higher-kinded type params like F[_] or F[_, _]
       // Only match `[` immediately after the name (not in bound types like `T <: Comparable[T]`)
-      val nameLen = tparam.name.toString.length + (if (stripped.startsWith("+") || stripped.startsWith("-")) 1 else 0)
+      val nameLen = baseName.length + (if (stripped.startsWith("+") || stripped.startsWith("-")) 1 else 0)
       val bracketIdx = if (nameLen < stripped.length && stripped.charAt(nameLen) == '[') nameLen else -1
       if (bracketIdx >= 0) {
         // Extract the full name including brackets: F[_], F[+_, -_], etc.
@@ -9161,6 +10193,7 @@ class ScalaTreeVisitor(
     val name: Expression = tparam.rhs match {
       case lt: untpd.LambdaTypeTree if nameStr.contains("[") =>
         buildHigherKindedName(tparam, lt, tokenStart, namePrefix)
+      case _ if nameStr == "_" => new S.Wildcard(Tree.randomId(), namePrefix, Markers.EMPTY, null)
       case _ => ident(nameStr, namePrefix)
     }
 
@@ -9210,7 +10243,7 @@ class ScalaTreeVisitor(
       }
       beforeFirstColon
     }
-    
+
     // Handle bounds from AST.
     // - TypeBoundsTree: upper/lower bounds like `<: Comparable` or `>: Null`
     // - untpd.ContextBounds: context bounds like `: ClassTag` (wraps TypeBoundsTree + cxBounds list)
@@ -9236,7 +10269,7 @@ class ScalaTreeVisitor(
               case tt: TypeTree =>
                 val loBound: TypeTree = new J.TypeBound(Tree.randomId(), loPrefix, Markers.EMPTY, J.TypeBound.Kind.Lower, tt)
                 boundList.add(JRightPadded.build(loBound))
-              case _ => cursor = savedC
+              case null => cursor = savedC
             }
           }
           if (!innerBounds.hi.isEmpty) {
@@ -9248,7 +10281,7 @@ class ScalaTreeVisitor(
               case tt: TypeTree =>
                 val hiBound: TypeTree = new J.TypeBound(Tree.randomId(), hiPrefix, Markers.EMPTY, J.TypeBound.Kind.Upper, tt)
                 boundList.add(JRightPadded.build(hiBound))
-              case _ => cursor = savedC
+              case null => cursor = savedC
             }
           }
           var contextBoundBefore = Space.EMPTY
@@ -9276,10 +10309,9 @@ class ScalaTreeVisitor(
           val loOpIdx = positionOfNext(">:", cursor)
           val loPrefix = if (loOpIdx > cursor) ScalaSpace.format(source, cursor, loOpIdx) else Space.EMPTY
           if (loOpIdx >= 0) cursor = loOpIdx + 2
-          val savedCursorLo = cursor
           val loType = visitTypeTree(tb.lo) match {
             case tt: TypeTree => tt
-            case _ => cursor = savedCursorLo; visitUnknown(tb.lo).asInstanceOf[TypeTree]
+            case null => throw unmappedException(tb.lo)
           }
           val loBound: TypeTree = new J.TypeBound(Tree.randomId(), loPrefix, Markers.EMPTY,
             J.TypeBound.Kind.Lower, loType)
@@ -9291,10 +10323,9 @@ class ScalaTreeVisitor(
           val hiOpIdx = positionOfNext("<:", cursor)
           val hiPrefix = if (hiOpIdx > cursor) ScalaSpace.format(source, cursor, hiOpIdx) else Space.EMPTY
           if (hiOpIdx >= 0) cursor = hiOpIdx + 2
-          val savedCursorHi = cursor
           val hiType = visitTypeTree(tb.hi) match {
             case tt: TypeTree => tt
-            case _ => cursor = savedCursorHi; visitUnknown(tb.hi).asInstanceOf[TypeTree]
+            case null => throw unmappedException(tb.hi)
           }
           val hiBound: TypeTree = new J.TypeBound(Tree.randomId(), hiPrefix, Markers.EMPTY,
             J.TypeBound.Kind.Upper, hiType)
@@ -9388,7 +10419,7 @@ class ScalaTreeVisitor(
     // We only need to update the cursor position correctly
     ""
   }
-  
+
   private def visitTyped(typed: Trees.Typed[?]): J = {
 
     // Call-site varargs splat. Scala 3 form: `f(xs*)`. Scala 2 form: `f(xs: _*)`.
@@ -9441,14 +10472,14 @@ class ScalaTreeVisitor(
       case id: Trees.Ident[?] if id.name.toString == "_" =>
         // This is a member reference like "greet _"
         val prefix = extractPrefix(typed.span)
-        
+
         // Visit the expression part (the method/field being referenced)
         val expr = visitTree(typed.expr) match {
           case e: Expression => e
           case j: J => new S.StatementExpression(Tree.randomId(), j)
-          case _ => return visitUnknown(typed)
+          case null => throw unmappedException(typed)
         }
-        
+
         // Create a member reference
         new J.MemberReference(
           Tree.randomId(),
@@ -9456,10 +10487,10 @@ class ScalaTreeVisitor(
           Markers.EMPTY,
           JRightPadded.build(expr),
           null, // No type parameters for now
-          JLeftPadded.build(ident("_", Space.SINGLE_SPACE, typeFor(typed.span))),
-          typeFor(typed.span),
-          methodTypeFor(typed.span),
-          variableTypeFor(typed.span)
+          JLeftPadded.build(ident("_", Space.SINGLE_SPACE, typeAt(typed))),
+          typeAt(typed),
+          methodTypeAt(typed),
+          variableTypeAt(typed)
         )
       case _ =>
         // Type ascription: expr: Type
@@ -9471,9 +10502,9 @@ class ScalaTreeVisitor(
           val expr = visitTree(typed.expr) match {
             case e: Expression => e
             case j: J => new S.StatementExpression(Tree.randomId(), j)
-            case _ =>
+            case null =>
               cursor = savedCursor
-              return visitUnknown(typed)
+              throw unmappedException(typed)
           }
 
           // Find the colon between expression and type. Capture the space BEFORE the colon
@@ -9500,7 +10531,7 @@ class ScalaTreeVisitor(
           val typeTree = visitTypeTree(typed.tpt)
           if (typeTree == null) {
             cursor = savedCursor
-            return visitUnknown(typed)
+            throw unmappedException(typed)
           }
 
           updateCursor(typed.span.end)
@@ -9515,28 +10546,28 @@ class ScalaTreeVisitor(
             markers,
             expr,
             typeTree,
-            typeFor(typed.span)
+            typeAt(typed)
           )
         } catch {
           case _: Exception =>
             cursor = savedCursor
-            visitUnknown(typed)
+            throw unmappedException(typed)
         }
     }
   }
-  
+
   private def visitFunction(func: untpd.Function): J = {
-    
+
     // Check if this is a partially applied function or underscore placeholder lambda
     // In Scala, `add(5, _)` is parsed as Function(List(_$1), Apply(add, List(5, _$1)))
     // Also `_ * 2` is parsed as Function(List(_$1), InfixOp(_$1, *, 2))
     // We need to detect these patterns and handle them specially
-    
+
     // Get the parameter names generated by the compiler (like _$1, _$2, etc.)
     val syntheticParams = func.args.collect {
       case vd: Trees.ValDef[?] if vd.name.toString.startsWith("_$") => vd.name.toString
     }.toSet
-    
+
     if (syntheticParams.nonEmpty) {
       // Check if the source contains actual underscore placeholders.
       // `extractSource` advances `cursor` to the span end, which would clobber
@@ -9553,7 +10584,7 @@ class ScalaTreeVisitor(
         val funcStart = Math.max(0, func.span.start - offsetAdjustment)
         val bodyStart = Math.max(0, func.body.span.start - offsetAdjustment)
         bodyStart > funcStart && bodyStart <= source.length &&
-          source.substring(funcStart, bodyStart).contains("=>")
+          containsArrow(source.substring(funcStart, bodyStart), "=>")
       } else false
       val hasUnderscorePlaceholder = funcSource.contains("_") && !isExplicitUnderscoreLambda
 
@@ -9634,7 +10665,7 @@ class ScalaTreeVisitor(
         }
       }
     }
-    
+
     val prefix = extractPrefix(func.span)
 
     // Build lambda parameters
@@ -9645,11 +10676,11 @@ class ScalaTreeVisitor(
       false, // parenthesized - will be set based on syntax
       Collections.emptyList() // Will fill in the parameters
     )
-    
+
     // Visit lambda parameters
     val params = new util.ArrayList[JRightPadded[J]]()
     var hasParentheses = false
-    
+
     // Check if parameters are parenthesized by looking at the source.
     // `extractSource` advances cursor to the span end; save and restore so the
     // subsequent loop can extract prefixes from the right position.
@@ -9657,7 +10688,6 @@ class ScalaTreeVisitor(
     val funcSource = extractSource(func.span)
     cursor = savedCursorBeforeFunc
     hasParentheses = funcSource.trim.startsWith("(")
-    val arrowIndex = positionOfNextIn(funcSource, "=>", 0)
 
     // When parenthesized, advance cursor past `(` so the first parameter's
     // extractPrefix captures the whitespace between `(` and the first arg.
@@ -9676,13 +10706,14 @@ class ScalaTreeVisitor(
       if (funcEnd >= cursor && funcEnd <= source.length) cursor = funcEnd
     }
 
-    for (i <- func.args.indices) {
-      val param = func.args(i)
+    val effectiveArgs = stripTrailingCommaArtifact(func.args)
+    for (i <- effectiveArgs.indices) {
+      val param = effectiveArgs(i)
 
       // For parameters after the first, we need to handle the comma and space
       if (i > 0) {
         // Look for comma between previous and current parameter
-        val prevParam = func.args(i - 1)
+        val prevParam = effectiveArgs(i - 1)
         val prevEnd = prevParam.span.end - offsetAdjustment
         val currentStart = param.span.start - offsetAdjustment
 
@@ -9704,7 +10735,8 @@ class ScalaTreeVisitor(
 
       // Extract space after the parameter (before comma or closing paren)
       var afterSpace = Space.EMPTY
-      if (i < func.args.length - 1) {
+      var trailingCommaPrefix: Space = null
+      if (i < effectiveArgs.length - 1) {
         // Not the last parameter, space before comma
         val currentEnd = param.span.end - offsetAdjustment
         if (currentEnd >= cursor) {
@@ -9719,7 +10751,8 @@ class ScalaTreeVisitor(
           }
         }
       } else {
-        // Last parameter — when parenthesized, capture whitespace before `)`.
+        // Last parameter — when parenthesized, capture whitespace before `)`,
+        // handling a possible trailing comma.
         val paramEnd = param.span.end - offsetAdjustment
         if (paramEnd >= cursor) {
           cursor = paramEnd
@@ -9727,15 +10760,22 @@ class ScalaTreeVisitor(
         if (hasParentheses) {
           val closeParen = positionOfNext(")", cursor)
           if (closeParen >= cursor && closeParen < source.length) {
+            val between = source.substring(cursor, closeParen)
+            val commaIdx = positionOfNextIn(between, ",", 0)
+            if (commaIdx >= 0) {
+              trailingCommaPrefix = Space.format(between.substring(0, commaIdx))
+              cursor = cursor + commaIdx + 1
+            }
             afterSpace = ScalaSpace.format(source, cursor, closeParen)
             cursor = closeParen
           }
         }
       }
 
-      params.add(JRightPadded.build(paramTree).withAfter(afterSpace))
+      val paramMarkers = if (trailingCommaPrefix != null) Markers.EMPTY.add(TrailingComma.create(trailingCommaPrefix)) else Markers.EMPTY
+      params.add(new JRightPadded(paramTree, afterSpace, paramMarkers))
     }
-    
+
     // Update parameters with the actual params
     val updatedParams = new J.Lambda.Parameters(
       parameters.getId,
@@ -9744,11 +10784,15 @@ class ScalaTreeVisitor(
       hasParentheses,
       params
     )
-    
-    // Extract arrow and spacing (arrowIndex already computed above).
+
+    // Extract arrow and spacing, searching after the last parameter so that an arrow
+    // nested in a parameter type (e.g. `(g: Int => Int) => g(1)`) isn't mistaken for it.
     // Scala 3 context-function arrow `?=>` puts a `?` immediately before `=>`;
     // treat the `?` as part of the arrow so that whitespace before it is captured
     // as the arrow prefix.
+    val arrowSearchFrom = effectiveArgs.lastOption.filter(_.span.exists)
+      .map(a => Math.max(0, a.span.end - func.span.start)).filter(_ <= funcSource.length).getOrElse(0)
+    val (arrowIndex, arrowLen) = positionOfNextArrowIn(funcSource, "=>", arrowSearchFrom)
     var arrowPrefix = Space.EMPTY
     var isContextArrow = false
     if (arrowIndex >= 0) {
@@ -9764,8 +10808,7 @@ class ScalaTreeVisitor(
       if (spaceStart < arrowTokenStart - 1) {
         arrowPrefix = Space.format(funcSource.substring(spaceStart + 1, arrowTokenStart))
       }
-      // Move cursor to right after the arrow (past =>)
-      val arrowEndPos = func.span.start + arrowIndex + 2 - offsetAdjustment
+      val arrowEndPos = func.span.start + arrowIndex + arrowLen - offsetAdjustment
       cursor = arrowEndPos
     }
 
@@ -9774,7 +10817,7 @@ class ScalaTreeVisitor(
 
     val lambdaMarkers = if (isContextArrow) {
       Markers.build(Collections.singletonList(new ContextFunctionArrow(java.util.UUID.randomUUID())))
-    } else Markers.EMPTY
+    } else unicodeArrowMarkers(arrowLen == 1)
 
     new J.Lambda(
       Tree.randomId(),
@@ -9806,7 +10849,7 @@ class ScalaTreeVisitor(
       val elem = visitTree(tuple.trees(i)) match {
         case expr: Expression => expr
         case j: J => new S.StatementExpression(Tree.randomId(), j)
-        case _ => return visitUnknown(tuple)
+        case null => throw unmappedException(tuple)
       }
       val after = if (i < tuple.trees.size - 1) sourceBefore(",") else sourceBefore(")")
       elements.add(JRightPadded.build(elem).withAfter(after))

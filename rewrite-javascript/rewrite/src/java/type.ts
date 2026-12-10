@@ -21,6 +21,12 @@ export interface Type {
 
 export namespace Type {
     export const FUNCTION_TYPE_NAME = '𝑓';
+    export const OBJECT_TYPE_NAME = '{}';
+
+    /** Bits of a type's `flags`, the same as Java's `org.openrewrite.java.tree.Flag`. */
+    export const Flag = {
+        Static: 1 << 3,
+    }
 
     export const Kind = {
         Annotation: "org.openrewrite.java.tree.JavaType$Annotation",
@@ -107,6 +113,7 @@ export namespace Type {
 
     export interface Variable extends Type {
         readonly kind: typeof Kind.Variable;
+        flags: number;
         name: string;
         owner?: Type;
         type: Type;
@@ -136,7 +143,7 @@ export namespace Type {
         }
     }
 
-    export interface Array extends Type, FullyQualified {
+    export interface Array extends Type {
         readonly kind: typeof Kind.Array;
         elemType: Type;
         annotations: Type.Annotation[];
@@ -256,6 +263,10 @@ export namespace Type {
         return type?.kind === Type.Kind.Class && (type as Type.Class).fullyQualifiedName === FUNCTION_TYPE_NAME;
     }
 
+    export function isObjectType(type?: Type): type is Type.Class {
+        return type?.kind === Type.Kind.Class && (type as Type.Class).fullyQualifiedName === OBJECT_TYPE_NAME;
+    }
+
     export function isMethod(type?: Type): type is Type.Method {
         return type?.kind === Type.Kind.Method;
     }
@@ -285,7 +296,6 @@ export namespace Type {
             type.kind === Type.Kind.Class ||
             type.kind === Type.Kind.Annotation ||
             type.kind === Type.Kind.Parameterized ||
-            type.kind === Type.Kind.Array ||
             type.kind === Type.Kind.ShallowClass
         );
     }
@@ -309,6 +319,33 @@ export namespace Type {
             }
             throw new Error("Cannot get fully qualified name of type: " + JSON.stringify(javaType));
         }
+    }
+
+    /**
+     * Whether `matches` accepts the fully qualified name of `type` or, with `matchOverride`, of a
+     * class or interface it extends.
+     */
+    export function isOfTypeWithName(type: Type | undefined, matchOverride: boolean,
+                                     matches: (fullyQualifiedName: string) => boolean): boolean {
+        if (!isFullyQualified(type)) {
+            return false;
+        }
+        if (matches(FullyQualified.getFullyQualifiedName(type))) {
+            return true;
+        }
+        return matchOverride && isSubtypeWithName(type, matches, new Set());
+    }
+
+    // Heritage that cycles back to a type already walked adds no name, so the walk stops there.
+    function isSubtypeWithName(type: FullyQualified, matches: (fullyQualifiedName: string) => boolean,
+                               walked: Set<Type>): boolean {
+        const c = isParameterized(type) ? type.type : type;
+        if (!isClass(c) || walked.has(c)) {
+            return false;
+        }
+        walked.add(c);
+        return [c.supertype, ...(c.interfaces ?? [])].some(t => isFullyQualified(t) &&
+            (matches(FullyQualified.getFullyQualifiedName(t)) || isSubtypeWithName(t, matches, walked)));
     }
 
     // Track type variable names and parameterized types to prevent infinite recursion

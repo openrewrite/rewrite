@@ -30,7 +30,7 @@
 parser grammar XMLParser;
 
 // This grammar is generated for multiple targets (Java into rewrite-xml, C# into rewrite-csharp), so
-// it must not contain target-specific members. The htmlMode flag and isVoidElement(...) referenced by
+// it must not contain target-specific members. The htmlMode flag and isUnclosedVoidElement(...) referenced by
 // the void-element predicate below live in a hand-written superclass provided per target:
 //   - Java: org.openrewrite.xml.internal.grammar.XMLParserBase
 //   - C#:   OpenRewrite.Xml.Grammar.XMLParserBase (must be supplied when regenerating the C# sources)
@@ -41,7 +41,7 @@ document
     ;
 
 prolog
-    :   xmldecl? misc* jspdirective*
+    :   xmldecl? misc*
     ;
 
 xmldecl
@@ -49,7 +49,7 @@ xmldecl
     ;
 
 misc
-    :   (COMMENT | doctypedecl | processinginstruction | jspdeclaration | jspcomment)
+    :   (COMMENT | doctypedecl | processinginstruction | jsp)
     ;
 
 doctypedecl
@@ -74,19 +74,20 @@ externalid
     ;
 
 processinginstruction
-    :   SPECIAL_OPEN PI_TEXT+ SPECIAL_CLOSE
+    :   SPECIAL_OPEN PI_TEXT* SPECIAL_CLOSE
     ;
 
 content
-    :   (element | reference | processinginstruction | CDATA | COMMENT |
-         jspscriptlet | jspexpression | jspdeclaration | jspcomment | chardata) ;
+    :   (element | reference | processinginstruction | CDATA | COMMENT | jsp | chardata) ;
 
 element
     :   OPEN name=Name attribute*
         (   '/>'
         |   CLOSE
-            (   {isVoidElement($name.text)}? voidClose // HTML void element, e.g. <br> with no closing tag
-            |   content* OPEN '/' Name CLOSE
+            // Both alternatives match a void element's input, since end tag names are not checked here. A predicate
+            // on each lets prediction choose without a full-context pass, which would scan to the end of the document.
+            (   {isUnclosedVoidElement($name.text)}? voidClose // HTML void element, e.g. <br> with no closing tag
+            |   {!isUnclosedVoidElement($name.text)}? content* OPEN '/' Name CLOSE
             )
         )
     ;
@@ -94,6 +95,10 @@ element
 // Empty marker rule, present in the parse tree only when an HTML void element was matched.
 voidClose
     :
+    ;
+
+jsp
+    :   jspdirective | jspscriptlet | jspexpression | jspdeclaration | jspcomment
     ;
 
 jspdirective
@@ -120,7 +125,8 @@ reference
     :   (EntityRef | CharRef) ;
 
 attribute
-    :   Name '=' STRING ; // Our STRING is AttValue in spec
+    :   Name ('=' STRING)? ; // Our STRING is AttValue in spec. The value is optional only to admit HTML boolean
+                             // attributes like `<input disabled>`; XmlParserVisitor rejects its absence outside HTML.
 
 chardata
     :   (TEXT | QUESTION_MARK | SEA_WS) ;

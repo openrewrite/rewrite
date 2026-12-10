@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.xml.Assertions.html;
 import static org.openrewrite.xml.Assertions.xml;
 
 class ChangeTagAttributeTest implements RewriteTest {
@@ -169,5 +171,57 @@ class ChangeTagAttributeTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void htmlBooleanAttributeGetsAValue() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagAttribute("//input", "disabled", "disabled", null, null)),
+          html(
+            "<form><input disabled name=q></form>",
+            "<form><input disabled=\"disabled\" name=q></form>"
+          )
+        );
+    }
+
+    @Test
+    void htmlBooleanAttributeMatchesTrue() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagAttribute("//input", "disabled", "false", "true", null)),
+          html(
+            "<form><input disabled name=q></form>",
+            "<form><input disabled=\"false\" name=q></form>"
+          )
+        );
+    }
+
+    @Test
+    void htmlUnquotedValueStaysUnquotedWhenItCan() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagAttribute("//div", "class", "sidebar", null, null)),
+          html(
+            "<div class=main>text</div>",
+            "<div class=sidebar>text</div>"
+          )
+        );
+    }
+
+    @Test
+    void htmlUnquotedValueIsQuotedWhenItMustBe() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagAttribute("//div", "class", "main wide", null, null)),
+          html(
+            "<div class=main>text</div>",
+            "<div class=\"main wide\">text</div>"
+          )
+        );
+    }
+
+    @Test
+    void instanceName() {
+        assertThat(new ChangeTagAttribute("bean", "class", "new.Bean", "old.Bean", null).getInstanceName())
+          .isEqualTo("Change XML attribute `class` of `bean` from `old.Bean` to `new.Bean`");
+        assertThat(new ChangeTagAttribute("bean", "id", "myBean", null, null).getInstanceName())
+          .isEqualTo("Change XML attribute `id` of `bean` to `myBean`");
     }
 }

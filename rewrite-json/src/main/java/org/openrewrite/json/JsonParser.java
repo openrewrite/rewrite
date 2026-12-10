@@ -16,6 +16,7 @@
 package org.openrewrite.json;
 
 import org.antlr.v4.runtime.*;
+import org.antlr.v4.runtime.misc.Interval;
 import org.intellij.lang.annotations.Language;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
@@ -33,6 +34,7 @@ import org.openrewrite.tree.ParsingExecutionContextView;
 
 import java.nio.charset.Charset;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.stream.Stream;
 
 public class JsonParser implements Parser {
@@ -47,21 +49,35 @@ public class JsonParser implements Parser {
                 Charset charset = is.getCharset();
                 boolean charsetBomMarked = is.isCharsetBomMarked();
 
-                JSON5Lexer lexer = new JSON5Lexer(CharStreams.fromString(sourceStr));
+                CharStream chars = CharStreams.fromString(sourceStr);
+                JSON5Lexer lexer = new JSON5Lexer(chars);
                 lexer.removeErrorListeners();
-                lexer.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
+                ForwardingErrorListener errorListener = new ForwardingErrorListener(input.getPath(), ctx);
+                lexer.addErrorListener(errorListener);
 
                 JSON5Parser parser = new JSON5Parser(new CommonTokenStream(lexer));
                 parser.removeErrorListeners();
-                parser.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
+                parser.addErrorListener(errorListener);
 
-                Json.Document document = new JsonParserVisitor(
+                JSON5Parser.Json5Context tree = parser.json5();
+                // ANTLR error recovery yields trees with missing nodes or skipped tokens, which
+                // either break the visitor or produce an LST that does not print back to the input.
+                errorListener.throwIfSyntaxErrors();
+                boolean jsonLines = isJsonLines(input.getPath()) || tree.value().size() > 1;
+                if (jsonLines) {
+                    requireRecordsOnTheirOwnLines(input.getPath(), tree.value(), chars);
+                }
+
+                JsonParserVisitor visitor = new JsonParserVisitor(
                         input.getRelativePath(relativeTo),
                         input.getFileAttributes(),
                         sourceStr,
                         charset,
                         charsetBomMarked
-                ).visitJson5(parser.json5());
+                );
+                Json.Document document = jsonLines ?
+                        visitor.visitJsonLines(tree) :
+                        visitor.visitJson5(tree);
                 parsingListener.parsed(input, document);
                 return requirePrintEqualsInput(document, input, relativeTo, ctx);
             } catch (Throwable t) {
@@ -79,7 +95,30 @@ public class JsonParser implements Parser {
     @Override
     public boolean accept(Path path) {
         String fileName = path.getFileName().toString();
-        return fileName.endsWith(".json") || "Pipfile.lock".equals(fileName);
+        return fileName.endsWith(".json") || fileName.endsWith(".json5") || fileName.endsWith(".jsonc") ||
+               isJsonLines(path) || "Pipfile.lock".equals(fileName);
+    }
+
+    private static boolean isJsonLines(Path path) {
+        String fileName = path.getFileName().toString();
+        return fileName.endsWith(".jsonl") || fileName.endsWith(".ndjson") ||
+               fileName.endsWith(".jsonlines") || fileName.endsWith(".ldjson");
+    }
+
+    /**
+     * A line break inside a comment between two records counts, since the next record still starts on a new line.
+     */
+    private static void requireRecordsOnTheirOwnLines(Path sourcePath, List<JSON5Parser.ValueContext> values,
+                                                      CharStream chars) throws JsonParsingException {
+        for (int i = 1; i < values.size(); i++) {
+            Token start = values.get(i).getStart();
+            String between = chars.getText(Interval.of(values.get(i - 1).getStop().getStopIndex() + 1, start.getStartIndex() - 1));
+            if (between.indexOf('\n') < 0 && between.indexOf('\r') < 0) {
+                throw new JsonParsingException(sourcePath, String.format(
+                        "Syntax error in %s at line %d:%d a JSON Lines record has to start on a new line.",
+                        sourcePath, start.getLine(), start.getCharPositionInLine()), null);
+            }
+        }
     }
 
     @Override
@@ -90,6 +129,8 @@ public class JsonParser implements Parser {
     private static class ForwardingErrorListener extends BaseErrorListener {
         private final Path sourcePath;
         private final ExecutionContext ctx;
+        private @Nullable JsonParsingException firstError;
+        private int errorCount;
 
         private ForwardingErrorListener(Path sourcePath, ExecutionContext ctx) {
             this.sourcePath = sourcePath;
@@ -99,8 +140,26 @@ public class JsonParser implements Parser {
         @Override
         public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol,
                                 int line, int charPositionInLine, String msg, RecognitionException e) {
-            ctx.getOnError().accept(new JsonParsingException(sourcePath,
-                    String.format("Syntax error in %s at line %d:%d %s.", sourcePath, line, charPositionInLine, msg), e));
+            JsonParsingException ex = new JsonParsingException(sourcePath,
+                    String.format("Syntax error in %s at line %d:%d %s.", sourcePath, line, charPositionInLine, msg), e);
+            if (firstError == null) {
+                firstError = ex;
+            }
+            errorCount++;
+        }
+
+        /**
+         * Fails the parse with the first syntax error encountered. The error is reported once, through the
+         * resulting {@link ParseError}, and via {@code ctx.getOnError()} by the caller.
+         */
+        private void throwIfSyntaxErrors() throws JsonParsingException {
+            if (firstError != null) {
+                if (errorCount > 1) {
+                    throw new JsonParsingException(sourcePath, firstError.getMessage() +
+                                                               " (" + (errorCount - 1) + " more syntax error(s))", firstError.getCause());
+                }
+                throw firstError;
+            }
         }
     }
 

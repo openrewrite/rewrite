@@ -1,0 +1,10 @@
+(node:25846) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+ ERR_PNPM_NO_MATCHING_VERSION  No matching version found for p@>=2.2.2 <3.0.0-0
+
+This error happened while installing a direct dependency of /project
+
+The latest release of p is "3.0.0-alpha".
+
+If you need the full list of all 1 published versions run "$ pnpm view p versions".

@@ -18,8 +18,11 @@ package org.openrewrite.xml.format;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Tree;
 import org.openrewrite.xml.XmlIsoVisitor;
+import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Misc;
 import org.openrewrite.xml.tree.Xml;
+
+import java.util.List;
 
 public class LineBreaksVisitor<P> extends XmlIsoVisitor<P> {
     @Nullable
@@ -35,8 +38,23 @@ public class LineBreaksVisitor<P> extends XmlIsoVisitor<P> {
 
     @Override
     public Xml.Comment visitComment(Xml.Comment comment, P p) {
+        if (isTrailingComment(comment)) {
+            return super.visitComment(comment, p);
+        }
         return keepMaximumLines(minimumLines(super.visitComment(comment, p),
                 isFirstMisc(comment) ? 0 : 1), 2);
+    }
+
+    private boolean isTrailingComment(Xml.Comment comment) {
+        if (comment.getPrefix().contains("\n")) {
+            return false;
+        }
+        Object parent = getCursor().getParentTreeCursor().getValue();
+        if (!(parent instanceof Xml.Tag)) {
+            return false;
+        }
+        List<? extends Content> content = ((Xml.Tag) parent).getContent();
+        return content != null && !content.isEmpty() && content.get(0) != comment;
     }
 
     @Override
@@ -63,7 +81,8 @@ public class LineBreaksVisitor<P> extends XmlIsoVisitor<P> {
                 doc.getRoot().isScope(tag) &&
                         doc.getProlog().getXmlDecl() == null &&
                         doc.getProlog().getMisc().isEmpty() ? 0 : 1), 2);
-        if (t.getClosing() != null && !t.getChildren().isEmpty()) {
+        if (t.getClosing() != null && !t.getChildren().isEmpty() &&
+            !WhitespaceSensitiveContent.isWhitespaceSensitive(t, getCursor())) {
             t = t.withClosing(keepMaximumLines(minimumLines(t.getClosing(), 1), 2));
         }
         return t;
@@ -123,7 +142,7 @@ public class LineBreaksVisitor<P> extends XmlIsoVisitor<P> {
 
     @Override
     public @Nullable Xml visit(@Nullable Tree tree, P p) {
-        if (getCursor().getNearestMessage("stop") != null) {
+        if (getCursor().getNearestMessage("stop") != null || WhitespaceSensitiveContent.contains(tree, getCursor())) {
             return (Xml) tree;
         }
         return super.visit(tree, p);

@@ -24,9 +24,13 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 
+import java.util.regex.Pattern;
+
 @Value
 @EqualsAndHashCode(callSuper = false)
 public class ReplaceConstant extends Recipe {
+    private static final Pattern PACKAGE_QUALIFIER = Pattern.compile("^(?:[a-z_][\\w$]*\\.)+(?=[A-Z])");
+
     @Option(displayName = "Owning type of the constant",
             description = "The target type in which the constant to be replaced is defined.",
             example = "com.google.common.base.Charsets")
@@ -43,6 +47,18 @@ public class ReplaceConstant extends Recipe {
     String literalValue;
 
     String displayName = "Replace constant with literal value";
+
+    @Override
+    public String getInstanceName() {
+        if (owningType == null || constantName == null || literalValue == null) {
+            return getDisplayName();
+        }
+        return String.format("Replace `%s.%s` with `%s`", withoutPackage(owningType), constantName, literalValue);
+    }
+
+    private static String withoutPackage(String fullyQualifiedName) {
+        return PACKAGE_QUALIFIER.matcher(fullyQualifiedName).replaceFirst("").replace('$', '.');
+    }
 
     String description = "Replace a named constant with a literal value when you wish to remove the old constant. A `String` literal must include escaped quotes.";
 
@@ -75,11 +91,11 @@ public class ReplaceConstant extends Recipe {
             }
 
             private boolean isVariableDeclaration() {
-                Cursor maybeVariable = getCursor().dropParentUntil(is -> is instanceof J.VariableDeclarations || is instanceof J.CompilationUnit);
-                if (!(maybeVariable.getValue() instanceof J.VariableDeclarations)) {
+                J.VariableDeclarations declaration = getCursor().firstEnclosing(J.VariableDeclarations.class);
+                if (declaration == null) {
                     return false;
                 }
-                JavaType.Variable variableType = ((J.VariableDeclarations) maybeVariable.getValue()).getVariables().get(0).getVariableType();
+                JavaType.Variable variableType = declaration.getVariables().get(0).getVariableType();
                 if (variableType == null) {
                     return true;
                 }
@@ -89,7 +105,7 @@ public class ReplaceConstant extends Recipe {
                     return true;
                 }
 
-                return constantName.equals(((J.VariableDeclarations) maybeVariable.getValue()).getVariables().get(0).getSimpleName()) &&
+                return constantName.equals(declaration.getVariables().get(0).getSimpleName()) &&
                         owningType.equals(ownerFqn.getFullyQualifiedName());
             }
 

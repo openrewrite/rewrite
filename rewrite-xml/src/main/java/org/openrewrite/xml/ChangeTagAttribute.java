@@ -33,6 +33,13 @@ public class ChangeTagAttribute extends Recipe {
 
     String displayName = "Change XML attribute";
 
+    @Override
+    public String getInstanceNameSuffix() {
+        return oldValue == null ?
+                String.format("`%s` of `%s` to `%s`", attributeName, elementName, newValue) :
+                String.format("`%s` of `%s` from `%s` to `%s`", attributeName, elementName, oldValue, newValue);
+    }
+
     String description = "Alters XML attribute value on a specified element.";
 
     @Option(displayName = "Element name",
@@ -104,12 +111,7 @@ public class ChangeTagAttribute extends Recipe {
                     return attribute;
                 }
 
-                return attribute.withValue(
-                        new Xml.Attribute.Value(attribute.getId(),
-                                "",
-                                attribute.getMarkers(),
-                                attribute.getValue().getQuote(),
-                                changedValue));
+                return attribute.withValue(attribute.getValue().withValue(changedValue));
             }
         };
     }

@@ -1,0 +1,24 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      b:
+        specifier: file:./b
+        version: file:b
+
+packages:
+
+  b@file:b:
+    resolution: {directory: b, type: directory}
+
+snapshots:
+
+  b@file:b:
+    dependencies:
+      c: link:c2

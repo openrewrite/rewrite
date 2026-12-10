@@ -1,0 +1,69 @@
+lockfileVersion: '6.0'
+
+importers:
+
+  .: {}
+
+  a:
+    dependencies:
+      p:
+        specifier: 1.0.0
+        version: 1.0.0
+      q:
+        specifier: 1.0.0
+        version: 1.0.0
+      x:
+        specifier: 1.0.0
+        version: 1.0.0(p@1.0.0)(q@1.0.0)
+
+  b:
+    dependencies:
+      p:
+        specifier: 2.0.0
+        version: 2.0.0
+      x:
+        specifier: 1.0.0
+        version: 1.0.0(p@2.0.0)
+
+packages:
+
+  /p@1.0.0:
+    resolution: {integrity: sha512-8DB0IQJiMAITj0hOFL1XvdHvZ6GOGGKwyFuv7c81YJsr/0XRTAhOC8hfggjNHPzo2CUmzdF8KOjuZ4XX89vwsQ==}
+    dev: false
+
+  /p@2.0.0:
+    resolution: {integrity: sha512-G8xs73Nwsj00UzNt6M3nOsTZgPTn6N0lyIZSQ/moXA55ZthnUwJzOje2TDM04XVri9vaPuaL9dm+Z0HB2bLzhQ==}
+    dev: false
+
+  /q@1.0.0:
+    resolution: {integrity: sha512-RCoU51lGjoTERDNqxBtgxat/CKeacDZBg1u37DsluLRXuGCBZaa1JGlByLD5WYkZ9JlpiLzvNxrwPnj9iaPBvw==}
+    dev: false
+
+  /x@1.0.0(p@1.0.0)(q@1.0.0):
+    resolution: {integrity: sha512-+4HUAPvil1R+MVJzx9lrCxB7bEX9JXV1LU6LqsmM1D1whWJh81vSvLnRus4v3vcjum2BM36eK8XaYtahXsk0CA==}
+    peerDependencies:
+      p: '*'
+      q: '*'
+    peerDependenciesMeta:
+      q:
+        optional: true
+    dependencies:
+      p: 1.0.0
+      q: 1.0.0
+    dev: false
+
+  /x@1.0.0(p@2.0.0):
+    resolution: {integrity: sha512-+4HUAPvil1R+MVJzx9lrCxB7bEX9JXV1LU6LqsmM1D1whWJh81vSvLnRus4v3vcjum2BM36eK8XaYtahXsk0CA==}
+    peerDependencies:
+      p: '*'
+      q: '*'
+    peerDependenciesMeta:
+      q:
+        optional: true
+    dependencies:
+      p: 2.0.0
+    dev: false
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false

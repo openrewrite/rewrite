@@ -18,12 +18,27 @@ import {J, Type, Expression, Statement, isIdentifier} from '../java';
 import {JS, JSX} from './tree';
 import {Cursor, Tree} from "../tree";
 
+// ============================================================================
+// LST Tree Type Definitions
+// ============================================================================
+
+/**
+ * Union type representing all possible LST tree node types.
+ * All of these types have `markers` and `kind` properties and can appear as values in the LST tree.
+ * The `kind` property is always present on all LST nodes.
+ */
+export type JTree = J | J.Container<any> | J.LeftPadded<any> | J.RightPadded<any>;
+
+// ============================================================================
+// Comparator Visitor
+// ============================================================================
+
 /**
  * A visitor that compares two AST trees in lock step.
- * It takes another `J` instance as context and visits both trees simultaneously.
+ * It takes another LST tree node (JTree) as context and visits both trees simultaneously.
  * The visit operation is aborted when the nodes don't match.
  */
-export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
+export class JavaScriptComparatorVisitor extends JavaScriptVisitor<JTree> {
     /**
      * Flag indicating whether the trees match so far
      */
@@ -56,7 +71,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Checks if two nodes have the same kind.
-     * 
+     *
      * @param j The node being visited
      * @param other The other node to compare with
      * @returns true if the nodes have the same kind, false otherwise
@@ -85,27 +100,27 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
      * Can be overridden in subclasses to extract values from cursors and provide richer error messages.
      */
 
-    protected kindMismatch() {
-        const pattern = this.cursor?.value as any;
-        return this.abort(pattern, 'kind-mismatch');
+    protected kindMismatch<T extends JTree>(): T {
+        const pattern = this.cursor?.value as T;
+        return this.abort(pattern, 'kind-mismatch') as T;
     }
 
-    protected structuralMismatch(propertyName?: string) {
-        const pattern = this.cursor?.value as any;
-        return this.abort(pattern, 'structural-mismatch', propertyName);
+    protected structuralMismatch<T extends JTree>(propertyName?: string): T {
+        const pattern = this.cursor?.value as T;
+        return this.abort(pattern, 'structural-mismatch', propertyName) as T;
     }
 
-    protected arrayLengthMismatch(propertyName: string) {
-        const pattern = this.cursor?.value as any;
-        return this.abort(pattern, 'array-length-mismatch', propertyName);
+    protected arrayLengthMismatch<T extends JTree>(propertyName: string): T {
+        const pattern = this.cursor?.value as T;
+        return this.abort(pattern, 'array-length-mismatch', propertyName) as T;
     }
 
-    protected valueMismatch(propertyName?: string, expected?: any, actual?: any) {
-        const pattern = this.cursor?.value as any;
+    protected valueMismatch<T extends JTree>(propertyName?: string, expected?: any, actual?: any): T {
+        const pattern = this.cursor?.value as T;
         // If values not provided, try to extract from cursors (only if propertyName is available)
         const expectedVal = expected !== undefined ? expected : (propertyName ? (pattern as any)?.[propertyName] : pattern);
         const actualVal = actual !== undefined ? actual : (propertyName ? (this.targetCursor?.value as any)?.[propertyName] : this.targetCursor?.value);
-        return this.abort(pattern, 'value-mismatch', propertyName, expectedVal, actualVal);
+        return this.abort(pattern, 'value-mismatch', propertyName, expectedVal, actualVal) as T;
     }
 
     protected typeMismatch(propertyName?: string) {
@@ -275,12 +290,12 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
      * @param other The corresponding element from the second tree
      * @returns The visited element from the first tree
      */
-    protected async visitElement<T extends J>(j: T, other: T): Promise<T> {
+    protected async visitElement(j: J, other: J): Promise<J> {
         if (!this.match) return j;
 
         // Check if kinds match
         if (j.kind !== other.kind) {
-            return this.kindMismatch();
+            return this.kindMismatch<J>();
         }
 
         // Iterate over all properties
@@ -296,7 +311,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
             // Handle arrays - compare element by element
             if (Array.isArray(jValue)) {
                 if (!Array.isArray(otherValue) || jValue.length !== otherValue.length) {
-                    return this.arrayLengthMismatch(key);
+                    return this.arrayLengthMismatch<J>(key);
                 }
 
                 for (let i = 0; i < jValue.length; i++) {
@@ -341,12 +356,12 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
      * Pushes the wrapper onto the cursor stack so captures can access it.
      * Also updates targetCursor in parallel.
      */
-    public async visitRightPadded<T extends J | boolean>(right: J.RightPadded<T>, p: J): Promise<J.RightPadded<T>> {
+    public async visitRightPadded<T extends J | boolean>(right: J.RightPadded<T>, p: JTree): Promise<J.RightPadded<T>> {
         if (!this.match) return right;
 
         // Extract the other element if it's also a RightPadded
-        const isRightPadded = (p as any).kind === J.Kind.RightPadded;
-        const otherWrapper = isRightPadded ? (p as unknown) as J.RightPadded<T> : undefined;
+        const isRightPadded = p.kind === J.Kind.RightPadded;
+        const otherWrapper = isRightPadded ? p as J.RightPadded<T> : undefined;
         const otherElement = isRightPadded ? otherWrapper!.element : p;
 
         // Push wrappers onto both cursors, then compare only the elements, not markers or spacing
@@ -372,12 +387,12 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
      * Pushes the wrapper onto the cursor stack so captures can access it.
      * Also updates targetCursor in parallel.
      */
-    public async visitLeftPadded<T extends J | J.Space | number | string | boolean>(left: J.LeftPadded<T>, p: J): Promise<J.LeftPadded<T>> {
+    public async visitLeftPadded<T extends J | J.Space | number | string | boolean>(left: J.LeftPadded<T>, p: JTree): Promise<J.LeftPadded<T>> {
         if (!this.match) return left;
 
         // Extract the other element if it's also a LeftPadded
-        const isLeftPadded = (p as any).kind === J.Kind.LeftPadded;
-        const otherWrapper = isLeftPadded ? (p as unknown) as J.LeftPadded<T> : undefined;
+        const isLeftPadded = p.kind === J.Kind.LeftPadded;
+        const otherWrapper = isLeftPadded ? p as J.LeftPadded<T> : undefined;
         const otherElement = isLeftPadded ? otherWrapper!.element : p;
 
         // Push wrappers onto both cursors, then compare only the elements, not markers or spacing
@@ -403,25 +418,23 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
      * Pushes the wrapper onto the cursor stack so captures can access it.
      * Also updates targetCursor in parallel.
      */
-    public async visitContainer<T extends J>(container: J.Container<T>, p: J): Promise<J.Container<T>> {
+    public async visitContainer<T extends J>(container: J.Container<T>, p: JTree): Promise<J.Container<T>> {
         if (!this.match) return container;
 
         // Extract the other elements if it's also a Container
-        const isContainer = (p as any).kind === J.Kind.Container;
-        const otherContainer = isContainer ? (p as unknown) as J.Container<T> : undefined;
+        const isContainer = p.kind === J.Kind.Container;
+        const otherContainer = isContainer ? p as J.Container<T> : undefined;
         const otherElements: J.RightPadded<T>[] = isContainer ? otherContainer!.elements : (p as any);
 
-        // Compare elements array length
-        if (container.elements.length !== otherElements.length) {
-            return this.arrayLengthMismatch('elements');
-        }
-
-        // Push wrappers onto both cursors, then compare each element
+        // Push wrappers onto both cursors first, so that a count mismatch is reported on the container
         const savedCursor = this.cursor;
         const savedTargetCursor = this.targetCursor;
         this.cursor = new Cursor(container, this.cursor);
         this.targetCursor = otherContainer ? new Cursor(otherContainer, this.targetCursor) : this.targetCursor;
         try {
+            if (container.elements.length !== otherElements.length) {
+                return this.arrayLengthMismatch<J.Container<T>>('elements');
+            }
             for (let i = 0; i < container.elements.length; i++) {
                 await this.visitProperty(container.elements[i], otherElements[i]);
                 if (!this.match) return container;
@@ -436,7 +449,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitBinary method to compare binary expressions.
-     * 
+     *
      * @param binary The binary expression to visit
      * @param other The other binary expression to compare with
      * @returns The visited binary expression, or undefined if the visit was aborted
@@ -447,7 +460,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitIdentifier method to compare identifiers.
-     * 
+     *
      * @param identifier The identifier to visit
      * @param other The other identifier to compare with
      * @returns The visited identifier, or undefined if the visit was aborted
@@ -458,7 +471,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitLiteral method to compare literals.
-     * 
+     *
      * @param literal The literal to visit
      * @param other The other literal to compare with
      * @returns The visited literal, or undefined if the visit was aborted
@@ -469,7 +482,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitBlock method to compare blocks.
-     * 
+     *
      * @param block The block to visit
      * @param other The other block to compare with
      * @returns The visited block, or undefined if the visit was aborted
@@ -480,7 +493,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitJsCompilationUnit method to compare compilation units.
-     * 
+     *
      * @param compilationUnit The compilation unit to visit
      * @param other The other compilation unit to compare with
      * @returns The visited compilation unit, or undefined if the visit was aborted
@@ -491,7 +504,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitAlias method to compare aliases.
-     * 
+     *
      * @param alias The alias to visit
      * @param other The other alias to compare with
      * @returns The visited alias, or undefined if the visit was aborted
@@ -502,7 +515,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitArrowFunction method to compare arrow functions.
-     * 
+     *
      * @param arrowFunction The arrow function to visit
      * @param other The other arrow function to compare with
      * @returns The visited arrow function, or undefined if the visit was aborted
@@ -513,7 +526,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitAwait method to compare await expressions.
-     * 
+     *
      * @param await_ The await expression to visit
      * @param other The other await expression to compare with
      * @returns The visited await expression, or undefined if the visit was aborted
@@ -524,7 +537,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitJsxTag method to compare JSX tags.
-     * 
+     *
      * @param element The JSX tag to visit
      * @param other The other JSX tag to compare with
      * @returns The visited JSX tag, or undefined if the visit was aborted
@@ -535,7 +548,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitJsxAttribute method to compare JSX attributes.
-     * 
+     *
      * @param attribute The JSX attribute to visit
      * @param other The other JSX attribute to compare with
      * @returns The visited JSX attribute, or undefined if the visit was aborted
@@ -546,7 +559,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitJsxSpreadAttribute method to compare JSX spread attributes.
-     * 
+     *
      * @param spread The JSX spread attribute to visit
      * @param other The other JSX spread attribute to compare with
      * @returns The visited JSX spread attribute, or undefined if the visit was aborted
@@ -557,7 +570,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitJsxExpression method to compare JSX expressions.
-     * 
+     *
      * @param expr The JSX expression to visit
      * @param other The other JSX expression to compare with
      * @returns The visited JSX expression, or undefined if the visit was aborted
@@ -568,7 +581,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitJsxNamespacedName method to compare JSX namespaced names.
-     * 
+     *
      * @param ns The JSX namespaced name to visit
      * @param other The other JSX namespaced name to compare with
      * @returns The visited JSX namespaced name, or undefined if the visit was aborted
@@ -579,7 +592,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitConditionalType method to compare conditional types.
-     * 
+     *
      * @param conditionalType The conditional type to visit
      * @param other The other conditional type to compare with
      * @returns The visited conditional type, or undefined if the visit was aborted
@@ -590,7 +603,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitDelete method to compare delete expressions.
-     * 
+     *
      * @param delete_ The delete expression to visit
      * @param other The other delete expression to compare with
      * @returns The visited delete expression, or undefined if the visit was aborted
@@ -601,7 +614,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitExpressionStatement method to compare expression statements.
-     * 
+     *
      * @param expressionStatement The expression statement to visit
      * @param other The other expression statement to compare with
      * @returns The visited expression statement, or undefined if the visit was aborted
@@ -612,7 +625,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitExpressionWithTypeArguments method to compare expressions with type arguments.
-     * 
+     *
      * @param expressionWithTypeArguments The expression with type arguments to visit
      * @param other The other expression with type arguments to compare with
      * @returns The visited expression with type arguments, or undefined if the visit was aborted
@@ -634,7 +647,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitFunctionType method to compare function types.
-     * 
+     *
      * @param functionType The function type to visit
      * @param other The other function type to compare with
      * @returns The visited function type, or undefined if the visit was aborted
@@ -645,7 +658,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitInferType method to compare infer types.
-     * 
+     *
      * @param inferType The infer type to visit
      * @param other The other infer type to compare with
      * @returns The visited infer type, or undefined if the visit was aborted
@@ -656,7 +669,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitImportType method to compare import types.
-     * 
+     *
      * @param importType The import type to visit
      * @param other The other import type to compare with
      * @returns The visited import type, or undefined if the visit was aborted
@@ -667,7 +680,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitImportDeclaration method to compare import declarations.
-     * 
+     *
      * @param jsImport The import declaration to visit
      * @param other The other import declaration to compare with
      * @returns The visited import declaration, or undefined if the visit was aborted
@@ -678,7 +691,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitImportClause method to compare import clauses.
-     * 
+     *
      * @param importClause The import clause to visit
      * @param other The other import clause to compare with
      * @returns The visited import clause, or undefined if the visit was aborted
@@ -689,7 +702,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitNamedImports method to compare named imports.
-     * 
+     *
      * @param namedImports The named imports to visit
      * @param other The other named imports to compare with
      * @returns The visited named imports, or undefined if the visit was aborted
@@ -700,7 +713,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitImportSpecifier method to compare import specifiers.
-     * 
+     *
      * @param importSpecifier The import specifier to visit
      * @param other The other import specifier to compare with
      * @returns The visited import specifier, or undefined if the visit was aborted
@@ -711,7 +724,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitImportAttributes method to compare import attributes.
-     * 
+     *
      * @param importAttributes The import attributes to visit
      * @param other The other import attributes to compare with
      * @returns The visited import attributes, or undefined if the visit was aborted
@@ -722,7 +735,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitImportTypeAttributes method to compare import type attributes.
-     * 
+     *
      * @param importTypeAttributes The import type attributes to visit
      * @param other The other import type attributes to compare with
      * @returns The visited import type attributes, or undefined if the visit was aborted
@@ -733,7 +746,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitImportAttribute method to compare import attributes.
-     * 
+     *
      * @param importAttribute The import attribute to visit
      * @param other The other import attribute to compare with
      * @returns The visited import attribute, or undefined if the visit was aborted
@@ -744,7 +757,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitBinaryExtensions method to compare binary expressions.
-     * 
+     *
      * @param jsBinary The binary expression to visit
      * @param other The other binary expression to compare with
      * @returns The visited binary expression, or undefined if the visit was aborted
@@ -755,7 +768,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitLiteralType method to compare literal types.
-     * 
+     *
      * @param literalType The literal type to visit
      * @param other The other literal type to compare with
      * @returns The visited literal type, or undefined if the visit was aborted
@@ -766,7 +779,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitMappedType method to compare mapped types.
-     * 
+     *
      * @param mappedType The mapped type to visit
      * @param other The other mapped type to compare with
      * @returns The visited mapped type, or undefined if the visit was aborted
@@ -777,7 +790,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitKeysRemapping method to compare keys remapping.
-     * 
+     *
      * @param keysRemapping The keys remapping to visit
      * @param other The other keys remapping to compare with
      * @returns The visited keys remapping, or undefined if the visit was aborted
@@ -788,7 +801,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitMappedTypeParameter method to compare mapped type parameters.
-     * 
+     *
      * @param mappedTypeParameter The mapped type parameter to visit
      * @param other The other mapped type parameter to compare with
      * @returns The visited mapped type parameter, or undefined if the visit was aborted
@@ -799,7 +812,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitObjectBindingPattern method to compare object binding declarations.
-     * 
+     *
      * @param objectBindingPattern The object binding declarations to visit
      * @param other The other object binding declarations to compare with
      * @returns The visited object binding declarations, or undefined if the visit was aborted
@@ -810,7 +823,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitPropertyAssignment method to compare property assignments.
-     * 
+     *
      * @param propertyAssignment The property assignment to visit
      * @param other The other property assignment to compare with
      * @returns The visited property assignment, or undefined if the visit was aborted
@@ -821,7 +834,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitSatisfiesExpression method to compare satisfies expressions.
-     * 
+     *
      * @param satisfiesExpression The satisfies expression to visit
      * @param other The other satisfies expression to compare with
      * @returns The visited satisfies expression, or undefined if the visit was aborted
@@ -832,7 +845,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitScopedVariableDeclarations method to compare scoped variable declarations.
-     * 
+     *
      * @param scopedVariableDeclarations The scoped variable declarations to visit
      * @param other The other scoped variable declarations to compare with
      * @returns The visited scoped variable declarations, or undefined if the visit was aborted
@@ -876,7 +889,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTaggedTemplateExpression method to compare tagged template expressions.
-     * 
+     *
      * @param taggedTemplateExpression The tagged template expression to visit
      * @param other The other tagged template expression to compare with
      * @returns The visited tagged template expression, or undefined if the visit was aborted
@@ -887,7 +900,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTemplateExpression method to compare template expressions.
-     * 
+     *
      * @param templateExpression The template expression to visit
      * @param other The other template expression to compare with
      * @returns The visited template expression, or undefined if the visit was aborted
@@ -898,7 +911,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTemplateExpressionSpan method to compare template expression spans.
-     * 
+     *
      * @param span The template expression span to visit
      * @param other The other template expression span to compare with
      * @returns The visited template expression span, or undefined if the visit was aborted
@@ -909,7 +922,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTuple method to compare tuples.
-     * 
+     *
      * @param tuple The tuple to visit
      * @param other The other tuple to compare with
      * @returns The visited tuple, or undefined if the visit was aborted
@@ -920,7 +933,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTypeDeclaration method to compare type declarations.
-     * 
+     *
      * @param typeDeclaration The type declaration to visit
      * @param other The other type declaration to compare with
      * @returns The visited type declaration, or undefined if the visit was aborted
@@ -931,7 +944,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTypeOf method to compare typeof expressions.
-     * 
+     *
      * @param typeOf The typeof expression to visit
      * @param other The other typeof expression to compare with
      * @returns The visited typeof expression, or undefined if the visit was aborted
@@ -942,7 +955,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTypeTreeExpression method to compare type tree expressions.
-     * 
+     *
      * @param typeTreeExpression The type tree expression to visit
      * @param other The other type tree expression to compare with
      * @returns The visited type tree expression, or undefined if the visit was aborted
@@ -964,7 +977,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitAssignmentOperationExtensions method to compare assignment operations.
-     * 
+     *
      * @param assignmentOperation The assignment operation to visit
      * @param other The other assignment operation to compare with
      * @returns The visited assignment operation, or undefined if the visit was aborted
@@ -975,7 +988,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitIndexedAccessType method to compare indexed access types.
-     * 
+     *
      * @param indexedAccessType The indexed access type to visit
      * @param other The other indexed access type to compare with
      * @returns The visited indexed access type, or undefined if the visit was aborted
@@ -986,7 +999,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitIndexType method to compare index types.
-     * 
+     *
      * @param indexType The index type to visit
      * @param other The other index type to compare with
      * @returns The visited index type, or undefined if the visit was aborted
@@ -997,7 +1010,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTypeQuery method to compare type queries.
-     * 
+     *
      * @param typeQuery The type query to visit
      * @param other The other type query to compare with
      * @returns The visited type query, or undefined if the visit was aborted
@@ -1008,7 +1021,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTypeInfo method to compare type info.
-     * 
+     *
      * @param typeInfo The type info to visit
      * @param other The other type info to compare with
      * @returns The visited type info, or undefined if the visit was aborted
@@ -1019,7 +1032,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitComputedPropertyName method to compare computed property names.
-     * 
+     *
      * @param computedPropertyName The computed property name to visit
      * @param other The other computed property name to compare with
      * @returns The visited computed property name, or undefined if the visit was aborted
@@ -1030,7 +1043,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTypeOperator method to compare type operators.
-     * 
+     *
      * @param typeOperator The type operator to visit
      * @param other The other type operator to compare with
      * @returns The visited type operator, or undefined if the visit was aborted
@@ -1041,7 +1054,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTypePredicate method to compare type predicates.
-     * 
+     *
      * @param typePredicate The type predicate to visit
      * @param other The other type predicate to compare with
      * @returns The visited type predicate, or undefined if the visit was aborted
@@ -1052,7 +1065,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitUnion method to compare unions.
-     * 
+     *
      * @param union The union to visit
      * @param other The other union to compare with
      * @returns The visited union, or undefined if the visit was aborted
@@ -1063,7 +1076,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitIntersection method to compare intersections.
-     * 
+     *
      * @param intersection The intersection to visit
      * @param other The other intersection to compare with
      * @returns The visited intersection, or undefined if the visit was aborted
@@ -1074,7 +1087,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitAnnotatedType method to compare annotated types.
-     * 
+     *
      * @param annotatedType The annotated type to visit
      * @param other The other annotated type to compare with
      * @returns The visited annotated type, or undefined if the visit was aborted
@@ -1085,7 +1098,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitAnnotation method to compare annotations.
-     * 
+     *
      * @param annotation The annotation to visit
      * @param other The other annotation to compare with
      * @returns The visited annotation, or undefined if the visit was aborted
@@ -1096,7 +1109,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitArrayAccess method to compare array access expressions.
-     * 
+     *
      * @param arrayAccess The array access expression to visit
      * @param other The other array access expression to compare with
      * @returns The visited array access expression, or undefined if the visit was aborted
@@ -1107,7 +1120,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitArrayDimension method to compare array dimensions.
-     * 
+     *
      * @param arrayDimension The array dimension to visit
      * @param other The other array dimension to compare with
      * @returns The visited array dimension, or undefined if the visit was aborted
@@ -1118,7 +1131,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitArrayType method to compare array types.
-     * 
+     *
      * @param arrayType The array type to visit
      * @param other The other array type to compare with
      * @returns The visited array type, or undefined if the visit was aborted
@@ -1129,7 +1142,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitAssert method to compare assert statements.
-     * 
+     *
      * @param anAssert The assert statement to visit
      * @param other The other assert statement to compare with
      * @returns The visited assert statement, or undefined if the visit was aborted
@@ -1140,7 +1153,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitAssignment method to compare assignment expressions.
-     * 
+     *
      * @param assignment The assignment expression to visit
      * @param other The other assignment expression to compare with
      * @returns The visited assignment expression, or undefined if the visit was aborted
@@ -1151,7 +1164,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitAssignmentOperation method to compare assignment operation expressions.
-     * 
+     *
      * @param assignOp The assignment operation expression to visit
      * @param other The other assignment operation expression to compare with
      * @returns The visited assignment operation expression, or undefined if the visit was aborted
@@ -1162,7 +1175,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitBreak method to compare break statements.
-     * 
+     *
      * @param breakStatement The break statement to visit
      * @param other The other break statement to compare with
      * @returns The visited break statement, or undefined if the visit was aborted
@@ -1173,7 +1186,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitCase method to compare case statements.
-     * 
+     *
      * @param aCase The case statement to visit
      * @param other The other case statement to compare with
      * @returns The visited case statement, or undefined if the visit was aborted
@@ -1184,7 +1197,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitClassDeclaration method to compare class declarations.
-     * 
+     *
      * @param classDecl The class declaration to visit
      * @param other The other class declaration to compare with
      * @returns The visited class declaration, or undefined if the visit was aborted
@@ -1195,7 +1208,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitClassDeclarationKind method to compare class declaration kinds.
-     * 
+     *
      * @param kind The class declaration kind to visit
      * @param other The other class declaration kind to compare with
      * @returns The visited class declaration kind, or undefined if the visit was aborted
@@ -1206,7 +1219,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitCompilationUnit method to compare compilation units.
-     * 
+     *
      * @param compilationUnit The compilation unit to visit
      * @param other The other compilation unit to compare with
      * @returns The visited compilation unit, or undefined if the visit was aborted
@@ -1217,7 +1230,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitContinue method to compare continue statements.
-     * 
+     *
      * @param continueStatement The continue statement to visit
      * @param other The other continue statement to compare with
      * @returns The visited continue statement, or undefined if the visit was aborted
@@ -1228,7 +1241,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitControlParentheses method to compare control parentheses.
-     * 
+     *
      * @param controlParens The control parentheses to visit
      * @param other The other control parentheses to compare with
      * @returns The visited control parentheses, or undefined if the visit was aborted
@@ -1239,7 +1252,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitDeconstructionPattern method to compare deconstruction patterns.
-     * 
+     *
      * @param pattern The deconstruction pattern to visit
      * @param other The other deconstruction pattern to compare with
      * @returns The visited deconstruction pattern, or undefined if the visit was aborted
@@ -1250,7 +1263,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitDoWhileLoop method to compare do-while loops.
-     * 
+     *
      * @param doWhileLoop The do-while loop to visit
      * @param other The other do-while loop to compare with
      * @returns The visited do-while loop, or undefined if the visit was aborted
@@ -1261,7 +1274,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitEmpty method to compare empty statements.
-     * 
+     *
      * @param empty The empty statement to visit
      * @param other The other empty statement to compare with
      * @returns The visited empty statement, or undefined if the visit was aborted
@@ -1272,7 +1285,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitEnumValue method to compare enum values.
-     * 
+     *
      * @param enumValue The enum value to visit
      * @param other The other enum value to compare with
      * @returns The visited enum value, or undefined if the visit was aborted
@@ -1283,7 +1296,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitEnumValueSet method to compare enum value sets.
-     * 
+     *
      * @param enumValueSet The enum value set to visit
      * @param other The other enum value set to compare with
      * @returns The visited enum value set, or undefined if the visit was aborted
@@ -1294,7 +1307,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitErroneous method to compare erroneous nodes.
-     * 
+     *
      * @param erroneous The erroneous node to visit
      * @param other The other erroneous node to compare with
      * @returns The visited erroneous node, or undefined if the visit was aborted
@@ -1305,7 +1318,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitFieldAccess method to compare field access expressions.
-     * 
+     *
      * @param fieldAccess The field access expression to visit
      * @param other The other field access expression to compare with
      * @returns The visited field access expression, or undefined if the visit was aborted
@@ -1316,7 +1329,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitForEachLoop method to compare for-each loops.
-     * 
+     *
      * @param forEachLoop The for-each loop to visit
      * @param other The other for-each loop to compare with
      * @returns The visited for-each loop, or undefined if the visit was aborted
@@ -1327,7 +1340,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitForEachLoopControl method to compare for-each loop controls.
-     * 
+     *
      * @param control The for-each loop control to visit
      * @param other The other for-each loop control to compare with
      * @returns The visited for-each loop control, or undefined if the visit was aborted
@@ -1338,7 +1351,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitForLoop method to compare for loops.
-     * 
+     *
      * @param forLoop The for loop to visit
      * @param other The other for loop to compare with
      * @returns The visited for loop, or undefined if the visit was aborted
@@ -1349,7 +1362,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitForLoopControl method to compare for loop controls.
-     * 
+     *
      * @param control The for loop control to visit
      * @param other The other for loop control to compare with
      * @returns The visited for loop control, or undefined if the visit was aborted
@@ -1360,7 +1373,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitIf method to compare if statements.
-     * 
+     *
      * @param ifStatement The if statement to visit
      * @param other The other if statement to compare with
      * @returns The visited if statement, or undefined if the visit was aborted
@@ -1371,7 +1384,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitElse method to compare else statements.
-     * 
+     *
      * @param elseStatement The else statement to visit
      * @param other The other else statement to compare with
      * @returns The visited else statement, or undefined if the visit was aborted
@@ -1382,7 +1395,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitImport method to compare import statements.
-     * 
+     *
      * @param importStatement The import statement to visit
      * @param other The other import statement to compare with
      * @returns The visited import statement, or undefined if the visit was aborted
@@ -1393,7 +1406,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitInstanceOf method to compare instanceof expressions.
-     * 
+     *
      * @param instanceOf The instanceof expression to visit
      * @param other The other instanceof expression to compare with
      * @returns The visited instanceof expression, or undefined if the visit was aborted
@@ -1404,7 +1417,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitIntersectionType method to compare intersection types.
-     * 
+     *
      * @param intersectionType The intersection type to visit
      * @param other The other intersection type to compare with
      * @returns The visited intersection type, or undefined if the visit was aborted
@@ -1415,7 +1428,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitLabel method to compare label statements.
-     * 
+     *
      * @param label The label statement to visit
      * @param other The other label statement to compare with
      * @returns The visited label statement, or undefined if the visit was aborted
@@ -1426,7 +1439,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitLambda method to compare lambda expressions.
-     * 
+     *
      * @param lambda The lambda expression to visit
      * @param other The other lambda expression to compare with
      * @returns The visited lambda expression, or undefined if the visit was aborted
@@ -1437,7 +1450,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitLambdaParameters method to compare lambda parameters.
-     * 
+     *
      * @param parameters The lambda parameters to visit
      * @param other The other lambda parameters to compare with
      * @returns The visited lambda parameters, or undefined if the visit was aborted
@@ -1448,7 +1461,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitMemberReference method to compare member references.
-     * 
+     *
      * @param memberReference The member reference to visit
      * @param other The other member reference to compare with
      * @returns The visited member reference, or undefined if the visit was aborted
@@ -1459,7 +1472,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitMethodDeclaration method to compare method declarations.
-     * 
+     *
      * @param methodDeclaration The method declaration to visit
      * @param other The other method declaration to compare with
      * @returns The visited method declaration, or undefined if the visit was aborted
@@ -1470,7 +1483,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitMethodInvocation method to compare method invocations.
-     * 
+     *
      * @param methodInvocation The method invocation to visit
      * @param other The other method invocation to compare with
      * @returns The visited method invocation, or undefined if the visit was aborted
@@ -1481,7 +1494,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitModifier method to compare modifiers.
-     * 
+     *
      * @param modifier The modifier to visit
      * @param other The other modifier to compare with
      * @returns The visited modifier, or undefined if the visit was aborted
@@ -1492,7 +1505,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitMultiCatch method to compare multi-catch expressions.
-     * 
+     *
      * @param multiCatch The multi-catch expression to visit
      * @param other The other multi-catch expression to compare with
      * @returns The visited multi-catch expression, or undefined if the visit was aborted
@@ -1503,7 +1516,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitNewArray method to compare new array expressions.
-     * 
+     *
      * @param newArray The new array expression to visit
      * @param other The other new array expression to compare with
      * @returns The visited new array expression, or undefined if the visit was aborted
@@ -1514,7 +1527,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitNewClass method to compare new class expressions.
-     * 
+     *
      * @param newClass The new class expression to visit
      * @param other The other new class expression to compare with
      * @returns The visited new class expression, or undefined if the visit was aborted
@@ -1525,7 +1538,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitNullableType method to compare nullable types.
-     * 
+     *
      * @param nullableType The nullable type to visit
      * @param other The other nullable type to compare with
      * @returns The visited nullable type, or undefined if the visit was aborted
@@ -1536,7 +1549,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitPackage method to compare package declarations.
-     * 
+     *
      * @param packageDeclaration The package declaration to visit
      * @param other The other package declaration to compare with
      * @returns The visited package declaration, or undefined if the visit was aborted
@@ -1547,7 +1560,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitParameterizedType method to compare parameterized types.
-     * 
+     *
      * @param parameterizedType The parameterized type to visit
      * @param other The other parameterized type to compare with
      * @returns The visited parameterized type, or undefined if the visit was aborted
@@ -1558,7 +1571,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitParentheses method to compare parentheses expressions.
-     * 
+     *
      * @param parentheses The parentheses expression to visit
      * @param other The other parentheses expression to compare with
      * @returns The visited parentheses expression, or undefined if the visit was aborted
@@ -1569,7 +1582,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitParenthesizedTypeTree method to compare parenthesized type trees.
-     * 
+     *
      * @param parenthesizedTypeTree The parenthesized type tree to visit
      * @param other The other parenthesized type tree to compare with
      * @returns The visited parenthesized type tree, or undefined if the visit was aborted
@@ -1580,7 +1593,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitPrimitive method to compare primitive types.
-     * 
+     *
      * @param primitive The primitive type to visit
      * @param other The other primitive type to compare with
      * @returns The visited primitive type, or undefined if the visit was aborted
@@ -1591,7 +1604,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitReturn method to compare return statements.
-     * 
+     *
      * @param returnStatement The return statement to visit
      * @param other The other return statement to compare with
      * @returns The visited return statement, or undefined if the visit was aborted
@@ -1602,7 +1615,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitSwitch method to compare switch statements.
-     * 
+     *
      * @param switchStatement The switch statement to visit
      * @param other The other switch statement to compare with
      * @returns The visited switch statement, or undefined if the visit was aborted
@@ -1613,7 +1626,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitSwitchExpression method to compare switch expressions.
-     * 
+     *
      * @param switchExpression The switch expression to visit
      * @param other The other switch expression to compare with
      * @returns The visited switch expression, or undefined if the visit was aborted
@@ -1624,7 +1637,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitSynchronized method to compare synchronized statements.
-     * 
+     *
      * @param synchronizedStatement The synchronized statement to visit
      * @param other The other synchronized statement to compare with
      * @returns The visited synchronized statement, or undefined if the visit was aborted
@@ -1635,7 +1648,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTernary method to compare ternary expressions.
-     * 
+     *
      * @param ternary The ternary expression to visit
      * @param other The other ternary expression to compare with
      * @returns The visited ternary expression, or undefined if the visit was aborted
@@ -1646,7 +1659,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitThrow method to compare throw statements.
-     * 
+     *
      * @param throwStatement The throw statement to visit
      * @param other The other throw statement to compare with
      * @returns The visited throw statement, or undefined if the visit was aborted
@@ -1657,7 +1670,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTry method to compare try statements.
-     * 
+     *
      * @param tryStatement The try statement to visit
      * @param other The other try statement to compare with
      * @returns The visited try statement, or undefined if the visit was aborted
@@ -1668,7 +1681,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTryResource method to compare try resources.
-     * 
+     *
      * @param resource The try resource to visit
      * @param other The other try resource to compare with
      * @returns The visited try resource, or undefined if the visit was aborted
@@ -1679,7 +1692,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTryCatch method to compare try catch blocks.
-     * 
+     *
      * @param tryCatch The try catch block to visit
      * @param other The other try catch block to compare with
      * @returns The visited try catch block, or undefined if the visit was aborted
@@ -1690,7 +1703,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTypeCast method to compare type cast expressions.
-     * 
+     *
      * @param typeCast The type cast expression to visit
      * @param other The other type cast expression to compare with
      * @returns The visited type cast expression, or undefined if the visit was aborted
@@ -1701,7 +1714,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTypeParameter method to compare type parameters.
-     * 
+     *
      * @param typeParameter The type parameter to visit
      * @param other The other type parameter to compare with
      * @returns The visited type parameter, or undefined if the visit was aborted
@@ -1712,7 +1725,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTypeParameters method to compare type parameters.
-     * 
+     *
      * @param typeParameters The type parameters to visit
      * @param other The other type parameters to compare with
      * @returns The visited type parameters, or undefined if the visit was aborted
@@ -1723,7 +1736,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitUnary method to compare unary expressions.
-     * 
+     *
      * @param unary The unary expression to visit
      * @param other The other unary expression to compare with
      * @returns The visited unary expression, or undefined if the visit was aborted
@@ -1734,7 +1747,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitUnknown method to compare unknown nodes.
-     * 
+     *
      * @param unknown The unknown node to visit
      * @param other The other unknown node to compare with
      * @returns The visited unknown node, or undefined if the visit was aborted
@@ -1745,7 +1758,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitUnknownSource method to compare unknown sources.
-     * 
+     *
      * @param unknownSource The unknown source to visit
      * @param other The other unknown source to compare with
      * @returns The visited unknown source, or undefined if the visit was aborted
@@ -1756,7 +1769,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitVariableDeclarations method to compare variable declarations.
-     * 
+     *
      * @param variableDeclarations The variable declarations to visit
      * @param other The other variable declarations to compare with
      * @returns The visited variable declarations, or undefined if the visit was aborted
@@ -1767,7 +1780,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitVariable method to compare variable declarations.
-     * 
+     *
      * @param variable The variable declaration to visit
      * @param other The other variable declaration to compare with
      * @returns The visited variable declaration, or undefined if the visit was aborted
@@ -1778,7 +1791,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitWhileLoop method to compare while loops.
-     * 
+     *
      * @param whileLoop The while loop to visit
      * @param other The other while loop to compare with
      * @returns The visited while loop, or undefined if the visit was aborted
@@ -1789,7 +1802,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitWildcard method to compare wildcards.
-     * 
+     *
      * @param wildcard The wildcard to visit
      * @param other The other wildcard to compare with
      * @returns The visited wildcard, or undefined if the visit was aborted
@@ -1800,7 +1813,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitYield method to compare yield statements.
-     * 
+     *
      * @param yieldStatement The yield statement to visit
      * @param other The other yield statement to compare with
      * @returns The visited yield statement, or undefined if the visit was aborted
@@ -1811,7 +1824,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitVoid method to compare void expressions.
-     * 
+     *
      * @param void_ The void expression to visit
      * @param other The other void expression to compare with
      * @returns The visited void expression, or undefined if the visit was aborted
@@ -1822,7 +1835,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitWithStatement method to compare with statements.
-     * 
+     *
      * @param withStatement The with statement to visit
      * @param other The other with statement to compare with
      * @returns The visited with statement, or undefined if the visit was aborted
@@ -1833,7 +1846,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitIndexSignatureDeclaration method to compare index signature declarations.
-     * 
+     *
      * @param indexSignatureDeclaration The index signature declaration to visit
      * @param other The other index signature declaration to compare with
      * @returns The visited index signature declaration, or undefined if the visit was aborted
@@ -1844,7 +1857,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitForOfLoop method to compare for-of loops.
-     * 
+     *
      * @param forOfLoop The for-of loop to visit
      * @param other The other for-of loop to compare with
      * @returns The visited for-of loop, or undefined if the visit was aborted
@@ -1855,7 +1868,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitForInLoop method to compare for-in loops.
-     * 
+     *
      * @param forInLoop The for-in loop to visit
      * @param other The other for-in loop to compare with
      * @returns The visited for-in loop, or undefined if the visit was aborted
@@ -1866,7 +1879,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitNamespaceDeclaration method to compare namespace declarations.
-     * 
+     *
      * @param namespaceDeclaration The namespace declaration to visit
      * @param other The other namespace declaration to compare with
      * @returns The visited namespace declaration, or undefined if the visit was aborted
@@ -1877,7 +1890,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitTypeLiteral method to compare type literals.
-     * 
+     *
      * @param typeLiteral The type literal to visit
      * @param other The other type literal to compare with
      * @returns The visited type literal, or undefined if the visit was aborted
@@ -1888,7 +1901,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitBindingElement method to compare binding elements.
-     * 
+     *
      * @param bindingElement The binding element to visit
      * @param other The other binding element to compare with
      * @returns The visited binding element, or undefined if the visit was aborted
@@ -1899,7 +1912,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitArrayBindingPattern method to compare array binding patterns.
-     * 
+     *
      * @param arrayBindingPattern The array binding pattern to visit
      * @param other The other array binding pattern to compare with
      * @returns The visited array binding pattern, or undefined if the visit was aborted
@@ -1910,7 +1923,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitExportDeclaration method to compare export declarations.
-     * 
+     *
      * @param exportDeclaration The export declaration to visit
      * @param other The other export declaration to compare with
      * @returns The visited export declaration, or undefined if the visit was aborted
@@ -1921,7 +1934,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitExportAssignment method to compare export assignments.
-     * 
+     *
      * @param exportAssignment The export assignment to visit
      * @param other The other export assignment to compare with
      * @returns The visited export assignment, or undefined if the visit was aborted
@@ -1932,7 +1945,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitNamedExports method to compare named exports.
-     * 
+     *
      * @param namedExports The named exports to visit
      * @param other The other named exports to compare with
      * @returns The visited named exports, or undefined if the visit was aborted
@@ -1943,7 +1956,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitExportSpecifier method to compare export specifiers.
-     * 
+     *
      * @param exportSpecifier The export specifier to visit
      * @param other The other export specifier to compare with
      * @returns The visited export specifier, or undefined if the visit was aborted
@@ -1954,7 +1967,7 @@ export class JavaScriptComparatorVisitor extends JavaScriptVisitor<J> {
 
     /**
      * Overrides the visitComputedPropertyMethodDeclaration method to compare computed property method declarations.
-     * 
+     *
      * @param computedPropMethod The computed property method declaration to visit
      * @param other The other computed property method declaration to compare with
      * @returns The visited computed property method declaration, or undefined if the visit was aborted
@@ -2047,7 +2060,7 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
         if (!this.match) return arrowFunction;
 
         if (other.kind !== JS.Kind.ArrowFunction) {
-            return this.kindMismatch();
+            return this.kindMismatch<J>();
         }
 
         const otherArrow = other as JS.ArrowFunction;
@@ -2064,7 +2077,7 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
             // Handle arrays
             if (Array.isArray(jValue)) {
                 if (!Array.isArray(otherValue) || jValue.length !== otherValue.length) {
-                    return this.arrayLengthMismatch(key);
+                    return this.arrayLengthMismatch<J>(key);
                 }
                 for (let i = 0; i < jValue.length; i++) {
                     await this.visitProperty(jValue[i], otherValue[i]);
@@ -2080,7 +2093,7 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
         const params1 = arrowFunction.lambda.parameters.parameters;
         const params2 = otherArrow.lambda.parameters.parameters;
         if (params1.length !== params2.length) {
-            return this.arrayLengthMismatch('lambda.parameters.parameters');
+            return this.arrayLengthMismatch<J>('lambda.parameters.parameters');
         }
         for (let i = 0; i < params1.length; i++) {
             await this.visitProperty(params1[i], params2[i]);
@@ -2118,7 +2131,7 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
         if (!this.match) return parameters;
 
         if (other.kind !== J.Kind.LambdaParameters) {
-            return this.kindMismatch();
+            return this.kindMismatch<J>();
         }
 
         const otherParams = other as J.Lambda.Parameters;
@@ -2135,7 +2148,7 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
             // Handle arrays
             if (Array.isArray(jValue)) {
                 if (!Array.isArray(otherValue) || jValue.length !== otherValue.length) {
-                    return this.arrayLengthMismatch(key);
+                    return this.arrayLengthMismatch<J>(key);
                 }
                 for (let i = 0; i < jValue.length; i++) {
                     await this.visitProperty(jValue[i], otherValue[i]);
@@ -2162,7 +2175,7 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
         if (!this.match) return propertyAssignment;
 
         if (other.kind !== JS.Kind.PropertyAssignment) {
-            return this.kindMismatch();
+            return this.kindMismatch<J>();
         }
 
         const otherProp = other as JS.PropertyAssignment;
@@ -2195,7 +2208,7 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
             return propertyAssignment;
         } else {
             // Not equivalent (e.g., { x: y })
-            return this.structuralMismatch('initializer');
+            return this.structuralMismatch<J>('initializer');
         }
     }
 
@@ -2347,14 +2360,19 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
         return true;
     }
 
+    /** Whether a call declared on `declaringType` matches a call of the same name declared on any type. */
+    protected declaresAnyCallee(_declaringType: Type.FullyQualified): boolean {
+        return false;
+    }
+
     /**
      * Override method invocation comparison to include type attribution checking.
-     * When types match semantically, we allow matching even if one has a receiver
-     * and the other doesn't (e.g., `isDate(x)` vs `util.isDate(x)`).
+     * When types match semantically, a call without a receiver matches one with
+     * (e.g., `isDate(x)` vs `util.isDate(x)`).
      */
     override async visitMethodInvocation(method: J.MethodInvocation, other: J): Promise<J | undefined> {
         if (other.kind !== J.Kind.MethodInvocation) {
-            return this.kindMismatch();
+            return this.kindMismatch<J>();
         }
 
         const otherMethod = other as J.MethodInvocation;
@@ -2372,33 +2390,15 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
         // Check if we can skip name checking based on type attribution
         // We can only skip the name check if both have method types AND they represent the SAME method
         // (not just type-compatible methods, but the actual same function with same FQN)
-        let canSkipNameCheck = false;
-        if (method.methodType && otherMethod.methodType) {
-            // Check if both method types have fully qualified declaring types with the same FQN
-            // This indicates they're the same method from the same module (possibly aliased)
-            const methodDeclaringType = method.methodType.declaringType;
-            const otherDeclaringType = otherMethod.methodType.declaringType;
-
-            if (methodDeclaringType && otherDeclaringType &&
-                Type.isFullyQualified(methodDeclaringType) && Type.isFullyQualified(otherDeclaringType)) {
-
-                const methodFQN = Type.FullyQualified.getFullyQualifiedName(methodDeclaringType as Type.FullyQualified);
-                const otherFQN = Type.FullyQualified.getFullyQualifiedName(otherDeclaringType as Type.FullyQualified);
-
-                // Same module/class AND same method name in the type = same method (can be aliased)
-                if (methodFQN === otherFQN && method.methodType.name === otherMethod.methodType.name) {
-                    canSkipNameCheck = true;
-                }
-                // If FQNs or method names don't match, we can't skip name check - fall through to name checking
-            }
-            // If one or both don't have fully qualified types, we can't safely skip name checking
-            // Fall through to normal name comparison below
-        }
+        // Same module/class AND same method name in the type = same method (can be aliased)
+        const canSkipNameCheck = !!method.methodType && !!otherMethod.methodType &&
+            method.methodType.name === otherMethod.methodType.name &&
+            this.sameFullyQualifiedName(method.methodType.declaringType, otherMethod.methodType.declaringType);
 
         // Check names unless we determined we can skip based on type FQN matching
         if (!canSkipNameCheck) {
             if (method.name.simpleName !== otherMethod.name.simpleName) {
-                return this.valueMismatch('name.simpleName', method.name.simpleName, otherMethod.name.simpleName);
+                return this.valueMismatch<J>('name.simpleName', method.name.simpleName, otherMethod.name.simpleName);
             }
 
             // In strict mode, check type attribution requirements
@@ -2410,37 +2410,28 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
                 }
             }
 
-            // If neither has type, use structural comparison
-            if (!method.methodType && !otherMethod.methodType) {
-                return super.visitMethodInvocation(method, other);
-            }
-
             // If both have types with FQ declaring types, verify they're compatible
             // (This prevents matching completely different methods like util.isArray vs util.isBoolean)
             if (method.methodType && otherMethod.methodType) {
                 const methodDeclaringType = method.methodType.declaringType;
                 const otherDeclaringType = otherMethod.methodType.declaringType;
 
-                if (methodDeclaringType && otherDeclaringType &&
-                    Type.isFullyQualified(methodDeclaringType) && Type.isFullyQualified(otherDeclaringType)) {
-
-                    const methodFQN = Type.FullyQualified.getFullyQualifiedName(methodDeclaringType as Type.FullyQualified);
-                    const otherFQN = Type.FullyQualified.getFullyQualifiedName(otherDeclaringType as Type.FullyQualified);
-
-                    // Different declaring types = different methods, even with same name
-                    if (methodFQN !== otherFQN) {
-                        return this.valueMismatch('methodType.declaringType');
-                    }
+                // Different declaring types = different methods, even with same name
+                if (Type.isFullyQualified(methodDeclaringType) && Type.isFullyQualified(otherDeclaringType) &&
+                    !this.sameFullyQualifiedName(methodDeclaringType, otherDeclaringType) &&
+                    !this.declaresAnyCallee(methodDeclaringType)) {
+                    return this.valueMismatch<J>('methodType.declaringType');
                 }
             }
         }
 
-        // When types match (canSkipNameCheck = true), we can skip select comparison entirely.
-        // This allows matching forwardRef() vs React.forwardRef() where types indicate same method.
-        if (!canSkipNameCheck) {
-            // Types didn't provide a match - must compare receivers structurally
+        // A static call is one function however its receiver is spelled, or whether it is spelled at all.
+        // Otherwise a written-out receiver still has to match, as `globalThis.Object.assign` is not `Object.assign`.
+        const staticCall = canSkipNameCheck &&
+            !!(method.methodType!.flags & otherMethod.methodType!.flags & Type.Flag.Static);
+        if (!canSkipNameCheck || method.select && !staticCall) {
             if ((method.select === undefined) !== (otherMethod.select === undefined)) {
-                return this.structuralMismatch('select');
+                return this.structuralMismatch<J>('select');
             }
 
             if (method.select && otherMethod.select) {
@@ -2448,14 +2439,13 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
                 if (!this.match) return method;
             }
         }
-        // else: types matched, skip select comparison (allows namespace vs named imports)
 
-        // Compare type parameters
-        if ((method.typeParameters === undefined) !== (otherMethod.typeParameters === undefined)) {
-            return this.structuralMismatch('typeParameters');
-        }
+        // A pattern that spells out no type arguments says nothing about them, as with parentheses
+        if (method.typeParameters) {
+            if (!otherMethod.typeParameters) {
+                return this.structuralMismatch<J>('typeParameters');
+            }
 
-        if (method.typeParameters && otherMethod.typeParameters) {
             await this.visitContainerProperty('typeParameters', method.typeParameters, otherMethod.typeParameters);
             if (!this.match) return method;
         }
@@ -2476,9 +2466,37 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
     }
 
     /**
+     * A call whose callee is not a plain identifier, such as `getFn()(x)`, `arr[0](x)` or `fn?.(x)`.
+     * Type arguments constrain it under the same rule as `visitMethodInvocation`.
+     */
+    override async visitFunctionCall(functionCall: JS.FunctionCall, other: J): Promise<J | undefined> {
+        if (other.kind !== JS.Kind.FunctionCall) {
+            return this.kindMismatch();
+        }
+
+        const otherFunctionCall = other as JS.FunctionCall;
+        if (functionCall.typeParameters) {
+            if (!otherFunctionCall.typeParameters) {
+                return this.structuralMismatch('typeParameters');
+            }
+
+            await this.visitContainerProperty('typeParameters', functionCall.typeParameters, otherFunctionCall.typeParameters);
+            if (!this.match) return functionCall;
+        }
+
+        // Type arguments are settled, so they come off both sides and the rest compares property by property
+        const patternCall: JS.FunctionCall = {...functionCall, typeParameters: undefined};
+        const targetCall: JS.FunctionCall = {...otherFunctionCall, typeParameters: undefined};
+        await super.visitFunctionCall(patternCall, targetCall);
+        return functionCall;
+    }
+
+    /**
      * Override identifier comparison to include:
      * 1. Type checking for field access
      * 2. Semantic equivalence between `undefined` identifier and void expressions
+     * 3. Names that differ but denote one declaration, as an import alias and its export do
+     * 4. An import read through its module, as `os.EOL` is for `EOL`
      */
     override async visitIdentifier(identifier: J.Identifier, other: J): Promise<J | undefined> {
         // Check if this identifier is "undefined" and the other is a void expression
@@ -2487,20 +2505,24 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
             return identifier;
         }
 
+        if (other.kind === J.Kind.FieldAccess && this.readsImport(other as J.FieldAccess, identifier)) {
+            return identifier;
+        }
+
         if (other.kind !== J.Kind.Identifier) {
-            return this.kindMismatch();
+            return this.kindMismatch<J>();
         }
 
         const otherIdentifier = other as J.Identifier;
 
-        // Check name matches
         if (identifier.simpleName !== otherIdentifier.simpleName) {
-            return this.valueMismatch('simpleName');
+            return this.denoteOneDeclaration(identifier, otherIdentifier) ? identifier : this.valueMismatch<J>('simpleName');
         }
 
         // For identifiers with field types, check type attribution
         if (identifier.fieldType && otherIdentifier.fieldType) {
-            if (!this.isOfType(identifier.fieldType, otherIdentifier.fieldType)) {
+            if (!this.isOfType(identifier.fieldType, otherIdentifier.fieldType) ||
+                !this.lenientTypeMatching && !this.sameOwner(identifier, otherIdentifier)) {
                 return this.typeMismatch('fieldType');
             }
         } else if (identifier.fieldType || otherIdentifier.fieldType) {
@@ -2514,12 +2536,69 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
         return super.visitIdentifier(identifier, other);
     }
 
+    /** The counterpart of `visitIdentifier`'s case for an import read through its module. */
+    override async visitFieldAccess(fieldAccess: J.FieldAccess, other: J): Promise<J | undefined> {
+        if (other.kind === J.Kind.Identifier && this.readsImport(fieldAccess, other as J.Identifier)) {
+            return fieldAccess;
+        }
+        return super.visitFieldAccess(fieldAccess, other);
+    }
+
+    /** Whether `fieldAccess` reads through its module what `identifier` imports by name, as `os.EOL` does for `EOL`. */
+    private readsImport(fieldAccess: J.FieldAccess, identifier: J.Identifier): boolean {
+        return this.sameVariable(identifier.fieldType, fieldAccess.name.element.fieldType);
+    }
+
+    /**
+     * Whether two variables of one spelling have one owner, which is a module for an import and nothing for a
+     * variable the file declares. Only a reference is asked. A member's owner is whichever class in a
+     * hierarchy declares it, and it is named where it is read from a receiver or declared.
+     */
+    private sameOwner(identifier: J.Identifier, other: J.Identifier): boolean {
+        const parent = this.cursor.parentTree()?.value;
+        if (parent?.kind === J.Kind.FieldAccess && (parent as J.FieldAccess).name.element === identifier ||
+            parent?.kind === J.Kind.NamedVariable && (parent as J.VariableDeclarations.NamedVariable).name === identifier) {
+            return true;
+        }
+        const owner = identifier.fieldType?.owner;
+        const otherOwner = other.fieldType?.owner;
+        return Type.isFullyQualified(owner) || Type.isFullyQualified(otherOwner) ?
+            this.sameFullyQualifiedName(owner, otherOwner) : true;
+    }
+
+    /** An import alias and its export denote one declaration, where a variable holding the same value does not. */
+    private denoteOneDeclaration(identifier: J.Identifier, other: J.Identifier): boolean {
+        if (identifier.fieldType || other.fieldType) {
+            return this.sameVariable(identifier.fieldType, other.fieldType);
+        }
+        // Only a nominal type names a declaration. The function and object type shells are shared,
+        // and a parameterized type is named after its base alone.
+        return identifier.type?.kind === Type.Kind.Class && other.type?.kind === Type.Kind.Class &&
+            !Type.isFunctionType(identifier.type) && !Type.isObjectType(identifier.type) &&
+            this.sameFullyQualifiedName(identifier.type, other.type);
+    }
+
+    private sameVariable(variable?: Type.Variable, other?: Type.Variable): boolean {
+        // An unresolved import has the placeholder name `unknown`, which identifies nothing
+        return !!variable && !!other && variable.name === other.name && variable.name !== 'unknown' &&
+            this.sameFullyQualifiedName(variable.owner, other.owner);
+    }
+
+    private sameFullyQualifiedName(type?: Type, other?: Type): boolean {
+        return Type.isFullyQualified(type) && Type.isFullyQualified(other) &&
+            Type.FullyQualified.getFullyQualifiedName(type) === Type.FullyQualified.getFullyQualifiedName(other);
+    }
+
     /**
      * Override variable declarations comparison to handle lenient type matching.
      * When lenientTypeMatching is true, patterns without typeExpression can match
      * code with typeExpression.
      */
     override async visitVariableDeclarations(variableDeclarations: J.VariableDeclarations, other: J): Promise<J | undefined> {
+        if (other.kind !== J.Kind.VariableDeclarations) {
+            return this.kindMismatch();
+        }
+
         const otherVariableDeclarations = other as J.VariableDeclarations;
 
         // Visit leading annotations
@@ -2545,7 +2624,7 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
         // Compare typeExpression - lenient matching allows one to be undefined
         if ((variableDeclarations.typeExpression === undefined) !== (otherVariableDeclarations.typeExpression === undefined)) {
             if (!this.lenientTypeMatching) {
-                return this.structuralMismatch('typeExpression');
+                return this.structuralMismatch<J>('typeExpression');
             }
             // In lenient mode, skip type comparison and continue
         } else if (variableDeclarations.typeExpression && otherVariableDeclarations.typeExpression) {
@@ -2556,7 +2635,7 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
 
         // Compare varargs
         if ((variableDeclarations.varargs === undefined) !== (otherVariableDeclarations.varargs === undefined)) {
-            return this.structuralMismatch('varargs');
+            return this.structuralMismatch<J>('varargs');
         }
 
         // Compare variables
@@ -2578,6 +2657,10 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
      * code with returnTypeExpression.
      */
     override async visitMethodDeclaration(methodDeclaration: J.MethodDeclaration, other: J): Promise<J | undefined> {
+        if (other.kind !== J.Kind.MethodDeclaration) {
+            return this.kindMismatch();
+        }
+
         const otherMethodDeclaration = other as J.MethodDeclaration;
 
         // Visit leading annotations
@@ -2600,9 +2683,19 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
         );
         if (!this.match) return methodDeclaration;
 
+        // Visit name annotations
+        await this.visitArrayProperty(
+            methodDeclaration,
+            'nameAnnotations',
+            methodDeclaration.nameAnnotations,
+            otherMethodDeclaration.nameAnnotations,
+            async (ann1, ann2) => { await this.visit(ann1, ann2); }
+        );
+        if (!this.match) return methodDeclaration;
+
         // Visit type parameters if present
         if (!!methodDeclaration.typeParameters !== !!otherMethodDeclaration.typeParameters) {
-            return this.structuralMismatch('typeParameters');
+            return this.structuralMismatch<J>('typeParameters');
         }
 
         if (methodDeclaration.typeParameters && otherMethodDeclaration.typeParameters) {
@@ -2627,22 +2720,22 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
         if (!this.match) return methodDeclaration;
 
         // Compare parameters
-        await this.visitContainer(methodDeclaration.parameters, otherMethodDeclaration.parameters as any);
+        await this.visitContainerProperty('parameters', methodDeclaration.parameters, otherMethodDeclaration.parameters);
         if (!this.match) return methodDeclaration;
 
         // Visit throws if present
         if (!!methodDeclaration.throws !== !!otherMethodDeclaration.throws) {
-            return this.structuralMismatch('throws');
+            return this.structuralMismatch<J>('throws');
         }
 
         if (methodDeclaration.throws && otherMethodDeclaration.throws) {
-            await this.visitContainer(methodDeclaration.throws, otherMethodDeclaration.throws as any);
+            await this.visitContainerProperty('throws', methodDeclaration.throws, otherMethodDeclaration.throws);
             if (!this.match) return methodDeclaration;
         }
 
         // Visit body if present
         if (!!methodDeclaration.body !== !!otherMethodDeclaration.body) {
-            return this.structuralMismatch('body');
+            return this.structuralMismatch<J>('body');
         }
 
         if (methodDeclaration.body && otherMethodDeclaration.body) {
@@ -2707,4 +2800,73 @@ export class JavaScriptSemanticComparatorVisitor extends JavaScriptComparatorVis
 
         return literal;
     }
+}
+
+/**
+ * Whether two trees are the same code. Whitespace, comments, optional semicolons and trailing
+ * commas, quote style (`'a'` and `"a"`), number spelling (`255` and `0xFF`) and type attribution
+ * do not count. Markers count only where they are syntax that changes meaning, such as `?.`, a non-null
+ * `!`, `function*` and `yield*`, so a marker a recipe attaches does not make trees differ.
+ */
+export async function isEqual(a: J, b: J): Promise<boolean> {
+    return new CodeComparator().compare(a, b);
+}
+
+class CodeComparator extends JavaScriptComparatorVisitor {
+    private readonly meaningfulMarkers: ReadonlySet<string> = new Set([
+        JS.Markers.Optional, JS.Markers.NonNullAssertion, JS.Markers.Generator, JS.Markers.DelegatedYield
+    ]);
+
+    override async visit<R extends J>(j: Tree, p: J, parent?: Cursor): Promise<R | undefined> {
+        if (this.match && this.meaningOf(j as J) !== this.meaningOf(p)) {
+            return this.structuralMismatch('markers') as R;
+        }
+        return super.visit(j, p, parent);
+    }
+
+    protected override async visitProperty(j: any, other: any, propertyName?: string): Promise<any> {
+        if (Type.isType(j) || Type.isType(other)) {
+            return j;
+        }
+        return super.visitProperty(j, other, propertyName);
+    }
+
+    override async visitLiteral(literal: J.Literal, other: J): Promise<J | undefined> {
+        if (!this.match) return literal;
+        const otherLiteral = other as J.Literal;
+        if (denotation(literal) !== denotation(otherLiteral)) {
+            return this.valueMismatch('value', literal.value, otherLiteral.value);
+        }
+        return literal;
+    }
+
+    private meaningOf(tree: J): string {
+        if (!tree.markers?.markers.length) {
+            return '';
+        }
+        return tree.markers.markers
+            .map(marker => marker.kind)
+            .filter(kind => this.meaningfulMarkers.has(kind))
+            .sort()
+            .join(',');
+    }
+}
+
+/**
+ * What a literal stands for, as a comparable key. A regex holds its source text as its value, so it
+ * is told apart from a string by its slashes. A string with a `\uXXXX` surrogate escape holds no
+ * decoded value, so its text between the quotes and its escapes stand in for one.
+ */
+function denotation(literal: J.Literal): string {
+    const source = literal.valueSource ?? '';
+    const primitive = literal.type?.keyword;
+    if (source.startsWith('/')) {
+        return JSON.stringify(['regex', source]);
+    }
+    if (literal.unicodeEscapes) {
+        const quoted = source.startsWith("'") || source.startsWith('"');
+        return JSON.stringify([primitive, quoted ? source.slice(1, -1) : source, literal.unicodeEscapes]);
+    }
+    const value = typeof literal.value === 'bigint' ? literal.value.toString() : literal.value;
+    return JSON.stringify([primitive, value]);
 }

@@ -15,26 +15,39 @@
  */
 package org.openrewrite.maven;
 
+import okhttp3.OkHttpClient;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.QueueDispatcher;
+import okhttp3.tls.HandshakeCertificates;
+import okhttp3.tls.HeldCertificate;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.*;
 import org.openrewrite.marker.Markup;
 import org.openrewrite.maven.cache.InMemoryMavenPomCache;
+import org.openrewrite.maven.http.OkHttpSender;
 import org.openrewrite.maven.internal.MavenParsingException;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.MavenRepository;
+import org.openrewrite.maven.tree.MavenRepositoryMirror;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.Scope;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
+import org.openrewrite.xml.XmlIsoVisitor;
 import org.openrewrite.xml.tree.Xml;
 
+import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.openrewrite.maven.Assertions.pomXml;
@@ -59,9 +72,7 @@ class MavenDependencyFailuresTest implements RewriteTest {
                 MavenRepository.builder().id("central").uri("https://repo1.maven.org/maven2").knownToExist(true).build(),
                 MavenRepository.builder().id("jenkins").uri("https://repo.jenkins-ci.org/public").knownToExist(true).build()
               )))
-            .recipeExecutionContext(new InMemoryExecutionContext())
-            .cycles(1)
-            .expectedCyclesThatMakeChanges(1),
+            .recipeExecutionContext(new InMemoryExecutionContext()),
           pomXml(
             """
               <project>
@@ -75,9 +86,7 @@ class MavenDependencyFailuresTest implements RewriteTest {
                 <version>1</version>
               </project>
               """,
-            spec -> spec.after(xml -> {
-                return assertThat(xml).contains("org.jenkins-ci.plugins:credentials failed. Unable to download metadata. Tried repositories:").actual();
-            }
+            spec -> spec.after(xml -> assertThat(xml).contains("org.jenkins-ci.plugins:credentials failed. Unable to download metadata. Tried repositories:").actual()
           ))
         );
     }
@@ -91,8 +100,6 @@ class MavenDependencyFailuresTest implements RewriteTest {
             .executionContext(MavenExecutionContextView.view(new InMemoryExecutionContext())
               .setRepositories(List.of(MavenRepository.builder().id("jenkins").uri("https://repo.jenkins-ci.org/public").build())))
             .recipeExecutionContext(new InMemoryExecutionContext())
-            .cycles(1)
-            .expectedCyclesThatMakeChanges(1)
             .dataTable(MavenMetadataFailures.Row.class, failures ->
                 assertThat(failures.stream().map(MavenMetadataFailures.Row::getMavenRepositoryUri).distinct()).containsExactlyInAnyOrder("https://repo.maven.apache.org/maven2")),
           pomXml(
@@ -149,68 +156,96 @@ class MavenDependencyFailuresTest implements RewriteTest {
 
         MavenRepository mavenLocal = MavenRepository.builder().id("local").uri(localRepository.toUri().toString())
           .snapshots(false).knownToExist(true).build();
+        HeldCertificate certificate = new HeldCertificate.Builder()
+          .addSubjectAlternativeName(InetAddress.getByName("localhost").getCanonicalHostName())
+          .build();
+        try (MockWebServer centralMirror = new MockWebServer()) {
+            centralMirror.useHttps(new HandshakeCertificates.Builder().heldCertificate(certificate).build().sslSocketFactory(), false);
+            QueueDispatcher notFound = new QueueDispatcher();
+            notFound.setFailFast(new MockResponse().setResponseCode(404));
+            centralMirror.setDispatcher(notFound);
+            HandshakeCertificates trustMirror = new HandshakeCertificates.Builder()
+              .addTrustedCertificate(certificate.certificate())
+              .build();
+            OkHttpSender httpSender = new OkHttpSender(new OkHttpClient.Builder()
+              .sslSocketFactory(trustMirror.sslSocketFactory(), trustMirror.trustManager())
+              .build());
+            List<MavenRepositoryMirror> mirrors = List.of(new MavenRepositoryMirror(
+              "central-mirror", centralMirror.url("/").toString(), "central", null, null, null));
+            MavenExecutionContextView recipeCtx = MavenExecutionContextView.view(
+                new HttpSenderExecutionContextView(new InMemoryExecutionContext()).setHttpSender(httpSender))
+              .setLocalRepository(mavenLocal)
+              .setMirrors(mirrors)
+              .setPomCache(new InMemoryMavenPomCache());
+            MavenRepository central = requireNonNull(new MavenPomDownloader(recipeCtx)
+              .normalizeRepository(MavenRepository.MAVEN_CENTRAL, recipeCtx, null));
 
-        rewriteRun(
-          spec -> spec
-            .recipe(updateModel())
-            .executionContext(MavenExecutionContextView.view(new InMemoryExecutionContext())
-              .setLocalRepository(mavenLocal)
-            )
-            .recipeExecutionContext(MavenExecutionContextView.view(new InMemoryExecutionContext())
-              .setLocalRepository(mavenLocal)
-              .setPomCache(new InMemoryMavenPomCache())
-            )
-            .cycles(1)
-            .expectedCyclesThatMakeChanges(1),
-          pomXml(
-            """
-              <project>
-                <groupId>com.mycompany.app</groupId>
-                <artifactId>my-app</artifactId>
-                <version>1</version>
-                <dependencies>
-                  <dependency>
-                    <groupId>com.bad</groupId>
-                    <artifactId>bad-artifact</artifactId>
+            rewriteRun(
+              spec -> spec
+                .recipe(updateModel())
+                .executionContext(MavenExecutionContextView.view(
+                    new HttpSenderExecutionContextView(new InMemoryExecutionContext()).setHttpSender(httpSender))
+                  .setLocalRepository(mavenLocal)
+                  .setMirrors(mirrors))
+                .recipeExecutionContext(recipeCtx),
+              pomXml(
+                """
+                  <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>my-app</artifactId>
                     <version>1</version>
-                  </dependency>
-                </dependencies>
-              </project>
-              """,
-            // The failure text includes the machine-specific local repository, so match on the stable parts
-            spec -> spec.after(actual -> {
-                assertThat(actual)
-                  .contains("doesnotexist:doesnotexist:1 failed. Unable to download POM: doesnotexist:doesnotexist:1. Tried repositories:")
-                  .contains("doesnotexist:another:1 failed. Unable to download POM: doesnotexist:another:1. Tried repositories:")
-                  .contains("https://repo.maven.apache.org/maven2: not found");
-                return actual;
-            }).beforeRecipe(maven -> {
-                // make the local pom bad before running the recipe
-                Files.writeString(localPom,
-                  //language=xml
-                  """
-                     <project>
-                       <groupId>com.bad</groupId>
-                       <artifactId>bad-artifact</artifactId>
-                       <version>1</version>
-                       <dependencies>
-                         <dependency>
-                           <groupId>doesnotexist</groupId>
-                           <artifactId>doesnotexist</artifactId>
+                    <dependencies>
+                      <dependency>
+                        <groupId>com.bad</groupId>
+                        <artifactId>bad-artifact</artifactId>
+                        <version>1</version>
+                      </dependency>
+                    </dependencies>
+                  </project>
+                  """,
+                """
+                  <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>my-app</artifactId>
+                    <version>1</version>
+                    <dependencies>
+                      <!--~~(doesnotexist:doesnotexist:1 failed. Unable to download POM: doesnotexist:doesnotexist:1. Tried repositories:
+                  %1$s: HTTP 404)~~>--><!--~~(doesnotexist:another:1 failed. Unable to download POM: doesnotexist:another:1. Tried repositories:
+                  %1$s: HTTP 404)~~>--><dependency>
+                        <groupId>com.bad</groupId>
+                        <artifactId>bad-artifact</artifactId>
+                        <version>1</version>
+                      </dependency>
+                    </dependencies>
+                  </project>
+                  """.formatted(central.getUri()),
+                spec -> spec.beforeRecipe(maven ->
+                    // make the local pom bad before running the recipe
+                    Files.writeString(localPom,
+                      //language=xml
+                      """
+                         <project>
+                           <groupId>com.bad</groupId>
+                           <artifactId>bad-artifact</artifactId>
                            <version>1</version>
-                         </dependency>
-                         <dependency>
-                           <groupId>doesnotexist</groupId>
-                           <artifactId>another</artifactId>
-                           <version>1</version>
-                         </dependency>
-                       </dependencies>
-                     </project>
-                    """
-                );
-            })
-          )
-        );
+                           <dependencies>
+                             <dependency>
+                               <groupId>doesnotexist</groupId>
+                               <artifactId>doesnotexist</artifactId>
+                               <version>1</version>
+                             </dependency>
+                             <dependency>
+                               <groupId>doesnotexist</groupId>
+                               <artifactId>another</artifactId>
+                               <version>1</version>
+                             </dependency>
+                           </dependencies>
+                         </project>
+                        """
+                    ))
+              )
+            );
+        }
     }
 
     @Test
@@ -362,10 +397,7 @@ class MavenDependencyFailuresTest implements RewriteTest {
     @Test
     void unresolvableTgzDependencyShouldNotFailBuild() {
         rewriteRun(
-          spec -> spec.executionContext(new InMemoryExecutionContext())
-            .typeValidationOptions(TypeValidation.builder()
-              .dependencyModel(false)
-              .build()),
+          spec -> spec.executionContext(new InMemoryExecutionContext()),
           pomXml(
             """
               <project>
@@ -407,7 +439,17 @@ class MavenDependencyFailuresTest implements RewriteTest {
         return toRecipe(() -> new MavenIsoVisitor<>() {
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                if (document.getMarkers().findFirst(Markup.class).isEmpty()) {
+                // a failed update marks the tags it could not resolve, which stops the next cycle updating again
+                boolean warned = new XmlIsoVisitor<AtomicBoolean>() {
+                    @Override
+                    public Xml.Tag visitTag(Xml.Tag tag, AtomicBoolean found) {
+                        if (tag.getMarkers().findFirst(Markup.class).isPresent()) {
+                            found.set(true);
+                        }
+                        return super.visitTag(tag, found);
+                    }
+                }.reduce(document, new AtomicBoolean()).get();
+                if (!warned && document.getMarkers().findFirst(Markup.class).isEmpty()) {
                     maybeUpdateModel();
                 }
                 return document;

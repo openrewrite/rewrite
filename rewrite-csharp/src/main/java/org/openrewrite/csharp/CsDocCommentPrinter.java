@@ -20,16 +20,16 @@ import org.openrewrite.Cursor;
 import org.openrewrite.PrintOutputCapture;
 import org.openrewrite.csharp.tree.CsDocComment;
 import org.openrewrite.java.tree.J;
-import org.openrewrite.java.tree.Space;
 import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.Markers;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.UnaryOperator;
 
 public class CsDocCommentPrinter<P> extends CsDocCommentVisitor<PrintOutputCapture<P>> {
     public CsDocCommentPrinter() {
-        super(new CsDocCommentCSharpPrinter<>());
+        super(new CSharpPrinter<>());
     }
 
     @Override
@@ -91,9 +91,40 @@ public class CsDocCommentPrinter<P> extends CsDocCommentVisitor<PrintOutputCaptu
     public CsDocComment visitXmlCrefAttribute(CsDocComment.XmlCrefAttribute attribute, PrintOutputCapture<P> p) {
         beforeSyntax(attribute, p);
         p.append("cref");
-        printAttributeValue(attribute.getSpaceBeforeEquals(), attribute.getValue(), p);
+        if (attribute.getValue() != null) {
+            if (attribute.getSpaceBeforeEquals() != null) {
+                visit(attribute.getSpaceBeforeEquals(), p);
+            }
+            p.append('=');
+            // The reference is not printed, as the value is its text: its markers go around the value
+            List<J> reference = subtree(attribute.getReference());
+            for (J tree : reference) {
+                beforeSyntax(tree.getMarkers(), p, MARKER_WRAPPER);
+            }
+            visit(attribute.getValue(), p);
+            for (int i = reference.size() - 1; i >= 0; i--) {
+                afterSyntax(reference.get(i).getMarkers(), p);
+            }
+        }
         afterSyntax(attribute, p);
         return attribute;
+    }
+
+    /**
+     * The trees of {@code reference}, each before the trees it holds.
+     */
+    private static List<J> subtree(@Nullable J reference) {
+        List<J> trees = new ArrayList<>();
+        if (reference != null) {
+            new CSharpVisitor<Integer>() {
+                @Override
+                public J preVisit(J tree, Integer p) {
+                    trees.add(tree);
+                    return tree;
+                }
+            }.visit(reference, 0);
+        }
+        return trees;
     }
 
     @Override
@@ -141,9 +172,6 @@ public class CsDocCommentPrinter<P> extends CsDocCommentVisitor<PrintOutputCaptu
     private static final UnaryOperator<String> MARKER_WRAPPER =
             out -> "~~" + out + (out.isEmpty() ? "" : "~~") + ">";
 
-    private static final UnaryOperator<String> CSHARP_MARKER_WRAPPER =
-            out -> "/*~~" + out + (out.isEmpty() ? "" : "~~") + ">*/";
-
     private void beforeSyntax(CsDocComment j, PrintOutputCapture<P> p) {
         beforeSyntax(j, p, MARKER_WRAPPER);
     }
@@ -166,46 +194,6 @@ public class CsDocCommentPrinter<P> extends CsDocCommentVisitor<PrintOutputCaptu
     private void afterSyntax(Markers markers, PrintOutputCapture<P> p) {
         for (Marker marker : markers.getMarkers()) {
             p.append(p.getMarkerPrinter().afterSyntax(marker, new Cursor(getCursor(), marker), MARKER_WRAPPER));
-        }
-    }
-
-    /**
-     * Inner printer for handling embedded C# (J) references within cref attributes.
-     */
-    static class CsDocCommentCSharpPrinter<P> extends CSharpVisitor<PrintOutputCapture<P>> {
-        @Override
-        public J visitIdentifier(J.Identifier ident, PrintOutputCapture<P> p) {
-            beforeSyntax(ident, p);
-            p.append(ident.getSimpleName());
-            afterSyntax(ident, p);
-            return ident;
-        }
-
-        @Override
-        public J visitFieldAccess(J.FieldAccess fieldAccess, PrintOutputCapture<P> p) {
-            beforeSyntax(fieldAccess, p);
-            visit(fieldAccess.getTarget(), p);
-            p.append('.');
-            visit(fieldAccess.getName(), p);
-            afterSyntax(fieldAccess, p);
-            return fieldAccess;
-        }
-
-        private void beforeSyntax(J j, PrintOutputCapture<P> p) {
-            for (Marker marker : j.getMarkers().getMarkers()) {
-                p.append(p.getMarkerPrinter().beforePrefix(marker, new Cursor(getCursor(), marker), CSHARP_MARKER_WRAPPER));
-            }
-            p.append(j.getPrefix().getWhitespace());
-            visitMarkers(j.getMarkers(), p);
-            for (Marker marker : j.getMarkers().getMarkers()) {
-                p.append(p.getMarkerPrinter().beforeSyntax(marker, new Cursor(getCursor(), marker), CSHARP_MARKER_WRAPPER));
-            }
-        }
-
-        private void afterSyntax(J j, PrintOutputCapture<P> p) {
-            for (Marker marker : j.getMarkers().getMarkers()) {
-                p.append(p.getMarkerPrinter().afterSyntax(marker, new Cursor(getCursor(), marker), CSHARP_MARKER_WRAPPER));
-            }
         }
     }
 }

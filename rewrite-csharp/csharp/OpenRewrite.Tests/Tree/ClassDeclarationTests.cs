@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+using OpenRewrite.CSharp;
+using OpenRewrite.Java;
 using OpenRewrite.Test;
 
 namespace OpenRewrite.Tests.Tree;
@@ -1374,6 +1376,79 @@ public class ClassDeclarationTests : RewriteTest
         );
     }
 
+    [Fact]
+    public void InterfaceWithStaticAbstractOperators()
+    {
+        RewriteRun(
+            CSharp(
+                """
+                interface INumber<TSelf, TOther, TResult> where TSelf : INumber<TSelf, TOther, TResult>?
+                {
+                    static abstract TResult operator +(TSelf left, TOther right);
+                    static virtual TResult operator checked +(TSelf left, TOther right) => left + right;
+                    static abstract TResult operator -(TSelf left, TOther right) ;
+                    static abstract bool operator ==(TSelf? left, TSelf? right);
+                    static abstract bool operator !=(TSelf? left, TSelf? right);
+                    static abstract TSelf operator ++(TSelf value);
+                    static abstract TSelf operator >>>(TSelf value, int shiftAmount);
+                    static abstract explicit operator TSelf(TOther value);
+                    static abstract implicit operator TResult(TSelf value) ;
+                }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public void CompoundAssignmentOperators()
+    {
+        // C# 14 lets a type declare its own compound assignment, an instance operator that changes it in place.
+        RewriteRun(
+            CSharp(
+                """
+                class Tally
+                {
+                    public int Value;
+                    public void operator +=(int amount) => Value += amount;
+                    public void operator -=(int amount) { Value -= amount; }
+                    public void operator *= (int factor) => Value *= factor;
+                    public void operator /=(int divisor) => Value /= divisor;
+                    public void operator %=(int divisor) => Value %= divisor;
+                    public void operator &=(int mask) => Value &= mask;
+                    public void operator |=(int mask) => Value |= mask;
+                    public void operator ^=(int mask) => Value ^= mask;
+                    public void operator <<=(int shift) => Value <<= shift;
+                    public void operator >>=(int shift) => Value >>= shift;
+                    public void operator >>>=(int shift) => Value >>>= shift;
+                }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public void StaticAbstractOperatorEndsInASemicolonInPlaceOfItsBody()
+    {
+        const string source = """
+            interface IAdd<T> where T : IAdd<T>
+            {
+                static abstract T operator +(T left, T right) ;
+                static abstract explicit operator T(int value);
+            }
+            """;
+        var cu = new CSharpParser().Parse(source);
+        Assert.Equal(source, new CSharpPrinter<int>().Print(cu));
+        var members = Assert.IsType<ClassDeclaration>(cu.Members[0].Element).Body.Statements;
+
+        // as the body of an abstract method is
+        var plus = Assert.IsType<OperatorDeclaration>(members[0].Element);
+        Assert.NotNull(plus.Body.Markers.FindFirst<Semicolon>());
+        Assert.Empty(plus.Body.Statements);
+        Assert.Equal(" ", plus.Body.Prefix.Whitespace);
+        var conversion = Assert.IsType<ConversionOperatorDeclaration>(members[1].Element);
+        Assert.NotNull(conversion.Body?.Markers.FindFirst<Semicolon>());
+    }
+
     // ==================== Attributes on Type Declarations ====================
 
     [Fact]
@@ -1562,6 +1637,18 @@ public class ClassDeclarationTests : RewriteTest
                 }
                 class Base<T> { }
                 interface IFoo { }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public void SpaceBeforeTrailingSemicolon()
+    {
+        RewriteRun(
+            CSharp(
+                """
+                class Outer { class Inner { } ; } ;
                 """
             )
         );

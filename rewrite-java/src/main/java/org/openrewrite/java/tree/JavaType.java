@@ -74,6 +74,7 @@ public interface JavaType {
         return ShallowClass.build(typeName);
     }
 
+    // Still called by the AWS SDK's own `software.amazon.awssdk:v2-migration` recipes, which are compiled against it.
     @Deprecated
     default boolean isAssignableFrom(Pattern pattern) {
         if (this instanceof FullyQualified) {
@@ -346,12 +347,18 @@ public interface JavaType {
         public abstract @Nullable FullyQualified getSupertype();
 
         /**
-         * @return The class name without package qualification. If an inner class, outer/inner classes are separated by '.'.
+         * @return The class name without package qualification, as source writes it. If an inner class, outer/inner
+         * classes are separated by '.'. A .NET generic type's arity is left out, so the class name of
+         * {@code System.Collections.Generic.List`1} is {@code List}.
          */
         public String getClassName() {
-            return TypeUtils.toFullyQualifiedName(getRawClassName());
+            return TypeUtils.toFullyQualifiedName(TypeUtils.withoutArity(getRawClassName()));
         }
 
+        /**
+         * @return The class name without package qualification, with '$' between outer and inner classes and a .NET
+         * generic type's arity, as in {@code List`1}.
+         */
         public String getRawClassName() {
             String fqn = getFullyQualifiedName();
             return fqn.substring(fqn.lastIndexOf('.') + 1);
@@ -637,7 +644,7 @@ public interface JavaType {
             if (!(o instanceof Class)) return false;
             Class aClass = (Class) o;
             return TypeUtils.fullyQualifiedNamesAreEqual(fullyQualifiedName, aClass.fullyQualifiedName) &&
-                   (typeParameters == null && aClass.typeParameters == null || typeParameters != null && Arrays.equals(typeParameters, aClass.typeParameters));
+                   getTypeParameters().equals(aClass.getTypeParameters());
         }
 
         @Override
@@ -680,7 +687,9 @@ public interface JavaType {
                 prev = c;
             }
 
-            if (lastDelimiter > firstClassNameIndex) {
+            // The first uppercase-led segment marks where the class-name chain starts; a
+            // name without one (e.g. Python's `builtins.list`) is package-qualified, not nested.
+            if (firstClassNameIndex > 0 && lastDelimiter > firstClassNameIndex) {
                 owningClass = build(fullyQualifiedName.substring(0, lastDelimiter));
             }
 
@@ -783,6 +792,11 @@ public interface JavaType {
         public interface ElementValue {
             JavaType getElement();
 
+            /**
+             * Null when the element's value is itself null, which the Java language forbids but
+             * peers such as C# permit ({@code [Foo(null)]}).
+             */
+            @Nullable
             Object getValue();
         }
 
@@ -805,8 +819,7 @@ public interface JavaType {
             }
 
             @Override
-            public Object getValue() {
-                //noinspection DataFlowIssue
+            public @Nullable Object getValue() {
                 return constantValue != null ? constantValue : referenceValue;
             }
         }
@@ -831,8 +844,10 @@ public interface JavaType {
             }
 
             public List<?> getValues() {
-                //noinspection DataFlowIssue
-                return Arrays.asList(constantValues != null ? constantValues : referenceValues);
+                // Neither array is set when the argument was a null array literal, which C#
+                // allows (`[Foo(null)]`) and sends over RPC.
+                Object[] values = constantValues != null ? constantValues : referenceValues;
+                return values == null ? emptyList() : Arrays.asList(values);
             }
         }
 
@@ -986,7 +1001,7 @@ public interface JavaType {
             if (this == o) return true;
             if (!(o instanceof Parameterized)) return false;
             Parameterized that = (Parameterized) o;
-            return Objects.equals(type, that.type) && Arrays.equals(typeParameters, that.typeParameters);
+            return Objects.equals(getType(), that.getType()) && getTypeParameters().equals(that.getTypeParameters());
         }
 
         @Override
@@ -1069,13 +1084,43 @@ public interface JavaType {
             return this;
         }
 
+        // Bound containers call equals without a context, so carry active pairs through those calls.
+        // Each top-level comparison releases its thread-local state, including on failure.
+        private static final ThreadLocal<TypeUtils.ComparisonContext> EQUALITY_CONTEXT = new ThreadLocal<>();
+
         @Override
         public boolean equals(Object o) {
             if (this == o) return true;
             if (!(o instanceof GenericTypeVariable)) return false;
             GenericTypeVariable that = (GenericTypeVariable) o;
-            return name.equals(that.name) && variance == that.variance &&
-                   (variance == Variance.INVARIANT && bounds == null && that.bounds == null || bounds != null && Arrays.equals(bounds, that.bounds));
+            if (!name.equals(that.name) || variance != that.variance) {
+                return false;
+            }
+            List<JavaType> bounds = getBounds(), thatBounds = that.getBounds();
+            if (bounds.isEmpty() || thatBounds.isEmpty()) {
+                return variance == Variance.INVARIANT && bounds.isEmpty() && thatBounds.isEmpty();
+            }
+            TypeUtils.ComparisonContext parent = EQUALITY_CONTEXT.get();
+            TypeUtils.ComparisonContext context = parent == null ? TypeUtils.ComparisonContext.BOUND : parent;
+            if (context.isComparing(this, that)) {
+                return true;
+            }
+            EQUALITY_CONTEXT.set(context.enterComparison(this, that));
+            try {
+                return bounds.equals(thatBounds);
+            } finally {
+                if (parent == null) {
+                    EQUALITY_CONTEXT.remove();
+                } else {
+                    EQUALITY_CONTEXT.set(parent);
+                }
+            }
+        }
+
+        @Override
+        public int hashCode() {
+            // Bounds may be cyclic. Equal variables always have the same name and variance.
+            return 31 * name.hashCode() + variance.hashCode();
         }
 
         @Override
@@ -1149,7 +1194,7 @@ public interface JavaType {
             if (this == o) return true;
             if (!(o instanceof Array)) return false;
             Array array = (Array) o;
-            return Objects.equals(elemType, array.elemType);
+            return Objects.equals(getElemType(), array.getElemType());
         }
 
         @Override
@@ -1644,7 +1689,8 @@ public interface JavaType {
         }
 
         public Method withFlags(Set<Flag> flags) {
-            return withFlagsBitMap(Flag.flagsToBitMap(flags));
+            // the mark of a C# extension method isn't one of the flags
+            return withFlagsBitMap(Flag.flagsToBitMap(flags) | flagsBitMap & EXTENSION_METHOD_FLAG);
         }
 
         /**
@@ -1660,9 +1706,9 @@ public interface JavaType {
             if (!(o instanceof Method)) return false;
             Method method = (Method) o;
             return Objects.equals(name, method.name) &&
-                   Objects.equals(declaringType, method.declaringType) &&
-                   Objects.equals(returnType, method.returnType) &&
-                   Arrays.equals(parameterTypes, method.parameterTypes);
+                   Objects.equals(getDeclaringType(), method.getDeclaringType()) &&
+                   Objects.equals(getReturnType(), method.getReturnType()) &&
+                   getParameterTypes().equals(method.getParameterTypes());
         }
 
         @Override
@@ -1760,9 +1806,10 @@ public interface JavaType {
             return this;
         }
 
-        public Variable unsafeSet(String name, JavaType owner, @Nullable JavaType type,
+        public Variable unsafeSet(String name, long flagsBitMap, JavaType owner, @Nullable JavaType type,
                                   FullyQualified @Nullable [] annotations) {
             this.name = name;
+            this.flagsBitMap = flagsBitMap;
             this.owner = owner;
             this.type = unknownIfNull(type);
             this.annotations = annotations;
@@ -1790,7 +1837,7 @@ public interface JavaType {
             if (this == o) return true;
             if (!(o instanceof Variable)) return false;
             Variable variable = (Variable) o;
-            return Objects.equals(name, variable.name) && Objects.equals(owner, variable.owner);
+            return Objects.equals(name, variable.name) && Objects.equals(getOwner(), variable.getOwner());
         }
 
         @Override

@@ -205,6 +205,46 @@ class RemoveMethodThrowsTest implements RewriteTest {
     }
 
     @Test
+    void removeSingleExceptionAnonymousClassOverride() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveMethodThrows("Itf foo(..)", true, "java.io.IOException")),
+          //language=java
+          java(
+            """
+              import java.io.IOException;
+
+              interface Itf {
+                  void foo();
+              }
+
+              class Holder {
+                  Itf itf = new Itf() {
+                      @Override
+                      public void foo() throws IOException {
+                          // no-op
+                      }
+                  };
+              }
+              """,
+            """
+              interface Itf {
+                  void foo();
+              }
+
+              class Holder {
+                  Itf itf = new Itf() {
+                      @Override
+                      public void foo() {
+                          // no-op
+                      }
+                  };
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void removeExceptionWithMultipleExceptions() {
         rewriteRun(
           //language=java
@@ -285,4 +325,11 @@ class RemoveMethodThrowsTest implements RewriteTest {
         );
     }
 
+    @Test
+    void instanceName() {
+        assertThat(new RemoveMethodThrows("A foo(..)", true, "java.io.IOException").getInstanceName())
+          .isEqualTo("Remove `java.io.IOException` from the `throws` clause of `A foo(..)`");
+        assertThat(new RemoveMethodThrows(null, null, null).getInstanceName())
+          .isEqualTo("Remove elements from a method declaration `throws` clause");
+    }
 }

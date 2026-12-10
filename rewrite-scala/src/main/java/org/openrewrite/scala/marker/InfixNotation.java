@@ -25,9 +25,12 @@ import java.util.UUID;
 /**
  * Marks a J.MethodInvocation that uses Scala's infix notation.
  * For example: "list map func" instead of "list.map(func)"
- * 
+ *
  * This marker indicates that the method call should be printed
  * without the dot and parentheses, using space-separated infix style.
+ * <p>
+ * Also marks a J.DeconstructionPattern for an infix extractor pattern such as
+ * "h :: t", printed as its two operands around the extractor name.
  */
 @Value
 @With

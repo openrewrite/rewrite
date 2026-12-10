@@ -57,9 +57,9 @@ class JsonSendReceiveTest implements RewriteTest {
         var serverFormatter = new JsonMessageFormatter(new ParameterNamesModule());
         var clientFormatter = new JsonMessageFormatter(new ParameterNamesModule());
 
-        server = new RewriteRpc(new JsonRpc(new TraceMessageHandler("server", new HeaderDelimitedMessageHandler(serverFormatter, serverIn, serverOut))), env.toMarketplace(runtimeClasspath()))
+        server = new RewriteRpc(new JsonRpc(new TraceMessageHandler("server", new HeaderDelimitedMessageHandler(serverFormatter, serverIn, serverOut)), new JsonMessageFormatter()), env.toMarketplace(runtimeClasspath()))
           .batchSize(1);
-        client = new RewriteRpc(new JsonRpc(new TraceMessageHandler("client", new HeaderDelimitedMessageHandler(clientFormatter, clientIn, clientOut))), env.toMarketplace(runtimeClasspath()))
+        client = new RewriteRpc(new JsonRpc(new TraceMessageHandler("client", new HeaderDelimitedMessageHandler(clientFormatter, clientIn, clientOut)), new JsonMessageFormatter()), env.toMarketplace(runtimeClasspath()))
           .batchSize(1);
     }
 
@@ -100,6 +100,17 @@ class JsonSendReceiveTest implements RewriteTest {
                 "array": [1, 2, 3]
               }
               """
+          )
+        );
+    }
+
+    @Test
+    void sendReceiveJsonLines() {
+        rewriteRun(
+          json(
+            "{\"key\": \"value\"} // c\r\n\r\n[\"value\"]\n{\"key\": \"other\"}",
+            "{\"key\": \"changed\"} // c\r\n\r\n[\"changed\"]\n{\"key\": \"other\"}",
+            spec -> spec.path("events.jsonl")
           )
         );
     }

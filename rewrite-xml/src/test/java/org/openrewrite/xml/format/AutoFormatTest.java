@@ -21,6 +21,7 @@ import org.openrewrite.Issue;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.openrewrite.xml.Assertions.html;
 import static org.openrewrite.xml.Assertions.xml;
 
 class AutoFormatTest implements RewriteTest {
@@ -88,6 +89,38 @@ class AutoFormatTest implements RewriteTest {
         );
     }
 
+    @Issue("https://github.com/openrewrite/rewrite/issues/3648")
+    @Test
+    void preserveAttributeContinuationIndent() {
+        rewriteRun(
+          xml(
+            """
+              <a b="c"
+                 d="e"/>
+              """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/3648")
+    @Test
+    void preserveNestedAttributeContinuationIndent() {
+        rewriteRun(
+          xml(
+            """
+              <root>
+                <parent>
+                  <child first="1"
+                         second="2"/>
+                  <other first="1"
+                         second="2"/>
+                </parent>
+              </root>
+              """
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/1503")
     @Test
     void autoFormatXmlDecl() {
@@ -110,6 +143,210 @@ class AutoFormatTest implements RewriteTest {
               <foo>
                 bar
               </foo>
+              """
+          )
+        );
+    }
+
+    @Test
+    void trailingCommentStaysOnSameLine() {
+        rewriteRun(
+          xml(
+            """
+              <?xml version="1.0" encoding="UTF-8"?>
+              <project>
+                <excludes>
+                  <exclude>com.example.profit.ProfitFactory.processProfit.1</exclude> <!--tmp logic, tested elsewhere-->
+                  <exclude>com.example.profit.io.ProfitUtils</exclude><!--tmp logic, tested elsewhere-->
+                </excludes>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void trailingCommentAfterTagContentStaysOnSameLine() {
+        rewriteRun(
+          xml(
+            """
+              <?xml version="1.0" encoding="UTF-8"?>
+              <project>
+                <excludes>
+                  <exclude>a</exclude> <!--why a-->
+                </excludes> <!--why excludes-->
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void misindentedTrailingCommentIsStillIndented() {
+        rewriteRun(
+          xml(
+            """
+              <?xml version="1.0" encoding="UTF-8"?>
+              <project>
+                <excludes>
+                  <exclude>a</exclude>
+              <!--why a-->
+                </excludes>
+              </project>
+              """,
+            """
+              <?xml version="1.0" encoding="UTF-8"?>
+              <project>
+                <excludes>
+                  <exclude>a</exclude>
+                  <!--why a-->
+                </excludes>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentAfterRootElementIsRetained() {
+        rewriteRun(
+          xml(
+            """
+              <?xml version="1.0" encoding="UTF-8"?>
+              <project>
+                <excludes/>
+              </project>
+              <!--why project-->
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentTrailingRootElementIsRetained() {
+        rewriteRun(
+          xml(
+            """
+              <?xml version="1.0" encoding="UTF-8"?>
+              <project>
+                <excludes/>
+              </project> <!--why project-->
+              """
+          )
+        );
+    }
+
+    @Test
+    void trailingWhitespaceAfterRootElementIsRemoved() {
+        rewriteRun(
+          xml(
+            """
+              <?xml version="1.0" encoding="UTF-8"?>
+              <project>
+                <excludes/>
+              </project>   \s
+              """,
+            """
+              <?xml version="1.0" encoding="UTF-8"?>
+              <project>
+                <excludes/>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void htmlKeepsWhitespaceOfPreformattedContent() {
+        rewriteRun(
+          html(
+            """
+              <html>
+              <body>
+              <div>
+              <pre>
+                line one
+              \tline two
+              </pre>
+              <textarea name=t>
+                keep
+              </textarea>
+              <script>
+              if (a < b) {
+              \tgo();
+              }
+              </script>
+              <p>one<p>two
+              <ul>
+              <li>a
+              <li>b
+              </ul>
+              <input disabled>
+              </div>
+              </body>
+              </html>
+              """,
+            """
+              <html>
+                <body>
+                  <div>
+                    <pre>
+                line one
+              \tline two
+              </pre>
+                    <textarea name=t>
+                keep
+              </textarea>
+                    <script>
+              if (a < b) {
+              \tgo();
+              }
+              </script>
+                    <p>one
+                    <p>two
+                    <ul>
+                      <li>a
+                      <li>b
+                    </ul>
+                    <input disabled>
+                  </div>
+                </body>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void htmlKeepsWhitespaceBeforeEndOfPreformattedElementWithChildren() {
+        rewriteRun(
+          html(
+            """
+              <div>
+                <pre><b>x</b></pre>
+              </div>
+              """
+          )
+        );
+    }
+
+    @Test
+    void xmlElementsSharingHtmlNamesAreFormatted() {
+        rewriteRun(
+          xml(
+            """
+              <resources>
+              <style name="AppTheme">
+              <item name="a">b</item>
+              </style>
+              </resources>
+              """,
+            """
+              <resources>
+                <style name="AppTheme">
+                  <item name="a">b</item>
+                </style>
+              </resources>
               """
           )
         );

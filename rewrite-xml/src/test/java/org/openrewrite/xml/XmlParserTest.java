@@ -15,29 +15,44 @@
  */
 package org.openrewrite.xml;
 
+import org.antlr.v4.runtime.BaseErrorListener;
+import org.antlr.v4.runtime.CharStreams;
+import org.antlr.v4.runtime.CommonTokenStream;
+import org.antlr.v4.runtime.Parser;
+import org.antlr.v4.runtime.RecognitionException;
+import org.antlr.v4.runtime.Recognizer;
+import org.antlr.v4.runtime.atn.ATNConfigSet;
+import org.antlr.v4.runtime.dfa.DFA;
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Issue;
+import org.openrewrite.ParseExceptionResult;
 import org.openrewrite.Parser.Input;
 import org.openrewrite.SourceFile;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.trait.Reference;
 import org.openrewrite.tree.ParseError;
+import org.openrewrite.xml.internal.grammar.XMLLexer;
+import org.openrewrite.xml.internal.grammar.XMLParser;
 import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
+import java.util.BitSet;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
-import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 import static org.openrewrite.xml.Assertions.xml;
@@ -96,184 +111,20 @@ class XmlParserTest implements RewriteTest {
     }
 
     @Test
-    void jsp() {
+    void websphereTableMapping() {
         rewriteRun(
           xml(
-            //language=html
             """
-              <!DOCTYPE html>
-              <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-              <%@ taglib prefix="s" uri="/struts-tags" %>
-              <html lang="en">
-                <head>
-                  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"/>
-                  <title>Hello World!</title>
-                </head>
-                <body>
-                  <h2><s:property value="messageStore.message" /></h2>
-                </body>
-              </html>
+              <?xml version="1.0" encoding="UTF-8"?>
+              <RDBSchema:RDBTable xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:RDBSchema="RDBSchema.xmi" xmi:id="RDBTable_1" name="XBONUS">
+                <database href="META-INF/Schema/SAMPLE.dbxmi#RDBDatabase_1"/>
+                <schema href="META-INF/Schema/SAMPLE_APP.schxmi#RDBSchema_1"/>
+                <columns xmi:type="RDBSchema:RDBColumn" xmi:id="RDBColumn_1" name="ADDR_ID" allowNull="false">
+                  <type xmi:type="RDBSchema:SQLCharacterStringType" xmi:id="SQLCharacterStringType_1" length="250"/>
+                </columns>
+              </RDBSchema:RDBTable>
               """,
-            spec -> spec.path("index.jsp")
-          )
-        );
-    }
-
-    @Test
-    void jspScriptlet() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <!DOCTYPE html>
-              <html>
-                <body>
-                  <%
-                    String name = request.getParameter("name");
-                    if (name == null) {
-                        name = "Guest";
-                    }
-                  %>
-                  <h1>Welcome!</h1>
-                </body>
-              </html>
-              """,
-            spec -> spec.path("scriptlet.jsp")
-          )
-        );
-    }
-
-    @Test
-    void jspExpression() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <!DOCTYPE html>
-              <html>
-                <body>
-                  <h1>Current time: <%= new java.util.Date() %></h1>
-                  <p>Your name: <%= request.getParameter("name") %></p>
-                </body>
-              </html>
-              """,
-            spec -> spec.path("expression.jsp")
-          )
-        );
-    }
-
-    @Test
-    void jspDeclaration() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <!DOCTYPE html>
-              <%!
-                private int counter = 0;
-
-                public int incrementCounter() {
-                    return ++counter;
-                }
-              %>
-              <html>
-                <body>
-                  <h1>Page visits: <%= incrementCounter() %></h1>
-                </body>
-              </html>
-              """,
-            spec -> spec.path("declaration.jsp")
-          )
-        );
-    }
-
-    @Test
-    void jspComment() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <!DOCTYPE html>
-              <html>
-                <body>
-                  <%-- This is a JSP comment that won't appear in the HTML output --%>
-                  <h1>Hello World</h1>
-                  <%--
-                    Multi-line JSP comment
-                    for documenting JSP code
-                  --%>
-                </body>
-              </html>
-              """,
-            spec -> spec.path("comment.jsp")
-          )
-        );
-    }
-
-    @Test
-    void jspEmptyFile() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              """,
-            spec -> spec.path("empty.jsp")
-          )
-        );
-    }
-
-    @Test
-    void jspNoHtmlContent() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <%-- This is a JSP comment that won't appear in the HTML output --%>
-              """,
-            spec -> spec.path("noHtmlContent.jsp")
-          )
-        );
-    }
-
-    @Test
-    void jspScriptletBeforeHtml() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <%-- This is a JSP comment that won't appear in the HTML output --%>
-              <% String test = "hello"; %>
-              <html></html>
-              """,
-            spec -> spec.path("scripletBeforeHtml.jsp")
-          )
-        );
-    }
-
-    @Test
-    void mixedJspElements() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <!DOCTYPE html>
-              <%@ page language="java" contentType="text/html; charset=UTF-8" %>
-              <html>
-                <body>
-                  <%!
-                    private String greeting = "Hello";
-                  %>
-                  <%-- Display greeting --%>
-                  <h1><%= greeting %> from JSP!</h1>
-                  <%
-                    for(int i = 1; i <= 3; i++) {
-                  %>
-                    <p>Line <%= i %></p>
-                  <% } %>
-                </body>
-              </html>
-              """,
-            spec -> spec.path("mixed.jsp")
+            spec -> spec.path("ejbModule/META-INF/Schema/XBONUS.tblxmi")
           )
         );
     }
@@ -296,78 +147,6 @@ class XmlParserTest implements RewriteTest {
     }
 
     @Test
-    void htmlVoidElementInJsp() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <html lang="en">
-              <body>
-              	<br>
-              	Message
-              	<br>
-              </body>
-              </html>
-              """,
-            spec -> spec.path("voids.jsp")
-          )
-        );
-    }
-
-    @Test
-    void htmlVoidElementsWithAttributesInJsp() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <html>
-              <head>
-                <meta charset="utf-8">
-                <link rel="stylesheet" href="app.css">
-              </head>
-              <body>
-                <img src="logo.png" alt="logo">
-                <input type="text" name="q">
-                <hr>
-              </body>
-              </html>
-              """,
-            spec -> spec.path("attrs.jsp")
-          )
-        );
-    }
-
-    @Test
-    void springBootWelcomeJsp() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <!DOCTYPE html>
-
-              <%@ taglib prefix="spring" uri="http://www.springframework.org/tags"%>
-              <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core"%>
-
-              <html lang="en">
-
-              <body>
-              	<c:url value="/resources/text.txt" var="url"/>
-              	<spring:url value="/resources/text.txt" htmlEscape="true" var="springUrl" />
-              	Spring URL: ${springUrl} at ${time}
-              	<br>
-              	JSTL URL: ${url}
-              	<br>
-              	Message: ${message}
-              </body>
-
-              </html>
-              """,
-            spec -> spec.path("welcome.jsp")
-          )
-        );
-    }
-
-    @Test
     void voidElementNameAsContainerStillParsesInXml() {
         // In real XML (htmlMode off), an element that happens to share a name with an HTML
         // void element but has content and a matching close tag must still parse normally.
@@ -384,6 +163,42 @@ class XmlParserTest implements RewriteTest {
     }
 
     @Test
+    void voidElementsNeedNoFullContextPrediction() {
+        XMLParser parser = new XMLParser(new CommonTokenStream(new XMLLexer(CharStreams.fromString(
+          "<html><body><p>a<br>b</p><img src=\"logo.png\"><input name=\"q\"></body></html>"))));
+        parser.htmlMode = true;
+        AtomicInteger fullContextPredictions = new AtomicInteger();
+        AtomicInteger syntaxErrors = new AtomicInteger();
+        parser.addErrorListener(new BaseErrorListener() {
+            @Override
+            public void reportAttemptingFullContext(Parser recognizer, DFA dfa, int startIndex, int stopIndex,
+                                                    BitSet conflictingAlts, ATNConfigSet configs) {
+                fullContextPredictions.incrementAndGet();
+            }
+
+            @Override
+            public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol, int line,
+                                    int charPositionInLine, String msg, RecognitionException e) {
+                syntaxErrors.incrementAndGet();
+            }
+        });
+        parser.document();
+        assertThat(fullContextPredictions.get()).isZero();
+        assertThat(syntaxErrors.get()).isZero();
+    }
+
+    @Test
+    void voidElementKeepsItsOwnEndTag() {
+        rewriteRun(
+          xml(
+            "<div><br></br></div>",
+            spec -> spec.path("page.jsp").afterRecipe(doc ->
+              assertThat(((Xml.Tag) doc.getRoot().getContent().get(0)).getClosing()).isNotNull())
+          )
+        );
+    }
+
+    @Test
     void voidElementLeniencyIsHtmlOnly() {
         // In a plain .xml file (htmlMode off) an unclosed <br> remains malformed XML and is
         // preserved verbatim as a ParseError, rather than being treated as an HTML void element.
@@ -393,6 +208,137 @@ class XmlParserTest implements RewriteTest {
           .findFirst().orElseThrow();
         assertThat(parsed).isInstanceOf(ParseError.class);
         assertThat(parsed.printAll()).isEqualTo("<root>\n<br>\n</root>");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "<t k=\"\" abc \"v\"/>",
+      "<t k=\"\" a b \"v\"/>",
+      "<t k=\"\" x = 1 \"v\"/>",
+      "<t k=\"\" 10.0.0.1 \"v\"/>",
+      "<t k=\"\" \"orphan\"/>",
+      "<?xml version=\"1.0\" \"orphan\"?><t/>",
+      "<t k=\"\"\fabc=\"v\"/>",
+    })
+    void malformedAttributeIsNotSilentlyAccepted(@Language("xml") String source) {
+        SourceFile parsed = XmlParser.builder().build()
+          .parse(new InMemoryExecutionContext(t -> {
+          }), source)
+          .findFirst().orElseThrow();
+        assertThat(parsed).isInstanceOf(ParseError.class);
+        assertThat(parsed.printAll()).isEqualTo(source);
+        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
+          .contains("Malformed attribute");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+      "<root><a></b></root> | Mismatched closing tag </b>",
+      "<table><tr><td><label><details><summary>Request</summary></label></td></tr></table> | Mismatched closing tag </label>",
+      "<Root></root> | Mismatched closing tag </root>",
+      "<root><a> | Unclosed element <a>",
+      "<root><a></a> | Unclosed element <root>",
+    })
+    void unbalancedTagsAreNotSilentlyAccepted(String source, String expectedMessage) {
+        SourceFile parsed = XmlParser.builder().build()
+          .parse(new InMemoryExecutionContext(t -> {
+          }), source)
+          .findFirst().orElseThrow();
+        assertThat(parsed).isInstanceOf(ParseError.class);
+        assertThat(parsed.printAll()).isEqualTo(source);
+        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
+          .contains(expectedMessage);
+    }
+
+    @Test
+    void mismatchedClosingTagNamesBothPositions() {
+        SourceFile parsed = XmlParser.builder().build()
+          .parse(new InMemoryExecutionContext(t -> {
+          }), "<table>\n  <tr><td><label>\n    <details><summary>Request</summary>\n  </label></td></tr>\n</table>")
+          .findFirst().orElseThrow();
+        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
+          .contains("Mismatched closing tag </label> at line 4, column 3 for <details> opened at line 3, column 5");
+    }
+
+    @Test
+    void malformedAttributeIsReportedOverTheUnbalancedTagsItCauses() {
+        SourceFile parsed = XmlParser.builder().build()
+          .parseInputs(List.of(Input.fromString(Path.of("head.html"), """
+            <head>
+            <link rel="icon" href="favicon.png">
+            <link rel="alternate" title="{{ partial "docs/title" . }}">
+            </head>
+            """)), null, new InMemoryExecutionContext(t -> {
+          }))
+          .findFirst().orElseThrow();
+        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
+          .contains("Malformed attribute in head.html at line 3");
+    }
+
+    @Test
+    void contentAfterTheRootIsReported() {
+        SourceFile parsed = XmlParser.builder().build()
+          .parseInputs(List.of(Input.fromString(Path.of("a.xml"), "<root/>\ntrailing\n")), null,
+            new InMemoryExecutionContext(t -> {
+            }))
+          .findFirst().orElseThrow();
+        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class))
+          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Content after the root element in a.xml at line 2, column 1"));
+    }
+
+    @Test
+    void textBeforeTheRootIsReported() {
+        SourceFile parsed = XmlParser.builder().build()
+          .parseInputs(List.of(Input.fromString(Path.of("pom.xml"), "{#let x = 1}\n<project/>\n")), null,
+            new InMemoryExecutionContext(t -> {
+            }))
+          .findFirst().orElseThrow();
+        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class))
+          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Expected the root element in pom.xml at line 1, column 1"));
+    }
+
+    @Test
+    void trailingControlZIsAllowed() {
+        rewriteRun(
+          xml("<root/>\n\u001A")
+        );
+    }
+
+    @Test
+    void attributeValueWithUnescapedQuotes() {
+        SourceFile parsed = XmlParser.builder().build()
+          .parse(new InMemoryExecutionContext(t -> {
+          }), """
+            <policies>
+                <inbound>
+                    <set-variable name="allowedIps" value="@{
+                        string ips = "";
+                        ips += "10.0.0.1,";
+                        return ips;
+                    }" />
+                </inbound>
+            </policies>
+            """)
+          .findFirst().orElseThrow();
+        assertThat(parsed).isInstanceOf(ParseError.class);
+        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
+          .contains("Malformed attribute");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "<set-variable value='@{ string ips = \"\"; ips += \"10.0.0.1,\"; return ips; }'/>",
+      "<set-variable value=\"@{ string ips = &quot;10.0.0.1&quot;; return ips; }\"/>",
+    })
+    void wellFormedEmbeddedExpressionsKeepTheirFullValue(@Language("xml") String source) {
+        SourceFile parsed = XmlParser.builder().build()
+          .parse(new InMemoryExecutionContext(t -> {
+          }), source)
+          .findFirst().orElseThrow();
+        assertThat(parsed).isInstanceOf(Xml.Document.class);
+        assertThat(((Xml.Document) parsed).getRoot().getAttributes().get(0).getValueAsString())
+          .contains("10.0.0.1")
+          .endsWith("}");
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/2189")
@@ -687,6 +633,37 @@ class XmlParserTest implements RewriteTest {
         );
     }
 
+    /**
+     * The XML specification makes a processing instruction's data optional:
+     * {@code PI ::= '<?' PITarget (S (Char* - (Char* '?>' Char*)))? '?>'}.
+     */
+    @Test
+    void processingInstructionWithoutData() {
+        rewriteRun(
+          xml(
+            """
+              <?xml-stylesheet?>
+              <execution>
+                  <?m2e?>
+              </execution>
+              """
+          )
+        );
+    }
+
+    @Test
+    void processingInstructionWithOnlyWhitespaceAfterTarget() {
+        rewriteRun(
+          xml(
+            """
+              <execution>
+                  <?m2e ?>
+              </execution>
+              """
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/1382")
     @Test
     void utf8BOMCharacters() {
@@ -790,6 +767,16 @@ class XmlParserTest implements RewriteTest {
       "proj.csproj",
       "proj.Csproj",
       "/foo/bar/baz.jsp",
+      "/foo/bar/baz.jspx",
+      "WEB-INF/jspf/header.jspf",
+      "index.html",
+      "index.HTML",
+      "legacy/page.htm",
+      "WEB-INF/tags/greeting.tagx",
+      "ejbModule/META-INF/Map.mapxmi",
+      "ejbModule/META-INF/Schema/CUSTOMER.tblxmi",
+      "ejbModule/META-INF/Schema/SAMPLE.dbxmi",
+      "ejbModule/META-INF/Schema/SAMPLE_APP.schxmi",
       "packages.config",
       "Packages.config",
       "nuget.config",
@@ -798,6 +785,13 @@ class XmlParserTest implements RewriteTest {
       "Directory.Build.targets",
       "Some.TARGETS",
       "MySolution.slnx",
+      "Shared.projitems",
+      "Shared.shproj",
+      "Native.vcxproj",
+      "Database.sqlproj",
+      "Web.njsproj",
+      "Tool.pyproj",
+      "Package.wapproj",
       "rules.ruleset",
       "Project.DotSettings",
       "App.config",
@@ -819,7 +813,11 @@ class XmlParserTest implements RewriteTest {
       "/foo/bar/baz.xml.txt",
       "log4net.config",
       "appsettings.config",
-      "webhook.config"
+      "webhook.config",
+      "build.proj",
+      "docker-compose.dcproj",
+      "index.html.txt",
+      "notes.shtml"
     })
     void acceptWithInvalidPaths(String path) {
         assertThat(new XmlParser().accept(Path.of(path))).isFalse();

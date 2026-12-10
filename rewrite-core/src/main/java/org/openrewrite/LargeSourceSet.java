@@ -36,22 +36,12 @@ public interface LargeSourceSet {
     /**
      * Called by {@link RecipeScheduler} at the beginning of a scan/generate/edit cycle.
      *
-     * @deprecated Override {@link #beforeCycle(boolean)} instead
-     */
-    @Deprecated
-    default void beforeCycle() {
-    }
-
-    /**
-     * Called by {@link RecipeScheduler} at the beginning of a scan/generate/edit cycle.
-     *
      * @param definitelyLastCycle {@code true} if this is definitely the last cycle of a recipe; when called with a
      *                            value of {@code false} the next call to {@link #afterCycle(boolean)} could still be
      *                            called with {@code true}. This depends on whether any of the recipes requested an
      *                            additional cycle.
      */
     default void beforeCycle(boolean definitelyLastCycle) {
-        beforeCycle();
     }
 
     /**
@@ -111,5 +101,16 @@ public interface LargeSourceSet {
      *                      {@code false} if it's with another generated file.
      */
     default void onGenerateCollision(Path sourcePath, boolean existingFile) {
+    }
+
+    /**
+     * Called when a recipe's {@code generate()} produces a file whose path is structurally invalid
+     * (for example absolute, empty, not normalized, or outside the source root). The generated file
+     * is dropped. Implementations may override this to detect the problem (e.g. the test framework
+     * raises an assertion failure).
+     *
+     * @param sourcePath The invalid source path.
+     */
+    default void onGenerateInvalidPath(Path sourcePath) {
     }
 }

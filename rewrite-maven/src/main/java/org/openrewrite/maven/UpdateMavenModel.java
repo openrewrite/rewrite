@@ -164,22 +164,21 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
             }));
         }
 
+        Map<Path, Pom> projectPoms = resolutionResult.getProjectPoms();
+        Path sourcePath = requested.getSourcePath();
+        if (sourcePath != null) {
+            projectPoms.put(sourcePath, requested);
+        }
+        // XML-first re-resolution: feed the engine the mutated document's current bytes and bump the reactor epoch
+        // so any GAV-keyed engine cache re-reads them (DESIGN §5.5). Inert unless the maven/shadow engine is active.
+        PomXmlRegistry.put(ctx, requested, document.printAll().getBytes(StandardCharsets.UTF_8));
+        PomXmlRegistry.setInjectedProperties(ctx, resolutionResult.getUserProperties());
+        PomXmlRegistry.bumpEpoch(ctx);
+        MavenPomDownloader downloader = downloader(ctx, projectPoms);
+        MavenResolutionResult withPom;
         try {
-            Map<Path, Pom> projectPoms = resolutionResult.getProjectPoms();
-            Path sourcePath = requested.getSourcePath();
-            if (sourcePath != null) {
-                projectPoms.put(sourcePath, requested);
-            }
-            // XML-first re-resolution: feed the engine the mutated document's current bytes and bump the reactor epoch
-            // so any GAV-keyed engine cache re-reads them (DESIGN §5.5). Inert unless the maven/shadow engine is active.
-            PomXmlRegistry.put(ctx, requested, document.printAll().getBytes(StandardCharsets.UTF_8));
-            PomXmlRegistry.setInjectedProperties(ctx, resolutionResult.getUserProperties());
-            PomXmlRegistry.bumpEpoch(ctx);
-            MavenResolutionResult updated = updateResult(ctx, resolutionResult.withPom(resolutionResult.getPom().withRequested(requested)),
-                    projectPoms);
-            markDirtyForAmbiguityRecipes(ctx, document, updated);
-            return document.withMarkers(document.getMarkers().computeByType(getResolutionResult(),
-                    (original, ignored) -> updated));
+            withPom = resolvePom(ctx, resolutionResult.withPom(resolutionResult.getPom().withRequested(requested)),
+                    projectPoms, downloader);
         } catch (MavenDownloadingExceptions e) {
             return e.warn(document);
         } catch (MavenParsingException e) {
@@ -188,6 +187,21 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
             // and let the update after the completing edit re-resolve.
             return document;
         }
+        MavenResolutionResult updated;
+        try {
+            updated = withPom.resolveDependencies(downloader, ctx);
+        } catch (MavenDownloadingExceptions e) {
+            // The pom itself resolved, so the recipes that run next see its new properties and managed versions,
+            // with the dependencies as they were last resolved, rather than a model of the pom before this change.
+            Xml.Document warned = e.warn(document);
+            return warned.withMarkers(warned.getMarkers().computeByType(getResolutionResult(),
+                    (original, ignored) -> withPom));
+        } catch (MavenParsingException e) {
+            return document;
+        }
+        markDirtyForAmbiguityRecipes(ctx, document, updated);
+        return document.withMarkers(document.getMarkers().computeByType(getResolutionResult(),
+                (original, ignored) -> updated));
     }
 
     /**
@@ -230,10 +244,22 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
                 .orElse(null);
     }
 
-    private MavenResolutionResult updateResult(ExecutionContext ctx, MavenResolutionResult resolutionResult, Map<Path, Pom> projectPoms) throws MavenDownloadingExceptions {
-        MavenPomDownloader downloader = new MavenPomDownloader(projectPoms, ctx, getResolutionResult().getMavenSettings(),
+    private MavenPomDownloader downloader(ExecutionContext ctx, Map<Path, Pom> projectPoms) {
+        return new MavenPomDownloader(projectPoms, ctx,
+                MavenExecutionContextView.view(ctx).effectiveSettings(getResolutionResult()),
                 getResolutionResult().getActiveProfiles());
+    }
 
+    private MavenResolutionResult updateResult(ExecutionContext ctx, MavenResolutionResult resolutionResult, Map<Path, Pom> projectPoms) throws MavenDownloadingExceptions {
+        MavenPomDownloader downloader = downloader(ctx, projectPoms);
+        return resolvePom(ctx, resolutionResult, projectPoms, downloader).resolveDependencies(downloader, ctx);
+    }
+
+    /**
+     * Resolves the pom and re-resolves its modules, but not its own dependencies.
+     */
+    private MavenResolutionResult resolvePom(ExecutionContext ctx, MavenResolutionResult resolutionResult, Map<Path, Pom> projectPoms,
+                                             MavenPomDownloader downloader) throws MavenDownloadingExceptions {
         try {
             ResolvedPom resolved = resolutionResult.getPom().resolve(ctx, downloader);
             return resolutionResult
@@ -246,8 +272,7 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
                         } catch (MavenDownloadingExceptions | MavenParsingException e) {
                             return module;
                         }
-                    }))
-                    .resolveDependencies(downloader, ctx);
+                    }));
         } catch (MavenDownloadingException e) {
             throw MavenDownloadingExceptions.append(null, e);
         }

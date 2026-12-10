@@ -15,30 +15,40 @@
  */
 package org.openrewrite.javascript;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
-import org.openrewrite.javascript.internal.LockFileRegeneration;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.javascript.internal.NodeDependencyEdits;
+import org.openrewrite.javascript.internal.NodeDependencyScan;
 import org.openrewrite.javascript.internal.PackageJsonHelper;
-import org.openrewrite.javascript.marker.NodeResolutionResult;
-import org.openrewrite.javascript.marker.NodeResolutionResult.Dependency;
-import org.openrewrite.json.tree.Json;
-import org.openrewrite.marker.Markup;
+import org.openrewrite.javascript.table.NodeDependencyEditsDeclined;
+import org.openrewrite.javascript.table.NodeLockRegenerationFailures;
+import org.openrewrite.javascript.tree.JS;
 import org.openrewrite.text.PlainText;
-import org.openrewrite.yaml.tree.Yaml;
 
 import java.nio.file.Path;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.nio.file.Paths;
+import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 
 @EqualsAndHashCode(callSuper = false)
 @Value
 public class RemoveDependency extends ScanningRecipe<RemoveDependency.Accumulator> {
+
+    // the specifiers of import and export declarations, require() and import() calls, in a file not parsed as code
+    private static final Pattern SPECIFIER = Pattern.compile(
+            "(?:\\bfrom|\\bimport|\\brequire\\s*\\()\\s*\\(?\\s*(['\"`])([^'\"`\\r\\n]+)\\1");
+
+    private static final Set<String> SOURCE_EXTENSIONS = new HashSet<>(Arrays.asList(
+            "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"));
+
+    transient NodeLockRegenerationFailures lockRegenerationFailures = new NodeLockRegenerationFailures(this);
+    transient NodeDependencyEditsDeclined editsDeclined = new NodeDependencyEditsDeclined(this);
 
     @Option(displayName = "Package name",
             description = "The name of the npm package to remove (e.g., `lodash`, `@types/node`).",
@@ -46,144 +56,281 @@ public class RemoveDependency extends ScanningRecipe<RemoveDependency.Accumulato
     String packageName;
 
     @Option(displayName = "Scope",
-            description = "The dependency scope to remove from: `dependencies`, `devDependencies`, `peerDependencies`, " +
-                    "`optionalDependencies`, or `bundledDependencies`. If not specified, removes from all scopes.",
-            valid = {"dependencies", "devDependencies", "peerDependencies", "optionalDependencies", "bundledDependencies"},
+            description = "The dependency scope to remove from: `dependencies`, `devDependencies`, " +
+                    "`peerDependencies`, `optionalDependencies`, or `bundledDependencies`. If not specified, removes " +
+                    "from all scopes.",
+            valid = {"dependencies", "devDependencies", "peerDependencies", "optionalDependencies",
+                    "bundledDependencies"},
             example = "dependencies",
             required = false)
     @Nullable String scope;
+
+    @Option(displayName = "Unless importing",
+            description = "Keep the dependency in a `package.json` while a JavaScript or TypeScript source still " +
+                    "imports a package matching one of these glob patterns, by `import`, `export ... from`, " +
+                    "`require()` or `import()`. A pattern matches the package's name, so `lodash` covers " +
+                    "`lodash/fp`. The `package.json` kept is the one Node resolves the dependency from for that " +
+                    "source: the nearest one above it that declares the dependency. Imports are read as they stand " +
+                    "before the recipes in a cycle edit them, so a migration that rewrites the imports and removes " +
+                    "the dependency in one run causes another cycle, in which the dependency goes where no import " +
+                    "is left. Leave unset to remove the dependency regardless of imports.",
+            example = "lodash",
+            required = false)
+    @Nullable List<String> unlessImporting;
+
+    public RemoveDependency(String packageName, @Nullable String scope) {
+        this(packageName, scope, null);
+    }
+
+    @JsonCreator
+    public RemoveDependency(String packageName, @Nullable String scope, @Nullable List<String> unlessImporting) {
+        this.packageName = packageName;
+        this.scope = scope;
+        this.unlessImporting = unlessImporting;
+    }
 
     @Override public String getDisplayName() { return "Remove npm dependency"; }
     @Override public String getInstanceNameSuffix() { return String.format("`%s`", packageName); }
 
     @Override public String getDescription() {
-        return "Remove an npm dependency from `package.json` and regenerate the lock file. " +
-                "If the dependency does not exist in any scope, the recipe is a no-op.";
+        return "Remove an npm dependency from `package.json` and regenerate the lock file natively, without " +
+                "executing the package manager. A pnpm workspace with `cleanupUnusedCatalogs` also loses the catalog " +
+                "entries no project references any more. If the dependency does not exist in any scope, the recipe " +
+                "is a no-op.";
     }
 
-    static class Accumulator {
-        final Map<Path, ProjectState> projects = new HashMap<>();
-        final Map<Path, Path> lockToPackage = new HashMap<>();
+    public static final class Accumulator {
+        final NodeDependencyEdits edits;
+
+        // the sources, as scanned, that import a package matching unlessImporting
+        final Set<Path> importing = new HashSet<>();
+
+        // the manifests those sources resolve the dependency from, once the scan is done
+        @Nullable Set<Path> kept;
+
+        Accumulator(NodeDependencyEdits edits) {
+            this.edits = edits;
+        }
     }
 
-    static class ProjectState {
-        @Nullable SourceFile capturedPackageJson;
-        @Nullable String capturedLockContent;
-        @Nullable Map<String, String> configFiles;
-        @Nullable SourceFile modifiedPackageJson;
-        @Nullable Set<String> scopesContainingPackage;
-        LockFileRegeneration.@Nullable Result regenResult;
+    @Override
+    public boolean causesAnotherCycle() {
+        return NodeDependencyEdits.deferredThisCycle();
     }
 
-    @Override public Accumulator getInitialValue(ExecutionContext ctx) { return new Accumulator(); }
+    @Override
+    public void onComplete(ExecutionContext ctx) {
+        NodeDependencyEdits.reportUnresolvedDeferrals(ctx);
+    }
+
+    @Override
+    public Accumulator getInitialValue(ExecutionContext ctx) {
+        return new Accumulator(new NodeDependencyEdits(NodeDependencyEdits.rows(lockRegenerationFailures,
+                editsDeclined, packageName)));
+    }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getScanner(Accumulator acc) {
+        List<Pattern> imported = importedPatterns();
         return new TreeVisitor<Tree, ExecutionContext>() {
             @Override public Tree preVisit(Tree tree, ExecutionContext ctx) {
                 stopAfterPreVisit();
-                if (!(tree instanceof SourceFile)) return tree;
-                SourceFile sf = (SourceFile) tree;
-                Path p = sf.getSourcePath();
-                String basename = p.getFileName().toString();
-
-                if (PackageJsonHelper.isLockFile(basename)) {
-                    if (sf instanceof Json.Document || sf instanceof Yaml.Documents || sf instanceof PlainText) {
-                        Path packagePath = PackageJsonHelper.correspondingPackageJsonPath(p);
-                        ProjectState ps = acc.projects.computeIfAbsent(packagePath, k -> new ProjectState());
-                        ps.capturedLockContent = sf.printAll();
-                        acc.lockToPackage.put(p, packagePath);
+                if (tree instanceof SourceFile) {
+                    SourceFile sf = (SourceFile) tree;
+                    acc.edits.scan(sf);
+                    if (!imported.isEmpty() && !inNodeModules(sf.getSourcePath()) &&
+                        imports(sf, imported)) {
+                        acc.importing.add(sf.getSourcePath());
                     }
-                    return tree;
-                }
-                if (sf instanceof Json.Document && "package.json".equals(basename)) {
-                    NodeResolutionResult marker = sf.getMarkers().findFirst(NodeResolutionResult.class).orElse(null);
-                    if (marker == null) return tree;
-                    ProjectState ps = acc.projects.computeIfAbsent(p, k -> new ProjectState());
-                    ps.capturedPackageJson = sf;
-                    ps.configFiles = PackageJsonHelper.serializeConfigFiles(marker);
                 }
                 return tree;
             }
         };
     }
 
-    private @Nullable Set<String> findContainingScopes(SourceFile pkg) {
-        NodeResolutionResult marker = pkg.getMarkers().findFirst(NodeResolutionResult.class).orElse(null);
-        if (marker == null) return null;
-        Set<String> result = new LinkedHashSet<>();
-        addIfPresent(result, "dependencies", marker.getDependencies());
-        addIfPresent(result, "devDependencies", marker.getDevDependencies());
-        addIfPresent(result, "peerDependencies", marker.getPeerDependencies());
-        addIfPresent(result, "optionalDependencies", marker.getOptionalDependencies());
-        addIfPresent(result, "bundledDependencies", marker.getBundledDependencies());
-        if (scope != null) result.retainAll(Collections.singleton(scope));
-        return result.isEmpty() ? null : result;
+    @Override
+    public Collection<? extends SourceFile> generate(Accumulator acc, ExecutionContext ctx) {
+        return acc.edits.decideAll(ctx, (decision, c) -> decide(acc, decision, c));
     }
 
-    private void addIfPresent(Set<String> out, String name, @Nullable List<Dependency> deps) {
-        if (deps != null) for (Dependency d : deps) if (packageName.equals(d.getName())) { out.add(name); return; }
+    private void decide(Accumulator acc, NodeDependencyEdits.Decision decision, ExecutionContext ctx) {
+        if (kept(acc).contains(decision.getPath())) {
+            return;
+        }
+        Set<String> scopes = new LinkedHashSet<>();
+        for (Map.Entry<String, Map<String, String>> declared :
+                PackageJsonHelper.declaredDependencies(decision.getManifest()).entrySet()) {
+            if (declared.getValue().containsKey(packageName) && (scope == null || scope.equals(declared.getKey()))) {
+                scopes.add(declared.getKey());
+            }
+        }
+        if (!scopes.isEmpty()) {
+            decision.editManifest(doc -> PackageJsonHelper.removeDependency(doc, packageName, scopes));
+        }
     }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor(Accumulator acc) {
-        return new TreeVisitor<Tree, ExecutionContext>() {
-            @Override public Tree preVisit(Tree tree, ExecutionContext ctx) {
-                stopAfterPreVisit();
-                if (!(tree instanceof SourceFile)) return tree;
-                SourceFile sf = (SourceFile) tree;
-                Path p = sf.getSourcePath();
+        return acc.edits.visitor((decision, ctx) -> decide(acc, decision, ctx));
+    }
 
-                ProjectState ps = acc.projects.get(p);
-                if (ps != null && ps.capturedPackageJson != null) {
-                    if ((ps.scopesContainingPackage = findContainingScopes(sf)) != null) {
-                        ensureComputed(ps, sf);
-                    }
-                    if (ps.modifiedPackageJson != null) {
-                        SourceFile out = ps.modifiedPackageJson;
-                        if (ps.regenResult != null && !ps.regenResult.isSuccess()) {
-                            out = Markup.warn(out, new RuntimeException(
-                                    "lock regeneration failed: " + ps.regenResult.getErrorMessage()));
-                        }
-                        PackageJsonHelper.putLiveTree(ctx, p, out);
-                        return out;
-                    }
-                }
-
-                Path packagePath = acc.lockToPackage.get(p);
-                if (packagePath == null) return tree;
-                ProjectState lockPs = acc.projects.get(packagePath);
-                if (lockPs == null) return tree;
-                if (lockPs.modifiedPackageJson == null) {
-                    SourceFile pkg = PackageJsonHelper.getLiveTree(ctx, packagePath);
-                    if (pkg == null) pkg = lockPs.capturedPackageJson;
-                    if (pkg != null && (lockPs.scopesContainingPackage = findContainingScopes(pkg)) != null) {
-                        ensureComputed(lockPs, pkg);
-                        if (lockPs.modifiedPackageJson != null) {
-                            PackageJsonHelper.putLiveTree(ctx, packagePath, lockPs.modifiedPackageJson);
-                        }
-                    }
-                }
-                if (lockPs.regenResult != null && lockPs.regenResult.isSuccess()) {
-                    return PackageJsonHelper.reparseLock(sf, lockPs.regenResult.getLockFileContent());
-                }
-                return tree;
+    private List<Pattern> importedPatterns() {
+        if (unlessImporting == null) {
+            return Collections.emptyList();
+        }
+        List<Pattern> patterns = new ArrayList<>(unlessImporting.size());
+        for (String glob : unlessImporting) {
+            if (!glob.trim().isEmpty()) {
+                patterns.add(PackageJsonHelper.compileGlobPattern(glob.trim()));
             }
+        }
+        return patterns;
+    }
 
-            private void ensureComputed(ProjectState ps, SourceFile pkg) {
-                if (ps.modifiedPackageJson != null) return;
-                if (ps.scopesContainingPackage == null) return;
-                Set<String> scopes = ps.scopesContainingPackage;
-                PackageJsonHelper.EditAndRegenerateResult r = PackageJsonHelper.editAndRegenerate(
-                        pkg,
-                        doc -> PackageJsonHelper.removeDependency(doc, packageName, scopes),
-                        ps.capturedLockContent,
-                        ps.configFiles);
-                if (r.isChanged()) {
-                    ps.modifiedPackageJson = r.getModifiedPackageJson();
-                    ps.regenResult = r.getRegenResult();
+    // the manifest each importing source resolves the dependency from: the nearest above it declaring it
+    private Set<Path> kept(Accumulator acc) {
+        if (acc.kept == null) {
+            Set<Path> kept = new HashSet<>();
+            for (Path source : acc.importing) {
+                Path declaring = declaring(acc, source);
+                if (declaring != null) {
+                    kept.add(declaring);
                 }
             }
-        };
+            acc.kept = kept;
+        }
+        return acc.kept;
+    }
+
+    private @Nullable Path declaring(Accumulator acc, Path source) {
+        for (Path dir = source.getParent(); ; dir = dir.getParent()) {
+            Path manifest = dir == null ? Paths.get("package.json") : dir.resolve("package.json");
+            NodeDependencyScan.ProjectState ps = acc.edits.scan.projects.get(manifest);
+            if (ps != null && ps.capturedPackageJson != null) {
+                for (Map<String, String> declared : ps.capturedPackageJson.getDeclared().values()) {
+                    if (declared.containsKey(packageName)) {
+                        return manifest;
+                    }
+                }
+            }
+            if (dir == null) {
+                return null;
+            }
+        }
+    }
+
+    private static boolean inNodeModules(Path path) {
+        for (Path segment : path) {
+            if ("node_modules".equals(segment.toString())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean imports(SourceFile sf, List<Pattern> imported) {
+        if (sf instanceof JS.CompilationUnit) {
+            Set<String> specifiers = new HashSet<>();
+            new JavaScriptIsoVisitor<Set<String>>() {
+                @Override
+                public JS.Import visitImportDeclaration(JS.Import jsImport, Set<String> s) {
+                    addSpecifier(jsImport.getModuleSpecifier(), s);
+                    return super.visitImportDeclaration(jsImport, s);
+                }
+
+                @Override
+                public JS.ExportDeclaration visitExportDeclaration(JS.ExportDeclaration export, Set<String> s) {
+                    addSpecifier(export.getModuleSpecifier(), s);
+                    return super.visitExportDeclaration(export, s);
+                }
+
+                @Override
+                public JS.ImportType visitImportType(JS.ImportType importType, Set<String> s) {
+                    List<J> args = importType.getArgumentAndAttributes();
+                    if (!args.isEmpty()) {
+                        addSpecifier(args.get(0), s);
+                    }
+                    return super.visitImportType(importType, s);
+                }
+
+                // require('m') and import m = require('m')
+                @Override
+                public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Set<String> s) {
+                    if (method.getSelect() == null && "require".equals(method.getSimpleName()) &&
+                        !method.getArguments().isEmpty()) {
+                        addSpecifier(method.getArguments().get(0), s);
+                    }
+                    return super.visitMethodInvocation(method, s);
+                }
+
+                // import('m'), whose callee is the keyword
+                @Override
+                public JS.FunctionCall visitFunctionCall(JS.FunctionCall call, Set<String> s) {
+                    if (call.getFunction() instanceof J.Identifier &&
+                        "import".equals(((J.Identifier) call.getFunction()).getSimpleName()) &&
+                        !call.getArguments().isEmpty()) {
+                        addSpecifier(call.getArguments().get(0), s);
+                    }
+                    return super.visitFunctionCall(call, s);
+                }
+            }.visit(sf, specifiers);
+            for (String specifier : specifiers) {
+                if (matches(specifier, imported)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        // a source the parser could not read as code: its specifiers as written
+        if (sf instanceof PlainText && SOURCE_EXTENSIONS.contains(extension(sf.getSourcePath()))) {
+            Matcher m = SPECIFIER.matcher(((PlainText) sf).getText());
+            while (m.find()) {
+                if (matches(m.group(2), imported)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void addSpecifier(@Nullable J specifier, Set<String> specifiers) {
+        if (specifier instanceof JS.LiteralType) {
+            specifier = ((JS.LiteralType) specifier).getLiteral();
+        }
+        if (specifier instanceof J.Literal && ((J.Literal) specifier).getValue() instanceof String) {
+            specifiers.add((String) ((J.Literal) specifier).getValue());
+        }
+    }
+
+    private static boolean matches(String specifier, List<Pattern> imported) {
+        String name = packageName(specifier);
+        if (name == null) {
+            return false;
+        }
+        for (Pattern pattern : imported) {
+            if (pattern.matcher(name).matches()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // the package a bare specifier names: `@scope/name/sub` is `@scope/name`, `name/sub` is `name`
+    private static @Nullable String packageName(String specifier) {
+        if (specifier.isEmpty() || specifier.startsWith(".") || specifier.startsWith("/") ||
+            specifier.contains(":")) {
+            return null;
+        }
+        String[] parts = specifier.split("/", -1);
+        if (specifier.startsWith("@")) {
+            return parts.length < 2 || parts[1].isEmpty() ? null : parts[0] + "/" + parts[1];
+        }
+        return parts[0];
+    }
+
+    private static String extension(Path path) {
+        String name = String.valueOf(path.getFileName());
+        int dot = name.lastIndexOf('.');
+        return dot < 0 ? "" : name.substring(dot + 1);
     }
 }

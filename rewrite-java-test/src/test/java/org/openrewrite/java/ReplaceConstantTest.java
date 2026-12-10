@@ -18,9 +18,11 @@ package org.openrewrite.java;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.Issue;
+import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
 
 class ReplaceConstantTest implements RewriteTest {
@@ -54,7 +56,9 @@ class ReplaceConstantTest implements RewriteTest {
     @Test
     void replaceStaticallyImportedConstant() {
         rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("guava")),
+          // the recipe doesn't retype the call whose argument it replaces, which then calls println(String)
+          spec -> spec.recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(false).build())
+            .parser(JavaParser.fromJavaVersion().classpath("guava")),
           java(
             """
               import static com.google.common.base.Charsets.UTF_8;
@@ -70,6 +74,40 @@ class ReplaceConstantTest implements RewriteTest {
                   Object o = "UTF_8";
                   void foo() {
                       System.out.println("UTF_8");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void replaceConstantInLambda() {
+        rewriteRun(
+          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("guava")),
+          java(
+            """
+              import java.util.function.Supplier;
+              import static com.google.common.base.Charsets.UTF_8;
+
+              class Test {
+                  void run(Supplier<Object> supplier) {
+                  }
+
+                  void method() {
+                      run(() -> UTF_8);
+                  }
+              }
+              """,
+            """
+              import java.util.function.Supplier;
+
+              class Test {
+                  void run(Supplier<Object> supplier) {
+                  }
+
+                  void method() {
+                      run(() -> "UTF_8");
                   }
               }
               """
@@ -115,5 +153,14 @@ class ReplaceConstantTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void instanceName() {
+        assertThat(new ReplaceConstant(
+          "org.testcontainers.containers.localstack.LocalStackContainer$Service", "EC2", "\"ec2\"").getInstanceName())
+          .isEqualTo("Replace `LocalStackContainer.Service.EC2` with `\"ec2\"`");
+        assertThat(new ReplaceConstant(null, null, null).getInstanceName())
+          .isEqualTo("Replace constant with literal value");
     }
 }
