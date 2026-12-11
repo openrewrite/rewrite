@@ -44,9 +44,11 @@ rewrite keeps only what it must own.
   unknown gets Maven 3.9's super POM. Hosts such as `rewrite-maven-plugin` and the Moderne CLI pass the version
   they build with.
 - **rewrite decides where bytes come from, where they are cached and how results are reported.**
-  - `HttpSenderTransporter` is Maven Resolver's only network transport. It and `MavenPomDownloader` send through
-    `MavenRepositoryRequests`, over the host's `HttpSender`. Like Maven, it sends anonymously first and with
-    credentials once a repository answers with a 4xx.
+  - `HttpSenderTransporter` is Maven Resolver's only network transport. It, `MavenPomDownloader` and
+    `MavenArtifactDownloader` send through `MavenRepositoryRequests`, over the host's `HttpSender`. Like Maven, it
+    sends anonymously first and with credentials once a repository answers with a 4xx, and also when it does not
+    answer at all. A host that showed it needs credentials gets them first for the rest of the run, so it costs one
+    extra request per host, not per artifact.
   - `MavenPomCache` keeps POM bytes, parsed POMs and metadata between runs. Resolution writes to a private scratch
     local repository, never to `~/.m2`.
   - `EffectivePomMapper` and `DependencyGraphMapper` project Maven's results into `ResolvedPom` and
@@ -80,7 +82,9 @@ rewrite keeps only what it must own.
   parents or aggregators without `pom` packaging, missing dependency versions, recursive property expressions and
   invalid `systemPath`. Each is reported per file through `ParseExceptionResult` without stopping the run.
 - `<os>` and `<jdk>` profile activation reads the host JVM's system properties, as Maven does. Hosts that need the
-  same answer on every machine pin them with `MavenExecutionContextView.setActivationSystemProperties`.
+  same answer on every machine pin them with `MavenExecutionContextView.setActivationSystemProperties`. `<file>`
+  activation reads the file system under the root the parser was given. A profile it activated at parse stays
+  active on re-resolution, which may run without that file system.
 - `MavenPomCache` has a region for POM bytes, because the model builder needs the XML and a parsed `Pom` does not
   keep it. The in-memory, RocksDB and composite caches implement it. A cache that does not fetches POM bytes again
   in every run.

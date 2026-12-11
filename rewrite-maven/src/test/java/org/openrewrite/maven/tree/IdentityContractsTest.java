@@ -40,13 +40,16 @@ class IdentityContractsTest {
         return FixtureHarness.fixtureNames();
     }
 
-    // A relocated declaration resolves another coordinate, pinned in relocatedCoordinateResolvesTarget
-    static List<String> fixturesWithoutRelocation() {
-        return fixtures().stream().filter(fixture -> !"relocation".equals(fixture)).toList();
+    // A relocated declaration resolves another coordinate, pinned in relocatedCoordinateResolvesTarget, and a system
+    // dependency is in no scope
+    static List<String> fixturesResolvingEveryDeclaration() {
+        return fixtures().stream()
+          .filter(fixture -> !"relocation".equals(fixture) && !"file-activation".equals(fixture))
+          .toList();
     }
 
     @ParameterizedTest
-    @MethodSource("fixturesWithoutRelocation")
+    @MethodSource("fixturesResolvingEveryDeclaration")
     void requestedDependencyLookupByReference(String fixture) {
         MavenResolutionResult mrr = FixtureHarness.parse(fixture).getMarker();
         List<Dependency> requested = mrr.getPom().getRequestedDependencies();

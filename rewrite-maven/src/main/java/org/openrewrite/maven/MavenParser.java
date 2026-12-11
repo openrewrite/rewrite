@@ -105,6 +105,7 @@ public class MavenParser implements Parser {
 
         MavenPomDownloader downloader = new MavenPomDownloader(projectPomsByPath, ctx);
         PomXmlRegistry.setInjectedProperties(ctx, properties);
+        PomXmlRegistry.setProjectRoot(ctx, relativeTo);
 
         MavenExecutionContextView mavenCtx = MavenExecutionContextView.view(ctx);
         MavenSettings sanitizedSettings = mavenCtx.getSettings() == null ? null : mavenCtx.getSettings()
@@ -115,6 +116,9 @@ public class MavenParser implements Parser {
             try {
                 ResolvedPom resolvedPom = docToPom.getValue()
                         .resolve(effectivelyActiveProfiles, mavenVersion, downloader, ctx);
+                // The resolved model's active profiles add those a <file> activated, so re-resolution keeps them
+                List<String> modelActiveProfiles = new ArrayList<>();
+                resolvedPom.getActiveProfiles().forEach(modelActiveProfiles::add);
                 MavenResolutionResult model = new MavenResolutionResult(randomId(),
                         null,
                         resolvedPom,
@@ -122,7 +126,7 @@ public class MavenParser implements Parser {
                         null,
                         emptyMap(),
                         sanitizedSettings,
-                        effectivelyActiveProfiles,
+                        modelActiveProfiles,
                         properties);
                 if (!skipDependencyResolution) {
                     model = model.resolveDependencies(downloader, ctx);

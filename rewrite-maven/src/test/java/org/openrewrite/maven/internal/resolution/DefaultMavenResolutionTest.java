@@ -90,6 +90,34 @@ class DefaultMavenResolutionTest {
         assertThat(scopes.get(Scope.Provided)).containsExactly("org.example:p-dep:1.0");
     }
 
+    // <file> activation reads the file system, as Maven does, and the profile it activates adds its system dependency
+    @Test
+    void fileActivatedProfileAddsItsSystemDependency() {
+        MavenResolutionResult mrr = FixtureHarness.parse("file-activation").getMarker();
+        assertThat(mrr.getPom().getRequestedDependencies())
+                .extracting(Dependency::getArtifactId)
+                .containsExactly("present-dep");
+    }
+
+    // A recipe run may re-resolve where the file system that activated a profile at parse is not, and keeps it active
+    @Test
+    void reResolutionKeepsAFileActivatedProfile() throws Exception {
+        FixtureHarness.Parsed parsed = FixtureHarness.parse("file-activation");
+        ResolvedPom pom = parsed.getMarker().getPom();
+        assertThat(pom.getActiveProfiles()).containsExactly("file-exists");
+
+        ExecutionContext ctx = parsed.getCtx();
+        PomXmlRegistry.setProjectRoot(ctx, null);
+        PomXmlRegistry.bumpEpoch(ctx);
+        ctx.putMessage(ExecutionContext.CURRENT_CYCLE, 1);
+        ResolvedPom reResolved = pom.withRequested(pom.getRequested())
+                .resolve(ctx, new MavenPomDownloader(emptyMap(), ctx));
+
+        assertThat(reResolved.getRequestedDependencies())
+                .extracting(Dependency::getArtifactId)
+                .containsExactly("present-dep");
+    }
+
     // Active-profile dependencies follow profile declaration order, not activation precedence
     @Test
     void activeProfileDependenciesFollowDeclarationOrder() {

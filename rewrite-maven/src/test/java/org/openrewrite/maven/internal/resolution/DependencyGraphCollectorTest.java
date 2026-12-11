@@ -223,6 +223,10 @@ class DependencyGraphCollectorTest {
             assertFalse(withArtifactId(all, "leaf").isEmpty(), "its transitive resolved");
             assertTrue(server.requests.stream().noneMatch(r -> r.contains("/r/1/")),
                     () -> "the reactor member's pom must come from the workspace: " + server.requests);
+            assertTrue(outcome.getServedBy().entrySet().stream().anyMatch(served ->
+                            "leaf".equals(served.getKey().getArtifactId()) &&
+                            server.baseUrl().equals(served.getValue().getUri())),
+                    () -> "the transitive is attributed to the repository that served it: " + outcome.getServedBy());
         }
     }
 

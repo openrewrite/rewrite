@@ -41,8 +41,9 @@ import static java.util.Collections.emptyList;
 
 /**
  * Sends requests to Maven repositories: anonymously first and with the repository's credentials and server headers
- * once it answers with a 4xx, as Maven's transport does, retrying timeouts. Endpoints that asked for credentials,
- * answered 429 or could not be connected to are remembered on the execution context for the rest of the run.
+ * once it answers with a 4xx, as Maven's transport does, or does not answer at all, retrying timeouts. Endpoints that
+ * asked for credentials, answered 429 or could not be connected to are remembered on the execution context for the
+ * rest of the run.
  */
 public class MavenRepositoryRequests {
     private static final RetryPolicy<Object> RETRY_POLICY = RetryPolicy.builder()
@@ -58,6 +59,14 @@ public class MavenRepositoryRequests {
      * connections but never answers would otherwise wait out six timeouts before normalization moved on.
      */
     private static final RetryPolicy<Object> PROBE_RETRY_POLICY = RetryPolicy.builder(RETRY_POLICY.getConfig())
+            .withMaxRetries(1)
+            .build();
+
+    /**
+     * The anonymous request to a repository with credentials retries a timeout once, as the credentialed request that
+     * follows when the host does not answer gets the full retry budget.
+     */
+    private static final RetryPolicy<Object> ANONYMOUS_RETRY_POLICY = RetryPolicy.builder(RETRY_POLICY.getConfig())
             .withMaxRetries(1)
             .build();
 
@@ -78,7 +87,8 @@ public class MavenRepositoryRequests {
 
     /**
      * Sends a request anonymously, unless its endpoint already asked for credentials in this run, and again with
-     * credentials when the anonymous request is answered with a 4xx, like Maven's {@code DeferredCredentialsProvider}.
+     * credentials when the anonymous request is answered with a 4xx, like Maven's {@code DeferredCredentialsProvider},
+     * or gets no response, as a private repository may drop anonymous connections rather than answer 401.
      *
      * @return The response body.
      * @throws HttpSenderResponseException When the repository answers with an error status, or its endpoint answered
@@ -99,10 +109,15 @@ public class MavenRepositoryRequests {
             return send(request(repository, method, url, true), RETRY_POLICY);
         }
         try {
-            return send(request(repository, method, url, false), RETRY_POLICY);
+            return send(request(repository, method, url, false), authenticate ? ANONYMOUS_RETRY_POLICY : RETRY_POLICY);
         } catch (HttpSenderResponseException e) {
             if (authenticate && e.isClientSideException()) {
                 return retryWithAuthentication(repository, method, url, e);
+            }
+            throw e;
+        } catch (IOException e) {
+            if (authenticate) {
+                return retryWithAuthentication(repository, method, url, null);
             }
             throw e;
         }
@@ -164,18 +179,21 @@ public class MavenRepositoryRequests {
         return host == null ? null : host + ':' + uri.getPort();
     }
 
+    /**
+     * @param anonymousException The anonymous request's error response, or null when it got no response.
+     */
     private byte[] retryWithAuthentication(MavenRepository repository, HttpSender.Method method, String url,
-                                           HttpSenderResponseException anonymousException)
+                                           @Nullable HttpSenderResponseException anonymousException)
             throws HttpSenderResponseException, IOException {
-        boolean challenged = anonymousException.isAuthenticationChallenge();
+        // A host that does not answer anonymous requests at all asks for credentials as plainly as a 401
+        boolean challenged = anonymousException == null || anonymousException.isAuthenticationChallenge();
         try {
             byte[] responseBody = send(request(repository, method, url, true), RETRY_POLICY);
-            if (challenged) {
-                rememberAuthenticationRequired(url);
-            }
+            // Served with credentials what it refused anonymously
+            rememberAuthenticationRequired(url);
             return responseBody;
         } catch (HttpSenderResponseException retryException) {
-            if (retryException.isAccessDenied()) {
+            if (anonymousException != null && retryException.isAccessDenied()) {
                 throw anonymousException;
             }
             if (challenged && retryException.isServerReached()) {
@@ -186,14 +204,15 @@ public class MavenRepositoryRequests {
     }
 
     /**
-     * Call only once a 401 has been answered with credentials the endpoint did not refuse — the same two halves
-     * Apache HttpClient's {@code AuthCache} arms on, the layer Maven Resolver's auth cache is built on. A 401 must
-     * have happened, or the endpoint never asked for credentials and recording it would attach them to every later
-     * request to a server that serves anonymously. The credentialed request, though, need only avoid a fresh
-     * challenge and not succeed: resolution asks every repository in the list for every artifact, so most
-     * credentialed requests to any one repository answer 404, and arming on a 200 alone would leave this set empty
-     * for as long as a repository serves nothing but misses — every one of which then pays another anonymous
-     * round-trip.
+     * Call only once the endpoint has shown that it needs credentials, so they are sent first for the rest of the
+     * run: a 401, or no answer at all to an anonymous request, answered with credentials the endpoint did not refuse
+     * — the same two halves Apache HttpClient's {@code AuthCache} arms on, the layer Maven Resolver's auth cache is
+     * built on — or a request refused anonymously and served with credentials. Otherwise the endpoint never asked for
+     * credentials, and recording it would attach them to every later request to a server that serves anonymously.
+     * After a 401 the credentialed request need only avoid a fresh challenge and not succeed: resolution asks every
+     * repository in the list for every artifact, so most credentialed requests to any one repository answer 404, and
+     * arming on a 200 alone would leave this set empty for as long as a repository serves nothing but misses — every
+     * one of which then pays another anonymous round-trip.
      */
     private void rememberAuthenticationRequired(String url) {
         String endpoint = endpoint(URI.create(url));

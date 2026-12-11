@@ -198,6 +198,58 @@ class DependencyGraphMapperTest {
         }
     }
 
+    // A transitive dependency's requested is its declaration in the POM that declares it: null where that POM's own
+    // management supplies the version, matched through a ${project.groupId} groupId, with ${project.parent.*}
+    // interpolated and an empty classifier kept empty
+    @Test
+    void transitiveRequestedIsTheDeclaration(@TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            String header = "<project xmlns='http://maven.apache.org/POM/4.0.0'><modelVersion>4.0.0</modelVersion>";
+            server.pom(G, "p", "7", header + "<groupId>" + G + "</groupId><artifactId>p</artifactId>" +
+                                    "<version>7</version><packaging>pom</packaging></project>")
+                    .pom(G, "a", "1", header +
+                                      "<parent><groupId>" + G + "</groupId><artifactId>p</artifactId>" +
+                                      "<version>7</version></parent>" +
+                                      "<artifactId>a</artifactId><version>1</version>" +
+                                      "<dependencyManagement><dependencies>" + dep("c", "1.0") +
+                                      "</dependencies></dependencyManagement>" +
+                                      "<dependencies>" +
+                                      "<dependency><groupId>${project.groupId}</groupId><artifactId>d</artifactId>" +
+                                      "<version>${project.parent.version}</version><classifier></classifier>" +
+                                      "</dependency>" +
+                                      "<dependency><groupId>" + G + "</groupId><artifactId>c</artifactId></dependency>" +
+                                      "</dependencies></project>")
+                    .pom(G, "c", "1.0", project("c", "jar", ""))
+                    .pom(G, "d", "7", project("d", "jar", ""));
+            String rootXml = project("root", "jar", "<dependencies>" + dep("a", "1") + "</dependencies>");
+
+            List<ResolvedDependency> compile = map(server, tmp, ctx(), rootXml).get(Scope.Compile);
+
+            assertThat(coordinates(compile)).containsExactly("a", "c", "d");
+            assertThat(byArtifact(compile, "c").getRequested().getVersion()).isNull();
+            assertThat(byArtifact(compile, "d").getRequested().getVersion()).isEqualTo("7");
+            assertThat(byArtifact(compile, "d").getRequested().getClassifier()).isEmpty();
+        }
+    }
+
+    @Test
+    void effectiveExclusionsNameWhatTheDeclarerPruned(@TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "a", "1", project("a", "jar", "<dependencies>" + dep("b", "1") + "</dependencies>"))
+                    .pom(G, "b", "1", project("b", "jar", "<dependencies>" + dep("c", "1") + "</dependencies>"))
+                    .pom(G, "c", "1", project("c", "jar", ""));
+            String rootXml = project("root", "jar", "<dependencies><dependency><groupId>" + G + "</groupId>" +
+                                                    "<artifactId>a</artifactId><version>1</version><exclusions><exclusion>" +
+                                                    "<groupId>" + G + "</groupId><artifactId>c</artifactId>" +
+                                                    "</exclusion></exclusions></dependency></dependencies>");
+
+            List<ResolvedDependency> compile = map(server, tmp, ctx(), rootXml).get(Scope.Compile);
+
+            assertThat(coordinates(compile)).containsExactly("a", "b");
+            assertThat(byArtifact(compile, "a").getEffectiveExclusions()).containsExactly(new GroupArtifact(G, "c"));
+        }
+    }
+
     // ---- harness ----
 
     private Map<Scope, List<ResolvedDependency>> map(MockMavenServer server, Path tmp, ExecutionContext ctx,

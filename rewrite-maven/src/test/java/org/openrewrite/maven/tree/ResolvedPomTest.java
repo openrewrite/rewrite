@@ -21,10 +21,13 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Issue;
 import org.openrewrite.ParseExceptionResult;
 import org.openrewrite.maven.MavenExecutionContextView;
+import org.openrewrite.maven.MavenParser;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.test.RewriteTest;
 
@@ -33,6 +36,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -492,6 +496,7 @@ class ResolvedPomTest implements RewriteTest {
               pomXml(POM_WITH_DEPENDENCY)
             );
             assertThat(downloadErrorArgs).hasSize(1);
+            assertThat(downloadErrorArgs.get(0).get(2)).as("no containing POM").isNull();
         }
 
         @Test
@@ -518,6 +523,7 @@ class ResolvedPomTest implements RewriteTest {
               pomXml(POM_WITH_DEPENDENCY)
             );
             assertThat(downloadErrorArgs).hasSize(1);
+            assertThat(downloadErrorArgs.get(0).get(2)).as("no containing POM").isNull();
         }
 
     }
@@ -1076,4 +1082,173 @@ class ResolvedPomTest implements RewriteTest {
           .collect(Collectors.toCollection(TreeSet::new));
     }
 
+    @Test
+    void superPomAddsNoPluginManagementOrRepositories() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                <groupId>org.example</groupId>
+                <artifactId>app</artifactId>
+                <version>1</version>
+              </project>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                ResolvedPom pom = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getPom();
+                assertThat(pom.getPluginManagement()).isEmpty();
+                assertThat(pom.getRepositories()).isEmpty();
+                assertThat(pom.getPluginRepositories()).isEmpty();
+            })
+          )
+        );
+    }
+
+    @Test
+    void inheritedPluginManagementKeepsItsPlaceholders() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                <groupId>org.example</groupId>
+                <artifactId>parent</artifactId>
+                <version>1</version>
+                <packaging>pom</packaging>
+                <properties>
+                  <surefire.version>3.5.4</surefire.version>
+                </properties>
+                <build>
+                  <pluginManagement>
+                    <plugins>
+                      <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <version>${surefire.version}</version>
+                      </plugin>
+                    </plugins>
+                  </pluginManagement>
+                </build>
+              </project>
+              """
+          ),
+          mavenProject("child",
+            pomXml(
+              """
+                <project>
+                  <parent>
+                    <groupId>org.example</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1</version>
+                  </parent>
+                  <artifactId>child</artifactId>
+                </project>
+                """,
+              spec -> spec.afterRecipe(doc -> {
+                  ResolvedPom pom = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getPom();
+                  assertThat(pom.getPluginManagement()).singleElement().satisfies(plugin -> {
+                      assertThat(plugin.getArtifactId()).isEqualTo("maven-surefire-plugin");
+                      assertThat(plugin.getVersion()).isEqualTo("${surefire.version}");
+                      assertThat(pom.getValue(plugin.getVersion())).isEqualTo("3.5.4");
+                  });
+              })
+            )
+          )
+        );
+    }
+
+    @Test
+    void duplicateDeclarationsStayInRequestedDependencies() {
+        rewriteRun(
+          spec -> spec.parser(MavenParser.builder().skipDependencyResolution(true)),
+          pomXml(
+            """
+              <project>
+                <groupId>org.example</groupId>
+                <artifactId>app</artifactId>
+                <version>1</version>
+                <dependencies>
+                  <dependency>
+                    <groupId>junit</groupId>
+                    <artifactId>junit</artifactId>
+                    <version>4.13.2</version>
+                  </dependency>
+                  <dependency>
+                    <groupId>junit</groupId>
+                    <artifactId>junit</artifactId>
+                    <version>4.13.2</version>
+                    <scope>test</scope>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            spec -> spec.afterRecipe(doc ->
+              assertThat(doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+                .getPom().getRequestedDependencies())
+                .extracting(Dependency::getScope)
+                .containsExactly(null, "test"))
+          )
+        );
+    }
+
+    @Test
+    void pluginWithoutGroupIdIsAMavenPlugin() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                <groupId>org.example</groupId>
+                <artifactId>app</artifactId>
+                <version>1</version>
+                <build>
+                  <plugins>
+                    <plugin>
+                      <artifactId>maven-surefire-plugin</artifactId>
+                    </plugin>
+                  </plugins>
+                </build>
+              </project>
+              """,
+            spec -> spec.afterRecipe(doc ->
+              assertThat(doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getPom().getPlugins())
+                .singleElement()
+                .extracting(Plugin::getGroupId)
+                .isEqualTo("org.apache.maven.plugins"))
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Windows 11,true", "Linux,false"})
+    void osProfileActivatesFromPinnedSystemProperties(String osName, boolean active) {
+        MavenExecutionContextView ctx = MavenExecutionContextView.view(new InMemoryExecutionContext());
+        ctx.setActivationSystemProperties(Map.of("os.name", osName, "os.arch", "amd64", "os.version", "10"));
+        rewriteRun(
+          spec -> spec.executionContext(ctx),
+          pomXml(
+            """
+              <project>
+                <groupId>org.example</groupId>
+                <artifactId>app</artifactId>
+                <version>1</version>
+                <profiles>
+                  <profile>
+                    <id>windows</id>
+                    <activation>
+                      <os>
+                        <family>windows</family>
+                      </os>
+                    </activation>
+                    <properties>
+                      <os.profile>windows</os.profile>
+                    </properties>
+                  </profile>
+                </profiles>
+              </project>
+              """,
+            spec -> spec.afterRecipe(doc ->
+              assertThat(doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+                .getPom().getProperties().containsKey("os.profile"))
+                .isEqualTo(active))
+          )
+        );
+    }
 }

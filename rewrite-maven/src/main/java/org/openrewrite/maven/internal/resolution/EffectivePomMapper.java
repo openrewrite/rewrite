@@ -100,7 +100,7 @@ public class EffectivePomMapper {
 
         ResolvedPom resolved = ResolvedPom.builder()
                 .requested(requested)
-                .activeProfiles(activeProfiles)
+                .activeProfiles(withFileActivatedProfiles(activeProfiles, result))
                 .properties(properties)
                 .dependencyManagement(dependencyManagement)
                 .dependencyManagementSorted(false)
@@ -362,6 +362,24 @@ public class EffectivePomMapper {
 
     private static String repositoryKey(Repository repo) {
         return repo.getId() + "|" + repo.getUrl();
+    }
+
+    // The profiles a <file> activated stay active on re-resolution, which may run where that file system is absent
+    private static List<String> withFileActivatedProfiles(List<String> activeProfiles, ModelBuildingResult result) {
+        List<String> profiles = new ArrayList<>(activeProfiles);
+        for (String modelId : result.getModelIds()) {
+            List<Profile> active = result.getActivePomProfiles(modelId);
+            if (active == null) {
+                continue;
+            }
+            for (Profile profile : active) {
+                if (profile.getActivation() != null && profile.getActivation().getFile() != null &&
+                    !profiles.contains(profile.getId())) {
+                    profiles.add(profile.getId());
+                }
+            }
+        }
+        return profiles;
     }
 
     // Maps an InputLocation source modelId (raw g:a:v, possibly with ${...}) to the interpolated lineage id it belongs

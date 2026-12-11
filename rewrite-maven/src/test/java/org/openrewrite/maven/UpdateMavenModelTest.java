@@ -172,4 +172,45 @@ class UpdateMavenModelTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void aggregatorKeepsItsModulesWhenReResolved() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePropertyValue("app.version", "2", null, null)),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>aggregator</artifactId>
+                  <version>1</version>
+                  <packaging>pom</packaging>
+                  <properties>
+                      <app.version>1</app.version>
+                  </properties>
+                  <modules>
+                      <module>a</module>
+                      <module>b</module>
+                  </modules>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>aggregator</artifactId>
+                  <version>1</version>
+                  <packaging>pom</packaging>
+                  <properties>
+                      <app.version>2</app.version>
+                  </properties>
+                  <modules>
+                      <module>a</module>
+                      <module>b</module>
+                  </modules>
+              </project>
+              """,
+            spec -> spec.afterRecipe(p -> assertThat(p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+              .getPom().getSubprojects()).containsExactly("a", "b"))
+          )
+        );
+    }
 }

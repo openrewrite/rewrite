@@ -18,6 +18,7 @@ package org.openrewrite.maven.internal.resolution;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenExecutionContextView;
+import org.openrewrite.maven.internal.PomXmlRegistry;
 import org.openrewrite.maven.cache.MavenPomCache;
 import org.apache.maven.model.building.DefaultModelBuilder;
 import org.apache.maven.model.building.DefaultModelBuildingRequest;
@@ -104,7 +105,7 @@ public class EffectiveModelBuilder {
                 ModelBuilderFactory.shared(settings.getMavenVersion());
         DefaultModelBuildingRequest request = new DefaultModelBuildingRequest();
         request.setModelSource(new StringModelSource(new String(requestedPomXml, StandardCharsets.UTF_8), sourceLabel(requested)));
-        request.setPomFile(pomFile(requested));
+        request.setPomFile(pomFile(requested, ctx));
         request.setModelResolver(new PomCacheModelResolver(pomReader, reactor, requestRepositories));
         request.setWorkspaceModelResolver(reactor);
         request.setModelCache(new RepositoryCacheModelCache(
@@ -144,11 +145,13 @@ public class EffectiveModelBuilder {
         return requested.getSourcePath() != null ? requested.getSourcePath().toString() : requested.getGav().toString();
     }
 
-    // Maven derives ${project.basedir} and file-based profile activation from the pom's location, and rejects a
-    // system-scope path that is not absolute. The model source is set, so Maven never reads this file.
-    private static File pomFile(Pom requested) {
-        Path sourcePath = requested.getSourcePath();
-        return (sourcePath != null ? sourcePath : Paths.get("pom.xml")).toAbsolutePath().toFile();
+    // Maven derives ${project.basedir} and file-based profile activation from the pom's location, under the
+    // parser's root, and rejects a system-scope path that is not absolute. The model source is set, so Maven never
+    // reads this file.
+    private static File pomFile(Pom requested, ExecutionContext ctx) {
+        Path sourcePath = requested.getSourcePath() != null ? requested.getSourcePath() : Paths.get("pom.xml");
+        Path projectRoot = PomXmlRegistry.projectRoot(ctx);
+        return (projectRoot == null ? sourcePath : projectRoot.resolve(sourcePath)).toAbsolutePath().toFile();
     }
 
     // Maven's own precedence has POM properties beat system properties, so os/jdk profile activation reads these

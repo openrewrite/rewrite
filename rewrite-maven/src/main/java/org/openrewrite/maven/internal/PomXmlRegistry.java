@@ -45,6 +45,7 @@ public final class PomXmlRegistry {
     private static final String BYTES_KEY = "org.openrewrite.maven.internal.resolution.pomXmlBytes";
     private static final String EPOCH_KEY = "org.openrewrite.maven.internal.resolution.reactorEpoch";
     private static final String INJECTED_PROPERTIES_KEY = "org.openrewrite.maven.internal.resolution.injectedProperties";
+    private static final String PROJECT_ROOT_KEY = "org.openrewrite.maven.internal.resolution.projectRoot";
 
     private PomXmlRegistry() {
     }
@@ -130,5 +131,18 @@ public final class PomXmlRegistry {
     public static Map<String, String> injectedProperties(ExecutionContext ctx) {
         Map<String, String> injected = ctx.getMessage(INJECTED_PROPERTIES_KEY);
         return injected == null ? emptyMap() : injected;
+    }
+
+    /** The directory the parsed POMs' source paths are relative to, where their {@code ${project.basedir}} lies. */
+    public static void setProjectRoot(ExecutionContext ctx, @Nullable Path projectRoot) {
+        if (projectRoot == null) {
+            ctx.pollMessage(PROJECT_ROOT_KEY);
+        } else {
+            ctx.putMessage(PROJECT_ROOT_KEY, projectRoot.toAbsolutePath());
+        }
+    }
+
+    public static @Nullable Path projectRoot(ExecutionContext ctx) {
+        return ctx.getMessage(PROJECT_ROOT_KEY);
     }
 }

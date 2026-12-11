@@ -150,6 +150,91 @@ class MavenParserTest implements RewriteTest {
         );
     }
 
+    // spring-boot-starter-test's slf4j-api wins nearest, under a test parent, and spring-boot-starter's compile path
+    // loses as a duplicate. mvn dependency:list on Maven 3.9.16 and 3.10.2 keeps it on the compile classpath
+    @Test
+    void conflictWinnerTakesTheWidestScopeInItsGroup() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                <parent>
+                  <groupId>org.springframework.boot</groupId>
+                  <artifactId>spring-boot-starter-parent</artifactId>
+                  <version>2.3.6.RELEASE</version>
+                </parent>
+                <groupId>com.example</groupId>
+                <artifactId>demo</artifactId>
+                <version>0.0.1-SNAPSHOT</version>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter</artifactId>
+                  </dependency>
+                  <dependency>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-test</artifactId>
+                    <scope>test</scope>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            spec -> spec.afterRecipe(p ->
+              assertThat(p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+                .getDependencies().get(Scope.Compile))
+                .extracting(d -> d.getGroupId() + ":" + d.getArtifactId() + ":" + d.getVersion())
+                .contains("org.slf4j:slf4j-api:1.7.30"))
+          )
+        );
+    }
+
+    @Test
+    void parentWithoutPomPackagingIsRejected() {
+        assertThatThrownBy(() -> rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-parent</artifactId>
+                  <version>1</version>
+              </project>
+              """
+          ),
+          mavenProject("child",
+            pomXml(
+              """
+                <project>
+                    <parent>
+                        <groupId>com.mycompany.app</groupId>
+                        <artifactId>my-parent</artifactId>
+                        <version>1</version>
+                    </parent>
+                    <artifactId>child</artifactId>
+                </project>
+                """
+            )
+          )
+        )).hasMessageContaining("Invalid packaging for parent POM");
+    }
+
+    @Test
+    void aggregatorWithoutPomPackagingIsRejected() {
+        assertThatThrownBy(() -> rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-aggregator</artifactId>
+                  <version>1</version>
+                  <modules>
+                      <module>child</module>
+                  </modules>
+              </project>
+              """
+          )
+        )).hasMessageContaining("Aggregator projects require 'pom' as packaging");
+    }
+
     // Moxy also declares persistence.core as a test-jar in a profile, a different coordinate. mvn dependency:tree on
     // Maven 3.9.16 and 3.10.2 keeps the jar on the compile classpath
     @Test
