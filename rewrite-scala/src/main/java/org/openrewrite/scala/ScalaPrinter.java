@@ -170,11 +170,7 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
                 JRightPadded<TypeTree> elem = boundElems.get(i);
                 TypeTree boundTree = elem.getElement();
                 if (boundTree instanceof J.TypeBound) {
-                    J.TypeBound tb = (J.TypeBound) boundTree;
-                    beforeSyntax(tb, Space.Location.TYPE_BOUNDS, p);
-                    p.append(tb.getKind() == J.TypeBound.Kind.Lower ? ">:" : "<:");
-                    visit((J) tb.getBoundedType(), p);
-                    afterSyntax(tb, p);
+                    visit(boundTree, p);
                 } else {
                     // Context bound or plain type — use `:`
                     visitSpace(typeParam.getPadding().getBounds().getBefore(), Space.Location.TYPE_BOUNDS, p);
@@ -186,6 +182,15 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
 
         afterSyntax(typeParam, p);
         return typeParam;
+    }
+
+    @Override
+    public J visitTypeBound(J.TypeBound typeBound, PrintOutputCapture<P> p) {
+        beforeSyntax(typeBound, Space.Location.TYPE_BOUND_PREFIX, p);
+        p.append(typeBound.getKind() == J.TypeBound.Kind.Lower ? ">:" : "<:");
+        visit(typeBound.getBoundedType(), p);
+        afterSyntax(typeBound, p);
+        return typeBound;
     }
 
     @Override
