@@ -23,15 +23,15 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The transport-monopoly and RRF-off overrides are owned by exactly one class ({@link HttpSenderRepositorySystemSupplier}):
- * the collect-side supplier subclasses it rather than re-declaring them, so both {@code RepositorySystem}s expose the
- * identical override set (only {@code file} + {@code HttpSender} http/https transports, no Apache transport; no remote
- * repository filter sources).
+ * The transport-monopoly and RRF-off overrides are owned by exactly one class,
+ * {@link RepositorySystemSessionFactory.SystemSupplier}. The collect-side supplier subclasses it rather than
+ * re-declaring them, so both {@code RepositorySystem}s expose the identical override set (only {@code file} +
+ * {@code HttpSender} http/https transports, no Apache transport; no remote repository filter sources).
  */
 class SupplierOverrideParityTest {
 
     // Same-package probe exposing the protected create*() factories on the collect supplier.
-    private static final class Probe extends CollectRepositorySystemSupplier {
+    private static final class Probe extends DependencyGraphCollector.SystemSupplier {
         Map<String, TransporterFactory> transporters() {
             return createTransporterFactories();
         }
@@ -43,16 +43,16 @@ class SupplierOverrideParityTest {
 
     @Test
     void collectSupplierInheritsTheOverrideOwner() {
-        assertThat(HttpSenderRepositorySystemSupplier.class)
+        assertThat(RepositorySystemSessionFactory.SystemSupplier.class)
                 .as("the collect supplier must inherit the single override owner, not re-declare the overrides")
-                .isAssignableFrom(CollectRepositorySystemSupplier.class);
+                .isAssignableFrom(DependencyGraphCollector.SystemSupplier.class);
     }
 
     @Test
     void collectSupplierExposesOnlyFileAndHttpSenderTransports() {
         Map<String, TransporterFactory> transporters = new Probe().transporters();
         assertThat(transporters.keySet()).containsExactlyInAnyOrder("file", "openrewrite-http");
-        assertThat(transporters.get("openrewrite-http")).isInstanceOf(HttpSenderTransporterFactory.class);
+        assertThat(transporters.get("openrewrite-http")).isInstanceOf(HttpSenderTransporter.Factory.class);
         assertThat(transporters.values())
                 .noneMatch(f -> f.getClass().getName().toLowerCase().contains("apache"));
     }

@@ -27,9 +27,15 @@ import org.eclipse.aether.resolution.ResolutionErrorPolicy;
 import org.eclipse.aether.supplier.SessionBuilderSupplier;
 import org.eclipse.aether.util.repository.SimpleArtifactDescriptorPolicy;
 import org.eclipse.aether.util.repository.SimpleResolutionErrorPolicy;
+import org.eclipse.aether.spi.connector.filter.RemoteRepositoryFilterSource;
+import org.eclipse.aether.spi.connector.transport.TransporterFactory;
+import org.eclipse.aether.supplier.RepositorySystemSupplier;
+import org.eclipse.aether.transport.file.FileTransporterFactory;
 
 import java.io.Closeable;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Creates Maven Resolver's {@link RepositorySystem} and opens sessions on it. All sessions share one
@@ -53,7 +59,7 @@ public class RepositorySystemSessionFactory implements Closeable {
 
     public RepositorySystemSessionFactory(ResolutionOptions options) {
         this.options = options;
-        this.repositorySystem = new HttpSenderRepositorySystemSupplier().get();
+        this.repositorySystem = new SystemSupplier().get();
     }
 
     public RepositorySystemSessionFactory() {
@@ -99,5 +105,28 @@ public class RepositorySystemSessionFactory implements Closeable {
     @Override
     public void close() {
         repositorySystem.shutdown();
+    }
+
+    /**
+     * Maven Resolver's standard {@link RepositorySystemSupplier} with two changes.
+     * {@link HttpSenderTransporter.Factory} is the only HTTP transport. Repository filters are off, because they
+     * download extra files that Maven 3.9 does not. {@link DependencyGraphCollector.SystemSupplier} extends this class,
+     * so it gets the same changes.
+     */
+    static class SystemSupplier extends RepositorySystemSupplier {
+
+        @Override
+        protected Map<String, TransporterFactory> createTransporterFactories() {
+            Map<String, TransporterFactory> factories = new HashMap<>();
+            factories.put(FileTransporterFactory.NAME, new FileTransporterFactory());
+            // No Apache transport, so HttpSenderTransporter handles every http and https request.
+            factories.put("openrewrite-http", new HttpSenderTransporter.Factory());
+            return factories;
+        }
+
+        @Override
+        protected Map<String, RemoteRepositoryFilterSource> createRemoteRepositoryFilterSources() {
+            return new HashMap<>();
+        }
     }
 }

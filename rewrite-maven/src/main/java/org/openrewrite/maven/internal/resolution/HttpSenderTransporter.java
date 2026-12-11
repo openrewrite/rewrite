@@ -15,10 +15,17 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import org.eclipse.aether.RepositorySystemSession;
+import org.eclipse.aether.repository.AuthenticationContext;
+import org.eclipse.aether.repository.RemoteRepository;
 import org.eclipse.aether.spi.connector.transport.AbstractTransporter;
 import org.eclipse.aether.spi.connector.transport.GetTask;
 import org.eclipse.aether.spi.connector.transport.PeekTask;
 import org.eclipse.aether.spi.connector.transport.PutTask;
+import org.eclipse.aether.spi.connector.transport.Transporter;
+import org.eclipse.aether.spi.connector.transport.TransporterFactory;
+import org.eclipse.aether.transfer.NoTransporterException;
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.maven.internal.MavenPomDownloader.HttpSenderResponseException;
 import org.openrewrite.maven.internal.MavenRepositoryRequests;
@@ -32,7 +39,8 @@ import java.net.URI;
 
 /**
  * Maven Resolver's only HTTP transport. It sends requests through {@link MavenRepositoryRequests} and tells Maven
- * Resolver whether each failure means the file is missing or could not be fetched.
+ * Resolver whether each failure means the file is missing or could not be fetched. {@link Factory} makes one for
+ * each repository.
  */
 class HttpSenderTransporter extends AbstractTransporter {
 
@@ -143,5 +151,53 @@ class HttpSenderTransporter extends AbstractTransporter {
 
     private static String toHttps(String url) {
         return "https://" + url.substring("http://".length());
+    }
+
+    /**
+     * Creates the {@link HttpSenderTransporter} for each http or https repository. It reads the
+     * {@link MavenRepositoryRequests} from each session's {@link ResolverSettings}, so one repository system can serve
+     * many sessions.
+     */
+    static class Factory implements TransporterFactory {
+
+        @Override
+        public Transporter newInstance(RepositorySystemSession session, RemoteRepository repository)
+                throws NoTransporterException {
+            String protocol = repository.getProtocol();
+            if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
+                throw new NoTransporterException(repository, "only http/https handled by HttpSenderTransporter");
+            }
+            ResolverSettings settings = ResolverSettings.from(session);
+            if (settings == null) {
+                throw new NoTransporterException(repository,
+                        "no ResolverSettings in session config property '" + ResolverSettings.SESSION_KEY + "'");
+            }
+
+            String username = null;
+            String password = null;
+            AuthenticationContext authentication = AuthenticationContext.forRepository(session, repository);
+            if (authentication != null) {
+                try {
+                    username = authentication.get(AuthenticationContext.USERNAME);
+                    password = authentication.get(AuthenticationContext.PASSWORD);
+                } finally {
+                    authentication.close();
+                }
+            }
+            return new HttpSenderTransporter(settings.repositoryRequests(),
+                    mavenRepository(repository, username, password), FailedRequests.of(session));
+        }
+
+        private static MavenRepository mavenRepository(RemoteRepository repository, @Nullable String username,
+                                                       @Nullable String password) {
+            return new MavenRepository(repository.getId(), repository.getUrl(), null, null, false,
+                    username, password, null, null);
+        }
+
+        @Override
+        public float getPriority() {
+            // Higher than Maven Resolver's own HTTP transports, so this one is chosen.
+            return 100.0f;
+        }
     }
 }

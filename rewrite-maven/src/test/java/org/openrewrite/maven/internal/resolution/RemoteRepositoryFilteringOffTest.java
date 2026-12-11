@@ -27,8 +27,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Remote Repository Filtering must be off: the bare mvn3 supplier enables GroupId/Prefixes filter sources that GET
- * {@code .meta/prefixes.txt} out of band (and reach live Central). {@link HttpSenderRepositorySystemSupplier} disables
- * them, so a collect issues only the three POM GETs — zero {@code prefixes.txt}.
+ * {@code .meta/prefixes.txt} out of band (and reach live Central).
+ * {@link RepositorySystemSessionFactory.SystemSupplier} disables them, so a collect issues only the three POM GETs —
+ * zero {@code prefixes.txt}.
  */
 class RemoteRepositoryFilteringOffTest {
 

@@ -51,6 +51,9 @@ import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
+import org.eclipse.aether.impl.ArtifactDescriptorReader;
+import org.eclipse.aether.impl.MetadataResolver;
+import org.eclipse.aether.impl.VersionResolver;
 
 import java.io.Closeable;
 import java.nio.file.Path;
@@ -65,7 +68,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class DependencyGraphCollector implements Closeable {
 
-    private final RepositorySystem system = new CollectRepositorySystemSupplier().get();
+    private final RepositorySystem system = new SystemSupplier().get();
 
     // Shared by every session, so a later collect reuses the descriptors an earlier one read and rebuilds no models.
     private final RepositoryCache repositoryCache = new DefaultRepositoryCache();
@@ -327,5 +330,29 @@ public class DependencyGraphCollector implements Closeable {
     @Override
     public void close() {
         system.shutdown();
+    }
+
+    /**
+     * The {@code RepositorySystem} that collects dependencies. It extends
+     * {@link RepositorySystemSessionFactory.SystemSupplier}, so it uses the same transport as the system that builds
+     * models. It adds {@link PomArtifactDescriptorReader} to read poms, {@link PinnedVersionResolver} for pinned
+     * snapshots, and {@link RegionMetadataResolver} to cache metadata.
+     */
+    static class SystemSupplier extends RepositorySystemSessionFactory.SystemSupplier {
+
+        @Override
+        protected ArtifactDescriptorReader createArtifactDescriptorReader() {
+            return new PomArtifactDescriptorReader();
+        }
+
+        @Override
+        protected VersionResolver createVersionResolver() {
+            return new PinnedVersionResolver(super.createVersionResolver());
+        }
+
+        @Override
+        protected MetadataResolver createMetadataResolver() {
+            return new RegionMetadataResolver(super.createMetadataResolver());
+        }
     }
 }
