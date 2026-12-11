@@ -54,6 +54,12 @@ public interface IXMLParserVisitor<Result> : IParseTreeVisitor<Result> {
 	/// <return>The visitor result.</return>
 	Result VisitDocument([NotNull] XMLParser.DocumentContext context);
 	/// <summary>
+	/// Visit a parse tree produced by <see cref="XMLParser.htmlDocument"/>.
+	/// </summary>
+	/// <param name="context">The parse tree.</param>
+	/// <return>The visitor result.</return>
+	Result VisitHtmlDocument([NotNull] XMLParser.HtmlDocumentContext context);
+	/// <summary>
 	/// Visit a parse tree produced by <see cref="XMLParser.prolog"/>.
 	/// </summary>
 	/// <param name="context">The parse tree.</param>
@@ -125,6 +131,12 @@ public interface IXMLParserVisitor<Result> : IParseTreeVisitor<Result> {
 	/// <param name="context">The parse tree.</param>
 	/// <return>The visitor result.</return>
 	Result VisitVoidClose([NotNull] XMLParser.VoidCloseContext context);
+	/// <summary>
+	/// Visit a parse tree produced by <see cref="XMLParser.jsp"/>.
+	/// </summary>
+	/// <param name="context">The parse tree.</param>
+	/// <return>The visitor result.</return>
+	Result VisitJsp([NotNull] XMLParser.JspContext context);
 	/// <summary>
 	/// Visit a parse tree produced by <see cref="XMLParser.jspdirective"/>.
 	/// </summary>

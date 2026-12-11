@@ -64,6 +64,18 @@ public partial class XMLParserBaseListener : IXMLParserListener {
 	/// <param name="context">The parse tree.</param>
 	public virtual void ExitDocument([NotNull] XMLParser.DocumentContext context) { }
 	/// <summary>
+	/// Enter a parse tree produced by <see cref="XMLParser.htmlDocument"/>.
+	/// <para>The default implementation does nothing.</para>
+	/// </summary>
+	/// <param name="context">The parse tree.</param>
+	public virtual void EnterHtmlDocument([NotNull] XMLParser.HtmlDocumentContext context) { }
+	/// <summary>
+	/// Exit a parse tree produced by <see cref="XMLParser.htmlDocument"/>.
+	/// <para>The default implementation does nothing.</para>
+	/// </summary>
+	/// <param name="context">The parse tree.</param>
+	public virtual void ExitHtmlDocument([NotNull] XMLParser.HtmlDocumentContext context) { }
+	/// <summary>
 	/// Enter a parse tree produced by <see cref="XMLParser.prolog"/>.
 	/// <para>The default implementation does nothing.</para>
 	/// </summary>
@@ -207,6 +219,18 @@ public partial class XMLParserBaseListener : IXMLParserListener {
 	/// </summary>
 	/// <param name="context">The parse tree.</param>
 	public virtual void ExitVoidClose([NotNull] XMLParser.VoidCloseContext context) { }
+	/// <summary>
+	/// Enter a parse tree produced by <see cref="XMLParser.jsp"/>.
+	/// <para>The default implementation does nothing.</para>
+	/// </summary>
+	/// <param name="context">The parse tree.</param>
+	public virtual void EnterJsp([NotNull] XMLParser.JspContext context) { }
+	/// <summary>
+	/// Exit a parse tree produced by <see cref="XMLParser.jsp"/>.
+	/// <para>The default implementation does nothing.</para>
+	/// </summary>
+	/// <param name="context">The parse tree.</param>
+	public virtual void ExitJsp([NotNull] XMLParser.JspContext context) { }
 	/// <summary>
 	/// Enter a parse tree produced by <see cref="XMLParser.jspdirective"/>.
 	/// <para>The default implementation does nothing.</para>

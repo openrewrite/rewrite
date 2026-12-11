@@ -75,7 +75,7 @@ internal class XmlParserVisitor : XMLParserBaseVisitor<Xml>
             Markers.Empty,
             (XmlDecl?)VisitXmldecl(ctx.xmldecl()),
             c.misc().Select(m => (Misc)Visit(m)).ToList(),
-            c.jspdirective().Select(j => (JspDirective)Visit(j)).ToList())
+            [])
         )!;
     }
 
@@ -88,14 +88,6 @@ internal class XmlParserVisitor : XMLParserBaseVisitor<Xml>
                 prefix,
                 Markers.Empty,
                 comment.GetText().Substring("<!--".Length, comment.GetText().Length - "<!--".Length - "-->".Length)));
-        }
-        else if (ctx.jspdeclaration() != null)
-        {
-            return VisitJspdeclaration(ctx.jspdeclaration());
-        }
-        else if (ctx.jspcomment() != null)
-        {
-            return VisitJspcomment(ctx.jspcomment());
         }
         else
         {
@@ -393,6 +385,13 @@ internal class XmlParserVisitor : XMLParserBaseVisitor<Xml>
 
     public override Xml VisitAttribute(XMLParser.AttributeContext ctx)
     {
+        if (ctx.EQUALS() == null || ctx.STRING() == null)
+        {
+            throw new XmlParsingException(_path,
+                $"Malformed attribute in {_path} at line {ctx.Start.Line}, column {ctx.Start.Column + 1}. " +
+                "An attribute needs a quoted value, which only HTML lets an author leave off.");
+        }
+
         return Convert(ctx, (c, prefix) =>
         {
             var key = Convert(c.Name(), (t, p) => new Ident(Tree.RandomId(), p, Markers.Empty, t.GetText()));
