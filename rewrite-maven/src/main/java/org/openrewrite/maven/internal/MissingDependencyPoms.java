@@ -32,7 +32,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * flags it with a warning instead.
  */
 public class MissingDependencyPoms {
-    private static final String KEY = "org.openrewrite.maven.internal.engine.missingDependencyPoms";
+    private static final String KEY = "org.openrewrite.maven.internal.resolution.missingDependencyPoms";
 
     private MissingDependencyPoms() {
     }

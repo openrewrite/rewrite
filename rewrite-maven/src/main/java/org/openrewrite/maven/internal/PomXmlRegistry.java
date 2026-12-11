@@ -42,9 +42,9 @@ import static java.util.Collections.emptyMap;
  */
 public final class PomXmlRegistry {
 
-    private static final String BYTES_KEY = "org.openrewrite.maven.internal.engine.pomXmlBytes";
-    private static final String EPOCH_KEY = "org.openrewrite.maven.internal.engine.reactorEpoch";
-    private static final String INJECTED_PROPERTIES_KEY = "org.openrewrite.maven.internal.engine.injectedProperties";
+    private static final String BYTES_KEY = "org.openrewrite.maven.internal.resolution.pomXmlBytes";
+    private static final String EPOCH_KEY = "org.openrewrite.maven.internal.resolution.reactorEpoch";
+    private static final String INJECTED_PROPERTIES_KEY = "org.openrewrite.maven.internal.resolution.injectedProperties";
 
     private PomXmlRegistry() {
     }

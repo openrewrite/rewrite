@@ -1,0 +1,131 @@
+/*
+ * Copyright 2026 the original author or authors.
+ * <p>
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * <p>
+ * https://www.apache.org/licenses/LICENSE-2.0
+ * <p>
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.openrewrite.maven.internal.resolution;
+
+import org.junit.jupiter.api.Test;
+import org.openrewrite.ExecutionContext;
+import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.maven.MavenExecutionContextView;
+import org.openrewrite.maven.cache.InMemoryMavenPomCache;
+import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.internal.PomXmlRegistry;
+import org.openrewrite.maven.tree.*;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.List;
+import java.util.Map;
+
+import static java.util.Collections.*;
+import static org.assertj.core.api.Assertions.assertThat;
+
+class DefaultMavenResolutionTest {
+
+    // ---- PomXmlRegistry ----
+
+    @Test
+    void registryStoresAndReadsByRequestedPom() {
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        Path path = Paths.get("a/pom.xml");
+        ResolvedGroupArtifactVersion gav = new ResolvedGroupArtifactVersion(null, "g", "a", "1", null);
+        Pom source = Pom.builder().sourcePath(path).gav(gav).build();
+        byte[] xml = "<project/>".getBytes(StandardCharsets.UTF_8);
+
+        PomXmlRegistry.put(ctx, source, xml);
+
+        // An equal (or identical) requested pom reads the stored bytes...
+        assertThat(PomXmlRegistry.get(ctx, source)).isEqualTo(xml);
+        assertThat(PomXmlRegistry.get(ctx, Pom.builder().sourcePath(path).gav(gav).build())).isEqualTo(xml);
+        // ...but a mutated (non-equal) pom does not, so a re-resolution never reads stale bytes.
+        assertThat(PomXmlRegistry.get(ctx, source.withName("changed"))).isNull();
+        assertThat(PomXmlRegistry.get(ctx, Pom.builder().sourcePath(Paths.get("other/pom.xml")).gav(gav).build())).isNull();
+        assertThat(PomXmlRegistry.pathSource(ctx).apply(path)).isEqualTo(xml);
+    }
+
+    @Test
+    void registryEpochIsMonotonicAndInjectedPropertiesRoundTrip() {
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        assertThat(PomXmlRegistry.epoch(ctx)).isZero();
+        assertThat(PomXmlRegistry.bumpEpoch(ctx)).isEqualTo(1);
+        assertThat(PomXmlRegistry.bumpEpoch(ctx)).isEqualTo(2);
+        assertThat(PomXmlRegistry.epoch(ctx)).isEqualTo(2);
+
+        assertThat(PomXmlRegistry.injectedProperties(ctx)).isEmpty();
+        PomXmlRegistry.setInjectedProperties(ctx, singletonMap("k", "v"));
+        assertThat(PomXmlRegistry.injectedProperties(ctx)).containsEntry("k", "v");
+    }
+
+    @Test
+    void inheritedPluginsComeFirst() {
+        ResolvedPom pom = FixtureHarness.parse("plugins-executions").getMarker().getPom();
+        assertThat(pluginGas(pom)).containsExactly("org.apache.maven.plugins:maven-enforcer-plugin", "org.parity.plugins:own-plugin");
+    }
+
+    // Each scope lists direct dependencies in declaration order, then their transitive dependencies
+    @Test
+    void dependencyGraphPopulatesEveryScope() {
+        Map<Scope, List<String>> scopes = scopeGavs(FixtureHarness.parse("scope-matrix").getMarker());
+        assertThat(scopes.get(Scope.Compile)).containsExactly(
+                "org.parity:c-dep:1.0", "org.parity:p-dep:1.0", "org.parity:o-dep:1.0", "org.parity:c-trans:1.0");
+        assertThat(scopes.get(Scope.Runtime)).containsExactly(
+                "org.parity:c-dep:1.0", "org.parity:r-dep:1.0", "org.parity:o-dep:1.0", "org.parity:c-trans:1.0",
+                "org.parity:r-trans:1.0");
+        assertThat(scopes.get(Scope.Test)).containsExactly(
+                "org.parity:c-dep:1.0", "org.parity:r-dep:1.0", "org.parity:t-dep:1.0", "org.parity:p-dep:1.0",
+                "org.parity:o-dep:1.0", "org.parity:c-trans:1.0", "org.parity:r-trans:1.0");
+        assertThat(scopes.get(Scope.Provided)).containsExactly("org.parity:p-dep:1.0");
+    }
+
+    // Active-profile dependencies follow profile declaration order, not activation precedence
+    @Test
+    void activeProfileDependenciesFollowDeclarationOrder() {
+        Map<Scope, List<String>> scopes = scopeGavs(FixtureHarness.parse("profile-activation").getMarker());
+        for (Scope scope : new Scope[]{Scope.Compile, Scope.Runtime, Scope.Test}) {
+            assertThat(scopes.get(scope)).as("scope %s", scope)
+                    .containsExactly("org.parity:jdk-dep:1.0", "org.parity:explicit-dep:1.0");
+        }
+    }
+
+    @Test
+    void dependencyFreePomResolvesOffline() throws Exception {
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        MavenExecutionContextView.view(ctx).setPomCache(new InMemoryMavenPomCache());
+        ResolvedPom pom = new ResolvedPom(
+                Pom.builder().sourcePath(Paths.get("pom.xml"))
+                        .gav(new ResolvedGroupArtifactVersion(null, "com.example", "leaf", "1.0.0", null)).build(),
+                emptyList());
+        MavenPomDownloader downloader = new MavenPomDownloader(emptyMap(), ctx);
+
+        assertThat(new DefaultMavenResolution().dependencyGraph(pom, emptyList(), downloader, ctx))
+                .containsOnlyKeys(Scope.Compile, Scope.Runtime, Scope.Test, Scope.Provided)
+                .allSatisfy((scope, dependencies) -> assertThat(dependencies).isEmpty());
+    }
+
+    // ---- helpers ----
+
+    private static Map<Scope, List<String>> scopeGavs(MavenResolutionResult mrr) {
+        Map<Scope, List<String>> out = new java.util.LinkedHashMap<>();
+        mrr.getDependencies().forEach((scope, deps) -> out.put(scope, deps.stream()
+                .map(d -> d.getGroupId() + ":" + d.getArtifactId() + ":" + d.getVersion())
+                .collect(java.util.stream.Collectors.toList())));
+        return out;
+    }
+
+    private static List<String> pluginGas(ResolvedPom pom) {
+        return pom.getPlugins().stream().map(p -> p.getGroupId() + ":" + p.getArtifactId()).collect(java.util.stream.Collectors.toList());
+    }
+}

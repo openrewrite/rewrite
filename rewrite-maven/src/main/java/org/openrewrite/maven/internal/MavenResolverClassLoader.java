@@ -35,8 +35,8 @@ public class MavenResolverClassLoader extends ClassLoader {
     static final String BUNDLE = "META-INF/rewrite/maven-resolver/";
 
     // rewrite-maven's own code that uses Maven types, defined here from the parent's class files
-    private static final String RESOLVER_PACKAGE = "org.openrewrite.maven.internal.engine.";
-    private static final String IMPLEMENTATION = RESOLVER_PACKAGE + "MavenEngineResolution";
+    private static final String RESOLVER_PACKAGE = "org.openrewrite.maven.internal.resolution.";
+    private static final String IMPLEMENTATION = RESOLVER_PACKAGE + "DefaultMavenResolution";
 
     // Never taken from the parent, where a host's versions would mix with the bundled ones
     private static final String[] MAVEN_PACKAGES = {"org.eclipse.aether.", "org.apache.maven.", "org.codehaus.plexus."};

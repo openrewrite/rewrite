@@ -20,7 +20,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
-import org.openrewrite.maven.internal.engine.EngineFixtureHarness;
+import org.openrewrite.maven.internal.resolution.FixtureHarness;
 import org.openrewrite.maven.tree.*;
 
 import java.util.IdentityHashMap;
@@ -37,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class IdentityContractsTest {
 
     static List<String> fixtures() {
-        return EngineFixtureHarness.fixtureNames();
+        return FixtureHarness.fixtureNames();
     }
 
     // A relocated declaration resolves another coordinate, pinned in relocatedCoordinateResolvesTarget
@@ -48,7 +48,7 @@ class IdentityContractsTest {
     @ParameterizedTest
     @MethodSource("fixturesWithoutRelocation")
     void requestedDependencyLookupByReference(String fixture) {
-        MavenResolutionResult mrr = EngineFixtureHarness.parse(fixture).getMarker();
+        MavenResolutionResult mrr = FixtureHarness.parse(fixture).getMarker();
         List<Dependency> requested = mrr.getPom().getRequestedDependencies();
         for (Dependency dependency : requested) {
             assertThat(mrr.getResolvedDependency(dependency))
@@ -73,7 +73,7 @@ class IdentityContractsTest {
      */
     @Test
     void classifierVariantsBothResolve() {
-        MavenResolutionResult mrr = EngineFixtureHarness.parse("classifiers").getMarker();
+        MavenResolutionResult mrr = FixtureHarness.parse("classifiers").getMarker();
         List<Dependency> requested = mrr.getPom().getRequestedDependencies();
         assertThat(requested).hasSize(2);
 
@@ -97,7 +97,7 @@ class IdentityContractsTest {
      */
     @Test
     void relocatedCoordinateResolvesTarget() {
-        MavenResolutionResult mrr = EngineFixtureHarness.parse("relocation").getMarker();
+        MavenResolutionResult mrr = FixtureHarness.parse("relocation").getMarker();
         List<Dependency> requested = mrr.getPom().getRequestedDependencies();
         assertThat(requested).hasSize(1);
         assertThat(requested.getFirst().getArtifactId()).isEqualTo("oldg");
@@ -110,7 +110,7 @@ class IdentityContractsTest {
 
     @Test
     void managedDependencyLookupByReferenceForDefinedAndImported() {
-        MavenResolutionResult mrr = EngineFixtureHarness.parse("bom-import-single").getMarker();
+        MavenResolutionResult mrr = FixtureHarness.parse("bom-import-single").getMarker();
         List<ManagedDependency> declarations = mrr.getPom().getRequested().getDependencyManagement();
         assertThat(declarations).hasSize(2);
 
@@ -127,7 +127,7 @@ class IdentityContractsTest {
     @ParameterizedTest
     @MethodSource("fixtures")
     void managedDependencyThreading(String fixture) {
-        MavenResolutionResult mrr = EngineFixtureHarness.parse(fixture).getMarker();
+        MavenResolutionResult mrr = FixtureHarness.parse(fixture).getMarker();
         for (ResolvedManagedDependency dm : mrr.getPom().getDependencyManagement()) {
             assertThat(mrr.getResolvedManagedDependency(dm.getRequested())).isNotNull();
             if (dm.getRequestedBom() != null) {
@@ -139,7 +139,7 @@ class IdentityContractsTest {
     @ParameterizedTest
     @MethodSource("fixtures")
     void resolveWithoutChangeReturnsSameInstance(String fixture) throws MavenDownloadingException {
-        EngineFixtureHarness.Parsed resolution = EngineFixtureHarness.parse(fixture);
+        FixtureHarness.Parsed resolution = FixtureHarness.parse(fixture);
         MavenResolutionResult mrr = resolution.getMarker();
         MavenPomDownloader downloader = new MavenPomDownloader(mrr.getProjectPoms(), resolution.getCtx());
         assertThat(mrr.getPom().resolve(resolution.getCtx(), downloader))
@@ -150,7 +150,7 @@ class IdentityContractsTest {
     @ParameterizedTest
     @MethodSource("fixtures")
     void flatScopeListsAndNestedGraphShareInstances(String fixture) {
-        MavenResolutionResult mrr = EngineFixtureHarness.parse(fixture).getMarker();
+        MavenResolutionResult mrr = FixtureHarness.parse(fixture).getMarker();
         for (Map.Entry<Scope, List<ResolvedDependency>> scope : mrr.getDependencies().entrySet()) {
             Set<ResolvedDependency> flat = newSetFromMap(new IdentityHashMap<>());
             flat.addAll(scope.getValue());

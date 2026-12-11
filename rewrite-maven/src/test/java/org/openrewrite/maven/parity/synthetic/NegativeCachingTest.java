@@ -37,7 +37,7 @@ import static org.openrewrite.maven.parity.synthetic.SyntheticHarness.rootPom;
 
 /**
  * Failure-caching semantics: deterministic 4xx negatively cached in the pom cache, retryable
- * statuses (408/425/429, 5xx) never cached ({@code CacheBridge}'s tri-state pom-bytes region +
+ * statuses (408/425/429, 5xx) never cached ({@code RepositoryPomReader}'s tri-state pom-bytes region +
  * {@code HttpSenderTransporter.classify}), with a single descriptor read and no pom-less-jar HEAD
  * probe.
  */

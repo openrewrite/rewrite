@@ -40,7 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MavenResolverClassLoaderTest {
 
     private static final List<String> MAVEN_PACKAGES = List.of("org/eclipse/aether/", "org/apache/maven/", "org/codehaus/plexus/");
-    private static final String RESOLVER_PACKAGE = "org/openrewrite/maven/internal/engine/";
+    private static final String RESOLVER_PACKAGE = "org/openrewrite/maven/internal/resolution/";
 
     @Test
     void mavenClassesComeFromTheBundleNotTheHost() throws Exception {

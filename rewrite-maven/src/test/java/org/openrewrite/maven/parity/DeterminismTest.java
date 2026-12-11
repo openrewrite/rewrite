@@ -18,7 +18,7 @@ package org.openrewrite.maven.parity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.openrewrite.maven.internal.engine.EngineFixtureHarness;
+import org.openrewrite.maven.internal.resolution.FixtureHarness;
 import org.openrewrite.maven.internal.parity.ResolutionDiff;
 import org.openrewrite.maven.internal.parity.ResolutionSnapshot;
 
@@ -33,7 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DeterminismTest {
 
     static List<String> fixtures() {
-        return EngineFixtureHarness.fixtureNames();
+        return FixtureHarness.fixtureNames();
     }
 
     @Test
@@ -44,8 +44,8 @@ class DeterminismTest {
     @ParameterizedTest
     @MethodSource("fixtures")
     void resolveTwiceIdentically(String fixture) {
-        ResolutionSnapshot first = EngineFixtureHarness.parse(fixture).snapshot();
-        ResolutionSnapshot second = EngineFixtureHarness.parse(fixture).snapshot();
+        ResolutionSnapshot first = FixtureHarness.parse(fixture).snapshot();
+        ResolutionSnapshot second = FixtureHarness.parse(fixture).snapshot();
 
         ResolutionDiff diff = ResolutionDiff.between(first, second);
         assertThat(diff.isEmpty())
@@ -56,7 +56,7 @@ class DeterminismTest {
     @ParameterizedTest
     @MethodSource("fixtures")
     void resolutionsAreHermeticAndErrorFree(String fixture) {
-        ResolutionSnapshot snapshot = EngineFixtureHarness.parse(fixture).snapshot();
+        ResolutionSnapshot snapshot = FixtureHarness.parse(fixture).snapshot();
         assertThat(snapshot.getJson().get("errors")).isEmpty();
         // Any surviving absolute path or port would make snapshots machine-dependent
         assertThat(snapshot.toJson()).doesNotContain("file:///Users", "file:///home", "file:///tmp", "localhost:");

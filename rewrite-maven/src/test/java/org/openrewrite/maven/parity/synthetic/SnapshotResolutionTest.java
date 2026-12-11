@@ -34,7 +34,7 @@ import static org.openrewrite.maven.parity.synthetic.SyntheticHarness.rootPom;
  * {@code <snapshotVersions>} selection, the {@code <snapshot>} timestamp/buildNumber fallback,
  * context-pinned snapshot versions, and per-repository snapshot policy (a2 §1.4). The
  * timestamped form is threaded as {@code datedSnapshotVersion}; the pinned-snapshot
- * short-circuit is additionally pinned by {@code EngineDependencyCollectorTest}.
+ * short-circuit is additionally pinned by {@code DependencyGraphCollectorTest}.
  */
 class SnapshotResolutionTest {
     private static final String G = "org.parity.synthetic";
