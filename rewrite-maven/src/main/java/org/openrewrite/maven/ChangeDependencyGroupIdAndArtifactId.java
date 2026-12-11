@@ -452,14 +452,21 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 return t;
             }
 
+            // Matches the declared coordinates, since a relocated dependency resolves to other ones
             private List<ResolvedDependency> directDependencies(String groupId, String artifactId) {
-                List<ResolvedDependency> direct = new ArrayList<>();
-                for (ResolvedDependency rd : findDependencies(groupId, artifactId)) {
-                    if (rd.isDirect()) {
-                        direct.add(rd);
-                    }
-                }
-                return direct;
+                return new ArrayList<>(findDependencies(rd -> rd.isDirect() &&
+                        matchesGlob(declaredGroupId(rd), groupId) &&
+                        matchesGlob(declaredArtifactId(rd), artifactId)));
+            }
+
+            private String declaredGroupId(ResolvedDependency rd) {
+                String groupId = getResolutionResult().getPom().getValue(rd.getRequested().getGroupId());
+                return groupId != null ? groupId : rd.getGroupId();
+            }
+
+            private String declaredArtifactId(ResolvedDependency rd) {
+                String artifactId = getResolutionResult().getPom().getValue(rd.getRequested().getArtifactId());
+                return artifactId != null ? artifactId : rd.getArtifactId();
             }
 
             private boolean renamedOldTagWouldDuplicate(Xml.Tag oldTag) {
@@ -483,8 +490,8 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 String newTagArtifactId = newTag.getChildValue("artifactId").orElse(null);
                 Scope survivingScope = null;
                 for (ResolvedDependency rd : existingOldDirectDependencies) {
-                    if (Objects.equals(newTagGroupId, renamedGroupId(rd.getGroupId())) &&
-                            Objects.equals(newTagArtifactId, renamedArtifactId(rd.getArtifactId())) &&
+                    if (Objects.equals(newTagGroupId, renamedGroupId(declaredGroupId(rd))) &&
+                            Objects.equals(newTagArtifactId, renamedArtifactId(declaredArtifactId(rd))) &&
                             sameClassifierAndType(newTag, rd)) {
                         Scope widest = widestScope(survivingScope == null ? scopeOf(newTag) : survivingScope, scopeOf(rd));
                         if (widest != null) {

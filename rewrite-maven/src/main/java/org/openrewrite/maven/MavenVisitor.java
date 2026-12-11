@@ -130,11 +130,13 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
         for (Scope scope : Scope.values()) {
             if (dependencies.containsKey(scope)) {
                 for (ResolvedDependency resolvedDependency : dependencies.get(scope)) {
-                    if (matchesGlob(resolvedDependency.getGroupId(), groupId) && matchesGlob(resolvedDependency.getArtifactId(), artifactId)) {
-                        Dependency req = resolvedDependency.getRequested();
-                        ResolvedPom pom = getResolutionResult().getPom();
-                        String reqGroup = pom.getValue(req.getGroupId());
-                        String reqArtifact = pom.getValue(req.getArtifactId());
+                    Dependency req = resolvedDependency.getRequested();
+                    ResolvedPom pom = getResolutionResult().getPom();
+                    String reqGroup = pom.getValue(req.getGroupId());
+                    String reqArtifact = pom.getValue(req.getArtifactId());
+                    // Match the declared coordinates, since a relocated dependency resolves to other ones
+                    if (matchesGlob(reqGroup != null ? reqGroup : resolvedDependency.getGroupId(), groupId) &&
+                        matchesGlob(reqArtifact, artifactId)) {
                         String tagGroupId = pom.getValue(tag.getChildValue("groupId").orElse(null));
                         String tagArtifactId = pom.getValue(tag.getChildValue("artifactId").orElse(null));
                         if ((reqGroup == null || reqGroup.equals(tagGroupId)) &&

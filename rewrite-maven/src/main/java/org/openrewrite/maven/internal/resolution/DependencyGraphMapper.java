@@ -239,9 +239,20 @@ public class DependencyGraphMapper {
     }
 
     // Finds the root pom's own Dependency object, so getResolvedDependency can match it by identity. It prefers a
-    // declaration of the node's own type, and otherwise the last one declared.
-    private @Nullable Dependency matchRequested(DependencyNode node, List<Dependency> requestedDependencies, ResolvedPom rootPom) {
-        Artifact artifact = node.getArtifact();
+    // declaration of the node's own type, and otherwise the last one declared. A relocated dependency is matched by the
+    // coordinates it was declared with, which Maven Resolver keeps as the node's relocations.
+    private Dependency matchRequested(DependencyNode node, List<Dependency> requestedDependencies, ResolvedPom rootPom) {
+        for (Artifact relocatedFrom : node.getRelocations()) {
+            Dependency declared = matchDeclaration(relocatedFrom, requestedDependencies, rootPom);
+            if (declared != null) {
+                return declared;
+            }
+        }
+        Dependency declared = matchDeclaration(node.getArtifact(), requestedDependencies, rootPom);
+        return declared != null ? declared : synthetic(node.getArtifact());
+    }
+
+    private @Nullable Dependency matchDeclaration(Artifact artifact, List<Dependency> requestedDependencies, ResolvedPom rootPom) {
         String classifier = emptyToNull(artifact.getClassifier());
         String type = typeOf(artifact);
         Dependency typed = null;
@@ -276,7 +287,7 @@ public class DependencyGraphMapper {
         if (exact != null) {
             return exact;
         }
-        return byGa != null ? byGa : synthetic(artifact);
+        return byGa;
     }
 
     // The type a dependency was declared with, which Maven keeps on the artifact it resolves

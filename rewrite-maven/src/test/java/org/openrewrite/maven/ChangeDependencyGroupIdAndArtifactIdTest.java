@@ -2362,8 +2362,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
 
     @Test
     void changeGroupIdOnWildcardArtifacts() {
-        // Maven follows <relocation>: org.apache.commons:commons-io:1.3.2 relocates to commons-io:commons-io,
-        // so the resolved model already carries the target coordinate and the recipe finds nothing to change
+        // org.apache.commons:commons-io:1.3.2 relocates to commons-io:commons-io, and the declared coordinates still match
         rewriteRun(
           spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
             "org.apache.commons",
@@ -2385,6 +2384,68 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                           <groupId>org.apache.commons</groupId>
                           <artifactId>commons-io</artifactId>
                           <version>1.3.2</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencies>
+                      <dependency>
+                          <groupId>commons-io</groupId>
+                          <artifactId>commons-io</artifactId>
+                          <version>2.11.0</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void changeRelocatedDependency() {
+        // org.slf4j:slf4j-log4j12:1.7.36 relocates to org.slf4j:slf4j-reload4j
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+            "org.slf4j",
+            "slf4j-log4j12",
+            "org.apache.logging.log4j",
+            "log4j-slf4j-impl",
+            "2.17.x",
+            null
+          )),
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.slf4j</groupId>
+                          <artifactId>slf4j-log4j12</artifactId>
+                          <version>1.7.36</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.apache.logging.log4j</groupId>
+                          <artifactId>log4j-slf4j-impl</artifactId>
+                          <version>2.17.2</version>
                       </dependency>
                   </dependencies>
               </project>

@@ -105,10 +105,13 @@ class IdentityContractsTest {
         assertThat(requested).hasSize(1);
         assertThat(requested.getFirst().getArtifactId()).isEqualTo("oldg");
 
-        assertThat(mrr.getResolvedDependency(requested.getFirst())).isNull();
         assertThat(mrr.findDependencies("org.example", "newg", Scope.Compile))
           .singleElement()
-          .satisfies(d -> assertThat(d.getVersion()).isEqualTo("1.0"));
+          .satisfies(d -> assertThat(d.getVersion()).isEqualTo("1.0"))
+          .satisfies(d -> assertThat(d.getRequested()).isSameAs(requested.getFirst()));
+        assertThat(mrr.getResolvedDependency(requested.getFirst()))
+          .isNotNull()
+          .satisfies(d -> assertThat(d.getArtifactId()).isEqualTo("newg"));
     }
 
     @Test
