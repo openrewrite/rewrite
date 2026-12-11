@@ -205,8 +205,12 @@ public class ResolvedPom implements Heavyweight {
             return resolved;
         }
 
+        // A removed property changes the model too, so compare the names before the values
+        if (properties == null || !properties.keySet().equals(resolved.getProperties().keySet())) {
+            return resolved;
+        }
         for (Map.Entry<String, String> property : resolved.getProperties().entrySet()) {
-            if (properties == null || (property.getValue() != null && !property.getValue().equals(properties.get(property.getKey())))) {
+            if (property.getValue() != null && !property.getValue().equals(properties.get(property.getKey()))) {
                 return resolved;
             }
         }
