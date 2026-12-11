@@ -307,6 +307,24 @@ class JspParserTest implements RewriteTest {
     }
 
     @Test
+    void framesetWithUnclosedFrames() {
+        rewriteRun(
+          jsp(
+            """
+              <html>
+                <frameset cols="20%,80%">
+                  <frame src="menu.jsp">
+                  <frame src="content.jsp">
+                </frameset>
+              </html>
+              """,
+            spec -> spec.afterRecipe(doc -> assertThat(doc.getRoot().getChildren().getFirst().getChildren())
+              .extracting(Xml.Tag::getName).containsExactly("frame", "frame"))
+          )
+        );
+    }
+
+    @Test
     void springBootWelcomePage() {
         rewriteRun(
           jsp(

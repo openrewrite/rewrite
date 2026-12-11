@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -1248,6 +1250,87 @@ class MavenPomDownloaderTest implements RewriteTest {
             // instead of URISyntaxException from URI.create().
             assertThrows(MavenDownloadingException.class,
               () -> downloader.download(requestedGav, "", resolvedPom, singletonList(nonexistentRepo)));
+        }
+
+        // A directory with one of these characters in its name can only exist off Windows, where
+        // RemoveInvalidParentRelativePathTest covers the same characters instead
+        @DisabledOnOs(OS.WINDOWS)
+        @ParameterizedTest
+        @ValueSource(strings = {":", "\"", "<", ">", "|", "?", "*"})
+        void relativePathWithCharacterInvalidOnWindowsIsNotLookedUpLocally(String character) {
+            // As in emptyRelativePathSkipsLocalParentLookup, only the relativePath lookup in download() could find this
+            // parent, and a parent does exist at that path
+            Path parentPomXml = Path.of("odd" + character + "dir/pom.xml");
+            Pom parentPom = Pom.builder()
+              .sourcePath(parentPomXml)
+              .repository(MAVEN_CENTRAL)
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "parent", "1.0.0", null))
+              .build();
+
+            var requestedGav = new GroupArtifactVersion("test.notreal", "parent", "${revision}");
+            String relativePath = "../odd" + character + "dir";
+            Path childPomXml = Path.of("child/pom.xml");
+            Pom childPom = Pom.builder()
+              .sourcePath(childPomXml)
+              .repository(MAVEN_CENTRAL)
+              .parent(new Parent(requestedGav, relativePath))
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "child", "1.0.0", null))
+              .build();
+
+            ResolvedPom resolvedPom = ResolvedPom.builder()
+              .requested(childPom)
+              .repositories(singletonList(MAVEN_CENTRAL))
+              .build();
+
+            var mavenCtx = MavenExecutionContextView.view(ctx);
+            mavenCtx.setAddCentralRepository(false);
+            mavenCtx.setAddLocalRepository(false);
+            var nonexistentRepo = new MavenRepository("repo", "http://%s.com".formatted(UUID.randomUUID()),
+              null, null, false, null, null, null, null);
+
+            var downloader = new MavenPomDownloader(Map.of(parentPomXml, parentPom, childPomXml, childPom), ctx);
+
+            assertThrows(MavenDownloadingException.class,
+              () -> downloader.download(requestedGav, relativePath, resolvedPom, singletonList(nonexistentRepo)));
+        }
+
+        @DisabledOnOs(OS.WINDOWS)
+        @ParameterizedTest
+        @ValueSource(strings = {":", "\"", "<", ">", "|", "?", "*"})
+        void relativePathWithCharacterInvalidOnWindowsIsNotAnAncestorWithinProject(String character) {
+            // The child's version is only known from the revision property of a parent at that path, so looking the
+            // child up by its resolved version succeeds only if that parent counts as its ancestor
+            Path parentPomXml = Path.of("odd" + character + "dir/pom.xml");
+            Pom parentPom = Pom.builder()
+              .sourcePath(parentPomXml)
+              .repository(MAVEN_CENTRAL)
+              .properties(singletonMap("revision", "1.0.0"))
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "parent", "1.0.0", null))
+              .build();
+
+            Path childPomXml = Path.of("child/pom.xml");
+            Pom childPom = Pom.builder()
+              .sourcePath(childPomXml)
+              .repository(MAVEN_CENTRAL)
+              .parent(new Parent(new GroupArtifactVersion("test.notreal", "parent", "1.0.0"), "../odd" + character + "dir"))
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "child", "${revision}", null))
+              .build();
+
+            var mavenCtx = MavenExecutionContextView.view(ctx);
+            mavenCtx.setAddCentralRepository(false);
+            mavenCtx.setAddLocalRepository(false);
+            var nonexistentRepo = new MavenRepository("repo", "http://%s.com".formatted(UUID.randomUUID()),
+              null, null, false, null, null, null, null);
+
+            var downloader = new MavenPomDownloader(Map.of(parentPomXml, parentPom, childPomXml, childPom), ctx);
+
+            assertThrows(MavenDownloadingException.class,
+              () -> downloader.download(new GroupArtifactVersion("test.notreal", "child", "1.0.0"),
+                null, null, singletonList(nonexistentRepo)));
         }
 
     }

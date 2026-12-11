@@ -530,6 +530,13 @@ public class JavaSender extends JavaVisitor<RpcSendQueue> {
     }
 
     @Override
+    public J visitTypeBound(J.TypeBound typeBound, RpcSendQueue q) {
+        q.getAndSend(typeBound, J.TypeBound::getKind);
+        q.getAndSend(typeBound, J.TypeBound::getBoundedType, type -> visit(type, q));
+        return typeBound;
+    }
+
+    @Override
     public J visitTypeParameters(J.TypeParameters typeParameters, RpcSendQueue q) {
         q.getAndSendList(typeParameters, J.TypeParameters::getAnnotations, J.Annotation::getId, annot -> visit(annot, q));
         q.getAndSendList(typeParameters, t -> t.getPadding().getTypeParameters(), r -> r.getElement().getId(),

@@ -45,11 +45,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  * what each release wrote ({@code <release>.yaml}) or failed with ({@code <release>.err}). Each {@code package.json}
  * is stored as {@code package.json.fixture}, so that tools building the repository don't install the recordings.
  * The stub registry the project's {@code .npmrc} names is the user's too, as the recorder's HOME {@code .npmrc} names
- * it, and {@code .recording-env} holds the environment variables the recorder set, if any.
+ * it, and {@code .recording-env} holds the environment variables the recorder set, if any. Where pnpm ran in a
+ * workspace member that installs into its own lock, {@code .recording-dir} names that member's directory, which holds
+ * the lock.
  */
 final class PnpmRecording {
     private static final String MANIFEST = "package.json.fixture";
     private static final String RECORDING_ENV = ".recording-env";
+    private static final String RECORDING_DIR = ".recording-dir";
     private static final Pattern PNPM_ERROR = Pattern.compile("ERR_PNPM_[A-Z0-9_]+");
     private static final Pattern PNPM_MESSAGE = Pattern.compile("ERROR\\W+(.+)");
     private static final Pattern USER_REGISTRY = Pattern.compile("(?m)^registry=http://localhost:\\d+/$");
@@ -104,11 +107,13 @@ final class PnpmRecording {
     Result regenerate(String version) {
         Map<String, String> manifests = new LinkedHashMap<>();
         Map<String, String> files = new LinkedHashMap<>();
+        String lockDir = Files.isRegularFile(dir.resolve(RECORDING_DIR)) ? read(dir.resolve(RECORDING_DIR)).trim() : "";
+        String lockFile = lockDir.isEmpty() ? "pnpm-lock.yaml" : lockDir + "/pnpm-lock.yaml";
         try (Stream<Path> walk = Files.walk(dir)) {
             for (Path path : walk.filter(Files::isRegularFile).sorted().collect(Collectors.toList())) {
                 String relative = dir.relativize(path).toString().replace('\\', '/');
                 if (relative.startsWith("outcomes/") || relative.startsWith("packuments-") ||
-                    "pnpm-lock.yaml".equals(relative) || RECORDING_ENV.equals(relative)) {
+                    lockFile.equals(relative) || RECORDING_ENV.equals(relative) || RECORDING_DIR.equals(relative)) {
                     continue;
                 }
                 if (relative.equals(MANIFEST) || relative.endsWith("/" + MANIFEST)) {
@@ -124,10 +129,11 @@ final class PnpmRecording {
         Map<String, String> full = packuments("packuments-full.json");
         Map<String, String> abbreviated = packuments("packuments-abbreviated.json");
         PnpmLockRegenerator.Inputs inputs = PnpmLockRegenerator.Inputs.builder()
-          .lock(Files.isRegularFile(dir.resolve("pnpm-lock.yaml")) ? read(dir.resolve("pnpm-lock.yaml")) : null)
+          .lock(Files.isRegularFile(dir.resolve(lockFile)) ? read(dir.resolve(lockFile)) : null)
+          .lockDir(lockDir)
           .manifests(manifests)
           .files(files)
-          .paths(PnpmScenarios.paths(files, manifests, ""))
+          .paths(PnpmScenarios.paths(files, manifests, lockDir))
           .env(recordingEnv())
           .userNpmrc(userNpmrc(files.get(".npmrc")))
           .now(Instant.parse("2026-11-25T00:00:00Z"))

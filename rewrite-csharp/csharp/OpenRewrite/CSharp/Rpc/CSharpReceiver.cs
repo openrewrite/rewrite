@@ -1141,6 +1141,14 @@ public class CSharpReceiver : CSharpVisitor<RpcReceiveQueue>
                 {
                     return (Comment)new CsDocCommentReceiver(_outer).Visit(docComment, q)!;
                 }
+                if (c is DirectiveComment dir)
+                {
+                    return dir
+                        .WithId(q.ReceiveAndGet<Guid, string>(dir.Id, Guid.Parse))
+                        .WithMarkers(q.Receive(dir.Markers)!)
+                        .WithDirective((Statement)q.Receive(dir.Directive, d => (Statement)_outer.Visit(d, q)!)!)
+                        .WithSuffix(q.Receive(dir.Suffix)!);
+                }
                 var multiline = q.Receive(c.Multiline);
                 var text = q.Receive(c.Text);
                 var suffix = q.Receive(c.Suffix);

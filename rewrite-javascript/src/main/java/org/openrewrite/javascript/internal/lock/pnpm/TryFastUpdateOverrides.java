@@ -361,7 +361,7 @@ final class TryFastUpdateOverrides {
     }
 
     @SuppressWarnings("unchecked")
-    private static Set<String> getPeerNames(LockfileObject lockfile) {
+    static Set<String> getPeerNames(LockfileObject lockfile) {
         Set<String> result = new LinkedHashSet<>();
         if (lockfile.getPackages() == null) {
             return result;

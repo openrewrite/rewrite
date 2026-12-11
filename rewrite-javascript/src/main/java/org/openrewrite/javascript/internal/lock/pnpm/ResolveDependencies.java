@@ -27,6 +27,7 @@ import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.RootRelativePath;
 import org.openrewrite.javascript.internal.lock.V8Date;
 import org.openrewrite.javascript.internal.lock.ValidateNpmPackageName;
+import org.openrewrite.javascript.internal.lock.YarnpkgSemverUtils;
 import org.openrewrite.javascript.semver.NodeSemver;
 
 import java.time.Instant;
@@ -42,6 +43,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.function.BiFunction;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -172,6 +174,12 @@ final class ResolveDependencies {
         private final String name;
         private final String version;
         private Map<String, PeerDependency> peerDependencies = new LinkedHashMap<>();
+
+        /**
+         * {@code declaredPeerDependencies} (11.28.7): every peer the package declares, a dependency's name too, which
+         * the lock records whichever scope wrote it.
+         */
+        private Map<String, PeerDependency> declaredPeerDependencies = new LinkedHashMap<>();
 
         /**
          * The manifest's own {@code peerDependenciesMeta}, which updateLockfile writes before 8.15.2
@@ -689,6 +697,12 @@ final class ResolveDependencies {
     @Setter
     static final class ResolutionContext {
         private boolean autoInstallPeers;
+
+        /**
+         * {@code lockedPeersAreCurrent} (11.28.5): the lock was written under the current hooks and settings, so a
+         * package reused from it keeps the peers it records.
+         */
+        private boolean lockedPeersAreCurrent;
         private boolean autoInstallPeersFromHighestMatch;
         private @Nullable Map<String, Map<String, PreferredVersions.Selector>> allPreferredVersions;
         private final Set<String> updatedSet = new LinkedHashSet<>();
@@ -814,20 +828,30 @@ final class ResolveDependencies {
             if (!ctx.isHoistPeers()) {
                 return Promise.resolved(ctx.getLoop(), new RootResult(addressesOf(byImporters), time));
             }
-            WorkspaceRootDeps workspaceRootDeps = new WorkspaceRootDeps(new ArrayList<>(), new ArrayList<>());
+            // from 11.28.5 the versions only the lock holds, taken before any importer hoists
+            // (PnpmRelease#demotesALockfileOnlyPeerVersion)
+            Map<String, Set<String>> lockfileOnlyVersions = ctx.isAutoInstallPeers() &&
+                                                            ctx.getAllPreferredVersions() != null &&
+                                                            ctx.getRelease().demotesALockfileOnlyPeerVersion() ?
+                    getLockfileOnlyVersions(ctx.getAllPreferredVersions()) : null;
+            WorkspaceRootDeps workspaceRootDeps = new WorkspaceRootDeps(new ArrayList<>(), new ArrayList<>(),
+                    lockfileOnlyVersions);
+            int rootImporterIndex = -1;
             if (ctx.isResolvePeersFromWorkspaceRoot() && ctx.getRelease().hoistsPeersFromTheWorkspaceRoot()) {
                 for (int i = 0; i < importers.size(); i++) {
                     if (".".equals(importers.get(i).getOptions().getParentIds().get(0))) {
+                        rootImporterIndex = i;
                         // 11.2.2 reads the root's own list, which the loop below grows; 11.12.0 a copy of it
                         // (PnpmRelease#copiesTheRootDependenciesPeersAreHoistedAs)
                         List<PkgAddress> live = byImporters.get(i).getPkgAddresses();
                         workspaceRootDeps = new WorkspaceRootDeps(live, hoistableRootDeps(ctx, importers.get(i),
-                                live));
+                                live), lockfileOnlyVersions);
                         break;
                     }
                 }
             }
-            return hoistMissingPeers(ctx, importers, byImporters, workspaceRootDeps, ofImporters.getPublishedBy())
+            return hoistMissingPeers(ctx, importers, byImporters, workspaceRootDeps, ofImporters.getPublishedBy(),
+                    rootImporterIndex)
                     .then(done -> Promise.resolved(ctx.getLoop(), new RootResult(addressesOf(byImporters), time)));
         });
     }
@@ -836,7 +860,7 @@ final class ResolveDependencies {
     private static Promise<Void> hoistMissingPeers(ResolutionContext ctx, List<ImporterToResolve> importers,
                                                    List<PkgAddressesByImporter> byImporters,
                                                    WorkspaceRootDeps workspaceRootDeps,
-                                                   @Nullable Instant publishedBy) {
+                                                   @Nullable Instant publishedBy, int rootImporterIndex) {
         List<Promise<Map<String, List<String>>>> byImporter = new ArrayList<>();
         // before 9.7.0 each importer hoists its optional peers once, right after its required ones
         // (PnpmRelease#installsThePeersOfHoistedOptionalPeers)
@@ -853,22 +877,173 @@ final class ResolveDependencies {
             Promise<Map<String, List<String>>> required = hoistRequiredPeers(ctx, importer, result,
                     workspaceRootDeps, publishedBy, new LinkedHashMap<>());
             byImporter.add(once ? required.then(allMissingOptionalPeers -> hoistOptionalPeers(ctx, importer, result,
-                    allMissingOptionalPeers, workspaceRootDeps, publishedBy).then(hoisted ->
+                    allMissingOptionalPeers, workspaceRootDeps, publishedBy, null, null, null).then(hoisted ->
                     Promise.resolved(ctx.getLoop(), Collections.<String, List<String>>emptyMap()))) : required);
         }
         return Promise.all(ctx.getLoop(), byImporter).then(allMissingOptionalPeersByImporters -> {
             if (once) {
                 return Promise.resolved(ctx.getLoop(), null);
             }
+            if (ctx.getRelease().checksTheOwnPeersOfAnOptionalPeerProvider()) {
+                return hoistOptionalPeersRootFirst(ctx, importers, byImporters, allMissingOptionalPeersByImporters,
+                        workspaceRootDeps, publishedBy, rootImporterIndex).then(hoisted -> hoisted ?
+                        hoistMissingPeers(ctx, importers, byImporters, workspaceRootDeps, publishedBy,
+                                rootImporterIndex) : Promise.resolved(ctx.getLoop(), null));
+            }
             List<Promise<Boolean>> hoisting = new ArrayList<>();
             for (int index = 0; index < allMissingOptionalPeersByImporters.size(); index++) {
                 hoisting.add(hoistOptionalPeers(ctx, importers.get(index), byImporters.get(index),
-                        allMissingOptionalPeersByImporters.get(index), workspaceRootDeps, publishedBy));
+                        allMissingOptionalPeersByImporters.get(index), workspaceRootDeps, publishedBy, null, null, null));
             }
             return Promise.all(ctx.getLoop(), hoisting).then(hoisted -> hoisted.contains(Boolean.TRUE) ?
-                    hoistMissingPeers(ctx, importers, byImporters, workspaceRootDeps, publishedBy) :
-                    Promise.resolved(ctx.getLoop(), null));
+                    hoistMissingPeers(ctx, importers, byImporters, workspaceRootDeps, publishedBy,
+                            rootImporterIndex) : Promise.resolved(ctx.getLoop(), null));
         });
+    }
+
+    // 11.28.1's round of optional peers: the root importer's, then every other's, each candidate checked against the
+    // peers its importer and the root provide
+    private static Promise<Boolean> hoistOptionalPeersRootFirst(
+            ResolutionContext ctx, List<ImporterToResolve> importers, List<PkgAddressesByImporter> byImporters,
+            List<Map<String, List<String>>> allMissingOptionalPeersByImporters, WorkspaceRootDeps workspaceRootDeps,
+            @Nullable Instant publishedBy, int rootImporterIndex) {
+        BiFunction<String, String, @Nullable Map<String, String>> candidatePeerRanges =
+                createCandidatePeerRangesLookup(ctx);
+        Map<String, String>[] rootDepVersions = new Map[]{new LinkedHashMap<String, String>()};
+        Function<Integer, Promise<Boolean>> hoistOptionalForImporter = index -> {
+            Map<String, String> providedPeerVersions = new LinkedHashMap<>();
+            if (index != rootImporterIndex) {
+                providedPeerVersions.putAll(rootDepVersions[0]);
+            }
+            providedPeerVersions.putAll(getDirectDepVersions(ctx, byImporters.get(index).getPkgAddresses()));
+            return hoistOptionalPeers(ctx, importers.get(index), byImporters.get(index),
+                    allMissingOptionalPeersByImporters.get(index), workspaceRootDeps, publishedBy,
+                    (name, version) -> peersAcceptProvidedVersions(candidatePeerRanges.apply(name, version),
+                            providedPeerVersions, ctx.getRelease()), rootDepVersions[0],
+                    ctx.getRelease().picksAnOptionalPeerByLockfileTiers() ? LockedPeerVersions
+                            .getImporterLockedPeerVersions(ctx.getWantedLockfile(),
+                                    importers.get(index).getOptions().getParentIds().get(0)) : null);
+        };
+        Promise<Boolean> root;
+        if (rootImporterIndex == -1) {
+            root = Promise.resolved(ctx.getLoop(), Boolean.FALSE);
+        } else {
+            rootDepVersions[0] = getDirectDepVersions(ctx, byImporters.get(rootImporterIndex).getPkgAddresses());
+            root = hoistOptionalForImporter.apply(rootImporterIndex).then(hoisted -> {
+                rootDepVersions[0] = getDirectDepVersions(ctx, byImporters.get(rootImporterIndex).getPkgAddresses());
+                return Promise.resolved(ctx.getLoop(), hoisted);
+            });
+        }
+        return root.then(rootHoisted -> {
+            List<Promise<Boolean>> hoisting = new ArrayList<>();
+            for (int index = 0; index < allMissingOptionalPeersByImporters.size(); index++) {
+                if (index != rootImporterIndex) {
+                    hoisting.add(hoistOptionalForImporter.apply(index));
+                }
+            }
+            return Promise.all(ctx.getLoop(), hoisting).then(hoisted ->
+                    Promise.resolved(ctx.getLoop(), rootHoisted || hoisted.contains(Boolean.TRUE)));
+        });
+    }
+
+    // getOptionalPeerSpecifier (11.28.6): the workspace: specifier of the root dependency that provides name where it
+    // resolved to version, else version
+    private static String getOptionalPeerSpecifier(String name, String version, List<RootDep> workspaceRootDeps,
+                                                   Map<String, String> rootDepVersions) {
+        RootDep rootDep = findWorkspaceRootDep(workspaceRootDeps, name);
+        return rootDep != null && version.equals(rootDepVersions.get(rootDep.getAlias())) &&
+               rootDep.getNormalizedBareSpecifier() != null &&
+               rootDep.getNormalizedBareSpecifier().startsWith("workspace:") ? rootDep.getNormalizedBareSpecifier() :
+                version;
+    }
+
+    // getDirectDepVersions (11.28.1): the version each direct dependency's alias, then its real name, resolved to
+    private static Map<String, String> getDirectDepVersions(ResolutionContext ctx, List<PkgAddress> pkgAddresses) {
+        Map<String, String> versions = new LinkedHashMap<>();
+        for (PkgAddress pkgAddress : pkgAddresses) {
+            ResolvedPackage resolved = pkgAddress.isLinkedDependency() ? null :
+                    ctx.getResolvedPkgsById().get(pkgAddress.getPkgId());
+            String version = pkgAddress.isLinkedDependency() ? pkgAddress.getVersion() :
+                    resolved == null ? null : resolved.getVersion();
+            if (version != null && !versions.containsKey(pkgAddress.getAlias())) {
+                versions.put(pkgAddress.getAlias(), version);
+            }
+        }
+        for (PkgAddress pkgAddress : pkgAddresses) {
+            ResolvedPackage resolved = pkgAddress.isLinkedDependency() ? null :
+                    ctx.getResolvedPkgsById().get(pkgAddress.getPkgId());
+            String realName = pkgAddress.isLinkedDependency() ? pkgAddress.getName() :
+                    resolved == null ? null : resolved.getName();
+            String version = pkgAddress.isLinkedDependency() ? pkgAddress.getVersion() :
+                    resolved == null ? null : resolved.getVersion();
+            if (realName != null && !realName.isEmpty() && !realName.equals(pkgAddress.getAlias()) &&
+                !versions.containsKey(realName) && version != null) {
+                versions.put(realName, version);
+            }
+        }
+        return versions;
+    }
+
+    // createCandidatePeerRangesLookup (11.28.1): the peer ranges of a candidate by name and version, from its resolved
+    // package, else the wanted lock's entry
+    private static BiFunction<String, String, @Nullable Map<String, String>> createCandidatePeerRangesLookup(
+            ResolutionContext ctx) {
+        Map<String, Map<String, String>>[] byNameVersion = new Map[1];
+        return (name, version) -> {
+            String pkgId = name + "@" + version;
+            ResolvedPackage resolvedPackage = ctx.getResolvedPkgsById().get(pkgId);
+            if (resolvedPackage != null) {
+                return getPeerRanges(resolvedPackage);
+            }
+            if (byNameVersion[0] == null) {
+                byNameVersion[0] = new LinkedHashMap<>();
+                Map<String, PackageSnapshot> packages = ctx.getWantedLockfile().getPackages();
+                if (packages != null) {
+                    for (Map.Entry<String, PackageSnapshot> entry : packages.entrySet()) {
+                        String[] nameVer = nameVerFromPkgSnapshot(entry.getKey(), entry.getValue(), ctx.getRelease());
+                        if (nameVer != null && Js.truthy(nameVer[0]) && Js.truthy(nameVer[1])) {
+                            Object peers = entry.getValue().getPeerDependencies();
+                            Map<String, String> ranges = new LinkedHashMap<>();
+                            if (peers instanceof Map) {
+                                for (Map.Entry<?, ?> peer : ((Map<?, ?>) peers).entrySet()) {
+                                    ranges.put(String.valueOf(peer.getKey()), Js.string(peer.getValue()));
+                                }
+                            }
+                            byNameVersion[0].put(nameVer[0] + "@" + nameVer[1], ranges);
+                        }
+                    }
+                }
+                for (ResolvedPackage pkg : ctx.getResolvedPkgsById().values()) {
+                    byNameVersion[0].put(pkg.getName() + "@" + pkg.getVersion(), getPeerRanges(pkg));
+                }
+            }
+            return byNameVersion[0].get(pkgId);
+        };
+    }
+
+    private static Map<String, String> getPeerRanges(ResolvedPackage resolvedPackage) {
+        Map<String, String> ranges = new LinkedHashMap<>();
+        for (Map.Entry<String, PeerDependency> peer : resolvedPackage.getPeerDependencies().entrySet()) {
+            ranges.put(peer.getKey(), peer.getValue().getVersion());
+        }
+        return ranges;
+    }
+
+    // peersAcceptProvidedVersions (11.28.1): no peer of the candidate provided outside its range
+    private static boolean peersAcceptProvidedVersions(@Nullable Map<String, String> peerRanges,
+                                                       Map<String, String> providedVersions, PnpmRelease release) {
+        if (peerRanges == null) {
+            return true;
+        }
+        for (Map.Entry<String, String> peer : peerRanges.entrySet()) {
+            String providedVersion = providedVersions.get(peer.getKey());
+            String range = ReadPackageHook.getPeerVersionRange(peer.getValue(), release);
+            if (providedVersion != null && !release.underSemver(semver ->
+                    YarnpkgSemverUtils.satisfiesWithPrereleases(providedVersion, range, true, semver))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // the optional peers one importer hoists, and whether it hoisted any
@@ -876,15 +1051,27 @@ final class ResolveDependencies {
                                                        PkgAddressesByImporter result,
                                                        Map<String, List<String>> allMissingOptionalPeers,
                                                        WorkspaceRootDeps workspaceRootDeps,
-                                                       @Nullable Instant publishedBy) {
+                                                       @Nullable Instant publishedBy,
+                                                       @Nullable BiPredicate<String, String> acceptsCandidate,
+                                                       @Nullable Map<String, String> rootDepVersions,
+                                                       @Nullable Map<String, Set<String>> lockedVersions) {
         return Promise.async(ctx.getLoop(), () -> {
             if (allMissingOptionalPeers.isEmpty() || ctx.getAllPreferredVersions() == null) {
                 return Promise.resolved(ctx.getLoop(), Boolean.FALSE);
             }
             Map<String, String> optionalDependencies = getHoistableOptionalPeers(allMissingOptionalPeers,
-                    ctx.getAllPreferredVersions(), ctx.getPnpmVersion(), workspaceRootDeps, ctx.getRelease());
+                    ctx.getAllPreferredVersions(), ctx.getPnpmVersion(), workspaceRootDeps, ctx.getRelease(),
+                    acceptsCandidate == null ? (name, version) -> true : acceptsCandidate, lockedVersions);
             if (optionalDependencies.isEmpty()) {
                 return Promise.resolved(ctx.getLoop(), Boolean.FALSE);
+            }
+            // from 11.28.6 a peer picked at the version of a root workspace: dependency keeps its specifier
+            // (PnpmRelease#hoistsAnOptionalPeerAsTheRootsWorkspaceDependency)
+            if (rootDepVersions != null && ctx.getRelease().hoistsAnOptionalPeerAsTheRootsWorkspaceDependency()) {
+                for (Map.Entry<String, String> optional : optionalDependencies.entrySet()) {
+                    optional.setValue(getOptionalPeerSpecifier(optional.getKey(), optional.getValue(),
+                            workspaceRootDeps.getCopy(), rootDepVersions));
+                }
             }
             List<WantedDependency> wantedDependencies = getNonDevWantedDependencies(
                     Collections.<String, @Nullable Object>singletonMap("optionalDependencies",
@@ -1190,11 +1377,11 @@ final class ResolveDependencies {
             if (directDepVersions != null) {
                 addDirectDepVersion(directDepVersions, resolvedPackage);
                 selectors.put(resolvedPackage.getVersion(), PreferredVersions.Selector.of("version",
-                        weightOf(selectors.get(resolvedPackage.getVersion())) +
-                        PreferredVersions.DIRECT_DEP_SELECTOR_WEIGHT));
+                        weightOf(selectors.get(resolvedPackage.getVersion()), ctx.getRelease()) +
+                        PreferredVersions.directDepSelectorWeight(ctx.getRelease())));
             } else if (selectors.get(resolvedPackage.getVersion()) == null) {
                 selectors.put(resolvedPackage.getVersion(), PreferredVersions.Selector.of("version",
-                        PreferredVersions.DIRECT_DEP_SELECTOR_WEIGHT));
+                        PreferredVersions.directDepSelectorWeight(ctx.getRelease())));
             }
         }
         if (directDepVersions != null) {
@@ -1366,7 +1553,9 @@ final class ResolveDependencies {
             if (currentParentPkgAliases.get(pkgAddress.getAlias()) != Boolean.TRUE) {
                 currentParentPkgAliases.put(pkgAddress.getAlias(), pkgAddress);
             }
-            if (pkgAddress.isUpdated()) {
+            // from 11.28.1 an importer's update alone (PnpmRelease#takesOnlyAnImportersUpdateAsUpdated)
+            if (pkgAddress.isUpdated() && (options.getCurrentDepth() == 0 ||
+                                           !ctx.getRelease().takesOnlyAnImportersUpdateAsUpdated())) {
                 ctx.getUpdatedSet().add(pkgAddress.getAlias());
             }
             ResolvedPackage resolvedPackage = ctx.getResolvedPkgsById().get(pkgAddress.getPkgId());
@@ -1382,7 +1571,8 @@ final class ResolveDependencies {
             Map<String, PreferredVersions.Selector> selectors = newPreferredVersions.get(resolvedPackage.getName());
             if (ctx.getRelease().prefersTheImportersOwnDirectVersions()) {
                 selectors.put(resolvedPackage.getVersion(), PreferredVersions.Selector.of("version",
-                        weightOf(selectors.get(resolvedPackage.getVersion())) + 1));
+                        weightOf(selectors.get(resolvedPackage.getVersion()), ctx.getRelease()) +
+                        PreferredVersions.resolvedVersionSelectorWeight(ctx.getRelease())));
             } else if (selectors.get(resolvedPackage.getVersion()) == null) {
                 selectors.put(resolvedPackage.getVersion(), PreferredVersions.Selector.of("version"));
             }
@@ -2207,9 +2397,10 @@ final class ResolveDependencies {
         }
     }
 
-    // a preferred selector's weight where weights add up: a bare type counts 1, none 0
-    private static long weightOf(PreferredVersions.@Nullable Selector selector) {
-        return selector == null ? 0 : selector.getWeight() == null ? 1 : selector.getWeight();
+    // a preferred selector's weight where weights add up: a bare type counts as a resolved version, none 0
+    private static long weightOf(PreferredVersions.@Nullable Selector selector, PnpmRelease release) {
+        return selector == null ? 0 : selector.getWeight() == null ?
+                PreferredVersions.resolvedVersionSelectorWeight(release) : selector.getWeight();
     }
 
     // getPinnedNameVer (11.8.0): the name and version of the package a locked reference pins, null for none
@@ -2261,7 +2452,10 @@ final class ResolveDependencies {
             String candidate = selector.getKey();
             Long weight = selector.getValue().getWeight();
             if (weight != null && "version".equals(selector.getValue().getSelectorType()) &&
-                (release.prefersTheImportersOwnDirectVersions() ?
+                (release.ordersThePreferredVersionsByTier() ?
+                        weight >= PreferredVersions.directDepSelectorWeight(release) && weight < 1_000_000_000L &&
+                        !PreferredVersions.pinnedByLockfile(weight, release) :
+                        release.prefersTheImportersOwnDirectVersions() ?
                         weight >= PreferredVersions.DIRECT_DEP_SELECTOR_WEIGHT &&
                         weight < PreferredVersions.EXISTING_VERSION_SELECTOR_WEIGHT :
                         weight == PreferredVersions.DIRECT_DEP_SELECTOR_WEIGHT) &&
@@ -2614,6 +2808,7 @@ final class ResolveDependencies {
         request.currentPkgPublishedAt = currentPkg == null ? null : timeOf(ctx, currentPkg.getPkgId());
         request.defaultTag = ctx.getDefaultTag();
         request.publishedBy = options.publishedBy;
+        request.fallbackPublishedBy = ctx.getMaximumPublishedBy();
         request.publishedByExclude = ctx.getPublishedByExclude();
         request.trustPolicy = ctx.getTrustPolicy();
         request.trustPolicyExclude = ctx.getTrustPolicyExclude();
@@ -2630,6 +2825,16 @@ final class ResolveDependencies {
         request.calcSpecifier = calcSpecifier;
         request.pinnedVersion = options.pinnedVersion;
         request.nodeVersion = ctx.getNodeVersion();
+        if (ctx.getRelease().defersTheEnginesOfAPatchedPackage()) {
+            request.deferEnginesCheck = manifest -> manifest.get("name") != null &&
+                                                    manifest.get("name") != Js.UNDEFINED &&
+                                                    manifest.get("version") != null &&
+                                                    manifest.get("version") != Js.UNDEFINED &&
+                                                    PatchingConfig.getPatchInfo(ctx.getPatchedDependencies(),
+                                                            Js.string(manifest.get("name")),
+                                                            Js.string(manifest.get("version")),
+                                                            ctx.getRelease()) != null;
+        }
         return ctx.getLoop().request(() -> ctx.getStoreController().requestPackage(wantedDependency, request));
     }
 
@@ -2641,8 +2846,16 @@ final class ResolveDependencies {
                                                                     @Nullable InfoFromLockfile currentPkg,
                                                                     PackageRequester.PackageResponse pkgResponse,
                                                                     Runnable finishPackageResolution) {
-        if (pkgResponse.getPolicyViolation() != null) {
-            ctx.getResolutionPolicyViolations().add(pkgResponse.getPolicyViolation());
+        PolicyViolation policyViolation = pkgResponse.getPolicyViolation();
+        if (policyViolation != null &&
+            NpmResolver.MINIMUM_RELEASE_AGE_VIOLATION_CODE.equals(policyViolation.getCode()) &&
+            ctx.getRelease().rechecksAViolationAgainstTheReleaseAgeCutoff()) {
+            policyViolation = NpmResolver.detectMinReleaseAgeViolation(policyViolation.getName(),
+                    policyViolation.getVersion(), pkgResponse.getPublishedAt(), ctx.getMaximumPublishedBy(),
+                    ctx.getPublishedByExclude());
+        }
+        if (policyViolation != null) {
+            ctx.getResolutionPolicyViolations().add(policyViolation);
         }
         // from 11.23.0 a workspace package's own exotic dependencies are allowed
         // (PnpmRelease#allowsExoticDependenciesOfAWorkspacePackage)
@@ -2696,12 +2909,46 @@ final class ResolveDependencies {
         if (readPackageHook == null) {
             return Promise.resolved(ctx.getLoop(), finishing(finishPackageResolution, () ->
                     pkgAddress(wantedDependency, ctx, options, currentPkg, pkgResponse,
-                            stampingAVersion(manifest, ctx))));
+                            stampingAVersion(keepLockedPeerDependencies(ctx, options, currentPkg, pkgResponse,
+                                    manifest), ctx))));
         }
         return Promise.resolved(ctx.getLoop(), readPackageHook.apply(manifest, null)).then(hooked ->
                 Promise.resolved(ctx.getLoop(), finishing(finishPackageResolution, () ->
                         pkgAddress(wantedDependency, ctx, options, currentPkg, pkgResponse,
-                                stampingAVersion(hooked, ctx)))));
+                                stampingAVersion(keepLockedPeerDependencies(ctx, options, currentPkg, pkgResponse,
+                                        hooked), ctx)))));
+    }
+
+    private static final Set<String> IMMUTABLE_CONTENT_RESOLVERS = new HashSet<>(Arrays.asList("git-repository",
+            "jsr-registry", "named-registry", "npm-registry"));
+
+    // keepLockedPeerDependencies (11.28.5): a package reused from a current lock takes the peers its entry records
+    // over the registry's and the store's (PnpmRelease#keepsTheLockedPeersOfAReusedPackage)
+    private static Map<String, @Nullable Object> keepLockedPeerDependencies(ResolutionContext ctx,
+                                                                           ResolveDependencyOptions options,
+                                                                           @Nullable InfoFromLockfile currentPkg,
+                                                                           PackageRequester.PackageResponse pkgResponse,
+                                                                           Map<String, @Nullable Object> pkg) {
+        PackageSnapshot snapshot = currentPkg == null ? null : currentPkg.getDependencyLockfile();
+        if (!ctx.isLockedPeersAreCurrent() || options.update != null || snapshot == null || pkgResponse.isUpdated() ||
+            pkgResponse.getResolvedVia() == null ||
+            !IMMUTABLE_CONTENT_RESOLVERS.contains(pkgResponse.getResolvedVia())) {
+            return pkg;
+        }
+        pkg.remove("peerDependencies");
+        pkg.remove("peerDependenciesMeta");
+        if (snapshot.getPeerDependencies() instanceof Map) {
+            pkg.put("peerDependencies", new LinkedHashMap<>((Map<?, ?>) snapshot.getPeerDependencies()));
+        }
+        if (snapshot.getPeerDependenciesMeta() instanceof Map) {
+            Map<String, @Nullable Object> meta = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> peer : ((Map<?, ?>) snapshot.getPeerDependenciesMeta()).entrySet()) {
+                meta.put(String.valueOf(peer.getKey()), peer.getValue() instanceof Map ?
+                        new LinkedHashMap<>((Map<?, ?>) peer.getValue()) : peer.getValue());
+            }
+            pkg.put("peerDependenciesMeta", meta);
+        }
+        return pkg;
     }
 
     // 11.28.0's 0.0.0 for a manifest the hooks leave without a version (PnpmRelease#stampsAMissingVersionAfterTheHooks)
@@ -2845,6 +3092,11 @@ final class ResolveDependencies {
             existing.setProd(existing.isProd() || !wantedDependency.isDev() && !wantedDependency.isOptional());
             existing.setDev(existing.isDev() || wantedDependency.isDev());
             existing.setOptional(existing.isOptional() && currentIsOptional);
+            // from 11.28.6 the occurrence that takes over the children sets the peers, which of its dependencies
+            // its own peers shadow depending on its scope (PnpmRelease#setsThePeersAtTheChildrenOwner)
+            if (isNew && ctx.getRelease().setsThePeersAtTheChildrenOwner()) {
+                existing.setPeerDependencies(peerDependenciesWithoutOwn(pkg, ctx.getRelease()));
+            }
             if (!isNew) {
                 DependenciesTreeNode node = ctx.getDependenciesTree().get(nodeId);
                 if (node != null) {
@@ -3004,6 +3256,7 @@ final class ResolveDependencies {
         resolved.setOptionalDependencies(new LinkedHashSet<>(Js.ownKeys(pkg.get("optionalDependencies"))));
         resolved.setPatch(patch);
         resolved.setPeerDependencies(peerDependenciesWithoutOwn(pkg, release));
+        resolved.setDeclaredPeerDependencies(peerDependenciesExcept(pkg, false, release));
         if (!release.derivesPeerDependenciesMetaFromThePeers()) {
             resolved.setPeerDependenciesMeta(pkg.get("peerDependenciesMeta"));
         }
@@ -3049,6 +3302,14 @@ final class ResolveDependencies {
 
     private static Map<String, PeerDependency> peerDependenciesWithoutOwn(Map<String, @Nullable Object> pkg,
                                                                           PnpmRelease release) {
+        return peerDependenciesExcept(pkg, true, release);
+    }
+
+    // peerDependenciesExcept: the peers but the package's own name, its optionalDependencies and, where
+    // exceptDependencies, its dependencies
+    private static Map<String, PeerDependency> peerDependenciesExcept(Map<String, @Nullable Object> pkg,
+                                                                      boolean exceptDependencies,
+                                                                      PnpmRelease release) {
         Object peers = pkg.get("peerDependencies");
         Object peersMeta = pkg.get("peerDependenciesMeta");
         if (peers == null && peersMeta == null) {
@@ -3058,7 +3319,9 @@ final class ResolveDependencies {
         if (release.leavesOutAPackageAsItsOwnPeer()) {
             ownDeps.add(Js.string(pkg.get("name")));
         }
-        ownDeps.addAll(Js.ownKeys(pkg.get("dependencies")));
+        if (exceptDependencies) {
+            ownDeps.addAll(Js.ownKeys(pkg.get("dependencies")));
+        }
         ownDeps.addAll(Js.ownKeys(pkg.get("optionalDependencies")));
         Map<String, PeerDependency> result = new LinkedHashMap<>();
         Map<String, @Nullable Object> peerDependencies = asMap(peers);
@@ -3309,6 +3572,12 @@ final class ResolveDependencies {
         List<RootDep> copy;
 
         /**
+         * The versions of each peer that only the lock held when the hoisting started, null before 11.28.5.
+         */
+        @Nullable
+        Map<String, Set<String>> lockfileOnlyVersions;
+
+        /**
          * {@code hoistPeers} over the root's list as it is now, and from 11.12.0 over the copy
          * ({@link PnpmRelease#copiesTheRootDependenciesPeersAreHoistedAs}), asked where the two hoist otherwise.
          */
@@ -3318,9 +3587,9 @@ final class ResolveDependencies {
                                        @Nullable BiFunction<String, String, @Nullable String> overrideBareSpecifier,
                                        PnpmRelease release) {
             Map<String, String> overCopy = ResolveDependencies.hoistPeers(autoInstallPeers, allPreferred, copy,
-                    missingRequiredPeers, overrideBareSpecifier, release);
+                    missingRequiredPeers, overrideBareSpecifier, lockfileOnlyVersions, release);
             Map<String, String> overLive = ResolveDependencies.hoistPeers(autoInstallPeers, allPreferred,
-                    rootDepsOf(live), missingRequiredPeers, overrideBareSpecifier, release);
+                    rootDepsOf(live), missingRequiredPeers, overrideBareSpecifier, lockfileOnlyVersions, release);
             return overCopy.equals(overLive) || release.copiesTheRootDependenciesPeersAreHoistedAs() ? overCopy :
                     overLive;
         }
@@ -3334,7 +3603,7 @@ final class ResolveDependencies {
                                           List<PkgAddress> workspaceRootDeps,
                                           List<Map.Entry<String, MissingPeerInfo>> missingRequiredPeers) {
         return hoistPeers(autoInstallPeers, allPreferred, rootDepsOf(workspaceRootDeps), missingRequiredPeers, null,
-                PnpmRelease.PORTED);
+                null, PnpmRelease.PORTED);
     }
 
     /**
@@ -3350,6 +3619,17 @@ final class ResolveDependencies {
                                           List<RootDep> workspaceRootDeps,
                                           List<Map.Entry<String, MissingPeerInfo>> missingRequiredPeers,
                                           @Nullable BiFunction<String, String, @Nullable String> overrideBareSpecifier,
+                                          PnpmRelease release) {
+        return hoistPeers(autoInstallPeers, allPreferred, workspaceRootDeps, missingRequiredPeers,
+                overrideBareSpecifier, null, release);
+    }
+
+    static Map<String, String> hoistPeers(boolean autoInstallPeers,
+                                          @Nullable Map<String, Map<String, PreferredVersions.Selector>> allPreferred,
+                                          List<RootDep> workspaceRootDeps,
+                                          List<Map.Entry<String, MissingPeerInfo>> missingRequiredPeers,
+                                          @Nullable BiFunction<String, String, @Nullable String> overrideBareSpecifier,
+                                          @Nullable Map<String, Set<String>> lockfileOnlyVersions,
                                           PnpmRelease release) {
         Map<String, String> dependencies = new LinkedHashMap<>();
         for (Map.Entry<String, MissingPeerInfo> peer : missingRequiredPeers) {
@@ -3370,7 +3650,8 @@ final class ResolveDependencies {
                     dependencies.put(peerName, rootBareSpecifier);
                     continue;
                 }
-                hoistFromPreferred(dependencies, autoInstallPeers, allPreferred, peerName, range, release);
+                hoistFromPreferred(dependencies, autoInstallPeers, allPreferred, peerName, range,
+                    lockfileOnlyVersions == null ? null : lockfileOnlyVersions.get(peerName), release);
                 continue;
             }
             RootDep rootDepByAlias = null;
@@ -3387,7 +3668,8 @@ final class ResolveDependencies {
                 dependencies.put(peerName, fromRoot);
                 continue;
             }
-            hoistFromPreferred(dependencies, autoInstallPeers, allPreferred, peerName, range, release);
+            hoistFromPreferred(dependencies, autoInstallPeers, allPreferred, peerName, range,
+                    lockfileOnlyVersions == null ? null : lockfileOnlyVersions.get(peerName), release);
         }
         return dependencies;
     }
@@ -3396,7 +3678,8 @@ final class ResolveDependencies {
     // autoInstallPeers its range
     private static void hoistFromPreferred(Map<String, String> dependencies, boolean autoInstallPeers,
                                            @Nullable Map<String, Map<String, PreferredVersions.Selector>> allPreferred,
-                                           String peerName, String range, PnpmRelease release) {
+                                           String peerName, String range, @Nullable Set<String> lockfileOnly,
+                                           PnpmRelease release) {
         Map<String, PreferredVersions.Selector> preferred = allPreferred == null ? null :
                 allPreferred.get(peerName);
         if (preferred != null) {
@@ -3448,12 +3731,12 @@ final class ResolveDependencies {
                     versions, range, NodeSemver.Options.INCLUDE_PRERELEASE.release(semver))) : null;
             String hoisted = exactSatisfying != null ? join(exactSatisfying, nonVersions) :
                     isExactVersion && autoInstallPeers ? range : highest(versions, nonVersions);
-            String inRange = inRange(range, range, versions, nonVersions, autoInstallPeers, release);
+            String inRange = inRange(range, range, versions, nonVersions, lockfileOnly, autoInstallPeers, release);
             // 11.14.0 matches the range getPeerVersionRange reads out of the spec, writing the spec itself where
             // it installs a range (PnpmRelease#readsAPeerRangeOutOfItsSpecifier)
             String rangeForMatch = ReadPackageHook.getPeerVersionRange(range, release);
             String inRangeForMatch = rangeForMatch.equals(range) ? inRange :
-                    inRange(range, rangeForMatch, versions, nonVersions, autoInstallPeers, release);
+                    inRange(range, rangeForMatch, versions, nonVersions, lockfileOnly, autoInstallPeers, release);
             String chosen = !Objects.equals(inRange, inRangeForMatch) &&
                             release.readsAPeerRangeOutOfItsSpecifier() ? inRangeForMatch :
                     Objects.equals(hoisted, inRange) || release.hoistsAPeerInRange() ? inRange : hoisted;
@@ -3517,14 +3800,48 @@ final class ResolveDependencies {
     // version it satisfies, else (versions there being) the spec itself under autoInstallPeers or nothing; where it
     // is none, the highest of all; a version beside the preferred specs that are no versions
     private static @Nullable String inRange(String range, String rangeForMatch, List<String> versions,
-                                            List<String> nonVersions, boolean autoInstallPeers, PnpmRelease release) {
+                                            List<String> nonVersions, @Nullable Set<String> lockfileOnly,
+                                            boolean autoInstallPeers, PnpmRelease release) {
         boolean isSemverRange = release.underSemver(semver -> NodeSemver.validRange(rangeForMatch,
                 NodeSemver.Options.INCLUDE_PRERELEASE.release(semver))) != null;
-        String rangeSatisfying = isSemverRange ? release.underSemver(semver -> NodeSemver.maxSatisfying(
-                versions, rangeForMatch, NodeSemver.Options.INCLUDE_PRERELEASE.release(semver))) : null;
+        String rangeSatisfying = isSemverRange ?
+                maxSatisfyingDemotingLockfileOnly(versions, lockfileOnly, rangeForMatch, release) : null;
         return rangeSatisfying != null ? join(rangeSatisfying, nonVersions) :
                 isSemverRange && !versions.isEmpty() ? autoInstallPeers ? range : null :
                         highest(versions, nonVersions);
+    }
+
+    // maxSatisfyingDemotingLockfileOnly (11.28.5): a version only the lock holds only where no other satisfies
+    private static @Nullable String maxSatisfyingDemotingLockfileOnly(List<String> versions,
+                                                                      @Nullable Set<String> lockfileOnly,
+                                                                      String range, PnpmRelease release) {
+        List<String> resolved = new ArrayList<>(versions);
+        if (lockfileOnly != null) {
+            resolved.removeAll(lockfileOnly);
+        }
+        String satisfying = release.underSemver(semver -> NodeSemver.maxSatisfying(resolved, range,
+                NodeSemver.Options.INCLUDE_PRERELEASE.release(semver)));
+        return satisfying != null ? satisfying : release.underSemver(semver -> NodeSemver.maxSatisfying(versions,
+                range, NodeSemver.Options.INCLUDE_PRERELEASE.release(semver)));
+    }
+
+    // getLockfileOnlyVersions: the versions of each package whose selector is the lock's weighted one, which
+    // resolving a version replaces with a plain one
+    private static Map<String, Set<String>> getLockfileOnlyVersions(
+            Map<String, Map<String, PreferredVersions.Selector>> preferredVersions) {
+        Map<String, Set<String>> lockfileOnlyVersions = new LinkedHashMap<>();
+        for (Map.Entry<String, Map<String, PreferredVersions.Selector>> byName : preferredVersions.entrySet()) {
+            Set<String> versions = new LinkedHashSet<>();
+            for (Map.Entry<String, PreferredVersions.Selector> selector : byName.getValue().entrySet()) {
+                if (selector.getValue().getWeight() != null) {
+                    versions.add(selector.getKey());
+                }
+            }
+            if (!versions.isEmpty()) {
+                lockfileOnlyVersions.put(byName.getKey(), versions);
+            }
+        }
+        return lockfileOnlyVersions;
     }
 
     private static String join(String version, List<String> nonVersions) {
@@ -3554,7 +3871,7 @@ final class ResolveDependencies {
                                                          Map<String, Map<String, PreferredVersions.Selector>> allPref,
                                                          String pnpmVersion) {
         return getHoistableOptionalPeers(allMissingOptionalPeers, allPref, pnpmVersion,
-                new WorkspaceRootDeps(new ArrayList<>(), new ArrayList<>()), PnpmRelease.PORTED);
+                new WorkspaceRootDeps(new ArrayList<>(), new ArrayList<>(), null), PnpmRelease.PORTED);
     }
 
     /**
@@ -3565,6 +3882,33 @@ final class ResolveDependencies {
                                                          Map<String, Map<String, PreferredVersions.Selector>> allPref,
                                                          String pnpmVersion, WorkspaceRootDeps workspaceRootDeps,
                                                          PnpmRelease release) {
+        return getHoistableOptionalPeers(allMissingOptionalPeers, allPref, pnpmVersion, workspaceRootDeps, release,
+                (name, version) -> true);
+    }
+
+    /**
+     * {@link #getHoistableOptionalPeers(Map, Map, String, WorkspaceRootDeps, PnpmRelease)} of the candidates
+     * {@code acceptsCandidate} takes (11.28.1).
+     */
+    static Map<String, String> getHoistableOptionalPeers(Map<String, List<String>> allMissingOptionalPeers,
+                                                         Map<String, Map<String, PreferredVersions.Selector>> allPref,
+                                                         String pnpmVersion, WorkspaceRootDeps workspaceRootDeps,
+                                                         PnpmRelease release,
+                                                         BiPredicate<String, String> acceptsCandidate) {
+        return getHoistableOptionalPeers(allMissingOptionalPeers, allPref, pnpmVersion, workspaceRootDeps, release,
+                acceptsCandidate, null);
+    }
+
+    /**
+     * {@link #getHoistableOptionalPeers(Map, Map, String, WorkspaceRootDeps, PnpmRelease, BiPredicate)} picking each
+     * peer from the first of {@code lockedVersions}' tiers that holds a candidate (11.28.7), null for none.
+     */
+    static Map<String, String> getHoistableOptionalPeers(Map<String, List<String>> allMissingOptionalPeers,
+                                                         Map<String, Map<String, PreferredVersions.Selector>> allPref,
+                                                         String pnpmVersion, WorkspaceRootDeps workspaceRootDeps,
+                                                         PnpmRelease release,
+                                                         BiPredicate<String, String> acceptsCandidate,
+                                                         @Nullable Map<String, Set<String>> lockedVersions) {
         Function<String, @Nullable String> rootRange = peerName -> {
             RootDep rootDep = findWorkspaceRootDep(workspaceRootDeps.getCopy(), peerName);
             if (rootDep == null) {
@@ -3579,11 +3923,15 @@ final class ResolveDependencies {
             return range == null || !release.overridesAHoistedPeer() ? null : range;
         };
         Boolean lockedCandidates = Main.releaseIn(pnpmVersion, LOCKED_OPTIONAL_PEER_CANDIDATES);
+        Function<String, List<Set<String>>> tiers = lockedVersions == null ? null : peerName ->
+                getOptionalPeerTiers(allPref.get(peerName), lockedVersions.get(peerName),
+                        workspaceRootDeps.getLockfileOnlyVersions() == null ? null :
+                                workspaceRootDeps.getLockfileOnlyVersions().get(peerName));
         Map<String, String> optionalDependencies = getHoistableOptionalPeers(allMissingOptionalPeers, allPref,
-                !Boolean.FALSE.equals(lockedCandidates), bound, release);
+                !Boolean.FALSE.equals(lockedCandidates), bound, release, acceptsCandidate, tiers);
         if (lockedCandidates == null) {
             Map<String, String> withoutThem = getHoistableOptionalPeers(allMissingOptionalPeers, allPref, false,
-                    bound, release);
+                    bound, release, acceptsCandidate, tiers);
             if (!optionalDependencies.equals(withoutThem)) {
                 throw new CannotKnow("the optional peers pnpm hoists: " + specs(optionalDependencies) + " from " +
                                      "11.5.1, which counts the versions the lock holds, and " + specs(withoutThem) +
@@ -3591,6 +3939,33 @@ final class ResolveDependencies {
             }
         }
         return optionalDependencies;
+    }
+
+    private static List<Set<String>> getOptionalPeerTiers(@Nullable Map<String, PreferredVersions.Selector> selectors,
+                                                          @Nullable Set<String> locked,
+                                                          @Nullable Set<String> lockfileOnly) {
+        Set<String> resolved = new LinkedHashSet<>();
+        if (selectors != null) {
+            for (String version : selectors.keySet()) {
+                if (lockfileOnly == null || !lockfileOnly.contains(version)) {
+                    resolved.add(version);
+                }
+            }
+        }
+        Set<String> lockedVersions = locked == null ? Collections.emptySet() : locked;
+        Set<String> reached = new LinkedHashSet<>();
+        for (String version : lockedVersions) {
+            if (resolved.contains(version)) {
+                reached.add(version);
+            }
+        }
+        List<Set<String>> tiers = new ArrayList<>();
+        for (Set<String> tier : Arrays.asList(reached, resolved, lockedVersions)) {
+            if (!tier.isEmpty()) {
+                tiers.add(tier);
+            }
+        }
+        return tiers;
     }
 
     private static String specs(Map<String, String> dependencies) {
@@ -3610,13 +3985,14 @@ final class ResolveDependencies {
                                                          Map<String, Map<String, PreferredVersions.Selector>> allPref,
                                                          boolean lockedCandidates) {
         return getHoistableOptionalPeers(allMissingOptionalPeers, allPref, lockedCandidates, peerName -> null,
-                PnpmRelease.PORTED);
+                PnpmRelease.PORTED, (name, version) -> true, null);
     }
 
     private static Map<String, String> getHoistableOptionalPeers(
             Map<String, List<String>> allMissingOptionalPeers,
             Map<String, Map<String, PreferredVersions.Selector>> allPref, boolean lockedCandidates,
-            Function<String, @Nullable String> rootRangeOf, PnpmRelease release) {
+            Function<String, @Nullable String> rootRangeOf, PnpmRelease release,
+            BiPredicate<String, String> acceptsCandidate, @Nullable Function<String, List<Set<String>>> tiersOf) {
         Map<String, String> optionalDependencies = new LinkedHashMap<>();
         for (Map.Entry<String, List<String>> peer : allMissingOptionalPeers.entrySet()) {
             Map<String, PreferredVersions.Selector> preferred = allPref.get(peer.getKey());
@@ -3630,21 +4006,34 @@ final class ResolveDependencies {
                                !intersectsEvery(rootSpecifierRange, peer.getValue(), release) &&
                                release.boundsAnOptionalPeerOnlyByAnIntersectingRootPin() ? null : rootSpecifierRange;
             String maxSatisfyingVersion = null;
-            for (Map.Entry<String, PreferredVersions.Selector> entry : preferred.entrySet()) {
-                // compared itself, a weighted selector is an object, never the string 'version'
-                if (!lockedCandidates && entry.getValue().getWeight() != null ||
-                    !"version".equals(entry.getValue().getSelectorType())) {
-                    continue;
+            List<Set<String>> tiers = tiersOf == null ? Collections.singletonList(null) :
+                    new ArrayList<>(tiersOf.apply(peer.getKey()));
+            if (tiersOf != null) {
+                tiers.add(null);
+            }
+            for (Set<String> tier : tiers) {
+                for (Map.Entry<String, PreferredVersions.Selector> entry : preferred.entrySet()) {
+                    // compared itself, a weighted selector is an object, never the string 'version'
+                    if (!lockedCandidates && entry.getValue().getWeight() != null ||
+                        !"version".equals(entry.getValue().getSelectorType()) ||
+                        tier != null && !tier.contains(entry.getKey()) ||
+                        tiersOf != null && NodeSemver.valid(entry.getKey(), NodeSemver.Options.DEFAULT) == null) {
+                        continue;
+                    }
+                    String version = entry.getKey();
+                    boolean all = rootRange == null || release.underSemver(semver -> NodeSemver.satisfies(version,
+                            rootRange, NodeSemver.Options.DEFAULT.release(semver)));
+                    for (String range : peer.getValue()) {
+                        all &= satisfies(version, range);
+                    }
+                    if (all && (maxSatisfyingVersion == null ||
+                                NodeSemver.compare(version, maxSatisfyingVersion, NodeSemver.Options.DEFAULT) > 0) &&
+                        acceptsCandidate.test(peer.getKey(), version)) {
+                        maxSatisfyingVersion = version;
+                    }
                 }
-                String version = entry.getKey();
-                boolean all = rootRange == null || release.underSemver(semver -> NodeSemver.satisfies(version,
-                        rootRange, NodeSemver.Options.DEFAULT.release(semver)));
-                for (String range : peer.getValue()) {
-                    all &= satisfies(version, range);
-                }
-                if (all && (maxSatisfyingVersion == null ||
-                            NodeSemver.compare(version, maxSatisfyingVersion, NodeSemver.Options.DEFAULT) > 0)) {
-                    maxSatisfyingVersion = version;
+                if (maxSatisfyingVersion != null) {
+                    break;
                 }
             }
             if (maxSatisfyingVersion != null) {

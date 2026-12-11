@@ -375,6 +375,11 @@ public class ScalaIsoVisitor<P> extends ScalaVisitor<P> {
     }
 
     @Override
+    public J.TypeBound visitTypeBound(J.TypeBound typeBound, P p) {
+        return (J.TypeBound) super.visitTypeBound(typeBound, p);
+    }
+
+    @Override
     public J.Unary visitUnary(J.Unary unary, P p) {
         return (J.Unary) super.visitUnary(unary, p);
     }

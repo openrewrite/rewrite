@@ -5942,8 +5942,7 @@ public interface J extends Tree {
 
         @Override
         public <P> J acceptJava(JavaVisitor<P> v, P p) {
-            // Visited as part of TypeParameter bounds traversal
-            return this;
+            return v.visitTypeBound(this, p);
         }
     }
 

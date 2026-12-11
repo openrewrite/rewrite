@@ -469,6 +469,26 @@ describe("XML parsing", () => {
         expect(notJsp.kind).toEqual(ParseErrorKind);
     });
 
+    test("frame is an HTML void element", async () => {
+        // given
+        const source = `<html>\n  <frameset cols="20%,80%">\n    <frame src="menu.jsp">\n    <frame src="content.jsp">\n  </frameset>\n</html>`;
+
+        // when
+        const jsp = await parseDocument(source, "frames.jsp");
+        const html = await parseDocument(source, "frames.html");
+        const notHtml = await parse(source, "frames.xml");
+
+        // then
+        for (const document of [jsp, html]) {
+            const frames = getChildren(getChildren(document.root!)[0]);
+            expect(frames.map(f => f.name)).toEqual(["frame", "frame"]);
+            expect(frames.map(f => f.markers.markers.map(m => m.kind)))
+                .toEqual([[Xml.MarkersKind.HtmlVoidElement], [Xml.MarkersKind.HtmlVoidElement]]);
+            expect(await TreePrinters.print(document)).toEqual(source);
+        }
+        expect(notHtml.kind).toEqual(ParseErrorKind);
+    });
+
     test("a value given to an HTML void element prints", async () => {
         // given
         const jsp = await parseDocument(`<p><br></p>`, "index.jsp");

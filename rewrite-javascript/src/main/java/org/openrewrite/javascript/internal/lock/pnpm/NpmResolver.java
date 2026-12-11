@@ -287,6 +287,7 @@ final class NpmResolver {
         PickPackage.PickerOptions pickerOpts = PickPackage.PickerOptions.builder()
                 .preferredVersionSelectors(preferredVersions == null ? null : preferredVersions.get(spec.getName()))
                 .publishedBy(opts.publishedBy)
+                .fallbackPublishedBy(opts.fallbackPublishedBy)
                 .publishedByExclude(opts.publishedByExclude)
                 .pickLowestVersion(opts.pickLowestVersion)
                 .includeLatestTag("latest".equals(opts.update))
@@ -598,6 +599,7 @@ final class NpmResolver {
         PickPackage.PickerOptions pickerOpts = PickPackage.PickerOptions.builder()
                 .preferredVersionSelectors(preferredVersions == null ? null : preferredVersions.get(spec.getName()))
                 .publishedBy(opts.publishedBy)
+                .fallbackPublishedBy(opts.fallbackPublishedBy)
                 .publishedByExclude(publishedByExclude)
                 .pickLowestVersion(opts.pickLowestVersion)
                 .includeLatestTag("latest".equals(opts.update))
@@ -1032,6 +1034,11 @@ final class NpmResolver {
     // (PnpmRelease#handlesRegistryRevisions)
     private void refuseARevision(String name, String version, Map<String, @Nullable Object> dist) {
         Object revision = dist.get("revision");
+        if (revision != null && revision != Js.UNDEFINED && release.rejectsRegistryRevisions()) {
+            throw new PnpmError("REGISTRY_REVISIONS_UNSUPPORTED", "Cannot install " + name + "@" + version + ": the " +
+                                                                  "registry serves it as a registry revision.",
+                    PickPackageFromMeta.REGISTRY_REVISIONS_HINT);
+        }
         if (revision != null && revision != Js.UNDEFINED && release.handlesRegistryRevisions()) {
             throw new CannotKnow("what pnpm records for revision " + Js.string(revision) + " of " + name + "@" +
                                  version + " (pnpm handles registry revisions from 11.25.0)");

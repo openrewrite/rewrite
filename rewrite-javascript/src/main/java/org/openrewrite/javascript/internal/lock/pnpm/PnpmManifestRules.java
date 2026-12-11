@@ -249,16 +249,17 @@ public final class PnpmManifestRules implements ManifestRules {
         for (Object pattern : (List<?>) ignored) {
             patterns.add(EcmaScript.string(pattern));
         }
-        if (!Matcher.createMatcher(patterns).test(alias)) {
+        PnpmRelease installs;
+        try {
+            installs = release != null && !release.isEmpty() && PnpmReleases.isProven(release) ?
+                    PnpmReleases.installs(release) : null;
+        } catch (CannotKnow e) {
+            installs = null;
+        }
+        if (!Matcher.createMatcher(patterns, installs == null ? PnpmRelease.PORTED : installs).test(alias)) {
             return null;
         }
-        boolean skips;
-        try {
-            skips = release != null && !release.isEmpty() && PnpmReleases.isProven(release) &&
-                    PnpmReleases.installs(release).skipsAnAddTheReadPackageHooksRemove();
-        } catch (CannotKnow e) {
-            skips = false;
-        }
+        boolean skips = installs != null && installs.skipsAnAddTheReadPackageHooksRemove();
         return skips ? "pnpm skips \"" + alias + "\": a package extension, readPackage hook, or override removes it " +
                        "from the manifest, so it cannot be declared" :
                 "pnpm add writes " + alias + " into the lock, which ignoredOptionalDependencies leaves out of an " +

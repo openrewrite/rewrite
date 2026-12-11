@@ -226,6 +226,8 @@ public class RewriteRpcServer
             "org.openrewrite.csharp.marker.CSharpLanguageVersion$TargetFrameworkVersion");
         RpcSendQueue.RegisterJavaTypeName(typeof(CSharpLanguageVersion),
             "org.openrewrite.csharp.marker.CSharpLanguageVersion");
+        RpcSendQueue.RegisterJavaTypeName(typeof(GeneratedCodeOption),
+            "org.openrewrite.csharp.marker.GeneratedCodeOption");
 
         // DotNetProject marker
         RpcSendQueue.RegisterJavaTypeName(typeof(DotNetProject),
@@ -1981,7 +1983,7 @@ public class RewriteRpcServer
         var tree = await GetObjectFromRemoteAsync(request.TreeId, request.SourceFileType);
         var cursor = await GetCursorFromRemoteAsync(request.CursorIds, request.SourceFileType);
 
-        var result = visitor.Visit(tree, ctx, cursor);
+        var result = LineEndings.Preserve(tree, visitor.Visit(tree, ctx, cursor));
 
         var modified = !ReferenceEquals(tree, result);
         if (result == null)
@@ -2031,7 +2033,11 @@ public class RewriteRpcServer
         {
             visitor = recipe.GetVisitor();
         }
-        return visitor is Check check && _hoistedVisitors.ContainsKey(visitorName) ? check.Visitor : visitor;
+        if (visitor is Check check && _hoistedVisitors.ContainsKey(visitorName))
+        {
+            visitor = check.Visitor;
+        }
+        return phase == "edit" ? GeneratedCode.Gate(recipe, visitor) : visitor;
     }
 
     [JsonRpcMethod("BatchVisit", UseSingleObjectParameterDeserialization = true)]
@@ -2071,7 +2077,7 @@ public class RewriteRpcServer
             var visitor = VisitorFor(item.Visitor, ctx);
 
             var visitStart = sw.ElapsedMilliseconds;
-            var result = visitor.Visit(tree, ctx, cursor);
+            var result = LineEndings.Preserve(tree, visitor.Visit(tree, ctx, cursor));
             visitMs += sw.ElapsedMilliseconds - visitStart;
 
             var modified = !ReferenceEquals(tree, result);

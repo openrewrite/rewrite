@@ -287,7 +287,8 @@ public class JavaVisitor<P> extends TreeVisitor<J, P> {
             return null;
         }
         @SuppressWarnings("unchecked") List<JRightPadded<J2>> js = ListUtils.map(nameTrees.getPadding().getElements(),
-                t -> t.getElement() instanceof NameTree ? (JRightPadded<J2>) visitTypeName((JRightPadded<NameTree>) t, p) : t);
+                t -> t.getElement() instanceof NameTree && !(t.getElement() instanceof J.TypeBound) ?
+                        (JRightPadded<J2>) visitTypeName((JRightPadded<NameTree>) t, p) : t);
         return js == nameTrees.getPadding().getElements() ? nameTrees : JContainer.build(nameTrees.getBefore(), js, Markers.EMPTY);
     }
 
@@ -1267,6 +1268,14 @@ public class JavaVisitor<P> extends TreeVisitor<J, P> {
             t = t.getPadding().withBounds(visitContainer(t.getPadding().getBounds(), JContainer.Location.TYPE_BOUNDS, p));
         }
         return t.getPadding().withBounds(visitTypeNames(t.getPadding().getBounds(), p));
+    }
+
+    public J visitTypeBound(J.TypeBound typeBound, P p) {
+        J.TypeBound t = typeBound;
+        t = t.withPrefix(visitSpace(t.getPrefix(), Space.Location.TYPE_BOUND_PREFIX, p));
+        t = t.withMarkers(visitMarkers(t.getMarkers(), p));
+        t = t.withBoundedType(visitAndCast(t.getBoundedType(), p));
+        return t.withBoundedType(visitTypeName(t.getBoundedType(), p));
     }
 
     public J visitTypeParameters(J.TypeParameters typeParameters, P p) {
