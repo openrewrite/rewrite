@@ -295,7 +295,12 @@ class ReloadableJava25TypeMapping implements JavaTypeMapping<Tree> {
                     typeParameters.add(type(tParam));
                 }
             }
-            stub.unsafeSet(sym.flags_field & Flag.VALID_FLAGS,
+            // javac 25 puts SEALED at bit 48, which Flag reads as PotentiallyAmbiguous. Flag.Sealed is bit 62.
+            long flags = sym.flags_field & ~Flags.SEALED & Flag.VALID_FLAGS;
+            if (sym.isSealed()) {
+                flags |= Flag.Sealed.getBitMask();
+            }
+            stub.unsafeSet(flags,
                     getKind(sym), fqn, typeParameters, supertype, owner, listAnnotations(sym),
                     interfaces, fields, methods);
         });
