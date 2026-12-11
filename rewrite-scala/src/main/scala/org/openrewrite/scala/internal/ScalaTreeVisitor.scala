@@ -43,6 +43,7 @@ import org.openrewrite.scala.marker.PackageObject
 import org.openrewrite.scala.marker.SObject
 import org.openrewrite.scala.marker.Semicolon
 import org.openrewrite.scala.marker.TrailingComma
+import org.openrewrite.scala.marker.TypeParameterVariance
 import org.openrewrite.scala.marker.TypeProjection
 import org.openrewrite.scala.marker.ScalaForLoop
 import org.openrewrite.scala.marker.BlockArgument
@@ -10391,7 +10392,15 @@ class ScalaTreeVisitor(
           buildHigherKindedName(inner, innerLt, innerStart, elemPrefix)
         case _ =>
           val nm = inner.name.toString
-          if (nm == "_" || nm.startsWith("_$")) new S.Wildcard(Tree.randomId(), elemPrefix, Markers.EMPTY, null)
+          if (nm == "_" || nm.startsWith("_$")) {
+            val variance = if (innerStart < source.length) source.charAt(innerStart) else ' '
+            val markers = if (variance == '+' || variance == '-') {
+              val wildcardStart = indexOfNextNonWhitespace(innerStart + 1)
+              Markers.EMPTY.add(TypeParameterVariance.create(variance == '+',
+                ScalaSpace.format(source, innerStart + 1, wildcardStart)))
+            } else Markers.EMPTY
+            new S.Wildcard(Tree.randomId(), elemPrefix, markers, null)
+          }
           else ident(source.substring(innerStart, innerEnd), elemPrefix)
       }
       val delimPos = if (idx < n - 1) {
