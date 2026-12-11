@@ -21,10 +21,10 @@ import org.openrewrite.Tree;
 import org.openrewrite.java.JavaParser;
 import org.openrewrite.java.style.EmptyForInitializerPadStyle;
 import org.openrewrite.java.style.EmptyForIteratorPadStyle;
-import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.style.NamedStyles;
 import org.openrewrite.style.Style;
+import org.openrewrite.style.StyleHelper;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
@@ -117,7 +117,7 @@ class PadEmptyForLoopComponentsTest implements RewriteTest {
             """
               public class A {
                   {
-                      int i = 0;
+                      int j = 0;
                       for (int i = 0; i < 10;) { i++; }
                   }
               }
@@ -135,7 +135,7 @@ class PadEmptyForLoopComponentsTest implements RewriteTest {
             """
               public class A {
                   {
-                      int i = 0;
+                      int j = 0;
                       for (int i = 0; i < 10; ) { i++; }
                   }
               }
@@ -148,10 +148,7 @@ class PadEmptyForLoopComponentsTest implements RewriteTest {
     private static Consumer<SourceSpec<J.CompilationUnit>> autoFormatIsIdempotent() {
         return spec -> spec.afterRecipe(cu ->
           org.assertj.core.api.Assertions.assertThat(
-            new SpacesVisitor<>(
-              IntelliJ.spaces(),
-              null, new EmptyForIteratorPadStyle(false),
-              IntelliJ.wrappingAndBraces(),
-              null).visit(cu, 0)).isEqualTo(cu));
+            new SpacesVisitor<>(singletonList(StyleHelper.fromStyles(new EmptyForIteratorPadStyle(false))), null)
+              .visit(cu, 0)).isEqualTo(cu));
     }
 }

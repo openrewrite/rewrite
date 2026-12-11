@@ -31,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
@@ -44,6 +45,7 @@ import static org.openrewrite.maven.tree.MavenRepository.MAVEN_LOCAL_DEFAULT;
 public class MavenExecutionContextView extends DelegatingExecutionContext {
     private static final String MAVEN_SETTINGS = "org.openrewrite.maven.settings";
     private static final String MAVEN_ACTIVE_PROFILES = "org.openrewrite.maven.activeProfiles";
+    private static final String MAVEN_ACTIVATION_SYSTEM_PROPERTIES = "org.openrewrite.maven.activationSystemProperties";
     private static final String MAVEN_MIRRORS = "org.openrewrite.maven.mirrors";
     private static final String MAVEN_CREDENTIALS = "org.openrewrite.maven.auth";
     private static final String MAVEN_LOCAL_REPOSITORY = "org.openrewrite.maven.localRepo";
@@ -57,6 +59,7 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
     private static final String MAVEN_RESOLUTION_TIME = "org.openrewrite.maven.resolutionTime";
     private static final String MAVEN_UNREACHABLE_ENDPOINTS = "org.openrewrite.maven.unreachableEndpoints";
     private static final String MAVEN_AUTHENTICATION_REQUIRED_ENDPOINTS = "org.openrewrite.maven.authenticationRequiredEndpoints";
+    private static final String MAVEN_THROTTLED_ENDPOINTS = "org.openrewrite.maven.throttledEndpoints";
 
     public MavenExecutionContextView(ExecutionContext delegate) {
         super(delegate);
@@ -80,8 +83,9 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
     }
 
     /**
-     * Connection endpoints, each a {@code host:port}, that have proven unreachable (a connection-level
-     * failure, as opposed to an HTTP error response) during this execution. Repositories on these
+     * Connection endpoints, each a {@code host:port}, that have proven unreachable during this execution:
+     * either a connection-level failure, as opposed to an HTTP error response, or a proxy's 502 or 504
+     * whose {@code Proxy-Status} reports it could not connect to that endpoint. Repositories on these
      * endpoints are skipped for the remainder of the run rather than re-probed for every declaration,
      * so a single dead repository costs one connection timeout instead of one per artifact. The key is
      * {@code host:port} rather than the full repository URI because a connection failure occurs before
@@ -105,6 +109,19 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
      */
     public Set<String> getAuthenticationRequiredEndpoints() {
         return computeMessageIfAbsent(MAVEN_AUTHENTICATION_REQUIRED_ENDPOINTS, k -> ConcurrentHashMap.newKeySet());
+    }
+
+    /**
+     * The rate-limiting counterpart to {@link #getUnreachableEndpoints()}: connection endpoints, each a
+     * {@code host:port}, that answered HTTP 429 during this execution, mapped to the instant until which
+     * requests to them are skipped rather than sent. A 429 is transient, so it is never negative-cached; this
+     * map is what keeps every subsequent lookup from re-asking a host that has already said it is throttling.
+     * As with unreachable endpoints, the key is {@code host:port} rather than the full URI because rate limits
+     * are imposed per host, not per path. The map is concurrent because resolution runs across multiple
+     * threads sharing one execution context.
+     */
+    public Map<String, Instant> getThrottledEndpoints() {
+        return computeMessageIfAbsent(MAVEN_THROTTLED_ENDPOINTS, k -> new ConcurrentHashMap<>());
     }
 
     public MavenExecutionContextView setResolutionListener(ResolutionEventListener listener) {
@@ -132,7 +149,7 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
      * @return The mirrors to use for dependency resolution.
      */
     public Collection<MavenRepositoryMirror> getMirrors(@Nullable MavenSettings mavenSettings) {
-        if (mavenSettings != null && !Objects.equals(mavenSettings, getSettings())) {
+        if (mavenSettings != null) {
             return mapMirrors(mavenSettings);
         }
         return getMirrors();
@@ -302,6 +319,20 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
 
     public List<String> getActiveProfiles() {
         return getMessage(MAVEN_ACTIVE_PROFILES, emptyList());
+    }
+
+    /**
+     * Sets the system properties that decide whether a profile's {@code <os>}, {@code <jdk>} or {@code <property>}
+     * activation applies. When unset, the host's {@link System#getProperties()} are used, as Maven does. A fixed map
+     * makes profile activation the same on every machine.
+     */
+    public MavenExecutionContextView setActivationSystemProperties(@Nullable Map<String, String> activationSystemProperties) {
+        putMessage(MAVEN_ACTIVATION_SYSTEM_PROPERTIES, activationSystemProperties);
+        return this;
+    }
+
+    public @Nullable Map<String, String> getActivationSystemProperties() {
+        return getMessage(MAVEN_ACTIVATION_SYSTEM_PROPERTIES, null);
     }
 
     /**

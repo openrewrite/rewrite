@@ -18,21 +18,20 @@ package org.openrewrite.gradle;
 import org.intellij.lang.annotations.Language;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Parser;
-import org.openrewrite.SourceFile;
 import org.openrewrite.groovy.GroovyParser;
 import org.openrewrite.groovy.tree.G;
 import org.openrewrite.kotlin.KotlinParser;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.test.SourceSpec;
 import org.openrewrite.test.SourceSpecs;
-import org.openrewrite.test.UncheckedConsumer;
 import org.openrewrite.text.PlainText;
 import org.openrewrite.text.PlainTextParser;
 
+import javax.annotation.CheckReturnValue;
 import java.nio.file.Paths;
-import java.util.List;
 import java.util.function.Consumer;
 
+@CheckReturnValue
 public class Assertions {
 
     private Assertions() {
@@ -41,45 +40,6 @@ public class Assertions {
     private static final Parser.Builder gradleParser = GradleParser.builder()
             .groovyParser(GroovyParser.builder().logCompilationWarningsAndErrors(true))
             .kotlinParser(KotlinParser.builder().logCompilationWarningsAndErrors(true));
-
-    /**
-     * @param version      The Gradle version to use.
-     * @param distribution The Gradle distribution to use.
-     * @return An exception now that the method has moved.
-     * @deprecated This method has moved to org.openrewrite.gradle.toolingapi.Assertions. This
-     * has allowed us to remove the compile time dependency on the tooling model and thus save a lot
-     * of space in the distribution of rewrite-gradle recipes.
-     */
-    @Deprecated
-    public static UncheckedConsumer<List<SourceFile>> withToolingApi(@Nullable String version, @Nullable String distribution) {
-        throw new UnsupportedOperationException("This method has moved to org.openrewrite.gradle.toolingapi.Assertions. " +
-                                                "Add a dependency on org.openrewrite.gradle.tooling:model to continue using it.");
-    }
-
-    /**
-     * @param version The Gradle version to use.
-     * @return An exception now that the method has moved.
-     * @deprecated This method has moved to org.openrewrite.gradle.toolingapi.Assertions. This
-     * has allowed us to remove the compile time dependency on the tooling model and thus save a lot
-     * of space in the distribution of rewrite-gradle recipes.
-     */
-    @Deprecated
-    public static UncheckedConsumer<List<SourceFile>> withToolingApi(String version) {
-        throw new UnsupportedOperationException("This method has moved to org.openrewrite.gradle.toolingapi.Assertions. " +
-                                                "Add a dependency on org.openrewrite.gradle.tooling:model to continue using it.");
-    }
-
-    /**
-     * @return An exception now that the method has moved.
-     * @deprecated This method has moved to org.openrewrite.gradle.toolingapi.Assertions. This
-     * has allowed us to remove the compile time dependency on the tooling model and thus save a lot
-     * of space in the distribution of rewrite-gradle recipes.
-     */
-    @Deprecated
-    public static UncheckedConsumer<List<SourceFile>> withToolingApi() {
-        throw new UnsupportedOperationException("This method has moved to org.openrewrite.gradle.toolingapi.Assertions. " +
-                                                "Add a dependency on org.openrewrite.gradle.tooling:model to continue using it.");
-    }
 
     public static SourceSpecs buildGradle(@Language("groovy") @Nullable String before) {
         return buildGradle(before, s -> {

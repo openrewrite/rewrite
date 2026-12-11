@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.*;
 import java.net.MalformedURLException;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -41,6 +42,15 @@ import static java.util.Collections.emptyMap;
 @SuppressWarnings("unused")
 public interface HttpSender {
     Response send(Request request);
+
+    /**
+     * A sender which asks the selector for the route of every request. Implementations must preserve their other
+     * settings and must not silently ignore the selector. An implementation which follows redirects must consult the
+     * selector again for each hop. Otherwise it must not follow them, so a redirect target cannot bypass its route.
+     */
+    default HttpSender withProxySelector(ProxySelector selector) {
+        throw new UnsupportedOperationException("This HttpSender cannot bind a proxy selector");
+    }
 
     default Request.Builder post(String uri) {
         return newRequest(uri).withMethod(Method.POST);
@@ -314,14 +324,6 @@ public interface HttpSender {
                 builder.append("Content-Type: ").append(contentType).append(CRLF).append(CRLF);
                 builder.append(content);
                 return withMultipartContent(builder.toString().getBytes());
-            }
-
-            /**
-             * @deprecated Use withMultipartFile(Path, String) instead.
-             */
-            @Deprecated
-            public final Builder withMultipartFile(File file) throws IOException {
-                return withMultipartFile(file.toPath(), "file");
             }
 
             /**

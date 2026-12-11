@@ -1,0 +1,3 @@
+[ERR_PNPM_TRUST_POLICY_INCOMPATIBLE_WITH_PNPR] The pnpr server does not yet enforce `trustPolicy: no-downgrade`, so running an install through it under this policy would produce a lockfile that the local verifier rejects.
+
+Unset `trustPolicy` for this install, or disable the pnpr server (unset `--pnpr-server` / `pnprServer` in pnpm-workspace.yaml) so resolution runs locally and the trust check applies.

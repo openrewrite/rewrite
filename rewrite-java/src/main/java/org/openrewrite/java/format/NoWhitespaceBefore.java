@@ -23,7 +23,10 @@ import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.style.*;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaSourceFile;
+import org.openrewrite.style.NamedStyles;
 import org.openrewrite.style.Style;
+
+import java.util.List;
 
 import static java.util.Objects.requireNonNull;
 
@@ -41,15 +44,8 @@ public class NoWhitespaceBefore extends Recipe {
     }
 
     private static class NoWhitespaceBeforeVisitor extends JavaIsoVisitor<ExecutionContext> {
-        SpacesStyle spacesStyle;
-        WrappingAndBracesStyle wrappingAndBracesStyle;
+        List<NamedStyles> styles;
         NoWhitespaceBeforeStyle noWhitespaceBeforeStyle;
-
-        @Nullable
-        EmptyForInitializerPadStyle emptyForInitializerPadStyle;
-
-        @Nullable
-        EmptyForIteratorPadStyle emptyForIteratorPadStyle;
 
         @Override
         public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
@@ -61,11 +57,8 @@ public class NoWhitespaceBefore extends Recipe {
         public J visit(@Nullable Tree tree, ExecutionContext ctx) {
             if (tree instanceof JavaSourceFile) {
                 SourceFile cu = (SourceFile) requireNonNull(tree);
-                spacesStyle = Style.from(SpacesStyle.class, cu, IntelliJ::spaces);
-                wrappingAndBracesStyle = Style.from(WrappingAndBracesStyle.class, cu, IntelliJ::wrappingAndBraces);
+                styles = cu.getMarkers().findAll(NamedStyles.class);
                 noWhitespaceBeforeStyle = Style.from(NoWhitespaceBeforeStyle.class, cu, Checkstyle::noWhitespaceBeforeStyle);
-                emptyForInitializerPadStyle = Style.from(EmptyForInitializerPadStyle.class, cu);
-                emptyForIteratorPadStyle = Style.from(EmptyForIteratorPadStyle.class, cu);
             }
             return super.visit(tree, ctx);
         }
@@ -100,7 +93,7 @@ public class NoWhitespaceBefore extends Recipe {
                 }
             }
             if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getComma())) {
-                m = (J.MethodInvocation) new SpacesVisitor<>(spacesStyle, emptyForInitializerPadStyle, emptyForIteratorPadStyle, wrappingAndBracesStyle, null).visitNonNull(m, ctx);
+                m = (J.MethodInvocation) new SpacesVisitor<>(styles, null).visitNonNull(m, ctx);
             }
             return m;
         }
@@ -109,7 +102,7 @@ public class NoWhitespaceBefore extends Recipe {
         public J.ForLoop visitForLoop(J.ForLoop forLoop, ExecutionContext ctx) {
             J.ForLoop f = super.visitForLoop(forLoop, ctx);
             if (Boolean.TRUE.equals(noWhitespaceBeforeStyle.getSemi())) {
-                f = (J.ForLoop) new SpacesVisitor<>(spacesStyle, emptyForInitializerPadStyle, emptyForIteratorPadStyle, wrappingAndBracesStyle, null).visitNonNull(f, ctx);
+                f = (J.ForLoop) new SpacesVisitor<>(styles, null).visitNonNull(f, ctx);
             }
             return f;
         }
@@ -135,7 +128,7 @@ public class NoWhitespaceBefore extends Recipe {
                 if (Boolean.FALSE.equals(noWhitespaceBeforeStyle.getAllowLineBreaks()) && u.getPadding().getOperator().getBefore().getWhitespace().contains("\n")) {
                     u = u.getPadding().withOperator(u.getPadding().getOperator().withBefore(u.getPadding().getOperator().getBefore().withWhitespace("")));
                 }
-                u = (J.Unary) new SpacesVisitor<>(spacesStyle, emptyForInitializerPadStyle, emptyForIteratorPadStyle, wrappingAndBracesStyle, null).visitNonNull(u, ctx);
+                u = (J.Unary) new SpacesVisitor<>(styles, null).visitNonNull(u, ctx);
             }
             return u;
         }

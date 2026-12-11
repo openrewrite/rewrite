@@ -104,7 +104,152 @@ class RemoveDependencyTest implements RewriteTest {
     }
 
     @Test
+    void removeSystemDependency() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveDependency("com.example.legacy", "local-lib", null)),
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.example</groupId>
+                <artifactId>app</artifactId>
+                <version>1</version>
+                <dependencies>
+                  <dependency>
+                    <groupId>com.example.legacy</groupId>
+                    <artifactId>local-lib</artifactId>
+                    <version>1.0</version>
+                    <scope>system</scope>
+                    <systemPath>${project.basedir}/lib/local-lib.jar</systemPath>
+                  </dependency>
+                  <dependency>
+                    <groupId>com.example.legacy</groupId>
+                    <artifactId>other-lib</artifactId>
+                    <version>1.0</version>
+                    <scope>system</scope>
+                    <systemPath>${project.basedir}/lib/other-lib.jar</systemPath>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.example</groupId>
+                <artifactId>app</artifactId>
+                <version>1</version>
+                <dependencies>
+                  <dependency>
+                    <groupId>com.example.legacy</groupId>
+                    <artifactId>other-lib</artifactId>
+                    <version>1.0</version>
+                    <scope>system</scope>
+                    <systemPath>${project.basedir}/lib/other-lib.jar</systemPath>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                MavenResolutionResult mavenModel = doc.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+                assertThat(mavenModel.getPom().getRequestedDependencies())
+                  .singleElement().satisfies(dependency -> assertThat(dependency.getArtifactId()).isEqualTo("other-lib"));
+            })
+          )
+        );
+    }
+
+    @Test
+    void removeDependencyWithManagedSystemScopeAndPropertyCoordinates() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveDependency("com.example.legacy", "local-lib", "system")),
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.example</groupId>
+                <artifactId>app</artifactId>
+                <version>1</version>
+                <properties>
+                  <legacy.group>com.example.legacy</legacy.group>
+                  <legacy.artifact>local-lib</legacy.artifact>
+                </properties>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>com.example.legacy</groupId>
+                      <artifactId>local-lib</artifactId>
+                      <version>1.0</version>
+                      <scope>system</scope>
+                      <systemPath>${project.basedir}/lib/local-lib.jar</systemPath>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>${legacy.group}</groupId>
+                    <artifactId>${legacy.artifact}</artifactId>
+                    <systemPath>${project.basedir}/lib/local-lib.jar</systemPath>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.example</groupId>
+                <artifactId>app</artifactId>
+                <version>1</version>
+                <properties>
+                  <legacy.group>com.example.legacy</legacy.group>
+                  <legacy.artifact>local-lib</legacy.artifact>
+                </properties>
+                <dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>com.example.legacy</groupId>
+                      <artifactId>local-lib</artifactId>
+                      <version>1.0</version>
+                      <scope>system</scope>
+                      <systemPath>${project.basedir}/lib/local-lib.jar</systemPath>
+                    </dependency>
+                  </dependencies>
+                </dependencyManagement>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepSystemDependencyWhenScopeDiffers() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveDependency("com.example.legacy", "local-lib", "compile")),
+          pomXml(
+            """
+              <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.example</groupId>
+                <artifactId>app</artifactId>
+                <version>1</version>
+                <dependencies>
+                  <dependency>
+                    <groupId>com.example.legacy</groupId>
+                    <artifactId>local-lib</artifactId>
+                    <version>1.0</version>
+                    <scope>system</scope>
+                    <systemPath>${project.basedir}/lib/local-lib.jar</systemPath>
+                  </dependency>
+                </dependencies>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
     void shouldRemoveScopedDependency() {
+        // Maven collapses the duplicate g:a declarations to the last (test scope),
+        // so no compile-scoped junit-jupiter exists to remove
         rewriteRun(
           spec -> spec.recipe(new RemoveDependency("org.junit.jupiter", "junit-jupiter", "compile")),
           pomXml(
@@ -141,6 +286,39 @@ class RemoveDependencyTest implements RewriteTest {
                       </dependency>
                   </dependencies>
               </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeDependencyMatchedByPatternWithScopeFromDependencyManagement() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveDependency("org.junit.jupiter", "junit-jupiter*", null)),
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.junit.jupiter</groupId>
+                              <artifactId>junit-jupiter</artifactId>
+                              <version>5.7.1</version>
+                              <scope>test</scope>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.junit.jupiter</groupId>
+                          <artifactId>junit-jupiter</artifactId>
+                      </dependency>
+                  </dependencies>
+              </project>
               """,
             """
               <project>
@@ -150,26 +328,14 @@ class RemoveDependencyTest implements RewriteTest {
                   <version>1</version>
                   <dependencyManagement>
                       <dependencies>
-                         <dependency>
+                          <dependency>
                               <groupId>org.junit.jupiter</groupId>
                               <artifactId>junit-jupiter</artifactId>
                               <version>5.7.1</version>
+                              <scope>test</scope>
                           </dependency>
                       </dependencies>
                   </dependencyManagement>
-                  <dependencies>
-                      <dependency>
-                          <groupId>org.junit.jupiter</groupId>
-                          <artifactId>junit-jupiter</artifactId>
-                          <scope>test</scope>
-                      </dependency>
-                      <dependency>
-                          <groupId>org.junit.jupiter</groupId>
-                          <artifactId>junit-jupiter-api</artifactId>
-                          <version>5.6.3</version>
-                          <scope>test</scope>
-                      </dependency>
-                  </dependencies>
               </project>
               """
           )

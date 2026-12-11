@@ -16,6 +16,7 @@ import pytest
 
 from rewrite.java import JavaType
 from rewrite.python.ty_client import TyTypesClient
+from rewrite.rpc.receive_queue import RpcReceiveQueue
 from rewrite.rpc.server import (
     _artifact_files,
     _dist_info_dir,
@@ -98,6 +99,51 @@ class TestResolveDistArtifacts:
         files = _resolve_dist_artifacts("greetlib", "1.0.0", sp)
         assert files == [str(pkg / "__init__.py"), str(pkg / "thing.pyi"), str(pkg / "thing.py")]
 
+    def test_record_with_data_scheme_prefix_resolves_installed_files(self, tmp_path):
+        sp = self._site_packages(tmp_path)
+        pkg = sp / "tritonlike"
+        pkg.mkdir()
+        (pkg / "__init__.py").write_text("")
+        (pkg / "_auth.py").write_text("")
+        di = sp / "tritonlike-2.0.dist-info"
+        di.mkdir()
+        (di / "RECORD").write_text(
+            "tritonlike-2.0.data/purelib/tritonlike/__init__.py,,\n"
+            "tritonlike-2.0.data/platlib/tritonlike/_auth.py,,\n")
+        assert _resolve_dist_artifacts("tritonlike", "2.0", sp) == [
+            str(pkg / "__init__.py"), str(pkg / "_auth.py")]
+
+    def test_record_keeps_files_linked_from_outside_site_packages(self, tmp_path):
+        store = tmp_path / "store"
+        (store / "wimport").mkdir(parents=True)
+        (store / "wimport" / "__init__.py").write_text("class W: ...\n")
+        (store / "wimport" / "__init__.pyi").write_text("class W: ...\n")
+        sp = self._site_packages(tmp_path)
+        (sp / "wimport").mkdir()
+        for name in ("__init__.py", "__init__.pyi"):
+            (sp / "wimport" / name).symlink_to(store / "wimport" / name)
+        (tmp_path / "env" / "bin").mkdir()
+        (tmp_path / "env" / "bin" / "wtool.py").write_text("")
+        di = sp / "weird_name-1.0.dist-info"
+        di.mkdir()
+        (di / "RECORD").write_text(
+            "wimport/__init__.py,,\n"
+            "wimport/__init__.pyi,,\n"
+            "../../../bin/wtool.py,,\n")
+        assert _resolve_dist_artifacts("weird-name", "1.0", sp) == [
+            str(sp / "wimport" / "__init__.pyi"), str(sp / "wimport" / "__init__.py")]
+
+    def test_record_naming_no_existing_file_falls_back_to_top_level(self, tmp_path):
+        sp = self._site_packages(tmp_path)
+        pkg = sp / "greet_impl"
+        pkg.mkdir()
+        (pkg / "__init__.py").write_text("")
+        di = sp / "greetlib-1.0.0.dist-info"
+        di.mkdir()
+        (di / "RECORD").write_text("elsewhere/__init__.py,,\n")
+        (di / "top_level.txt").write_text("greet_impl\n")
+        assert _resolve_dist_artifacts("greetlib", "1.0.0", sp) == [str(pkg)]
+
     def test_dist_info_matches_on_normalized_name(self, tmp_path):
         sp = self._site_packages(tmp_path)
         di = sp / "my_pkg_name-2.1.dist-info"
@@ -157,7 +203,7 @@ class TestTypeshedResolution:
         monkeypatch.setenv("REWRITE_PYTHON_TYPESHED", str(stdlib.parent))
         captured = {}
 
-        def fake_build(own_artifacts, root, virtual_env, stdlib_dir, python_version=None):
+        def fake_build(own_artifacts, root, virtual_env, stdlib_dir, python_version=None, search_paths=()):
             captured.update(own=own_artifacts, root=root, stdlib=stdlib_dir)
             return [{"state": "END_OF_OBJECT"}]
 
@@ -196,7 +242,7 @@ class TestTypeshedResolution:
         monkeypatch.setenv("REWRITE_PYTHON_TYPESHED", str(stdlib.parent))
         captured = {}
 
-        def fake_build(own_artifacts, root, virtual_env, stdlib_dir, python_version=None):
+        def fake_build(own_artifacts, root, virtual_env, stdlib_dir, python_version=None, search_paths=()):
             captured["python_version"] = python_version
             return [{"state": "CHANGE"}, {"state": "END_OF_OBJECT"}]
 
@@ -206,16 +252,16 @@ class TestTypeshedResolution:
         try:
             server.handle_dependency_types({"name": "os", "pythonVersion": "3.11"})
             assert captured["python_version"] == "3.11"
-            assert ("os", None, "3.11") in server._dependency_types_pending
+            assert ("os", None, "3.11", None, ()) in server._dependency_types_pending
 
             # A different requested version must not drain 3.11's pending pages.
             server.handle_dependency_types({"name": "os", "pythonVersion": "3.12"})
             assert captured["python_version"] == "3.12"
-            assert ("os", None, "3.12") in server._dependency_types_pending
+            assert ("os", None, "3.12", None, ()) in server._dependency_types_pending
 
             server.handle_dependency_types({"name": "os", "pythonVersion": "not-a-version"})
             assert captured["python_version"] is None  # malformed falls back
-            assert ("os", None, None) in server._dependency_types_pending
+            assert ("os", None, None, None, ()) in server._dependency_types_pending
         finally:
             server._dependency_types_pending.clear()
 
@@ -234,6 +280,36 @@ class TestTypeshedResolution:
         server._dependency_types_pending.clear()
         with pytest.raises(ValueError):
             handle_dependency_types({"name": "greetlib", "version": "1.0.0"})
+
+    def test_search_paths_without_path_raises(self):
+        with pytest.raises(ValueError, match="searchPaths"):
+            handle_dependency_types({"name": "greetlib", "version": "1.0.0", "searchPaths": ["/deps"]})
+
+    def test_package_request_with_path_resolves_there_without_dependency_env(self, tmp_path, monkeypatch):
+        import rewrite.rpc.server as server
+        monkeypatch.setattr(server, "_last_dependency_path", None)
+        monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+        fetched = tmp_path / "greetlib-1.0.0"
+        (fetched / "greetlib").mkdir(parents=True)
+        (fetched / "greetlib" / "__init__.py").write_text("class A: ...\n")
+        di = fetched / "greetlib-1.0.0.dist-info"
+        di.mkdir()
+        (di / "RECORD").write_text("greetlib/__init__.py,sha256=abc,16\n")
+        captured = {}
+
+        def fake_build(own_artifacts, root, virtual_env, stdlib_dir, python_version=None, search_paths=()):
+            captured.update(own_artifacts=own_artifacts, root=root, virtual_env=virtual_env)
+            return [{"state": "END_OF_OBJECT"}]
+
+        monkeypatch.setattr(server, "_build_exported_types_data", fake_build)
+        server._dependency_types_pending.clear()
+
+        data = handle_dependency_types({"name": "greetlib", "version": "1.0.0", "path": str(fetched)})
+
+        assert data[-1]["state"] == "END_OF_OBJECT"
+        assert captured["own_artifacts"] == [str(fetched / "greetlib" / "__init__.py")]
+        assert captured["root"] == str(fetched)
+        assert captured["virtual_env"] is None
 
 
 class TestRichness:
@@ -384,12 +460,9 @@ class TestExportedTypes:
         # The class stays under its own FQN, not on the module type.
         assert "Thing" not in {m._name for m in (module_type._methods or [])}
 
-    def test_module_type_includes_reexports_under_binding_names(self, tmp_path):
+    def test_reexports_are_declared_where_they_are_defined(self, tmp_path):
         # click-style layout: the API is defined in a submodule and re-exported by
-        # the package __init__. Parse-time attribution declares `relib.echo(...)`
-        # under the *package* module type, so the enumeration must surface the
-        # re-exported bindings there (under the imported-as name), while a
-        # re-exported class keeps its defining FQN.
+        # the package __init__.
         pkg = tmp_path / "relib"
         pkg.mkdir()
         (pkg / "utils.py").write_text(
@@ -399,17 +472,13 @@ class TestExportedTypes:
             "class Widget:\n"
             "    def draw(self) -> None:\n        ...\n")
         (pkg / "__init__.py").write_text(
-            "from relib.utils import echo, SEP, Widget\n"
-            "from relib.utils import echo as shout\n")
+            "from relib.utils import echo, SEP, Widget\n")
 
         by_fqn = self._enumerate(tmp_path, pkg)
 
         package_type = by_fqn.get("relib")
         assert isinstance(package_type, JavaType.Class)
-        method_names = {m._name for m in (package_type._methods or [])}
-        assert "echo" in method_names
-        assert "shout" in method_names  # aliased re-export binds under its alias
-        assert "Widget" not in method_names
+        assert not (package_type._methods or [])
         assert "SEP" in {v._name for v in (package_type._members or [])}
 
         # The defining submodule gets its own module type; the class its own FQN.
@@ -444,6 +513,68 @@ class TestExportedTypes:
         assert isinstance(withall, JavaType.Class)
         assert {m._name for m in (withall._methods or [])} == {"_special"}
         assert not withall._members  # __all__ itself is not public API
+
+    def test_leaves_out_the_distributions_own_tests(self, tmp_path):
+        # A test suite shipped in the wheel is no API of the distribution.
+        pkg = tmp_path / "suitelib"
+        (pkg / "tests").mkdir(parents=True)
+        (pkg / "core" / "tests").mkdir(parents=True)
+        (pkg / "__init__.py").write_text("class Api:\n    def call(self) -> None:\n        ...\n")
+        (pkg / "core" / "__init__.py").write_text("class Engine:\n    def start(self) -> None:\n        ...\n")
+        (pkg / "tests" / "__init__.py").touch()
+        (pkg / "tests" / "test_api.py").write_text(
+            "class TestApi:\n    def test_call(self) -> None:\n        ...\n")
+        (pkg / "core" / "tests" / "__init__.py").touch()
+        (pkg / "core" / "tests" / "test_engine.py").write_text(
+            "class TestEngine:\n    def test_start(self) -> None:\n        ...\n")
+
+        by_fqn = self._enumerate(tmp_path, pkg)
+
+        assert "suitelib.Api" in by_fqn
+        assert "suitelib.core.Engine" in by_fqn
+        assert [fqn for fqn in by_fqn if "tests" in fqn.split(".")] == []
+
+    def test_module_level_api_of_a_file_with_crlf_line_endings(self, tmp_path):
+        pkg = tmp_path / "crlflib"
+        pkg.mkdir()
+        (pkg / "__init__.py").write_bytes(
+            b"import os\r\n"
+            b"\r\n"
+            b"GREETING = \"hello\"\r\n"
+            b"\r\n"
+            b"def shout(text: str) -> str:\r\n"
+            b"    return text.upper()\r\n")
+
+        by_fqn = self._enumerate(tmp_path, pkg)
+
+        module_type = by_fqn.get("crlflib")
+        assert isinstance(module_type, JavaType.Class)
+        assert {m._name for m in (module_type._methods or [])} == {"shout"}
+        greeting = next(v for v in module_type._members or [] if v._name == "GREETING")
+        assert greeting._type == JavaType.Primitive.String
+
+    def test_module_level_api_of_a_file_opening_with_a_byte_order_mark(self, tmp_path):
+        pkg = tmp_path / "bomlib"
+        pkg.mkdir()
+        (pkg / "__init__.py").write_bytes(
+            "\ufeffGREETING = 'hello'\n\ndef shout(text: str) -> str:\n    return text.upper()\n".encode())
+
+        by_fqn = self._enumerate(tmp_path, pkg)
+
+        module_type = by_fqn.get("bomlib")
+        assert isinstance(module_type, JavaType.Class)
+        assert {m._name for m in (module_type._methods or [])} == {"shout"}
+
+    def test_a_file_in_another_encoding_costs_only_its_own_types(self, tmp_path):
+        pkg = tmp_path / "latinlib"
+        pkg.mkdir()
+        (pkg / "__init__.py").write_text("class Api:\n    def call(self) -> None:\n        ...\n")
+        (pkg / "legacy.py").write_bytes(
+            b"# -*- coding: latin-1 -*-\nSIGN = '\xb1'\n\nclass Legacy:\n    ...\n")
+
+        by_fqn = self._enumerate(tmp_path, pkg)
+
+        assert "latinlib.Api" in by_fqn
 
     def test_own_module_filter_excludes_sibling(self):
         # "clickhouse" shares the "click" prefix but not the "click." boundary,
@@ -509,6 +640,7 @@ class TestExportedTypes:
                 f.write("")
             with open(os.path.join(pkg, "thing.py"), "w", encoding="utf-8") as f:
                 f.write("class Thing:\n"
+                        "    def __init__(self):\n        self._url = None\n"
                         "    def api(self):\n        return 0\n")
             with open(os.path.join(pkg, "thing.pyi"), "w", encoding="utf-8") as f:
                 f.write("class Thing:\n"
@@ -523,8 +655,9 @@ class TestExportedTypes:
             things = [k for k in by_fqn if k.endswith("thing.Thing")]
             assert len(things) == 1  # the .py and .pyi collapse to one entry
             thing = by_fqn[things[0]]
-            method_names = {m._name for m in (thing._methods or [])}
-            assert "api" in method_names
+            api = next(m for m in thing._methods or [] if m._name == "api")
+            # The runtime class's self-assigned `_url` makes it richer, yet the stub's signature wins.
+            assert api._return_type == JavaType.Primitive.Int
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
@@ -595,13 +728,43 @@ class TestExportedTypes:
         # A method name reaches the wire, proving methods are populated.
         assert any(m.get("value") == "greet" for m in batch)
 
+    def test_handler_types_path_dependency_for_requested_python_version(self, tmp_path, monkeypatch):
+        import rewrite.rpc.server as server
+        monkeypatch.setattr(server, "_last_dependency_path", None)
+        monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+        site_packages = tmp_path / "site-packages"
+        (site_packages / "verlib").mkdir(parents=True)
+        (site_packages / "verlib" / "__init__.py").write_text(
+            "import enum\n\n"
+            "class Color(enum.StrEnum):\n"
+            '    RED = "red"\n')
+        dist_info = site_packages / "verlib-1.0.0.dist-info"
+        dist_info.mkdir()
+        (dist_info / "RECORD").write_text("verlib/__init__.py,,\n")
+        monkeypatch.setattr(server, "_DEPENDENCY_TYPES_BATCH_SIZE", 10 ** 9)
+        server._dependency_types_pending.clear()
+
+        def refs(python_version):
+            data = handle_dependency_types({"name": "verlib", "version": "1.0.0",
+                                            "path": str(site_packages),
+                                            "pythonVersion": python_version})
+            assert data[-1]["state"] == "END_OF_OBJECT"
+            return {d.get("value") for d in data if isinstance(d.get("value"), str)}
+
+        # enum.StrEnum exists from Python 3.11 on.
+        assert "enum.StrEnum" not in refs("3.10")
+        assert "enum.StrEnum" in refs("3.12")
+
+        # ty refuses 3.99, which must cost the version, not the package's own types.
+        assert "verlib.Color" in refs("3.99")
+
     def test_handler_pages_response_across_repeated_requests(self, tmp_path, monkeypatch):
         import rewrite.rpc.server as server
 
         venv = _fake_dependency_env(tmp_path)
         monkeypatch.setattr(server, "_last_dependency_path", str(venv))
         params = {"name": "greetlib", "version": "1.0.0"}
-        key = ("greetlib", "1.0.0", None)
+        key = ("greetlib", "1.0.0", None, None, ())
         server._dependency_types_pending.clear()
 
         # A single-shot run: one response carrying the whole answer.
@@ -623,3 +786,193 @@ class TestExportedTypes:
         assert collected == full                          # (b) same items, same order
         assert collected[-1]["state"] == "END_OF_OBJECT"
         assert key not in server._dependency_types_pending      # (c) evicted after final slice
+
+    @staticmethod
+    def _read_path_dependency(site_packages: Path, name: str, **extra):
+        params = {"name": name, "version": "1.0.0", "path": str(site_packages), **extra}
+        q = RpcReceiveQueue({}, None, lambda: handle_dependency_types(params))
+        fqns = q.receive_list()
+        types = q.receive_list()
+        assert q.take().state == "END_OF_OBJECT"
+        return set(fqns), {t.fully_qualified_name: t for t in types}
+
+    def test_handler_extracts_all_owned_roots_in_one_request(self, tmp_path, monkeypatch):
+        site_packages = tmp_path / "site-packages"
+        namespace = site_packages / "namespace"
+        namespace.mkdir(parents=True)
+        (namespace / "adapter.py").write_text(
+            "from bare import Base\n"
+            "from namespace.neighbor import External\n"
+            "class Adapter(Base, External): ...\n")
+        (namespace / "neighbor.py").write_text("class External: ...\n")
+        (site_packages / "bare.py").write_text(
+            "class Base:\n    def render(self) -> str: ...\n")
+        dist_info = site_packages / "wheel-1.0.0.dist-info"
+        dist_info.mkdir()
+        (dist_info / "RECORD").write_text("namespace/adapter.py,,\nbare.py,,\n")
+
+        calls = []
+        send = TyTypesClient._send_request
+
+        def record(client, method, *args, **kwargs):
+            if method in ("getTypes", "getLibraryApi"):
+                calls.append(method)
+            return send(client, method, *args, **kwargs)
+
+        monkeypatch.setattr(TyTypesClient, "_send_request", record)
+        fqns, types = self._read_path_dependency(site_packages, "wheel")
+
+        assert fqns == {"bare.Base", "namespace.adapter.Adapter"}
+        adapter = types["namespace.adapter.Adapter"]
+        assert adapter._supertype is types["bare.Base"]
+        assert {m._name for m in adapter._supertype._methods} == {"render"}
+        external, = adapter._interfaces
+        assert isinstance(external, JavaType.ShallowClass)
+        assert external.fully_qualified_name == "namespace.neighbor.External"
+        assert calls == ["getLibraryApi"]
+
+    def test_handler_respects_exports_and_keeps_defining_module_names(self, tmp_path):
+        package = tmp_path / "facade"
+        package.mkdir()
+        (package / "__init__.py").write_text(
+            "from ._impl import Widget, speak as announce\n"
+            "__all__ = ['Widget', 'announce', 'COUNT']\n"
+            "COUNT: int = 1\n"
+            "class Hidden: ...\n")
+        (package / "_impl.py").write_text(
+            "__all__ = ['Widget']\n"
+            "class Widget: ...\n"
+            "def speak(text: str) -> str: ...\n")
+        dist_info = tmp_path / "facade-1.0.0.dist-info"
+        dist_info.mkdir()
+        (dist_info / "RECORD").write_text("facade/__init__.py,,\nfacade/_impl.py,,\n")
+
+        fqns, types = self._read_path_dependency(tmp_path, "facade")
+
+        assert fqns == {"facade", "facade._impl", "facade._impl.Widget"}
+        assert not types["facade"]._methods
+        count, = types["facade"]._members
+        assert (count._name, count._type) == ("COUNT", JavaType.Primitive.Int)
+        speak, = types["facade._impl"]._methods
+        assert (speak._name, speak._return_type) == ("speak", JavaType.Primitive.String)
+
+    def test_handler_uses_the_defining_module_of_a_decorated_reexport(self, tmp_path):
+        package = tmp_path / "facade"
+        package.mkdir()
+        (package / "__init__.py").write_text(
+            "from .dependency import open_value as open_alias\n"
+            "from external import open_external\n"
+            "__all__ = ['open_alias', 'open_external']\n")
+        (package / "dependency.py").write_text(
+            "from contextlib import contextmanager\n"
+            "__all__ = []\n"
+            "@contextmanager\n"
+            "def open_value():\n"
+            "    yield 1\n")
+        (tmp_path / "external.py").write_text(
+            "from contextlib import contextmanager\n"
+            "@contextmanager\n"
+            "def open_external():\n"
+            "    yield 2\n")
+        dist_info = tmp_path / "facade-1.0.0.dist-info"
+        dist_info.mkdir()
+        (dist_info / "RECORD").write_text("facade/__init__.py,,\nfacade/dependency.py,,\n")
+
+        fqns, types = self._read_path_dependency(tmp_path, "facade")
+
+        assert fqns == {"facade.dependency"}
+        method, = types["facade.dependency"]._methods
+        assert method._name == "open_value"
+
+    @staticmethod
+    def _path_request_fqns(site_packages: Path, monkeypatch) -> set:
+        import rewrite.rpc.server as server
+        monkeypatch.setattr(server, "_last_dependency_path", None)
+        monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+        monkeypatch.setattr(server, "_DEPENDENCY_TYPES_BATCH_SIZE", 10 ** 9)
+        server._dependency_types_pending.clear()
+        data = handle_dependency_types({"name": "greetlib", "version": "1.0.0",
+                                        "path": str(site_packages)})
+        assert data[-1]["state"] == "END_OF_OBJECT"
+        return {d.get("value") for d in data if isinstance(d.get("value"), str)}
+
+    def test_handler_keeps_valid_sources_when_a_recordless_wheel_has_a_dangling_link(self, tmp_path):
+        package = tmp_path / "greetlib"
+        package.mkdir()
+        (package / "__init__.py").write_text("class Greeter: ...\n")
+        (package / "removed.py").symlink_to(tmp_path / "missing.py")
+        (tmp_path / "greetlib-1.0.0.dist-info").mkdir()
+
+        fqns, _ = self._read_path_dependency(tmp_path, "greetlib")
+
+        assert fqns == {"greetlib.Greeter"}
+
+    def test_handler_types_path_dependency_whose_files_link_outside_it(self, tmp_path):
+        store = tmp_path / "store"
+        store.mkdir()
+        (store / "wimport.py").write_text("class W: ...\n")
+        site_packages = tmp_path / "site-packages"
+        (site_packages / "wimport").mkdir(parents=True)
+        (site_packages / "wimport" / "__init__.py").symlink_to(store / "wimport.py")
+        dist_info = site_packages / "weird_name-1.0.0.dist-info"
+        dist_info.mkdir()
+        (dist_info / "RECORD").write_text("wimport/__init__.py,,\n")
+
+        fqns, _ = self._read_path_dependency(site_packages, "weird-name")
+
+        assert fqns == {"wimport.W"}
+
+    def test_handler_resolves_imports_through_search_paths(self, tmp_path):
+        dependency = tmp_path / "dependency"
+        (dependency / "dpkg").mkdir(parents=True)
+        (dependency / "dpkg" / "__init__.py").write_text("class Base: ...\n")
+        wheel = tmp_path / "wheel"
+        (wheel / "vpkg").mkdir(parents=True)
+        (wheel / "vpkg" / "__init__.py").write_text("import dpkg\n\nclass Child(dpkg.Base): ...\n")
+        dist_info = wheel / "vpkg-1.0.0.dist-info"
+        dist_info.mkdir()
+        (dist_info / "RECORD").write_text("vpkg/__init__.py,,\n")
+
+        fqns, types = self._read_path_dependency(wheel, "vpkg", searchPaths=[str(dependency)])
+
+        # A resolved `import dpkg` binds a module, not a variable, so `vpkg` gets no module type.
+        assert fqns == {"vpkg.Child"}
+        assert types["vpkg.Child"]._supertype.fully_qualified_name == "dpkg.Base"
+
+    def test_handler_types_path_dependency_reached_through_a_symlink(self, tmp_path, monkeypatch):
+        # tmp_path is already resolved, so the symlink has to be made here.
+        venv = _fake_dependency_env(tmp_path / "real")
+        link = tmp_path / "link"
+        link.symlink_to(tmp_path / "real", target_is_directory=True)
+        site_packages = link / venv.relative_to(tmp_path / "real") / "lib" / \
+            f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+
+        assert "greetlib.Greeter" in self._path_request_fqns(site_packages, monkeypatch)
+
+    def test_handler_types_path_dependency_under_a_non_bmp_directory_name(self, tmp_path, monkeypatch):
+        venv = _fake_dependency_env(tmp_path / "\N{GRINNING FACE}")
+        site_packages = venv / "lib" / \
+            f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+
+        assert "greetlib.Greeter" in self._path_request_fqns(site_packages, monkeypatch)
+
+    def test_handler_types_dependency_env_reached_through_a_symlink(self, tmp_path, monkeypatch):
+        import rewrite.rpc.server as server
+        venv = _fake_dependency_env(tmp_path / "real")
+        link = tmp_path / "link"
+        link.symlink_to(tmp_path / "real", target_is_directory=True)
+        monkeypatch.setattr(server, "_last_dependency_path", str(link / venv.relative_to(tmp_path / "real")))
+        monkeypatch.setattr(server, "_DEPENDENCY_TYPES_BATCH_SIZE", 10 ** 9)
+        server._dependency_types_pending.clear()
+
+        data = handle_dependency_types({"name": "greetlib", "version": "1.0.0"})
+
+        assert "greetlib.Greeter" in {d.get("value") for d in data if isinstance(d.get("value"), str)}
+
+    def test_handler_types_path_dependency_inside_a_project(self, tmp_path, monkeypatch):
+        venv = _fake_dependency_env(tmp_path)
+        (tmp_path / "pyproject.toml").write_text('[project]\nname = "app"\nversion = "0.1"\n')
+        site_packages = venv / "lib" / \
+            f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+
+        assert "greetlib.Greeter" in self._path_request_fqns(site_packages, monkeypatch)

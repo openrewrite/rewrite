@@ -15,14 +15,18 @@
  */
 package org.openrewrite.java.search;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.Issue;
+import org.openrewrite.java.table.MethodCalls;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.openrewrite.java.Assertions.java;
 
 class FindDeprecatedMethodsTest implements RewriteTest {
@@ -62,50 +66,6 @@ class FindDeprecatedMethodsTest implements RewriteTest {
     }
 
     @Test
-    void ignoreDeprecationsInDeprecatedMethod() {
-        rewriteRun(
-          spec -> spec.recipe(new FindDeprecatedMethods(null, true)),
-          java(
-            """
-              class Test {
-                  @Deprecated
-                  void test(int n) {
-                      if(n == 1) {
-                          test(n + 1);
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @SuppressWarnings("ConstantConditions")
-    @Test
-    void ignoreDeprecationsInDeprecatedClass() {
-        rewriteRun(
-          spec -> spec.recipe(new FindDeprecatedMethods(null, true)),
-          java(
-            """
-              @Deprecated
-              class Test {
-                  @Deprecated
-                  void test(int n) {
-                  }
-
-                  Test() {
-                      int n = 1;
-                      if(n == 1) {
-                          test(n + 1);
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
     void matchOnMethod() {
         rewriteRun(
           spec -> spec.recipe(new FindDeprecatedMethods("java.lang.* *(..)", false)),
@@ -126,25 +86,6 @@ class FindDeprecatedMethodsTest implements RewriteTest {
                   void test(int n) {
                       if(n == 1) {
                           /*~~>*/test(n + 1);
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void dontMatchWhenMethodDoesntMatch() {
-        rewriteRun(
-          spec -> spec.recipe(new FindDeprecatedMethods("org.junit.jupiter.api.* *(..)", false)),
-          java(
-            """
-              class Test {
-                  @Deprecated
-                  void test(int n) {
-                      if(n == 1) {
-                          test(n + 1);
                       }
                   }
               }
@@ -262,5 +203,214 @@ class FindDeprecatedMethodsTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void deprecatedConstructor() {
+        rewriteRun(
+          spec -> spec.dataTable(MethodCalls.Row.class, rows -> assertThat(rows)
+            .extracting(MethodCalls.Row::getClassName, MethodCalls.Row::getMethodName)
+            .containsExactly(tuple("java.lang.Integer", "<constructor>"))),
+          java(
+            """
+              class Test {
+                  Integer box(int i) {
+                      return new Integer(i);
+                  }
+              }
+              """,
+            """
+              class Test {
+                  Integer box(int i) {
+                      return /*~~>*/new Integer(i);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void deprecatedMethodReference() {
+        rewriteRun(
+          java(
+            """
+              import java.util.List;
+              class Test {
+                  void stopAll(List<Thread> threads) {
+                      threads.forEach(Thread::stop);
+                  }
+              }
+              """,
+            """
+              import java.util.List;
+              class Test {
+                  void stopAll(List<Thread> threads) {
+                      threads.forEach(Thread::/*~~>*/stop);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void methodPatternFiltersConstructorsAndMethodReferences() {
+        rewriteRun(
+          spec -> spec.recipe(new FindDeprecatedMethods("java.lang.Thread stop()", null)),
+          java(
+            """
+              import java.util.List;
+              class Test {
+                  void stopAll(List<Thread> threads, int i) {
+                      threads.forEach(Thread::stop);
+                      Integer boxed = new Integer(i);
+                  }
+              }
+              """,
+            """
+              import java.util.List;
+              class Test {
+                  void stopAll(List<Thread> threads, int i) {
+                      threads.forEach(Thread::/*~~>*/stop);
+                      Integer boxed = new Integer(i);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void deprecatedLocalVariableOrParameterIsNotADeprecatedScope() {
+        rewriteRun(
+          spec -> spec.recipe(new FindDeprecatedMethods(null, true)),
+          java(
+            """
+              class Test {
+                  void test(@Deprecated Runnable r) {
+                      @Deprecated Integer i = new Integer(1);
+                  }
+              }
+              """,
+            """
+              class Test {
+                  void test(@Deprecated Runnable r) {
+                      @Deprecated Integer i = /*~~>*/new Integer(1);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Nested
+    class NoChange {
+
+        @Test
+        void ignoreDeprecationsInDeprecatedMethod() {
+            rewriteRun(
+              spec -> spec.recipe(new FindDeprecatedMethods(null, true)),
+              java(
+                """
+                  class Test {
+                      @Deprecated
+                      void test(int n) {
+                          if(n == 1) {
+                              test(n + 1);
+                          }
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @SuppressWarnings("ConstantConditions")
+        @Test
+        void ignoreDeprecationsInDeprecatedClass() {
+            rewriteRun(
+              spec -> spec.recipe(new FindDeprecatedMethods(null, true)),
+              java(
+                """
+                  @Deprecated
+                  class Test {
+                      @Deprecated
+                      void test(int n) {
+                      }
+
+                      Test() {
+                          int n = 1;
+                          if(n == 1) {
+                              test(n + 1);
+                          }
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void dontMatchWhenMethodDoesntMatch() {
+            rewriteRun(
+              spec -> spec.recipe(new FindDeprecatedMethods("org.junit.jupiter.api.* *(..)", false)),
+              java(
+                """
+                  class Test {
+                      @Deprecated
+                      void test(int n) {
+                          if(n == 1) {
+                              test(n + 1);
+                          }
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void ignoreDeprecationsInDeprecatedFieldAndEnumConstant() {
+            rewriteRun(
+              spec -> spec.recipe(new FindDeprecatedMethods(null, true)),
+              java(
+                """
+                  class Test {
+                      @Deprecated
+                      static final Integer ONE = new Integer(1);
+                  }
+                  """
+              ),
+              java(
+                """
+                  enum Color {
+                      @Deprecated
+                      GREY(new Integer(1));
+
+                      Color(Integer i) {
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void javadocReferenceIsNotAUse() {
+            rewriteRun(
+              java(
+                """
+                  class Test {
+                      /**
+                       * See {@link Thread#stop} and {@link Thread#stop()}.
+                       */
+                      void test() {
+                      }
+                  }
+                  """
+              )
+            );
+        }
     }
 }

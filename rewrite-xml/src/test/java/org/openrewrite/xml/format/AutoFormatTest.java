@@ -21,6 +21,7 @@ import org.openrewrite.Issue;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.openrewrite.xml.Assertions.html;
 import static org.openrewrite.xml.Assertions.xml;
 
 class AutoFormatTest implements RewriteTest {
@@ -83,6 +84,38 @@ class AutoFormatTest implements RewriteTest {
                 xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
                 xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog">
               </databaseChangeLog>
+              """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/3648")
+    @Test
+    void preserveAttributeContinuationIndent() {
+        rewriteRun(
+          xml(
+            """
+              <a b="c"
+                 d="e"/>
+              """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/3648")
+    @Test
+    void preserveNestedAttributeContinuationIndent() {
+        rewriteRun(
+          xml(
+            """
+              <root>
+                <parent>
+                  <child first="1"
+                         second="2"/>
+                  <other first="1"
+                         second="2"/>
+                </parent>
+              </root>
               """
           )
         );
@@ -218,6 +251,102 @@ class AutoFormatTest implements RewriteTest {
               <project>
                 <excludes/>
               </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void htmlKeepsWhitespaceOfPreformattedContent() {
+        rewriteRun(
+          html(
+            """
+              <html>
+              <body>
+              <div>
+              <pre>
+                line one
+              \tline two
+              </pre>
+              <textarea name=t>
+                keep
+              </textarea>
+              <script>
+              if (a < b) {
+              \tgo();
+              }
+              </script>
+              <p>one<p>two
+              <ul>
+              <li>a
+              <li>b
+              </ul>
+              <input disabled>
+              </div>
+              </body>
+              </html>
+              """,
+            """
+              <html>
+                <body>
+                  <div>
+                    <pre>
+                line one
+              \tline two
+              </pre>
+                    <textarea name=t>
+                keep
+              </textarea>
+                    <script>
+              if (a < b) {
+              \tgo();
+              }
+              </script>
+                    <p>one
+                    <p>two
+                    <ul>
+                      <li>a
+                      <li>b
+                    </ul>
+                    <input disabled>
+                  </div>
+                </body>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void htmlKeepsWhitespaceBeforeEndOfPreformattedElementWithChildren() {
+        rewriteRun(
+          html(
+            """
+              <div>
+                <pre><b>x</b></pre>
+              </div>
+              """
+          )
+        );
+    }
+
+    @Test
+    void xmlElementsSharingHtmlNamesAreFormatted() {
+        rewriteRun(
+          xml(
+            """
+              <resources>
+              <style name="AppTheme">
+              <item name="a">b</item>
+              </style>
+              </resources>
+              """,
+            """
+              <resources>
+                <style name="AppTheme">
+                  <item name="a">b</item>
+                </style>
+              </resources>
               """
           )
         );

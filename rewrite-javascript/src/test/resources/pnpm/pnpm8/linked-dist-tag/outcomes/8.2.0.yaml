@@ -1,0 +1,15 @@
+lockfileVersion: '6.0'
+
+importers:
+
+  .:
+    dependencies:
+      foo:
+        specifier: latest
+        version: link:foo
+
+  foo: {}
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false

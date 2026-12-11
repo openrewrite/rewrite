@@ -28,6 +28,7 @@ import org.openrewrite.test.SourceSpec;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 
 @SuppressWarnings("RedundantThrows")
@@ -42,7 +43,11 @@ class FindTypesTest implements RewriteTest {
     String a1 = """
       package a;
       public class A1 extends Exception {
+          public static final String CONST = "const";
           public static void stat() {}
+          public static class Inner {
+              public static final String INNER_CONST = "innerConst";
+          }
       }
       """;
 
@@ -65,6 +70,29 @@ class FindTypesTest implements RewriteTest {
               """
           ),
           java(a1)
+        );
+    }
+
+    @Test
+    void fullyQualifiedParameterizedType() {
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("java.util.LinkedList", false))
+            .dataTable(TypeUses.Row.class, rows -> assertThat(rows)
+              .containsExactly(
+                new TypeUses.Row("B.java", "java.util.LinkedList<String>", "java.util.LinkedList")
+              )),
+          java(
+            """
+              public class B {
+                  java.util.LinkedList<String> x;
+              }
+              """,
+            """
+              public class B {
+                  /*~~>*/java.util.LinkedList<String> x;
+              }
+              """
+          )
         );
     }
 
@@ -435,9 +463,210 @@ class FindTypesTest implements RewriteTest {
     }
 
     @Test
+    void staticFieldAccess() {
+        rewriteRun(
+          spec -> spec.dataTable(TypeUses.Row.class, rows -> assertThat(rows)
+            .containsExactly(
+              new TypeUses.Row("B.java", "A1", "a.A1")
+            )),
+          java(
+            """
+              import a.A1;
+              class B {
+                  String s = A1.CONST;
+              }
+              """,
+            """
+              import a.A1;
+              class B {
+                  String s = /*~~>*/A1.CONST;
+              }
+              """
+          ),
+          java(a1)
+        );
+    }
+
+    @Test
+    void staticFieldAccessOnNestedType() {
+        rewriteRun(
+          java(
+            """
+              import a.A1;
+              class B {
+                  String s = A1.Inner.INNER_CONST;
+              }
+              """,
+            """
+              import a.A1;
+              class B {
+                  String s = /*~~>*/A1.Inner.INNER_CONST;
+              }
+              """
+          ),
+          java(a1)
+        );
+    }
+
+    @Test
+    void enclosingTypeOfNestedTypeReference() {
+        rewriteRun(
+          java(
+            """
+              import a.A1;
+              class B {
+                  A1.Inner i;
+              }
+              """,
+            """
+              import a.A1;
+              class B {
+                  /*~~>*/A1.Inner i;
+              }
+              """
+          ),
+          java(a1)
+        );
+    }
+
+    @Test
+    void staticImportIsNotAReference() {
+        rewriteRun(
+          java(
+            """
+              import static a.A1.CONST;
+              class B {
+                  String s = CONST;
+              }
+              """
+          ),
+          java(a1)
+        );
+    }
+
+    @Test
+    void fullyQualifiedStaticFieldAccess() {
+        rewriteRun(
+          java(
+            """
+              class B {
+                  String s = a.A1.CONST;
+              }
+              """,
+            """
+              class B {
+                  String s = /*~~>*/a.A1.CONST;
+              }
+              """
+          ),
+          java(a1)
+        );
+    }
+
+    @Test
+    void staticFieldAccessOnDirectlyImportedNestedType() {
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("a.A1.Inner", false)),
+          java(
+            """
+              import a.A1.Inner;
+              class B {
+                  String s = Inner.INNER_CONST;
+              }
+              """,
+            """
+              import a.A1.Inner;
+              class B {
+                  String s = /*~~>*/Inner.INNER_CONST;
+              }
+              """
+          ),
+          java(a1)
+        );
+    }
+
+    @Test
+    void staticMethodCalledThroughAVariableIsNoUseOfItsType() {
+        rewriteRun(
+          java(
+            """
+              import a.A1;
+              class B {
+                  void test(A1 a1) {
+                      a1.stat();
+                  }
+              }
+              """,
+            """
+              import a.A1;
+              class B {
+                  void test(/*~~>*/A1 a1) {
+                      a1.stat();
+                  }
+              }
+              """
+          ),
+          java(a1)
+        );
+    }
+
+    @Test
+    void variableNamedLikeItsType() {
+        // `A1.CONST` resolves to the obscuring variable, not the type; the declarator name is matched by the
+        // separate `visitIdentifier` path
+        rewriteRun(
+          java(
+            """
+              import a.A1;
+              class B {
+                  void test() {
+                      A1 A1 = null;
+                      String s = A1.CONST;
+                  }
+              }
+              """,
+            """
+              import a.A1;
+              class B {
+                  void test() {
+                      /*~~>*/A1 /*~~>*/A1 = null;
+                      String s = A1.CONST;
+                  }
+              }
+              """
+          ),
+          java(a1)
+        );
+    }
+
+    @Test
+    void fieldAccessOnVariableOfMatchingType() {
+        rewriteRun(
+          java(
+            """
+              import a.A1;
+              class B {
+                  void test(A1 a1) {
+                      String s = a1.CONST;
+                  }
+              }
+              """,
+            """
+              import a.A1;
+              class B {
+                  void test(/*~~>*/A1 a1) {
+                      String s = a1.CONST;
+                  }
+              }
+              """
+          ),
+          java(a1)
+        );
+    }
+
+    @Test
     void springXml() {
         rewriteRun(
-          spec -> spec.recipe(new FindTypes("a.A1", false)),
           xml(
             """
               <?xml version="1.0" encoding="UTF-8"?>
@@ -515,12 +744,12 @@ class FindTypesTest implements RewriteTest {
           spec -> spec.recipe(new FindTypes(type, false)),
           xml(
             """
-              <beans xsi:schemaLocation="www.springframework.org/schema/beans">
+              <beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="www.springframework.org/schema/beans">
                 <bean id="testBean" class="a.b.Outer$Inner"/>
               </beans>
               """,
             """
-              <beans xsi:schemaLocation="www.springframework.org/schema/beans">
+              <beans xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="www.springframework.org/schema/beans">
                 <bean id="testBean" <!--~~>-->class="a.b.Outer$Inner"/>
               </beans>
               """
@@ -555,6 +784,46 @@ class FindTypesTest implements RewriteTest {
                       }
                     }
                     """
+          )
+        );
+    }
+
+    @Test
+    void stringSupertypeWithStringLiteral() {
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("java.io.Serializable", true)),
+          java(
+            """
+              class WelcomeController {
+                  public String welcome() {
+                      return "welcome";
+                  }
+              }
+              """,
+            """
+              class WelcomeController {
+                  public /*~~>*/String welcome() {
+                      return "welcome";
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void jspImport() {
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("javax.servlet.http.HttpSession", false)),
+          jsp(
+            """
+              <%@ page import="java.util.List, javax.servlet.http.HttpSession" %>
+              <html></html>
+              """,
+            """
+              <%@ page <!--~~>-->import="java.util.List, javax.servlet.http.HttpSession" %>
+              <html></html>
+              """
           )
         );
     }

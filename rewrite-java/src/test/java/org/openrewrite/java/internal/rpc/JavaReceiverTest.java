@@ -17,23 +17,32 @@ package org.openrewrite.java.internal.rpc;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.openrewrite.Tree;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JContainer;
+import org.openrewrite.java.tree.JLeftPadded;
 import org.openrewrite.java.tree.JRightPadded;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Space;
+import org.openrewrite.java.tree.TypeTree;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.rpc.Reference;
 import org.openrewrite.rpc.RpcObjectData;
 import org.openrewrite.rpc.RpcReceiveQueue;
 import org.openrewrite.rpc.RpcSendQueue;
 
+import java.math.BigInteger;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.stream.Stream;
 
+import static java.util.Collections.emptyList;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 class JavaReceiverTest {
 
@@ -55,18 +64,18 @@ class JavaReceiverTest {
         // given
         JavaType.Method methodType = new JavaType.Method(
                 null, 0, null, "foo", null,
-                Collections.emptyList(), Collections.emptyList(),
-                Collections.emptyList(), Collections.emptyList(),
+                emptyList(), emptyList(),
+                emptyList(), emptyList(),
                 null, null
         );
         J.Identifier name = new J.Identifier(
                 Tree.randomId(), Space.EMPTY, Markers.EMPTY,
-                Collections.emptyList(), "foo", methodType, null
+                emptyList(), "foo", methodType, null
         );
         J.MethodInvocation original = new J.MethodInvocation(
                 Tree.randomId(), Space.EMPTY, Markers.EMPTY,
                 null, null, name,
-                JContainer.build(Space.EMPTY, Collections.emptyList(), Markers.EMPTY),
+                JContainer.build(Space.EMPTY, emptyList(), Markers.EMPTY),
                 methodType
         );
 
@@ -83,22 +92,153 @@ class JavaReceiverTest {
     }
 
     @Test
+    void typeParameterWithTypeBoundsRoundTrips() {
+        // given
+        J.Identifier lower = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                emptyList(), "Null", null, null);
+        J.Identifier upper = new J.Identifier(Tree.randomId(), Space.SINGLE_SPACE, Markers.EMPTY,
+                emptyList(), "AnyRef", null, null);
+        J.TypeParameter original = new J.TypeParameter(
+                Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), emptyList(),
+                new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), "T", null, null),
+                JContainer.build(Space.EMPTY, List.of(
+                        JRightPadded.build(new J.TypeBound(Tree.randomId(), Space.SINGLE_SPACE, Markers.EMPTY,
+                                J.TypeBound.Kind.Lower, lower)),
+                        JRightPadded.build(new J.TypeBound(Tree.randomId(), Space.SINGLE_SPACE, Markers.EMPTY,
+                                J.TypeBound.Kind.Upper, upper))
+                ), Markers.EMPTY)
+        );
+
+        // when
+        sq.send(original, null, null);
+        sq.flush();
+        J.TypeParameter received = rq.receive(null);
+
+        // then
+        assertThat(received.getBounds()).hasSize(2);
+        J.TypeBound receivedLower = (J.TypeBound) received.getBounds().get(0);
+        J.TypeBound receivedUpper = (J.TypeBound) received.getBounds().get(1);
+        assertThat(receivedLower.getKind()).isEqualTo(J.TypeBound.Kind.Lower);
+        assertThat(receivedLower.getPrefix()).isEqualTo(Space.SINGLE_SPACE);
+        assertThat(((J.Identifier) receivedLower.getBoundedType()).getSimpleName()).isEqualTo("Null");
+        assertThat(receivedUpper.getKind()).isEqualTo(J.TypeBound.Kind.Upper);
+        assertThat(((J.Identifier) receivedUpper.getBoundedType()).getSimpleName()).isEqualTo("AnyRef");
+        assertThat(receivedUpper.getBoundedType().getPrefix()).isEqualTo(Space.SINGLE_SPACE);
+    }
+
+    @Test
+    void nullRightPaddedAfterBecomesEmptyOnReceive() {
+        // given: an argument whose right-padded `after` was left null (as an under-populated sender can produce)
+        J.Identifier arg = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                emptyList(), "x", null, null);
+        JRightPadded<Expression> paddedArg = new JRightPadded<>(arg, null, Markers.EMPTY);
+        J.MethodInvocation original = new J.MethodInvocation(
+                Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                null, null,
+                new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                        emptyList(), "foo", null, null),
+                JContainer.build(Space.EMPTY, new ArrayList<>(List.of(paddedArg)), Markers.EMPTY),
+                null
+        );
+
+        // when
+        sq.send(original, null, null);
+        sq.flush();
+        J.MethodInvocation received = rq.receive(null);
+
+        // then
+        assertThat(received.getPadding().getArguments().getPadding().getElements().get(0).getAfter())
+                .as("A null JRightPadded.after must be normalized to Space.EMPTY on receive")
+                .isEqualTo(Space.EMPTY);
+    }
+
+    @Test
+    void nullLeftPaddedBeforeBecomesEmptyOnReceive() {
+        // given: a field access whose left-padded name `before` was left null
+        J.Identifier target = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                emptyList(), "a", null, null);
+        J.Identifier field = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                emptyList(), "b", null, null);
+        JLeftPadded<J.Identifier> name = new JLeftPadded<>(null, field, Markers.EMPTY);
+        J.FieldAccess original = new J.FieldAccess(
+                Tree.randomId(), Space.EMPTY, Markers.EMPTY, target, name, null);
+
+        // when
+        sq.send(original, null, null);
+        sq.flush();
+        J.FieldAccess received = rq.receive(null);
+
+        // then
+        assertThat(received.getPadding().getName().getBefore())
+                .as("A null JLeftPadded.before must be normalized to Space.EMPTY on receive")
+                .isEqualTo(Space.EMPTY);
+    }
+
+    @Test
+    void nullRightPaddedMarkersBecomesEmptyOnReceive() {
+        // given: an argument whose right-padded `markers` was left null
+        J.Identifier arg = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                emptyList(), "x", null, null);
+        JRightPadded<Expression> paddedArg = new JRightPadded<>(arg, Space.EMPTY, null);
+        J.MethodInvocation original = new J.MethodInvocation(
+                Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                null, null,
+                new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                        emptyList(), "foo", null, null),
+                JContainer.build(Space.EMPTY, new ArrayList<>(List.of(paddedArg)), Markers.EMPTY),
+                null
+        );
+
+        // when
+        sq.send(original, null, null);
+        sq.flush();
+        J.MethodInvocation received = rq.receive(null);
+
+        // then
+        assertThat(received.getPadding().getArguments().getPadding().getElements().get(0).getMarkers())
+                .as("A null JRightPadded.markers must be normalized to Markers.EMPTY on receive")
+                .isEqualTo(Markers.EMPTY);
+    }
+
+    @Test
+    void nullLeftPaddedMarkersBecomesEmptyOnReceive() {
+        // given: a field access whose left-padded name `markers` was left null
+        J.Identifier target = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                emptyList(), "a", null, null);
+        J.Identifier field = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                emptyList(), "b", null, null);
+        JLeftPadded<J.Identifier> name = new JLeftPadded<>(Space.EMPTY, field, null);
+        J.FieldAccess original = new J.FieldAccess(
+                Tree.randomId(), Space.EMPTY, Markers.EMPTY, target, name, null);
+
+        // when
+        sq.send(original, null, null);
+        sq.flush();
+        J.FieldAccess received = rq.receive(null);
+
+        // then
+        assertThat(received.getPadding().getName().getMarkers())
+                .as("A null JLeftPadded.markers must be normalized to Markers.EMPTY on receive")
+                .isEqualTo(Markers.EMPTY);
+    }
+
+    @Test
     void changingOneSlotOfSharedTypeLeavesOtherSlotsUntouched() {
         // given: two arguments whose type attribution is one and the same JavaType instance
         JavaType.ShallowClass sharedType = JavaType.ShallowClass.build("java.util.List");
         J.Identifier a = new J.Identifier(
                 Tree.randomId(), Space.EMPTY, Markers.EMPTY,
-                Collections.emptyList(), "a", sharedType, null
+                emptyList(), "a", sharedType, null
         );
         J.Identifier b = new J.Identifier(
                 Tree.randomId(), Space.EMPTY, Markers.EMPTY,
-                Collections.emptyList(), "b", sharedType, null
+                emptyList(), "b", sharedType, null
         );
         J.MethodInvocation original = new J.MethodInvocation(
                 Tree.randomId(), Space.EMPTY, Markers.EMPTY,
                 null, null,
                 new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
-                        Collections.emptyList(), "foo", null, null),
+                        emptyList(), "foo", null, null),
                 JContainer.build(Space.EMPTY,
                         new ArrayList<>(List.of(JRightPadded.build((Expression) a), JRightPadded.build((Expression) b))),
                         Markers.EMPTY),
@@ -121,6 +261,30 @@ class JavaReceiverTest {
         assertThat(((JavaType.FullyQualified) received.getArguments().get(1).getType()).getFullyQualifiedName())
                 .as("The unchanged slot aliases the receiver's cached instance, which must not be mutated")
                 .isEqualTo("java.util.List");
+    }
+
+    @Test
+    void changedBooleanOfLeftPaddedIsReceived() {
+        // given
+        J.Import original = new J.Import(
+                Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                JLeftPadded.build(true).withBefore(Space.SINGLE_SPACE),
+                TypeTree.build("java.util.Collections.emptyList"),
+                null
+        );
+        sq.send(original, null, null);
+        sq.flush();
+        J.Import receivedBefore = rq.receive(null);
+
+        // when
+        J.Import after = original.withStatic(false);
+        sq.send(after, original, null);
+        sq.flush();
+        J.Import received = rq.receive(receivedBefore);
+
+        // then
+        assertThat(receivedBefore.isStatic()).isTrue();
+        assertThat(received.isStatic()).isFalse();
     }
 
     @Test
@@ -149,6 +313,55 @@ class JavaReceiverTest {
                 .isSameAs(received2);
     }
 
+    static Stream<Arguments> literalValuesAsJsonDecodesThem() {
+        return Stream.of(
+                arguments(JavaType.Primitive.Char, 91, '['),
+                arguments(JavaType.Primitive.Char, "[", '['),
+                arguments(JavaType.Primitive.Byte, 127, (byte) 127),
+                arguments(JavaType.Primitive.Short, 191, (short) 191),
+                arguments(JavaType.Primitive.Long, 5, 5L),
+                arguments(JavaType.Primitive.Int, 5L, 5),
+                arguments(JavaType.Primitive.Float, 0.5, 0.5f),
+                arguments(JavaType.Primitive.Double, 1, 1.0),
+                arguments(JavaType.Primitive.Double, new BigInteger("100000000000000000000"), 1e20)
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("literalValuesAsJsonDecodesThem")
+    void literalValueTakesTheBoxClassOfItsType(JavaType.Primitive type, Object onTheWire, Object expected) {
+        // when
+        J.Literal received = sendAndReceive(literal(onTheWire, type));
+
+        // then
+        assertThat(received.getValue()).isEqualTo(expected);
+    }
+
+    @Test
+    void literalValueTheTypeCannotHoldIsLeftAsReceived() {
+        // when: each value is one its type cannot hold
+        J.Literal supplementary = sendAndReceive(literal(0x1F600, JavaType.Primitive.Char));
+        J.Literal outOfRange = sendAndReceive(literal(191, JavaType.Primitive.Byte));
+        J.Literal tooPrecise = sendAndReceive(literal(0.1 + 0.2, JavaType.Primitive.Float));
+
+        // then
+        assertThat(supplementary.getValue()).isEqualTo(0x1F600);
+
+        assertThat(outOfRange.getValue()).isEqualTo(191);
+
+        assertThat(tooPrecise.getValue()).isEqualTo(0.1 + 0.2);
+    }
+
+    private static J.Literal literal(Object value, JavaType.Primitive type) {
+        return new J.Literal(Tree.randomId(), Space.EMPTY, Markers.EMPTY, value, String.valueOf(value), null, type);
+    }
+
+    private J.Literal sendAndReceive(J.Literal literal) {
+        sq.send(literal, null, null);
+        sq.flush();
+        return rq.receive(null);
+    }
+
     private JavaType.Class cyclicNode() {
         JavaType.ShallowClass iface = JavaType.ShallowClass.build("com.example.ISelf");
         JavaType.Parameterized param = new JavaType.Parameterized(null, iface, null);
@@ -164,6 +377,8 @@ class JavaReceiverTest {
         for (RpcObjectData data : batch) {
             if (data.getValue() instanceof UUID || data.getValue() instanceof Path) {
                 encoded.add(new RpcObjectData(data.getState(), data.getValueType(), data.getValue().toString(), data.getRef(), false));
+            } else if (data.getValue() instanceof Enum) {
+                encoded.add(new RpcObjectData(data.getState(), data.getValueType(), ((Enum<?>) data.getValue()).name(), data.getRef(), false));
             } else {
                 encoded.add(data);
             }

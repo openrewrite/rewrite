@@ -21,6 +21,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.java.search.UsesMethod;
+import org.openrewrite.java.trait.Scope;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
 
@@ -38,7 +39,7 @@ public class ChangeMethodTargetToStatic extends Recipe {
      * See {@link  MethodMatcher} for details on the expression's syntax.
      */
     @Option(displayName = "Method pattern",
-            description = "The original method call may or may not be a static method invocation. " + MethodMatcher.METHOD_PATTERN_DESCRIPTION,
+            description = "The original method call may or may not be a static method invocation. " + MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
             example = "com.google.common.collect.ImmutableSet of(..)")
     String methodPattern;
 
@@ -83,6 +84,12 @@ public class ChangeMethodTargetToStatic extends Recipe {
     }
 
     String displayName = "Change method target to static";
+
+    @Override
+    public String getInstanceNameSuffix() {
+        String targetType = fullyQualifiedTargetTypeName.substring(fullyQualifiedTargetTypeName.lastIndexOf('.') + 1);
+        return String.format("`%s` to `%s`", methodPattern, targetType);
+    }
 
     String description = "Change method invocations to static method calls.";
 
@@ -228,6 +235,9 @@ public class ChangeMethodTargetToStatic extends Recipe {
             if (!methodType.hasFlags(Flag.Static)) {
                 Set<Flag> flags = new LinkedHashSet<>(methodType.getFlags());
                 flags.add(Flag.Static);
+                // a static method is neither abstract nor an interface's default method
+                flags.remove(Flag.Abstract);
+                flags.remove(Flag.Default);
                 transformedType = transformedType.withFlags(flags);
             }
             if (returnType != null) {
@@ -250,7 +260,7 @@ public class ChangeMethodTargetToStatic extends Recipe {
                     maybeRemoveImport(method.getMethodType().getDeclaringType());
                     transformedType = transformMethodType(method.getMethodType());
                 }
-                if (m.getSelect() == null) {
+                if (m.getSelect() == null && !enclosingClassHasMethodNamed(m.getSimpleName())) {
                     maybeAddImport(fullyQualifiedTargetTypeName, m.getSimpleName(), !matchUnknownTypes);
                 } else {
                     maybeAddImport(fullyQualifiedTargetTypeName, !matchUnknownTypes);
@@ -271,6 +281,16 @@ public class ChangeMethodTargetToStatic extends Recipe {
                         .withName(m.getName().withType(transformedType));
             }
             return m;
+        }
+
+        /**
+         * A method of this name that is a member of a class enclosing the call, declared or inherited,
+         * shadows a static import of the name.
+         */
+        private boolean enclosingClassHasMethodNamed(String name) {
+            return Scope.at(getCursor()).lookup(name, Scope.Namespace.METHOD)
+                    .filter(binding -> binding.getKind() != Scope.Kind.IMPORTED)
+                    .isPresent();
         }
 
         @Override

@@ -1,0 +1,19 @@
+lockfileVersion: '6.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+dependencies:
+  a:
+    specifier: 1.0.0
+    version: 1.0.0
+
+packages:
+
+  /a@1.0.0:
+    resolution: {integrity: sha512-oSKnWUibvORJF1yL3P1zIyCsG/oTHjlUROQfd4mJsxk4rG53qKYaXCGstG1H2WIE9/RN2vsEvviE/H/TA+ip/w==}
+    deprecated: >-
+      this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this
+      release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead this release is deprecated, use a later one instead
+    dev: false

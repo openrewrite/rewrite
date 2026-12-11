@@ -15,10 +15,12 @@
  */
 package org.openrewrite.java.internal;
 
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.Incubating;
 import org.openrewrite.java.JavaTypeSignatureBuilder;
 import org.openrewrite.java.tree.JavaType;
 
+import java.nio.file.Path;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -42,6 +44,9 @@ import java.util.function.Supplier;
  *         <li>{@link #computeGenericTypeVariable} &mdash; type variable
  *             bounds can reference the variable itself
  *             ({@code <T extends Comparable<T>>}).</li>
+ *         <li>{@link #computeMultiCatch} &mdash; a union's alternative can
+ *             declare a member of that same union
+ *             ({@code class Node { def next: Node | Null }}).</li>
  *       </ul></li>
  *   <li><b>{@code *For} &mdash; atomic build.</b> The caller supplies a
  *       {@link Supplier} that returns a fully-constructed instance; the
@@ -105,9 +110,11 @@ public interface JavaTypeFactory {
      * <p>
      * If a Class is already cached for {@code fqn}, the cached instance is
      * returned and {@code initializer} does not run. Otherwise a stub is
-     * constructed with {@code flags} and {@code kind} populated, registered in
-     * the cache, and the initializer runs to populate the remaining fields
+     * constructed with {@code flags} and {@code kind}, registered in the
+     * cache, and the initializer runs to populate the remaining fields
      * (typically via {@link JavaType.Class#unsafeSet}).
+     * {@code flags} and {@code kind} are the caller's best knowledge before
+     * loading the class, and the initializer may overwrite them.
      *
      * @param fqn the fully-qualified name of the class, in the form
      *            {@link JavaType.FullyQualified#getFullyQualifiedName()} returns.
@@ -115,6 +122,22 @@ public interface JavaTypeFactory {
     JavaType.Class computeClass(String fqn, long flags,
                                 JavaType.FullyQualified.Kind kind,
                                 Consumer<JavaType.Class> initializer);
+
+    /**
+     * {@link #computeClass(String, long, JavaType.FullyQualified.Kind, Consumer)} for a class whose source the parser
+     * knows. A factory that also serves classes from elsewhere, as a dependency's, can tell by it a class one of the
+     * parsed sources declares from another of the same name. The default ignores it.
+     *
+     * @param source the path of the {@link org.openrewrite.Parser.Input} that declares the class, or null for a
+     *               class the compiler read from a class file or a library.
+     */
+    @Incubating(since = "8.125.0")
+    default JavaType.Class computeClass(String fqn, long flags,
+                                        JavaType.FullyQualified.Kind kind,
+                                        @Nullable Path source,
+                                        Consumer<JavaType.Class> initializer) {
+        return computeClass(fqn, flags, kind, initializer);
+    }
 
     /**
      * Cache-or-build for {@link JavaType.Parameterized}. The initializer's
@@ -153,6 +176,17 @@ public interface JavaTypeFactory {
             String signature, String name,
             JavaType.GenericTypeVariable.Variance variance,
             Consumer<JavaType.GenericTypeVariable> initializer);
+
+    /**
+     * Cache-or-build for {@link JavaType.MultiCatch}, which also describes a union type.
+     * Mapping an alternative can reach the same union again, as a member of the
+     * alternative's class, so the stub is registered before the initializer runs.
+     *
+     * @param signature an opaque per-factory key from a {@link JavaTypeSignatureBuilder}
+     *                  built from the union's alternatives.
+     */
+    JavaType.MultiCatch computeMultiCatch(String signature,
+                                          Consumer<JavaType.MultiCatch> initializer);
 
     /**
      * Build for {@link JavaType.Method} with cycle-breaking on the same key.

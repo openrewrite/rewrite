@@ -29,7 +29,7 @@ import org.openrewrite.marker.SearchResult;
 public class FindMethodDeclaration extends Recipe {
 
     @Option(displayName = "Method pattern",
-            description = MethodMatcher.METHOD_PATTERN_DESCRIPTION,
+            description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
             example = "java.util.List add(..)")
     String methodPattern;
 

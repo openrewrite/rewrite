@@ -1,0 +1,38 @@
+lockfileVersion: '6.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+dependencies:
+  card:
+    specifier: 1.0.0
+    version: 1.0.0(react@16.8.0)
+  react:
+    specifier: 16.8.0
+    version: 16.8.0(typescript@7.0.0)
+  typescript:
+    specifier: 7.0.0
+    version: 7.0.0
+
+packages:
+
+  /card@1.0.0(react@16.8.0):
+    resolution: {integrity: sha512-GrnGLNFVP6pP9MRo3etzlx2ZdsxllMizW2l4Kfd7+5k1LUhHImDK1K1XaA+V1KH6Gjh+a350lzWgY6OXWVsNFg==}
+    peerDependencies:
+      react: '*'
+    dependencies:
+      react: 16.8.0(typescript@7.0.0)
+    dev: false
+
+  /react@16.8.0(typescript@7.0.0):
+    resolution: {integrity: sha512-ihg94uBk97+Y6IriX9bn+jRYnXHszRaRyZw5Siu62XXA6gJWSFSOa3ukTWPAV7SBCb90pijr/e3vKqZzjpWqCQ==}
+    peerDependencies:
+      typescript: '*'
+    dependencies:
+      typescript: 7.0.0
+    dev: false
+
+  /typescript@7.0.0:
+    resolution: {integrity: sha512-YTfuuwBgQ/Kkh8kfs/DyX7HzNT5Z7cHBmVwlkwSx7ZeJfteMy+2E26fWOBT6/7WT535sJppfG5p3r4bHAyomPQ==}
+    dev: false

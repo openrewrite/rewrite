@@ -132,9 +132,7 @@ public class FindTypes extends Recipe {
             }
         };
 
-        Set<NameTree> ts = new HashSet<>();
-        findVisitor.visit(j, ts);
-        return ts;
+        return findVisitor.reduce(j, new HashSet<>());
     }
 
     private static boolean typeMatches(boolean checkAssignability, TypeNameMatcher matcher,
@@ -175,12 +173,10 @@ public class FindTypes extends Recipe {
             Object parent = getCursor().getParentOrThrow().getValue();
             // The identifier can be the sole matching node, e.g. in Python `items: List[str]` only the
             // `List` identifier is attributed `typing.List`; the parameterized type is builtin `list`
-            boolean matchingParameterizedTypeParent = parent instanceof J.ParameterizedType &&
-                    parameterizedTypeMatches((J.ParameterizedType) parent);
             if (ident.getType() != null &&
                     getCursor().firstEnclosing(J.Import.class) == null &&
                     getCursor().firstEnclosing(J.FieldAccess.class) == null &&
-                    !matchingParameterizedTypeParent &&
+                    !isClazzOfMatchingParameterizedType() &&
                     !(parent instanceof J.ArrayType)) {
                 JavaType.FullyQualified type = TypeUtils.asFullyQualified(ident.getType());
                 if (typeMatches(Boolean.TRUE.equals(checkAssignability), fullyQualifiedType, type) &&
@@ -202,6 +198,12 @@ public class FindTypes extends Recipe {
             return pt;
         }
 
+        private boolean isClazzOfMatchingParameterizedType() {
+            Cursor parent = getCursor().getParent();
+            return parent != null && parent.getValue() instanceof J.ParameterizedType &&
+                    parameterizedTypeMatches(parent.getValue());
+        }
+
         private boolean parameterizedTypeMatches(J.ParameterizedType type) {
             return typeMatches(Boolean.TRUE.equals(checkAssignability), fullyQualifiedType,
                     TypeUtils.asFullyQualified(type.getType()));
@@ -212,7 +214,10 @@ public class FindTypes extends Recipe {
             N n = super.visitTypeName(name, ctx);
             JavaType.FullyQualified type = TypeUtils.asFullyQualified(n.getType());
             if (typeMatches(Boolean.TRUE.equals(checkAssignability), fullyQualifiedType, type) &&
-                    getCursor().firstEnclosing(J.Import.class) == null) {
+                    getCursor().firstEnclosing(J.Import.class) == null &&
+                    !(getCursor().getValue() instanceof J &&
+                            ((J) getCursor().getValue()).getId().equals(name.getId()) &&
+                            isClazzOfMatchingParameterizedType())) {
                 return found(n, ctx);
             }
             return n;
@@ -222,20 +227,33 @@ public class FindTypes extends Recipe {
         public J visitFieldAccess(J.FieldAccess fieldAccess, ExecutionContext ctx) {
             J.FieldAccess fa = (J.FieldAccess) super.visitFieldAccess(fieldAccess, ctx);
             JavaType.FullyQualified type = TypeUtils.asFullyQualified(fa.getTarget().getType());
-            if (typeMatches(Boolean.TRUE.equals(checkAssignability), fullyQualifiedType, type) &&
-                    "class".equals(fa.getName().getSimpleName())) {
-                return found(fa, ctx);
+            if (typeMatches(Boolean.TRUE.equals(checkAssignability), fullyQualifiedType, type)) {
+                if ("class".equals(fa.getName().getSimpleName())) {
+                    return found(fa, ctx);
+                }
+                // Identifiers under a field access are left to the enclosing name's `visitTypeName`, which covers
+                // qualified type names (`a.A1`) but not the type qualifying a static member access (`A1.CONST`).
+                // A null field type distinguishes an identifier naming the type from one that is a value of it.
+                if (fa.getTarget() instanceof J.Identifier &&
+                        ((J.Identifier) fa.getTarget()).getFieldType() == null &&
+                        getCursor().firstEnclosing(J.Import.class) == null) {
+                    return fa.withTarget(found((J.Identifier) fa.getTarget(), getCursor(), ctx));
+                }
             }
             return fa;
         }
 
         private <J2 extends TypedTree> J2 found(J2 j, ExecutionContext ctx) {
+            return found(j, getCursor().getParentTreeCursor(), ctx);
+        }
+
+        private <J2 extends TypedTree> J2 found(J2 j, Cursor parent, ExecutionContext ctx) {
             JavaType.FullyQualified fqn = TypeUtils.asFullyQualified(j.getType());
             if (!j.getMarkers().findFirst(SearchResult.class).isPresent()) {
                 // Avoid double-counting results in the data table
                 typeUses.insertRow(ctx, new TypeUses.Row(
                         getCursor().firstEnclosingOrThrow(SourceFile.class).getSourcePath().toString(),
-                        j.printTrimmed(getCursor().getParentTreeCursor()),
+                        j.printTrimmed(parent),
                         fqn == null ? j.getType().toString() : fqn.getFullyQualifiedName()
                 ));
             }

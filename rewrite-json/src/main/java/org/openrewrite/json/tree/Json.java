@@ -21,8 +21,11 @@ import lombok.experimental.NonFinal;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.CommentService;
+import org.openrewrite.internal.ListUtils;
+import org.openrewrite.internal.TreeShapeValidationService;
 import org.openrewrite.json.JsonVisitor;
 import org.openrewrite.json.internal.JsonPrinter;
+import org.openrewrite.json.internal.JsonTreeShapeValidationService;
 import org.openrewrite.json.service.JsonCommentService;
 import org.openrewrite.marker.Markers;
 
@@ -30,7 +33,10 @@ import java.lang.ref.WeakReference;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public interface Json extends Tree {
@@ -195,8 +201,142 @@ public interface Json extends Tree {
         public <S, T extends S> T service(Class<S> service) {
             if (CommentService.class.getName().equals(service.getName())) {
                 return (T) new JsonCommentService();
+            } else if (TreeShapeValidationService.class.getName().equals(service.getName())) {
+                return (T) new JsonTreeShapeValidationService();
             }
             return SourceFile.super.service(service);
+        }
+    }
+
+    /**
+     * The records of a JSON Lines (NDJSON) file, held as the value of its {@link Document}.
+     * A record's {@code after} runs up to and including the first line break after it that is not inside a
+     * block comment, so removing a record removes its line. The last record's {@code after} is empty when the file
+     * has no final newline. Blank lines and comments between records are in the next record's prefix.
+     */
+    @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @RequiredArgsConstructor
+    @AllArgsConstructor(access = AccessLevel.PRIVATE)
+    class Lines implements JsonValue {
+        @Nullable
+        @NonFinal
+        transient WeakReference<Padding> padding;
+
+        @Getter
+        @With
+        @EqualsAndHashCode.Include
+        UUID id;
+
+        @Getter
+        @With
+        Space prefix;
+
+        @Getter
+        @With
+        Markers markers;
+
+        List<JsonRightPadded<JsonValue>> records;
+
+        public List<JsonValue> getRecords() {
+            return JsonRightPadded.getElements(records);
+        }
+
+        /**
+         * Kept records keep their {@code after}. A record that is added, or that no longer follows the record it
+         * followed before, gets a line of its own, so the record before it gains a line break when it had none,
+         * as the last record of a file without a final newline does. Added line breaks are CRLF when the records
+         * already end with one, LF otherwise.
+         */
+        public Lines withRecords(List<JsonValue> records) {
+            if (records.size() == this.records.size()) {
+                boolean changed = false;
+                for (int i = 0; i < records.size(); i++) {
+                    changed |= records.get(i) != this.records.get(i).getElement();
+                }
+                if (!changed) {
+                    return this;
+                }
+            }
+            Map<UUID, Integer> indexById = new HashMap<>();
+            for (int i = 0; i < this.records.size(); i++) {
+                indexById.put(this.records.get(i).getElement().getId(), i);
+            }
+            String lineBreak = lineBreak();
+            List<JsonRightPadded<JsonValue>> padded = new ArrayList<>(records.size());
+            int previousIndex = -1;
+            for (JsonValue record : records) {
+                Integer index = indexById.get(record.getId());
+                // A kept record directly after its old neighbour keeps that neighbour's after as is, which can
+                // be empty when a block comment holds the line break between them.
+                if (!padded.isEmpty() && (index == null || previousIndex < 0 || index != previousIndex + 1)) {
+                    padded.set(padded.size() - 1, endLine(padded.get(padded.size() - 1), lineBreak));
+                }
+                padded.add(index == null ?
+                        new JsonRightPadded<>(record, Space.format(lineBreak), Markers.EMPTY) :
+                        this.records.get(index).withElement(record));
+                previousIndex = index == null ? -1 : index;
+            }
+            return getPadding().withRecords(padded);
+        }
+
+        private String lineBreak() {
+            for (JsonRightPadded<JsonValue> record : records) {
+                if (lastWhitespace(record.getAfter()).endsWith("\r\n")) {
+                    return "\r\n";
+                }
+            }
+            return "\n";
+        }
+
+        private static String lastWhitespace(Space space) {
+            List<Comment> comments = space.getComments();
+            return comments.isEmpty() ? space.getWhitespace() : comments.get(comments.size() - 1).getSuffix();
+        }
+
+        private static JsonRightPadded<JsonValue> endLine(JsonRightPadded<JsonValue> record, String lineBreak) {
+            Space after = record.getAfter();
+            List<Comment> comments = after.getComments();
+            String last = lastWhitespace(after);
+            if (last.endsWith("\n") || last.endsWith("\r")) {
+                return record;
+            }
+            return record.withAfter(comments.isEmpty() ?
+                    after.withWhitespace(last + lineBreak) :
+                    after.withComments(ListUtils.mapLast(comments, c -> c.withSuffix(last + lineBreak))));
+        }
+
+        @Override
+        public <P> Json acceptJson(JsonVisitor<P> v, P p) {
+            return v.visitLines(this, p);
+        }
+
+        public Padding getPadding() {
+            Padding p;
+            if (this.padding == null) {
+                p = new Padding(this);
+                this.padding = new WeakReference<>(p);
+            } else {
+                p = this.padding.get();
+                if (p == null || p.t != this) {
+                    p = new Padding(this);
+                    this.padding = new WeakReference<>(p);
+                }
+            }
+            return p;
+        }
+
+        @RequiredArgsConstructor
+        public static class Padding {
+            private final Lines t;
+
+            public List<JsonRightPadded<JsonValue>> getRecords() {
+                return t.records;
+            }
+
+            public Lines withRecords(List<JsonRightPadded<JsonValue>> records) {
+                return t.records == records ? t : new Lines(t.id, t.prefix, t.markers, records);
+            }
         }
     }
 

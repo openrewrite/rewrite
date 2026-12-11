@@ -23,11 +23,12 @@ import lombok.*;
 import lombok.experimental.FieldDefaults;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.Heavyweight;
 import org.openrewrite.marker.Marker;
-import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenDownloadingExceptions;
 import org.openrewrite.maven.MavenSettings;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.internal.MavenResolution;
 
 import java.nio.file.Path;
 import java.util.*;
@@ -44,7 +45,7 @@ import static org.openrewrite.internal.StringUtils.matchesGlob;
 @FieldDefaults(level = AccessLevel.PRIVATE)
 @Getter
 @JsonIdentityInfo(generator = ObjectIdGenerators.IntSequenceGenerator.class, property = "@ref")
-public class MavenResolutionResult implements Marker {
+public class MavenResolutionResult implements Marker, Heavyweight {
     @EqualsAndHashCode.Include
     @With
     UUID id;
@@ -181,32 +182,16 @@ public class MavenResolutionResult implements Marker {
         return null;
     }
 
-    private static final Scope[] RESOLVE_SCOPES = new Scope[]{Scope.Compile, Scope.Runtime, Scope.Test, Scope.Provided};
-
     public MavenResolutionResult resolveDependencies(MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingExceptions {
-        Map<Scope, List<ResolvedDependency>> dependencies = new LinkedHashMap<>();
-        MavenDownloadingExceptions exceptions = null;
-
-        Map<GroupArtifact, Set<GroupArtifactVersion>> exceptionsInLowerScopes = new HashMap<>();
-        for (Scope scope : RESOLVE_SCOPES) {
-            try {
-                dependencies.put(scope, pom.resolveDependencies(scope, downloader, ctx));
-            } catch (MavenDownloadingExceptions e) {
-                for (MavenDownloadingException exception : e.getExceptions()) {
-                    if (exceptionsInLowerScopes.computeIfAbsent(new GroupArtifact(
-                            exception.getRoot().getGroupId() == null ? "" : exception.getRoot().getGroupId(),
-                            exception.getRoot().getArtifactId()), ga -> new HashSet<>()).add(exception.getFailedOn())) {
-                        exceptions = MavenDownloadingExceptions.append(exceptions, exception);
-                    }
-                }
-            } catch (IllegalStateException e) {
-                throw new IllegalStateException("Unable to resolve dependencies of " + pom.getGav(), e);
-            }
+        try {
+            return withDependencies(MavenResolution.get().dependencyGraph(pom, getActiveProfiles(), downloader, ctx));
+        } catch (MavenDownloadingExceptions e) {
+            // Attach the scopes that resolved to this result, so the partial model keeps its id, parent, modules
+            // and settings
+            Map<Scope, List<ResolvedDependency>> partial = e.getPartialResult() == null ?
+                    new LinkedHashMap<>() : e.getPartialResult().getDependencies();
+            throw e.setPartialResult(withDependencies(partial));
         }
-        if (exceptions != null) {
-            throw exceptions;
-        }
-        return withDependencies(dependencies);
     }
 
     public Map<Path, Pom> getProjectPoms() {

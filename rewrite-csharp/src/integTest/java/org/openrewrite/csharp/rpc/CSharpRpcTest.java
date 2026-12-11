@@ -18,14 +18,19 @@ package org.openrewrite.csharp.rpc;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.openrewrite.csharp.CSharpIsoVisitor;
 import org.openrewrite.csharp.tree.Cs;
+import org.openrewrite.java.tree.Comment;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.Statement;
 import org.openrewrite.marketplace.RecipeBundle;
 import org.openrewrite.marketplace.RecipeMarketplace;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
@@ -293,6 +298,50 @@ class CSharpRpcTest implements RewriteTest {
     }
 
     @Test
+    void parseDirectivesInsideTrivia() {
+        // Directives outside the gaps between statements live in Space.Comments as
+        // Cs.DirectiveComment and must round-trip over RPC and print back on the Java side.
+        rewriteRun(csharp(
+          """
+            namespace Test
+            {
+                public class Foo
+                {
+                    public int A(int a)
+                    {
+                        try { }
+            #pragma warning disable CS0618 // reason
+                        catch { }
+                        if (a > 0) { }
+                        #region Else
+                        else { }
+                        #endregion
+                        return Add(a,
+            #nullable enable
+                            a);
+                    }
+                    int Add(int a, int b) => a + b;
+                }
+            }
+            """,
+          spec -> spec.afterRecipe(cu -> {
+              List<Comment> comments = new ArrayList<>();
+              new CSharpIsoVisitor<Integer>() {
+                  @Override
+                  public Space visitSpace(Space space, Space.Location loc, Integer p) {
+                      comments.addAll(space.getComments());
+                      return space;
+                  }
+              }.visit(cu, 0);
+              assertThat(comments).filteredOn(Cs.DirectiveComment.class::isInstance)
+                .extracting(c -> (Object) ((Cs.DirectiveComment) c).getDirective().getClass())
+                .containsExactly(Cs.PragmaWarningDirective.class, Cs.RegionDirective.class,
+                  Cs.NullableDirective.class);
+          })
+        ));
+    }
+
+    @Test
     void parseNullableDirective() {
         rewriteRun(csharp(
           """
@@ -461,8 +510,8 @@ class CSharpRpcTest implements RewriteTest {
                 null, null, null);
         RecipeMarketplace marketplace = CSharpRewriteRpc.getOrStart().getMarketplace(bundle);
         assertThat(marketplace).isNotNull();
-        // Core C# recipes are registered via CoreCSharpRecipeActivator
-        assertThat(marketplace.getAllRecipes()).isNotEmpty();
+        // the tool ships no recipes of its own, so there are none until a bundle is installed
+        assertThat(marketplace.getAllRecipes()).isEmpty();
     }
 
     // ---- Type attribution tests ----
@@ -690,7 +739,8 @@ class CSharpRpcTest implements RewriteTest {
                 {
                     public System.Type GetIntType()
                     {
-                        return typeof(int);
+                        var list = typeof( System.Collections.Generic.List<int> );
+                        return typeof (int);
                     }
                 }
             }
@@ -708,7 +758,7 @@ class CSharpRpcTest implements RewriteTest {
                 {
                     public int GetIntSize()
                     {
-                        return sizeof(int);
+                        return sizeof(int) + sizeof ( long );
                     }
                 }
             }
@@ -932,6 +982,9 @@ class CSharpRpcTest implements RewriteTest {
                         using (var stream = new MemoryStream())
                         {
                         }
+                        using ( var other = new MemoryStream() /* trailing */ )
+                        {
+                        }
                     }
                 }
             }
@@ -1007,6 +1060,31 @@ class CSharpRpcTest implements RewriteTest {
             {
                 public delegate void Handler(int x);
                 public delegate T Factory<T>();
+            }
+            """
+        ));
+    }
+
+    @Test
+    void parseExtensionBlock() {
+        rewriteRun(csharp(
+          """
+            using System.Collections.Generic;
+            namespace App
+            {
+                public static class Extensions
+                {
+                    extension(string text)
+                    {
+                        public bool IsBlank => text.Trim().Length == 0;
+                        public string Twice() => text + text;
+                    }
+
+                    extension<T>( IEnumerable<T> items ) where T : class
+                    {
+                        public static T? None => null;
+                    }
+                }
             }
             """
         ));
@@ -1701,12 +1779,11 @@ class CSharpRpcTest implements RewriteTest {
                 }
             }
             """,
-          spec -> spec.beforeRecipe(cu -> {
+          spec -> spec.beforeRecipe(cu ->
               // Reset clears both sides' caches, forcing the next print to
               // re-send the tree from Java to C# via the full receiver path.
               // This exercises ControlParentheses<J> deserialization.
-              CSharpRewriteRpc.resetCurrent();
-          })
+              CSharpRewriteRpc.resetCurrent())
         ));
     }
 

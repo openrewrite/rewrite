@@ -1,0 +1,24 @@
+lockfileVersion: '6.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+dependencies:
+  connect-mongo:
+    specifier: 5.0.0
+    version: 5.0.0(express-session@1.18.0)
+
+packages:
+
+  /connect-mongo@5.0.0(express-session@1.18.0):
+    resolution: {integrity: sha512-Dc5XIyP4IfxU1srZ/bxS8+FtP9BtU7ZEUGnFluYPbKMkimXhxblYPjLhMUCXjeTByflzixZ5ogwNeB5np+167A==}
+    peerDependencies:
+      express-session: ^1.17.1
+    dependencies:
+      express-session: 1.18.0
+    dev: false
+
+  /express-session@1.18.0:
+    resolution: {integrity: sha512-XOcFPBslrIh2rY76YOkWxVvCf/Ed4RU0aQQhQeEdwP0gu5Qm0PwsUIBjXwq8aKLfMCsr31fWSgmMbnUzw1oHUQ==}
+    dev: false

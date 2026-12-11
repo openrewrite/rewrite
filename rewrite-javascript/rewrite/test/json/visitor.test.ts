@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import {emptySpace, Json, JsonVisitor} from "../../src/json";
+import {emptySpace, Json, JsonVisitor, rightPadded, space} from "../../src/json";
 import {emptyMarkers, randomId, Tree} from "../../src";
 
 class SetEmptySpace extends JsonVisitor<number> {
@@ -61,5 +61,26 @@ describe('visiting JSON', () => {
 
         const after = await new SetEmptySpace().visit<Json.Document>(json, 0)
         expect(after!.value.prefix.whitespace).toBe(' ')
+    });
+
+    test('visits every record of JSON Lines', async () => {
+        const record = (source: string): Json.Literal => ({
+            kind: Json.Kind.Literal, id: randomId(), prefix: emptySpace, markers: emptyMarkers, source, value: null
+        });
+        const lines: Json.Lines = {
+            kind: Json.Kind.Lines, id: randomId(), prefix: emptySpace, markers: emptyMarkers,
+            records: [rightPadded(record("null"), space("\n")), rightPadded(record("null"), emptySpace)]
+        };
+        const doc: Json.Document = {
+            kind: Json.Kind.Document, id: randomId(), prefix: emptySpace, markers: emptyMarkers,
+            sourcePath: "test.jsonl", value: lines, eof: emptySpace
+        };
+        const after = await new class extends JsonVisitor<number> {
+            protected async visitLiteral(literal: Json.Literal): Promise<Json | undefined> {
+                return {...literal, source: "true", value: true} as Json.Literal;
+            }
+        }().visit<Json.Document>(doc, 0);
+        expect((after!.value as Json.Lines).records.map(r => (r.element as Json.Literal).source))
+            .toEqual(["true", "true"]);
     });
 });

@@ -19,14 +19,21 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.marker.JavaSourceSet;
+import org.openrewrite.marker.BuildTool;
+import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.internal.MissingDependencyPoms;
+import org.openrewrite.maven.internal.PomXmlRegistry;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.xml.tree.Xml;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import static java.util.Collections.emptyList;
@@ -138,20 +145,67 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
             requested = requested.withRepositories(emptyList());
         }
 
+        // Re-read each profile's <properties> from the document. A recipe may have changed one, and the new model
+        // must see the new value.
+        List<Xml.Tag> profileTags = document.getRoot().getChild("profiles")
+                .map(ps -> ps.getChildren("profile")).orElse(emptyList());
+        if (!requested.getProfiles().isEmpty() && !profileTags.isEmpty()) {
+            requested = requested.withProfiles(ListUtils.map(requested.getProfiles(), profile -> {
+                for (Xml.Tag profileTag : profileTags) {
+                    if (Objects.equals(profileTag.getChildValue("id").orElse(null), profile.getId())) {
+                        Map<String, String> profileProperties = new LinkedHashMap<>();
+                        profileTag.getChild("properties").ifPresent(pt -> {
+                            for (Xml.Tag propertyTag : pt.getChildren()) {
+                                profileProperties.put(propertyTag.getName(), propertyTag.getValue().orElse(""));
+                            }
+                        });
+                        return profile.withProperties(profileProperties);
+                    }
+                }
+                return profile;
+            }));
+        }
+
+        Map<Path, Pom> projectPoms = resolutionResult.getProjectPoms();
+        Path sourcePath = requested.getSourcePath();
+        if (sourcePath != null) {
+            projectPoms.put(sourcePath, requested);
+        }
+        // Resolution reads the edited document's bytes. Bumping the epoch clears the cached models, so they are
+        // built again from the new bytes.
+        PomXmlRegistry.put(ctx, requested, document.printAll().getBytes(StandardCharsets.UTF_8));
+        PomXmlRegistry.setInjectedProperties(ctx, resolutionResult.getUserProperties());
+        PomXmlRegistry.bumpEpoch(ctx);
+        MavenPomDownloader downloader = downloader(ctx, projectPoms);
+        MavenResolutionResult withPom;
         try {
-            Map<Path, Pom> projectPoms = resolutionResult.getProjectPoms();
-            Path sourcePath = requested.getSourcePath();
-            if (sourcePath != null) {
-                projectPoms.put(sourcePath, requested);
-            }
-            MavenResolutionResult updated = updateResult(ctx, resolutionResult.withPom(resolutionResult.getPom().withRequested(requested)),
-                    projectPoms);
-            markDirtyForAmbiguityRecipes(ctx, document, updated);
-            return document.withMarkers(document.getMarkers().computeByType(getResolutionResult(),
-                    (original, ignored) -> updated));
+            ResolvedPom pom = withMavenVersion(resolutionResult.getPom().withRequested(requested), document);
+            withPom = resolvePom(ctx, resolutionResult.withPom(pom), projectPoms, downloader);
         } catch (MavenDownloadingExceptions e) {
             return e.warn(document);
+        } catch (MavenParsingException e) {
+            // A recipe can leave the pom invalid between two edits, such as renaming a managed version before its
+            // dependency. Keep the old model until a later edit makes the pom valid again.
+            return document;
         }
+        MavenResolutionResult updated;
+        try {
+            updated = withPom.resolveDependencies(downloader, ctx);
+        } catch (MavenDownloadingExceptions e) {
+            // The pom itself resolved, so the recipes that run next see its new properties and managed versions,
+            // with the dependencies as they were last resolved, rather than a model of the pom before this change.
+            // A direct dependency without a version is often a step between edits, such as before a later edit adds
+            // the managed version to a parent. It gets no warning.
+            Xml.Document warned = onlyMissingVersions(e) ? document : e.warn(document);
+            return warned.withMarkers(warned.getMarkers().computeByType(getResolutionResult(),
+                    (original, ignored) -> withPom));
+        } catch (MavenParsingException e) {
+            return document;
+        }
+        markDirtyForAmbiguityRecipes(ctx, document, updated);
+        Xml.Document warned = MissingDependencyPoms.warn(ctx, document);
+        return warned.withMarkers(warned.getMarkers().computeByType(getResolutionResult(),
+                (original, ignored) -> updated));
     }
 
     /**
@@ -178,6 +232,24 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         }
     }
 
+    // True when every failure is for a direct dependency that has no version
+    private static boolean onlyMissingVersions(MavenDownloadingExceptions e) {
+        for (MavenDownloadingException exception : e.getExceptions()) {
+            if (exception.getFailedOn().getVersion() != null) {
+                return false;
+            }
+        }
+        return !e.getExceptions().isEmpty();
+    }
+
+    // A Maven BuildTool marker names the Maven version that builds the project. UpdateMavenWrapper keeps it current.
+    private static ResolvedPom withMavenVersion(ResolvedPom pom, Xml.Document document) {
+        return document.getMarkers().findFirst(BuildTool.class)
+                .filter(buildTool -> buildTool.getType() == BuildTool.Type.Maven)
+                .map(buildTool -> pom.withMavenVersion(buildTool.getVersion()))
+                .orElse(pom);
+    }
+
     private @Nullable List<GroupArtifact> mapExclusions(Xml.Tag tag) {
         return tag.getChild("exclusions")
                 .map(exclusions -> {
@@ -194,10 +266,22 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
                 .orElse(null);
     }
 
-    private MavenResolutionResult updateResult(ExecutionContext ctx, MavenResolutionResult resolutionResult, Map<Path, Pom> projectPoms) throws MavenDownloadingExceptions {
-        MavenPomDownloader downloader = new MavenPomDownloader(projectPoms, ctx, getResolutionResult().getMavenSettings(),
+    private MavenPomDownloader downloader(ExecutionContext ctx, Map<Path, Pom> projectPoms) {
+        return new MavenPomDownloader(projectPoms, ctx,
+                MavenExecutionContextView.view(ctx).effectiveSettings(getResolutionResult()),
                 getResolutionResult().getActiveProfiles());
+    }
 
+    private MavenResolutionResult updateResult(ExecutionContext ctx, MavenResolutionResult resolutionResult, Map<Path, Pom> projectPoms) throws MavenDownloadingExceptions {
+        MavenPomDownloader downloader = downloader(ctx, projectPoms);
+        return resolvePom(ctx, resolutionResult, projectPoms, downloader).resolveDependencies(downloader, ctx);
+    }
+
+    /**
+     * Resolves the pom and re-resolves its modules, but not its own dependencies.
+     */
+    private MavenResolutionResult resolvePom(ExecutionContext ctx, MavenResolutionResult resolutionResult, Map<Path, Pom> projectPoms,
+                                             MavenPomDownloader downloader) throws MavenDownloadingExceptions {
         try {
             ResolvedPom resolved = resolutionResult.getPom().resolve(ctx, downloader);
             return resolutionResult
@@ -206,12 +290,12 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
                     // its previous resolution rather than discarding this pom's own valid update.
                     .withModules(ListUtils.map(resolutionResult.getModules(), module -> {
                         try {
-                            return updateResult(ctx, module, projectPoms);
-                        } catch (MavenDownloadingExceptions e) {
+                            return updateResult(ctx, module.withPom(
+                                    module.getPom().withMavenVersion(resolved.getMavenVersion())), projectPoms);
+                        } catch (MavenDownloadingExceptions | MavenParsingException e) {
                             return module;
                         }
-                    }))
-                    .resolveDependencies(downloader, ctx);
+                    }));
         } catch (MavenDownloadingException e) {
             throw MavenDownloadingExceptions.append(null, e);
         }

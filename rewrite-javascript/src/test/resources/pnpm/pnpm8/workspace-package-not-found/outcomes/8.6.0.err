@@ -1,0 +1,9 @@
+Scope: all 2 workspace projects
+(node:62146) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+/project/a:
+ ERR_PNPM_WORKSPACE_PKG_NOT_FOUND  In a: "nope@workspace:^1.0.0" is in the dependencies but no package named "nope" is present in the workspace
+
+This error happened while installing a direct dependency of /project/a
+
+Packages found in the workspace: root, a

@@ -67,18 +67,10 @@ internal static class AssemblyTypeEnumerator
             }
         }
 
-        // The Java type model keys types by FQN and doesn't encode generic arity, so a
-        // non-generic type and a same-named generic (e.g. JsonConverter and JsonConverter<T>)
-        // collapse to one FQN. Keep one per FQN — the lowest-arity (the base) — deterministically,
-        // matching JVM class-uniqueness and the writer's first-wins FQN dedup.
         var byFqn = new Dictionary<string, INamedTypeSymbol>(ownTypes.Count, StringComparer.Ordinal);
         foreach (var type in ownTypes)
         {
-            var fqn = CSharpTypeMapping.GetFullyQualifiedName(type);
-            if (!byFqn.TryGetValue(fqn, out var existing) || type.Arity < existing.Arity)
-            {
-                byFqn[fqn] = type;
-            }
+            byFqn.TryAdd(CSharpTypeMapping.GetFullyQualifiedName(type), type);
         }
 
         var ownFqns = new HashSet<string>(byFqn.Keys, StringComparer.Ordinal);
@@ -210,9 +202,20 @@ internal sealed class AssemblyTypeMapping
             : null;
 
         cls.UnsafeSet(flags, kind, fqn, typeParameters, supertype, owningClass,
-            null, interfaces, MapMembers(symbol, cls), MapMethods(symbol, cls));
+            ListAnnotations(symbol), interfaces, MapMembers(symbol, cls), MapMethods(symbol, cls));
         return cls;
     }
+
+    /// <summary>
+    /// The attributes on a symbol. This is the only place a referenced control's
+    /// <c>[TemplatePart]</c>s can come from once the source set has been parsed: an LST resolves
+    /// dependency types through the type table this enumerator feeds, not through the per-file
+    /// parse, so an attribute mapped only by <see cref="CSharpTypeMapping"/> would not survive a
+    /// build.
+    /// </summary>
+    private IList<JavaType.FullyQualified>? ListAnnotations(ISymbol symbol) =>
+        AttributeMapping.ListAnnotations(symbol, Map, MapVariable,
+            m => Map(m.ContainingType) is JavaType.Class owner ? MapMethod(m, owner) : null);
 
     private List<JavaType.Variable>? MapMembers(INamedTypeSymbol symbol, JavaType.Class owner)
     {
@@ -247,7 +250,12 @@ internal sealed class AssemblyTypeMapping
 
     private JavaType.Method MapMethod(IMethodSymbol symbol, JavaType.Class owner)
     {
+        if (_cache.TryGetValue(symbol, out var cached) && cached is JavaType.Method cachedMethod)
+        {
+            return cachedMethod;
+        }
         var method = new JavaType.Method();
+        _cache[symbol] = method;
         // Constructors return void in Roslyn, but the Java model expects the declaring type.
         var returnType = symbol.MethodKind == MethodKind.Constructor
             ? owner
@@ -263,12 +271,13 @@ internal sealed class AssemblyTypeMapping
             null,
             null,
             symbol.TypeParameters.Length > 0 ? symbol.TypeParameters.Select(tp => tp.Name).ToList() : null);
+        method.Annotations = ListAnnotations(symbol);
         return method;
     }
 
     private JavaType.Variable MapVariable(ISymbol symbol, string name, JavaType? owner, JavaType? type)
     {
-        return new JavaType.Variable(name, owner, type, null)
+        return new JavaType.Variable(name, owner, type, ListAnnotations(symbol))
         {
             FlagsBitMap = CSharpTypeMapping.MapFlags(symbol)
         };

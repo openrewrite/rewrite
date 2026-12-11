@@ -63,6 +63,12 @@ public class KotlinIsoVisitor<P> extends KotlinVisitor<P> {
     }
 
     @Override
+    public K.DestructuringPattern visitDestructuringPattern(K.DestructuringPattern destructuringPattern, P p) {
+        return (K.DestructuringPattern) super.visitDestructuringPattern(destructuringPattern, p);
+    }
+
+    @Override
+    @Deprecated
     public K.DestructuringDeclaration visitDestructuringDeclaration(K.DestructuringDeclaration destructuringDeclaration, P p) {
         return (K.DestructuringDeclaration) super.visitDestructuringDeclaration(destructuringDeclaration, p);
     }
@@ -145,6 +151,11 @@ public class KotlinIsoVisitor<P> extends KotlinVisitor<P> {
     @Override
     public K.When visitWhen(K.When when, P p) {
         return (K.When) super.visitWhen(when, p);
+    }
+
+    @Override
+    public K.ContextParameters visitContextParameters(K.ContextParameters contextParameters, P p) {
+        return (K.ContextParameters) super.visitContextParameters(contextParameters, p);
     }
 
     @Override

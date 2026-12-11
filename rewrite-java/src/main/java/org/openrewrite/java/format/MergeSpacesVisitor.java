@@ -22,14 +22,12 @@ import org.openrewrite.Cursor;
 import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.internal.ListUtils;
-import org.openrewrite.internal.ToBeRemoved;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.style.WrappingAndBracesStyle;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.style.NamedStyles;
-import org.openrewrite.style.Style;
 import org.openrewrite.style.StyleHelper;
 
 import java.util.List;
@@ -44,7 +42,7 @@ public class MergeSpacesVisitor extends JavaVisitor<Object> {
     private final WrappingAndBracesStyle wrappingAndBracesStyle;
 
     public MergeSpacesVisitor(List<NamedStyles> styles) {
-        this.wrappingAndBracesStyle = getStyle(WrappingAndBracesStyle.class, styles, IntelliJ::wrappingAndBraces);
+        this.wrappingAndBracesStyle = StyleHelper.getStyle(WrappingAndBracesStyle.class, styles, (Supplier<WrappingAndBracesStyle>) IntelliJ::wrappingAndBraces);
     }
 
     @Override
@@ -159,7 +157,7 @@ public class MergeSpacesVisitor extends JavaVisitor<Object> {
             return null;
         }
         @SuppressWarnings("unchecked") List<JRightPadded<J2>> js = ListUtils.map(nameTrees.getPadding().getElements(), (index, t) ->
-                t.getElement() instanceof NameTree ? (JRightPadded<J2>) visitTypeName((JRightPadded<NameTree>) t, newNameTrees == null ? null : newNameTrees.getPadding().getElements().get(index)) : t);
+                t.getElement() instanceof NameTree && !(t.getElement() instanceof J.TypeBound) ? (JRightPadded<J2>) visitTypeName((JRightPadded<NameTree>) t, newNameTrees == null ? null : newNameTrees.getPadding().getElements().get(index)) : t);
         return js == nameTrees.getPadding().getElements() ? nameTrees : JContainer.build(nameTrees.getBefore(), js, Markers.EMPTY);
     }
 
@@ -1142,10 +1140,11 @@ public class MergeSpacesVisitor extends JavaVisitor<Object> {
 
     @Override
     public <T extends J> J visitParentheses(J.Parentheses<T> parens, @Nullable Object ctx) {
-        J.Parentheses<T> newParens = (J.Parentheses<T>) ctx;
-        if (parens == newParens) {
+        if (parens == ctx || !(ctx instanceof J.Parentheses)) {
             return parens;
         }
+        //noinspection unchecked
+        J.Parentheses<T> newParens = (J.Parentheses<T>) ctx;
         J.Parentheses<T> pa = parens;
         pa = pa.withPrefix(visitSpace(pa.getPrefix(), Space.Location.PARENTHESES_PREFIX, newParens.getPrefix()));
         pa = pa.withMarkers(visitMarkers(pa.getMarkers(), newParens.getMarkers()));
@@ -1367,6 +1366,19 @@ public class MergeSpacesVisitor extends JavaVisitor<Object> {
             t = t.getPadding().withBounds(visitContainer(t.getPadding().getBounds(), JContainer.Location.TYPE_BOUNDS, newTypeParam.getPadding().getBounds()));
         }
         return t.getPadding().withBounds(visitTypeNames(t.getPadding().getBounds(), newTypeParam.getPadding().getBounds()));
+    }
+
+    @Override
+    public J visitTypeBound(J.TypeBound typeBound, @Nullable Object ctx) {
+        if (typeBound == ctx || !(ctx instanceof J.TypeBound)) {
+            return typeBound;
+        }
+        J.TypeBound newTypeBound = (J.TypeBound) ctx;
+        J.TypeBound t = typeBound;
+        t = t.withPrefix(visitSpace(t.getPrefix(), Space.Location.TYPE_BOUND_PREFIX, newTypeBound.getPrefix()));
+        t = t.withMarkers(visitMarkers(t.getMarkers(), newTypeBound.getMarkers()));
+        t = t.withBoundedType(visitAndCast(t.getBoundedType(), newTypeBound.getBoundedType()));
+        return t.withBoundedType(visitTypeName(t.getBoundedType(), newTypeBound.getBoundedType()));
     }
 
     @Override
@@ -1608,15 +1620,6 @@ public class MergeSpacesVisitor extends JavaVisitor<Object> {
         J.Erroneous u = erroneous;
         u = u.withPrefix(visitSpace(u.getPrefix(), Space.Location.ERRONEOUS, newErroneous.getPrefix()));
         return u.withMarkers(visitMarkers(u.getMarkers(), newErroneous.getMarkers()));
-    }
-
-    @ToBeRemoved(after = "2026-03-01", reason = "Replace me with org.openrewrite.style.StyleHelper.getStyle now available in parent runtime")
-    private static <S extends Style> S getStyle(Class<S> styleClass, List<NamedStyles> styles, Supplier<S> defaultStyle) {
-        S style = NamedStyles.merge(styleClass, styles);
-        if (style != null) {
-            return StyleHelper.merge(defaultStyle.get(), style);
-        }
-        return defaultStyle.get();
     }
 
     private boolean evaluate(Supplier<Boolean> supplier, boolean defaultValue) {

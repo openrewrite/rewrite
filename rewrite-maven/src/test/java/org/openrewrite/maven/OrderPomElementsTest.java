@@ -121,6 +121,48 @@ class OrderPomElementsTest implements RewriteTest {
         );
     }
 
+    @Test
+    void keepFormattingOfElementsThatDoNotMove() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.example</groupId>
+                  <artifactId>demo</artifactId>
+                  <version>1.0</version>
+                  <properties>
+                         <java.version>17</java.version>
+                  </properties>
+                  <build>
+                      <plugins>
+                      </plugins>
+                  </build>
+                  <dependencies>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.example</groupId>
+                  <artifactId>demo</artifactId>
+                  <version>1.0</version>
+                  <properties>
+                         <java.version>17</java.version>
+                  </properties>
+                  <dependencies>
+                  </dependencies>
+                  <build>
+                      <plugins>
+                      </plugins>
+                  </build>
+              </project>
+              """
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/1228")
     @Test
     void updateDependencyChildTagOrder() {
@@ -129,9 +171,9 @@ class OrderPomElementsTest implements RewriteTest {
             """
               <project>
                   <parent>
-                      <groupId>jpl</groupId>
-                      <artifactId>jpl</artifactId>
-                      <version>7.4.0</version>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter-parent</artifactId>
+                      <version>2.5.0</version>
                   </parent>
                   <!-- modelVersion1 -->
 
@@ -180,9 +222,9 @@ class OrderPomElementsTest implements RewriteTest {
                   <!-- modelVersion2 -->
                   <modelVersion>4.0.0</modelVersion>
                   <parent>
-                      <groupId>jpl</groupId>
-                      <artifactId>jpl</artifactId>
-                      <version>7.4.0</version>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter-parent</artifactId>
+                      <version>2.5.0</version>
                   </parent>
                   <groupId>my.org.project</groupId>
                   <artifactId>my-project</artifactId>
@@ -232,9 +274,9 @@ class OrderPomElementsTest implements RewriteTest {
             """
               <project>
                   <parent>
-                      <groupId>jpl</groupId>
-                      <artifactId>jpl</artifactId>
-                      <version>7.4.0</version>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter-parent</artifactId>
+                      <version>2.5.0</version>
                   </parent>
 
                   <!-- model version comment -->
@@ -288,9 +330,9 @@ class OrderPomElementsTest implements RewriteTest {
                   <modelVersion>4.0.0</modelVersion>
 
                   <parent>
-                      <groupId>jpl</groupId>
-                      <artifactId>jpl</artifactId>
-                      <version>7.4.0</version>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter-parent</artifactId>
+                      <version>2.5.0</version>
                   </parent>
 
                   <groupId>my.org.project</groupId>

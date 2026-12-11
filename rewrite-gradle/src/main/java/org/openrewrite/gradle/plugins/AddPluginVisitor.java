@@ -231,7 +231,7 @@ public class AddPluginVisitor extends JavaIsoVisitor<ExecutionContext> {
                 .map(parsed -> parsed.getStatements().get(0))
                 .orElseThrow(() -> new IllegalArgumentException("Could not parse as Gradle"));
 
-        if (FindMethods.find(cu, "org.gradle.api.Project plugins(..)", true).isEmpty() && FindMethods.find(cu, "org.gradle.api.initialization.Settings plugins(..)", true).isEmpty()) {
+        if (FindMethods.find(cu, "RewriteGradleProject plugins(..)", true).isEmpty() && FindMethods.find(cu, "RewriteSettings plugins(..)", true).isEmpty()) {
             int insertAtIdx = 0;
 
             if (cu.getSourcePath().endsWith(Paths.get("settings.gradle"))) {
@@ -269,8 +269,8 @@ public class AddPluginVisitor extends JavaIsoVisitor<ExecutionContext> {
                 return cu.withStatements(ListUtils.insert(cu.getStatements(), autoFormat(statement.withPrefix(Space.format("\n\n")), ctx, getCursor()), insertAtIdx));
             }
         } else {
-            MethodMatcher buildPluginsMatcher = new MethodMatcher("org.gradle.api.Project plugins(groovy.lang.Closure)", true);
-            MethodMatcher settingsPluginsMatcher = new MethodMatcher("org.gradle.api.initialization.Settings plugins(groovy.lang.Closure)", true);
+            MethodMatcher buildPluginsMatcher = new MethodMatcher("RewriteGradleProject plugins(groovy.lang.Closure)", true);
+            MethodMatcher settingsPluginsMatcher = new MethodMatcher("RewriteSettings plugins(groovy.lang.Closure)", true);
             J.MethodInvocation pluginDef = (J.MethodInvocation) ((J.Return) ((J.Block) ((J.Lambda) ((J.MethodInvocation) autoFormat(statement, ctx, getCursor())).getArguments().get(0)).getBody()).getStatements().get(0)).getExpression();
             return cu.withStatements(ListUtils.map(cu.getStatements(), stat -> {
                 if (stat instanceof J.MethodInvocation) {
@@ -299,6 +299,10 @@ public class AddPluginVisitor extends JavaIsoVisitor<ExecutionContext> {
     }
 
     private K.CompilationUnit addPluginToKotlinCompilationUnit(K.CompilationUnit cu, ExecutionContext ctx) {
+        // a Kotlin script's statements live in the block that is its first statement
+        if (cu.getStatements().isEmpty() || !(cu.getStatements().get(0) instanceof J.Block)) {
+            return cu;
+        }
         // Wildcard type because KTS extension functions have a file-level declaring type, not Project/Settings
         MethodMatcher pluginsMatcher = new MethodMatcher("* plugins(..)", false);
         MethodMatcher pluginIdMatcher = new MethodMatcher("org.gradle.plugin.use.PluginDependenciesSpec id(..)", true);
