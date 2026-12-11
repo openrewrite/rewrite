@@ -106,6 +106,67 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
         return document;
     }
 
+    /// An HTML page may declare beans before its `<html>`, or be a fragment of several elements, so its last
+    /// top-level element is the root and the elements and text before it join the prolog. Without any element, the
+    /// prolog ends where an XML document's would, at the first text.
+    @Override
+    public Xml.Document visitHtmlDocument(XMLParser.HtmlDocumentContext ctx) {
+        List<ParserRuleContext> nodes = new ArrayList<>();
+        int rootIndex = -1;
+        for (int i = 0; i < ctx.getChildCount(); i++) {
+            ParseTree child = ctx.getChild(i);
+            if (child instanceof XMLParser.ContentContext || child instanceof XMLParser.DoctypedeclContext) {
+                if (child instanceof XMLParser.ContentContext && ((XMLParser.ContentContext) child).element() != null) {
+                    rootIndex = nodes.size();
+                }
+                nodes.add((ParserRuleContext) child);
+            }
+        }
+        int prologEnd = rootIndex;
+        if (rootIndex < 0) {
+            prologEnd = 0;
+            while (prologEnd < nodes.size() && isXmlMisc(nodes.get(prologEnd))) {
+                prologEnd++;
+            }
+        }
+        List<ParserRuleContext> prologNodes = nodes.subList(0, prologEnd);
+        XMLParser.@Nullable ElementContext rootElement = rootIndex < 0 ? null :
+                ((XMLParser.ContentContext) nodes.get(rootIndex)).element();
+
+        Xml.Document document = convert(ctx, (c, prefix) -> new Xml.Document(
+                randomId(),
+                path,
+                prefix,
+                Markers.EMPTY,
+                charset.name(),
+                charsetBomMarked,
+                null,
+                fileAttributes,
+                new Xml.Prolog(
+                        randomId(),
+                        "",
+                        Markers.EMPTY,
+                        visitXmldecl(ctx.xmldecl()),
+                        prologNodes.stream().map(this::visit).map(Misc.class::cast).collect(toList()),
+                        emptyList()),
+                visitElement(rootElement),
+                source.substring(cursor))
+        );
+        if (unbalancedTag != null && unclosedElement) {
+            throw unbalancedTag;
+        }
+        requireNothingAfterRoot(document.getEof(), document.getRoot() != null);
+        return document;
+    }
+
+    private static boolean isXmlMisc(ParserRuleContext node) {
+        if (node instanceof XMLParser.DoctypedeclContext) {
+            return true;
+        }
+        XMLParser.ContentContext content = (XMLParser.ContentContext) node;
+        return content.COMMENT() != null || content.processinginstruction() != null || content.jsp() != null;
+    }
+
     // Ctrl-Z, which old Windows editors leave at the end of a file
     private static final char END_OF_FILE = '\u001A';
 
@@ -134,7 +195,11 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                 String before = source.substring(0, offset);
                 int line = (int) before.chars().filter(c -> c == '\n').count() + 1;
                 int column = offset - before.lastIndexOf('\n');
-                throw new ContentOutsideRootException(hasRoot ? String.format(
+                throw new ContentOutsideRootException(hasRoot && htmlMode ? String.format(
+                        "Content after the last top-level element in %s at line %d, column %d, where only " +
+                        "comments, JSP elements and whitespace may follow. This is likely an end tag that closes " +
+                        "no open element, or text after the markup.",
+                        path, line, column) : hasRoot ? String.format(
                         "Content after the root element in %s at line %d, column %d. A document has a single " +
                         "root element; this is likely an end tag that closes no open element, or a second " +
                         "top-level element as in an HTML fragment or a page that leaves out <html>.",
@@ -147,8 +212,8 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
         }
     }
 
-    /// Markup outside a document's single root element, which [org.openrewrite.xml.XmlParser] reads as plain text
-    /// in HTML, where fragments with several top-level elements are common.
+    /// Markup outside a document's single root element, or in HTML after its last top-level element, which
+    /// [org.openrewrite.xml.XmlParser] reads as plain text in HTML.
     public static class ContentOutsideRootException extends IllegalStateException {
         ContentOutsideRootException(String message) {
             super(message);

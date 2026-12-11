@@ -25,6 +25,7 @@ import org.openrewrite.Parser.Input;
 import org.openrewrite.SourceFile;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.text.PlainText;
 import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
@@ -522,5 +523,146 @@ class JspParserTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void beanDeclaredBeforeThePage() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ page contentType="text/html" %>
+              <jsp:useBean id="branch" class="x.Branch" scope="request"/>
+              <html>
+                <body>x</body>
+              </html>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).hasExactlyElementsOfTypes(Xml.JspDirective.class, Xml.Tag.class);
+                assertThat(((Xml.Tag) doc.getProlog().getMisc().get(1)).getName()).isEqualTo("jsp:useBean");
+                assertThat(doc.getRoot().getName()).isEqualTo("html");
+            })
+          )
+        );
+    }
+
+    @Test
+    void customTagBeforeThePage() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ taglib uri="webtag" prefix="web" %>
+              <web:useBean id="branch" className="x.Branch" />
+              <web:html>
+                <web:body/>
+              </web:html>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(((Xml.Tag) doc.getProlog().getMisc().get(1)).getName()).isEqualTo("web:useBean");
+                assertThat(doc.getRoot().getName()).isEqualTo("web:html");
+            })
+          )
+        );
+    }
+
+    @Test
+    void textBetweenScriptletsBeforeThePage() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ page isErrorPage="true" %>
+              <% if ("Y".equals(request.getParameter("ajax"))) { %>
+              f_error
+              <% } else { %>
+              <!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/REC-html40/strict.dtd">
+              <html>
+                <body>An error occurred</body>
+              </html>
+              <% } %>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).hasExactlyElementsOfTypes(Xml.JspDirective.class,
+                  Xml.JspScriptlet.class, Xml.CharData.class, Xml.JspScriptlet.class, Xml.DocTypeDecl.class);
+                assertThat(((Xml.CharData) doc.getProlog().getMisc().get(2)).getText()).isEqualTo("f_error");
+                assertThat(doc.getRoot().getName()).isEqualTo("html");
+            })
+          )
+        );
+    }
+
+    @Test
+    void fragmentOfSeveralElementsKeepsItsDirectives() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ page contentType="text/html" %>
+              <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
+              <div>a</div>
+              <div>b</div>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getJspDirectives()).hasSize(2);
+                assertThat(doc.getProlog().getMisc()).hasExactlyElementsOfTypes(
+                  Xml.JspDirective.class, Xml.JspDirective.class, Xml.Tag.class);
+                assertThat(doc.getRoot().getValue()).contains("b");
+            })
+          )
+        );
+    }
+
+    @Test
+    void elementsBeforeTheRootMatchAbsoluteXPath() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagAttribute("/jsp:useBean", "scope", "session", null, null)),
+          jsp(
+            """
+              <jsp:useBean id="branch" class="x.Branch" scope="request"/>
+              <html>
+                <body><jsp:useBean id="inner" class="x.Inner" scope="request"/></body>
+              </html>
+              """,
+            """
+              <jsp:useBean id="branch" class="x.Branch" scope="session"/>
+              <html>
+                <body><jsp:useBean id="inner" class="x.Inner" scope="request"/></body>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void rootKeepsMatchingAbsoluteXPathAfterElementsBeforeIt() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagAttribute("/html/body", "class", "home", null, null)),
+          jsp(
+            """
+              <jsp:useBean id="branch" class="x.Branch"/>
+              <html>
+                <body class="main"></body>
+              </html>
+              """,
+            """
+              <jsp:useBean id="branch" class="x.Branch"/>
+              <html>
+                <body class="home"></body>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void textWithoutAnyElementIsPlainText() {
+        assertThat(parse("data.jsp", """
+          <%@ page contentType="application/json" %>
+          {"name": "<%= name %>"}
+          """)).isInstanceOf(PlainText.class);
+    }
+
+    private static SourceFile parse(String path, String source) {
+        return XmlParser.builder().build()
+          .parseInputs(List.of(Input.fromString(Path.of(path), source)), null, new InMemoryExecutionContext(t -> {
+          }))
+          .findFirst().orElseThrow();
     }
 }

@@ -140,6 +140,29 @@ describeJavaRpc("XML across the Java RPC boundary", () => {
         expect(await javaRpc.rpc.print(after!)).toEqual(text.replace("sap.ui.demo.walkthrough.controller.App", "my.app.Home"));
     });
 
+    testJavaRpc("elements and text before the root of a page the Java parser produced cross the boundary", async ({javaRpc}) => {
+        // given
+        const text = `<%@ page contentType="text/html" %>\n<jsp:useBean id="branch" class="x.Branch" scope="request"/>\n` +
+            `f_error\n<html>\n  <body>x</body>\n</html>\n`;
+        const [fromJava] = await javaRpc.rpc.parse([{text, sourcePath: "index.jsp"}], Xml.Kind.Document);
+        const visitor = new class extends XmlVisitor<ExecutionContext> {
+            protected async visitAttribute(attribute: Xml.Attribute, p: ExecutionContext): Promise<Xml | undefined> {
+                const a = await super.visitAttribute(attribute, p) as Xml.Attribute;
+                const changed: Xml.Attribute = {...a, value: {...a.value, value: "session"}};
+                return a.key.name === "scope" ? changed : a;
+            }
+        };
+
+        // when
+        const after = await visitor.visit<Xml.Document>(fromJava, new ExecutionContext());
+
+        // then
+        expect((fromJava as Xml.Document).prolog.misc.map(m => m.kind))
+            .toEqual([Xml.Kind.JspDirective, Xml.Kind.Tag, Xml.Kind.CharData]);
+        expect(await TreePrinters.print(fromJava)).toEqual(text);
+        expect(await javaRpc.rpc.print(after!)).toEqual(text.replace(`scope="request"`, `scope="session"`));
+    });
+
     testJavaRpc("a Java recipe edits a document the TypeScript parser produced", async ({javaRpc: _javaRpc}) => {
         const spec = new RecipeSpec();
         spec.recipe = await prepareJavaRecipe("org.openrewrite.xml.ChangeTagAttribute", {

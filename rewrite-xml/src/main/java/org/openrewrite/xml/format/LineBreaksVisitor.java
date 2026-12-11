@@ -80,7 +80,7 @@ public class LineBreaksVisitor<P> extends XmlIsoVisitor<P> {
         Xml.Tag t = keepMaximumLines(minimumLines(super.visitTag(tag, p),
                 doc.getRoot().isScope(tag) &&
                         doc.getProlog().getXmlDecl() == null &&
-                        doc.getProlog().getMisc().isEmpty() ? 0 : 1), 2);
+                        doc.getProlog().getMisc().isEmpty() || isFirstMisc(tag) ? 0 : 1), 2);
         if (t.getClosing() != null && !t.getChildren().isEmpty() &&
             !WhitespaceSensitiveContent.isWhitespaceSensitive(t, getCursor())) {
             t = t.withClosing(keepMaximumLines(minimumLines(t.getClosing(), 1), 2));

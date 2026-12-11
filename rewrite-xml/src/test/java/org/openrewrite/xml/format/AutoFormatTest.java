@@ -22,6 +22,7 @@ import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.xml.Assertions.html;
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 
 class AutoFormatTest implements RewriteTest {
@@ -325,6 +326,27 @@ class AutoFormatTest implements RewriteTest {
               <div>
                 <pre><b>x</b></pre>
               </div>
+              """
+          )
+        );
+    }
+
+    @Test
+    void jspElementsBeforeTheRootAreFormattedLikeIt() {
+        rewriteRun(
+          jsp(
+            """
+              <jsp:useBean id="a" class="x.A"/>
+                <jsp:useBean id="b" class="x.B"/><html>
+                <body></body>
+              </html>
+              """,
+            """
+              <jsp:useBean id="a" class="x.A"/>
+              <jsp:useBean id="b" class="x.B"/>
+              <html>
+                <body></body>
+              </html>
               """
           )
         );

@@ -72,9 +72,10 @@ export namespace Xml {
         JspDirective | JspScriptlet | JspExpression | JspDeclaration | JspComment;
 
     /**
-     * What may appear in the prolog, mirroring `org.openrewrite.xml.tree.Misc`.
+     * What may appear in the prolog, mirroring `org.openrewrite.xml.tree.Misc`. In HTML, whose root is the last
+     * top-level element, that includes the elements and text before it.
      */
-    export type Misc = Comment | DocTypeDecl | ProcessingInstruction | XmlDecl |
+    export type Misc = Comment | DocTypeDecl | ProcessingInstruction | XmlDecl | Tag | CharData |
         JspDirective | JspScriptlet | JspExpression | JspDeclaration | JspComment;
 
     export interface Document extends SourceFile, Xml {
@@ -92,7 +93,8 @@ export namespace Xml {
         readonly kind: typeof Kind.Prolog
         readonly xmlDecl?: XmlDecl
         /**
-         * Everything before the root element, in source order, JSP directives and scriptlets included.
+         * Everything before the root element, in source order, JSP directives and scriptlets included. In HTML,
+         * whose root is the last top-level element, that includes the elements and text before it.
          */
         readonly misc: Misc[]
         /**

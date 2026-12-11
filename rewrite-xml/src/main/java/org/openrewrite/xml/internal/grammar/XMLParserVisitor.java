@@ -32,6 +32,12 @@ public interface XMLParserVisitor<T> extends ParseTreeVisitor<T> {
 	 */
 	T visitDocument(XMLParser.DocumentContext ctx);
 	/**
+	 * Visit a parse tree produced by {@link XMLParser#htmlDocument}.
+	 * @param ctx the parse tree
+	 * @return the visitor result
+	 */
+	T visitHtmlDocument(XMLParser.HtmlDocumentContext ctx);
+	/**
 	 * Visit a parse tree produced by {@link XMLParser#prolog}.
 	 * @param ctx the parse tree
 	 * @return the visitor result

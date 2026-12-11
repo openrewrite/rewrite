@@ -15,6 +15,14 @@
  */
 package org.openrewrite.xml;
 
+import org.antlr.v4.runtime.BaseErrorListener;
+import org.antlr.v4.runtime.CharStreams;
+import org.antlr.v4.runtime.CommonTokenStream;
+import org.antlr.v4.runtime.Parser;
+import org.antlr.v4.runtime.RecognitionException;
+import org.antlr.v4.runtime.Recognizer;
+import org.antlr.v4.runtime.atn.ATNConfigSet;
+import org.antlr.v4.runtime.dfa.DFA;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -30,12 +38,16 @@ import org.openrewrite.marker.Markers;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.text.PlainText;
 import org.openrewrite.tree.ParseError;
+import org.openrewrite.xml.internal.HtmlXmlLexer;
+import org.openrewrite.xml.internal.grammar.XMLParser;
 import org.openrewrite.xml.marker.HtmlImpliedClose;
 import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -504,15 +516,68 @@ class HtmlParserTest implements RewriteTest {
     }
 
     @Test
-    void fragmentWithSeveralTopLevelElementsIsPlainText() {
-        assertThat(parse("a.html", "<ul><li>one</ul>\n<p>hidden"))
+    void fragmentOfSeveralElementsHasTheLastAsRoot() {
+        rewriteRun(
+          html(
+            "<ul><li>one</ul>\n<p>two",
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).singleElement()
+                  .isInstanceOfSatisfying(Xml.Tag.class, ul -> assertThat(ul.getName()).isEqualTo("ul"));
+                assertThat(doc.getRoot().getName()).isEqualTo("p");
+            })
+          )
+        );
+    }
+
+    @Test
+    void textBetweenElementsIsInTheProlog() {
+        rewriteRun(
+          html(
+            "Hello <b>dear</b> <i>world</i>",
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).hasExactlyElementsOfTypes(Xml.CharData.class, Xml.Tag.class);
+                assertThat(doc.getRoot().getName()).isEqualTo("i");
+            })
+          )
+        );
+    }
+
+    @Test
+    void textAfterTheLastElementIsPlainText() {
+        assertThat(parse("a.html", "<p>one</p>\n<p>two</p>\ntrailing"))
           .isInstanceOfSatisfying(PlainText.class, text -> {
-              assertThat(text.getText()).isEqualTo("<ul><li>one</ul>\n<p>hidden");
+              assertThat(text.getText()).isEqualTo("<p>one</p>\n<p>two</p>\ntrailing");
               assertThat(text.getMarkers().findFirst(ParseExceptionResult.class)).hasValueSatisfying(e -> {
                   assertThat(e.getParserType()).isEqualTo("XmlParser");
-                  assertThat(e.getMessage()).contains("Content after the root element in a.html at line 2, column 1");
+                  assertThat(e.getMessage())
+                    .contains("Content after the last top-level element in a.html at line 3, column 1");
               });
           });
+    }
+
+    @Test
+    void severalTopLevelElementsNeedNoFullContextPrediction() {
+        XMLParser parser = new XMLParser(new CommonTokenStream(new HtmlXmlLexer(CharStreams.fromString(
+          "<%@ page %>\n<jsp:useBean id=\"a\"/>\ntext <!-- c --><br><p>one<p>two\n<html><body><br></body></html>\n<% } %>"))));
+        parser.htmlMode = true;
+        AtomicInteger fullContextPredictions = new AtomicInteger();
+        AtomicInteger syntaxErrors = new AtomicInteger();
+        parser.addErrorListener(new BaseErrorListener() {
+            @Override
+            public void reportAttemptingFullContext(Parser recognizer, DFA dfa, int startIndex, int stopIndex,
+                                                    BitSet conflictingAlts, ATNConfigSet configs) {
+                fullContextPredictions.incrementAndGet();
+            }
+
+            @Override
+            public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol, int line,
+                                    int charPositionInLine, String msg, RecognitionException e) {
+                syntaxErrors.incrementAndGet();
+            }
+        });
+        parser.htmlDocument();
+        assertThat(fullContextPredictions.get()).isZero();
+        assertThat(syntaxErrors.get()).isZero();
     }
 
     @Test

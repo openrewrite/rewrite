@@ -221,7 +221,8 @@ public interface Xml extends Tree {
         @Nullable
         XmlDecl xmlDecl;
 
-        /// Everything before the root element, in source order, JSP directives and scriptlets included.
+        /// Everything before the root element, in source order, JSP directives and scriptlets included. In HTML,
+        /// whose root is the last top-level element, that includes the elements and text before it.
         List<Misc> misc;
 
         /// Always empty. JSP directives are kept in order with the rest of [#misc], and directives in an LST
@@ -393,7 +394,7 @@ public interface Xml extends Tree {
     @SuppressWarnings("unused")
     @Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    class Tag implements Xml, Content {
+    class Tag implements Xml, Content, Misc {
         @EqualsAndHashCode.Include
         @With
         UUID id;
@@ -733,7 +734,7 @@ public interface Xml extends Tree {
     @Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
     @With
-    class CharData implements Xml, Content {
+    class CharData implements Xml, Content, Misc {
         @EqualsAndHashCode.Include
         UUID id;
 
