@@ -22,6 +22,7 @@ import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.scala.ScalaParenthesizeVisitor;
+import org.openrewrite.scala.tree.S;
 
 import static java.util.Collections.emptySet;
 
@@ -100,7 +101,7 @@ public class ScalaSubstitutions extends Substitutions {
 
     @Override
     protected boolean restoresExpressionTrivia(@Nullable JavaSourceFile sourceFile) {
-        return true;
+        return sourceFile instanceof S.CompilationUnit;
     }
 
     @Override
