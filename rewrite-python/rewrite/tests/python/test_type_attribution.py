@@ -5288,6 +5288,7 @@ class TestCallsOnProjectInstances:
                 (payload or "x").decode()
                 (payload or {}).nosuch()
             ''')
+        assert [n for n, _ in method_types] == ['decode', 'nosuch']
         assert all(isinstance(t.declaring_type, JavaType.Unknown) for _, t in method_types)
 
     def test_a_class_ty_only_partly_knows_owns_a_call_through_it(self):
