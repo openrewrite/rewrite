@@ -17,15 +17,21 @@ package org.openrewrite.kotlin.tree;
 
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.TypeUtils;
+import org.openrewrite.kotlin.KotlinIsoVisitor;
 import org.openrewrite.kotlin.KotlinParser;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.kotlin.Assertions.kotlin;
 
 /**
- * Syntax introduced or stabilized in Kotlin 2.5.0. Most of it is experimental in the compiler,
- * so these tests check that the parser still produces a complete, idempotent LST.
+ * Syntax introduced in Kotlin 2.5.0, both stable and the opt-in features the parser enables by default.
  */
 class Kotlin25SyntaxTest implements RewriteTest {
 
@@ -141,6 +147,55 @@ class Kotlin25SyntaxTest implements RewriteTest {
               fun test() {
                   val _ = compute()
                   val  _ : Int = compute()
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void companionExtensionIsTyped() {
+        rewriteRun(
+          kotlin(
+            """
+              data class Vector(val x: Double, val y: Double)
+
+              companion val Vector.UnitX get() = Vector(1.0, 0.0)
+
+              fun use() = Vector.UnitX
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                List<J.Identifier> unitX = new ArrayList<>();
+                new KotlinIsoVisitor<List<J.Identifier>>() {
+                    @Override
+                    public J.Identifier visitIdentifier(J.Identifier identifier, List<J.Identifier> found) {
+                        if ("UnitX".equals(identifier.getSimpleName())) {
+                            found.add(identifier);
+                        }
+                        return identifier;
+                    }
+                }.visit(cu, unitX);
+                assertThat(unitX)
+                  .hasSize(2)
+                  .allSatisfy(id -> assertThat(TypeUtils.isOfClassType(id.getType(), "Vector")).isTrue());
+            })
+          )
+        );
+    }
+
+    @Test
+    void squareBracketDestructuring() {
+        rewriteRun(
+          kotlin(
+            """
+              data class Point(val x: Int, val y: Int)
+
+              fun test(p: Point, ps: List<Point>) {
+                  val [a, b] = p
+                  var [ c , d : Int ] = p
+                  for ([x, y] in ps) println(x + y)
+                  ps.forEach { [x, y] -> println(x - y) }
+                  println(a + b + c + d)
               }
               """
           )

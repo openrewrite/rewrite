@@ -597,7 +597,11 @@ public class KotlinParser implements Parser {
         compilerConfiguration.put(CommonConfigurationKeys.MODULE_NAME, moduleName);
         compilerConfiguration.put(MESSAGE_COLLECTOR_KEY, compilationMessageCollector());
 
-        compilerConfiguration.put(LANGUAGE_VERSION_SETTINGS, new LanguageVersionSettingsImpl(getLanguageVersion(languageLevel), getApiVersion(languageLevel)));
+        compilerConfiguration.put(LANGUAGE_VERSION_SETTINGS, new LanguageVersionSettingsImpl(
+                getLanguageVersion(languageLevel),
+                getApiVersion(languageLevel),
+                emptyMap(),
+                experimentalFeatures(languageLevel)));
 
         compilerConfiguration.put(USE_FIR, true);
         compilerConfiguration.put(ALLOW_ANY_SCRIPTS_IN_SOURCE_ROOTS, true);
@@ -619,6 +623,19 @@ public class KotlinParser implements Parser {
         addExtensionStorage(compilerConfiguration);
 
         return compilerConfiguration;
+    }
+
+    /// Opt-in features that only add syntax, so enabling them types code that would otherwise not compile and
+    /// cannot change the meaning of code that already does. `EnableNameBasedDestructuringShortForm` stays off
+    /// because it makes `val (a, b) = p` bind by name instead of by position.
+    private static Map<LanguageFeature, LanguageFeature.State> experimentalFeatures(KotlinLanguageLevel languageLevel) {
+        if (languageLevel.compareTo(KotlinLanguageLevel.KOTLIN_2_5) < 0) {
+            return emptyMap();
+        }
+        Map<LanguageFeature, LanguageFeature.State> features = new EnumMap<>(LanguageFeature.class);
+        features.put(LanguageFeature.CompanionExtensions, LanguageFeature.State.ENABLED);
+        features.put(LanguageFeature.FullValueClasses, LanguageFeature.State.ENABLED);
+        return features;
     }
 
     private static void addExtensionStorage(CompilerConfiguration compilerConfiguration) {

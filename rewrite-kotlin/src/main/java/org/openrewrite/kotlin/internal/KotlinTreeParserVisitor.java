@@ -4335,7 +4335,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
         return new K.DestructuringPattern(
                 randomId(),
                 Space.EMPTY,
-                Markers.EMPTY,
+                ktDestructuringDeclaration.hasSquareBrackets() ? Markers.build(singletonList(new SquareBrackets(randomId()))) : Markers.EMPTY,
                 JContainer.build(prefix(ktDestructuringDeclaration.getLPar()), variables, Markers.EMPTY),
                 type == null ? null : type.getType()
         );
