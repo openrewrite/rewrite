@@ -537,7 +537,7 @@ final class PackageRequester {
         } else {
             return null;
         }
-        return resolveLocal(wd, options, currentPkg, type);
+        return resolveLocal(wd, options, currentPkg, type, false);
     }
 
     private NpmResolver.@Nullable ResolveResult resolveFromLocalPath(
@@ -551,9 +551,37 @@ final class PackageRequester {
                 npmResolver.getRelease());
         if (admitted == admittedAsTarball || !npmResolver.getRelease().readsATarballSuffixLiterallyInAnyCase() ?
                 admitted : admittedAsTarball) {
-            return resolveLocal(wd, options, currentPkg, isTarballFilename(bareSpecifier) ? "file" : "directory");
+            return resolveLocal(wd, options, currentPkg, isTarballFilename(bareSpecifier) ? "file" : "directory",
+                    true);
         }
         return null;
+    }
+
+    // throwIfUnsupportedProtocol (11.28.5): a scheme of two or more characters, a letter then letters, digits, +, -
+    // and .
+    private static void throwIfUnsupportedProtocol(String specifier) {
+        int protocolEnd = specifier.indexOf(':');
+        if (protocolEnd < 2) {
+            return;
+        }
+        String scheme = specifier.substring(0, protocolEnd);
+        if (!isAsciiLetter(scheme.charAt(0))) {
+            return;
+        }
+        for (int i = 0; i < scheme.length(); i++) {
+            char c = scheme.charAt(i);
+            if (!isAsciiLetter(c) && !(c >= '0' && c <= '9') && c != '+' && c != '-' && c != '.') {
+                return;
+            }
+        }
+        throw new PnpmError("UNSUPPORTED_PROTOCOL", "Unsupported protocol \"" + scheme + ":\" in the dependency " +
+                                                    "specifier \"" + specifier + "\"", "If a published package " +
+                                                    "declares this dependency, replace its specifier with the " +
+                                                    "\"overrides\" setting.");
+    }
+
+    private static boolean isAsciiLetter(char c) {
+        return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
     }
 
     private boolean isTarballFilename(String bareSpecifier) {
@@ -579,7 +607,7 @@ final class PackageRequester {
     private NpmResolver.ResolveResult resolveLocal(ResolveDependencies.WantedDependency wd,
                                                    RequestPackageOptions options,
                                                    ResolveDependencies.@Nullable InfoFromLockfile currentPkg,
-                                                   String type) {
+                                                   String type, boolean pathShaped) {
         String bareSpecifier = wd.getBareSpecifier();
         String spec = bareSpecifier.replace('\\', '/')
                 .replaceFirst("^(?i:file|link|workspace):/*([A-Za-z]:)", "$1")
@@ -625,6 +653,11 @@ final class PackageRequester {
         }
         Map<String, @Nullable Object> manifest = readManifest(fetchSpec);
         if (manifest == null) {
+            // from 11.28.5 a path-shaped specifier opening with a scheme names a protocol no resolver supports
+            // (PnpmRelease#rejectsAnUnsupportedProtocolOfAMissingDirectory)
+            if (pathShaped && npmResolver.getRelease().rejectsAnUnsupportedProtocolOfAMissingDirectory()) {
+                throwIfUnsupportedProtocol(bareSpecifier);
+            }
             throw new CannotKnow("the package.json of " + (fetchSpec.isEmpty() ? "." : fetchSpec) + " (" +
                                  bareSpecifier + ")");
         }

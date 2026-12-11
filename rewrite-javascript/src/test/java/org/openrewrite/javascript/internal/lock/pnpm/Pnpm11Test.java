@@ -1388,4 +1388,112 @@ class Pnpm11Test {
         assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
         assertThat(result.getFailure().getDetail()).contains("switches to (11.27.0) past a config it cannot read");
     }
+
+    /**
+     * A dist tag {@code latest} whose target {@code 1.0.0} is too new, beside {@code 1.0.0-beta.4} and {@code 0.0.1}:
+     * from 11.28.3 the prerelease of the target's major ranks above the lower major (pnpm/pnpm#16407).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.2", "11.28.3"})
+    void aDistTagFallsBackToAPrereleaseOfItsMajorFrom11283(String version) {
+        PnpmRecording.assertRecorded("pnpm11/dist-tag-fallback-tiers", version);
+    }
+
+    /**
+     * A workspace project whose one dependency is a workspace link, with {@code dependenciesMeta}: from 11.28.4 its
+     * importer records the meta too (pnpm/pnpm#16364).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.3", "11.28.4"})
+    void everyProjectRecordsItsDependenciesMetaFrom11284(String version) {
+        PnpmRecording.assertRecorded("pnpm11/dependencies-meta-of-every-project", version);
+    }
+
+    /**
+     * A locked package whose entry records a {@code peerDependenciesMeta} its packument lacks, reused while another
+     * dependency is added: from 11.28.5 it keeps the lock's peers (pnpm/pnpm#16622).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.4", "11.28.5"})
+    void aReusedPackageKeepsItsLockedPeersFrom11285(String version) {
+        PnpmRecording.assertRecorded("pnpm11/locked-peers-kept", version);
+    }
+
+    /**
+     * A provider moved to the version that depends on the lower {@code peerpkg}: from 11.28.5 the consumer's hoisted
+     * peer follows the version the run resolved, not the one only the lock holds (pnpm/pnpm#16474).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.4", "11.28.5"})
+    void aHoistedPeerFollowsItsProviderFrom11285(String version) {
+        PnpmRecording.assertRecorded("pnpm11/hoisted-peer-follows-its-provider", version);
+    }
+
+    /**
+     * A lock entry whose resolution is a {@code variations} one with no variant: from 11.28.5 it fails the lock's
+     * verification (pnpm/pnpm#16611).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.4", "11.28.5"})
+    void anEmptyVariationsResolutionFailsVerificationFrom11285(String version) {
+        PnpmRecording.assertRecorded("pnpm11/variations-empty", version);
+    }
+
+    /**
+     * A registry package's {@code patch:} dependency, a path-shaped specifier whose directory is missing: from
+     * 11.28.5 it is {@code ERR_PNPM_UNSUPPORTED_PROTOCOL} (pnpm/pnpm#16592).
+     */
+    @Test
+    void anUnsupportedProtocolFailsFrom11285() {
+        PnpmRecording.assertRecorded("pnpm11/unsupported-protocol-in-a-missing-directory", "11.28.5");
+    }
+
+    /**
+     * Before 11.28.5 pnpm links the missing directory, whose absence the inputs do not tell from a directory they
+     * leave out.
+     */
+    @Test
+    void anUnsupportedProtocolIsCannotKnowBefore11285() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/unsupported-protocol-in-a-missing-directory");
+
+        // when
+        Result result = recording.regenerate("11.28.4");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("the package.json of patch:got");
+    }
+
+    /**
+     * {@code overrides: {foo>bar: "-"}} over a {@code foo} that names {@code bar} in {@code peerDependenciesMeta}
+     * alone: from 11.28.6 the meta goes too (pnpm/pnpm#16682).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.5", "11.28.6"})
+    void aRemovalOverrideRemovesAMetaOnlyPeerFrom11286(String version) {
+        PnpmRecording.assertRecorded("pnpm11/removal-override-of-a-meta-only-peer", version);
+    }
+
+    /**
+     * An optional peer {@code b} that the root depends on as {@code workspace:*}: from 11.28.6 the project hoists it
+     * as that specifier, linking the workspace project (pnpm/pnpm#16707).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.5", "11.28.6"})
+    void anOptionalPeerKeepsTheRootsWorkspaceSpecifierFrom11286(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-optional-peer-provider", version);
+    }
+
+    /**
+     * A package that depends on {@code bravo} and takes it as an optional peer, reached deeper first and then by a
+     * parent that provides it: from 11.28.6 the occurrence that owns the children sets the peers, so the snapshot
+     * keeps {@code bravo} (pnpm/pnpm#16903); from 11.28.0 to 11.28.5 it has neither.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.5", "11.28.6"})
+    void anOptionalPeerThatIsAlsoADependencyIsSetAtItsChildrenOwnerFrom11286(String version) {
+        PnpmRecording.assertRecorded("pnpm11/optional-peer-also-a-dependency", version);
+    }
 }

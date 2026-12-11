@@ -697,8 +697,36 @@ final class ReadPackageHook {
                         peerDependenciesMeta instanceof Map ? (Map<String, @Nullable Object>) peerDependenciesMeta :
                                 null, release);
             }
+            Object meta = manifest.get("peerDependenciesMeta");
+            if (meta instanceof Map && release.removesAMetaOnlyPeerAnOverrideRemoves()) {
+                removeMetaOnlyPeers(versionOverridesWithParent, genericVersionOverrides,
+                        (Map<String, @Nullable Object>) meta, manifest.get("peerDependencies"), release);
+            }
             return manifest;
         };
+    }
+
+    // removeMetaOnlyPeers (11.28.6): a removal override of a peerDependenciesMeta name peerDependencies does not
+    // declare, which the resolver reads as an optional * peer, removes its meta
+    private static void removeMetaOnlyPeers(List<VersionOverride> versionOverrides,
+                                            List<VersionOverride> genericVersionOverrides,
+                                            Map<String, @Nullable Object> peerDependenciesMeta,
+                                            @Nullable Object peerDependencies, PnpmRelease release) {
+        for (String peerName : new ArrayList<>(Js.keys(peerDependenciesMeta))) {
+            Object declared = peerDependencies instanceof Map ? ((Map<?, ?>) peerDependencies).get(peerName) : null;
+            if (declared != null && declared != Js.UNDEFINED) {
+                continue;
+            }
+            VersionOverride versionOverride = pickMostSpecificVersionOverride(
+                    matching(versionOverrides, peerName, "*", release), release);
+            if (versionOverride == null) {
+                versionOverride = pickMostSpecificVersionOverride(
+                        matching(genericVersionOverrides, peerName, "*", release), release);
+            }
+            if (versionOverride != null && "-".equals(versionOverride.override.getNewBareSpecifier())) {
+                peerDependenciesMeta.remove(peerName);
+            }
+        }
     }
 
     /**

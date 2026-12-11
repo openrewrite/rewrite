@@ -683,27 +683,41 @@ final class PickPackageFromMeta {
             }
             boolean originalIsPrerelease = original.contains("-");
             long originalMajor = Long.parseLong(original.substring(0, original.indexOf('.')));
+            boolean ranksByTier = release.ranksADistTagFallbackByTier();
             String bestVersion = null;
+            int bestTier = -1;
             for (String candidate : Js.keys(versionsWithinDate)) {
                 String parsed = NodeSemver.valid(candidate, NodeSemver.Options.LOOSE);
-                if (parsed == null ||
-                    NodeSemver.compare(parsed, original, NodeSemver.Options.LOOSE) > 0 &&
-                    ("latest".equals(tag) ? release.boundsTheLatestFallbackByItsTarget() :
-                            release.boundsEveryTagsFallbackByItsTarget()) ||
-                    !"latest".equals(tag) &&
-                    Long.parseLong(parsed.substring(0, parsed.indexOf('.'))) != originalMajor ||
-                    parsed.contains("-") != originalIsPrerelease) {
+                int tier = -1;
+                if (ranksByTier) {
+                    if (parsed == null || NodeSemver.compare(parsed, original, NodeSemver.Options.LOOSE) > 0) {
+                        continue;
+                    }
+                    tier = getTagCandidateTier(tag, original, parsed);
+                    if (tier < 0) {
+                        continue;
+                    }
+                } else if (parsed == null ||
+                           NodeSemver.compare(parsed, original, NodeSemver.Options.LOOSE) > 0 &&
+                           ("latest".equals(tag) ? release.boundsTheLatestFallbackByItsTarget() :
+                                   release.boundsEveryTagsFallbackByItsTarget()) ||
+                           !"latest".equals(tag) &&
+                           Long.parseLong(parsed.substring(0, parsed.indexOf('.'))) != originalMajor ||
+                           parsed.contains("-") != originalIsPrerelease) {
                     continue;
                 }
                 if (bestVersion == null) {
                     bestVersion = candidate;
+                    bestTier = tier;
                 } else {
                     boolean candidateIsDeprecated = deprecated(versions.get(candidate)) != null;
                     boolean bestVersionIsDeprecated = deprecated(versions.get(bestVersion)) != null;
-                    if (NodeSemver.compare(candidate, bestVersion, NodeSemver.Options.LOOSE) > 0 &&
-                        bestVersionIsDeprecated == candidateIsDeprecated ||
+                    boolean candidateRanksHigher = tier != bestTier ? tier > bestTier :
+                            NodeSemver.compare(candidate, bestVersion, NodeSemver.Options.LOOSE) > 0;
+                    if (candidateRanksHigher && bestVersionIsDeprecated == candidateIsDeprecated ||
                         bestVersionIsDeprecated && !candidateIsDeprecated) {
                         bestVersion = candidate;
+                        bestTier = tier;
                     }
                 }
             }
@@ -715,5 +729,29 @@ final class PickPackageFromMeta {
         filtered.put("versions", versionsWithinDate);
         filtered.put("dist-tags", distTagsWithinDate);
         return filtered;
+    }
+
+    private static final int LOWER_MAJOR = 0;
+    private static final int PRERELEASE_OF_MAJOR = 1;
+    private static final int SAME_LANE = 2;
+
+    // getTagCandidateTier (11.28.3, PnpmRelease#ranksADistTagFallbackByTier): how well a kept version stands in for
+    // the tag's target, -1 where it does not; a prerelease of a stable target's major ranks above a lower major
+    private static int getTagCandidateTier(String tag, String original, String candidate) {
+        boolean originalIsPrerelease = original.contains("-");
+        boolean candidateIsPrerelease = candidate.contains("-");
+        long originalMajor = Long.parseLong(original.substring(0, original.indexOf('.')));
+        long candidateMajor = Long.parseLong(candidate.substring(0, candidate.indexOf('.')));
+        if (candidateIsPrerelease == originalIsPrerelease) {
+            if (candidateMajor == originalMajor) {
+                return SAME_LANE;
+            }
+            return "latest".equals(tag) ? LOWER_MAJOR : -1;
+        }
+        if (candidateIsPrerelease && candidateMajor == originalMajor &&
+            NodeSemver.compare(candidate, original, NodeSemver.Options.LOOSE) < 0) {
+            return PRERELEASE_OF_MAJOR;
+        }
+        return -1;
     }
 }
