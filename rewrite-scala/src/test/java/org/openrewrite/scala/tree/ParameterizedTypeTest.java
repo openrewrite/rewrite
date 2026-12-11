@@ -20,6 +20,8 @@ import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeTree;
+import org.openrewrite.scala.ScalaIsoVisitor;
+import org.openrewrite.scala.marker.TypeParameterVariance;
 import org.openrewrite.test.RewriteTest;
 
 import java.util.concurrent.atomic.AtomicReference;
@@ -234,6 +236,84 @@ class ParameterizedTypeTest implements RewriteTest {
               def transform[F[_], A, B](fa: F[A])(f: A => B): F[B] = ???
             }
             """
+          )
+        );
+    }
+
+    @Test
+    void covariantHigherKindedTypeParameter() {
+        rewriteRun(
+          scala(
+            """
+            object Test {
+              def lift[F[+_]](f: F[Int]): F[Int] = f
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void contravariantHigherKindedTypeParameter() {
+        rewriteRun(
+          scala(
+            """
+            object Test {
+              def lift[F[-_]](f: F[Int]): F[Int] = f
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void nestedHigherKindedTypeParameterVariance() {
+        rewriteRun(
+          scala(
+            """
+            trait Test[F[ +_, -_, _ ], G[H[+_]]] {
+              val x: Int = 1
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void whitespaceBetweenVarianceAndWildcard() {
+        rewriteRun(
+          scala(
+            """
+            object Test {
+              def lift[F[+ _], G[- /* c */ _]](f: F[Int]): F[Int] = f
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void wildcardVarianceIsMarker() {
+        rewriteRun(
+          scala(
+            """
+            trait Test[F[+_, -_, _]] {
+              val x: Int = 1
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                java.util.List<String> variances = new java.util.ArrayList<>();
+                new ScalaIsoVisitor<Integer>() {
+                    @Override
+                    public S.Wildcard visitWildcard(S.Wildcard wildcard, Integer p) {
+                        variances.add(wildcard.getMarkers().findFirst(TypeParameterVariance.class)
+                          .map(v -> v.isCovariant() ? "+" : "-")
+                          .orElse(""));
+                        return super.visitWildcard(wildcard, p);
+                    }
+                }.visit(cu, 0);
+                assertThat(variances).containsExactly("+", "-", "");
+            })
           )
         );
     }
