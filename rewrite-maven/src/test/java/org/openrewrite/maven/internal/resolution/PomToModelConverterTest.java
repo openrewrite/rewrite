@@ -105,12 +105,12 @@ class PomToModelConverterTest {
         MavenExecutionContextView.view(ctx).setPomCache(new InMemoryMavenPomCache());
         EffectiveSettings settings = new EffectiveSettings(emptyList(), emptyList(), Map.of());
 
-        try (RepositorySystemSessionFactory engine = new RepositorySystemSessionFactory();
-             CloseableSession session = engine.newSession(tmp.resolve("lrm"),
+        try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
+             CloseableSession session = factory.newSession(tmp.resolve("lrm"),
                      SessionConfig.forSender(new HttpUrlConnectionSender(Duration.ofSeconds(10), Duration.ofSeconds(10))))) {
-            EffectiveModelBuilder service = new EffectiveModelBuilder(
-                    engine.getRepositorySystem(), session, emptyList(), null);
-            ModelBuildingOutcome outcome = service.build(
+            EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
+                    factory.getRepositorySystem(), session, emptyList(), null);
+            ModelBuildingOutcome outcome = modelBuilder.build(
                     childXml.getBytes(StandardCharsets.UTF_8), requested, settings, reactor, ctx);
 
             assertTrue(outcome.isSuccess(), () -> "expected success, got " + outcome.getFailure());

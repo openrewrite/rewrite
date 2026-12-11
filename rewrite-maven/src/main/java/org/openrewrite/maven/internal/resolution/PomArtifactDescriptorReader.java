@@ -47,13 +47,13 @@ import java.io.UncheckedIOException;
 import java.util.*;
 
 /**
- * The engine's {@code ArtifactDescriptorReader} — the one seam the collector reads a pom through — implemented over
- * Phase 2's {@link EffectiveModelBuilder} so a transitive dependency's effective model is built by the exact same machinery
- * that built the root's (the {@link ModelBuilderFactory} model builder, property overlay, reactor, and pom-bytes
- * cache). Stateless: the run's inputs arrive on the session's config property as a {@link CollectContext}.
+ * Maven Resolver's {@code ArtifactDescriptorReader} — the one seam the collector reads a pom through — implemented over
+ * {@link EffectiveModelBuilder} so a transitive dependency's effective model is built by the exact same machinery that
+ * built the root's (the {@link ModelBuilderFactory} model builder, property overlay, reactor, and pom-bytes cache).
+ * Stateless: the run's inputs arrive on the session's config property as a {@link CollectContext}.
  * <p>
  * The control flow mirrors Maven 3.9's {@code DefaultArtifactDescriptorReader.loadPom} exactly, including its tolerance
- * split (DESIGN §0 "fail where Maven fails, tolerate where Maven tolerates"):
+ * split (fail where Maven fails, tolerate where Maven tolerates):
  * <ul>
  *   <li>the dependency's own pom missing → {@code IGNORE_MISSING} returns an empty descriptor (childless node);</li>
  *   <li>an <em>unresolvable parent/BOM</em> during model building → always fails the read (Maven never tolerates it,
@@ -77,7 +77,7 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
         }
         ArtifactDescriptorResult result = new ArtifactDescriptorResult(request);
         List<MavenRepository> repositories = toMavenRepositories(request.getRepositories(), cc);
-        RepositoryPomReader bridge = new RepositoryPomReader(cc.getSystem(), session, cc.getPomCache());
+        RepositoryPomReader pomReader = new RepositoryPomReader(cc.getSystem(), session, cc.getPomCache());
         // Share the session's model cache across every descriptor read: a shared parent/BOM builds its model once for
         // the whole reactor instead of once per dependent. Safe here because gav→repo attribution is accumulated on the
         // collector (cc.getServedBy()), so a warm cache-served build that skips resolvePom keeps the attribution the
@@ -96,11 +96,11 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
                         "Artifact relocations form a cycle: " + visited);
             }
 
-            byte[] xml = pomXml(cc, bridge, repositories, g, a, v);
+            byte[] xml = pomXml(cc, pomReader, repositories, g, a, v);
             if (xml == null) {
                 // The pom itself is missing. IGNORE_MISSING tolerates it (empty descriptor); STRICT fails the read.
                 cc.getDescriptorFailures().put(new GroupArtifactVersion(g, a, v),
-                        new CollectContext.DescriptorFailure(true, "not found", responses(bridge, g, a, v)));
+                        new CollectContext.DescriptorFailure(true, "not found", responses(pomReader, g, a, v)));
                 if ((policy(session, request, artifact) & ArtifactDescriptorPolicy.IGNORE_MISSING) != 0) {
                     return result;
                 }
@@ -110,7 +110,7 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
 
             ModelBuildingOutcome outcome = effectivePom.build(
                     xml, syntheticRequested(g, a, v), cc.getSettings(), cc.getReactor(), cc.getCtx());
-            cc.getServedBy().putAll(bridge.servedBy());
+            cc.getServedBy().putAll(pomReader.servedBy());
             cc.getServedBy().putAll(outcome.getServedBy());
             if (!outcome.isSuccess()) {
                 Throwable failure = requireNonNull(outcome.getFailure());
@@ -138,19 +138,19 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
     }
 
     /** Reactor members are served from their printed XML; everything else is fetched (and cached) through {@link RepositoryPomReader}. */
-    private byte @Nullable [] pomXml(CollectContext cc, RepositoryPomReader bridge, List<MavenRepository> repositories,
-                                     String g, String a, String v) {
+    private byte @Nullable [] pomXml(CollectContext cc, RepositoryPomReader pomReader,
+                                     List<MavenRepository> repositories, String g, String a, String v) {
         byte[] reactorXml = cc.getReactor().reactorPomXml(g, a, v);
         if (reactorXml != null) {
             byte[] ensured = DefaultMavenResolution.ensureModelVersion(reactorXml);
             // Attribute the reactor member into servedBy / the parsed-pom region like a repository-resolved one, so a
             // dependency reached THROUGH it is attributed (repository=null, licenses from the pom) and the mapper can
             // read this pom's raw declared versions when threading `requested` onto its transitive children.
-            bridge.recordReactorServed(g, a, v, ensured);
+            pomReader.recordReactorServed(g, a, v, ensured);
             return ensured;
         }
         try {
-            return DefaultMavenResolution.ensureModelVersion(readAll(bridge.resolvePom(g, a, v, repositories)));
+            return DefaultMavenResolution.ensureModelVersion(readAll(pomReader.resolvePom(g, a, v, repositories)));
         } catch (UnresolvableModelException e) {
             return null;
         }
@@ -187,9 +187,9 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
     }
 
     // Records the node's effective (parent-merged) declared dependencies as g:a so the exclusion-report post-pass can
-    // enumerate the same set legacy's resolveParentsRecursively merges into getRequestedDependencies() — notably a
-    // dependency inherited from a parent pom, which a node's own <dependencies> omit. Keyed by base version to match the
-    // mapper's node gav; putIfAbsent because a warm re-read would otherwise be a no-op anyway.
+    // enumerate all of them — notably a dependency inherited from a parent pom, which a node's own <dependencies> omit.
+    // Keyed by base version to match the mapper's node gav; putIfAbsent because a warm re-read would otherwise be a
+    // no-op anyway.
     private static void recordDeclaredDependencies(CollectContext cc, Artifact artifact, Model model) {
         GroupArtifactVersion gav =
                 new GroupArtifactVersion(artifact.getGroupId(), artifact.getArtifactId(), artifact.getBaseVersion());
@@ -222,8 +222,8 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
                 policy.getPolicy(session, new ArtifactDescriptorPolicyRequest(artifact, request.getRequestContext()));
     }
 
-    private static Map<MavenRepository, String> responses(RepositoryPomReader bridge, String g, String a, String v) {
-        Map<MavenRepository, String> r = bridge.responsesFor(new GroupArtifactVersion(g, a, v));
+    private static Map<MavenRepository, String> responses(RepositoryPomReader pomReader, String g, String a, String v) {
+        Map<MavenRepository, String> r = pomReader.responsesFor(new GroupArtifactVersion(g, a, v));
         return r == null ? Collections.emptyMap() : r;
     }
 

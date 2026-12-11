@@ -48,7 +48,7 @@ class NegativeCachingTest {
     @Test
     void deterministicNotFoundIsNegativelyCached() {
         try (MockMavenRepo repo = new MockMavenRepo()) {
-            // The engine memoizes a whole resolution per context, so cross-resolution cache semantics
+            // Resolution is memoized per context, so cross-resolution cache semantics
             // are observed with a fresh context sharing the pom cache — the recipe-loop-adjacent shape.
             InMemoryMavenPomCache cache = new InMemoryMavenPomCache();
             Consumer<MavenExecutionContextView> customize = ctx -> {
@@ -61,8 +61,8 @@ class NegativeCachingTest {
             // Like Maven, the dependency whose POM is missing stays in the graph without transitive dependencies
             assertThat(first.failed()).isFalse();
             assertThat(first.errored()).isFalse();
-            // One pom GET for the whole resolution: the engine reads the descriptor once and the
-            // deterministic 404 is negatively cached; no pom-less-jar HEAD probe on the engine path
+            // One pom GET for the whole resolution: the descriptor is read once and the
+            // deterministic 404 is negatively cached; there is no pom-less-jar HEAD probe
             assertThat(repo.requests()).containsExactly("GET " + MISSING_POM);
 
             SyntheticHarness.Resolution second = new SyntheticHarness.Session(customize).resolve(pom);

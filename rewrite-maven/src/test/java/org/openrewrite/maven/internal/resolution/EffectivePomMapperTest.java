@@ -16,7 +16,7 @@
 package org.openrewrite.maven.internal.resolution;
 
 import org.junit.jupiter.api.Test;
-import org.openrewrite.maven.internal.resolution.FixtureHarness.EngineResolution;
+import org.openrewrite.maven.internal.resolution.FixtureHarness.FixtureResolution;
 import org.openrewrite.maven.tree.*;
 
 import java.util.LinkedHashMap;
@@ -27,15 +27,15 @@ import static java.util.Collections.emptyList;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Reference-identity, property-overlay, and no-change contracts of {@link EffectivePomMapper} output (study a3 §2),
- * driven through the real engine over the hermetic fixtures.
+ * Reference-identity, property-overlay, and no-change contracts of {@link EffectivePomMapper} output, driven through
+ * the real model builder over the hermetic fixtures.
  */
 class EffectivePomMapperTest {
 
-    // a3 §2.2: getResolvedManagedDependency matches on `requested` OR `requestedBom` by reference (==).
+    // getResolvedManagedDependency matches on `requested` OR `requestedBom` by reference (==).
     @Test
     void managedDependencyReferenceIdentity() {
-        EngineResolution resolution = FixtureHarness.resolve("bom-import-single");
+        FixtureResolution resolution = FixtureHarness.resolve("bom-import-single");
         Pom requested = resolution.getRequested();
         MavenResolutionResult mrr = wrap(resolution);
 
@@ -55,11 +55,11 @@ class EffectivePomMapperTest {
         assertThat(defined.getRequestedBom()).isNull();
     }
 
-    // a3 §6: every declared managed dependency (Defined and the BOM Imported) resolves by reference across fixtures.
+    // Every declared managed dependency (Defined and the BOM Imported) resolves by reference across fixtures.
     @Test
     void managedDependencyThreadingHolds() {
         for (String fixture : List.of("bom-import-single", "bom-import-multi", "parent-chain", "classifiers")) {
-            EngineResolution resolution = FixtureHarness.resolve(fixture);
+            FixtureResolution resolution = FixtureHarness.resolve(fixture);
             MavenResolutionResult mrr = wrap(resolution);
             for (ResolvedManagedDependency dm : mrr.getPom().getDependencyManagement()) {
                 assertThat(mrr.getResolvedManagedDependency(dm.getRequested()))
@@ -72,10 +72,10 @@ class EffectivePomMapperTest {
         }
     }
 
-    // a3 §2.1: depth-0 requestedDependencies thread the exact declaring Pom.dependencies instances.
+    // Depth-0 requestedDependencies thread the exact declaring Pom.dependencies instances.
     @Test
     void requestedDependenciesThreadDeclaringInstances() {
-        EngineResolution resolution = FixtureHarness.resolve("exclusions");
+        FixtureResolution resolution = FixtureHarness.resolve("exclusions");
         List<Dependency> declared = resolution.getRequested().getDependencies();
         List<Dependency> requestedDependencies = resolution.getPom().getRequestedDependencies();
         assertThat(declared).isNotEmpty();
@@ -85,10 +85,10 @@ class EffectivePomMapperTest {
         }
     }
 
-    // DESIGN §4.1: parser/ctx-injected properties are overlaid and stay visible via getProperties()/getValue().
+    // Parser/ctx-injected properties are overlaid and stay visible via getProperties()/getValue().
     @Test
     void injectedPropertiesAreVisible() {
-        EngineResolution resolution = FixtureHarness.resolve("parent-chain");
+        FixtureResolution resolution = FixtureHarness.resolve("parent-chain");
         String repoUri = resolution.getInjectedProperties().get("parity.repo.url");
         assertThat(resolution.getPom().getProperties()).containsEntry("parity.repo.url", repoUri);
         assertThat(resolution.getPom().getValue("${parity.repo.url}")).isEqualTo(repoUri);
@@ -96,16 +96,16 @@ class EffectivePomMapperTest {
         assertThat(resolution.getPom().getProperties()).containsEntry("leaf.version", "1.0");
     }
 
-    // DESIGN §4.1: raw-lineage properties are NOT interpolated (a chained placeholder stays literal; getValue resolves it).
+    // Raw-lineage properties are NOT interpolated (a chained placeholder stays literal; getValue resolves it).
     @Test
     void propertiesAreRawNotInterpolated() {
-        EngineResolution resolution = FixtureHarness.resolve("property-indirection");
+        FixtureResolution resolution = FixtureHarness.resolve("property-indirection");
         assertThat(resolution.getPom().getProperties()).containsEntry("dep.version", "${dep.version.actual}");
         assertThat(resolution.getPom().getProperties()).containsEntry("dep.version.actual", "2.0");
         assertThat(resolution.getPom().getValue("${dep.version}")).isEqualTo("2.0");
     }
 
-    // DESIGN §4.1: resolve()-style no-change identity — equal fields return the previous instance, a change returns fresh.
+    // resolve()-style no-change identity — equal fields return the previous instance, a change returns fresh.
     @Test
     void sameIfUnchangedIdentity() {
         ResolvedPom pom = FixtureHarness.resolve("bom-import-single").getPom();
@@ -116,7 +116,7 @@ class EffectivePomMapperTest {
         assertThat(EffectivePomMapper.sameIfUnchanged(pom, different)).isSameAs(different);
     }
 
-    private static MavenResolutionResult wrap(EngineResolution resolution) {
+    private static MavenResolutionResult wrap(FixtureResolution resolution) {
         return new MavenResolutionResult(UUID.randomUUID(), null, resolution.getPom(), emptyList(), null,
                 new LinkedHashMap<>(), null, resolution.getActiveProfiles(), resolution.getInjectedProperties());
     }

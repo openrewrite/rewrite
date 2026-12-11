@@ -29,7 +29,7 @@ import static org.openrewrite.maven.parity.synthetic.SyntheticHarness.rootPom;
 
 /**
  * A {@code RELEASE}/{@code LATEST} metaversion declared as a direct dependency's version resolves through
- * merged {@code maven-metadata.xml} before collection (the engine's {@code DependencyGraphCollector} seeds the concrete
+ * merged {@code maven-metadata.xml} before collection ({@code DependencyGraphCollector} seeds the concrete
  * version so the descriptor read no longer requests {@code artifact-LATEST.pom}). Pins {@code RELEASE} resolving to
  * {@code <release>} and {@code LATEST} to {@code <latest>}, hermetically.
  */

@@ -111,7 +111,7 @@ public final class FixtureHarness {
         return new Parsed(fixture, marker, errors, listener, ctx, new SnapshotNormalizer(fixtureDir));
     }
 
-    public static EngineResolution resolve(String fixture) {
+    public static FixtureResolution resolve(String fixture) {
         Path fixtureDir = fixturesRoot().resolve(fixture);
         Path repoDir = fixtureDir.resolve("repo");
         Path pomPath = fixtureDir.resolve("pom.xml");
@@ -136,21 +136,21 @@ public final class FixtureHarness {
             EffectiveSettings settings = new EffectiveSettings(emptyList(), activeProfiles, injected);
             ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), p -> null);
 
-            Path scratch = Files.createTempDirectory("rewrite-engine-");
-            try (RepositorySystemSessionFactory engine = new RepositorySystemSessionFactory();
-                 CloseableSession session = engine.newSession(scratch.resolve("lrm"), SessionConfig.forSender(sender()))) {
-                EffectiveModelBuilder service = new EffectiveModelBuilder(
-                        engine.getRepositorySystem(), session, repositories, null);
-                ModelBuildingOutcome outcome = service.build(xml, requested, settings, reactor, ctx);
+            Path scratch = Files.createTempDirectory("rewrite-maven-fixture-");
+            try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
+                 CloseableSession session = factory.newSession(scratch.resolve("lrm"), SessionConfig.forSender(sender()))) {
+                EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
+                        factory.getRepositorySystem(), session, repositories, null);
+                ModelBuildingOutcome outcome = modelBuilder.build(xml, requested, settings, reactor, ctx);
                 if (!outcome.isSuccess()) {
-                    throw new IllegalStateException("Engine failed to resolve fixture " + fixture, outcome.getFailure());
+                    throw new IllegalStateException("Failed to resolve fixture " + fixture, outcome.getFailure());
                 }
                 BomGavAttributor attributor = new BomGavAttributor(
-                        service, settings, reactor, ctx, MavenExecutionContextView.view(ctx).getPomCache());
+                        modelBuilder, settings, reactor, ctx, MavenExecutionContextView.view(ctx).getPomCache());
                 EffectivePomMapper mapper = new EffectivePomMapper(
                         MavenExecutionContextView.view(ctx).getPomCache(), attributor, reactor);
                 ResolvedPom pom = mapper.map(outcome, requested, activeProfiles, injected);
-                return new EngineResolution(fixture, fixtureDir, pom, requested, activeProfiles, injected, ctx);
+                return new FixtureResolution(fixture, fixtureDir, pom, requested, activeProfiles, injected, ctx);
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -158,7 +158,7 @@ public final class FixtureHarness {
     }
 
     /**
-     * The slice-B path: resolve the effective pom (B1 + B2 mappers) then run one verbose collect ({@link
+     * Resolve the effective pom ({@link EffectivePomMapper}) then run one verbose collect ({@link
      * DependencyGraphCollector}) and project it into per-scope {@link ResolvedDependency} lists ({@link
      * DependencyGraphMapper}). A direct-dependency failure is caught and its {@code partialResult} dependencies returned,
      * mirroring the complete-model contract the facade will surface.
@@ -187,20 +187,20 @@ public final class FixtureHarness {
             EffectiveSettings settings = new EffectiveSettings(emptyList(), activeProfiles, injected);
             ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), p -> null);
 
-            Path scratch = Files.createTempDirectory("rewrite-engine-graph-");
+            Path scratch = Files.createTempDirectory("rewrite-maven-fixture-graph-");
             ResolvedPom pom;
             Model effective;
-            try (RepositorySystemSessionFactory engine = new RepositorySystemSessionFactory();
-                 CloseableSession session = engine.newSession(scratch.resolve("lrm"), SessionConfig.forSender(sender()))) {
-                EffectiveModelBuilder service = new EffectiveModelBuilder(
-                        engine.getRepositorySystem(), session, repositories, null);
-                ModelBuildingOutcome outcome = service.build(xml, requested, settings, reactor, ctx);
+            try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
+                 CloseableSession session = factory.newSession(scratch.resolve("lrm"), SessionConfig.forSender(sender()))) {
+                EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
+                        factory.getRepositorySystem(), session, repositories, null);
+                ModelBuildingOutcome outcome = modelBuilder.build(xml, requested, settings, reactor, ctx);
                 if (!outcome.isSuccess()) {
-                    throw new IllegalStateException("Engine failed to resolve fixture " + fixture, outcome.getFailure());
+                    throw new IllegalStateException("Failed to resolve fixture " + fixture, outcome.getFailure());
                 }
                 effective = requireNonNull(outcome.getResult()).getEffectiveModel();
                 BomGavAttributor attributor = new BomGavAttributor(
-                        service, settings, reactor, ctx, MavenExecutionContextView.view(ctx).getPomCache());
+                        modelBuilder, settings, reactor, ctx, MavenExecutionContextView.view(ctx).getPomCache());
                 EffectivePomMapper mapper = new EffectivePomMapper(
                         MavenExecutionContextView.view(ctx).getPomCache(), attributor, reactor);
                 pom = mapper.map(outcome, requested, activeProfiles, injected);
@@ -276,7 +276,7 @@ public final class FixtureHarness {
     }
 
     @Value
-    public static class EngineResolution {
+    public static class FixtureResolution {
         String fixture;
         Path fixtureDir;
         ResolvedPom pom;

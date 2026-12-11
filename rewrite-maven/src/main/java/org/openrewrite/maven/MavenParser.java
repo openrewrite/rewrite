@@ -91,7 +91,7 @@ public class MavenParser implements Parser {
 
                     projectPoms.put(xml, pom);
                     projectPomsByPath.put(pomPath, pom);
-                    // XML-first: the engine reads this pom from its printed document bytes (DESIGN §0).
+                    // Resolution reads this pom from its printed document bytes.
                     PomXmlRegistry.put(ctx, pom, xml.printAll().getBytes(StandardCharsets.UTF_8));
                 } else {
                     parsed.add(sourceFile);

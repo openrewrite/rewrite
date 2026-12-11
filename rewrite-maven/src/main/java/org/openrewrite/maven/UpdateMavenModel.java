@@ -170,8 +170,8 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         if (sourcePath != null) {
             projectPoms.put(sourcePath, requested);
         }
-        // XML-first re-resolution: feed the engine the mutated document's current bytes and bump the reactor epoch
-        // so any GAV-keyed engine cache re-reads them (DESIGN §5.5). Inert unless the maven/shadow engine is active.
+        // Re-resolution reads the mutated document's current bytes; bumping the reactor epoch makes every GAV-keyed
+        // model cache re-read them.
         PomXmlRegistry.put(ctx, requested, document.printAll().getBytes(StandardCharsets.UTF_8));
         PomXmlRegistry.setInjectedProperties(ctx, resolutionResult.getUserProperties());
         PomXmlRegistry.bumpEpoch(ctx);

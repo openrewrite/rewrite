@@ -41,7 +41,7 @@ import org.openrewrite.maven.tree.*;
 import java.util.*;
 
 /**
- * Projects real Maven's model-building output into the frozen {@link ResolvedPom} (DESIGN §4.1). This is the
+ * Projects real Maven's model-building output into the frozen {@link ResolvedPom}. This is the
  * identity-contract-critical layer: {@code requestedDependencies} thread the exact {@link org.openrewrite.maven.tree.Dependency}
  * instances of the declaring {@link Pom}s, and every {@link ResolvedManagedDependency#getRequested() requested}/{@link
  * ResolvedManagedDependency#getRequestedBom() requestedBom} is the same {@link ManagedDependency} instance found in a
@@ -83,7 +83,7 @@ public class EffectivePomMapper {
         // Real contributing models (the inheritance lineage + imported BOMs); the super-POM contributes an empty model
         // id and is excluded, so its injected pluginManagement/repositories/pluginRepositories never surface — rewrite
         // only carries declared/inherited entries. Derived from the lineage (not servedBy) so it holds on a warm cache,
-        // where a served-from-bytes parent is absent from servedBy (shadow mode warms the cache before the engine runs).
+        // where a parent served from cached bytes is absent from servedBy.
         Set<String> knownModelIds = knownModelIds(lineageIdBySourceId, servedBy);
 
         Map<String, String> properties = mergeProperties(result, lineage, rootModelId, requested, servedBy, injectedProperties);
@@ -115,9 +115,8 @@ public class EffectivePomMapper {
         return withInterpolatedGav(resolved);
     }
 
-    // Legacy interpolates the requested gav's coordinates once properties are merged (ResolvedPom.Resolver ~L448); the
-    // projected gav is rewrite output shape, so mirror it via the same getValue path — same properties, same result
-    // (CI-friendly ${revision}, ${project.version}, g/a-as-property).
+    // Interpolate the requested gav's coordinates through getValue once properties are merged (CI-friendly ${revision},
+    // ${project.version}, g/a-as-property), the gav shape rewrite-maven has always produced.
     private static ResolvedPom withInterpolatedGav(ResolvedPom resolved) {
         ResolvedGroupArtifactVersion gav = resolved.getGav();
         ResolvedGroupArtifactVersion interpolated = gav
@@ -137,7 +136,7 @@ public class EffectivePomMapper {
         Map<String, String> merged = new LinkedHashMap<>();
         for (String id : lineage) {
             // The RawPom-parsed pom for this model carries rewrite's XML-syntax-sensitive empty representation, which
-            // Maven's model collapses (see putAllIfAbsent); consult it so a re-resolution matches legacy's merge.
+            // Maven's model collapses (see putAllIfAbsent); consult it so the merge keeps rewrite's representation.
             Pom declaring = declaringPom(id, rootModelId, requested, servedBy);
             for (Profile profile : result.getActivePomProfiles(id)) {
                 putAllIfAbsent(merged, profile.getProperties(), declaring);
@@ -147,8 +146,8 @@ public class EffectivePomMapper {
                 putAllIfAbsent(merged, raw.getProperties(), declaring);
             }
         }
-        // Parser/config-injected properties (MavenParser.builder().property(...)) override POM-declared values: legacy
-        // bakes them into every PROJECT pom at parse time (MavenParser ~L83 putAll), so they win the raw-lineage merge.
+        // Parser/config-injected properties (MavenParser.builder().property(...)) override POM-declared values:
+        // MavenParser bakes them into every PROJECT pom at parse time, so they win the raw-lineage merge.
         // A downloaded pom resolved standalone (e.g. a parent probed by ChangeParentPom) never had them baked, so only
         // overlay a key the requested pom actually carries with that value — never leak them into a foreign pom.
         for (Map.Entry<String, String> entry : injected.entrySet()) {
@@ -185,9 +184,10 @@ public class EffectivePomMapper {
         }
         BomGavAttributor.Attribution attribution = bomGavAttributor.attribute(requested, servedBy, mergedProperties);
         List<ResolvedManagedDependency> managed = new ArrayList<>(dm.getDependencies().size());
-        // Maven keeps every raw dependencyManagement entry (its ModelNormalizer dedups only <dependencies>); legacy's
-        // effective DM is keyed on g:a:classifier:type first-wins (a4 #5402). Match that output shape so duplicate
-        // type/classifier variants collapse identically and getManagedDependency's g:a:classifier:type lookup is exact.
+        // Maven keeps every raw dependencyManagement entry (its ModelNormalizer dedups only <dependencies>), but
+        // rewrite-maven has always keyed effective DM on g:a:classifier:type first-wins. Keep that output shape so
+        // duplicate type/classifier variants collapse identically and getManagedDependency's g:a:classifier:type lookup
+        // is exact.
         Set<GroupArtifactClassifierType> seenManaged = new HashSet<>();
         for (Dependency e : dm.getDependencies()) {
             if (!seenManaged.add(BomGavAttributor.key(e.getGroupId(), e.getArtifactId(), e.getClassifier(), e.getType()))) {
@@ -292,9 +292,10 @@ public class EffectivePomMapper {
         return requestedDependencies;
     }
 
-    // Mirrors ResolvedPom.mergeRequestedDependencies: the first non-empty contribution is copied whole (so a pom's own
-    // duplicate g:a declarations are BOTH retained — legacy resolves last-declaration-wins and threads the resolved dep
-    // to the last instance); every later (ancestor/profile) contribution adds only a g:a not already present (child-wins).
+    // Merges requested dependencies the way rewrite-maven always has: the first non-empty contribution is copied whole
+    // (so a pom's own duplicate g:a declarations are BOTH retained — resolution is last-declaration-wins and threads
+    // the resolved dep to the last instance); every later (ancestor/profile) contribution adds only a g:a not already
+    // present (child-wins).
     private static void mergeRequested(List<org.openrewrite.maven.tree.Dependency> target,
                                        List<org.openrewrite.maven.tree.Dependency> incoming) {
         if (incoming.isEmpty()) {

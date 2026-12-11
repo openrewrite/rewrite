@@ -24,7 +24,7 @@ import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 import java.util.Map;
 
 /**
- * What {@link EffectiveModelBuilder#build} hands B2: either the {@link ModelBuildingResult} (effective model + raw
+ * What {@link EffectiveModelBuilder#build} returns: either the {@link ModelBuildingResult} (effective model + raw
  * lineage via {@code getModelIds}/{@code getRawModel} + {@code getActivePomProfiles}) or the mapped failure — a
  * {@link org.openrewrite.maven.MavenDownloadingException} for an unresolvable parent/BOM, a
  * {@link org.openrewrite.maven.internal.MavenParsingException} for a Maven-fatal validation problem (cycles,

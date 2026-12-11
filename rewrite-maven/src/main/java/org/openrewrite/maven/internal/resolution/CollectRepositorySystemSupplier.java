@@ -20,14 +20,15 @@ import org.eclipse.aether.impl.MetadataResolver;
 import org.eclipse.aether.impl.VersionResolver;
 
 /**
- * The collect-side {@code RepositorySystem}: {@link HttpSenderRepositorySystemSupplier} (which owns the transport-monopoly
- * and RRF-off overrides — the {@link org.openrewrite.maven.internal.resolution.HttpSenderTransporterFactory} is the sole http/https
- * transport and the {@code prefixes.txt}/groupId filter sources stay off) with three collect-specific components wired
- * in through its {@code protected create*()} hooks: {@link PomArtifactDescriptorReader} (poms read via Phase 2's model
- * building), {@link PinnedVersionResolver} (pinned snapshots win transitively), and {@link RegionMetadataResolver}
- * (metadata reads/writes route through {@code MavenPomCache}'s metadata region). This is a distinct system from
- * {@code RepositorySystemSessionFactory}'s because the collector needs the descriptor reader wired in; extending the shared supplier keeps
- * the transport/filter override set identical to the model-side system by construction.
+ * The collect-side {@code RepositorySystem}: {@link HttpSenderRepositorySystemSupplier} (which owns the
+ * transport-monopoly and RRF-off overrides — the
+ * {@link org.openrewrite.maven.internal.resolution.HttpSenderTransporterFactory} is the sole http/https transport and
+ * the {@code prefixes.txt}/groupId filter sources stay off) with three collect-specific components wired in through its
+ * {@code protected create*()} hooks: {@link PomArtifactDescriptorReader} (poms read via {@link EffectiveModelBuilder}),
+ * {@link PinnedVersionResolver} (pinned snapshots win transitively), and {@link RegionMetadataResolver} (metadata
+ * reads/writes route through {@code MavenPomCache}'s metadata region). This is a distinct system from
+ * {@code RepositorySystemSessionFactory}'s because the collector needs the descriptor reader wired in; extending the
+ * shared supplier keeps the transport/filter override set identical to the model-side system by construction.
  */
 class CollectRepositorySystemSupplier extends HttpSenderRepositorySystemSupplier {
 

@@ -44,7 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Unit probes on {@link DependencyGraphMapper} output: the instance-identity contracts (§4.2 / a3 §2), per-scope
+ * Unit probes on {@link DependencyGraphMapper} output: the instance-identity contracts, per-scope
  * membership, and the partial-failure aggregation shape.
  */
 class DependencyGraphMapperTest {
@@ -148,10 +148,10 @@ class DependencyGraphMapperTest {
         EffectiveSettings settings = new EffectiveSettings(emptyList(), emptyList(), emptyMap());
         ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), (Function<Path, byte[]>) p -> null);
 
-        try (RepositorySystemSessionFactory engine = new RepositorySystemSessionFactory();
-             CloseableSession session = engine.newSession(tmp.resolve("lrm"), SessionConfig.forSender(sender()))) {
+        try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
+             CloseableSession session = factory.newSession(tmp.resolve("lrm"), SessionConfig.forSender(sender()))) {
             EffectiveModelBuilder effectivePom = new EffectiveModelBuilder(
-                    engine.getRepositorySystem(), session, repositories, null);
+                    factory.getRepositorySystem(), session, repositories, null);
             ModelBuildingOutcome outcome = effectivePom.build(
                     rootXml.getBytes(StandardCharsets.UTF_8), requested, settings, reactor, ctx);
             assertTrue(outcome.isSuccess(), () -> "root model build failed: " + outcome.getFailure());

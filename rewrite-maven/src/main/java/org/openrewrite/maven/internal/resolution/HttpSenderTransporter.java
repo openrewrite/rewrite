@@ -57,7 +57,7 @@ class HttpSenderTransporter extends AbstractTransporter {
     private final HttpSender httpSender;
     private final URI baseUri;
 
-    // Legacy MavenPomDownloader.normalizeRepository prefers https for an http:// repository URL. Here the upgrade is
+    // MavenPomDownloader.normalizeRepository prefers https for an http:// repository URL. Here the upgrade is
     // learned on demand: an http request failing at the connection level (e.g. a TLS-only endpoint answering plaintext
     // with garbage) is retried once over https, and a TLS answer sticks for the rest of this transport's life.
     private volatile boolean httpsUpgraded;
@@ -136,7 +136,7 @@ class HttpSenderTransporter extends AbstractTransporter {
 
     @Override
     protected void implPut(PutTask task) {
-        // The engine never deploys; uploads route through rewrite's own machinery, not this transport.
+        // Resolution never deploys; uploads route through rewrite's own machinery, not this transport.
         throw new UnsupportedOperationException("HttpSenderTransporter does not support PUT (deploy)");
     }
 

@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The transport-monopoly and RRF-off overrides are owned by exactly one class ({@link HttpSenderRepositorySystemSupplier}):
  * the collect-side supplier subclasses it rather than re-declaring them, so both {@code RepositorySystem}s expose the
  * identical override set (only {@code file} + {@code HttpSender} http/https transports, no Apache transport; no remote
- * repository filter sources). Proves the phase3-results-a deviation #2 duplication is gone.
+ * repository filter sources).
  */
 class SupplierOverrideParityTest {
 
@@ -42,7 +42,7 @@ class SupplierOverrideParityTest {
     }
 
     @Test
-    void collectSupplierInheritsTheEngineOverrideOwner() {
+    void collectSupplierInheritsTheOverrideOwner() {
         assertThat(HttpSenderRepositorySystemSupplier.class)
                 .as("the collect supplier must inherit the single override owner, not re-declare the overrides")
                 .isAssignableFrom(CollectRepositorySystemSupplier.class);

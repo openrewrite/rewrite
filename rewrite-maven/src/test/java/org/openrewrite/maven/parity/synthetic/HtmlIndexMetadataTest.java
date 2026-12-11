@@ -27,7 +27,7 @@ import static org.openrewrite.maven.parity.synthetic.SyntheticHarness.rootPom;
 
 /**
  * Metadata derivation from a Nexus/Artifactory-style HTML index when {@code maven-metadata.xml}
- * 404s (a2 §1.3, a4 catalog #66). This AUGMENTS Maven — real Maven has no equivalent, and the
+ * 404s. This AUGMENTS Maven — real Maven has no equivalent, and the
  * behavior is deliberately kept: it only produces an answer where Maven produces an error.
  * Derivation happens at the metadata-not-found seam ({@code RegionMetadataResolver}).
  */
@@ -84,7 +84,7 @@ class HtmlIndexMetadataTest {
      * A non-404 client error on the index scrape disables derivation on that repository for the
      * rest of the run: the second artifact's index is never requested. Two sequential resolutions
      * share one session, so the disable's run-scoped persistence is what keeps idx2 unscraped
-     * (a single resolution would race the two ranges through the engine's parallel collect).
+     * (a single resolution would race the two ranges through the parallel collect).
      */
     @Test
     void accessDeniedDisablesDerivationForTheRestOfTheRun() {

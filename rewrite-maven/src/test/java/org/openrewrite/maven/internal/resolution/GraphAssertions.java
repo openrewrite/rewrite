@@ -28,7 +28,7 @@ import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** Shared collect + graph-assertion helpers for the engine tests. */
+/** Shared collect + graph-assertion helpers for the resolution tests. */
 final class GraphAssertions {
 
     private GraphAssertions() {

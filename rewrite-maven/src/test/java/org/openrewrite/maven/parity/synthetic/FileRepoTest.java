@@ -32,9 +32,9 @@ import static org.openrewrite.maven.parity.synthetic.SyntheticHarness.dependenci
 import static org.openrewrite.maven.parity.synthetic.SyntheticHarness.rootPom;
 
 /**
- * {@code file://} repository semantics beyond slice A's fixtures: {@code maven-metadata.xml}
+ * {@code file://} repository semantics beyond the fixture tests: {@code maven-metadata.xml}
  * is the metadata source, a jar-packaging pom without a (non-empty) sibling jar is unusable, and
- * a pom-less jar stays in the graph (a2 §1.2, a4 catalog #63/#64).
+ * a pom-less jar stays in the graph.
  */
 class FileRepoTest {
     private static final String G = "org.parity.synthetic";
@@ -101,7 +101,7 @@ class FileRepoTest {
           .isEqualTo("2.0");
     }
 
-    /** Slice A tripped over this while building fixtures; pinned explicitly here (a4 #64). */
+    /** Easy to trip over while building fixtures, so pinned explicitly here. */
     @Test
     void jarPackagingPomWithoutSiblingJarIsUnusable() throws IOException {
         artifact("repo1", "x", "1.0", pomXml(G, "x", "1.0"), null);

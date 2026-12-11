@@ -35,14 +35,15 @@ import org.openrewrite.maven.tree.*;
 import java.util.*;
 
 /**
- * Pure translation (no I/O) of {@link MavenExecutionContextView} + its {@link MavenSettings} into the inputs the engine
- * needs: the ordered request-repository list, the session-level {@link MirrorSelector}/{@link AuthenticationSelector}
- * for descriptor-discovered repositories, per-server transport config properties, and {@link EffectiveSettings}.
+ * Pure translation (no I/O) of {@link MavenExecutionContextView} + its {@link MavenSettings} into the inputs Maven
+ * Resolver and the model builder need: the ordered request-repository list, the session-level
+ * {@link MirrorSelector}/{@link AuthenticationSelector} for descriptor-discovered repositories, per-server transport
+ * config properties, and {@link EffectiveSettings}.
  * <p>
  * Ordering and the settings-presence seam trap mirror {@code MavenPomDownloader.distinctNormalizedRepositories} /
  * {@code MavenExecutionContextView.getRepositories} exactly. Mirrors are applied on both the request list (a) and the
  * session {@link #mirrorSelector()} (b) through the same {@link MavenRepositoryMirror} semantics, so both paths agree.
- * There is deliberately no {@code ProxySelector}: settings {@code <proxies>} stay the sender's concern (DESIGN §0).
+ * There is deliberately no {@code ProxySelector}: settings {@code <proxies>} stay the sender's concern.
  */
 public class ResolverSettings {
 
@@ -193,8 +194,8 @@ public class ResolverSettings {
     }
 
     /**
-     * (d) The {@link EffectiveSettings} for slice B's {@code ModelBuildingRequest}: settings profiles as Maven model
-     * profiles (Maven owns their activation), explicitly-active profile ids, and the given user properties.
+     * (d) The {@link EffectiveSettings} for the model builder's {@code ModelBuildingRequest}: settings profiles as
+     * Maven model profiles (Maven owns their activation), explicitly-active profile ids, and the given user properties.
      */
     public EffectiveSettings effectiveSettings(Map<String, String> userProperties) {
         List<Profile> externalProfiles = new ArrayList<>();

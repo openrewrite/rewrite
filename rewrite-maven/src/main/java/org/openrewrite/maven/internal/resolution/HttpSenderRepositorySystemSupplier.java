@@ -31,8 +31,7 @@ import java.util.Map;
  *       {@link HttpSenderTransporterFactory} as the <em>only</em> http/https transport (plus file).</li>
  *   <li>{@link #createRemoteRepositoryFilterSources()} returns nothing: the bare mvn3 supplier enables GroupId and
  *       Prefixes filter sources ({@code DEFAULT_ENABLED=true}) that fetch {@code .meta/prefixes.txt} out of band and
- *       even reach live Central — non-hermetic and a parity divergence (Maven 3.9's resolver does not). Disabling
- *       them is spike-proven necessary (SPIKE-RESULTS discrepancy #1, DESIGN §5.3).</li>
+ *       even reach live Central, which is non-hermetic and something Maven 3.9's resolver does not do.</li>
  * </ul>
  * <p>
  * This is the single owner of the transport-monopoly and RRF-off overrides: the collect-side supplier in rewrite-maven

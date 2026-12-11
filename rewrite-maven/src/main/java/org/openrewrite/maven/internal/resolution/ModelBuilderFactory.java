@@ -27,7 +27,7 @@ import org.apache.maven.model.validation.ModelValidator;
 
 /**
  * Stock Maven 3.9 {@link DefaultModelBuilderFactory} except for a no-op {@link PluginManagementInjector}: rewrite's
- * output contract keeps {@code <pluginManagement>} separate from the effective {@code <plugins>} list (DESIGN §4.1), so
+ * output contract keeps {@code <pluginManagement>} separate from the effective {@code <plugins>} list, so
  * management must not be folded into plugins. Every other pipeline component is wired by the stock factory via plain
  * {@code new} (no DI container).
  */
@@ -64,7 +64,7 @@ public class ModelBuilderFactory extends DefaultModelBuilderFactory {
 
     @Override
     protected PluginManagementInjector newPluginManagementInjector() {
-        // Leave build/pluginManagement and build/plugins as authored; DependencyGraphMapper (B2) reads them separately.
+        // Leave build/pluginManagement and build/plugins as authored; EffectivePomMapper reads them separately.
         return (model, request, problems) -> {
         };
     }

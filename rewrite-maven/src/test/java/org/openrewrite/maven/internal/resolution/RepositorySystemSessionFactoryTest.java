@@ -26,7 +26,7 @@ import java.time.Duration;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * The engine bootstraps a working RepositorySystem via plain {@code new} through the shaded stack, collects a graph,
+ * The factory bootstraps a working RepositorySystem via plain {@code new}, collects a graph,
  * and guarantees every byte flows through the injected {@link org.openrewrite.ipc.http.HttpSender} (no bypass), with
  * per-session sender isolation.
  */
@@ -38,12 +38,12 @@ class RepositorySystemSessionFactoryTest {
 
     @Test
     void bootstrapAndCollectLinearGraph(@TempDir Path scratch) throws Exception {
-        try (RepositorySystemSessionFactory engine = new RepositorySystemSessionFactory();
+        try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
              TinyMavenRepo repo = new TinyMavenRepo()) {
             RecordingHttpSender sender = new RecordingHttpSender(sender());
-            try (CloseableSession session = engine.newSession(scratch, SessionConfig.forSender(sender))) {
+            try (CloseableSession session = factory.newSession(scratch, SessionConfig.forSender(sender))) {
                 GraphAssertions.assertLinearGraph(
-                        GraphAssertions.collect(engine.getRepositorySystem(), session, repo.remoteRepository(), "com.example:app:1"));
+                        GraphAssertions.collect(factory.getRepositorySystem(), session, repo.remoteRepository(), "com.example:app:1"));
             }
             // Collection reads POMs only, never JARs — exactly app, lib-a, lib-b.
             assertEquals(3, sender.countPomGets(), "POM GETs: " + sender.requests());
@@ -54,22 +54,22 @@ class RepositorySystemSessionFactoryTest {
 
     @Test
     void everyByteThroughTheSender_noBypass(@TempDir Path scratchA, @TempDir Path scratchB) throws Exception {
-        // One engine (one bootstrap), two sessions, two distinct senders. The sender is resolved per session from
+        // One factory (one bootstrap), two sessions, two distinct senders. The sender is resolved per session from
         // config, never baked in at bootstrap — so B's traffic must never touch A's recorder.
-        try (RepositorySystemSessionFactory engine = new RepositorySystemSessionFactory();
+        try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
              TinyMavenRepo repo = new TinyMavenRepo()) {
             RecordingHttpSender senderA = new RecordingHttpSender(sender());
             RecordingHttpSender senderB = new RecordingHttpSender(sender());
 
-            try (CloseableSession sessionA = engine.newSession(scratchA, SessionConfig.forSender(senderA))) {
-                GraphAssertions.collect(engine.getRepositorySystem(), sessionA, repo.remoteRepository(), "com.example:app:1");
+            try (CloseableSession sessionA = factory.newSession(scratchA, SessionConfig.forSender(senderA))) {
+                GraphAssertions.collect(factory.getRepositorySystem(), sessionA, repo.remoteRepository(), "com.example:app:1");
             }
             // Cold run through A's sender: all three POMs.
             assertEquals(3, senderA.countPomGets(), "session A (cold): " + senderA.requests());
             long senderACountAfterA = senderA.count();
 
-            try (CloseableSession sessionB = engine.newSession(scratchB, SessionConfig.forSender(senderB))) {
-                GraphAssertions.collect(engine.getRepositorySystem(), sessionB, repo.remoteRepository(), "com.example:app:1");
+            try (CloseableSession sessionB = factory.newSession(scratchB, SessionConfig.forSender(senderB))) {
+                GraphAssertions.collect(factory.getRepositorySystem(), sessionB, repo.remoteRepository(), "com.example:app:1");
             }
 
             // Per-session isolation: session B routed entirely through its own sender and never A's.
@@ -87,17 +87,17 @@ class RepositorySystemSessionFactoryTest {
     @Test
     void sharedRepositoryCacheServesSecondSessionWithFewerFetches(@TempDir Path scratchA, @TempDir Path scratchB)
             throws Exception {
-        // The engine holds one RepositoryCache across sessions: a warm session re-fetches strictly fewer POMs than a
+        // The factory holds one RepositoryCache across sessions: a warm session re-fetches strictly fewer POMs than a
         // cold one, even against a different (empty) scratch local repository.
-        try (RepositorySystemSessionFactory engine = new RepositorySystemSessionFactory();
+        try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
              TinyMavenRepo repo = new TinyMavenRepo()) {
             RecordingHttpSender cold = new RecordingHttpSender(sender());
-            try (CloseableSession a = engine.newSession(scratchA, SessionConfig.forSender(cold))) {
-                GraphAssertions.collect(engine.getRepositorySystem(), a, repo.remoteRepository(), "com.example:app:1");
+            try (CloseableSession a = factory.newSession(scratchA, SessionConfig.forSender(cold))) {
+                GraphAssertions.collect(factory.getRepositorySystem(), a, repo.remoteRepository(), "com.example:app:1");
             }
             RecordingHttpSender warm = new RecordingHttpSender(sender());
-            try (CloseableSession b = engine.newSession(scratchB, SessionConfig.forSender(warm))) {
-                GraphAssertions.collect(engine.getRepositorySystem(), b, repo.remoteRepository(), "com.example:app:1");
+            try (CloseableSession b = factory.newSession(scratchB, SessionConfig.forSender(warm))) {
+                GraphAssertions.collect(factory.getRepositorySystem(), b, repo.remoteRepository(), "com.example:app:1");
             }
             assertEquals(3, cold.countPomGets());
             assertTrue(warm.countPomGets() < cold.countPomGets(),
@@ -106,7 +106,7 @@ class RepositorySystemSessionFactoryTest {
     }
 
     /**
-     * FD-leak pin (Phase 4 slice D). The resolver's default named-lock factory is file-based: it holds a FileChannel on
+     * FD-leak pin. The resolver's default named-lock factory is file-based: it holds a FileChannel on
      * a {@code .locks/*.lock} file per artifact for the duration of the concurrent collect, which a BOM-heavy reactor
      * accumulates to the OS file-descriptor cap (locks are only released on session close — the fresh-ctx parses that
      * exhausted the cap never closed theirs). The session template pins the in-JVM {@code rwlock-local} factory, which
@@ -115,8 +115,8 @@ class RepositorySystemSessionFactoryTest {
      */
     @Test
     void sessionUsesInJvmNamedLocks(@TempDir Path scratch) {
-        try (RepositorySystemSessionFactory engine = new RepositorySystemSessionFactory();
-             CloseableSession session = engine.newSession(scratch, SessionConfig.forSender(new RecordingHttpSender(sender())))) {
+        try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
+             CloseableSession session = factory.newSession(scratch, SessionConfig.forSender(new RecordingHttpSender(sender())))) {
             assertEquals("rwlock-local", session.getConfigProperties().get("aether.syncContext.named.factory"),
                     "session must select the file-free in-JVM named-lock factory (file locks leak FDs on BOM-heavy reactors)");
         }

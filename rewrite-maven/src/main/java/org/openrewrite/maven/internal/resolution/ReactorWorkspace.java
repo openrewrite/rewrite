@@ -55,8 +55,8 @@ import java.util.function.Function;
  * so a {@code .m2}-relative parent is never mistaken for a reactor member (only in-reactor poms are ever matched).
  * <p>
  * A monotonic {@link #epoch()} keys workspace identity ({@link #getRepository()}); {@link #bumpEpoch()} is called on
- * {@code UpdateMavenModel} marker replacement so the engine's GAV-keyed caches invalidate and stale printed models are
- * never served. Slice B wires the epoch into those cache keys; this only exposes it.
+ * {@code UpdateMavenModel} marker replacement so GAV-keyed caches that include the epoch in their keys invalidate and
+ * stale printed models are never served.
  */
 public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelResolver {
 
@@ -65,7 +65,7 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
     private final Map<GroupArtifactVersion, Pom> projectPomsByGav;
 
     /** Printed-XML bytes for a project pom path; {@code null} for synthetic {@code Pom.builder()} graphs — the seam
-     *  slice B's {@code PomToModelConverter} fills. */
+     *  {@code PomToModelConverter} fills. */
     private final Function<Path, byte @Nullable []> pomXmlSource;
 
     private final ModelReader modelReader = new DefaultModelReader();
@@ -80,7 +80,7 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
     /**
      * @param initialEpoch seeds {@link #epoch()} so a fresh workspace built after a re-resolution (a new
      *                     {@link org.openrewrite.maven.internal.PomXmlRegistry} generation) keeps a monotonic,
-     *                     ctx-wide epoch — engine caches keyed on it never serve a model from a prior generation.
+     *                     ctx-wide epoch — caches keyed on it never serve a model from a prior generation.
      */
     public ReactorWorkspace(Map<Path, Pom> projectPoms, Function<Path, byte @Nullable []> pomXmlSource, int initialEpoch) {
         this.projectPoms = projectPoms;
@@ -96,7 +96,7 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
     @Override
     public WorkspaceRepository getRepository() {
         // The key carries the epoch, so aether treats a post-bumpEpoch workspace as a distinct one and never serves a
-        // stale printed model from its own cache. Slice B additionally keys the engine's model/descriptor caches on epoch().
+        // stale printed model from its own cache. Other caches key on epoch() the same way.
         return new WorkspaceRepository("default", "reactor-" + epoch);
     }
 
@@ -172,7 +172,7 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
     @Override
     public @Nullable Model resolveEffectiveModel(String groupId, String artifactId, String versionId) {
         // The workspace serves raw models only; effective models are the model builder's job. Returning null defers
-        // reactor-BOM effective resolution to slice B rather than fabricating a half-built model here.
+        // reactor-BOM effective resolution to the model builder rather than fabricating a half-built model here.
         return null;
     }
 

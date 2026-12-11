@@ -129,7 +129,7 @@ class ReactorWorkspaceTest {
 
     @Test
     void syntheticPomWithoutXmlBytesResolvesThroughConverter() {
-        // The seam slice B's PomToModelConverter fills: a project pom with no printed XML is converted from the Pom.
+        // The seam PomToModelConverter fills: a project pom with no printed XML is converted from the Pom.
         Path path = Paths.get("pom.xml");
         Pom app = pom("pom.xml", "com.example", "app", "1.0", emptyMap(), null);
         ReactorWorkspace workspace = new ReactorWorkspace(singletonMap(path, app), p -> null);

@@ -19,7 +19,7 @@ import java.time.Duration;
 
 /**
  * Accounting hook invoked with the wall-clock time spent on each network exchange. The host binds this to
- * {@code MavenExecutionContextView.recordResolutionTime}; the engine stays decoupled from rewrite-maven.
+ * {@code MavenExecutionContextView.recordResolutionTime}.
  */
 @FunctionalInterface
 public interface ResolutionTimeRecorder {

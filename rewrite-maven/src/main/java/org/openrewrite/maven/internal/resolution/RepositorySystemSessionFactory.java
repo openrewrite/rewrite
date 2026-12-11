@@ -34,9 +34,10 @@ import java.nio.file.Path;
 /**
  * Bootstrap facade: the only class that knows Maven Resolver is underneath. Owns a single plain-{@code new}
  * {@link RepositorySystem} (no DI container) and a shared {@link RepositoryCache}, and hands out sessions whose
- * template mirrors Maven 3.9's {@code DefaultRepositorySystemSessionFactory} — the parity reference for every knob.
+ * template mirrors Maven 3.9's {@code DefaultRepositorySystemSessionFactory} knob for knob.
  * <p>
- * One engine per resolution run, cached on the {@code ExecutionContext} by the host; one session per collect.
+ * One factory per resolution run, cached on the {@code ExecutionContext} by {@link DefaultMavenResolution}; one session
+ * per collect.
  */
 public class RepositorySystemSessionFactory implements Closeable {
 
@@ -50,7 +51,7 @@ public class RepositorySystemSessionFactory implements Closeable {
     static final String NAMED_LOCK_FACTORY_KEY = "aether.syncContext.named.factory";
     static final String NAMED_LOCK_FACTORY_LOCAL = "rwlock-local";
 
-    // Shared across every session this engine serves (descriptor/model results), like the factory's request cache.
+    // Shared across every session this factory serves (descriptor/model results), like the factory's request cache.
     private final RepositoryCache repositoryCache = new DefaultRepositoryCache();
 
     public RepositorySystemSessionFactory(ResolutionOptions options) {
@@ -68,7 +69,7 @@ public class RepositorySystemSessionFactory implements Closeable {
      * are inherited unchanged from {@link SessionBuilderSupplier}, which itself reproduces
      * {@code MavenRepositorySystemUtils.newSession()}.
      *
-     * @param localRepositoryScratch a private per-run directory; the engine never writes to {@code ~/.m2}
+     * @param localRepositoryScratch a private per-run directory; resolution never writes to {@code ~/.m2}
      * @param config                 the per-session sender, dead-endpoint set, and accounting hook
      */
     public CloseableSession newSession(Path localRepositoryScratch, SessionConfig config) {
@@ -77,19 +78,19 @@ public class RepositorySystemSessionFactory implements Closeable {
                 .setCache(repositoryCache)
                 // factory L163: ConfigurationProperties.USER_AGENT.
                 .setConfigProperty(ConfigurationProperties.USER_AGENT, userAgent())
-                // DESIGN §0/§5.3: private per-run scratch LRM; never ~/.m2.
+                // Private per-run scratch LRM; never ~/.m2.
                 .withLocalRepositoryBaseDirectories(localRepositoryScratch)
-                // factory L173 (value per DESIGN §5.3): rewrite never validated checksums; enabling later is announced.
+                // factory L173, set to IGNORE: rewrite has never validated checksums.
                 .setChecksumPolicy(RepositoryPolicy.CHECKSUM_POLICY_IGNORE)
                 // factory L179: neither -nsu nor -U set → null, defer to each repository's own policy.
                 .setUpdatePolicy(null)
                 // factory L182-190 with default request flags (cacheNotFound=false, cacheTransferError=false):
                 // artifact policy CACHE_DISABLED(0), metadata policy CACHE_NOT_FOUND. rewrite's negative caching is
-                // owned by MavenPomCache (a later slice), not aether's error policy.
+                // owned by MavenPomCache, not aether's error policy.
                 .setResolutionErrorPolicy(
                         new SimpleResolutionErrorPolicy(0, ResolutionErrorPolicy.CACHE_NOT_FOUND))
                 // factory L353 (default isIgnoreTransitiveRepositories()=false): descriptor-declared repositories are
-                // aggregated into child requests (DESIGN §4.2 alignment).
+                // aggregated into child requests.
                 .setIgnoreArtifactDescriptorRepositories(false)
                 // newSession() L124: tolerate missing/invalid transitive descriptors, matching mvn dependency:tree.
                 .setArtifactDescriptorPolicy(new SimpleArtifactDescriptorPolicy(true, true))
@@ -107,7 +108,7 @@ public class RepositorySystemSessionFactory implements Closeable {
     }
 
     private static String userAgent() {
-        return "OpenRewrite-Maven-Engine (Java " + System.getProperty("java.version") + "; " +
+        return "OpenRewrite-Maven (Java " + System.getProperty("java.version") + "; " +
                 System.getProperty("os.name") + " " + System.getProperty("os.version") + ")";
     }
 

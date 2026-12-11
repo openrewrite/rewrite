@@ -26,14 +26,14 @@ import java.util.List;
 import java.util.function.Function;
 
 /**
- * The {@code effectiveExclusions} reporting post-pass (DESIGN §4.2). Walks each scope's resolved tree, accumulating the
+ * The {@code effectiveExclusions} reporting post-pass. Walks each scope's resolved tree, accumulating the
  * exclusions declared along the path root→leaf; for every effective (parent-merged) declared dependency of a node that
  * an accumulated exclusion prunes, the excluded coordinate is attributed to the <em>shallowest</em> ancestor that
- * declared that exclusion — the same attribution the legacy BFS records inline via its {@code includedByMap} walk. The
+ * declared that exclusion, the attribution rewrite-maven has always reported. The
  * per-node exclusion set is the one Maven actually applied (requested + dependencyManagement-sourced, taken from the
  * aether node), and the enumerated dependencies are the effective set (a parent-inherited dependency included), so the
- * report matches legacy's {@code getRequestedDependencies()} walk over accumulated exclusions. Matching is Maven's stock
- * exact/{@code *} semantics (the glob superset is a removed parity bug), so this reports what the stock
+ * report covers every declared dependency an accumulated exclusion prunes. Matching is Maven's stock exact/{@code *}
+ * semantics, not a wider glob, so this reports what the stock
  * {@code ExclusionDependencySelector} actually pruned from the verbose graph.
  */
 final class ExclusionAttributor {
@@ -53,7 +53,7 @@ final class ExclusionAttributor {
     // {@code ancestors} is the path from the root down to (but excluding) {@code node}, root-most first.
     private void visit(Node node, List<Node> ancestors) {
         // The set that prunes this node's children: its own effective exclusions (requested + managed) plus every
-        // ancestor's, accumulated deepest-first to mirror legacy's ListUtils.concatAll(child, parent) order.
+        // ancestor's, accumulated deepest-first (child before parent).
         List<GroupArtifact> accumulated = new ArrayList<>(node.ownExclusions);
         for (int i = ancestors.size() - 1; i >= 0; i--) {
             accumulated.addAll(ancestors.get(i).ownExclusions);
@@ -76,7 +76,7 @@ final class ExclusionAttributor {
     }
 
     // Attribute a pruned coordinate to the shallowest ancestor in the unbroken chain (starting at the node whose child
-    // matched, walking up) whose *requested* exclusions declare the matching exclusion — legacy's includedByMap walk.
+    // matched, walking up) whose *requested* exclusions declare the matching exclusion.
     private static Node attributionTarget(Node node, List<Node> ancestors, GroupArtifact exclusion) {
         Node declaredOn = node;
         for (int i = ancestors.size() - 1; i >= 0; i--) {

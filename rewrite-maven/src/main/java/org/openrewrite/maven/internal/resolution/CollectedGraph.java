@@ -29,7 +29,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * What {@link DependencyGraphCollector} hands the slice-B graph mapper: the single verbose collect's root
+ * What {@link DependencyGraphCollector} hands {@link DependencyGraphMapper}: the single verbose collect's root
  * {@link DependencyNode} (all scopes, losers retained childless with {@code NODE_DATA_WINNER}, premanaged state readable
  * through {@code DependencyManagerUtils}), the {@code gav → repository} attribution every descriptor read accumulated,
  * the dependency cycles Maven recorded and tolerated ({@code CollectResult.getCycles()}), and the per-node failures the

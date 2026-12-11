@@ -25,8 +25,9 @@ import java.util.Map;
 
 /**
  * The settings/context inputs a {@code ModelBuildingRequest} needs, translated out of rewrite's world by
- * {@link ResolverSettings}. Slice B threads these onto the request ({@code setProfiles}, {@code setActiveProfileIds},
- * {@code setUserProperties}); Maven then owns profile activation (property/jdk/os/file) and interpolation.
+ * {@link ResolverSettings}. {@link EffectiveModelBuilder} threads these onto the request ({@code setProfiles},
+ * {@code setActiveProfileIds}, {@code setUserProperties}); Maven then owns profile activation (property/jdk/os/file)
+ * and interpolation.
  */
 @Value
 public class EffectiveSettings {

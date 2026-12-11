@@ -28,26 +28,25 @@ import java.util.Map;
 import java.util.StringJoiner;
 
 /**
- * Maps a {@link ModelBuildingException} to rewrite's exception, splitting exactly the way the legacy engine did:
- * a parent/BOM that could not be <em>downloaded</em> surfaces as a {@link MavenDownloadingException} (as
- * {@code MavenPomDownloader.download} threw), while a Maven-<em>fatal validation</em> problem — a parent cycle, a
- * relativePath cycle, a self-parent, a non-constant parent version — surfaces as a {@link MavenParsingException} (as the
- * legacy {@code resolveParentPom} threw for a missing/unresolvable parent version). Parity policy (DESIGN §0): these
- * fail Maven-identically with no cycle-breaking leniency; the captured problem text is preserved in the message.
+ * Maps a {@link ModelBuildingException} to the exception rewrite-maven has always thrown for it: a parent/BOM that
+ * could not be <em>downloaded</em> surfaces as a {@link MavenDownloadingException} (as
+ * {@code MavenPomDownloader.download} throws), while a Maven-<em>fatal validation</em> problem — a parent cycle, a
+ * relativePath cycle, a self-parent, a non-constant parent version — surfaces as a {@link MavenParsingException}. These
+ * fail where Maven fails, with no cycle-breaking leniency; the captured problem text is preserved in the message.
  */
 public final class ModelBuildingErrors {
 
     private ModelBuildingErrors() {
     }
 
-    public static Throwable map(ModelBuildingException exception, RepositoryPomReader bridge) {
+    public static Throwable map(ModelBuildingException exception, RepositoryPomReader pomReader) {
         UnresolvableModelException unresolvable = findUnresolvable(exception);
         if (unresolvable != null) {
             GroupArtifactVersion failedOn = new GroupArtifactVersion(
                     unresolvable.getGroupId(), unresolvable.getArtifactId(), unresolvable.getVersion());
             MavenDownloadingException downloading =
                     new MavenDownloadingException(summarize(exception), unresolvable, failedOn);
-            Map<MavenRepository, String> responses = bridge.responsesFor(failedOn);
+            Map<MavenRepository, String> responses = pomReader.responsesFor(failedOn);
             if (responses != null && !responses.isEmpty()) {
                 downloading.setRepositoryResponses(responses);
             }

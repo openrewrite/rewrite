@@ -45,24 +45,24 @@ import java.util.Set;
  * Reconstructs {@code bomGav}/{@code requestedBom} for dependency-management entries that arrived through a
  * {@code scope=import} BOM. Maven 3.9 {@link org.apache.maven.model.InputLocation}
  * attributes an imported entry to the model that <em>defined</em> the version, which for a multi-level BOM (a BOM that
- * inherits its own management from a parent BOM) is the parent BOM, not the directly-imported one rewrite reports
- * (SPIKE-RESULTS §4b). So instead of trusting the location, this resolves each directly-imported BOM's effective
- * dependency-management (through the same cached {@link EffectiveModelBuilder} pipeline) and stamps membership in import
- * declaration order — first import wins ties, matching Maven's first-wins merge.
+ * inherits its own management from a parent BOM) is the parent BOM, not the directly-imported one rewrite reports. So
+ * instead of trusting the location, this resolves each directly-imported BOM's effective dependency-management (through
+ * the same cached {@link EffectiveModelBuilder} pipeline) and stamps membership in import declaration order — first
+ * import wins ties, matching Maven's first-wins merge.
  */
 public class BomGavAttributor {
 
     private static final String KEYS_CACHE_KEY = "org.openrewrite.maven.internal.resolution.bomManagementKeys";
 
-    private final EffectiveModelBuilder service;
+    private final EffectiveModelBuilder modelBuilder;
     private final EffectiveSettings settings;
     private final ReactorWorkspace reactor;
     private final ExecutionContext ctx;
     private final MavenPomCache pomCache;
 
-    public BomGavAttributor(EffectiveModelBuilder service, EffectiveSettings settings, ReactorWorkspace reactor,
+    public BomGavAttributor(EffectiveModelBuilder modelBuilder, EffectiveSettings settings, ReactorWorkspace reactor,
                             ExecutionContext ctx, MavenPomCache pomCache) {
-        this.service = service;
+        this.modelBuilder = modelBuilder;
         this.settings = settings;
         this.reactor = reactor;
         this.ctx = ctx;
@@ -159,7 +159,7 @@ public class BomGavAttributor {
             if (bytes == null || !bytes.isPresent() || bomPom == null || !bomPom.isPresent()) {
                 return null;
             }
-            ModelBuildingOutcome outcome = service.build(bytes.get(), bomPom.get(), settings, reactor, ctx);
+            ModelBuildingOutcome outcome = modelBuilder.build(bytes.get(), bomPom.get(), settings, reactor, ctx);
             if (!outcome.isSuccess()) {
                 return null;
             }

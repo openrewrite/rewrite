@@ -43,12 +43,12 @@ import java.util.List;
  */
 public class PomCacheModelResolver implements ModelResolver {
 
-    private final RepositoryPomReader bridge;
+    private final RepositoryPomReader pomReader;
     private final ReactorWorkspace reactor;
     private final List<MavenRepository> repositories;
 
-    public PomCacheModelResolver(RepositoryPomReader bridge, ReactorWorkspace reactor, List<MavenRepository> repositories) {
-        this.bridge = bridge;
+    public PomCacheModelResolver(RepositoryPomReader pomReader, ReactorWorkspace reactor, List<MavenRepository> repositories) {
+        this.pomReader = pomReader;
         this.reactor = reactor;
         this.repositories = new ArrayList<>(repositories);
     }
@@ -63,15 +63,15 @@ public class PomCacheModelResolver implements ModelResolver {
         if (reactorXml != null) {
             byte[] xml = DefaultMavenResolution.ensureModelVersion(reactorXml);
             // Record it as served so the mappers attribute the imported BOM's gav→repo and thread its managed entries.
-            bridge.recordReactorServed(groupId, artifactId, version, xml);
+            pomReader.recordReactorServed(groupId, artifactId, version, xml);
             return new StringModelSource(new String(xml, StandardCharsets.UTF_8), groupId + ":" + artifactId + ":" + version);
         }
-        return bridge.resolvePom(groupId, artifactId, version, repositories);
+        return pomReader.resolvePom(groupId, artifactId, version, repositories);
     }
 
     @Override
     public ModelSource resolveModel(Parent parent) throws UnresolvableModelException {
-        String version = bridge.resolveHighestMatchingVersion(
+        String version = pomReader.resolveHighestMatchingVersion(
                 parent.getGroupId(), parent.getArtifactId(), parent.getVersion(), repositories);
         parent.setVersion(version);
         return resolveModel(parent.getGroupId(), parent.getArtifactId(), version);
@@ -79,7 +79,7 @@ public class PomCacheModelResolver implements ModelResolver {
 
     @Override
     public ModelSource resolveModel(Dependency dependency) throws UnresolvableModelException {
-        String version = bridge.resolveHighestMatchingVersion(
+        String version = pomReader.resolveHighestMatchingVersion(
                 dependency.getGroupId(), dependency.getArtifactId(), dependency.getVersion(), repositories);
         dependency.setVersion(version);
         return resolveModel(dependency.getGroupId(), dependency.getArtifactId(), version);
@@ -105,7 +105,7 @@ public class PomCacheModelResolver implements ModelResolver {
 
     @Override
     public ModelResolver newCopy() {
-        return new PomCacheModelResolver(bridge, reactor, repositories);
+        return new PomCacheModelResolver(pomReader, reactor, repositories);
     }
 
     private static MavenRepository toMavenRepository(Repository repository) {

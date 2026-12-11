@@ -22,7 +22,7 @@ import org.openrewrite.maven.tree.ResolvedPom;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The membership-stamping {@code bomGav} reconstruction (SPIKE-RESULTS §4b). A single-level import is attributable
+ * The membership-stamping {@code bomGav} reconstruction. A single-level import is attributable
  * straight from the imported BOM; the load-bearing case is the multi-level BOM, where the directly-imported BOM
  * inherits its management from a parent BOM — {@code bomGav} must still be the directly-imported one (as rewrite
  * reports), not the defining parent {@code InputLocation} points at.

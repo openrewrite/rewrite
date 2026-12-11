@@ -18,16 +18,16 @@ package org.openrewrite.maven.internal.resolution;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Opt-in ({@code -Dengine.profile=true}) phase attribution for the maven engine: nanos and counts per hot phase, so the
- * integrated benchmark can split a warm reactor build into bootstrap / model / collect / project. Disabled it costs a
- * volatile read per site. Package-external only for the phase0-tools harness to snapshot.
+ * Opt-in ({@code -Dorg.openrewrite.maven.resolution.profile=true}) timing for Maven resolution: nanos and counts per
+ * hot phase, so a benchmark can split a warm reactor build into bootstrap / model / collect / project. Disabled it
+ * costs a volatile read per site. Public so a benchmark harness outside the package can snapshot it.
  */
 public final class ResolutionProfiler {
 
     public static final boolean ENABLED = Boolean.getBoolean("org.openrewrite.maven.resolution.profile");
 
     public static final AtomicLong bootstrapNanos = new AtomicLong();
-    public static final AtomicLong effectiveNanos = new AtomicLong();   // whole buildEngineEffective (root)
+    public static final AtomicLong effectiveNanos = new AtomicLong();   // whole buildEffectiveModel (root)
     public static final AtomicLong collectNanos = new AtomicLong();     // collectDependencies
     public static final AtomicLong projectNanos = new AtomicLong();     // DependencyGraphMapper.map
     public static final AtomicLong modelBuildNanos = new AtomicLong();  // every EffectiveModelBuilder.build (root + descriptor)
@@ -35,7 +35,7 @@ public final class ResolutionProfiler {
     public static final AtomicLong descriptorReads = new AtomicLong();
     public static final AtomicLong modelCacheHits = new AtomicLong();
     public static final AtomicLong modelCacheMisses = new AtomicLong();
-    public static final AtomicLong effectiveMemoHits = new AtomicLong();   // buildEngineEffective served from the memo
+    public static final AtomicLong effectiveMemoHits = new AtomicLong();   // buildEffectiveModel served from the memo
     public static final AtomicLong effectiveMemoMisses = new AtomicLong();
 
     private ResolutionProfiler() {

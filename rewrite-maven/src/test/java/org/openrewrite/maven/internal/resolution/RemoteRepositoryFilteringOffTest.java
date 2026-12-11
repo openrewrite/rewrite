@@ -34,12 +34,12 @@ class RemoteRepositoryFilteringOffTest {
 
     @Test
     void noPrefixesTxtRequests(@TempDir Path scratch) throws Exception {
-        try (RepositorySystemSessionFactory engine = new RepositorySystemSessionFactory();
+        try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
              TinyMavenRepo repo = new TinyMavenRepo()) {
             RecordingHttpSender sender =
                     new RecordingHttpSender(new HttpUrlConnectionSender(Duration.ofSeconds(10), Duration.ofSeconds(10)));
-            try (CloseableSession session = engine.newSession(scratch, SessionConfig.forSender(sender))) {
-                GraphAssertions.collect(engine.getRepositorySystem(), session, repo.remoteRepository(), "com.example:app:1");
+            try (CloseableSession session = factory.newSession(scratch, SessionConfig.forSender(sender))) {
+                GraphAssertions.collect(factory.getRepositorySystem(), session, repo.remoteRepository(), "com.example:app:1");
             }
 
             assertFalse(repo.anyPrefixesTxtRequested(), "RRF must be off; server saw: " + repo.requested);

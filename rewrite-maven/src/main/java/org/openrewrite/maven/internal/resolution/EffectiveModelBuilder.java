@@ -41,17 +41,18 @@ import java.util.Map;
 import java.util.Properties;
 
 /**
- * The service B2 consumes: real Maven's {@link DefaultModelBuilder} wired to rewrite's seams, producing an effective
- * {@link ModelBuildingResult} from real pom XML (DESIGN §0 XML-first). The request is configured per DESIGN §4.1 —
- * {@code validationLevel=MINIMAL}, {@code processPlugins=false}, {@code locationTracking} per grade (on for the
- * provenance-grade root/BOM builds, off for the transitive descriptor path, mirroring Maven's own reader), the
- * {@link ModelBuilderFactory} whose no-op {@code PluginManagementInjector} keeps management out of the effective
- * plugin list, external profiles + user properties from {@link EffectiveSettings}, {@link ReactorWorkspace} as the
- * {@code WorkspaceModelResolver}, {@link PomCacheModelResolver} over {@link RepositoryPomReader} as the {@code ModelResolver}, and
- * an epoch-keyed {@link RepositoryCacheModelCache}.
+ * Real Maven's {@link DefaultModelBuilder} wired to rewrite's seams, producing an effective {@link ModelBuildingResult}
+ * from real pom XML. The request is configured with {@code validationLevel=MINIMAL}, {@code processPlugins=false},
+ * {@code locationTracking} per grade (on for the provenance-grade root/BOM builds, off for the transitive descriptor
+ * path, mirroring Maven's own reader), the {@link ModelBuilderFactory} whose no-op {@code PluginManagementInjector}
+ * keeps management out of the effective plugin list, external profiles + user properties from
+ * {@link EffectiveSettings}, {@link ReactorWorkspace} as the {@code WorkspaceModelResolver},
+ * {@link PomCacheModelResolver} over {@link RepositoryPomReader} as the {@code ModelResolver}, and an epoch-keyed
+ * {@link RepositoryCacheModelCache}.
  * <p>
- * Constructed once per resolution run (stable engine + session + base request repositories); {@code build} is called per
- * project pom. The pom-bytes cache comes from the {@link ExecutionContext} so it outlives the session (the warm path).
+ * Constructed once per resolution run (stable repository system + session + base request repositories); {@code build}
+ * is called per project pom. The pom-bytes cache comes from the {@link ExecutionContext} so it outlives the session
+ * (the warm path).
  */
 public class EffectiveModelBuilder {
 
@@ -96,13 +97,13 @@ public class EffectiveModelBuilder {
     public ModelBuildingOutcome build(byte[] requestedPomXml, Pom requested, EffectiveSettings settings,
                                             ReactorWorkspace reactor, ExecutionContext ctx) {
         MavenPomCache pomCache = MavenExecutionContextView.view(ctx).getPomCache();
-        RepositoryPomReader bridge = new RepositoryPomReader(system, session, pomCache);
+        RepositoryPomReader pomReader = new RepositoryPomReader(system, session, pomCache);
 
         DefaultModelBuilder builder = isRecipeRunning(ctx) ? ModelBuilderFactory.lenient() : ModelBuilderFactory.shared();
         DefaultModelBuildingRequest request = new DefaultModelBuildingRequest();
         request.setModelSource(new StringModelSource(new String(requestedPomXml, StandardCharsets.UTF_8), sourceLabel(requested)));
         request.setPomFile(pomFile(requested));
-        request.setModelResolver(new PomCacheModelResolver(bridge, reactor, requestRepositories));
+        request.setModelResolver(new PomCacheModelResolver(pomReader, reactor, requestRepositories));
         request.setWorkspaceModelResolver(reactor);
         request.setModelCache(new RepositoryCacheModelCache(
                 modelCacheStore != null ? modelCacheStore : new DefaultRepositoryCache(), session, reactor));
@@ -119,9 +120,9 @@ public class EffectiveModelBuilder {
         long t0 = ResolutionProfiler.ENABLED ? System.nanoTime() : 0;
         try {
             ModelBuildingResult result = builder.build(request);
-            return ModelBuildingOutcome.success(result, bridge.servedBy());
+            return ModelBuildingOutcome.success(result, pomReader.servedBy());
         } catch (ModelBuildingException e) {
-            return ModelBuildingOutcome.failure(ModelBuildingErrors.map(e, bridge), bridge.servedBy());
+            return ModelBuildingOutcome.failure(ModelBuildingErrors.map(e, pomReader), pomReader.servedBy());
         } finally {
             if (ResolutionProfiler.ENABLED) {
                 ResolutionProfiler.modelBuildNanos.addAndGet(System.nanoTime() - t0);
@@ -149,8 +150,8 @@ public class EffectiveModelBuilder {
     }
 
     // Maven's own precedence has POM properties beat system properties, so os/jdk profile activation reads these
-    // without them overriding the model (DESIGN §9). Defaults to a copy of the live System.getProperties() (Maven
-    // parity); a caller-pinned map (MavenExecutionContextView.setActivationSystemProperties) makes <os>/<jdk> profile
+    // without them overriding the model. Defaults to a copy of the live System.getProperties(), as Maven does; a
+    // caller-pinned map (MavenExecutionContextView.setActivationSystemProperties) makes <os>/<jdk> profile
     // activation reproducible across machines.
     private static Properties systemProperties(@Nullable Map<String, String> pinned) {
         Properties properties = new Properties();

@@ -48,7 +48,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * Non-pinned metadata reads during collection route through {@code MavenPomCache}'s metadata region ({@link
  * RegionMetadataResolver}), like the pom-bytes flow: a cold collect populates the region from the network, and a fresh
  * collect (fresh {@code RepositorySystem}/session/LRM) resolving the same {@code RELEASE} metaversion is served from the
- * warm region with zero metadata network. Closes phase3-results-a deviation #3.
+ * warm region with zero metadata network.
  */
 class MetadataRegionRoutingTest {
 
@@ -103,11 +103,11 @@ class MetadataRegionRoutingTest {
 
     private Model buildRootModel(MockMavenServer server, Path tmp, ExecutionContext ctx, String rootXml)
             throws Exception {
-        try (RepositorySystemSessionFactory engine = new RepositorySystemSessionFactory();
-             CloseableSession session = engine.newSession(tmp.resolve("eff-lrm"), SessionConfig.forSender(sender()))) {
-            EffectiveModelBuilder service = new EffectiveModelBuilder(engine.getRepositorySystem(), session,
+        try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
+             CloseableSession session = factory.newSession(tmp.resolve("eff-lrm"), SessionConfig.forSender(sender()))) {
+            EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(factory.getRepositorySystem(), session,
                     repos(server), null);
-            ModelBuildingOutcome outcome = service.build(rootXml.getBytes(StandardCharsets.UTF_8),
+            ModelBuildingOutcome outcome = modelBuilder.build(rootXml.getBytes(StandardCharsets.UTF_8),
                     requested(rootXml), settings(), emptyReactor(), ctx);
             assertTrue(outcome.isSuccess(), () -> "root effective model build failed: " + outcome.getFailure());
             return outcome.getResult().getEffectiveModel();

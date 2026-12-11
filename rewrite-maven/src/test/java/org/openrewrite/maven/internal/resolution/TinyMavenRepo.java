@@ -32,7 +32,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Hermetic synthetic Maven repository over MockWebServer: {@code com.example:app:1 -> lib-a:1 -> lib-b:1}. Only POMs
- * exist; anything else 404s. HEAD responses carry no body (spike lesson: a body on HEAD poisons keep-alive).
+ * exist; anything else 404s. HEAD responses carry no body (a body on HEAD poisons keep-alive).
  */
 class TinyMavenRepo implements AutoCloseable {
 

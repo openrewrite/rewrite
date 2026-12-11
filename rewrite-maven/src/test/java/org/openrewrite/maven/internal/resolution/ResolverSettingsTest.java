@@ -162,7 +162,7 @@ class ResolverSettingsTest {
 
         MavenExecutionContextView ctx = ctx();
         ctx.setMirrors(mirrors);
-        ResolverSettings bridge = new ResolverSettings(ctx, null, null);
+        ResolverSettings resolverSettings = new ResolverSettings(ctx, null, null);
 
         List<MavenRepository> matrix = Arrays.asList(
                 MavenRepository.MAVEN_CENTRAL,
@@ -172,7 +172,7 @@ class ResolverSettingsTest {
 
         for (MavenRepository repo : matrix) {
             MavenRepository viaRequestList = MavenRepositoryMirror.apply(mirrors, repo);
-            RemoteRepository viaSelector = bridge.mirrorSelector().getMirror(
+            RemoteRepository viaSelector = resolverSettings.mirrorSelector().getMirror(
                     new RemoteRepository.Builder(repo.getId(), "default", repo.getUri()).build());
 
             if (viaRequestList == repo) {

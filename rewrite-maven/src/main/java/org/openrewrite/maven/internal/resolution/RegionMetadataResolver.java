@@ -48,15 +48,15 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Decorates the engine's {@code DefaultMetadataResolver}, routing every non-pinned metadata read/write during collection
- * through {@link MavenPomCache}'s metadata region — the same tri-state, deterministic-4xx-negative flow the pom bytes
- * take through {@link RepositoryPomReader}. A region hit reconstructs the {@code maven-metadata.xml} the version resolver reads
- * (it consumes {@code metadata.getFile()}, verified in {@code DefaultVersionResolver.readVersions}) into the scratch dir
- * with zero network; a known-absent entry replays a {@link MetadataNotFoundException}; a miss delegates, then parses the
- * resolver's own {@code maven-metadata.xml} into a {@link MavenMetadata} and populates the region (a not-found first
- * attempts HTML-index derivation, see {@link #deriveIfMissing}, then caches a negative; a transfer error caches
- * nothing). Snapshot pins are unaffected: {@link PinnedVersionResolver} short-circuits them before any metadata request
- * is issued.
+ * Decorates Maven Resolver's {@code DefaultMetadataResolver}, routing every non-pinned metadata read/write during
+ * collection through {@link MavenPomCache}'s metadata region — the same tri-state, deterministic-4xx-negative flow the
+ * pom bytes take through {@link RepositoryPomReader}. A region hit reconstructs the {@code maven-metadata.xml} the
+ * version resolver reads (it consumes {@code metadata.getFile()}, verified in
+ * {@code DefaultVersionResolver.readVersions}) into the scratch dir with zero network; a known-absent entry replays a
+ * {@link MetadataNotFoundException}; a miss delegates, then parses the resolver's own {@code maven-metadata.xml} into a
+ * {@link MavenMetadata} and populates the region (a not-found first attempts HTML-index derivation, see
+ * {@link #deriveIfMissing}, then caches a negative; a transfer error caches nothing). Snapshot pins are unaffected:
+ * {@link PinnedVersionResolver} short-circuits them before any metadata request is issued.
  */
 class RegionMetadataResolver implements MetadataResolver {
 
@@ -65,9 +65,9 @@ class RegionMetadataResolver implements MetadataResolver {
 
     private final MetadataResolver delegate;
 
-    // Repositories whose HTML-index derivation was denied (a non-404 deterministic 4xx on the scrape): disabled for
-    // the rest of the run, mirroring legacy's repo.setDeriveMetadataIfMissing(false). Scrapes serialize per repository
-    // so a concurrent collect observes the disable rather than racing past it.
+    // Repositories whose HTML-index derivation was denied (a non-404 deterministic 4xx on the scrape): disabled for the
+    // rest of the run, like MavenPomDownloader's repo.setDeriveMetadataIfMissing(false). Scrapes serialize per
+    // repository so a concurrent collect observes the disable rather than racing past it.
     private final Set<String> derivationDisabled = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<String, Object> derivationLocks = new ConcurrentHashMap<>();
 
@@ -123,7 +123,7 @@ class RegionMetadataResolver implements MetadataResolver {
     }
 
     /**
-     * Legacy {@code MavenPomDownloader.deriveMetadata}: when {@code maven-metadata.xml} 404s and no explicit version
+     * Like {@code MavenPomDownloader.deriveMetadata}: when {@code maven-metadata.xml} 404s and no explicit version
      * was requested, derive the version list from the repository's HTML directory index (Nexus-style). This only
      * produces an answer where Maven produces an error, never a different answer where Maven has one. The derived
      * result lands in the same metadata region, so it is never re-derived per read.
@@ -203,7 +203,7 @@ class RegionMetadataResolver implements MetadataResolver {
         return null;
     }
 
-    // Same primitive scrape as legacy: hrefs ending in "/" (excluding "../") are version directories.
+    // Same primitive scrape as MavenPomDownloader: hrefs ending in "/" (excluding "../") are version directories.
     private static MavenMetadata.@Nullable Versioning htmlIndexToVersioning(String responseBody, String uri) {
         List<String> versions = new ArrayList<>();
         int start = responseBody.indexOf("<a href=\"");
@@ -279,7 +279,7 @@ class RegionMetadataResolver implements MetadataResolver {
         return repo == null ? null : URI.create(repo.getUrl());
     }
 
-    // Mirrors the legacy downloader's metadata key: G:A-level listings carry a null version, G:A:V snapshot metadata the
+    // Mirrors MavenPomDownloader's metadata key: G:A-level listings carry a null version, G:A:V snapshot metadata the
     // base version. Aether models the former as an empty version string.
     private static GroupArtifactVersion keyFor(Metadata metadata) {
         String version = metadata.getVersion();

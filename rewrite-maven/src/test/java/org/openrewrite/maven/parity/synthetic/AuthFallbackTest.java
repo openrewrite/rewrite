@@ -35,7 +35,7 @@ import static org.openrewrite.maven.parity.synthetic.SyntheticHarness.rootPom;
 
 /**
  * Credential resolution by settings server id, basic auth, and the authenticated-then-anonymous
- * retry on 4xx (replicating Maven transport behavior, a4 catalog #58). The authenticated
+ * retry on 4xx (replicating Maven transport behavior). The authenticated
  * repository is declared in the pom because context-injected repositories are dropped once a
  * settings object is present.
  */
@@ -92,8 +92,8 @@ class AuthFallbackTest {
             assertThat(resolution.failed()).isFalse();
             assertThat(resolution.errored()).isTrue();
             assertThat(resolution.errors()).isNotEmpty();
-            // 401 is a deterministic client error: one pom GET, then negatively cached (the engine
-            // reads the descriptor once and has no pom-less-jar HEAD probe)
+            // 401 is a deterministic client error: one pom GET, then negatively cached (the descriptor
+            // is read once and there is no pom-less-jar HEAD probe)
             assertThat(repo.requests()).containsExactly("GET " + X_POM);
         }
     }

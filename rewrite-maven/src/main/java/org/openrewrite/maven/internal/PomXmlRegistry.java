@@ -29,10 +29,10 @@ import java.util.function.Function;
 import static java.util.Collections.emptyMap;
 
 /**
- * Per-context registry of the printed pom XML bytes the resolution engine reads (DESIGN §0 XML-first). {@code MavenParser}
- * populates it with each project pom's printed document bytes at parse time; {@code UpdateMavenModel} refreshes it with a
- * mutated document's bytes and bumps the reactor epoch on re-resolution. All state lives on the {@link ExecutionContext}
- * as internal messages — additive, no public API. Synthetic {@code Pom.builder()} graphs have no entry here and route
+ * Per-context registry of the printed pom XML bytes that Maven resolution reads. {@code MavenParser} populates it with
+ * each project pom's printed document bytes at parse time; {@code UpdateMavenModel} refreshes it with a mutated
+ * document's bytes and bumps the reactor epoch on re-resolution. All state lives on the {@link ExecutionContext} as
+ * internal messages, with no public API. Synthetic {@code Pom.builder()} graphs have no entry here and route
  * through {@link PomToModelConverter} at the facade.
  * <p>
  * Each entry remembers the {@link Pom} its bytes were printed from, so {@link #get(ExecutionContext, Pom)} serves them

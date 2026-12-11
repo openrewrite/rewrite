@@ -44,7 +44,7 @@ import java.util.Properties;
 
 /**
  * Converts a synthetic {@link Pom} (rewrite-gradle's {@code Pom.builder()} marker-approximation graphs, which have no
- * backing XML — DESIGN §0) into the raw {@link Model} the model builder consumes, carrying exactly what the
+ * backing XML) into the raw {@link Model} the model builder consumes, carrying exactly what the
  * {@link Pom} carries. It is the fill for {@link ReactorWorkspace}'s null-bytes seam; real project/remote poms always
  * come from XML (printed document bytes or the pom-bytes cache region) and never touch this converter.
  */

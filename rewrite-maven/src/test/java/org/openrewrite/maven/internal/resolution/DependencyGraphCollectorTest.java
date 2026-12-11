@@ -47,10 +47,10 @@ import static java.util.Collections.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * End-to-end coverage of {@link DependencyGraphCollector} against the real shaded engine: the root effective model is
- * built by {@link EffectiveModelBuilder} (Phase 2) and handed to a single verbose collect over MockWebServer, exercising
+ * End-to-end coverage of {@link DependencyGraphCollector} against real Maven Resolver: the root effective model is
+ * built by {@link EffectiveModelBuilder} and handed to a single verbose collect over MockWebServer, exercising
  * {@link PomArtifactDescriptorReader} (transitive descriptors via the same model builder) and {@link PinnedVersionResolver}.
- * Mirrors {@code EffectiveModelBuilderTest}'s hermetic patterns and the provenance-spike acceptance assertions.
+ * Mirrors {@code EffectiveModelBuilderTest}'s hermetic patterns.
  */
 class DependencyGraphCollectorTest {
 
@@ -241,7 +241,7 @@ class DependencyGraphCollectorTest {
         }
     }
 
-    // (i) A jar-typed transitive whose POM 404s fails at any depth (legacy + real Maven both fail it);
+    // (i) A jar-typed transitive whose POM 404s fails at any depth (real Maven fails it too);
     // the collect still completes over the partial graph so the resolvable scopes are projected.
     @Test
     void missingJarTransitiveIsTolerated(@TempDir Path tmp) throws Exception {
@@ -361,11 +361,11 @@ class DependencyGraphCollectorTest {
 
     private Model buildRootModel(MockMavenServer server, Path tmp, ExecutionContext ctx, ReactorWorkspace reactor,
                                  String rootXml) throws Exception {
-        try (RepositorySystemSessionFactory engine = new RepositorySystemSessionFactory();
-             CloseableSession session = engine.newSession(tmp.resolve("eff-lrm"), SessionConfig.forSender(sender()))) {
-            EffectiveModelBuilder service = new EffectiveModelBuilder(engine.getRepositorySystem(), session,
+        try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
+             CloseableSession session = factory.newSession(tmp.resolve("eff-lrm"), SessionConfig.forSender(sender()))) {
+            EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(factory.getRepositorySystem(), session,
                     repos(server), null);
-            ModelBuildingOutcome outcome = service.build(rootXml.getBytes(StandardCharsets.UTF_8),
+            ModelBuildingOutcome outcome = modelBuilder.build(rootXml.getBytes(StandardCharsets.UTF_8),
                     requested(rootXml), settings(), reactor, ctx);
             assertTrue(outcome.isSuccess(), () -> "root effective model build failed: " + outcome.getFailure());
             return outcome.getResult().getEffectiveModel();

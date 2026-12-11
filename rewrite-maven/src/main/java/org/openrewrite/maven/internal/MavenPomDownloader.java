@@ -116,7 +116,7 @@ public class MavenPomDownloader {
     private boolean addCentralRepository;
     private boolean addLocalRepository;
 
-    // Additive internal accessors for the resolution engine (org.openrewrite.maven.internal.resolution).
+    // Internal accessors for Maven resolution (org.openrewrite.maven.internal.resolution).
     public Map<Path, Pom> getProjectPoms() {
         return projectPoms;
     }

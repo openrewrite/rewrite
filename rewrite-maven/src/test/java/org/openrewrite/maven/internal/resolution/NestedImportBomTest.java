@@ -43,8 +43,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Regression: a BOM that imports a NESTED BOM whose version is a property (e.g. spring-boot-dependencies
  * importing {@code infinispan-bom:${infinispan.version}}) must resolve the nested import to the version the importing BOM
- * pins — not an older one whose managed set leaks in. Minimal, hermetic stand-in for the spring-boot-dependencies:3.2.4
- * shadow failures.
+ * pins — not an older one whose managed set leaks in. Minimal, hermetic stand-in for spring-boot-dependencies:3.2.4.
  */
 class NestedImportBomTest {
 
@@ -53,7 +52,7 @@ class NestedImportBomTest {
     @Test
     void nestedPropertyVersionedImportBomResolvesToThePinnedVersion(@TempDir Path tmp) throws Exception {
         try (MockMavenServer server = new MockMavenServer();
-             RepositorySystemSessionFactory engine = new RepositorySystemSessionFactory()) {
+             RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory()) {
             // The nested BOM at two versions: only 1.0 manages `legacy-only`, only 2.0 manages `current-only`.
             server.pom(G, "inner-bom", "1.0", project("inner-bom", "pom",
                             dm(managed("legacy-only", "1.0"))))
@@ -66,7 +65,7 @@ class NestedImportBomTest {
 
             String rootXml = project("app", "jar", dm(importBom("outer-bom", "1.0")));
 
-            Model effective = build(engine, server, tmp, rootXml);
+            Model effective = build(factory, server, tmp, rootXml);
 
             assertNotNull(managed(effective, "current-only"), "the nested import BOM resolved to the pinned 2.0");
             assertNull(managed(effective, "legacy-only"),
@@ -79,7 +78,7 @@ class NestedImportBomTest {
     @Test
     void nestedImportUsesTheImportingBomsPropertyNotTheRootApps(@TempDir Path tmp) throws Exception {
         try (MockMavenServer server = new MockMavenServer();
-             RepositorySystemSessionFactory engine = new RepositorySystemSessionFactory()) {
+             RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory()) {
             server.pom(G, "inner-bom", "1.0", project("inner-bom", "pom", dm(managed("legacy-only", "1.0"))))
                     .pom(G, "inner-bom", "2.0", project("inner-bom", "pom", dm(managed("current-only", "2.0"))))
                     .pom(G, "outer-bom", "1.0", project("outer-bom", "pom",
@@ -90,7 +89,7 @@ class NestedImportBomTest {
                     "<properties><inner.version>1.0</inner.version></properties>" +
                     dm(importBom("outer-bom", "1.0")));
 
-            Model effective = build(engine, server, tmp, rootXml);
+            Model effective = build(factory, server, tmp, rootXml);
 
             assertNotNull(managed(effective, "current-only"),
                     () -> "the nested import must use the outer BOM's inner.version=2.0; DM=" + gavs(effective));
@@ -101,12 +100,12 @@ class NestedImportBomTest {
 
     // Root cause of the above: a transitively imported BOM carries a <profile> activated by a property-value NEGATION
     // (`release-mode != downstream`, active when the property is unset). Maven activates it and includes its managed
-    // entries; the engine must too. This is the minimal stand-in for infinispan-bom's `community` profile inside
+    // entries; the model builder must too. This is the minimal stand-in for infinispan-bom's `community` profile inside
     // spring-boot-dependencies:3.2.4.
     @Test
     void profileNegationActivatedImportsAreIncluded(@TempDir Path tmp) throws Exception {
         try (MockMavenServer server = new MockMavenServer();
-             RepositorySystemSessionFactory engine = new RepositorySystemSessionFactory()) {
+             RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory()) {
             String communityProfile =
                     "<profiles><profile><id>community</id>" +
                     "<activation><property><name>release-mode</name><value>!downstream</value></property></activation>" +
@@ -118,7 +117,7 @@ class NestedImportBomTest {
 
             String rootXml = project("app", "jar", dm(importBom("outer-bom", "1.0")));
 
-            Model effective = build(engine, server, tmp, rootXml);
+            Model effective = build(factory, server, tmp, rootXml);
 
             assertNotNull(managed(effective, "always-managed"), "the always-managed entry is present");
             assertNotNull(managed(effective, "profile-managed"),
@@ -128,7 +127,7 @@ class NestedImportBomTest {
 
     // ---- harness ----
 
-    private Model build(RepositorySystemSessionFactory engine, MockMavenServer server, Path tmp, String rootXml) throws Exception {
+    private Model build(RepositorySystemSessionFactory factory, MockMavenServer server, Path tmp, String rootXml) throws Exception {
         ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
         MavenExecutionContextView.view(ctx).setPomCache(new InMemoryMavenPomCache());
         Pom requested = RawPom.parse(new ByteArrayInputStream(rootXml.getBytes(StandardCharsets.UTF_8)), null)
@@ -137,10 +136,10 @@ class NestedImportBomTest {
                 new MavenRepository("mock", server.baseUrl(), "true", "true", false, null, null, null, null));
         EffectiveSettings settings = new EffectiveSettings(emptyList(), emptyList(), emptyMap());
         ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), (Function<Path, byte[]>) p -> null);
-        try (CloseableSession session = engine.newSession(tmp.resolve("lrm"), SessionConfig.forSender(sender()))) {
-            EffectiveModelBuilder service = new EffectiveModelBuilder(
-                    engine.getRepositorySystem(), session, repositories, null);
-            ModelBuildingOutcome outcome = service.build(
+        try (CloseableSession session = factory.newSession(tmp.resolve("lrm"), SessionConfig.forSender(sender()))) {
+            EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
+                    factory.getRepositorySystem(), session, repositories, null);
+            ModelBuildingOutcome outcome = modelBuilder.build(
                     rootXml.getBytes(StandardCharsets.UTF_8), requested, settings, reactor, ctx);
             assertTrue(outcome.isSuccess(), () -> "model build failed: " + outcome.getFailure());
             return outcome.getResult().getEffectiveModel();

@@ -19,7 +19,7 @@ import lombok.Value;
 import lombok.With;
 
 /**
- * Immutable engine-wide options. Distinct from per-session {@link SessionConfig}: these are set once when the
+ * Immutable factory-wide options. Distinct from per-session {@link SessionConfig}: these are set once when the
  * {@link RepositorySystemSessionFactory} is created and shared across every session it serves.
  */
 @Value
@@ -30,9 +30,9 @@ public class ResolutionOptions {
 
     /**
      * When {@code true}, Gradle Module Metadata ({@code .module}) platform injection is honored on the parsing path.
-     * Inert in Phase 1 (no code path reads it yet); the flag exists so rewrite-gradle's approximation path can opt in
-     * later without an API change. Off by default because {@code .module} injection is a parity bug on the Maven path
-     * (DESIGN §0 "Gradle metadata").
+     * Inert: no code path reads it yet; the flag exists so rewrite-gradle's approximation path can opt in later
+     * without an API change. Off by default because Maven ignores {@code .module} metadata, so injecting it on the
+     * Maven path would diverge from Maven.
      */
     boolean gradleMetadataInjection;
 }

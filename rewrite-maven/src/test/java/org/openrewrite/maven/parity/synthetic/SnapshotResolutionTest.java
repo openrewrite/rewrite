@@ -32,7 +32,7 @@ import static org.openrewrite.maven.parity.synthetic.SyntheticHarness.rootPom;
 /**
  * Dated-snapshot resolution from {@code maven-metadata.xml}: classifier-aware
  * {@code <snapshotVersions>} selection, the {@code <snapshot>} timestamp/buildNumber fallback,
- * context-pinned snapshot versions, and per-repository snapshot policy (a2 §1.4). The
+ * context-pinned snapshot versions, and per-repository snapshot policy. The
  * timestamped form is threaded as {@code datedSnapshotVersion}; the pinned-snapshot
  * short-circuit is additionally pinned by {@code DependencyGraphCollectorTest}.
  */

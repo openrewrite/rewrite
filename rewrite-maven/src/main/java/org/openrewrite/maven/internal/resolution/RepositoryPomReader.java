@@ -59,10 +59,10 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * The pom-XML supply chain the model builder resolves parents and imported BOMs through. Given a GAV, it consults the
  * pom-bytes region of {@link MavenPomCache} (tri-state: a known-absent entry replays the not-found with no I/O), and on
- * a miss resolves the {@code .pom} through the engine's {@link RepositorySystem} (the {@code ArtifactResolver} path over
- * the private per-run scratch LRM, {@code HttpSenderTransporter} doing the byte transfer and 4xx/transfer
+ * a miss resolves the {@code .pom} through Maven Resolver's {@link RepositorySystem} (the {@code ArtifactResolver} path
+ * over the private per-run scratch LRM, {@code HttpSenderTransporter} doing the byte transfer and 4xx/transfer
  * classification). Success populates the bytes region and, parse-through, the parsed-{@link Pom} region; the repository
- * that served each GAV is recorded so B2 can attribute {@code gav → repository}.
+ * that served each GAV is recorded so the mappers can attribute {@code gav → repository}.
  * <p>
  * Repository iteration mirrors {@code MavenPomDownloader.download}: each repository is keyed independently
  * ({@code ResolvedGroupArtifactVersion(repo.uri, g, a, v)}), so a warm hit or a cached negative is per-repository, and a
@@ -119,8 +119,8 @@ public class RepositoryPomReader {
     /**
      * Resolve a pom to a {@link ModelSource}, walking {@code repositories} in order. The source is byte-backed (the
      * model builder reads bytes, not a {@link Path}; a repository pom needs no local file), so a warm hit is served with
-     * no file I/O. A known-absent entry short-circuits that repository with no I/O; a miss is resolved through the engine
-     * and cached (positive bytes + parse-through, or a 4xx negative).
+     * no file I/O. A known-absent entry short-circuits that repository with no I/O; a miss is resolved through Maven
+     * Resolver and cached (positive bytes + parse-through, or a 4xx negative).
      */
     public ModelSource resolvePom(String groupId, String artifactId, String version, List<MavenRepository> repositories)
             throws UnresolvableModelException {
@@ -146,7 +146,7 @@ public class RepositoryPomReader {
                 File pomFile = result.getArtifact().getFile();
                 byte[] bytes = Files.readAllBytes(pomFile.toPath());
                 // A file repository (notably the local ~/.m2) only *serves* a jar-packaged artifact when its jar is
-                // present and non-empty, mirroring MavenPomDownloader's local-repo gate (a2 §1). Otherwise skip it so
+                // present and non-empty, mirroring MavenPomDownloader's local-repo gate. Otherwise skip it so
                 // attribution falls through to the remote — a partially-populated ~/.m2 never rewrites the repository
                 // attribution.
                 if (isFileRepository(repo) && !jarPresentForJarPackaging(repo, groupId, artifactId, version, bytes)) {
@@ -170,7 +170,7 @@ public class RepositoryPomReader {
         }
         GroupArtifactVersion gav = new GroupArtifactVersion(groupId, artifactId, version);
         responsesByGav.put(gav, responses);
-        // The definitive pom-download failure: every repository declined. Mirrors the legacy downloader's event.
+        // The definitive pom-download failure: every repository declined. Mirrors MavenPomDownloader's event.
         notifyDownloadError(gav, attemptedUris);
         throw new UnresolvableModelException(
                 "Could not resolve " + groupId + ":" + artifactId + ":" + version + " " + responses,
@@ -192,9 +192,10 @@ public class RepositoryPomReader {
     }
 
     /**
-     * Resolve a {@code <parent>}/BOM version to a concrete version: a range (e.g. {@code [1.0,2.0)}) via the engine's
-     * {@code VersionRangeResolver}, a {@code RELEASE}/{@code LATEST} metaversion (case-insensitive, as legacy
-     * up-cases them) via the {@code VersionResolver}/metadata path; a plain version is returned unchanged with no I/O.
+     * Resolve a {@code <parent>}/BOM version to a concrete version: a range (e.g. {@code [1.0,2.0)}) via Maven
+     * Resolver's {@code VersionRangeResolver}, a {@code RELEASE}/{@code LATEST} metaversion (case-insensitive, as
+     * rewrite-maven has always accepted them) via the {@code VersionResolver}/metadata path; a plain version is
+     * returned unchanged with no I/O.
      */
     public String resolveHighestMatchingVersion(String groupId, String artifactId, String version,
                                                 List<MavenRepository> repositories) throws UnresolvableModelException {
@@ -242,7 +243,7 @@ public class RepositoryPomReader {
         try {
             return pomCache.getPomBytes(key);
         } catch (MavenDownloadingException e) {
-            return null; // a cache read failure is treated as unknown; the engine resolves it fresh
+            return null; // a cache read failure is treated as unknown and resolved fresh
         }
     }
 

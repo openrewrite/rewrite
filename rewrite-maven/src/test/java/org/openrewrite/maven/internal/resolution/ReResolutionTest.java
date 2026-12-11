@@ -46,7 +46,7 @@ import static java.util.Arrays.asList;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The Phase-2c gate for {@code UpdateMavenModel}-style re-resolution: mutating a reactor parent's
+ * {@code UpdateMavenModel}-style re-resolution: mutating a reactor parent's
  * managed version and refreshing the {@link PomXmlRegistry} + bumping the reactor epoch (exactly what
  * {@code UpdateMavenModel} does) makes a child's re-resolved effective pom pick up the mutation — the XML-first
  * bytes-refresh + epoch path, proven at the {@code ResolvedPom.resolve} facade.
@@ -122,7 +122,7 @@ class ReResolutionTest {
     }
 
     /**
-     * The effective-model memo (DESIGN §6) perf-correctness gate: a mutated parent's fresh value stays visible (the epoch
+     * The effective-model memo: a mutated parent's fresh value stays visible (the epoch
      * bump invalidates the memo), while an unmutated sibling re-resolved at a stable epoch is served from the memo instead
      * of rebuilt. Proven at the {@code ResolvedPom.resolve} facade with the memo's own hit/miss stats.
      */

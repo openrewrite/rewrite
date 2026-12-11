@@ -60,10 +60,10 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Phase 3 slice A's collection service: one verbose {@code collectDependencies} over the whole root effective model
- * (DESIGN §0 N1 — every scope's direct dependencies seeded together, per-scope trees projected downstream). The
- * {@code RepositorySystem} is {@link CollectRepositorySystemSupplier}'s (its descriptor reader builds effective models on
- * Phase 2's {@link EffectiveModelBuilder}, its version resolver honors pinned snapshots), and the session template mirrors
+ * Dependency collection: one verbose {@code collectDependencies} over the whole root effective model (every scope's
+ * direct dependencies seeded together, per-scope trees projected downstream). The {@code RepositorySystem} is
+ * {@link CollectRepositorySystemSupplier}'s (its descriptor reader builds effective models with
+ * {@link EffectiveModelBuilder}, its version resolver honors pinned snapshots), and the session template mirrors
  * {@code RepositorySystemSessionFactory}'s Maven-3.9 knobs plus the verbose {@code ConflictResolver}/{@code DependencyManager} config the
  * mapper needs (winner/loser links, premanaged state).
  * <p>
@@ -76,7 +76,7 @@ public class DependencyGraphCollector implements Closeable {
 
     private final RepositorySystem system = new CollectRepositorySystemSupplier().get();
 
-    // Shared across every session so the DataPool descriptor pool survives a warm re-collect (a5 §2.4) — the second
+    // Shared across every session so the DataPool descriptor pool survives a warm re-collect — the second
     // collect reads its descriptors from the pool and rebuilds no models.
     private final RepositoryCache repositoryCache = new DefaultRepositoryCache();
 
@@ -183,12 +183,12 @@ public class DependencyGraphCollector implements Closeable {
     private CollectRequest collectRequest(RepositorySystemSession session, Model model,
                                           List<MavenRepository> requestRepositories, CollectContext cc,
                                           List<MavenDownloadingException> failures) {
-        RepositoryPomReader bridge = new RepositoryPomReader(system, session, cc.getPomCache());
+        RepositoryPomReader pomReader = new RepositoryPomReader(system, session, cc.getPomCache());
         List<Dependency> direct = new ArrayList<>();
         for (Dependency dependency : DependencyConversions.toAether(model.getDependencies(),
                 session.getArtifactTypeRegistry())) {
             // A direct dependency with no version cannot be collected. Parsing rejects such a pom, but a recipe run
-            // tolerates it between edits, so it fails that dependency, as a download failure did in legacy resolution.
+            // tolerates it between edits, so it fails that dependency the way a download failure would.
             Artifact artifact = dependency.getArtifact();
             String version = artifact.getVersion();
             if (version == null || version.isEmpty()) {
@@ -198,13 +198,13 @@ public class DependencyGraphCollector implements Closeable {
                         " is missing.", null, gav).setRoot(gav));
                 continue;
             }
-            // A RELEASE/LATEST metaversion is resolved through merged metadata before collection, exactly as the legacy
-            // downloader does. Maven's effective model keeps the metaversion literal (concrete selection is deferred),
+            // A RELEASE/LATEST metaversion is resolved through merged metadata before collection, as MavenPomDownloader
+            // does. Maven's effective model keeps the metaversion literal (concrete selection is deferred),
             // so the descriptor read would request e.g. guava-latest.pom → 404; resolve it here so the seeded node
             // carries the concrete version aether can descend into.
             if (isMetaVersion(version)) {
                 try {
-                    String concrete = bridge.resolveHighestMatchingVersion(
+                    String concrete = pomReader.resolveHighestMatchingVersion(
                             artifact.getGroupId(), artifact.getArtifactId(), version, requestRepositories);
                     dependency = dependency.setArtifact(artifact.setVersion(concrete));
                 } catch (UnresolvableModelException e) {
@@ -257,7 +257,7 @@ public class DependencyGraphCollector implements Closeable {
                 .setConfigProperty(HttpSenderTransporterFactory.UNREACHABLE_HOSTS_KEY,
                         Collections.newSetFromMap(new ConcurrentHashMap<>()))
                 .setConfigProperty(HttpSenderTransporterFactory.RESOLUTION_TIME_RECORDER_KEY, ResolutionTimeRecorder.NOOP)
-                // DESIGN §4.2: verbose STANDARD keeps losers with a NODE_DATA_WINNER link; verbose DependencyManager
+                // Verbose STANDARD keeps losers with a NODE_DATA_WINNER link; verbose DependencyManager
                 // records premanaged version/scope/optional/exclusions the mapper reads.
                 .setConfigProperty(ConflictResolver.CONFIG_PROP_VERBOSE, ConflictResolver.Verbosity.STANDARD)
                 .setConfigProperty(DependencyManagerUtils.CONFIG_PROP_VERBOSE, Boolean.TRUE)
@@ -345,7 +345,7 @@ public class DependencyGraphCollector implements Closeable {
     }
 
     private static String userAgent() {
-        return "OpenRewrite-Maven-Engine (Java " + System.getProperty("java.version") + "; " +
+        return "OpenRewrite-Maven (Java " + System.getProperty("java.version") + "; " +
                 System.getProperty("os.name") + " " + System.getProperty("os.version") + ")";
     }
 

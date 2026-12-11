@@ -443,8 +443,8 @@ class ResolvedPomTest implements RewriteTest {
     @Issue("https://github.com/openrewrite/rewrite/issues/4687")
     @Nested
     class TolerateMissingPom {
-        // The engine fails a resolved-graph jar dependency whose pom is missing, matching real
-        // Maven; legacy synthesized a stub pom from the sibling jar. The failure surfaces as a
+        // Resolution fails a resolved-graph jar dependency whose pom is missing, matching real
+        // Maven, rather than synthesizing a stub pom from the sibling jar. The failure surfaces as a
         // ParseExceptionResult marker and the downloadError event still fires.
 
         @Language("xml")
@@ -530,7 +530,7 @@ class ResolvedPomTest implements RewriteTest {
         void resolveVersionFromParentDependencyManagement(@TempDir Path localRepository) throws Exception {
             MavenRepository mavenLocal = createMavenRepository(localRepository, "local");
             createJarFile(localRepository, "com.some", "some-artifact", "1");
-            // The engine fails a jar dependency whose pom is missing (matching real Maven), so publish one
+            // Resolution fails a jar dependency whose pom is missing (matching real Maven), so publish one
             createPomFile(localRepository, "com.some", "some-artifact", "1");
 
             MavenExecutionContextView ctx = withMavenCentralMirror(MavenExecutionContextView.view(new InMemoryExecutionContext())
@@ -629,7 +629,7 @@ class ResolvedPomTest implements RewriteTest {
     void ignoreScopeInDependencyManagement(@TempDir Path localRepository) throws Exception {
         MavenRepository mavenLocal = createMavenRepository(localRepository, "local");
         createJarFile(localRepository, "com.some", "some-artifact", "1");
-        // The engine fails a jar dependency whose pom is missing (matching real Maven), so publish one
+        // Resolution fails a jar dependency whose pom is missing (matching real Maven), so publish one
         createPomFile(localRepository, "com.some", "some-artifact", "1");
 
         MavenExecutionContextView ctx = withMavenCentralMirror(MavenExecutionContextView.view(new InMemoryExecutionContext())

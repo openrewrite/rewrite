@@ -35,19 +35,20 @@ import static java.util.Collections.emptyMap;
 
 /**
  * Projects the single verbose collect ({@link CollectedGraph}) into the frozen per-scope
- * {@code Map<Scope, List<ResolvedDependency>>} (DESIGN §4.2). One mediated graph, four projections:
+ * {@code Map<Scope, List<ResolvedDependency>>}. One mediated graph, four projections:
  * <ul>
- *   <li>Per-scope root seeding follows {@link Scope#isDirectlyIncludedIn(Scope)},
- *       root propagation scope {@code Compile}); children are scope-filtered exactly as {@code doResolveDependencies}.</li>
+ *   <li>Per-scope root seeding follows {@link Scope#isDirectlyIncludedIn(Scope)} with root propagation scope
+ *       {@code Compile}; children are filtered by {@link Scope#transitiveOf(Scope)} and
+ *       {@link Scope#isInClasspathOf(Scope)}.</li>
  *   <li>Winner nodes only: conflict losers ({@code NODE_DATA_WINNER}) are skipped, so each node links to its single
- *       nearest-declaring parent — the legacy "already resolved → skip the second edge" shape.</li>
+ *       nearest-declaring parent, the shape rewrite-maven has always produced.</li>
  *   <li>Instances are shared within a scope between the flat list and the nested {@code dependencies} graph, and are
  *       never shared across scopes (each scope projects a fresh tree).</li>
  *   <li>{@code requested} threads the original {@link Dependency} instance of the declaring pom at depth 0; transitive
  *       nodes carry the declaring pom's declared coordinates.</li>
  * </ul>
- * Direct (depth-1) failures are aggregated into {@link MavenDownloadingExceptions} legacy-shaped (deduped by root GA +
- * failed GAV, the failing scope omitted), carrying the complete model of the resolvable scopes as {@code partialResult}.
+ * Direct (depth-1) failures are aggregated into {@link MavenDownloadingExceptions} (deduped by root GA + failed GAV,
+ * the failing scope omitted), carrying the complete model of the resolvable scopes as {@code partialResult}.
  * {@code effectiveExclusions} are attributed by {@link ExclusionAttributor} as a reporting post-pass.
  */
 public class DependencyGraphMapper {
@@ -60,11 +61,11 @@ public class DependencyGraphMapper {
         this.pomCache = pomCache;
     }
 
-    public Map<Scope, List<ResolvedDependency>> map(CollectedGraph outcome, ResolvedPom engineResolvedPom,
+    public Map<Scope, List<ResolvedDependency>> map(CollectedGraph outcome, ResolvedPom resolvedPom,
                                                     Pom requested, ExecutionContext ctx) throws MavenDownloadingExceptions {
         Index index = new Index(outcome.getServedBy(), outcome.getDeclaredDependencies(), pomCache,
                 MavenExecutionContextView.view(ctx).getPinnedSnapshotVersions());
-        List<Dependency> requestedDependencies = engineResolvedPom.getRequestedDependencies();
+        List<Dependency> requestedDependencies = resolvedPom.getRequestedDependencies();
 
         Map<Scope, List<ResolvedDependency>> result = new LinkedHashMap<>();
         MavenDownloadingExceptions exceptions = null;
@@ -81,14 +82,14 @@ public class DependencyGraphMapper {
                         exceptions = MavenDownloadingExceptions.append(exceptions, e);
                     }
                 }
-                // A failure in a scope discards that whole scope's list, exactly as the legacy per-scope catch does.
+                // A failure in a scope discards that whole scope's list, as rewrite-maven always has.
                 continue;
             }
-            result.put(scope, project(outcome.getRoot(), scope, requestedDependencies, engineResolvedPom, index));
+            result.put(scope, project(outcome.getRoot(), scope, requestedDependencies, resolvedPom, index));
         }
 
         if (exceptions != null) {
-            throw exceptions.setPartialResult(partial(engineResolvedPom, result));
+            throw exceptions.setPartialResult(partial(resolvedPom, result));
         }
         return result;
     }
@@ -129,18 +130,18 @@ public class DependencyGraphMapper {
                     frame.parent.children.add(node);
                 }
                 // Membership uses the propagation scope; a node that fails it is still linked to its parent but is not
-                // in the flat list and its subtree is not walked (legacy ResolvedPom.java:1157).
+                // in the flat list and its subtree is not walked.
                 if (frame.propagationScope.transitiveOf(scope) != scope) {
                     continue;
                 }
                 flat.add(node);
                 List<Pom> declaringLineage = index.lineageFor(node.gav);
                 for (DependencyNode child : winners(frame.aether)) {
-                    // The child's scope as DECLARED in its containing pom (legacy ResolvedPom.getDependencyScope) — not
-                    // aether's scope, which the JavaScopeDeriver has already promoted (a compile dependency of a
-                    // test/provided parent becomes test/provided). Legacy propagates every root as Compile, so a
-                    // test-scoped direct dependency's compile transitives stay compile-reachable and populate the
-                    // Test/Provided classpath (verified against `mvn dependency:tree`).
+                    // The child's scope as DECLARED in its containing pom — not aether's scope, which the
+                    // JavaScopeDeriver has already promoted (a compile dependency of a test/provided parent becomes
+                    // test/provided). Every root propagates as Compile, so a test-scoped direct dependency's compile
+                    // transitives stay compile-reachable and populate the Test/Provided classpath (verified against
+                    // `mvn dependency:tree`).
                     Scope childScope = childScope(child, declaringLineage, rootPom);
                     if (childScope.isInClasspathOf(frame.propagationScope)) {
                         next.putIfAbsent(gact(child), new Frame(child, childScope, node, transitiveRequested(child, declaringLineage)));
@@ -191,8 +192,8 @@ public class DependencyGraphMapper {
         GroupArtifactVersion gav = new GroupArtifactVersion(artifact.getGroupId(), artifact.getArtifactId(), artifact.getBaseVersion());
         MavenRepository repository = index.repoFor(gav);
         String repositoryUri = repository == null ? null : repository.getUri();
-        // Mirrors the legacy shape: a remote pom carries datedSnapshotVersion (the timestamped build for a snapshot,
-        // the plain version duplicated for a release); a project/reactor pom carries null.
+        // A remote pom carries datedSnapshotVersion (the timestamped build for a snapshot, the plain version duplicated
+        // for a release); a project/reactor pom carries null, the shape rewrite-maven has always produced.
         String datedSnapshotVersion = repository == null ? null :
                 index.datedSnapshotVersion(artifact, frame.requested.getClassifier(), repository);
         ResolvedGroupArtifactVersion resolvedGav = new ResolvedGroupArtifactVersion(
@@ -209,7 +210,7 @@ public class DependencyGraphMapper {
         node.depth = depth;
         node.licenses = index.licensesFor(gav);
         // Effective exclusions (requested + dependencyManagement-sourced) prune the accumulated set; the requested-only
-        // subset drives legacy's attribution walk (which ancestor an effective exclusion is reported on).
+        // subset drives the attribution walk (which ancestor an effective exclusion is reported on).
         node.ownExclusions = toGroupArtifacts(frame.aether.getDependency() == null ? null :
                 frame.aether.getDependency().getExclusions());
         node.requestedExclusions = (frame.aether.getManagedBits() & DependencyNode.MANAGED_EXCLUSIONS) != 0 ?
@@ -229,8 +230,8 @@ public class DependencyGraphMapper {
     }
 
     // The original declared Dependency instance from the requesting pom, so getResolvedDependency stays reference-exact.
-    // Duplicate direct declarations resolve last-declaration-wins, mirroring legacy's g:a-keyed rootDependencies map
-    // (a later put replacing an earlier), so a doubly-declared coordinate threads its LAST declared instance.
+    // Duplicate direct declarations resolve last-declaration-wins, as rewrite-maven always has, so a doubly-declared
+    // coordinate threads its LAST declared instance.
     private @Nullable Dependency matchRequested(DependencyNode node, List<Dependency> requestedDependencies, ResolvedPom rootPom) {
         Artifact artifact = node.getArtifact();
         String classifier = emptyToNull(artifact.getClassifier());
@@ -255,10 +256,10 @@ public class DependencyGraphMapper {
         return byGa != null ? byGa : synthetic(artifact);
     }
 
-    // A transitive node's requested coordinates match what the legacy BFS threads as ResolvedDependency.requested: the
-    // declaring pom's *parent-merged* declared version (legacy's getRequestedDependencies merges ancestor-declared
-    // <dependencies>, child-wins), interpolated through the lineage's properties exactly as ResolvedPom.getValue —
-    // null when declared without a version (management supplied it), the literal when a placeholder cannot resolve.
+    // A transitive node's requested coordinates are what rewrite-maven has always threaded as
+    // ResolvedDependency.requested: the declaring pom's *parent-merged* declared version (ancestor-declared
+    // <dependencies> merged, child-wins), interpolated through the lineage's properties exactly as ResolvedPom.getValue
+    // — null when declared without a version (management supplied it), the literal when a placeholder cannot resolve.
     // Fall back to the aether (pre-management) version only when no lineage pom declares the coordinate at all.
     private static Dependency transitiveRequested(DependencyNode node, List<Pom> declaringLineage) {
         Artifact artifact = node.getArtifact();
@@ -275,10 +276,10 @@ public class DependencyGraphMapper {
                 }
             }
         }
-        // Thread the declaring pom's declared classifier, interpolated through its lineage (legacy resolves ${...}
-        // against the declaring pom's properties): an explicit empty <classifier></classifier> in a transitive
-        // descriptor stays "" — not aether's null — so the resolved classifier and its snapshot ref (`val:g:a:v:`)
-        // match legacy exactly. Only synthesize from aether when no lineage pom declares the coordinate.
+        // Thread the declaring pom's declared classifier, interpolated through its lineage's properties: an explicit
+        // empty <classifier></classifier> in a transitive descriptor stays "" — not aether's null — so the resolved
+        // classifier and its snapshot ref (`val:g:a:v:`) keep the shape rewrite-maven has always produced. Only
+        // synthesize from aether when no lineage pom declares the coordinate.
         String classifier = declared != null ? interpolateIfPlaceholder(declaringLineage, declared.getClassifier()) :
                 emptyToNull(artifact.getClassifier());
         return Dependency.builder()
@@ -289,7 +290,7 @@ public class DependencyGraphMapper {
     }
 
     // The declaring instance for a coordinate: the declaring pom's own <dependencies> first, then each ancestor's
-    // (child-wins, mirroring legacy's parent-merged getRequestedDependencies).
+    // (child-wins).
     private static @Nullable Dependency matchDeclared(List<Pom> declaringLineage, Artifact artifact) {
         String classifier = emptyToNull(artifact.getClassifier());
         for (Pom pom : declaringLineage) {
@@ -321,7 +322,7 @@ public class DependencyGraphMapper {
 
     // A declared groupId may be inherited (null → the containing pom's) or an uninterpolated placeholder like
     // ${project.groupId}; resolve those against the declaring lineage before comparing, so the raw declared version
-    // still threads onto the child (legacy interpolates the coordinate but keeps the requested version raw).
+    // still threads onto the child (the coordinate is interpolated, the requested version stays raw).
     private static boolean groupIdMatches(List<Pom> declaringLineage, @Nullable String declaredGroupId, String artifactGroupId) {
         if (declaredGroupId == null || artifactGroupId.equals(declaredGroupId)) {
             return true;
@@ -334,7 +335,7 @@ public class DependencyGraphMapper {
     }
 
     // Mirrors ResolvedPom.getValue over the declaring pom's raw-lineage property merge (child-first, first-wins):
-    // placeholders resolve recursively; an unresolvable placeholder stays literal, exactly as legacy threads it.
+    // placeholders resolve recursively; an unresolvable placeholder stays literal.
     private static @Nullable String interpolate(List<Pom> lineage, String value) {
         return ResolvedPom.placeholderHelper.replacePlaceholders(value, key -> lineageProperty(lineage, key));
     }
@@ -436,8 +437,8 @@ public class DependencyGraphMapper {
         return scope == null || scope.isEmpty() ? Scope.Compile : Scope.fromName(scope);
     }
 
-    // Legacy ResolvedPom.getDependencyScope: the child's scope declared in its containing pom (else Compile), then the
-    // root pom's managed scope only when that would not promote the dependency into a classpath it was not already in.
+    // The child's scope declared in its containing pom (else Compile), then the root pom's managed scope only when that
+    // would not promote the dependency into a classpath it was not already in.
     private static Scope childScope(DependencyNode child, List<Pom> declaringLineage, ResolvedPom rootPom) {
         Artifact a = child.getArtifact();
         Dependency declared = matchDeclared(declaringLineage, a);
@@ -445,7 +446,7 @@ public class DependencyGraphMapper {
                 Scope.fromName(declared.getScope()) : Scope.Compile;
         Scope inProject = rootPom.getManagedScope(a.getGroupId(), a.getArtifactId(), a.getExtension(),
                 emptyToNull(a.getClassifier()));
-        Scope legacyScope = inProject == null ? inContaining :
+        Scope pomScope = inProject == null ? inContaining :
                 (inContaining.isInClasspathOf(inProject) ? inProject : inContaining);
         // Maven selects a coordinate's effective scope as the widest (most-visible) across every path that reaches its
         // winning version; aether records that selection as the winner edge's scope. When the raw declared scope in the
@@ -455,8 +456,8 @@ public class DependencyGraphMapper {
         // test/provided parent that its JavaScopeDeriver moved to test/provided — the declared scope is wider and wins,
         // preserving the test-closure population.
         Scope aetherScope = scopeOf(child);
-        return Scope.maxPrecedence(aetherScope, legacyScope) == aetherScope && aetherScope != legacyScope ?
-                aetherScope : legacyScope;
+        return Scope.maxPrecedence(aetherScope, pomScope) == aetherScope && aetherScope != pomScope ?
+                aetherScope : pomScope;
     }
 
     private static GroupArtifactClassifierType gact(DependencyNode node) {
@@ -540,7 +541,7 @@ public class DependencyGraphMapper {
             return out;
         }
 
-        // Mirrors the legacy downloader's dated-snapshot derivation for a repository-resolved coordinate: a pinned
+        // Mirrors MavenPomDownloader's dated-snapshot derivation for a repository-resolved coordinate: a pinned
         // snapshot wins with no metadata read, then the newest <snapshotVersion> whose classifier matches the declared
         // one, then the <snapshot> timestamp/buildNumber fallback; a release, an explicitly timestamped declaration,
         // or a snapshot without usable metadata duplicates the plain version. The metadata region was populated when

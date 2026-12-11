@@ -322,10 +322,10 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
     }
 
     /**
-     * The system properties the resolution engine's model builder reads when evaluating {@code <os>}/{@code <jdk>}/
-     * property-condition profile activations (a resolution input, like {@link #setActiveProfiles}). When unset the engine
-     * snapshots the host's {@link System#getProperties()} — Maven parity. Pinning a canonical map here makes profile
-     * activation reproducible across machines (e.g. the SHADOW corpus gate).
+     * The system properties Maven's model builder reads when evaluating {@code <os>}/{@code <jdk>}/property-condition
+     * profile activations (a resolution input, like {@link #setActiveProfiles}). When unset the model builder snapshots
+     * the host's {@link System#getProperties()}, as Maven does. Pinning a canonical map here makes profile activation
+     * reproducible across machines.
      */
     public MavenExecutionContextView setActivationSystemProperties(@Nullable Map<String, String> activationSystemProperties) {
         putMessage(MAVEN_ACTIVATION_SYSTEM_PROPERTIES, activationSystemProperties);

@@ -24,7 +24,7 @@ import org.eclipse.aether.resolution.VersionResult;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 
 /**
- * Decorates the engine's {@code DefaultVersionResolver}: a {@code -SNAPSHOT} coordinate the caller pinned via
+ * Decorates Maven Resolver's {@code DefaultVersionResolver}: a {@code -SNAPSHOT} coordinate the caller pinned via
  * {@code MavenExecutionContextView.getPinnedSnapshotVersions()} resolves to its recorded dated build with no metadata
  * read, exactly as {@code MavenPomDownloader.datedSnapshotVersion} short-circuits today. Because the resolver is wired
  * into the {@code RepositorySystem}, the pin wins for transitive snapshots too — every {@code resolveVersion} the
