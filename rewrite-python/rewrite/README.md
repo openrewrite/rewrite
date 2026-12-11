@@ -182,7 +182,14 @@ line:col  kind               source            without ty                       
 
 Rows whose pattern, the part before `->`, changed come first. A change below `return type only` matters only to a recipe that checks return types. An unannotated parameter leaves `arr.tostring()` unresolved even under ty.
 
-Under ty, a call on an instance stays `<unknown>` only where ty has no type for the method either: a receiver it types `Unknown` (an unannotated parameter, an attribute of one, an import it cannot resolve), and code it considers unreachable, such as an `if sys.platform == "win32":` branch on another platform, where it types the receiver `Never`. A receiver ty only partly knows, `Unknown | dict`, is owned by the member it knows. The declaring type is never made up from how the receiver is spelled, so `obj.options.get()` on an untyped `obj` is `<unknown>`, not a class named `obj.options`.
+With ty, a call on an instance stays `<unknown>` when ty itself has no type for the receiver:
+
+- The receiver is an unannotated parameter, an attribute of one, or comes from an import ty cannot resolve.
+- The call sits in code ty considers unreachable, such as an `if sys.platform == "win32":` branch when parsing on macOS.
+
+A receiver ty only partly knows, such as `payload or {}`, which it types `Unknown | dict`, gets the type it knows. That holds only when ty found the method on it: `(payload or {}).nosuch()` stays `<unknown>`.
+
+The declaring type is never guessed from how the receiver is written. `obj.options.get()` on an untyped `obj` is `<unknown>`, not a class named `obj.options`.
 
 From a test or a REPL, `print_types(source_file)` writes the same listing and `build_type_report(source_file)` returns it as data. Both are read-only, and the in-process parse behind the command is for diagnostics only.
 

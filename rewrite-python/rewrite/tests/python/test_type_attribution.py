@@ -5282,6 +5282,14 @@ class TestCallsOnProjectInstances:
         assert self._owner(method_types, 'get') == 'acme._client.Client'
         assert self._owner(method_types, 'upper') == 'str'
 
+    def test_a_member_none_of_a_partly_known_receivers_types_declare_stays_unknown(self):
+        method_types = self._method_types(src='''
+            def run(payload):
+                (payload or "x").decode()
+                (payload or {}).nosuch()
+            ''')
+        assert all(isinstance(t.declaring_type, JavaType.Unknown) for _, t in method_types)
+
     def test_a_class_ty_only_partly_knows_owns_a_call_through_it(self):
         method_types = self._method_types(src='''
             from acme import Client

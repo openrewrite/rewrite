@@ -2122,7 +2122,7 @@ class PythonTypeMapping:
 
             # Try to look up receiver type in ty-types index
             type_id = self._lookup_type_id(receiver)
-            if type_id is not None:
+            if type_id is not None and not self._missing_from_known_members(node.func, type_id):
                 resolved = self._resolve_declaring_type(type_id)
                 if resolved is not None:
                     return resolved
@@ -2161,6 +2161,13 @@ class PythonTypeMapping:
         if len(declaring_ids) != 1:
             return None
         return self._resolve_declaring_type(declaring_ids.pop())
+
+    def _missing_from_known_members(self, func: ast.Attribute, receiver_id: int) -> bool:
+        """Whether ty found the member on none of a union receiver's types, as for
+        `(payload or "x").decode()`, so naming one of them would make up a method."""
+        receiver = self._type_registry.get(receiver_id) or {}
+        return (receiver.get('kind') == 'union'
+                and self._descriptor_of(func).get('kind') in (None, 'dynamic'))
 
     def _descriptor_of(self, node: ast.expr) -> Dict[str, Any]:
         """The TypeDescriptor ty gave a node, empty when it typed the node as nothing."""
