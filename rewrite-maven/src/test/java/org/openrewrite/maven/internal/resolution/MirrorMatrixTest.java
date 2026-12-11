@@ -234,6 +234,85 @@ class MirrorMatrixTest {
         }
     }
 
+    /**
+     * A parent declares {@code central}, then a snapshots-only repository, as Jersey's does. As in Maven, the mirror that
+     * stands for both still serves releases, such as the BOM the parent imports.
+     */
+    @Test
+    void mirrorOfAParentsSnapshotsRepositoryStillServesReleases() {
+        try (MockMavenRepo mirrorRepo = new MockMavenRepo()) {
+            mirrorRepo.serve(pomPath(G, "parent", "1.0", "1.0"), pomXml(G, "parent", "1.0",
+              //language=xml
+              """
+                <packaging>pom</packaging>
+                <repositories>
+                    <repository>
+                        <id>central</id>
+                        <url>%s</url>
+                    </repository>
+                    <repository>
+                        <id>snapshots</id>
+                        <url>%s/snapshots</url>
+                        <releases><enabled>false</enabled></releases>
+                        <snapshots><enabled>true</enabled></snapshots>
+                    </repository>
+                </repositories>
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.example</groupId>
+                            <artifactId>bom</artifactId>
+                            <version>1.0</version>
+                            <type>pom</type>
+                            <scope>import</scope>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+                """.formatted(EXTERNAL_URL, EXTERNAL_URL)));
+            mirrorRepo.serve(pomPath(G, "bom", "1.0", "1.0"), pomXml(G, "bom", "1.0",
+              //language=xml
+              """
+                <packaging>pom</packaging>
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.example</groupId>
+                            <artifactId>x</artifactId>
+                            <version>1.0</version>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+                """));
+            mirrorRepo.serve(pomPath(G, "x", "1.0", "1.0"), pomXml(G, "x", "1.0"));
+
+            SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
+              rootPom(repositories("origin=" + EXTERNAL_URL) +
+                //language=xml
+                """
+                  <parent>
+                      <groupId>org.example</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1.0</version>
+                      <relativePath/>
+                  </parent>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.example</groupId>
+                          <artifactId>x</artifactId>
+                      </dependency>
+                  </dependencies>
+                  """),
+              mirrors(mirror("mirror", mirrorRepo.url(), "*")));
+
+            assertThat(resolution.failed()).isFalse();
+            assertThat(resolution.errored()).isFalse();
+            assertThat(mirrorRepo.artifactRequests()).contains("GET " + pomPath(G, "bom", "1.0", "1.0"));
+            assertThat(resolution.marker().getDependencies().get(Scope.Compile))
+              .extracting(ResolvedDependency::getArtifactId)
+              .containsExactly("x");
+        }
+    }
+
     @Test
     void mirroredRepositoryAttributionUsesMirrorUriAndId() {
         try (MockMavenRepo mirrorRepo = new MockMavenRepo()) {

@@ -29,6 +29,7 @@ import org.openrewrite.maven.tree.MavenRepository;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Finds the pom XML for a parent or BOM when Maven's model builder asks. A pom in the reactor comes from
@@ -94,9 +95,13 @@ public class PomCacheModelResolver implements ModelResolver {
                 return;
             }
         }
+        boolean mirrored = !Objects.equals(added.getId(), repository.getId());
         for (int i = 0; i < repositories.size(); i++) {
             if (repositories.get(i).getId() != null && repositories.get(i).getId().equals(added.getId())) {
-                if (replace) {
+                if (mirrored) {
+                    // As in Maven, a mirror that stands for several repositories allows what any of them allows
+                    repositories.set(i, ResolverSettings.mergePolicies(repositories.get(i), added));
+                } else if (replace) {
                     repositories.set(i, added);
                 }
                 return; // an id already known is never added twice
