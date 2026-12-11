@@ -21,6 +21,7 @@ import org.openrewrite.Issue;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.openrewrite.xml.Assertions.html;
 import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 
@@ -199,6 +200,53 @@ import static org.openrewrite.xml.Assertions.xml;
                       </plugins>
                   </build>
               </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeTheRootOfAPageMakesTheElementBeforeItTheRoot() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveXmlTag("/span", null)),
+          html(
+            """
+              <div/> <!-- the div -->
+              <!-- the span -->
+              <span/>
+              """,
+            """
+              <div/> <!-- the div -->
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeTheFirstElementOfAPage() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveXmlTag("/div", null)),
+          html(
+            """
+              <div/>
+              <span/>
+              """,
+            """
+              <span/>
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepTheRootWhenTextFollowsTheElementBeforeIt() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveXmlTag("/span", null)),
+          html(
+            """
+              <div/>
+              text
+              <span/>
               """
           )
         );

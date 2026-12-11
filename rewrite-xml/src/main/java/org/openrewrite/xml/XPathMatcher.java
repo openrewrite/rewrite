@@ -562,16 +562,23 @@ public class XPathMatcher {
             return true;
         }
         Cursor parent = cursor.getParent();
-        List<Cursor> candidates = new ArrayList<>();
+        List<Cursor> siblings = new ArrayList<>();
         if (parent != null && parent.getValue() instanceof Xml.Tag) {
             for (Xml.Tag child : ((Xml.Tag) parent.getValue()).getChildren()) {
-                if (step.type == StepType.AXIS_STEP ? matchesElementName(step, child.getName()) :
-                        matchesName(step.name, child.getName())) {
-                    candidates.add(new Cursor(parent, child));
-                }
+                siblings.add(new Cursor(parent, child));
             }
         } else {
-            candidates.add(cursor);
+            siblings = getTopLevelTags(cursor);
+            if (siblings.stream().noneMatch(sibling -> sibling.getValue() == tag)) {
+                siblings = singletonList(cursor);
+            }
+        }
+        List<Cursor> candidates = new ArrayList<>();
+        for (Cursor sibling : siblings) {
+            String name = ((Xml.Tag) sibling.getValue()).getName();
+            if (step.type == StepType.AXIS_STEP ? matchesElementName(step, name) : matchesName(step.name, name)) {
+                candidates.add(sibling);
+            }
         }
         for (Cursor candidate : filterCandidates(candidates, step.predicates)) {
             if (candidate.getValue() == tag) {
@@ -1255,24 +1262,26 @@ public class XPathMatcher {
     /**
      * The elements an absolute path starts from: the root, preceded by any elements an HTML page has before it.
      */
-    private static List<Xml.Tag> getTopLevelTags(Cursor cursor) {
-        Xml.Document document = cursor.firstEnclosing(Xml.Document.class);
-        if (document == null) {
-            Cursor top = cursor;
-            while (top.getParent() != null) {
-                top = top.getParent();
-            }
-            return top.getValue() instanceof Xml.Tag ? singletonList(top.getValue()) : emptyList();
+    private static List<Cursor> getTopLevelTags(Cursor cursor) {
+        Cursor top = cursor;
+        while (top.getParent() != null && !(top.getValue() instanceof Xml.Document)) {
+            top = top.getParent();
         }
-        List<Xml.Tag> tags = new ArrayList<>();
+        if (!(top.getValue() instanceof Xml.Document)) {
+            return top.getValue() instanceof Xml.Tag ? singletonList(top) : emptyList();
+        }
+        Cursor documentCursor = top;
+        Xml.Document document = documentCursor.getValue();
+        Cursor prologCursor = new Cursor(documentCursor, document.getProlog());
+        List<Cursor> tags = new ArrayList<>();
         for (Misc misc : document.getProlog().getMisc()) {
             if (misc instanceof Xml.Tag) {
-                tags.add((Xml.Tag) misc);
+                tags.add(new Cursor(prologCursor, misc));
             }
         }
         Xml.@Nullable Tag root = document.getRoot();
         if (root != null) {
-            tags.add(root);
+            tags.add(new Cursor(documentCursor, root));
         }
         return tags;
     }
@@ -1281,7 +1290,7 @@ public class XPathMatcher {
      * Find tags matching a path expression starting from the top-level tags.
      * Supports absolute paths (/a/b), descendant paths (//a), and relative paths (a/b).
      */
-    private Set<Xml.Tag> findTagsByPath(List<Xml.Tag> topLevelTags, String pathExpr) {
+    private Set<Xml.Tag> findTagsByPath(List<Cursor> topLevelTags, String pathExpr) {
         Set<Xml.Tag> tags = new LinkedHashSet<>();
         for (Cursor node : findNodesByPath(topLevelTags, pathExpr)) {
             if (node.getValue() instanceof Xml.Tag) {
@@ -1291,11 +1300,11 @@ public class XPathMatcher {
         return tags;
     }
 
-    private List<Cursor> findNodesByPath(List<Xml.Tag> topLevelTags, String path) {
+    private List<Cursor> findNodesByPath(List<Cursor> topLevelTags, String path) {
         XPathMatcher matcher = new XPathMatcher(path);
         List<Cursor> candidates = new ArrayList<>();
-        for (Xml.Tag tag : topLevelTags) {
-            collectDescendants(new Cursor(null, tag), candidates);
+        for (Cursor tag : topLevelTags) {
+            collectDescendants(tag, candidates);
         }
         List<Cursor> matches = new ArrayList<>();
         for (Cursor candidate : candidates) {

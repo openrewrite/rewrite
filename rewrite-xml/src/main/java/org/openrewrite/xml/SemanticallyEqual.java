@@ -17,6 +17,7 @@ package org.openrewrite.xml;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.xml.tree.Content;
+import org.openrewrite.xml.tree.Misc;
 import org.openrewrite.xml.tree.Xml;
 
 import java.util.List;
@@ -57,8 +58,25 @@ public class SemanticallyEqual {
                 return null;
             }
             Xml.Document otherDocument = (Xml.Document)other;
-            visitTag(document.getRoot(), otherDocument.getRoot());
+            List<Misc> theseNodes = nodesBeforeRoot(document);
+            List<Misc> thoseNodes = nodesBeforeRoot(otherDocument);
+            if (theseNodes.size() != thoseNodes.size()) {
+                areEqual = false;
+                return null;
+            }
+            for (int i = 0; i < theseNodes.size() && areEqual; i++) {
+                visit(theseNodes.get(i), thoseNodes.get(i));
+            }
+            if (areEqual) {
+                visitTag(document.getRoot(), otherDocument.getRoot());
+            }
             return null;
+        }
+
+        private static List<Misc> nodesBeforeRoot(Xml.Document document) {
+            return document.getProlog().getMisc().stream()
+                    .filter(it -> it instanceof Xml.Tag || it instanceof Xml.CharData)
+                    .collect(toList());
         }
 
         @Override

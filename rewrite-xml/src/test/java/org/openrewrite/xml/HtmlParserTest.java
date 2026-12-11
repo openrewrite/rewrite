@@ -35,6 +35,7 @@ import org.openrewrite.xml.marker.HtmlVoidElement;
 import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -571,6 +572,17 @@ class HtmlParserTest implements RewriteTest {
                     .contains("a.html has content after its last element, at line 3, column 1");
               });
           });
+    }
+
+    @Test
+    void strayEndTagFallsBackToTextWithoutReportingSyntaxErrors() {
+        List<Throwable> errors = new ArrayList<>();
+        SourceFile parsed = XmlParser.builder().build()
+          .parseInputs(List.of(Input.fromString(Path.of("index.html"), "<p>one</p></div><p>two</p>")), null,
+            new InMemoryExecutionContext(errors::add))
+          .findFirst().orElseThrow();
+        assertThat(parsed).isInstanceOf(PlainText.class);
+        assertThat(errors).isEmpty();
     }
 
     @Test

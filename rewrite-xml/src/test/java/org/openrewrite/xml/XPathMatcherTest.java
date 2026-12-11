@@ -854,6 +854,17 @@ class XPathMatcherTest {
     }
 
     @Test
+    void positionalPredicatesCountTopLevelElementsOfAPage() {
+        SourceFile page = HtmlParserTest.parse("index.html", "<div>a</div><div>b</div>");
+        assertThat(matchCount("/div", page)).isEqualTo(2);
+        assertThat(matchCount("/div[1]", page)).isEqualTo(1);
+        assertThat(matchCount("/div[2]", page)).isEqualTo(1);
+        assertThat(matchCount("/div[last()]", page)).isEqualTo(1);
+        assertThat(matchCount("/div[position()=2]", page)).isEqualTo(1);
+        assertThat(matchCount("/div[3]", page)).isZero();
+    }
+
+    @Test
     void matchPositionalPredicates() {
         // xmlDoc has two <dependency> elements under <dependencies>
         // [1] selects the first dependency

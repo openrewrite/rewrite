@@ -248,9 +248,16 @@ function evaluatePredicates(step: CompiledStep, tag: Xml.Tag, cursor: Cursor): b
         return step.predicates.every(p => evaluateExpr(p, tag, undefined, cursor, 1, 1));
     }
     const parent = cursor.parent;
-    const candidates = isTagCursor(parent) ? (parent.value.content ?? [])
-        .filter((c: Xml.Content): c is Xml.Tag => isTag(c) && matchesName(step.name, c.name))
-        .map((c: Xml.Tag) => new Cursor(c, parent)) : [cursor];
+    let siblings: Cursor[];
+    if (isTagCursor(parent)) {
+        siblings = (parent.value.content ?? []).filter(isTag).map((c: Xml.Tag) => new Cursor(c, parent));
+    } else {
+        siblings = topLevelTags(cursor);
+        if (!siblings.some(c => c.value === tag)) {
+            siblings = [cursor];
+        }
+    }
+    const candidates = siblings.filter(c => matchesName(step.name, (c.value as Xml.Tag).name));
     return filterCandidates(candidates, step.predicates).some(c => c.value === tag);
 }
 
@@ -317,8 +324,7 @@ function resolveValue(expr: CompiledExpr, tag: Xml.Tag | undefined, attr: Xml.At
             return tag && resolvePathValue(expr.steps, tag);
         }
         case "absolutePath": {
-            const root = rootTag(cursor);
-            const first = root && [...findTagsByPath(root, expr.path).values()][0];
+            const first = [...findTagsByPath(topLevelTags(cursor), expr.path).values()][0];
             return first ? getValue(first) ?? "" : "";
         }
         case "function":
@@ -419,13 +425,7 @@ function resolveFunctionValue(expr: CompiledExpr & { type: "function" }, tag: Xm
         }
         case "count": {
             const path = args[0];
-            if (path?.type === "absolutePath") {
-                const root = rootTag(cursor);
-                if (root) {
-                    return findTagsByPath(root, path.path).size;
-                }
-            }
-            return 0;
+            return path?.type === "absolutePath" ? findTagsByPath(topLevelTags(cursor), path.path).size : 0;
         }
         case "contains":
         case "starts-with":
@@ -629,11 +629,7 @@ function hasAnyAbsolutePath(expr: CompiledExpr): boolean {
 }
 
 function matchFilterExpr(filter: CompiledFilterExpr, cursor: Cursor): boolean {
-    const root = rootTag(cursor);
-    if (!root) {
-        return false;
-    }
-    let nodes = filterCandidates(findNodesByPath(root, filter.path), filter.predicates);
+    let nodes = filterCandidates(findNodesByPath(topLevelTags(cursor), filter.path), filter.predicates);
     if (filter.trailingPath) {
         if (filter.trailingIsDescendant) {
             nodes = nodes.flatMap(c => collectDescendants(c));
@@ -643,27 +639,39 @@ function matchFilterExpr(filter: CompiledFilterExpr, cursor: Cursor): boolean {
     return nodes.some(c => c.value === cursor.value);
 }
 
-function rootTag(cursor: Cursor): Xml.Tag | undefined {
-    let c = cursor;
-    while (c.parent && !(isXml(c.parent.value) && isDocument(c.parent.value))) {
-        c = c.parent;
+/**
+ * The elements an absolute path starts from: the root, preceded by any elements an HTML page has before it.
+ */
+function topLevelTags(cursor: Cursor): Cursor[] {
+    let top = cursor;
+    while (top.parent && !(isXml(top.value) && isDocument(top.value))) {
+        top = top.parent;
     }
-    return isTagCursor(c) ? c.value : undefined;
+    if (!isXml(top.value) || !isDocument(top.value)) {
+        return isTagCursor(top) ? [top] : [];
+    }
+    const document = top.value;
+    const prolog = new Cursor(document.prolog, top);
+    const tags = document.prolog.misc.filter(isTag).map((tag: Xml.Tag) => new Cursor(tag, prolog));
+    if (document.root) {
+        tags.push(new Cursor(document.root, top));
+    }
+    return tags;
 }
 
 type Tags = Map<string, Xml.Tag>;
 
-function findTagsByPath(root: Xml.Tag, path: string): Tags {
-    return new Map(findNodesByPath(root, path).filter(isTagCursor).map(c => [c.value.id, c.value]));
+function findTagsByPath(topLevelTags: Cursor[], path: string): Tags {
+    return new Map(findNodesByPath(topLevelTags, path).filter(isTagCursor).map(c => [c.value.id, c.value]));
 }
 
-function findNodesByPath(root: Xml.Tag, path: string): Cursor[] {
+function findNodesByPath(topLevelTags: Cursor[], path: string): Cursor[] {
     if (compileXPath(path).type !== "path") {
         throw new Error(`Unsupported XPath expression: parenthesized expression must be a location path: ${path}`);
     }
     const matcher = new XPathMatcher(path);
     const matches: Cursor[] = [];
-    for (const candidate of collectDescendants(new Cursor(root))) {
+    for (const candidate of topLevelTags.flatMap(tag => collectDescendants(tag))) {
         if (matcher.matches(candidate)) {
             matches.push(candidate);
         }

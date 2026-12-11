@@ -36,8 +36,10 @@ import org.openrewrite.xml.internal.grammar.XMLParser;
 import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -114,20 +116,23 @@ public class XmlParser implements Parser {
         return acceptedInputs(sourceFiles).map(input -> {
             parsingListener.startedParsing(input);
             Path path = input.getRelativePath(relativeTo);
+            boolean htmlMode = isHtml(path);
+            // A page that falls back to text carries the reason in its ParseExceptionResult, so the syntax errors
+            // that led there are not reported as well
+            ForwardingErrorListener errors = new ForwardingErrorListener(input.getPath(), ctx, htmlMode);
             try (EncodingDetectingInputStream is = input.getSource(ctx)) {
                 String sourceStr = is.readFully();
 
-                boolean htmlMode = isHtml(path);
                 XMLLexer lexer = htmlMode ?
                         new HtmlXmlLexer(CharStreams.fromString(sourceStr)) :
                         new XMLLexer(CharStreams.fromString(sourceStr));
                 lexer.removeErrorListeners();
-                lexer.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
+                lexer.addErrorListener(errors);
 
                 XMLParser parser = new XMLParser(new CommonTokenStream(lexer));
                 parser.htmlMode = htmlMode;
                 parser.removeErrorListeners();
-                parser.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
+                parser.addErrorListener(errors);
 
                 Xml.Document document;
                 try {
@@ -159,9 +164,11 @@ public class XmlParser implements Parser {
                     parsingListener.parsed(input, text);
                     return text;
                 }
+                errors.forwardDeferred();
                 parsingListener.parsed(input, document);
                 return requirePrintEqualsInput(document, input, relativeTo, ctx);
             } catch (Throwable t) {
+                errors.forwardDeferred();
                 ctx.getOnError().accept(t);
                 return ParseError.build(this, input, relativeTo, ctx, t);
             }
@@ -206,17 +213,32 @@ public class XmlParser implements Parser {
     private static class ForwardingErrorListener extends BaseErrorListener {
         private final Path sourcePath;
         private final ExecutionContext ctx;
+        private final @Nullable List<XmlParsingException> deferred;
 
-        private ForwardingErrorListener(Path sourcePath, ExecutionContext ctx) {
+        private ForwardingErrorListener(Path sourcePath, ExecutionContext ctx, boolean defer) {
             this.sourcePath = sourcePath;
             this.ctx = ctx;
+            this.deferred = defer ? new ArrayList<>() : null;
         }
 
         @Override
         public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol,
                                 int line, int charPositionInLine, String msg, RecognitionException e) {
-            ctx.getOnError().accept(new XmlParsingException(sourcePath,
-                    String.format("Syntax error in %s at line %d:%d %s.", sourcePath, line, charPositionInLine, msg), e));
+            XmlParsingException error = new XmlParsingException(sourcePath,
+                    String.format("Syntax error in %s at line %d:%d %s.", sourcePath, line, charPositionInLine, msg), e);
+            if (deferred == null) {
+                ctx.getOnError().accept(error);
+            } else {
+                deferred.add(error);
+            }
+        }
+
+        void forwardDeferred() {
+            if (deferred != null) {
+                List<XmlParsingException> errors = new ArrayList<>(deferred);
+                deferred.clear();
+                errors.forEach(ctx.getOnError());
+            }
         }
     }
 

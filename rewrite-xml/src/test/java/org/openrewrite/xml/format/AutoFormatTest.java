@@ -337,7 +337,8 @@ class AutoFormatTest implements RewriteTest {
           jsp(
             """
               <jsp:useBean id="a" class="x.A"/>
-                <jsp:useBean id="b" class="x.B"/><html>
+                <jsp:useBean id="b" class="x.B"/>
+              <html>
                 <body></body>
               </html>
               """,
@@ -349,6 +350,13 @@ class AutoFormatTest implements RewriteTest {
               </html>
               """
           )
+        );
+    }
+
+    @Test
+    void touchingTopLevelElementsOfAPageStayTouching() {
+        rewriteRun(
+          html("<span>Hello</span><span>world</span>")
         );
     }
 

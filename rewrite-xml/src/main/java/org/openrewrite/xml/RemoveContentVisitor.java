@@ -53,6 +53,59 @@ public class RemoveContentVisitor<P> extends XmlVisitor<P> {
     }
 
     @Override
+    public Xml visitDocument(Xml.Document document, P p) {
+        Xml.Document d = (Xml.Document) super.visitDocument(document, p);
+        if (scope.isScope(d.getRoot())) {
+            return withoutRoot(d);
+        }
+        List<Misc> misc = document.getProlog().getMisc();
+        if (document.getProlog().getXmlDecl() == null && !misc.isEmpty() && scope.isScope(misc.get(0))) {
+            return withFirstNodePrefix(d, misc.get(0).getPrefix());
+        }
+        return d;
+    }
+
+    /// A page with elements before its root, which only HTML has, makes the last of them its root. Comments and JSP
+    /// elements after that element move to `eof`, where they follow the root; text cannot follow the root, so a
+    /// page with text there keeps its root.
+    private Xml.Document withoutRoot(Xml.Document d) {
+        List<Misc> misc = d.getProlog().getMisc();
+        int newRoot = misc.size() - 1;
+        while (0 <= newRoot && !(misc.get(newRoot) instanceof Xml.Tag)) {
+            newRoot--;
+        }
+        if (newRoot < 0) {
+            return d;
+        }
+        StringBuilder afterRoot = new StringBuilder();
+        for (int i = newRoot + 1; i < misc.size(); i++) {
+            Misc node = misc.get(i);
+            if (node instanceof Xml.CharData || node instanceof Xml.DocTypeDecl) {
+                return d;
+            }
+            boolean documentsRemovedRoot = i == misc.size() - 1 && node instanceof Xml.Comment &&
+                                           !isTrailingComment(misc, i);
+            if (!(removePrecedingComment && documentsRemovedRoot)) {
+                afterRoot.append(node.print(getCursor()));
+            }
+        }
+        return d.withProlog(d.getProlog().withMisc(new ArrayList<>(misc.subList(0, newRoot))))
+                .withRoot((Xml.Tag) misc.get(newRoot))
+                .withEof(afterRoot + d.getEof());
+    }
+
+    private static Xml.Document withFirstNodePrefix(Xml.Document d, String prefix) {
+        List<Misc> misc = d.getProlog().getMisc();
+        if (misc.isEmpty()) {
+            Xml.@Nullable Tag root = d.getRoot();
+            return root == null ? d : d.withRoot(root.withPrefix(prefix));
+        }
+        List<Misc> withPrefix = new ArrayList<>(misc);
+        withPrefix.set(0, (Misc) misc.get(0).withPrefix(prefix));
+        return d.withProlog(d.getProlog().withMisc(withPrefix));
+    }
+
+    @Override
     public Xml visitProlog(Xml.Prolog prolog, P p) {
         Xml.Prolog pl = (Xml.Prolog) super.visitProlog(prolog, p);
         List<Misc> misc = withoutScope(pl.getMisc());
