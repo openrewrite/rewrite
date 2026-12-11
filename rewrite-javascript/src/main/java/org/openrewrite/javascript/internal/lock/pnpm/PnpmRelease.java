@@ -1157,6 +1157,95 @@ public final class PnpmRelease {
         return atLeast(11, 28, 0);
     }
 
+    /**
+     * A pnpm_config__auth scope key that is neither {@code @} nor a package scope is skipped with a warning, unless its
+     * value is an object holding an {@code authToken}, which fails with a hint at the scope it means
+     * (pnpm/pnpm#16826), from 11.28.6; before, every such key is {@code ERR_PNPM_INVALID_AUTH_SETTING}.
+     */
+    boolean skipsAnAuthKeyThatIsNoScope() {
+        return atLeast(11, 28, 6);
+    }
+
+    // @pnpm/config.reader src/getOptionsFromRootManifest.ts, settingAssertions.ts
+
+    /**
+     * pnpm-workspace.yaml's {@code patchedDependencies} must be an object of strings, null included
+     * ({@code ERR_PNPM_INVALID_PATCHED_DEPENDENCY}, pnpm/pnpm#11379), from 11.28.1; before, a falsy one is no patch
+     * and a value that is no string fails as the path it is joined to.
+     */
+    boolean validatesThePatchedDependenciesSetting() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * {@code allowBuilds} must be an object of booleans and strings ({@code ERR_PNPM_INVALID_ALLOW_BUILDS},
+     * pnpm/pnpm#16398), from 11.28.3; before, it is not checked, which a lock-only install does not read.
+     */
+    boolean validatesTheAllowBuildsSetting() {
+        return atLeast(11, 28, 3);
+    }
+
+    /**
+     * {@code allowUnusedPatches} must be a boolean where set ({@code ERR_PNPM_INVALID_SETTING}, pnpm/pnpm#16395),
+     * from 11.28.4; before, it is read for its truthiness.
+     */
+    boolean validatesTheAllowUnusedPatchesSetting() {
+        return atLeast(11, 28, 4);
+    }
+
+    /**
+     * {@code ignoredOptionalDependencies} and {@code requiredScripts} must be arrays of strings where set
+     * ({@code ERR_PNPM_INVALID_SETTING}, pnpm/pnpm#16394), from 11.28.4; before, they are taken as they are.
+     */
+    boolean validatesTheStringArraySettings() {
+        return atLeast(11, 28, 4);
+    }
+
+    /**
+     * {@code httpProxy} and {@code httpsProxy} must be strings where set, null included ({@code ERR_PNPM_INVALID_SETTING},
+     * pnpm/pnpm#16536), from 11.28.5; before, they reach the fetcher as they are.
+     */
+    boolean validatesTheProxySettings() {
+        return atLeast(11, 28, 5);
+    }
+
+    /**
+     * A null {@code httpProxy} or {@code httpsProxy} is left unset, so a lower config file's applies
+     * (pnpm/pnpm#16763), from 11.28.6; from 11.28.5 it is {@code ERR_PNPM_INVALID_SETTING}.
+     */
+    boolean leavesANullProxyUnset() {
+        return atLeast(11, 28, 6);
+    }
+
+    // @pnpm/config.env-replace src/env-replace.ts
+
+    /**
+     * Only a string the environment holds sets a {@code ${NAME}} placeholder, so one named after an
+     * {@code Object.prototype} member is unset (pnpm/pnpm#16225), from 11.28.1; before, it reads that member's text.
+     */
+    boolean readsOnlyStringEnvValues() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * A placeholder's {@code NAME-fallback} splits at the first dash, and a name with a colon before it is a bare
+     * name (pnpm/pnpm#16225), from 11.28.1; before, {@code /([^:-]+)(:?)-(.+)/} splits at the first match, so
+     * {@code ${A:B-x}} reads B with the fallback x.
+     */
+    boolean splitsAnEnvFallbackAtTheFirstDash() {
+        return atLeast(11, 28, 1);
+    }
+
+    // @pnpm/config.matcher src/index.ts
+
+    /**
+     * A {@code ?} in a pattern matches one character (pnpm/pnpm#15269), from 11.28.4; before, it is the literal
+     * character.
+     */
+    boolean matchesASingleCharacterWildcard() {
+        return atLeast(11, 28, 4);
+    }
+
     // @pnpm/store.connection-manager src/createNewStoreController.ts, @pnpm/store.index (ReadOnlyStoreIndex)
 
     /**
@@ -1466,6 +1555,25 @@ public final class PnpmRelease {
         return atLeast(11, 27, 1);
     }
 
+    /**
+     * Where the config fails to load, pnpm loads it again without what it cannot read (pnpm-workspace.yaml's
+     * settings, the .npmrc files, _auth) and, where the root's manifest pins pnpm with {@code onFail: download},
+     * switches to that release, which reads the config itself (pnpm/pnpm#16826), from 11.28.6; before, the failure
+     * stops pnpm.
+     */
+    boolean switchesPastAConfigItCannotRead() {
+        return atLeast(11, 28, 6);
+    }
+
+    /**
+     * {@code PNPM_CONFIG_WORKSPACE_DIR}, {@code pnpm_config_workspace_dir}, {@code NPM_CONFIG_WORKSPACE_DIR} and
+     * {@code npm_config_workspace_dir} name the workspace, the first that is not empty (pnpm/pnpm#16281), from
+     * 11.28.1; before, {@code NPM_CONFIG_WORKSPACE_DIR} where set, else {@code npm_config_workspace_dir}.
+     */
+    boolean readsThePnpmWorkspaceDirVariable() {
+        return atLeast(11, 28, 1);
+    }
+
     // @pnpm/installing.commands src/installDeps.ts, verifyPacquetIdentity.ts
 
     /**
@@ -1674,6 +1782,15 @@ public final class PnpmRelease {
      */
     boolean validatesTheVersioningSettings() {
         return atLeast(11, 13, 0);
+    }
+
+    /**
+     * A {@code packages} that is set and falsy ({@code false}, {@code 0}, {@code ""}) is
+     * {@code ERR_PNPM_INVALID_WORKSPACE_CONFIGURATION} (pnpm/pnpm#11181), from 11.28.1; before, it passes the check and
+     * the projects reader fails on it.
+     */
+    boolean rejectsAFalsyPackagesThatIsNoArray() {
+        return atLeast(11, 28, 1);
     }
 
     // @pnpm/workspace.projects-reader src/index.ts, findPackages.ts, @pnpm/workspace.package-patterns src/index.ts
@@ -2157,6 +2274,15 @@ public final class PnpmRelease {
      */
     boolean rejectsAnInvalidDependencyAliasInTheLock() {
         return atLeast(11, 7, 0);
+    }
+
+    /**
+     * The verification error's hint offers to relax a policy only where every violation is a policy's (release age,
+     * trust downgrade), and else says pnpm cannot verify the entries whatever the policies (pnpm/pnpm#14412), from
+     * 11.28.1; before, it offers to relax the policy whatever the violations.
+     */
+    boolean hintsAtAPolicyOnlyForPolicyViolations() {
+        return atLeast(11, 28, 1);
     }
 
     // @pnpm/installing.deps-installer src/install/index.ts (mutateModules)

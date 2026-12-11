@@ -1179,4 +1179,213 @@ class Pnpm11Test {
     void theFastPathTakesNoPatchedVersionFrom11281(String version) {
         PnpmRecording.assertRecorded("pnpm11/fast-path-patched-version", version);
     }
+
+    /**
+     * pnpm-workspace.yaml's {@code patchedDependencies} as null and with a number for a patch file: from 11.28.1 each
+     * is {@code ERR_PNPM_INVALID_PATCHED_DEPENDENCY} (pnpm/pnpm#11379); before, null is no patch.
+     */
+    @ParameterizedTest
+    @CsvSource({"patched-dependencies-null, 11.28.0", "patched-dependencies-null, 11.28.1",
+      "patched-dependencies-value-not-a-string, 11.28.1"})
+    void thePatchedDependenciesSettingIsAnObjectOfStringsFrom11281(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code packages: false}: from 11.28.1 the workspace manifest is invalid (pnpm/pnpm#11181).
+     */
+    @Test
+    void aFalsePackagesIsInvalidFrom11281() {
+        PnpmRecording.assertRecorded("pnpm11/workspace-packages-false", "11.28.1");
+    }
+
+    /**
+     * Before 11.28.1 such a packages passes the check and the projects reader fails on it as a TypeError.
+     */
+    @Test
+    void aFalsePackagesIsCannotKnowBefore11281() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/workspace-packages-false");
+
+        // when
+        Result result = recording.regenerate("11.28.0");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("packages: false");
+    }
+
+    /**
+     * {@code PNPM_CONFIG_WORKSPACE_DIR=sub}, sub holding its own pnpm-workspace.yaml: before 11.28.1 the variable is
+     * not read, and the root's override applies.
+     */
+    @Test
+    void thePnpmWorkspaceDirVariableIsNotReadBefore11281() {
+        PnpmRecording.assertRecorded("pnpm11/workspace-dir-pnpm-env", "11.28.0");
+    }
+
+    /**
+     * From 11.28.1 it names the workspace (pnpm/pnpm#16281), whose config the inputs rooted at the lock's do not hold.
+     */
+    @Test
+    void thePnpmWorkspaceDirVariableNamesTheWorkspaceFrom11281() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/workspace-dir-pnpm-env");
+
+        // when
+        Result result = recording.regenerate("11.28.1");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("the config of the workspace in sub");
+    }
+
+    /**
+     * A setting key {@code ${A:B-overrides}} with B unset: before 11.28.1 it reads B with the fallback, so the key is
+     * overrides; from 11.28.1 A:B is a bare name, which fails the replacement (pnpm/pnpm#16225).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void anEnvPlaceholderNameWithAColonIsBareFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/env-placeholder-name-with-a-colon", version);
+    }
+
+    /**
+     * {@code ${toString}} as a setting's key and as its value: before 11.28.1 it reads Object.prototype's toString;
+     * from 11.28.1 it is unset, which fails the replacement (pnpm/pnpm#16225).
+     */
+    @ParameterizedTest
+    @CsvSource({"env-placeholder-prototype-key, 11.28.0", "env-placeholder-prototype-key, 11.28.1",
+      "env-placeholder-prototype-value, 11.28.0", "env-placeholder-prototype-value, 11.28.1"})
+    void anEnvPlaceholderNamedAfterAPrototypeMemberIsUnsetFrom11281(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A dependency named {@code constructor}, which an importer's plain object of specifiers shadows: every release
+     * to 11.28.6 fails on it as a TypeError.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.3"})
+    void aDependencyNamedAfterAPrototypeMemberIsCannotKnow(String version) {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/prototype-named-dependency");
+
+        // when
+        Result result = recording.regenerate(version);
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("the dependency \"constructor\"");
+    }
+
+    /**
+     * {@code allowBuilds} as an array: from 11.28.3 it is {@code ERR_PNPM_INVALID_ALLOW_BUILDS} (pnpm/pnpm#16398).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.2", "11.28.3"})
+    void allowBuildsIsAnObjectFrom11283(String version) {
+        PnpmRecording.assertRecorded("pnpm11/allow-builds-array", version);
+    }
+
+    /**
+     * {@code allowUnusedPatches: "false"} beside an unused patch: before 11.28.4 the string is true; from 11.28.4 the
+     * setting must be a boolean (pnpm/pnpm#16395).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.3", "11.28.4"})
+    void allowUnusedPatchesIsABooleanFrom11284(String version) {
+        PnpmRecording.assertRecorded("pnpm11/allow-unused-patches-string", version);
+    }
+
+    /**
+     * {@code ignoredOptionalDependencies} and {@code requiredScripts} as strings: from 11.28.4 each must be an array
+     * of strings (pnpm/pnpm#16394).
+     */
+    @ParameterizedTest
+    @CsvSource({"ignored-optional-dependencies-string, 11.28.4", "required-scripts-string, 11.28.3",
+      "required-scripts-string, 11.28.4"})
+    void theStringArraySettingsAreArraysFrom11284(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code ignoredOptionalDependencies: [fsevent?]} over an optional fsevents: from 11.28.4 the {@code ?} matches
+     * one character (pnpm/pnpm#15269), so fsevents leaves the lock.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.3", "11.28.4"})
+    void aQuestionMarkMatchesOneCharacterFrom11284(String version) {
+        PnpmRecording.assertRecorded("pnpm11/matcher-single-character-wildcard", version);
+    }
+
+    /**
+     * {@code httpProxy} as a number and as null: from 11.28.5 each must be a string (pnpm/pnpm#16536); from 11.28.6
+     * null leaves it unset (pnpm/pnpm#16763).
+     */
+    @ParameterizedTest
+    @CsvSource({"http-proxy-number, 11.28.5", "http-proxy-number, 11.28.6", "http-proxy-null, 11.28.4",
+      "http-proxy-null, 11.28.5", "http-proxy-null, 11.28.6"})
+    void theProxySettingsAreStringsFrom11285(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Before 11.28.5 a proxy that is no string reaches the fetcher, which fails on it.
+     */
+    @Test
+    void aProxyThatIsNoStringIsCannotKnowBefore11285() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/http-proxy-number");
+
+        // when
+        Result result = recording.regenerate("11.28.4");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("httpProxy that is no string");
+    }
+
+    /**
+     * pnpm_config__auth with a {@code future} key beside {@code @}: from 11.28.6 it is skipped unless it holds an
+     * authToken, which fails with a hint at {@code @future} (pnpm/pnpm#16826).
+     */
+    @ParameterizedTest
+    @CsvSource({"auth-scope-key-without-at, 11.28.5", "auth-scope-key-without-at, 11.28.6",
+      "auth-scope-key-without-at-with-token, 11.28.5", "auth-scope-key-without-at-with-token, 11.28.6"})
+    void anAuthKeyThatIsNoScopeIsSkippedFrom11286(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code allowBuilds} as an array under a devEngines pin with onFail download: 11.28.5 fails on the config, and
+     * so does 11.28.6 where the pin is the running release.
+     */
+    @ParameterizedTest
+    @CsvSource({"config-failure-pinned-release, 11.28.5", "config-failure-pinned-running-release, 11.28.6"})
+    void aConfigFailureStopsPnpmWithoutAnotherPinnedRelease(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * From 11.28.6 pnpm switches past the config to the release pinned (pnpm/pnpm#16826), whose run no recording
+     * holds; the recorder's registry serves no pnpm, so its download failed and the config's error stood.
+     */
+    @Test
+    void aConfigFailureSwitchesToAnotherPinnedReleaseFrom11286() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/config-failure-pinned-release");
+
+        // when
+        Result result = recording.regenerate("11.28.6");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("switches to (11.27.0) past a config it cannot read");
+    }
 }

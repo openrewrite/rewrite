@@ -188,7 +188,8 @@ public final class Main {
         Map<String, String> env = inputs.getEnv();
         if (release == null || dir.isEmpty() || !inputs.getManifests().containsKey(dir) ||
             env != null && (Js.truthy(env.get("NPM_CONFIG_WORKSPACE_DIR")) ||
-                            Js.truthy(env.get("npm_config_workspace_dir"))) ||
+                            Js.truthy(env.get("npm_config_workspace_dir")) ||
+                            Js.truthy(WorkspaceRootFinder.workspaceDirFromEnv(env, release))) ||
             !WORKSPACE_DIR.equals(WorkspaceRootFinder.findWorkspaceDir(inputs::holds, dir, env, release))) {
             return inputs;
         }
@@ -246,7 +247,38 @@ public final class Main {
      * the port reads.
      */
     PnpmOptions config() {
-        return config(running());
+        try {
+            return config(running());
+        } catch (CannotKnow e) {
+            throw e;
+        } catch (RuntimeException e) {
+            if (running().switchesPastAConfigItCannotRead()) {
+                refuseASwitchPastTheConfig(e);
+            }
+            throw e;
+        }
+    }
+
+    // main.ts' switchPastUnreadableConfig: the root's pnpm pin with onFail download, where it names another release
+    // than the one that runs, hands the install to that release, whose run over these inputs no recording holds
+    private void refuseASwitchPastTheConfig(RuntimeException e) {
+        Map<String, String> env = inputs.getEnv();
+        String rootManifest = inputs.getManifests().get(WORKSPACE_DIR);
+        if (runs == null || rootManifest == null || env == null || env.containsKey("COREPACK_ROOT")) {
+            return;
+        }
+        PnpmOptions.WantedPackageManager pm;
+        try {
+            pm = PnpmOptions.wantedPackageManager(rootManifest, null);
+        } catch (RuntimeException unreadable) {
+            return;
+        }
+        if (pm == null || !"pnpm".equals(pm.getName()) || !"download".equals(pm.getOnFail()) ||
+            running().version().equals(pm.getVersion())) {
+            return;
+        }
+        throw new CannotKnow("the release pnpm " + running() + " switches to (" + Js.string(pm.getVersion()) +
+                             ") past a config it cannot read: " + e.getMessage());
     }
 
     /**
@@ -258,7 +290,7 @@ public final class Main {
         if (workspaceDir != null && !workspaceDir.equals(WORKSPACE_DIR)) {
             // the inputs are rooted at the workspace found from the lock up; the environment names another directory
             throw new CannotKnow("the config of the workspace in " + workspaceDir + ", which " +
-                                 "NPM_CONFIG_WORKSPACE_DIR names (the inputs are those of the workspace found from " +
+                                 "the environment names (the inputs are those of the workspace found from " +
                                  "the lock up)");
         }
         PnpmOptions options = getConfig(inputs, workspaceDir, release);
