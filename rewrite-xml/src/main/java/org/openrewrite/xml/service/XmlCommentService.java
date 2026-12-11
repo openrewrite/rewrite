@@ -24,12 +24,14 @@ import org.openrewrite.internal.ListUtils;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.trait.Comments.Placement;
 import org.openrewrite.xml.tree.Content;
+import org.openrewrite.xml.tree.Misc;
 import org.openrewrite.xml.tree.Xml;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static java.util.Collections.emptyList;
+import static java.util.Objects.requireNonNull;
 import static org.openrewrite.Tree.randomId;
 
 /**
@@ -40,10 +42,10 @@ import static org.openrewrite.Tree.randomId;
  * Placement determines where the comment goes and what owner is returned:
  * <ul>
  *     <li>{@code BEFORE} — a sibling that immediately precedes the element within the parent's
- *     content. The service walks up to the parent {@link Xml.Tag}, inspects the run of comment
- *     siblings directly before the element, and returns the modified <em>parent</em>. If the element
- *     has no parent tag (e.g. the document root), there is nowhere to host a preceding sibling and the
- *     element is returned unchanged.</li>
+ *     content, or within the {@link Xml.Prolog} for markup before the root element. The service walks
+ *     up to the parent {@link Xml.Tag} or {@link Xml.Prolog}, inspects the run of comment siblings
+ *     directly before the element, and returns the modified <em>parent</em>. The document root has
+ *     no such parent, so it is returned unchanged.</li>
  *     <li>{@code FIRST_CHILD} — the first child of the tag at the cursor; the modified tag is
  *     returned. Useful for "comment inside this element" recipes. Reading and removing at this
  *     placement cover the run of comments that opens the tag's content.</li>
@@ -54,8 +56,8 @@ public class XmlCommentService extends CommentService {
 
     @Override
     public List<String> getComments(Cursor cursor) {
-        Xml.Tag parent = parentTag(cursor);
-        List<? extends Content> content = parent == null ? null : parent.getContent();
+        Xml parent = parent(cursor);
+        List<? extends Xml> content = parent == null ? null : siblings(parent);
         if (content == null) {
             return emptyList();
         }
@@ -97,23 +99,23 @@ public class XmlCommentService extends CommentService {
     }
 
     private Tree addBefore(Cursor cursor, String text) {
-        Xml.Tag parent = parentTag(cursor);
+        Xml parent = parent(cursor);
         if (parent == null) {
             return cursor.getValue();
         }
         if (hasEquivalentComment(cursor, text)) {
             return parent;
         }
-        List<? extends Content> content = parent.getContent();
+        List<? extends Xml> content = siblings(parent);
         int idx = content == null ? -1 : indexOf(content, cursor.getValue());
         if (idx < 0) {
             return parent;
         }
-        Content element = content.get(idx);
+        Xml element = content.get(idx);
         Xml.Comment comment = new Xml.Comment(randomId(), element.getPrefix(), Markers.EMPTY, text);
-        List<Content> newContent = new ArrayList<>(content);
+        List<Xml> newContent = new ArrayList<>(content);
         newContent.add(idx, comment);
-        return parent.withContent(newContent);
+        return withSiblings(parent, newContent);
     }
 
     /**
@@ -143,25 +145,25 @@ public class XmlCommentService extends CommentService {
 
     @Override
     public Tree removeComment(Cursor cursor, String text) {
-        Xml.Tag parent = parentTag(cursor);
+        Xml parent = parent(cursor);
         if (parent == null) {
             return cursor.getValue();
         }
         if (!hasComment(cursor, text)) {
             return parent;
         }
-        List<? extends Content> content = parent.getContent();
+        List<? extends Xml> content = requireNonNull(siblings(parent));
         int idx = indexOf(content, cursor.getValue());
         int runStart = runStart(content, idx);
-        List<Content> newContent = new ArrayList<>();
+        List<Xml> newContent = new ArrayList<>();
         for (int i = 0; i < content.size(); i++) {
-            Content c = content.get(i);
+            Xml c = content.get(i);
             if (i >= runStart && i < idx && text.equals(((Xml.Comment) c).getText())) {
                 continue;
             }
             newContent.add(c);
         }
-        return parent.withContent(newContent);
+        return withSiblings(parent, newContent);
     }
 
     @Override
@@ -185,37 +187,50 @@ public class XmlCommentService extends CommentService {
 
     @Override
     public Tree replaceComment(Cursor cursor, String existingText, String newText) {
-        Xml.Tag parent = parentTag(cursor);
+        Xml parent = parent(cursor);
         if (parent == null) {
             return cursor.getValue();
         }
         if (existingText.equals(newText) || !hasComment(cursor, existingText)) {
             return parent;
         }
-        List<? extends Content> content = parent.getContent();
+        List<? extends Xml> content = requireNonNull(siblings(parent));
         int idx = indexOf(content, cursor.getValue());
         int runStart = runStart(content, idx);
-        List<Content> newContent = new ArrayList<>();
+        List<Xml> newContent = new ArrayList<>();
         for (int i = 0; i < content.size(); i++) {
-            Content c = content.get(i);
+            Xml c = content.get(i);
             if (i >= runStart && i < idx && existingText.equals(((Xml.Comment) c).getText())) {
                 newContent.add(((Xml.Comment) c).withText(newText));
             } else {
                 newContent.add(c);
             }
         }
-        return parent.withContent(newContent);
+        return withSiblings(parent, newContent);
     }
 
-    private static Xml.@Nullable Tag parentTag(Cursor cursor) {
-        Cursor parent = cursor.getParentTreeCursor();
-        return parent.getValue() instanceof Xml.Tag ? parent.getValue() : null;
+    private static @Nullable Xml parent(Cursor cursor) {
+        Object parent = cursor.getParentTreeCursor().getValue();
+        return parent instanceof Xml.Tag || parent instanceof Xml.Prolog ? (Xml) parent : null;
+    }
+
+    private static @Nullable List<? extends Xml> siblings(Xml parent) {
+        return parent instanceof Xml.Tag ? ((Xml.Tag) parent).getContent() : ((Xml.Prolog) parent).getMisc();
+    }
+
+    /// Every sibling is either an existing child of `parent` or a new [Xml.Comment], which is both [Content]
+    /// and [Misc].
+    @SuppressWarnings("unchecked")
+    private static Xml withSiblings(Xml parent, List<Xml> siblings) {
+        return parent instanceof Xml.Tag ?
+                ((Xml.Tag) parent).withContent((List<Content>) (List<?>) siblings) :
+                ((Xml.Prolog) parent).withMisc((List<Misc>) (List<?>) siblings);
     }
 
     /**
      * @return The index of {@code element} within {@code content} by reference identity, or -1.
      */
-    private static int indexOf(List<? extends Content> content, Object element) {
+    private static int indexOf(List<? extends Xml> content, Object element) {
         for (int i = 0; i < content.size(); i++) {
             if (content.get(i) == element) {
                 return i;
@@ -228,7 +243,7 @@ public class XmlCommentService extends CommentService {
      * @return The index at which the contiguous run of {@link Xml.Comment} siblings immediately
      * preceding {@code idx} begins (equal to {@code idx} when there are none).
      */
-    private static int runStart(List<? extends Content> content, int idx) {
+    private static int runStart(List<? extends Xml> content, int idx) {
         int i = idx;
         while (i - 1 >= 0 && content.get(i - 1) instanceof Xml.Comment) {
             i--;

@@ -50,6 +50,9 @@ public class LineBreaksVisitor<P> extends XmlIsoVisitor<P> {
             return false;
         }
         Object parent = getCursor().getParentTreeCursor().getValue();
+        if (parent instanceof Xml.Prolog) {
+            return ((Xml.Prolog) parent).getMisc().get(0) != comment;
+        }
         if (!(parent instanceof Xml.Tag)) {
             return false;
         }

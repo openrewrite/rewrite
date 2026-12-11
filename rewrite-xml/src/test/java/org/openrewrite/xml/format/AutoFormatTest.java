@@ -353,6 +353,20 @@ class AutoFormatTest implements RewriteTest {
     }
 
     @Test
+    void trailingCommentBeforeTheRootStaysOnSameLine() {
+        rewriteRun(
+          jsp(
+            """
+              <jsp:useBean id="a" class="x.A"/> <!-- the account -->
+              <html>
+                <body></body>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
     void xmlElementsSharingHtmlNamesAreFormatted() {
         rewriteRun(
           xml(
