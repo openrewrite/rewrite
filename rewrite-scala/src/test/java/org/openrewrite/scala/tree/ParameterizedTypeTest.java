@@ -319,6 +319,102 @@ class ParameterizedTypeTest implements RewriteTest {
     }
 
     @Test
+    void higherKindedUpperBound() {
+        rewriteRun(
+          scala(
+            """
+            trait F[CC[X] <: Iterable[X]]
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(cu.getStatements().getFirst()).isInstanceOf(J.ClassDeclaration.class);
+                J.ClassDeclaration declaration = (J.ClassDeclaration) cu.getStatements().getFirst();
+                J.TypeParameter parameter = declaration.getTypeParameters().getFirst();
+                assertThat(parameter.getName()).isInstanceOfSatisfying(J.ParameterizedType.class, name -> {
+                    assertThat(name.getClazz()).isInstanceOfSatisfying(J.Identifier.class, identifier ->
+                      assertThat(identifier.getSimpleName()).isEqualTo("CC"));
+                    assertThat(name.getTypeParameters()).singleElement()
+                      .isInstanceOfSatisfying(J.Identifier.class, inner ->
+                        assertThat(inner.getSimpleName()).isEqualTo("X"));
+                });
+                assertThat(parameter.getBounds()).singleElement()
+                  .isInstanceOfSatisfying(J.TypeBound.class, bound -> {
+                      assertThat(bound.getKind()).isEqualTo(J.TypeBound.Kind.Upper);
+                      assertThat(bound.getBoundedType()).isInstanceOf(J.ParameterizedType.class);
+                  });
+            })
+          )
+        );
+    }
+
+    @Test
+    void higherKindedLowerBound() {
+        rewriteRun(
+          scala(
+            """
+            def f[CC[X] >: Nil.type]: Int = 0
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(cu.getStatements().getFirst()).isInstanceOf(J.MethodDeclaration.class);
+                J.MethodDeclaration declaration = (J.MethodDeclaration) cu.getStatements().getFirst();
+                assertThat(declaration.getTypeParameters().getFirst().getBounds()).singleElement()
+                  .isInstanceOfSatisfying(J.TypeBound.class, bound ->
+                    assertThat(bound.getKind()).isEqualTo(J.TypeBound.Kind.Lower));
+            })
+          )
+        );
+    }
+
+    @Test
+    void higherKindedLowerAndUpperBounds() {
+        rewriteRun(
+          scala(
+            """
+            trait F[CC[X] >: List[X] <: Iterable[X]]
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(cu.getStatements().getFirst()).isInstanceOf(J.ClassDeclaration.class);
+                J.ClassDeclaration declaration = (J.ClassDeclaration) cu.getStatements().getFirst();
+                assertThat(declaration.getTypeParameters().getFirst().getBounds())
+                  .allSatisfy(bound -> assertThat(bound).isInstanceOf(J.TypeBound.class))
+                  .extracting(bound -> ((J.TypeBound) bound).getKind())
+                  .containsExactly(J.TypeBound.Kind.Lower, J.TypeBound.Kind.Upper);
+            })
+          )
+        );
+    }
+
+    @Test
+    void higherKindedContextBound() {
+        rewriteRun(
+          scala(
+            """
+            trait Functor[F[_]]
+            def f[F[_]: Functor]: Int = 0
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(cu.getStatements().get(1)).isInstanceOf(J.MethodDeclaration.class);
+                J.MethodDeclaration declaration = (J.MethodDeclaration) cu.getStatements().get(1);
+                assertThat(declaration.getTypeParameters().getFirst().getBounds()).singleElement()
+                  .isInstanceOfSatisfying(J.Identifier.class, bound ->
+                    assertThat(bound.getSimpleName()).isEqualTo("Functor"));
+            })
+          )
+        );
+    }
+
+    @Test
+    void higherKindedTypeAndContextBounds() {
+        rewriteRun(
+          scala(
+            """
+            trait Functor[F[_]]
+            def f[F[X] >: List[X] <: Iterable[X] : Functor]: Int = 0
+            """
+          )
+        );
+    }
+
+    @Test
     void higherKindedTypeParamNotCrammedIntoIdentifier() {
         // visitTypeParameter — `F[_]` must be modeled as J.ParameterizedType, not crammed into the name
         assertNoTypeArgInIdentifier(
