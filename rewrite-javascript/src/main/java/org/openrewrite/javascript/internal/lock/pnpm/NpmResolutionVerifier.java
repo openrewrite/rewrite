@@ -21,7 +21,9 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.internal.lock.JsError;
+import org.openrewrite.javascript.internal.lock.LocaleCompare;
 import org.openrewrite.javascript.internal.lock.V8Date;
+import org.openrewrite.javascript.internal.lock.V8Sort;
 import org.openrewrite.javascript.internal.lock.WhatwgUrl;
 import org.openrewrite.javascript.semver.NodeSemver;
 
@@ -185,6 +187,24 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
     @Override
     public Result verify(@Nullable Object resolution, String name, String version,
                          @Nullable String nonSemverVersion, @Nullable String registryName) {
+        // from 11.28.5 each variant's resolution is verified, up to the first violation
+        // (PnpmRelease#verifiesTheVariantsOfAVariationsResolution)
+        if (resolution instanceof Map && "variations".equals(((Map<?, ?>) resolution).get("type")) &&
+            opts.getRelease().verifiesTheVariantsOfAVariationsResolution()) {
+            Object variants = ((Map<?, ?>) resolution).get("variants");
+            if (variants instanceof List) {
+                for (Object variant : (List<?>) variants) {
+                    Object variantResolution = variant instanceof Map ? ((Map<?, ?>) variant).get("resolution") : null;
+                    if (Js.truthy(variantResolution)) {
+                        Result result = verify(variantResolution, name, version, nonSemverVersion, registryName);
+                        if (!result.isOk()) {
+                            return result;
+                        }
+                    }
+                }
+            }
+            return Result.OK;
+        }
         if (!isNpmRegistryResolution(resolution, opts.getRelease())) {
             return Result.OK;
         }
@@ -582,7 +602,13 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
         if (Js.truthy(tarballUrl) && opts.getRelease().bindsALockedTarballUrlToTheRegistry()) {
             // 11.5.2 compares the canonical URLs, scheme and %2f aside
             String normalized = canonicalTarballUrl(Js.string(tarballUrl));
-            for (String prefix : namedRegistryPrefixes) {
+            List<String> candidatePrefixes = opts.getRelease().matchesALockedTarballAgainstTheScopeRegistries() ?
+                    candidatePrefixes(name, namedRegistryPrefixes) : namedRegistryPrefixes;
+            Set<String> seen = new HashSet<>();
+            for (String prefix : candidatePrefixes) {
+                if (!seen.add(prefix)) {
+                    continue;
+                }
                 if (normalized.startsWith(canonicalTarballUrl(prefix))) {
                     return prefix;
                 }
@@ -599,6 +625,33 @@ final class NpmResolutionVerifier implements ResolutionVerifier {
             }
         }
         return PickRegistryForPackage.pickRegistryForPackage(opts.getRegistries(), name, null);
+    }
+
+    // 11.28.0: the named registries and the scope registries, a scoped package's own alone where it has one, longest
+    // first
+    private List<String> candidatePrefixes(String name, List<String> namedRegistryPrefixes) {
+        String scope = !name.startsWith("@") ? null :
+                name.substring(0, name.indexOf('/') < 0 ? name.length() - 1 : name.indexOf('/'));
+        String ownScopeRegistry = scope == null ? null : opts.getRegistries().get(scope);
+        List<String> candidates = new ArrayList<>(namedRegistryPrefixes);
+        if (ownScopeRegistry != null) {
+            candidates.add(ownScopeRegistry);
+        } else {
+            for (Map.Entry<String, String> registry : opts.getRegistries().entrySet()) {
+                if (!"default".equals(registry.getKey()) && registry.getValue() != null) {
+                    candidates.add(registry.getValue());
+                }
+            }
+        }
+        try {
+            V8Sort.sort(candidates, (a, b) -> {
+                int diff = canonicalTarballUrl(b).length() - canonicalTarballUrl(a).length();
+                return diff != 0 ? diff : LocaleCompare.en(a, b);
+            });
+        } catch (LocaleCompare.UnknownOrder e) {
+            throw new CannotKnow("the order Intl.Collator gives the registries " + candidates);
+        }
+        return candidates;
     }
 
     private static String uncheckable(String policy, @Nullable String why) {

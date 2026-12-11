@@ -905,12 +905,20 @@ public class CSharpSender extends CSharpVisitor<RpcSendQueue> {
                             // A structured doc comment is a proper tree, so it is keyed by its id
                             // (like Javadoc.DocComment on the Java side) and decomposed over RPC.
                             return ((CsDocComment.DocComment) c).getId();
+                        } else if (c instanceof Cs.DirectiveComment) {
+                            return ((Cs.DirectiveComment) c).getId();
                         }
                         throw new IllegalArgumentException("Unexpected comment type " + c.getClass().getName());
                     },
                     c -> {
                         if (c instanceof CsDocComment.DocComment) {
                             new CsDocCommentSender(delegate).visit((CsDocComment.DocComment) c, q);
+                        } else if (c instanceof Cs.DirectiveComment) {
+                            Cs.DirectiveComment dc = (Cs.DirectiveComment) c;
+                            q.getAndSend(dc, Cs.DirectiveComment::getId);
+                            q.getAndSend(dc, d -> asRef(d.getMarkers()));
+                            q.getAndSend(dc, Cs.DirectiveComment::getDirective, d -> delegate.visit(d, q));
+                            q.getAndSend(dc, Cs.DirectiveComment::getSuffix);
                         } else if (c instanceof TextComment) {
                             TextComment tc = (TextComment) c;
                             q.getAndSend(tc, TextComment::isMultiline);

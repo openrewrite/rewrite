@@ -21,14 +21,21 @@ import org.junit.jupiter.api.Test;
 import org.junitpioneer.jupiter.ExpectedToFail;
 import org.junitpioneer.jupiter.cartesian.CartesianTest;
 import org.openrewrite.Issue;
+import org.openrewrite.Tree;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaParser;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JContainer;
+import org.openrewrite.java.tree.JRightPadded;
+import org.openrewrite.java.tree.Space;
+import org.openrewrite.marker.Markers;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import static java.util.Collections.emptyList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -544,6 +551,54 @@ class SemanticallyEqualTest {
             J.Binary b = (J.Binary) ((J.Return) m.getBody().getStatements().getFirst()).getExpression();
             assertFalse(SemanticallyEqual.areEqual(b.getLeft(), b.getRight()));
         }
+    }
+
+    @Test
+    void typeParametersWithSameTypeBoundsAreEqual() {
+        // given
+        J.TypeParameter a = typeParameter(J.TypeBound.Kind.Upper, "Number");
+        J.TypeParameter b = typeParameter(J.TypeBound.Kind.Upper, "Number");
+
+        // when
+        boolean equal = SemanticallyEqual.areEqual(a, b);
+
+        // then
+        assertTrue(equal);
+    }
+
+    @Test
+    void typeParametersWithDifferentTypeBoundKindsAreNotEqual() {
+        // given
+        J.TypeParameter a = typeParameter(J.TypeBound.Kind.Upper, "Number");
+        J.TypeParameter b = typeParameter(J.TypeBound.Kind.Lower, "Number");
+
+        // when
+        boolean equal = SemanticallyEqual.areEqual(a, b);
+
+        // then
+        assertFalse(equal);
+    }
+
+    @Test
+    void typeParametersWithDifferentBoundedTypesAreNotEqual() {
+        // given
+        J.TypeParameter a = typeParameter(J.TypeBound.Kind.Upper, "Number");
+        J.TypeParameter b = typeParameter(J.TypeBound.Kind.Upper, "CharSequence");
+
+        // when
+        boolean equal = SemanticallyEqual.areEqual(a, b);
+
+        // then
+        assertFalse(equal);
+    }
+
+    private static J.TypeParameter typeParameter(J.TypeBound.Kind kind, String boundName) {
+        J.Identifier bounded = new J.Identifier(Tree.randomId(), Space.SINGLE_SPACE, Markers.EMPTY,
+          emptyList(), boundName, null, null);
+        return new J.TypeParameter(Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), emptyList(),
+          new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), "T", null, null),
+          JContainer.build(Space.EMPTY, List.of(JRightPadded.build(
+            new J.TypeBound(Tree.randomId(), Space.SINGLE_SPACE, Markers.EMPTY, kind, bounded))), Markers.EMPTY));
     }
 
     private void assertEqualToSelf(@Language("java") String a) {

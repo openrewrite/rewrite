@@ -149,7 +149,7 @@ public final class Main {
             // under lockfileDir pnpm run here would start a lock of every project; run at the root, it writes that one
             PnpmOptions options = getConfig(inputs, WorkspaceRootFinder.findWorkspaceDir(inputs::holds, lockDir,
                     inputs.getEnv()));
-            return Js.truthy(options.get("lockfileDir")) && FindPackages.findWorkspaceProjects(manifestDirs(inputs),
+            return Js.truthy(options.get("lockfileDir")) && workspaceProjects(inputs, options,
                     options.getWorkspacePackagePatterns()).contains(lockDir) ?
                     InstallRoot.stops(workspaceRoot, InstallRoot.Stop.WALK_FAILS) : InstallRoot.HERE;
         } catch (RuntimeException e) {
@@ -172,8 +172,7 @@ public final class Main {
         }
         PnpmOptions options = getConfig(inputs, workspaceDir);
         String lockfileDir = options.getLockfileDir(dir);
-        boolean listed = FindPackages.findWorkspaceProjects(manifestDirs(inputs),
-                options.getWorkspacePackagePatterns()).contains(dir);
+        boolean listed = workspaceProjects(inputs, options, options.getWorkspacePackagePatterns()).contains(dir);
         return lockfileDir == null || lockfileDir.equals(dir) || !listed ? dir : WORKSPACE_DIR;
     }
 
@@ -189,13 +188,15 @@ public final class Main {
         Map<String, String> env = inputs.getEnv();
         if (release == null || dir.isEmpty() || !inputs.getManifests().containsKey(dir) ||
             env != null && (Js.truthy(env.get("NPM_CONFIG_WORKSPACE_DIR")) ||
-                            Js.truthy(env.get("npm_config_workspace_dir"))) ||
+                            Js.truthy(env.get("npm_config_workspace_dir")) ||
+                            Js.truthy(WorkspaceRootFinder.workspaceDirFromEnv(env, release))) ||
             !WORKSPACE_DIR.equals(WorkspaceRootFinder.findWorkspaceDir(inputs::holds, dir, env, release))) {
             return inputs;
         }
         List<String> patterns = getConfig(inputs, WORKSPACE_DIR, release).getWorkspacePackagePatterns();
         if (FindPackages.findWorkspaceProjects(manifestDirs(inputs), patterns == null ?
-                Collections.singletonList(".") : patterns).contains(dir) ||
+                Collections.singletonList(".") : patterns, null, Collections.emptyMap(), project -> null, release)
+                    .contains(dir) ||
             !release.installsAProjectTheWorkspaceLeavesOutAlone()) {
             return inputs;
         }
@@ -246,7 +247,38 @@ public final class Main {
      * the port reads.
      */
     PnpmOptions config() {
-        return config(running());
+        try {
+            return config(running());
+        } catch (CannotKnow e) {
+            throw e;
+        } catch (RuntimeException e) {
+            if (running().switchesPastAConfigItCannotRead()) {
+                refuseASwitchPastTheConfig(e);
+            }
+            throw e;
+        }
+    }
+
+    // main.ts' switchPastUnreadableConfig: the root's pnpm pin with onFail download, where it names another release
+    // than the one that runs, hands the install to that release, whose run over these inputs no recording holds
+    private void refuseASwitchPastTheConfig(RuntimeException e) {
+        Map<String, String> env = inputs.getEnv();
+        String rootManifest = inputs.getManifests().get(WORKSPACE_DIR);
+        if (runs == null || rootManifest == null || env == null || env.containsKey("COREPACK_ROOT")) {
+            return;
+        }
+        PnpmOptions.WantedPackageManager pm;
+        try {
+            pm = PnpmOptions.wantedPackageManager(rootManifest, null);
+        } catch (RuntimeException unreadable) {
+            return;
+        }
+        if (pm == null || !"pnpm".equals(pm.getName()) || !"download".equals(pm.getOnFail()) ||
+            running().version().equals(pm.getVersion())) {
+            return;
+        }
+        throw new CannotKnow("the release pnpm " + running() + " switches to (" + Js.string(pm.getVersion()) +
+                             ") past a config it cannot read: " + e.getMessage());
     }
 
     /**
@@ -258,7 +290,7 @@ public final class Main {
         if (workspaceDir != null && !workspaceDir.equals(WORKSPACE_DIR)) {
             // the inputs are rooted at the workspace found from the lock up; the environment names another directory
             throw new CannotKnow("the config of the workspace in " + workspaceDir + ", which " +
-                                 "NPM_CONFIG_WORKSPACE_DIR names (the inputs are those of the workspace found from " +
+                                 "the environment names (the inputs are those of the workspace found from " +
                                  "the lock up)");
         }
         PnpmOptions options = getConfig(inputs, workspaceDir, release);
@@ -375,8 +407,7 @@ public final class Main {
                                  "filterProd select them from the directory it runs in)");
         }
         List<Verification.Project> projects = new ArrayList<>();
-        for (String dir : FindPackages.findWorkspaceProjects(manifestDirs(inputs),
-                options.getWorkspacePackagePatterns())) {
+        for (String dir : workspaceProjects(inputs, options, options.getWorkspacePackagePatterns())) {
             projects.add(new Verification.Project(dir, FindPackages.getLockfileImporterId(dir), readManifest(dir,
                     options.getRelease())));
         }
@@ -386,7 +417,7 @@ public final class Main {
                     options.getRelease());
         }
         return new FilterResults(projects, ProjectsGraph.createProjectsGraph(projects, false,
-                Js.truthy(options.get("linkWorkspacePackages")), options.getRelease()));
+                Js.truthy(options.get("linkWorkspacePackages")), options.getCatalogs(), options.getRelease()));
     }
 
     // project-manifest-reader over the one manifest findPackages lists in dir, which release, the one that installs,
@@ -426,6 +457,30 @@ public final class Main {
 
     // the directories holding a manifest findPackages' patterns can match: those the host read, and those it holds
     // a package.json or another manifest in without having read it
+    // findWorkspaceProjects with the modulesDir and the modulesDirsByProjectName getConfig derives from packageConfigs
+    // where each project installs into its own lock
+    private static List<String> workspaceProjects(PnpmLockRegenerator.Inputs inputs, PnpmOptions options,
+                                                  @Nullable List<String> patterns) {
+        Map<String, @Nullable Object> modulesDirsByProjectName = new LinkedHashMap<>();
+        if (!Js.truthy(options.get("lockfileDir")) && !options.isTrue("sharedWorkspaceLockfile")) {
+            Map<String, Map<String, @Nullable Object>> record =
+                    ProjectConfigs.createProjectConfigRecord(options.get("packageConfigs"));
+            if (record != null) {
+                for (Map.Entry<String, Map<String, @Nullable Object>> entry : record.entrySet()) {
+                    if (entry.getValue().get("modulesDir") != null) {
+                        modulesDirsByProjectName.put(entry.getKey(), entry.getValue().get("modulesDir"));
+                    }
+                }
+            }
+        }
+        return FindPackages.findWorkspaceProjects(manifestDirs(inputs), patterns, options.get("modulesDir"),
+                modulesDirsByProjectName, dir -> {
+                    String text = inputs.getManifests().get(dir);
+                    return text == null ? null : Manifests.readProjectManifest(text,
+                            RootRelativePath.join(dir, "package.json"), options.getRelease()).get("name");
+                }, options.getRelease());
+    }
+
     static Set<String> manifestDirs(PnpmLockRegenerator.Inputs inputs) {
         Set<String> dirs = new LinkedHashSet<>(inputs.getManifests().keySet());
         if (inputs.getPaths() != null) {
@@ -521,10 +576,29 @@ public final class Main {
         String version = SyncEnvLockfile.syncEnvLockfile(pm, rootLockFile::readEnvLockfile, running());
         if (version != null) {
             PnpmOptions bootstrap = options.packageManagerBootstrap(running());
-            envInstaller.resolvePackageManagerIntegrities(version, rootLockFile.readEnvLockfile(), true, rootLockFile,
-                    stores.createStoreController(bootstrap), bootstrap);
+            NpmResolver store = stores.createStoreController(bootstrap);
+            String recorded = pnpmVersionToRecord(Js.string(pm.getVersion()), version, store, options);
+            if (recorded != null) {
+                envInstaller.resolvePackageManagerIntegrities(recorded, rootLockFile.readEnvLockfile(), true,
+                        rootLockFile, store, bootstrap);
+            }
         }
         return current;
+    }
+
+    // syncEnvLockfile's pnpmVersionToRecord: from 11.28.4 a range pin records the running release only where it meets
+    // minimumReleaseAge, nothing where the lookup fails (PnpmRelease#recordsAMaturePnpmForARangePin)
+    private @Nullable String pnpmVersionToRecord(String wantedVersion, String running, NpmResolver store,
+                                                 PnpmOptions options) {
+        if (!running().recordsAMaturePnpmForARangePin() || options.isTrue("frozenLockfile") ||
+            NodeSemver.valid(wantedVersion, NodeSemver.Options.DEFAULT) != null) {
+            return running;
+        }
+        try {
+            return envInstaller.maturePnpmVersionForRange(wantedVersion, running, store, options);
+        } catch (PnpmError | JsError e) {
+            return null;
+        }
     }
 
     /**
@@ -779,8 +853,23 @@ public final class Main {
      * getConfig.ts' installConfigDepsAndLoadHooks: the config dependencies into the env document of the lock in
      * lockfileDir, else rootProjectManifestDir; the pnpmfiles, its plugins' among them, from lockfileDir or config.dir.
      */
+    // readConfigDependencyLockfile in reconcile mode (11.28.7): with none declared, an env document that locks config
+    // dependencies drops them; one that locks none, like a .pnpm-config no checkout holds, leaves nothing to do
+    private void reconcileUndeclaredConfigDependencies(PnpmOptions options, @Nullable String lockfileDir) {
+        EnvLockfile.OnDisk rootLockFile = lockFileOf(lockfileDir == null ? WORKSPACE_DIR : lockfileDir);
+        EnvLockfile envLockfile = rootLockFile == null ? null : rootLockFile.readEnvLockfile();
+        if (envLockfile == null || envLockfile.configDependencies().isEmpty()) {
+            return;
+        }
+        envInstaller.resolveAndInstallConfigDeps(Collections.emptyMap(), rootLockFile, options,
+                stores.resolutionVerifiers(options));
+    }
+
     void installConfigDepsAndLoadHooks(PnpmOptions options, @Nullable String lockfileDir) {
         Object configDependencies = options.get("configDependencies");
+        if (!Js.truthy(configDependencies) && options.getRelease().reconcilesTheConfigDependencies()) {
+            reconcileUndeclaredConfigDependencies(options, lockfileDir);
+        }
         if (Js.truthy(configDependencies)) {
             stores.createStoreController(options);
             if (!(configDependencies instanceof Map)) {
@@ -792,11 +881,13 @@ public final class Main {
             String rootDir = lockfileDir == null ? WORKSPACE_DIR : lockfileDir;
             EnvLockfile.OnDisk rootLockFile = lockFileOf(rootDir);
             if (rootLockFile != null) {
-                envInstaller.resolveAndInstallConfigDeps(configDeps, rootLockFile, options);
+                envInstaller.resolveAndInstallConfigDeps(configDeps, rootLockFile, options,
+                        stores.resolutionVerifiers(options));
             } else {
                 // into the env document of rootDir's lock, which the inputs do not hold: what it does not lock resolves
                 try {
-                    envInstaller.resolveAndInstallConfigDeps(configDeps, new EnvLockfile.OnDisk(null), options);
+                    envInstaller.resolveAndInstallConfigDeps(configDeps, new EnvLockfile.OnDisk(null), options,
+                            stores.resolutionVerifiers(options));
                 } catch (PnpmError | JsError e) {
                     throw new CannotKnow("whether pnpm resolves the config dependencies, which fail here (" +
                                          Js.message(e) + ") unless the env document of " +

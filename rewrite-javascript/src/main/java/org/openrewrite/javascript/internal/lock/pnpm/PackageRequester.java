@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.internal.lock.Host;
 import org.openrewrite.javascript.internal.lock.JsError;
+import org.openrewrite.javascript.internal.lock.PosixPath;
 import org.openrewrite.javascript.internal.lock.RootRelativePath;
 import org.openrewrite.javascript.internal.lock.WhatwgUrl;
 import org.openrewrite.javascript.semver.NodeSemver;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -49,6 +51,8 @@ final class PackageRequester {
     private static final Pattern GIT_URL_SUFFIX = Pattern.compile("\\.git(?:#|$)");
     private static final Pattern IS_FILENAME = Pattern.compile("\\.(?:tgz|tar.gz|tar)$", Pattern.CASE_INSENSITIVE);
     private static final Pattern TARBALL_FILENAME = Pattern.compile("\\.(?:tgz|tar\\.gz|tar)$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern BZIP2_TARBALL_FILENAME = Pattern.compile("\\.(?:tar\\.bz2|tbz2|tbz)$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern IS_FILESPEC = Pattern.compile("^(?:[./]|~/|[a-z]:)", Pattern.CASE_INSENSITIVE);
 
@@ -96,6 +100,7 @@ final class PackageRequester {
         @Nullable String currentPkgPublishedAt;
         @Nullable String defaultTag;
         @Nullable Instant publishedBy;
+        @Nullable Instant fallbackPublishedBy;
         @Nullable Function<String, @Nullable Object> publishedByExclude;
         boolean pickLowestVersion;
         @Nullable String lockfileDir;
@@ -110,6 +115,16 @@ final class PackageRequester {
         boolean injectWorkspacePackages;
         boolean calcSpecifier;
         @Nullable String pinnedVersion;
+
+        /**
+         * The Node.js version the package's engines are checked against (11.28.0), the store's where null.
+         */
+        @Nullable String nodeVersion;
+
+        /**
+         * {@code deferEnginesCheck} (11.28.1): a manifest whose engines are checked after a patch applies to it.
+         */
+        @Nullable Predicate<Map<String, @Nullable Object>> deferEnginesCheck;
     }
 
     /**
@@ -239,8 +254,12 @@ final class PackageRequester {
                 unknown = e;
             }
         }
-        Boolean isInstallable = manifest == null ? null : packageIsInstallable(id, manifest,
-                wantedDependency.isOptional());
+        if (manifest != null && npmResolver.getRelease().linksAFileDependencyInsideItsPackage()) {
+            refuseAFileDependencyInsideThePackage(id, manifest);
+        }
+        Boolean isInstallable = manifest == null ? null : packageIsInstallable(id,
+                manifestForEngineCheck(manifest, options), wantedDependency.isOptional(),
+                options.nodeVersion != null ? options.nodeVersion : nodeVersion);
         PackageResponse response = new PackageResponse(resolveResult, false, isInstallable, manifest, updated);
         response.unknownManifest = unknown;
         if (npmResolver.getRelease().writesRequiresBuild()) {
@@ -518,7 +537,7 @@ final class PackageRequester {
         } else {
             return null;
         }
-        return resolveLocal(wd, options, currentPkg, type);
+        return resolveLocal(wd, options, currentPkg, type, false);
     }
 
     private NpmResolver.@Nullable ResolveResult resolveFromLocalPath(
@@ -528,28 +547,67 @@ final class PackageRequester {
         boolean pathShaped = bareSpecifier.contains("/") || IS_FILESPEC.matcher(bareSpecifier).find();
         boolean admitted = pathShaped || bareSpecifier.endsWith(".tgz") || bareSpecifier.endsWith(".tar.gz") ||
                            bareSpecifier.endsWith(".tar");
-        boolean admittedAsTarball = pathShaped || TARBALL_FILENAME.matcher(bareSpecifier).find();
+        boolean admittedAsTarball = pathShaped || isTarballFilename(bareSpecifier, true,
+                npmResolver.getRelease());
         if (admitted == admittedAsTarball || !npmResolver.getRelease().readsATarballSuffixLiterallyInAnyCase() ?
                 admitted : admittedAsTarball) {
-            return resolveLocal(wd, options, currentPkg, isTarballFilename(bareSpecifier) ? "file" : "directory");
+            return resolveLocal(wd, options, currentPkg, isTarballFilename(bareSpecifier) ? "file" : "directory",
+                    true);
         }
         return null;
     }
 
-    // local-resolver's tarball name: from 11.27.1 .tar.gz read literally
-    // (PnpmRelease#readsATarballSuffixLiterallyInAnyCase), asked where the two readings differ
+    // throwIfUnsupportedProtocol (11.28.5): a scheme of two or more characters, a letter then letters, digits, +, -
+    // and .
+    private static void throwIfUnsupportedProtocol(String specifier) {
+        int protocolEnd = specifier.indexOf(':');
+        if (protocolEnd < 2) {
+            return;
+        }
+        String scheme = specifier.substring(0, protocolEnd);
+        if (!isAsciiLetter(scheme.charAt(0))) {
+            return;
+        }
+        for (int i = 0; i < scheme.length(); i++) {
+            char c = scheme.charAt(i);
+            if (!isAsciiLetter(c) && !(c >= '0' && c <= '9') && c != '+' && c != '-' && c != '.') {
+                return;
+            }
+        }
+        throw new PnpmError("UNSUPPORTED_PROTOCOL", "Unsupported protocol \"" + scheme + ":\" in the dependency " +
+                                                    "specifier \"" + specifier + "\"", "If a published package " +
+                                                    "declares this dependency, replace its specifier with the " +
+                                                    "\"overrides\" setting.");
+    }
+
+    private static boolean isAsciiLetter(char c) {
+        return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
+    }
+
     private boolean isTarballFilename(String bareSpecifier) {
+        return isTarballFilename(bareSpecifier, false, npmResolver.getRelease());
+    }
+
+    /**
+     * local-resolver's tarball name: from 11.27.1 {@code .tar.gz} read literally
+     * ({@link PnpmRelease#readsATarballSuffixLiterallyInAnyCase}), from 11.28.0 a bzip2 one too
+     * ({@link PnpmRelease#readsABzip2TarballAsALocalTarball}), each asked where its readings differ; {@code literal}
+     * where the release before 11.27.1 read it literally too.
+     */
+    static boolean isTarballFilename(String bareSpecifier, boolean literal, PnpmRelease release) {
         boolean wildcard = IS_FILENAME.matcher(bareSpecifier).find();
-        boolean literal = TARBALL_FILENAME.matcher(bareSpecifier).find();
-        return wildcard == literal || !npmResolver.getRelease().readsATarballSuffixLiterallyInAnyCase() ? wildcard :
-                literal;
+        boolean literally = TARBALL_FILENAME.matcher(bareSpecifier).find();
+        boolean before1128 = literal || wildcard == literally || !release.readsATarballSuffixLiterallyInAnyCase() ?
+                literal ? literally : wildcard : literally;
+        boolean from1128 = literally || BZIP2_TARBALL_FILENAME.matcher(bareSpecifier).find();
+        return before1128 == from1128 || !release.readsABzip2TarballAsALocalTarball() ? before1128 : from1128;
     }
 
     // local-resolver fromLocal and resolveSpec, the project's directories relative to the lock's
     private NpmResolver.ResolveResult resolveLocal(ResolveDependencies.WantedDependency wd,
                                                    RequestPackageOptions options,
                                                    ResolveDependencies.@Nullable InfoFromLockfile currentPkg,
-                                                   String type) {
+                                                   String type, boolean pathShaped) {
         String bareSpecifier = wd.getBareSpecifier();
         String spec = bareSpecifier.replace('\\', '/')
                 .replaceFirst("^(?i:file|link|workspace):/*([A-Za-z]:)", "$1")
@@ -560,7 +618,12 @@ final class PackageRequester {
         } else if (bareSpecifier.startsWith("link:")) {
             protocol = "link:";
         } else {
-            protocol = "directory".equals(type) && !Boolean.TRUE.equals(wd.getInjected()) ? "link:" : "file:";
+            // from 11.28.1 a workspace: path is injected under injectWorkspacePackages
+            // (PnpmRelease#injectsAWorkspacePathUnderInjectWorkspacePackages)
+            boolean isInjected = Boolean.TRUE.equals(wd.getInjected()) ||
+                                 bareSpecifier.startsWith("workspace:") && options.injectWorkspacePackages &&
+                                 npmResolver.getRelease().injectsAWorkspacePathUnderInjectWorkspacePackages();
+            protocol = "directory".equals(type) && !isInjected ? "link:" : "file:";
         }
         if (spec.startsWith("~/") || spec.startsWith("/") || spec.matches("^[A-Za-z]:.*")) {
             throw new CannotKnow("the directory " + bareSpecifier + " names (a path outside the project)");
@@ -578,7 +641,8 @@ final class PackageRequester {
         result.resolvedVia = "local-filesystem";
         if ("file".equals(type)) {
             if (readManifest(fetchSpec) != null) {
-                throw new JsError(JsError.ERROR, "EISDIR: illegal operation on a directory, read");
+                throw new JsError(JsError.ERROR, npmResolver.getRelease().expectsALocalTarballToBeAFile() ?
+                        "expected a file" : "EISDIR: illegal operation on a directory, read");
             }
             throw new CannotKnow("tarball " + id + " (pnpm re-hashes it on every install)");
         }
@@ -589,6 +653,11 @@ final class PackageRequester {
         }
         Map<String, @Nullable Object> manifest = readManifest(fetchSpec);
         if (manifest == null) {
+            // from 11.28.5 a path-shaped specifier opening with a scheme names a protocol no resolver supports
+            // (PnpmRelease#rejectsAnUnsupportedProtocolOfAMissingDirectory)
+            if (pathShaped && npmResolver.getRelease().rejectsAnUnsupportedProtocolOfAMissingDirectory()) {
+                throwIfUnsupportedProtocol(bareSpecifier);
+            }
             throw new CannotKnow("the package.json of " + (fetchSpec.isEmpty() ? "." : fetchSpec) + " (" +
                                  bareSpecifier + ")");
         }
@@ -620,8 +689,62 @@ final class PackageRequester {
                 npmResolver.getRelease()), npmResolver.getRelease());
     }
 
+    // linkFileDepsInsidePackage (11.28.1): a package's relative file: dependency inside it, a link:<root>/... edge
+    // the port does not make
+    @SuppressWarnings("unchecked")
+    private static void refuseAFileDependencyInsideThePackage(String id, Map<String, @Nullable Object> manifest) {
+        for (String depsField : new String[]{"dependencies", "optionalDependencies"}) {
+            Object deps = manifest.get(depsField);
+            if (!(deps instanceof Map)) {
+                continue;
+            }
+            for (String alias : Js.keys((Map<String, @Nullable Object>) deps)) {
+                Object bareSpecifier = ((Map<String, @Nullable Object>) deps).get(alias);
+                if (bareSpecifier instanceof String && fileSpecToPackageRootLink((String) bareSpecifier) != null) {
+                    throw new CannotKnow("the link:<root>/ edge pnpm records for " + alias + "@" + bareSpecifier +
+                                         " of " + id + ", a directory inside that package");
+                }
+            }
+        }
+    }
+
+    // fileSpecToPackageRootLink (11.28.1): link:<root>/<path> for a relative file: path inside the package
+    static @Nullable String fileSpecToPackageRootLink(String bareSpecifier) {
+        if (!bareSpecifier.startsWith("file:")) {
+            return null;
+        }
+        String target = bareSpecifier.substring("file:".length()).replace('\\', '/');
+        if (target.isEmpty() || target.startsWith("/") || target.startsWith("~") ||
+            target.matches("(?i)^[a-z]:.*") || TARBALL_FILENAME.matcher(target).find() ||
+            BZIP2_TARBALL_FILENAME.matcher(target).find()) {
+            return null;
+        }
+        String normalized = PosixPath.normalize(target).replaceFirst("/$", "");
+        if (".".equals(normalized) || "..".equals(normalized) || normalized.startsWith("../")) {
+            return null;
+        }
+        for (String segment : normalized.split("/", -1)) {
+            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment) || segment.contains("\\") ||
+                segment.contains(":")) {
+                return null;
+            }
+        }
+        return "link:<root>/" + normalized;
+    }
+
+    // manifestForEngineCheck (11.28.1): under engineStrict, a manifest without engines where the check is deferred
+    private Map<String, @Nullable Object> manifestForEngineCheck(Map<String, @Nullable Object> manifest,
+                                                              RequestPackageOptions options) {
+        if (!engineStrict || options.deferEnginesCheck == null || !options.deferEnginesCheck.test(manifest)) {
+            return manifest;
+        }
+        Map<String, @Nullable Object> withoutEngines = new LinkedHashMap<>(manifest);
+        withoutEngines.put("engines", Js.UNDEFINED);
+        return withoutEngines;
+    }
+
     private @Nullable Boolean packageIsInstallable(String pkgId, Map<String, @Nullable Object> manifest,
-                                                   boolean optional) {
+                                                   boolean optional, @Nullable Object nodeVersion) {
         return force ? Boolean.TRUE : PackageIsInstallable.packageIsInstallable(pkgId, manifest, engineStrict,
                 nodeVersion, optional, supportedArchitectures, host, npmResolver.getRelease());
     }

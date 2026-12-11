@@ -26,11 +26,13 @@ import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.Missing
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.WantedDependency;
 
 import java.util.AbstractMap.SimpleEntry;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -157,6 +159,24 @@ class ResolveDependenciesTest {
     void currentPackageWithOnlyAVersion() {
         assertThat(ResolveDependencies.getManifestFromResponse(response(null),
           new WantedDependency("foo", "foo", false, false), currentPkg(null, "1.0.0")))
+          .containsExactly(entry("name", "foo"), entry("version", "0.0.0"));
+    }
+
+    /**
+     * getManifestFromResponse.test.ts of 11.28.0 (pnpm/pnpm#15535): no version is synthesized, nor a locked 0.0.0
+     * taken, the resolution stamping 0.0.0 after the readPackage hooks.
+     */
+    @Test
+    void noVersionIsSynthesizedFrom11280() {
+        PnpmRelease release = PnpmRelease.of("11.28.0");
+        assertThat(ResolveDependencies.getManifestFromResponse(response(null),
+          new WantedDependency("foo", "foo@^1.0.0", false, false), null, release))
+          .containsExactly(entry("name", "foo"));
+        assertThat(ResolveDependencies.getManifestFromResponse(response(null),
+          new WantedDependency("foo", "foo", false, false), currentPkg("foo", "0.0.0"), release))
+          .containsExactly(entry("name", "foo"));
+        assertThat(ResolveDependencies.getManifestFromResponse(response(null),
+          new WantedDependency("foo", "foo", false, false), currentPkg("foo", "0.0.0"), PnpmRelease.of("11.27.1")))
           .containsExactly(entry("name", "foo"), entry("version", "0.0.0"));
     }
 
@@ -321,6 +341,38 @@ class ResolveDependenciesTest {
           Collections.singletonMap("jsdom", Collections.singletonList("27")), jsdomLockedAbove(), pnpmVersion))
           .isInstanceOfSatisfying(CannotKnow.class, e -> assertThat(e.getSubject())
             .contains("jsdom@27.4.0 from 11.5.1", "none before"));
+    }
+
+    /**
+     * pnpm 11.28.7's hoistPeers.test.ts: the version the importer locked, a locked version no longer in the graph
+     * (pnpm/pnpm#14895), a stale locked version (pnpm/pnpm#16443) and a version only the lock holds.
+     */
+    @Test
+    void getHoistableOptionalPeersPicksByTheLockfileTiers() {
+        assertThat(pickOptionalPeer(Arrays.asList("1.0.0", "2.0.0"), Collections.singleton("1.0.0"), null))
+          .isEqualTo("1.0.0");
+        assertThat(pickOptionalPeer(Collections.singletonList("1.0.0"), Collections.singleton("2.0.0"), null))
+          .isEqualTo("1.0.0");
+        assertThat(pickOptionalPeer(Arrays.asList("1.0.0", "1.0.1"), Collections.singleton("1.0.1"),
+          Collections.singleton("1.0.1"))).isEqualTo("1.0.0");
+        assertThat(pickOptionalPeer(Arrays.asList("1.0.0", "1.0.1"), null, Collections.singleton("1.0.1")))
+          .isEqualTo("1.0.0");
+    }
+
+    private static @Nullable String pickOptionalPeer(List<String> candidates, @Nullable Set<String> locked,
+                                                     @Nullable Set<String> lockfileOnly) {
+        Map<String, Map<String, Selector>> preferred = new LinkedHashMap<>();
+        preferred.put("peer", new LinkedHashMap<>());
+        for (String candidate : candidates) {
+            preferred.get("peer").put(candidate, Selector.of("version"));
+        }
+        ResolveDependencies.WorkspaceRootDeps workspaceRootDeps = new ResolveDependencies.WorkspaceRootDeps(
+          new ArrayList<>(), new ArrayList<>(),
+          lockfileOnly == null ? null : Collections.singletonMap("peer", lockfileOnly));
+        return ResolveDependencies.getHoistableOptionalPeers(
+          Collections.singletonMap("peer", Collections.singletonList("*")), preferred, "11.28.7", workspaceRootDeps,
+          PnpmRelease.of("11.28.7"), (name, version) -> true,
+          Collections.singletonMap("peer", locked == null ? Collections.emptySet() : locked)).get("peer");
     }
 
     private static Map<String, Map<String, Selector>> preferred(String name, String spec, Selector selector) {

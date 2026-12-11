@@ -37,11 +37,16 @@ import org.jetbrains.kotlin.com.intellij.openapi.util.text.StringUtilRt;
 import org.jetbrains.kotlin.com.intellij.openapi.vfs.StandardFileSystems;
 import org.jetbrains.kotlin.com.intellij.openapi.vfs.VirtualFile;
 import org.jetbrains.kotlin.com.intellij.openapi.vfs.VirtualFileManager;
+import org.jetbrains.kotlin.com.intellij.openapi.vfs.VirtualFileSystem;
 import org.jetbrains.kotlin.com.intellij.psi.FileViewProvider;
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement;
 import org.jetbrains.kotlin.com.intellij.psi.PsiManager;
 import org.jetbrains.kotlin.com.intellij.psi.SingleRootFileViewProvider;
+import org.jetbrains.kotlin.com.intellij.psi.search.DelegatingGlobalSearchScope;
+import org.jetbrains.kotlin.com.intellij.psi.search.GlobalSearchScope;
+import org.jetbrains.kotlin.com.intellij.psi.search.ProjectScope;
 import org.jetbrains.kotlin.com.intellij.testFramework.LightVirtualFile;
+import org.jetbrains.kotlin.com.intellij.util.io.URLUtil;
 import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar;
 import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar.ExtensionStorage;
 import org.jetbrains.kotlin.config.*;
@@ -476,10 +481,14 @@ public class KotlinParser implements Parser {
             kotlinSources.add(new KotlinSource(source, file, cRLFLocations));
         }
 
+        // As VfsBasedProjectEnvironment.psiSearchScope(JvmClasspath.ProjectLibraries) builds it, but kept to recognize below
+        GlobalSearchScope librariesScope = ProjectScope.getLibrariesScope(environment.getProject());
+        GlobalSearchScope classpathRootsFirst = new ClasspathRootsFirstScope(librariesScope,
+                classpathRoots(environment, compilerConfiguration));
         VfsBasedProjectEnvironment projectEnvironment = new VfsBasedProjectEnvironment(
                 environment.getProject(),
                 VirtualFileManager.getInstance().getFileSystem(StandardFileSystems.FILE_PROTOCOL),
-                environment::createPackagePartProvider);
+                scope -> environment.createPackagePartProvider(scope == librariesScope ? classpathRootsFirst : scope));
 
         JvmClasspath libraryScope = new JvmClasspath.ProjectLibraries();
 
@@ -544,6 +553,45 @@ public class KotlinParser implements Parser {
         configureAdvancedJvmOptions(compilerConfiguration, arguments);
         configureContentRootsFromClassPath(compilerConfiguration, arguments);
         configureJdkClasspathRoots(compilerConfiguration);
+    }
+
+    /**
+     * The jar roots of the classpath, as the environment resolved them: its jar file system hands out one
+     * {@link VirtualFile} per jar.
+     */
+    private static Set<VirtualFile> classpathRoots(KotlinCoreEnvironment environment, CompilerConfiguration configuration) {
+        VirtualFileSystem jars = environment.getProjectEnvironment().getJarFileSystem();
+        Set<VirtualFile> roots = new HashSet<>();
+        for (File file : getJvmClasspathRoots(configuration)) {
+            if (file.isFile()) {
+                VirtualFile root = jars.findFileByPath(file + URLUtil.JAR_SEPARATOR);
+                if (root != null) {
+                    roots.add(root);
+                }
+            }
+        }
+        return roots;
+    }
+
+    /**
+     * The libraries scope, answering for a classpath root without asking it. Building a package part provider asks
+     * whether each classpath root is in the libraries scope, which compares it with every library root in turn, so
+     * the classpath is compared with itself on every parse. On a large classpath that is most of the time it takes
+     * to parse a small source set. A classpath root is a library root, so it is looked up in a set instead, and
+     * anything else is left to the libraries scope.
+     */
+    private static class ClasspathRootsFirstScope extends DelegatingGlobalSearchScope {
+        private final Set<VirtualFile> classpathRoots;
+
+        ClasspathRootsFirstScope(GlobalSearchScope librariesScope, Set<VirtualFile> classpathRoots) {
+            super(librariesScope);
+            this.classpathRoots = classpathRoots;
+        }
+
+        @Override
+        public boolean contains(VirtualFile file) {
+            return classpathRoots.contains(file) || super.contains(file);
+        }
     }
 
     private static class KotlinSyntaxException extends RuntimeException {

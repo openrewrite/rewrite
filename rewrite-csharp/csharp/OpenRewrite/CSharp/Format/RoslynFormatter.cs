@@ -76,9 +76,10 @@ public static class RoslynFormatter
             source = printer.Print(mvsCu);
         }
 
-        // 3. Get style from marker (attached during parsing) or fall back to defaults, indented as the file is
+        // 3. Get style from marker (attached during parsing) or fall back to defaults, indented as the file is,
+        // with the file's line endings
         var formatting = targetSubtree == null ? null : new HashSet<Guid> { targetSubtree.Id };
-        var style = cu.Markers.FindFirst<CSharpFormatStyle>() ?? IndentationDetector.DefaultFor(cu, formatting);
+        var style = StyleFor(cu, formatting, source);
 
         // 4. Format with Roslyn (scoped to the target span when available)
         var formattedSource = FormatWithRoslyn(source, style, formatSpan);
@@ -160,6 +161,12 @@ public static class RoslynFormatter
 
         // 4. Extract the formatted subtree by ID
         return FindById(formattedCu, replacement.Id) ?? replacement;
+    }
+
+    private static CSharpFormatStyle StyleFor(CompilationUnit cu, HashSet<Guid>? formatting, string source)
+    {
+        var style = cu.Markers.FindFirst<CSharpFormatStyle>() ?? IndentationDetector.DefaultFor(cu, formatting);
+        return LineEndings.Of(source) is { } newLine ? style.WithNewLine(newLine) : style;
     }
 
     /// <summary>
@@ -251,8 +258,9 @@ public static class RoslynFormatter
         if (spans.Count == 0)
             return originalCu;
 
-        // 3. Get style from marker (attached during parsing) or fall back to defaults, indented as the file is
-        var style = cu.Markers.FindFirst<CSharpFormatStyle>() ?? IndentationDetector.DefaultFor(cu, nodeIds);
+        // 3. Get style from marker (attached during parsing) or fall back to defaults, indented as the file is,
+        // with the file's line endings
+        var style = StyleFor(cu, nodeIds, source);
 
         // 4. Format with Roslyn, scoped to all target spans
         var formattedSource = FormatWithRoslyn(source, style, spans);

@@ -1,0 +1,2 @@
+[ERROR] The allowBuilds field should be an object, but got array
+For help, run: pnpm help install

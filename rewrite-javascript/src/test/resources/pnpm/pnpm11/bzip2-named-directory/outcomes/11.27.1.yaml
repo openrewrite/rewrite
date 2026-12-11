@@ -1,0 +1,30 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      pkg:
+        specifier: file:./pkg.tbz
+        version: file:pkg.tbz
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  pkg@file:pkg.tbz:
+    resolution: {directory: pkg.tbz, type: directory}
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  pkg@file:pkg.tbz: {}
+
+  z@1.0.0: {}

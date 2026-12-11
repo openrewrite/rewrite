@@ -15,6 +15,7 @@
  */
 package org.openrewrite.javascript.internal.lock.pnpm;
 
+import lombok.RequiredArgsConstructor;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
@@ -25,6 +26,8 @@ import org.openrewrite.javascript.semver.NodeSemver;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -327,9 +330,14 @@ final class Verification {
             if (!satisfiesPackageManifest(autoInstallPeers, excludeLinksFromLockfile, ignoredOptionalDependencies,
                     importer, project.getManifest(), release).isSatisfies() ||
                 !catalogResolutionsAreUpToDate(importer, wantedLockfile.getCatalogs(), release) ||
-                !localTarballDepsAreUpToDate(wantedLockfile.getPackages(), importer) ||
-                !linkedPackagesAreUpToDate(linkWorkspacePackages, manifestsByDir, workspacePackages,
-                        wantedLockfile.getPackages(), project, importer, files, lockfileDir, release)) {
+                !localTarballDepsAreUpToDate(wantedLockfile.getPackages(), importer, release) ||
+                !(release.rechecksLocalAndWorkspaceDependencies() ?
+                        new LinkedPackagesCheck(linkWorkspacePackages, manifestsByDir, workspacePackages,
+                                wantedLockfile.getPackages(), files, lockfileDir,
+                                Js.truthy(asMap(wantedLockfile.getSettings()).get("injectWorkspacePackages")),
+                                release).areUpToDate(project, importer) :
+                        linkedPackagesAreUpToDate(linkWorkspacePackages, manifestsByDir, workspacePackages,
+                                wantedLockfile.getPackages(), project, importer, files, lockfileDir, release))) {
                 return false;
             }
         }
@@ -418,7 +426,7 @@ final class Verification {
             for (Object pattern : ignoredOptionalDependencies) {
                 patterns.add(Js.string(pattern));
             }
-            Predicate<String> matcher = Matcher.createMatcher(patterns);
+            Predicate<String> matcher = Matcher.createMatcher(patterns, release);
             for (String name : Js.keys(field(pkg, "optionalDependencies"))) {
                 if (matcher.test(name)) {
                     ignored.add(name);
@@ -648,7 +656,7 @@ final class Verification {
      * not given.
      */
     static boolean localTarballDepsAreUpToDate(@Nullable Map<String, PackageSnapshot> lockfilePackages,
-                                               ProjectSnapshot snapshot) {
+                                               ProjectSnapshot snapshot, PnpmRelease release) {
         for (String depField : ProjectSnapshot.DEPENDENCIES_FIELDS) {
             Map<String, @Nullable String> lockfileDeps = snapshot.field(depField);
             if (lockfileDeps == null) {
@@ -664,7 +672,8 @@ final class Verification {
                     continue;
                 }
                 String tarballRefWithoutPeersSuffix = DepPath.parse(depPath).getNonSemverVersion();
-                if (tarballRefWithoutPeersSuffix == null || !refIsLocalTarball(tarballRefWithoutPeersSuffix)) {
+                if (tarballRefWithoutPeersSuffix == null ||
+                    !refIsLocalTarball(tarballRefWithoutPeersSuffix, false, release)) {
                     continue;
                 }
                 if (lockfilePackages == null || lockfilePackages.get(depPath) == null) {
@@ -703,7 +712,7 @@ final class Verification {
                             "Cannot read properties of undefined (reading 'startsWith')");
                 }
                 String specifier = snapshot.getSpecifiers().get(depName);
-                if (specifier != null && refIsLocalDirectory(specifier)) {
+                if (specifier != null && refIsLocalDirectory(specifier, false, release)) {
                     if (lockfileRef.startsWith("link:")) {
                         continue;
                     }
@@ -753,6 +762,387 @@ final class Verification {
             }
         }
         return true;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, @Nullable Object> asMap(@Nullable Object value) {
+        return value instanceof Map ? (Map<String, @Nullable Object>) value : new LinkedHashMap<>();
+    }
+
+    /**
+     * {@code checkLinkedPackagesAreUpToDate} from 11.28.0 ({@link PnpmRelease#rechecksLocalAndWorkspaceDependencies}),
+     * with {@code skipLocalDirectoryDependencies} unset, as a lock-only install calls it.
+     */
+    @RequiredArgsConstructor
+    private static final class LinkedPackagesCheck {
+        private final boolean linkWorkspacePackages;
+        private final Map<String, Map<String, @Nullable Object>> manifestsByDir;
+        private final @Nullable Map<String, Map<String, Project>> workspacePackages;
+        private final @Nullable Map<String, PackageSnapshot> lockfilePackages;
+        private final Map<String, String> files;
+        private final String lockfileDir;
+        private final boolean injectWorkspacePackages;
+        private final PnpmRelease release;
+
+        @SuppressWarnings("unchecked")
+        boolean areUpToDate(Project project, ProjectSnapshot snapshot) {
+            for (String depField : ProjectSnapshot.DEPENDENCIES_FIELDS) {
+                Map<String, @Nullable String> lockfileDeps = snapshot.field(depField);
+                Object manifestDeps = project.getManifest().get(depField);
+                if (lockfileDeps == null || !(manifestDeps instanceof Map)) {
+                    continue;
+                }
+                for (String depName : Js.keys(lockfileDeps)) {
+                    Object currentSpec = ((Map<String, @Nullable Object>) manifestDeps).get(depName);
+                    if (!Js.truthy(currentSpec)) {
+                        continue;
+                    }
+                    String lockfileRef = lockfileDeps.get(depName);
+                    if (lockfileRef == null) {
+                        throw new LockfileFormatConverters.TypeError(
+                                "Cannot read properties of undefined (reading 'startsWith')");
+                    }
+                    if (!checkDependency(project, snapshot, depName, Js.string(currentSpec), lockfileRef)) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        private boolean checkDependency(Project project, ProjectSnapshot snapshot, String depName,
+                                        String currentSpec, String lockfileRef) {
+            boolean isWorkspaceRange = currentSpec.startsWith("workspace:") &&
+                                       !isWorkspacePath(currentSpec.substring(10));
+            String specifier = snapshot.getSpecifiers().get(depName);
+            if (specifier != null && refIsLocalDirectory(specifier, true, release) || isLocalDirectoryRef(lockfileRef)) {
+                if (lockfileRef.startsWith("link:")) {
+                    return true;
+                }
+                if (isWorkspaceRange && !isInjected(project, snapshot, depName)) {
+                    return false;
+                }
+                String depPath = DepPath.refToRelative(lockfileRef, depName);
+                PackageSnapshot pkgSnapshot = depPath == null || lockfilePackages == null ? null :
+                        lockfilePackages.get(depPath);
+                if (pkgSnapshot == null || !isLocalFileDepUpdated(pkgSnapshot)) {
+                    return false;
+                }
+                return !isWorkspaceRange || checkInjectedWorkspacePackage(depName, currentSpec, pkgSnapshot);
+            }
+            boolean isLinked = lockfileRef.startsWith("link:");
+            if (isLinked) {
+                if (currentSpec.startsWith("link:") || currentSpec.startsWith("file:")) {
+                    return linkTargetMatches(project, resolveSpecPath(project.getRootDir(), currentSpec.substring(5)),
+                            lockfileRef);
+                }
+                if (currentSpec.startsWith("workspace:") && isWorkspacePath(currentSpec.substring(10))) {
+                    return linkTargetMatches(project, resolveSpecPath(project.getRootDir(), currentSpec.substring(10)),
+                            lockfileRef);
+                }
+            }
+            String pkgName = getTargetPkgName(currentSpec, depName);
+            String availableRange = versionRange(currentSpec);
+            if (isLinked && "tag".equals(versionSelectorType(availableRange, release))) {
+                return true;
+            }
+            Map<String, Project> workspacePackagesWithName = workspacePackages == null ? null :
+                    workspacePackages.get(pkgName);
+            String linkedDir;
+            if (isLinked) {
+                linkedDir = RootRelativePath.join(project.getRootDir(), lockfileRef.substring(5));
+            } else {
+                Project linked = workspacePackagesWithName == null ? null :
+                        workspacePackagesWithName.get(DepPath.removeSuffix(lockfileRef));
+                linkedDir = linked == null ? null : linked.getRootDir();
+            }
+            if (linkedDir == null) {
+                if (isWorkspaceRange && workspacePackagesWithName != null) {
+                    for (Project candidate : workspacePackagesWithName.values()) {
+                        if (versionSatisfies(candidate.getManifest().get("version"), availableRange)) {
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            }
+            if (!linkWorkspacePackages && !currentSpec.startsWith("workspace:")) {
+                return true;
+            }
+            if (isLinked && isWorkspaceRange && workspacePackagesWithName != null) {
+                boolean inside = false;
+                for (Project candidate : workspacePackagesWithName.values()) {
+                    if (isSubdirectory(candidate.getRootDir(), linkedDir)) {
+                        inside = true;
+                        break;
+                    }
+                }
+                if (!inside) {
+                    return false;
+                }
+            }
+            Map<String, @Nullable Object> linkedPkg = manifest(linkedDir);
+            return isLinked == versionSatisfies(linkedPkg == null ? null : linkedPkg.get("version"), availableRange);
+        }
+
+        private boolean linkTargetMatches(Project project, String expectedDir, String lockfileRef) {
+            return expectedDir.equals(resolveSpecPath(project.getRootDir(), lockfileRef.substring(5)));
+        }
+
+        private boolean checkInjectedWorkspacePackage(String depName, String currentSpec,
+                                                      PackageSnapshot pkgSnapshot) {
+            String range = versionRange(currentSpec);
+            Map<String, @Nullable Object> resolution = pkgSnapshot.getResolution();
+            if (resolution == null || !resolution.containsKey("directory") ||
+                "tag".equals(versionSelectorType(range, release))) {
+                return true;
+            }
+            Map<String, @Nullable Object> injectedPkg = manifest(RootRelativePath.join(lockfileDir,
+                    Js.string(resolution.get("directory"))));
+            if (injectedPkg == null || !getTargetPkgName(currentSpec, depName).equals(injectedPkg.get("name"))) {
+                return false;
+            }
+            return versionSatisfies(injectedPkg.get("version"), range);
+        }
+
+        private boolean isInjected(Project project, ProjectSnapshot snapshot, String depName) {
+            return injectWorkspacePackages ||
+                   Js.truthy(asMap(asMap(project.getManifest().get("dependenciesMeta")).get(depName)).get("injected")) ||
+                   Js.truthy(asMap(asMap(snapshot.getDependenciesMeta()).get(depName)).get("injected"));
+        }
+
+        private boolean versionSatisfies(@Nullable Object version, String range) {
+            return "*".equals(range) || "^".equals(range) || "~".equals(range) || satisfiesLoose(version, range);
+        }
+
+        private boolean satisfiesLoose(@Nullable Object version, String range) {
+            return version instanceof String && release.underSemver(semver -> NodeSemver.satisfies((String) version,
+                    range, NodeSemver.Options.LOOSE.release(semver)));
+        }
+
+        private boolean isLocalFileDepUpdated(PackageSnapshot pkgSnapshot) {
+            return isLocalFileDepUpdated(pkgSnapshot, Collections.newSetFromMap(new IdentityHashMap<>()));
+        }
+
+        // from 11.28.7 a directory child whose spec still matches is checked against its own snapshot, each once
+        // (PnpmRelease#checksTheLocalDirectoriesBeneathALocalDirectory)
+        @SuppressWarnings("unchecked")
+        private boolean isLocalFileDepUpdated(PackageSnapshot pkgSnapshot, Set<PackageSnapshot> visited) {
+            if (!visited.add(pkgSnapshot)) {
+                return true;
+            }
+            Map<String, @Nullable Object> resolution = pkgSnapshot.getResolution();
+            if (resolution == null || !resolution.containsKey("directory")) {
+                return true;
+            }
+            String localDepDir = RootRelativePath.join(lockfileDir, Js.string(resolution.get("directory")));
+            Map<String, @Nullable Object> manifest = manifest(localDepDir);
+            if (manifest == null) {
+                return false;
+            }
+            Map<String, @Nullable Object> manifestPeerMeta = field(manifest, "peerDependenciesMeta");
+            Map<String, @Nullable Object> lockfilePeerMeta = asMap(pkgSnapshot.getPeerDependenciesMeta());
+            for (String name : Js.keys(manifestPeerMeta)) {
+                if (Js.truthy(asMap(manifestPeerMeta.get(name)).get("optional")) !=
+                    Js.truthy(asMap(lockfilePeerMeta.get(name)).get("optional"))) {
+                    return false;
+                }
+            }
+            for (String name : Js.keys(lockfilePeerMeta)) {
+                if (Js.truthy(asMap(lockfilePeerMeta.get(name)).get("optional")) !=
+                    Js.truthy(asMap(manifestPeerMeta.get(name)).get("optional"))) {
+                    return false;
+                }
+            }
+            for (String depField : new String[]{"optionalDependencies", "dependencies", "peerDependencies"}) {
+                Map<String, @Nullable Object> manifestDeps = field(manifest, depField);
+                Object lockfileDepsValue = "optionalDependencies".equals(depField) ?
+                        pkgSnapshot.getOptionalDependencies() : "dependencies".equals(depField) ?
+                        pkgSnapshot.getDependencies() : pkgSnapshot.getPeerDependencies();
+                Map<String, @Nullable Object> lockfileDeps = lockfileDepsValue instanceof Map ?
+                        (Map<String, @Nullable Object>) lockfileDepsValue : new LinkedHashMap<>();
+                for (String depName : lockfileDeps.keySet()) {
+                    if (!Js.truthy(manifestDeps.get(depName))) {
+                        return false;
+                    }
+                }
+                for (String depName : Js.keys(manifestDeps)) {
+                    if (!Js.truthy(lockfileDeps.get(depName)) || !localSubdependencyIsUpdated(localDepDir, depName,
+                            Js.string(manifestDeps.get(depName)), Js.string(lockfileDeps.get(depName)))) {
+                        return false;
+                    }
+                    String currentSpec = Js.string(manifestDeps.get(depName));
+                    if (release.checksTheLocalDirectoriesBeneathALocalDirectory() &&
+                        (currentSpec.startsWith("link:") || currentSpec.startsWith("file:") ||
+                         currentSpec.startsWith("workspace:")) &&
+                        !localChildIsUpdated(depName, currentSpec, Js.string(lockfileDeps.get(depName)), visited)) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        // localChildIsUpToDate (11.28.7): a link has no snapshot to check; a workspace child with none is the
+        // workspace's to check, a file: one with none an incomplete entry
+        private boolean localChildIsUpdated(String depName, String currentSpec, String lockfileDep,
+                                            Set<PackageSnapshot> visited) {
+            String depPath = DepPath.refToRelative(lockfileDep, depName);
+            if (depPath == null) {
+                return true;
+            }
+            PackageSnapshot childSnapshot = lockfilePackages == null ? null : lockfilePackages.get(depPath);
+            if (childSnapshot == null) {
+                return currentSpec.startsWith("workspace:");
+            }
+            return isLocalFileDepUpdated(childSnapshot, visited);
+        }
+
+        private boolean localSubdependencyIsUpdated(String localDepDir, String depName, String currentSpec,
+                                                    String lockfileDep) {
+            if (currentSpec.startsWith("link:")) {
+                return lockfileDep.startsWith("link:") && resolveSpecPath(localDepDir, currentSpec.substring(5))
+                        .equals(resolveSpecPath(lockfileDir, lockfileDep.substring(5)));
+            }
+            String cleanLockfileDep = DepPath.removeSuffix(lockfileDep);
+            String lockfilePath = cleanLockfileDep.startsWith("link:") || cleanLockfileDep.startsWith("file:") ?
+                    cleanLockfileDep.substring(5) : null;
+            if (currentSpec.startsWith("file:")) {
+                return lockfilePath != null && resolveSpecPath(localDepDir, currentSpec.substring(5))
+                        .equals(resolveSpecPath(lockfileDir, lockfilePath));
+            }
+            String expectedName = getTargetPkgName(currentSpec, depName);
+            if (currentSpec.startsWith("workspace:")) {
+                String target = currentSpec.substring(10);
+                if (isWorkspacePath(target)) {
+                    return lockfilePath != null && resolveSpecPath(localDepDir, target)
+                            .equals(resolveSpecPath(lockfileDir, lockfilePath));
+                }
+                String range = versionRange(currentSpec);
+                if (lockfilePath != null) {
+                    if (lockfilePath.startsWith("/")) {
+                        return false;
+                    }
+                    String targetDir = RootRelativePath.join(lockfileDir, lockfilePath);
+                    if (!isSubdirectory(lockfileDir, targetDir) ||
+                        !files.containsKey(targetDir.isEmpty() ? "package.json" : targetDir + "/package.json")) {
+                        return false;
+                    }
+                    Map<String, @Nullable Object> targetPkg = manifest(targetDir);
+                    if (targetPkg == null || !expectedName.equals(targetPkg.get("name"))) {
+                        return false;
+                    }
+                    return "*".equals(range) || "^".equals(range) || "~".equals(range) || range.isEmpty() ||
+                           satisfiesLoose(targetPkg.get("version"), range);
+                }
+                if (!getDepActualName(cleanLockfileDep, depName).equals(expectedName)) {
+                    return false;
+                }
+                String lockfileVersion = getDepVersion(cleanLockfileDep);
+                return NodeSemver.valid(lockfileVersion, NodeSemver.Options.DEFAULT) == null ||
+                       satisfiesLoose(lockfileVersion, range);
+            }
+            if (!getDepActualName(cleanLockfileDep, depName).equals(expectedName)) {
+                return false;
+            }
+            return satisfiesLoose(getDepVersion(cleanLockfileDep), versionRange(currentSpec));
+        }
+
+        private @Nullable Map<String, @Nullable Object> manifest(String dir) {
+            Map<String, @Nullable Object> manifest = manifestsByDir.get(dir);
+            return manifest != null ? manifest : readPackageJson(files, dir);
+        }
+
+        private boolean isLocalDirectoryRef(String ref) {
+            if (refIsLocalDirectory(ref, true, release)) {
+                return true;
+            }
+            String refWithoutSuffix = DepPath.removeSuffix(ref);
+            int aliasEnd = refWithoutSuffix.indexOf("@file:", 1);
+            return aliasEnd != -1 && refIsLocalDirectory(refWithoutSuffix.substring(aliasEnd + 1), true, release);
+        }
+
+        private String getTargetPkgName(String spec, String defaultName) {
+            if (spec.startsWith("workspace:")) {
+                String raw = spec.substring(10);
+                if (isWorkspacePath(raw)) {
+                    return defaultName;
+                }
+                int atIndex = raw.lastIndexOf('@');
+                if (atIndex > 0) {
+                    return raw.substring(0, atIndex);
+                }
+            } else if (spec.startsWith("npm:")) {
+                String raw = spec.substring(4);
+                if (validRange(raw)) {
+                    return defaultName;
+                }
+                int atIndex = raw.lastIndexOf('@');
+                return atIndex > 0 ? raw.substring(0, atIndex) : raw;
+            }
+            return defaultName;
+        }
+
+        private String versionRange(String spec) {
+            if (spec.startsWith("workspace:")) {
+                String raw = spec.substring(10);
+                int atIndex = raw.lastIndexOf('@');
+                if (atIndex > 0) {
+                    String range = raw.substring(atIndex + 1);
+                    return range.isEmpty() ? "*" : range;
+                }
+                return raw;
+            }
+            if (spec.startsWith("npm:")) {
+                String raw = spec.substring(4);
+                if (validRange(raw)) {
+                    return raw;
+                }
+                int index = raw.indexOf('@', 1);
+                if (index == -1) {
+                    return "*";
+                }
+                String range = raw.substring(index + 1);
+                return range.isEmpty() ? "*" : range;
+            }
+            return spec;
+        }
+
+        private boolean validRange(String range) {
+            return release.underSemver(semver -> NodeSemver.validRange(range,
+                    NodeSemver.Options.DEFAULT.release(semver))) != null;
+        }
+
+        private static String getDepActualName(String lockfileDep, String defaultName) {
+            int atIndex = lockfileDep.lastIndexOf('@');
+            return atIndex > 0 ? lockfileDep.substring(0, atIndex) : defaultName;
+        }
+
+        private static String getDepVersion(String lockfileDep) {
+            int atIndex = lockfileDep.lastIndexOf('@');
+            String ver = atIndex > 0 ? lockfileDep.substring(atIndex + 1) : lockfileDep;
+            int colonIndex = ver.indexOf(':');
+            return colonIndex >= 0 ? ver.substring(colonIndex + 1) : ver;
+        }
+
+        private static boolean isSubdirectory(String parentDir, String childPath) {
+            String relativePath = RootRelativePath.relative(parentDir, childPath);
+            return relativePath.isEmpty() || !RootRelativePath.climbsAboveRoot(relativePath);
+        }
+
+        private static String resolveSpecPath(String baseDir, String rawPath) {
+            String clean = rawPath.startsWith("./") ? rawPath.substring(2) : rawPath;
+            if (clean.startsWith("~/") || clean.startsWith("~\\") || clean.startsWith("/")) {
+                throw new CannotKnow("the directory of " + rawPath + " (outside the project)");
+            }
+            return RootRelativePath.join(baseDir, clean);
+        }
+
+        private static boolean isWorkspacePath(String spec) {
+            return spec.startsWith(".") || spec.startsWith("/") || spec.startsWith("\\") || spec.startsWith("~/") ||
+                   spec.startsWith("~\\") || spec.length() >= 2 && spec.charAt(1) == ':' &&
+                                             (spec.charAt(0) | 0x20) >= 'a' && (spec.charAt(0) | 0x20) <= 'z';
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -849,13 +1239,39 @@ final class Verification {
      * @pnpm/lockfile.utils {@code refIsLocalTarball}.
      */
     static boolean refIsLocalTarball(String ref) {
-        return ref.startsWith("file:") && (ref.endsWith(".tgz") || ref.endsWith(".tar.gz") || ref.endsWith(".tar"));
+        return refIsLocalTarball(ref, false, PnpmRelease.PORTED);
     }
+
+    /**
+     * {@link #refIsLocalTarball(String)} of the ref without its peers suffix where {@code withoutPeersSuffix}, as
+     * 11.28.0 reads it (pnpm/pnpm#15356).
+     */
+    static boolean refIsLocalTarball(String ref, boolean withoutPeersSuffix, PnpmRelease release) {
+        if (!ref.startsWith("file:")) {
+            return false;
+        }
+        int peersIndex = withoutPeersSuffix ? DepPath.indexOfDepPathSuffix(ref).getPeersIndex() : -1;
+        String cleanRef = peersIndex == -1 ? ref : ref.substring(0, peersIndex);
+        boolean before1128 = cleanRef.endsWith(".tgz") || cleanRef.endsWith(".tar.gz") || cleanRef.endsWith(".tar");
+        String lower = cleanRef.toLowerCase(Locale.ROOT);
+        boolean from1128 = false;
+        for (String ext : LOCAL_TARBALL_EXTENSIONS) {
+            from1128 |= lower.endsWith(ext);
+        }
+        return before1128 == from1128 || !release.readsABzip2TarballAsALocalTarball() ? before1128 : from1128;
+    }
+
+    // refIsLocalTarball.ts' LOCAL_TARBALL_EXTENSIONS (11.28.0)
+    private static final String[] LOCAL_TARBALL_EXTENSIONS = {".tgz", ".tar.gz", ".tar", ".tar.bz2", ".tbz2", ".tbz"};
 
     /**
      * @pnpm/lockfile.utils {@code refIsLocalDirectory}.
      */
     static boolean refIsLocalDirectory(String ref) {
-        return ref.startsWith("file:") && !refIsLocalTarball(ref);
+        return refIsLocalDirectory(ref, false, PnpmRelease.PORTED);
+    }
+
+    static boolean refIsLocalDirectory(String ref, boolean withoutPeersSuffix, PnpmRelease release) {
+        return ref.startsWith("file:") && !refIsLocalTarball(ref, withoutPeersSuffix, release);
     }
 }

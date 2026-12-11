@@ -28,6 +28,7 @@ import org.openrewrite.test.SourceSpec;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 
 @SuppressWarnings("RedundantThrows")
@@ -69,6 +70,29 @@ class FindTypesTest implements RewriteTest {
               """
           ),
           java(a1)
+        );
+    }
+
+    @Test
+    void fullyQualifiedParameterizedType() {
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("java.util.LinkedList", false))
+            .dataTable(TypeUses.Row.class, rows -> assertThat(rows)
+              .containsExactly(
+                new TypeUses.Row("B.java", "java.util.LinkedList<String>", "java.util.LinkedList")
+              )),
+          java(
+            """
+              public class B {
+                  java.util.LinkedList<String> x;
+              }
+              """,
+            """
+              public class B {
+                  /*~~>*/java.util.LinkedList<String> x;
+              }
+              """
+          )
         );
     }
 
@@ -787,4 +811,20 @@ class FindTypesTest implements RewriteTest {
         );
     }
 
+    @Test
+    void jspImport() {
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("javax.servlet.http.HttpSession", false)),
+          jsp(
+            """
+              <%@ page import="java.util.List, javax.servlet.http.HttpSession" %>
+              <html></html>
+              """,
+            """
+              <%@ page <!--~~>-->import="java.util.List, javax.servlet.http.HttpSession" %>
+              <html></html>
+              """
+          )
+        );
+    }
 }

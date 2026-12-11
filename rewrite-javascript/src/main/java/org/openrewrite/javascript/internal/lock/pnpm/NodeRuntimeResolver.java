@@ -77,7 +77,7 @@ final class NodeRuntimeResolver {
                                                             versionSpec);
         }
         List<Object> variants = readNodeAssets(fetch, nodeMirrorBaseUrl, version,
-                "release".equals(parsed[0]) && release.verifiesTheNodeShasumsSignature());
+                "release".equals(parsed[0]) && release.verifiesTheNodeShasumsSignature(), release);
         // from 11.8.0 the saved range keeps the ^ or ~ of the specifier it replaces, else pins the version
         // (PnpmRelease#keepsARuntimeSpecifiersRangeOperator); before, ^ unless the specifier was the version
         String caret = version.equals(versionSpec) ? version : "^" + version;
@@ -127,7 +127,7 @@ final class NodeRuntimeResolver {
     }
 
     private static List<Object> readNodeAssets(RegistryMetadata fetch, String nodeMirrorBaseUrl, String version,
-                                               boolean verifySignature) {
+                                               boolean verifySignature, PnpmRelease release) {
         if (verifySignature && !DEFAULT_NODE_MIRROR_BASE_URL.equals(nodeMirrorBaseUrl)) {
             // fetchVerifiedNodeShasums: SHASUMS256.txt and its .sig at once, a failed fetch named by its HTTP status,
             // and the signature checked against the Node.js release keys pnpm holds. The release's own SHASUMS256.txt
@@ -140,10 +140,16 @@ final class NodeRuntimeResolver {
             throw new CannotKnow("the HTTP status " + shasumsUrl + " answers with, which pnpm names where it cannot " +
                                  "verify the Node.js download");
         }
-        List<Object> assets = readNodeAssetsFromMirror(fetch, nodeMirrorBaseUrl, version, false);
+        List<Object> assets = readNodeAssetsFromMirror(fetch, nodeMirrorBaseUrl, version, false, release);
         if (DEFAULT_NODE_MIRROR_BASE_URL.equals(nodeMirrorBaseUrl)) {
+            String muslShasumsUrl = UNOFFICIAL_NODE_MIRROR_BASE_URL + "v" + version + "/SHASUMS256.txt";
+            if (release.leavesOutMuslAssetsOnlyOnA404() && fetch.document(muslShasumsUrl) == null) {
+                throw new CannotKnow("the HTTP status " + muslShasumsUrl + " answers with, which leaves the musl " +
+                                     "assets out only where it is 404");
+            }
             try {
-                assets.addAll(readNodeAssetsFromMirror(fetch, UNOFFICIAL_NODE_MIRROR_BASE_URL, version, true));
+                assets.addAll(readNodeAssetsFromMirror(fetch, UNOFFICIAL_NODE_MIRROR_BASE_URL, version, true,
+                        release));
             } catch (PnpmError e) {
                 // musl builds are missing for some releases
             }
@@ -152,7 +158,7 @@ final class NodeRuntimeResolver {
     }
 
     private static List<Object> readNodeAssetsFromMirror(RegistryMetadata fetch, String nodeMirrorBaseUrl,
-                                                         String version, boolean muslOnly) {
+                                                         String version, boolean muslOnly, PnpmRelease release) {
         String integritiesFileUrl = nodeMirrorBaseUrl + "v" + version + "/SHASUMS256.txt";
         Pattern pattern = Pattern.compile("^node-v" + Pattern.quote(version) +
                                           "-([^-.]+)-([^.-]+)(-musl)?\\.(?:tar\\.gz|zip)$");
@@ -174,7 +180,7 @@ final class NodeRuntimeResolver {
             }
             boolean windows = "win32".equals(platform);
             String basename = "node-v" + version + "-" + (windows ? "win" : platform) + "-" +
-                              getNormalizedArch(platform, arch, version) + (isMusl ? "-musl" : "");
+                              getNormalizedArch(platform, arch, version, release) + (isMusl ? "-musl" : "");
             String extname = windows ? ".zip" : ".tar.gz";
             Map<String, @Nullable Object> resolution = new LinkedHashMap<>();
             resolution.put("type", "binary");
@@ -193,6 +199,16 @@ final class NodeRuntimeResolver {
             }
             List<Object> targets = new ArrayList<>();
             targets.add(target);
+            if (release.targetsArm64WithAnOlderX64NodeAsset() && "x64".equals(arch)) {
+                int nodeMajorVersion = nodeMajorVersion(version);
+                if ("darwin".equals(platform) && nodeMajorVersion < 16 ||
+                    "win32".equals(platform) && nodeMajorVersion < 20) {
+                    Map<String, @Nullable Object> arm64 = new LinkedHashMap<>();
+                    arm64.put("os", platform);
+                    arm64.put("cpu", "arm64");
+                    targets.add(arm64);
+                }
+            }
             Map<String, @Nullable Object> asset = new LinkedHashMap<>();
             asset.put("targets", targets);
             asset.put("resolution", resolution);
@@ -274,10 +290,12 @@ final class NodeRuntimeResolver {
         return nodeMirror.endsWith("/") ? nodeMirror : nodeMirror + "/";
     }
 
-    static String getNormalizedArch(String platform, String arch, String nodeVersion) {
+    static String getNormalizedArch(String platform, String arch, String nodeVersion, PnpmRelease release) {
         String major = nodeVersion.split("\\.", -1)[0];
-        if ("darwin".equals(platform) && "arm64".equals(arch) && major.matches("\\d+") &&
-            Integer.parseInt(major) < 16) {
+        if ("arm64".equals(arch) && major.matches("\\d+") &&
+            ("darwin".equals(platform) && Integer.parseInt(major) < 16 ||
+             "win32".equals(platform) && Integer.parseInt(major) < 20 &&
+             release.targetsArm64WithAnOlderX64NodeAsset())) {
             return "x64";
         }
         if ("win32".equals(platform) && "ia32".equals(arch)) {
@@ -287,6 +305,12 @@ final class NodeRuntimeResolver {
             return "armv7l";
         }
         return arch;
+    }
+
+    // +version.split('.')[0], NaN failing every comparison
+    private static int nodeMajorVersion(String version) {
+        String major = version.split("\\.", -1)[0];
+        return major.matches("\\d+") ? Integer.parseInt(major) : Integer.MAX_VALUE;
     }
 
     private static Map<String, @Nullable Object> nodeBins(@Nullable String platform) {

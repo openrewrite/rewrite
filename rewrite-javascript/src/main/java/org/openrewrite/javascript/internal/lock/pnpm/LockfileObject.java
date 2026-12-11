@@ -80,6 +80,13 @@ final class LockfileObject {
         rest.put(key, value);
     }
 
+    /**
+     * The top-level keys besides importers and packages, as read.
+     */
+    Map<String, @Nullable Object> rest() {
+        return rest;
+    }
+
     @Nullable
     Object getLockfileVersion() {
         return rest.get("lockfileVersion");

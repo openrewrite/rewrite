@@ -17,6 +17,7 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Kind;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
@@ -861,5 +862,822 @@ class Pnpm11Test {
     @ValueSource(strings = {"11.27.1", "11.28.0"})
     void aProtocolUnionLeavesTheRegistryFrom11280(String version) {
         PnpmRecording.assertRecorded("pnpm11/jsr-union", version);
+    }
+
+    /**
+     * {@code lib: ^1.0.0} against the registry's {@code lib@1.0.0} and the workspace's {@code 1.0.0+build.1}: from
+     * 11.28.0 a workspace version equal in precedence to the registry's pick is linked (pnpm/pnpm#15232); before, the
+     * registry's is locked.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aWorkspaceVersionAsHighAsTheRegistryPickIsLinkedFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-build-metadata-range", version);
+    }
+
+    /**
+     * {@code lib: 1.0.0} with the workspace's {@code 1.0.0+build.1}: from 11.28.0 the exact version matches it as a
+     * range (pnpm/pnpm#15340), so the project is linked; before, the registry's {@code lib@1.0.0} is locked.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void anExactVersionMatchesAWorkspaceVersionByItsRangeFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-build-metadata-version", version);
+    }
+
+    /**
+     * {@code workspace:*}, {@code workspace:^} and {@code workspace:1.0} of a project whose version is {@code 1.0}:
+     * from 11.28.0 each links it (pnpm/pnpm#15365); before, pnpm fails with
+     * {@code ERR_PNPM_NO_MATCHING_VERSION_INSIDE_WORKSPACE}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aNonSemverWorkspaceVersionIsMatchedFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-non-semver-star", version);
+        PnpmRecording.assertRecorded("pnpm11/workspace-non-semver-caret", version);
+        PnpmRecording.assertRecorded("pnpm11/workspace-non-semver-exact", version);
+    }
+
+    /**
+     * {@code a -> b: catalog:} with the catalog's {@code b: workspace:*} and {@code b -> a: workspace:*} under
+     * disallowWorkspaceCycles: from 11.28.0 the catalog entry is an edge (pnpm/pnpm#15591), so pnpm fails with
+     * {@code ERR_PNPM_DISALLOW_WORKSPACE_CYCLES}; before, it installs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aCatalogEntryIsAnEdgeOfTheCycleCheckFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-cycle-through-catalog", version);
+    }
+
+    /**
+     * {@code a -> b-alias: npm:b@^1.0.0} and {@code b -> a: workspace:*} under disallowWorkspaceCycles: from 11.28.0
+     * the alias is an edge (pnpm/pnpm#15606), so pnpm fails with {@code ERR_PNPM_DISALLOW_WORKSPACE_CYCLES}; before,
+     * it installs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void anNpmAliasIsAnEdgeOfTheCycleCheckFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-cycle-through-alias", version);
+    }
+
+    /**
+     * {@code b: file:./b} whose own {@code c: link:c} became {@code link:c2}: from 11.28.0 the lock is out of date
+     * (pnpm/pnpm#15356) and records {@code link:c2}; before, it is up to date and kept as it is.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aLocalDirectorysMovedLinkIsResolvedFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/local-subdependency-link-moved", version);
+    }
+
+    /**
+     * {@code b: workspace:^1.0.0} injected while the project {@code b} moved to {@code 2.0.0}: from 11.28.0 the lock
+     * is out of date (pnpm/pnpm#15435) and pnpm fails with {@code ERR_PNPM_NO_MATCHING_VERSION_INSIDE_WORKSPACE};
+     * before, it is kept as it is.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aStaleInjectedWorkspaceDependencyIsResolvedFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/injected-workspace-stale", version);
+    }
+
+    /**
+     * {@code packages: [packages/*, packages/.dev/*, "!**}{@code /tool"]}: from 11.28.0 the negation leaves out
+     * {@code packages/.dev/tool} (pnpm/pnpm#15306); before, it is an importer.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aNegatedPatternExcludesADotDirectoryFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-negated-dot-directory", version);
+    }
+
+    /**
+     * {@code packages: ["**"]} with {@code modulesDir: vendor} and a manifest in {@code vendor/foo}: from 11.28.0 the
+     * modules directory holds no project (pnpm/pnpm#15412); before, {@code vendor/foo} is an importer.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void theModulesDirHoldsNoProjectFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-custom-modules-dir", version);
+    }
+
+    /**
+     * {@code b: link:./b} whose package.json has no version, and {@code a}'s peer {@code b: *} under
+     * strictPeerDependencies: from 11.28.0 the link is {@code 0.0.0} (pnpm/pnpm#15472), which the peer admits;
+     * before, pnpm fails with {@code ERR_PNPM_PEER_DEP_ISSUES}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aVersionlessLinkSatisfiesAPeerFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/versionless-link-peer", version);
+    }
+
+    /**
+     * devEngines.runtime {@code node >=18} with {@code onFail: warn}, engineStrict, and a dependency whose engines
+     * want Node.js 20: from 11.28.0 a range not downloaded leaves the host's Node.js (pnpm/pnpm#15256); before, its
+     * lower bound 18.0.0 is the nodeVersion, and pnpm fails with {@code ERR_PNPM_UNSUPPORTED_ENGINE}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aRuntimeRangeNotDownloadedLeavesTheHostsNodeFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/engines-runtime-range-not-downloaded", version);
+    }
+
+    /**
+     * devEngines.runtime {@code node ^22.0.0} downloaded and locked at 22.24.0, engineStrict, and a new dependency
+     * whose engines want 22.12.0: from 11.28.0 engines are checked against the locked runtime (pnpm/pnpm#15612);
+     * before, against the range's lower bound, and pnpm fails with {@code ERR_PNPM_UNSUPPORTED_ENGINE}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void enginesAreCheckedAgainstTheLockedRuntimeFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/engines-runtime-locked-node", version);
+    }
+
+    /**
+     * pnpm_config__auth with an {@code @} entry for the default registry and then one for the registry the workspace
+     * routes {@code @acme} to: from 11.28.0 the scope registry's entry is no default (pnpm/pnpm#15579); before, the
+     * last entry is, and the lock records each tarball of the default registry's metadata.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void anAuthEntryOfAScopeRegistryIsNoDefaultFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/auth-default-of-a-scope-registry", version);
+    }
+
+    /**
+     * An env document that pins the release that runs with another entry pinning it too, recorded in packages and
+     * snapshots: from 11.28.0 taken as it is (pnpm/pnpm#14958); before, resolved again without it.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void anEnvDocumentKeepsAnEntryOfTheSameVersionFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/env-document-same-version-entry-" + version, version);
+    }
+
+    /**
+     * An env document that pins the release that runs, without the snapshot of @pnpm/exe: from 11.28.0 resolved again
+     * (pnpm/pnpm#14958); before, taken as it is.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void anEnvDocumentWithoutASnapshotIsResolvedAgainFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/env-document-without-a-snapshot-" + version, version);
+    }
+
+    /**
+     * trustPolicy no-downgrade over {@code x@^1.0.0} whose 1.1.0 has no trust evidence after 1.0.0's staged publish:
+     * from 11.28.0 the pick falls back to 1.0.0 (pnpm/pnpm#15553); before, pnpm fails with
+     * {@code ERR_PNPM_TRUST_DOWNGRADE}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aTrustDowngradeFallsBackToAnOlderVersionFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/trust-downgrade-fallback", version);
+    }
+
+    /**
+     * {@code app}'s peer {@code react ^18.0.0 || ^19.0.0}, auto-installed at 18.0.0 while {@code web} depends on
+     * {@code ^18.0.0}, which {@code web} then moves to {@code ^19.0.0}: from 11.28.0 the stale pin is resolved again,
+     * and {@code app} follows to 19.0.0 (pnpm/pnpm#15629); before, it stays at 18.0.0.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aStaleAutoInstalledPeerPinIsResolvedAgainFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/stale-auto-installed-peer-pin", version);
+    }
+
+    /**
+     * A lock with git merge conflicts, both sides recording {@code overrides: {z: 1.0.0}}, which pnpm-workspace.yaml
+     * no longer sets: from 11.28.0 the merged lock keeps its overrides (pnpm/pnpm#15488), so {@code z} is resolved
+     * again as a removed override's target, to 1.1.0; before, the merge drops them, and {@code z} stays at 1.0.0.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aMergedLockKeepsItsOverridesFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/merged-lock-removed-override", version);
+    }
+
+    /**
+     * {@code pkg: file:./pkg.tbz}, a directory: from 11.28.0 a {@code .tbz} names a local tarball (pnpm/pnpm#15313),
+     * which pnpm fails to read as a directory ({@code expected a file}, pnpm/pnpm#15266); before, it is a directory
+     * pnpm links.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.27.1", "11.28.0"})
+    void aBzip2NamedDirectoryIsATarballFrom11280(String version) {
+        PnpmRecording.assertRecorded("pnpm11/bzip2-named-directory", version);
+    }
+
+    /**
+     * A root project named {@code @angular/build}, which pnpm's compatibility entries extend with {@code tslib}: from
+     * 11.28.1 the database extends no project's manifest (pnpm/pnpm#13670); before, the root depends on tslib.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void theCompatibilityDatabaseExtendsNoProjectFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/compat-database-project-manifest", version);
+    }
+
+    /**
+     * {@code x > m1 > m2 > shared@^1.0.0} locked at 1.0.0 beside {@code z}'s {@code shared@1.2.0}, then a new {@code w}
+     * whose {@code shared@1.2.0} is a new edge: from 11.28.1 only an importer's update marks {@code shared} updated, so
+     * {@code m2} keeps 1.0.0 (pnpm/pnpm#11461); before, {@code m2}'s edge is resolved again and moves to 1.2.0.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void aNewTransitiveEdgeKeepsTheLockedPinsOfItsAliasFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/transitive-update-keeps-locked-pins", version);
+    }
+
+    /**
+     * resolutionMode time-based under minimumReleaseAge, {@code a}'s {@code b@^1.0.0} with no version under the
+     * time-based cutoff, 1.0.0 immature and 1.1.0 mature: from 11.28.1 the lowest mature one, 1.1.0
+     * (pnpm/pnpm#16304); before, the lowest of any age, 1.0.0, and pnpm fails with
+     * {@code ERR_PNPM_NO_MATURE_MATCHING_VERSION}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void timeBasedFallsBackToTheReleaseAgeCutoffFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/time-based-release-age-fallback", version);
+    }
+
+    /**
+     * The same, {@code b}'s only version 1.1.0 mature but after the time-based cutoff: from 11.28.1 its violation is
+     * checked against minimumReleaseAge's cutoff, which it passes (pnpm/pnpm#16207); before, the time-based cutoff's
+     * violation fails with {@code ERR_PNPM_NO_MATURE_MATCHING_VERSION}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void aTimeBasedPickIsCheckedAgainstTheReleaseAgeCutoffFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/time-based-release-age-recheck", version);
+    }
+
+    /**
+     * {@code a}'s {@code consumer} with an optional peer {@code opt}, which {@code b} has at 1.0.0, whose own peer
+     * {@code react@^17.0.0} {@code a} gives at 18.0.0: from 11.28.1 {@code a} hoists no {@code opt}
+     * (pnpm/pnpm#15573); before, it hoists 1.0.0 over react 18.0.0.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void anOptionalPeerProviderWhoseOwnPeersTheImporterRejectsIsNotHoistedFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/optional-peer-provider-own-peers", version);
+    }
+
+    /**
+     * The root's {@code typescript@2.0.0} and {@code parser}, and {@code shadow}'s own {@code typescript@1.0.0} and
+     * {@code parser}, whose {@code wrapper > plugin} peers on both: from 11.28.1 the grandchild {@code plugin} closes
+     * the peer diamond, so {@code shadow}'s own parser binds typescript 1.0.0 (pnpm/pnpm#15674); before, only a
+     * direct child does, and plugin gets the root's parser over typescript 2.0.0. With and without dedupePeers.
+     */
+    @ParameterizedTest
+    @CsvSource({"peer-diamond-deeper-descendant, 11.28.0", "peer-diamond-deeper-descendant, 11.28.1",
+      "peer-diamond-deeper-descendant-dedupe-peers, 11.28.0", "peer-diamond-deeper-descendant-dedupe-peers, 11.28.1"})
+    void aDeeperDescendantClosesThePeerDiamondFrom11281(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * engineStrict and nodeVersion 22.0.0 over a patched {@code foo@1.0.0} whose engines want {@code node >=99}: from
+     * 11.28.1 its engines are checked once patched, which a lock-only install never does (pnpm/pnpm#15675); before,
+     * pnpm fails with {@code ERR_PNPM_UNSUPPORTED_ENGINE}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void aPatchedPackagesEnginesAreCheckedOncePatchedFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/patched-package-engines", version);
+    }
+
+    /**
+     * {@code a}'s {@code b: workspace:../b} under injectWorkspacePackages: from 11.28.1 an injected {@code file:b}
+     * (pnpm/pnpm#15655); before, {@code link:../b}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void aWorkspacePathIsInjectedFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/injected-workspace-path", version);
+    }
+
+    /**
+     * A lock whose {@code foo@1.0.0} snapshot key carries a patch hash other than its {@code patchedDependencies}
+     * one: from 11.28.1 the lock disagrees with itself and is resolved in full (pnpm/pnpm#15336); before, it is up to
+     * date and written back as it is.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void aStalePatchHashIsResolvedAgainFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/stale-patch-hash", version);
+    }
+
+    /**
+     * The root's {@code foo} moved from 1.0.0 to {@code ^1.1.0}, which the lock holds patched for {@code bar}: from
+     * 11.28.1 the importer fast path takes no patched version, and the root gets {@code 1.1.0(patch_hash=...)}
+     * (pnpm/pnpm#15336); before, the fast path writes a bare {@code 1.1.0}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void theFastPathTakesNoPatchedVersionFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/fast-path-patched-version", version);
+    }
+
+    /**
+     * pnpm-workspace.yaml's {@code patchedDependencies} as null and with a number for a patch file: from 11.28.1 each
+     * is {@code ERR_PNPM_INVALID_PATCHED_DEPENDENCY} (pnpm/pnpm#11379); before, null is no patch.
+     */
+    @ParameterizedTest
+    @CsvSource({"patched-dependencies-null, 11.28.0", "patched-dependencies-null, 11.28.1",
+      "patched-dependencies-value-not-a-string, 11.28.1"})
+    void thePatchedDependenciesSettingIsAnObjectOfStringsFrom11281(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code packages: false}: from 11.28.1 the workspace manifest is invalid (pnpm/pnpm#11181).
+     */
+    @Test
+    void aFalsePackagesIsInvalidFrom11281() {
+        PnpmRecording.assertRecorded("pnpm11/workspace-packages-false", "11.28.1");
+    }
+
+    /**
+     * Before 11.28.1 such a packages passes the check and the projects reader fails on it as a TypeError.
+     */
+    @Test
+    void aFalsePackagesIsCannotKnowBefore11281() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/workspace-packages-false");
+
+        // when
+        Result result = recording.regenerate("11.28.0");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("packages: false");
+    }
+
+    /**
+     * {@code PNPM_CONFIG_WORKSPACE_DIR=sub}, sub holding its own pnpm-workspace.yaml: before 11.28.1 the variable is
+     * not read, and the root's override applies.
+     */
+    @Test
+    void thePnpmWorkspaceDirVariableIsNotReadBefore11281() {
+        PnpmRecording.assertRecorded("pnpm11/workspace-dir-pnpm-env", "11.28.0");
+    }
+
+    /**
+     * From 11.28.1 it names the workspace (pnpm/pnpm#16281), whose config the inputs rooted at the lock's do not hold.
+     */
+    @Test
+    void thePnpmWorkspaceDirVariableNamesTheWorkspaceFrom11281() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/workspace-dir-pnpm-env");
+
+        // when
+        Result result = recording.regenerate("11.28.1");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("the config of the workspace in sub");
+    }
+
+    /**
+     * A setting key {@code ${A:B-overrides}} with B unset: before 11.28.1 it reads B with the fallback, so the key is
+     * overrides; from 11.28.1 A:B is a bare name, which fails the replacement (pnpm/pnpm#16225).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void anEnvPlaceholderNameWithAColonIsBareFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/env-placeholder-name-with-a-colon", version);
+    }
+
+    /**
+     * {@code ${toString}} as a setting's key and as its value: before 11.28.1 it reads Object.prototype's toString;
+     * from 11.28.1 it is unset, which fails the replacement (pnpm/pnpm#16225).
+     */
+    @ParameterizedTest
+    @CsvSource({"env-placeholder-prototype-key, 11.28.0", "env-placeholder-prototype-key, 11.28.1",
+      "env-placeholder-prototype-value, 11.28.0", "env-placeholder-prototype-value, 11.28.1"})
+    void anEnvPlaceholderNamedAfterAPrototypeMemberIsUnsetFrom11281(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A dependency named {@code constructor}, which an importer's plain object of specifiers shadows: every release
+     * to 11.28.6 fails on it as a TypeError.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.3"})
+    void aDependencyNamedAfterAPrototypeMemberIsCannotKnow(String version) {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/prototype-named-dependency");
+
+        // when
+        Result result = recording.regenerate(version);
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("the dependency \"constructor\"");
+    }
+
+    /**
+     * {@code allowBuilds} as an array: from 11.28.3 it is {@code ERR_PNPM_INVALID_ALLOW_BUILDS} (pnpm/pnpm#16398).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.2", "11.28.3"})
+    void allowBuildsIsAnObjectFrom11283(String version) {
+        PnpmRecording.assertRecorded("pnpm11/allow-builds-array", version);
+    }
+
+    /**
+     * {@code allowUnusedPatches: "false"} beside an unused patch: before 11.28.4 the string is true; from 11.28.4 the
+     * setting must be a boolean (pnpm/pnpm#16395).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.3", "11.28.4"})
+    void allowUnusedPatchesIsABooleanFrom11284(String version) {
+        PnpmRecording.assertRecorded("pnpm11/allow-unused-patches-string", version);
+    }
+
+    /**
+     * {@code ignoredOptionalDependencies} and {@code requiredScripts} as strings: from 11.28.4 each must be an array
+     * of strings (pnpm/pnpm#16394).
+     */
+    @ParameterizedTest
+    @CsvSource({"ignored-optional-dependencies-string, 11.28.4", "required-scripts-string, 11.28.3",
+      "required-scripts-string, 11.28.4"})
+    void theStringArraySettingsAreArraysFrom11284(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code ignoredOptionalDependencies: [fsevent?]} over an optional fsevents: from 11.28.4 the {@code ?} matches
+     * one character (pnpm/pnpm#15269), so fsevents leaves the lock.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.3", "11.28.4"})
+    void aQuestionMarkMatchesOneCharacterFrom11284(String version) {
+        PnpmRecording.assertRecorded("pnpm11/matcher-single-character-wildcard", version);
+    }
+
+    /**
+     * {@code httpProxy} as a number and as null: from 11.28.5 each must be a string (pnpm/pnpm#16536); from 11.28.6
+     * null leaves it unset (pnpm/pnpm#16763).
+     */
+    @ParameterizedTest
+    @CsvSource({"http-proxy-number, 11.28.5", "http-proxy-number, 11.28.6", "http-proxy-null, 11.28.4",
+      "http-proxy-null, 11.28.5", "http-proxy-null, 11.28.6"})
+    void theProxySettingsAreStringsFrom11285(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Before 11.28.5 a proxy that is no string reaches the fetcher, which fails on it.
+     */
+    @Test
+    void aProxyThatIsNoStringIsCannotKnowBefore11285() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/http-proxy-number");
+
+        // when
+        Result result = recording.regenerate("11.28.4");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("httpProxy that is no string");
+    }
+
+    /**
+     * pnpm_config__auth with a {@code future} key beside {@code @}: from 11.28.6 it is skipped unless it holds an
+     * authToken, which fails with a hint at {@code @future} (pnpm/pnpm#16826).
+     */
+    @ParameterizedTest
+    @CsvSource({"auth-scope-key-without-at, 11.28.5", "auth-scope-key-without-at, 11.28.6",
+      "auth-scope-key-without-at-with-token, 11.28.5", "auth-scope-key-without-at-with-token, 11.28.6"})
+    void anAuthKeyThatIsNoScopeIsSkippedFrom11286(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code allowBuilds} as an array under a devEngines pin with onFail download: 11.28.5 fails on the config, and
+     * so does 11.28.6 where the pin is the running release.
+     */
+    @ParameterizedTest
+    @CsvSource({"config-failure-pinned-release, 11.28.5", "config-failure-pinned-running-release, 11.28.6"})
+    void aConfigFailureStopsPnpmWithoutAnotherPinnedRelease(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * From 11.28.6 pnpm switches past the config to the release pinned (pnpm/pnpm#16826), whose run no recording
+     * holds; the recorder's registry serves no pnpm, so its download failed and the config's error stood.
+     */
+    @Test
+    void aConfigFailureSwitchesToAnotherPinnedReleaseFrom11286() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/config-failure-pinned-release");
+
+        // when
+        Result result = recording.regenerate("11.28.6");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("switches to (11.27.0) past a config it cannot read");
+    }
+
+    /**
+     * A dist tag {@code latest} whose target {@code 1.0.0} is too new, beside {@code 1.0.0-beta.4} and {@code 0.0.1}:
+     * from 11.28.3 the prerelease of the target's major ranks above the lower major (pnpm/pnpm#16407).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.2", "11.28.3"})
+    void aDistTagFallsBackToAPrereleaseOfItsMajorFrom11283(String version) {
+        PnpmRecording.assertRecorded("pnpm11/dist-tag-fallback-tiers", version);
+    }
+
+    /**
+     * A workspace project whose one dependency is a workspace link, with {@code dependenciesMeta}: from 11.28.4 its
+     * importer records the meta too (pnpm/pnpm#16364).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.3", "11.28.4"})
+    void everyProjectRecordsItsDependenciesMetaFrom11284(String version) {
+        PnpmRecording.assertRecorded("pnpm11/dependencies-meta-of-every-project", version);
+    }
+
+    /**
+     * A locked package whose entry records a {@code peerDependenciesMeta} its packument lacks, reused while another
+     * dependency is added: from 11.28.5 it keeps the lock's peers (pnpm/pnpm#16622).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.4", "11.28.5"})
+    void aReusedPackageKeepsItsLockedPeersFrom11285(String version) {
+        PnpmRecording.assertRecorded("pnpm11/locked-peers-kept", version);
+    }
+
+    /**
+     * A provider moved to the version that depends on the lower {@code peerpkg}: from 11.28.5 the consumer's hoisted
+     * peer follows the version the run resolved, not the one only the lock holds (pnpm/pnpm#16474).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.4", "11.28.5"})
+    void aHoistedPeerFollowsItsProviderFrom11285(String version) {
+        PnpmRecording.assertRecorded("pnpm11/hoisted-peer-follows-its-provider", version);
+    }
+
+    /**
+     * A lock entry whose resolution is a {@code variations} one with no variant: from 11.28.5 it fails the lock's
+     * verification (pnpm/pnpm#16611).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.4", "11.28.5"})
+    void anEmptyVariationsResolutionFailsVerificationFrom11285(String version) {
+        PnpmRecording.assertRecorded("pnpm11/variations-empty", version);
+    }
+
+    /**
+     * A registry package's {@code patch:} dependency, a path-shaped specifier whose directory is missing: from
+     * 11.28.5 it is {@code ERR_PNPM_UNSUPPORTED_PROTOCOL} (pnpm/pnpm#16592).
+     */
+    @Test
+    void anUnsupportedProtocolFailsFrom11285() {
+        PnpmRecording.assertRecorded("pnpm11/unsupported-protocol-in-a-missing-directory", "11.28.5");
+    }
+
+    /**
+     * Before 11.28.5 pnpm links the missing directory, whose absence the inputs do not tell from a directory they
+     * leave out.
+     */
+    @Test
+    void anUnsupportedProtocolIsCannotKnowBefore11285() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/unsupported-protocol-in-a-missing-directory");
+
+        // when
+        Result result = recording.regenerate("11.28.4");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("the package.json of patch:got");
+    }
+
+    /**
+     * {@code overrides: {foo>bar: "-"}} over a {@code foo} that names {@code bar} in {@code peerDependenciesMeta}
+     * alone: from 11.28.6 the meta goes too (pnpm/pnpm#16682).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.5", "11.28.6"})
+    void aRemovalOverrideRemovesAMetaOnlyPeerFrom11286(String version) {
+        PnpmRecording.assertRecorded("pnpm11/removal-override-of-a-meta-only-peer", version);
+    }
+
+    /**
+     * An optional peer {@code b} that the root depends on as {@code workspace:*}: from 11.28.6 the project hoists it
+     * as that specifier, linking the workspace project (pnpm/pnpm#16707).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.5", "11.28.6"})
+    void anOptionalPeerKeepsTheRootsWorkspaceSpecifierFrom11286(String version) {
+        PnpmRecording.assertRecorded("pnpm11/workspace-optional-peer-provider", version);
+    }
+
+    /**
+     * A package that depends on {@code bravo} and takes it as an optional peer, reached deeper first and then by a
+     * parent that provides it: from 11.28.6 the occurrence that owns the children sets the peers, so the snapshot
+     * keeps {@code bravo} (pnpm/pnpm#16903); from 11.28.0 to 11.28.5 it has neither.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.5", "11.28.6"})
+    void anOptionalPeerThatIsAlsoADependencyIsSetAtItsChildrenOwnerFrom11286(String version) {
+        PnpmRecording.assertRecorded("pnpm11/optional-peer-also-a-dependency", version);
+    }
+
+    /**
+     * A {@code devEngines.packageManager} range {@code ^11.28.0} under {@code minimumReleaseAge}, the running pnpm
+     * published an hour ago and 11.28.0 long before: from 11.28.4 the env document records the newest mature release
+     * of the range (pnpm/pnpm#16437); before, the running one.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.3", "11.28.4"})
+    void aRangePinRecordsAMaturePnpmFrom11284(String version) {
+        PnpmRecording.assertRecorded("pnpm11/range-pin-records-a-mature-pnpm", version);
+    }
+
+    /**
+     * The same range under {@code onFail: download}: 11.28.4 runs no syncEnvLockfile and records itself.
+     */
+    @Test
+    void aRangePinUnderDownloadRecordsTheRunningPnpm() {
+        PnpmRecording.assertRecorded("pnpm11/range-pin-under-download", "11.28.4");
+    }
+
+    /**
+     * A config dependency {@code ^1.0.0} whose newest version is an hour old, under {@code minimumReleaseAge}: from
+     * 11.28.6 it resolves to the mature 1.0.0 (pnpm/pnpm#16670).
+     */
+    @Test
+    void aConfigDependencyResolvesUnderTheReleaseAgeFrom11286() {
+        PnpmRecording.assertRecorded("pnpm11/config-dependency-release-age", "11.28.6");
+    }
+
+    /**
+     * In 11.28.5 it resolves to 1.1.0, which the config dependency verifier then rejects (pnpm/pnpm#16613); pnpm
+     * names the cutoff of the hour it ran, which the replay's own clock moves.
+     */
+    @Test
+    void anImmatureConfigDependencyFailsItsVerificationIn11285() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/config-dependency-release-age");
+
+        // when
+        Result result = recording.regenerate("11.28.5");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
+        assertThat(result.getFailure().getDetail()).contains("[ERR_PNPM_BAD_CONFIG_DEP] Configuration dependency " +
+                                                             "\"cfg-x@1.1.0\" was published at " +
+                                                             "2026-12-11T06:00:00.000Z, within the minimumReleaseAge " +
+                                                             "cutoff");
+    }
+
+    /**
+     * A packument of {@code a} whose name is {@code b}: from 11.28.7 it is {@code ERR_PNPM_REGISTRY_NAME_MISMATCH}
+     * (pnpm/pnpm#16968).
+     */
+    @Test
+    void aPackumentOfAnotherNameFailsFrom11287() {
+        PnpmRecording.assertRecorded("pnpm11/registry-name-mismatch", "11.28.7");
+    }
+
+    /**
+     * {@code overrides: {b: workspace:./packages/b}} in a workspace whose {@code packages/a} depends on {@code b}:
+     * from 11.28.7 the path is anchored at the root, so a links {@code ../b} (pnpm/pnpm#17016).
+     */
+    @Test
+    void aWorkspacePathOverrideIsAnchoredAtTheRootFrom11287() {
+        PnpmRecording.assertRecorded("pnpm11/override-workspace-path", "11.28.7");
+    }
+
+    /**
+     * Before 11.28.7 the path is passed on as written, to a directory below {@code packages/a} the inputs do not hold.
+     */
+    @Test
+    void aWorkspacePathOverrideIsCannotKnowBefore11287() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/override-workspace-path");
+
+        // when
+        Result result = recording.regenerate("11.28.6");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("packages/a/packages/b");
+    }
+
+    /**
+     * A package that depends on {@code bravo} and declares it an optional peer: from 11.28.7 its entry records the
+     * peer (pnpm/pnpm#17067); then, adding {@code bravo} directly binds it, which the fast path leaves to the
+     * resolver.
+     */
+    @ParameterizedTest
+    @CsvSource({"declared-peers-recorded, 11.28.6", "declared-peers-recorded, 11.28.7",
+      "declared-peer-added-directly, 11.28.6", "declared-peer-added-directly, 11.28.7"})
+    void everyDeclaredPeerIsRecordedFrom11287(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * The optional peer {@code p} a hoist picks, from 11.28.7 by the lock's tiers (pnpm/pnpm#17114): in
+     * {@code optional-peer-tiers} the lock bound {@code a}'s {@code opt-user} to {@code p@1.0.1}, which only the lock
+     * still holds, and {@code b} now resolves {@code p@1.0.0}, which outranks it; in {@code optional-peer-second}
+     * {@code a} keeps {@code opt-user(p@1.0.0)} and adds {@code opt-two}, which takes the locked {@code p@1.0.0} over
+     * the {@code p@1.0.1} {@code d} now resolves; in {@code optional-peer-unlisted} the new {@code c} has no locked
+     * peers, so its {@code opt-user} takes the highest. Before, the highest of every version.
+     */
+    @ParameterizedTest
+    @CsvSource({"optional-peer-tiers, 11.28.6", "optional-peer-tiers, 11.28.7",
+      "optional-peer-second, 11.28.6", "optional-peer-second, 11.28.7",
+      "optional-peer-unlisted, 11.28.6", "optional-peer-unlisted, 11.28.7"})
+    void anOptionalPeerIsPickedByTheLockfileTiersFrom11287(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code autoInstallPeersFromHighestMatch: "yes"} and {@code externalDependencies: foo}: from 11.28.7 each is
+     * {@code ERR_PNPM_INVALID_SETTING} (pnpm/pnpm#17153).
+     */
+    @ParameterizedTest
+    @CsvSource({"highest-match-string, 11.28.6", "highest-match-string, 11.28.7",
+      "external-dependencies-string, 11.28.6", "external-dependencies-string, 11.28.7"})
+    void theHighestMatchAndExternalDependenciesSettingsAreValidatedFrom11287(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Two workspace projects that depend on each other through {@code link:}, under {@code disallowWorkspaceCycles}:
+     * from 11.28.7 the links are edges of the projects graph, so the cycle fails (pnpm/pnpm#17177).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.6", "11.28.7"})
+    void aLinkDependencyIsAnEdgeOfTheProjectsGraphFrom11287(String version) {
+        PnpmRecording.assertRecorded("pnpm11/link-workspace-cycle", version);
+    }
+
+    /**
+     * A {@code 1.0.0+r1} specifier: from 11.28.7 registry revisions are {@code ERR_PNPM_REGISTRY_REVISIONS_UNSUPPORTED}
+     * (pnpm/pnpm#17092).
+     */
+    @Test
+    void aRegistryRevisionFailsFrom11287() {
+        PnpmRecording.assertRecorded("pnpm11/registry-revision-spec", "11.28.7");
+    }
+
+    /**
+     * A download pin of the running pnpm under {@code trustPolicy: no-downgrade}, an older release published by a
+     * trusted publisher: from 11.28.7 the pin resolves under the trust policy and fails as a downgrade
+     * (pnpm/pnpm#17038).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.6", "11.28.7"})
+    void thePinnedPnpmResolvesUnderTheTrustPolicyFrom11287(String version) {
+        PnpmRecording.assertRecorded("pnpm11/trust-policy-pinned-pnpm-" + version, version);
+    }
+
+    /**
+     * A lock pinning {@code foo@1.0.0}, then {@code a} (foo 1.1.0) depending on {@code b} (foo ^1.0.0): from 11.28.7
+     * the version resolved higher in the chain outweighs the lock's pin, so b takes 1.1.0 and one foo is left
+     * (pnpm/pnpm#17090).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.6", "11.28.7"})
+    void aResolvedVersionOutweighsTheLocksPinFrom11287(String version) {
+        PnpmRecording.assertRecorded("pnpm11/preferred-version-weight-tiers", version);
+    }
+
+    /**
+     * An env document that locks a config dependency the workspace no longer declares: from 11.28.7 it is dropped
+     * (pnpm/pnpm#17149).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.6", "11.28.7"})
+    void anUndeclaredConfigDependencyIsDroppedFrom11287(String version) {
+        PnpmRecording.assertRecorded("pnpm11/config-dependency-undeclared", version);
+    }
+
+    /**
+     * {@code file:./a} depending on {@code file:../b}, whose dependencies grew: from 11.28.7 the directory beneath is
+     * checked too, so b's snapshot takes the new dependency (pnpm/pnpm#17141).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.6", "11.28.7"})
+    void aLocalDirectoryBeneathALocalDirectoryIsCheckedFrom11287(String version) {
+        PnpmRecording.assertRecorded("pnpm11/local-directory-transitive", version);
     }
 }

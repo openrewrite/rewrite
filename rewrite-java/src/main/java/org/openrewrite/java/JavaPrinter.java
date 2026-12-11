@@ -1151,6 +1151,14 @@ public class JavaPrinter<P> extends JavaVisitor<PrintOutputCapture<P>> {
     }
 
     @Override
+    public J visitTypeBound(J.TypeBound typeBound, PrintOutputCapture<P> p) {
+        beforeSyntax(typeBound, Space.Location.TYPE_BOUND_PREFIX, p);
+        visit(typeBound.getBoundedType(), p);
+        afterSyntax(typeBound, p);
+        return typeBound;
+    }
+
+    @Override
     public J visitTypeParameters(TypeParameters typeParameters, PrintOutputCapture<P> p) {
         visit(typeParameters.getAnnotations(), p);
         visitSpace(typeParameters.getPrefix(), Space.Location.TYPE_PARAMETERS, p);

@@ -24,7 +24,6 @@ import org.openrewrite.java.search.FindMethods;
 import org.openrewrite.python.marker.PythonResolutionResult;
 import org.openrewrite.python.rpc.PythonRewriteRpc;
 import org.openrewrite.test.RewriteTest;
-import org.openrewrite.test.TypeValidation;
 
 import java.nio.file.Path;
 
@@ -64,7 +63,6 @@ class DependencyWorkspaceIntegTest implements RewriteTest {
         // 3. MethodMatcher matching requests.get() by the module defining it, which `requests` re-exports
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new FindMethods("requests.api get(..)", false)),
           uv(
             tempDir,
