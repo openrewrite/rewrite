@@ -222,7 +222,9 @@ public class KotlinPrinter<P> extends KotlinVisitor<PrintOutputCapture<P>> {
     @Override
     public J visitDestructuringPattern(K.DestructuringPattern destructuringPattern, PrintOutputCapture<P> p) {
         beforeSyntax(destructuringPattern, KSpace.Location.DESTRUCTURING_PATTERN_PREFIX, p);
-        visitContainer("(", destructuringPattern.getPadding().getVariables(), KContainer.Location.DESTRUCTURING_PATTERN_NAMES, ")", p);
+        boolean squareBrackets = destructuringPattern.getMarkers().findFirst(SquareBrackets.class).isPresent();
+        visitContainer(squareBrackets ? "[" : "(", destructuringPattern.getPadding().getVariables(),
+                KContainer.Location.DESTRUCTURING_PATTERN_NAMES, squareBrackets ? "]" : ")", p);
         afterSyntax(destructuringPattern, p);
         return destructuringPattern;
     }

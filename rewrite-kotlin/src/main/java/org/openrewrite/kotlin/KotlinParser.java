@@ -29,7 +29,6 @@ import org.jetbrains.kotlin.cli.common.messages.PrintingMessageCollector;
 import org.jetbrains.kotlin.cli.common.messages.SyntaxErrorReporter;
 import org.jetbrains.kotlin.cli.jvm.compiler.EnvironmentConfigFiles;
 import org.jetbrains.kotlin.cli.jvm.compiler.KotlinCoreEnvironment;
-import org.jetbrains.kotlin.cli.jvm.compiler.PsiBasedProjectFileSearchScope;
 import org.jetbrains.kotlin.cli.jvm.compiler.VfsBasedProjectEnvironment;
 import org.jetbrains.kotlin.cli.pipeline.jvm.JvmFrontendPipelinePhase;
 import org.jetbrains.kotlin.com.intellij.openapi.Disposable;
@@ -58,7 +57,7 @@ import org.jetbrains.kotlin.fir.declarations.FirFile;
 import org.jetbrains.kotlin.fir.pipeline.AnalyseKt;
 import org.jetbrains.kotlin.fir.pipeline.FirUtilsKt;
 import org.jetbrains.kotlin.fir.resolve.ScopeSession;
-import org.jetbrains.kotlin.fir.session.environment.AbstractProjectFileSearchScope;
+import org.jetbrains.kotlin.jvm.environment.JvmClasspath;
 import org.jetbrains.kotlin.idea.KotlinFileType;
 import org.jetbrains.kotlin.idea.KotlinLanguage;
 import org.jetbrains.kotlin.name.Name;
@@ -101,8 +100,6 @@ import static org.jetbrains.kotlin.cli.jvm.JvmArgumentsKt.*;
 import static org.jetbrains.kotlin.cli.jvm.config.JvmContentRootsKt.*;
 import static org.jetbrains.kotlin.compiler.plugin.ExtensionRegistrationUtilsKt.registerInProject;
 import static org.jetbrains.kotlin.config.CommonConfigurationKeys.*;
-import static org.jetbrains.kotlin.config.JVMConfigurationKeys.DO_NOT_CLEAR_BINDING_CONTEXT;
-import static org.jetbrains.kotlin.config.JVMConfigurationKeys.LINK_VIA_SIGNATURES;
 import static org.openrewrite.kotlin.KotlinParser.SourcePathFromSourceTextResolver.determinePath;
 
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
@@ -484,7 +481,7 @@ public class KotlinParser implements Parser {
             kotlinSources.add(new KotlinSource(source, file, cRLFLocations));
         }
 
-        // As VfsBasedProjectEnvironment.getSearchScopeForProjectLibraries() builds it, but kept to recognize below
+        // As VfsBasedProjectEnvironment.psiSearchScope(JvmClasspath.ProjectLibraries) builds it, but kept to recognize below
         GlobalSearchScope librariesScope = ProjectScope.getLibrariesScope(environment.getProject());
         GlobalSearchScope classpathRootsFirst = new ClasspathRootsFirstScope(librariesScope,
                 classpathRoots(environment, compilerConfiguration));
@@ -493,7 +490,7 @@ public class KotlinParser implements Parser {
                 VirtualFileManager.getInstance().getFileSystem(StandardFileSystems.FILE_PROTOCOL),
                 scope -> environment.createPackagePartProvider(scope == librariesScope ? classpathRootsFirst : scope));
 
-        AbstractProjectFileSearchScope libraryScope = new PsiBasedProjectFileSearchScope(librariesScope);
+        JvmClasspath libraryScope = new JvmClasspath.ProjectLibraries();
 
         Name name = Name.identifier(moduleName);
         DependencyListForCliModule libraryList = JvmFrontendPipelinePhase.INSTANCE.createLibraryListForJvm(
@@ -554,7 +551,6 @@ public class KotlinParser implements Parser {
         configureJdkHome(compilerConfiguration, arguments);
         configureJavaModulesContentRoots(compilerConfiguration, arguments);
         configureAdvancedJvmOptions(compilerConfiguration, arguments);
-        configureKlibPaths(compilerConfiguration, arguments);
         configureContentRootsFromClassPath(compilerConfiguration, arguments);
         configureJdkClasspathRoots(compilerConfiguration);
     }
@@ -633,7 +629,8 @@ public class KotlinParser implements Parser {
         KOTLIN_2_1,
         KOTLIN_2_2,
         KOTLIN_2_3,
-        KOTLIN_2_4
+        KOTLIN_2_4,
+        KOTLIN_2_5
     }
 
     private MessageCollector compilationMessageCollector() {
@@ -648,13 +645,15 @@ public class KotlinParser implements Parser {
         compilerConfiguration.put(CommonConfigurationKeys.MODULE_NAME, moduleName);
         compilerConfiguration.put(MESSAGE_COLLECTOR_KEY, compilationMessageCollector());
 
-        compilerConfiguration.put(LANGUAGE_VERSION_SETTINGS, new LanguageVersionSettingsImpl(getLanguageVersion(languageLevel), getApiVersion(languageLevel)));
+        compilerConfiguration.put(LANGUAGE_VERSION_SETTINGS, new LanguageVersionSettingsImpl(
+                getLanguageVersion(languageLevel),
+                getApiVersion(languageLevel),
+                emptyMap(),
+                experimentalFeatures(languageLevel)));
 
         compilerConfiguration.put(USE_FIR, true);
-        compilerConfiguration.put(DO_NOT_CLEAR_BINDING_CONTEXT, true);
         compilerConfiguration.put(ALLOW_ANY_SCRIPTS_IN_SOURCE_ROOTS, true);
         compilerConfiguration.put(INCREMENTAL_COMPILATION, true);
-        compilerConfiguration.put(LINK_VIA_SIGNATURES, true);
 
         List<CompilerPluginRegistrar> registrars = new ArrayList<>(2);
         if (!scriptImplicitReceivers.isEmpty() || !scriptDefaultImports.isEmpty()) {
@@ -672,6 +671,19 @@ public class KotlinParser implements Parser {
         addExtensionStorage(compilerConfiguration);
 
         return compilerConfiguration;
+    }
+
+    /// Opt-in features that only add syntax, so enabling them types code that would otherwise not compile and
+    /// cannot change the meaning of code that already does. `EnableNameBasedDestructuringShortForm` stays off
+    /// because it makes `val (a, b) = p` bind by name instead of by position.
+    private static Map<LanguageFeature, LanguageFeature.State> experimentalFeatures(KotlinLanguageLevel languageLevel) {
+        if (languageLevel.compareTo(KotlinLanguageLevel.KOTLIN_2_5) < 0) {
+            return emptyMap();
+        }
+        Map<LanguageFeature, LanguageFeature.State> features = new EnumMap<>(LanguageFeature.class);
+        features.put(LanguageFeature.CompanionExtensions, LanguageFeature.State.ENABLED);
+        features.put(LanguageFeature.FullValueClasses, LanguageFeature.State.ENABLED);
+        return features;
     }
 
     private static void addExtensionStorage(CompilerConfiguration compilerConfiguration) {
@@ -716,6 +728,8 @@ public class KotlinParser implements Parser {
                 return LanguageVersion.KOTLIN_2_3;
             case KOTLIN_2_4:
                 return LanguageVersion.KOTLIN_2_4;
+            case KOTLIN_2_5:
+                return LanguageVersion.KOTLIN_2_5;
             default:
                 throw new IllegalArgumentException("Unknown language level: " + languageLevel);
         }
@@ -753,6 +767,8 @@ public class KotlinParser implements Parser {
                 return ApiVersion.KOTLIN_2_3;
             case KOTLIN_2_4:
                 return ApiVersion.KOTLIN_2_4;
+            case KOTLIN_2_5:
+                return ApiVersion.KOTLIN_2_5;
             default:
                 throw new IllegalArgumentException("Unknown language level: " + languageLevel);
         }
