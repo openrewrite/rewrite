@@ -1594,6 +1594,22 @@ class Pnpm11Test {
     }
 
     /**
+     * The optional peer {@code p} a hoist picks, from 11.28.7 by the lock's tiers (pnpm/pnpm#17114): in
+     * {@code optional-peer-tiers} the lock bound {@code a}'s {@code opt-user} to {@code p@1.0.1}, which only the lock
+     * still holds, and {@code b} now resolves {@code p@1.0.0}, which outranks it; in {@code optional-peer-second}
+     * {@code a} keeps {@code opt-user(p@1.0.0)} and adds {@code opt-two}, which takes the locked {@code p@1.0.0} over
+     * the {@code p@1.0.1} {@code d} now resolves; in {@code optional-peer-unlisted} the new {@code c} has no locked
+     * peers, so its {@code opt-user} takes the highest. Before, the highest of every version.
+     */
+    @ParameterizedTest
+    @CsvSource({"optional-peer-tiers, 11.28.6", "optional-peer-tiers, 11.28.7",
+      "optional-peer-second, 11.28.6", "optional-peer-second, 11.28.7",
+      "optional-peer-unlisted, 11.28.6", "optional-peer-unlisted, 11.28.7"})
+    void anOptionalPeerIsPickedByTheLockfileTiersFrom11287(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
      * {@code autoInstallPeersFromHighestMatch: "yes"} and {@code externalDependencies: foo}: from 11.28.7 each is
      * {@code ERR_PNPM_INVALID_SETTING} (pnpm/pnpm#17153).
      */

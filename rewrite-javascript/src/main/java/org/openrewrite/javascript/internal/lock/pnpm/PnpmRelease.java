@@ -3146,6 +3146,16 @@ public final class PnpmRelease {
     }
 
     /**
+     * A hoisted optional peer takes the highest version of the first tier that holds a candidate: the versions the
+     * lock bound the importer's peers to that this run resolved too, then every version it resolved, then the locked
+     * ones (getOptionalPeerTiers, getImporterLockedPeerVersions, pnpm/pnpm#17114, pnpm/pnpm#17124), from 11.28.7;
+     * before, the highest of every version.
+     */
+    boolean picksAnOptionalPeerByLockfileTiers() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
      * A version only the lock holds is a candidate for a missing optional peer, from 11.5.1 (pnpm/pnpm#12075). The
      * resolver asks it of the release or range the install runs as through
      * {@link ResolveDependencies#LOCKED_OPTIONAL_PEER_CANDIDATES}, computing both sides of a range that straddles it.
