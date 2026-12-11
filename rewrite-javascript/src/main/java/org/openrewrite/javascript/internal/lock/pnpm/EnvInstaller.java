@@ -650,6 +650,17 @@ final class EnvInstaller {
                 requester);
         ctx.setRelease(options.getRelease());
         ctx.setForceFullResolution(true);
+        // from 11.28.7 under the project's trust policy (PnpmRelease#resolvesThePinnedPnpmUnderTheTrustPolicy)
+        if (options.getRelease().resolvesThePinnedPnpmUnderTheTrustPolicy()) {
+            Object trustPolicy = options.get("trustPolicy");
+            ctx.setTrustPolicy(trustPolicy == null || trustPolicy == Js.UNDEFINED ? null : Js.string(trustPolicy));
+            List<String> trustPolicyExclude = options.getVersionPolicyPatterns("trustPolicyExclude");
+            if (trustPolicyExclude != null) {
+                ctx.setTrustPolicyExclude(PackageVersionPolicy.createPackageVersionPolicyOrThrow(trustPolicyExclude,
+                        "trustPolicyExclude", options.getRelease()));
+            }
+            ctx.setTrustPolicyIgnoreAfter(options.getNumber("trustPolicyIgnoreAfter"));
+        }
         ctx.setRegistries(registries);
         ctx.setNamedRegistryPrefixes(options.getNamedRegistryPrefixes());
         ctx.setNamedRegistries(NpmResolver.normalizeNamedRegistries(options.getNamedRegistries()));

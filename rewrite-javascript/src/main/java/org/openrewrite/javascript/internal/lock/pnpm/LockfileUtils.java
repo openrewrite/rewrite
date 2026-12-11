@@ -250,6 +250,16 @@ final class LockfileUtils {
     private static void refuseARevision(String pkg, Map<String, @Nullable Object> resolution, PnpmRelease release) {
         Object tarball = resolution.get("tarball");
         boolean revision = !isNullish(resolution.get("revision"));
+        // from 11.28.7 a revision fails and an integrity-addressed URL is a plain tarball
+        // (PnpmRelease#rejectsRegistryRevisions)
+        if (release.rejectsRegistryRevisions()) {
+            if (revision) {
+                throw new PnpmError("REGISTRY_REVISIONS_UNSUPPORTED", "Cannot install package \"" + pkg + "\": its " +
+                                                                      "lockfile entry pins a registry revision.",
+                        PickPackageFromMeta.REGISTRY_REVISIONS_HINT);
+            }
+            return;
+        }
         if ((revision || tarball instanceof String && ((String) tarball).contains("/-/tarballs/sha512/")) &&
             release.handlesRegistryRevisions()) {
             throw new CannotKnow("what pnpm records for " + (revision ? "the revision resolution" :

@@ -423,6 +423,12 @@ final class TryFastUpdateImporters {
             TryFastUpdateSettings.isDirectoryDependency(alias, specifier, opts.getWorkspacePackages())) {
             return false;
         }
+        // from 11.28.7 a name the lock records as a peer is the resolver's to bind
+        // (PnpmRelease#leavesADirectDependencyUnderAPeerNameToTheResolver)
+        if (opts.getRelease().leavesADirectDependencyUnderAPeerNameToTheResolver() &&
+            TryFastUpdateOverrides.getPeerNames(lockfile).contains(alias)) {
+            return false;
+        }
         String wanted = lockedVersionResolutionWouldPick(lockfile, alias, specifier, opts.isResolutionPicksLowest(),
                 opts.getRelease());
         if (wanted == null) {

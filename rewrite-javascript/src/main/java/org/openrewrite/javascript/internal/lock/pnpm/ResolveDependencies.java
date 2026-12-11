@@ -176,6 +176,12 @@ final class ResolveDependencies {
         private Map<String, PeerDependency> peerDependencies = new LinkedHashMap<>();
 
         /**
+         * {@code declaredPeerDependencies} (11.28.7): every peer the package declares, a dependency's name too, which
+         * the lock records whichever scope wrote it.
+         */
+        private Map<String, PeerDependency> declaredPeerDependencies = new LinkedHashMap<>();
+
+        /**
          * The manifest's own {@code peerDependenciesMeta}, which updateLockfile writes before 8.15.2
          * ({@link PnpmRelease#derivesPeerDependenciesMetaFromThePeers}).
          */
@@ -3241,6 +3247,7 @@ final class ResolveDependencies {
         resolved.setOptionalDependencies(new LinkedHashSet<>(Js.ownKeys(pkg.get("optionalDependencies"))));
         resolved.setPatch(patch);
         resolved.setPeerDependencies(peerDependenciesWithoutOwn(pkg, release));
+        resolved.setDeclaredPeerDependencies(peerDependenciesExcept(pkg, false, release));
         if (!release.derivesPeerDependenciesMetaFromThePeers()) {
             resolved.setPeerDependenciesMeta(pkg.get("peerDependenciesMeta"));
         }
@@ -3286,6 +3293,14 @@ final class ResolveDependencies {
 
     private static Map<String, PeerDependency> peerDependenciesWithoutOwn(Map<String, @Nullable Object> pkg,
                                                                           PnpmRelease release) {
+        return peerDependenciesExcept(pkg, true, release);
+    }
+
+    // peerDependenciesExcept: the peers but the package's own name, its optionalDependencies and, where
+    // exceptDependencies, its dependencies
+    private static Map<String, PeerDependency> peerDependenciesExcept(Map<String, @Nullable Object> pkg,
+                                                                      boolean exceptDependencies,
+                                                                      PnpmRelease release) {
         Object peers = pkg.get("peerDependencies");
         Object peersMeta = pkg.get("peerDependenciesMeta");
         if (peers == null && peersMeta == null) {
@@ -3295,7 +3310,9 @@ final class ResolveDependencies {
         if (release.leavesOutAPackageAsItsOwnPeer()) {
             ownDeps.add(Js.string(pkg.get("name")));
         }
-        ownDeps.addAll(Js.ownKeys(pkg.get("dependencies")));
+        if (exceptDependencies) {
+            ownDeps.addAll(Js.ownKeys(pkg.get("dependencies")));
+        }
         ownDeps.addAll(Js.ownKeys(pkg.get("optionalDependencies")));
         Map<String, PeerDependency> result = new LinkedHashMap<>();
         Map<String, @Nullable Object> peerDependencies = asMap(peers);

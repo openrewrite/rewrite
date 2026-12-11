@@ -1972,6 +1972,16 @@ public final class PnpmOptions {
             release.validatesTheAllowUnusedPatchesSetting()) {
             assertBoolean(allowUnusedPatches, "allowUnusedPatches");
         }
+        if (release.validatesTheHighestMatchAndExternalDependenciesSettings()) {
+            Object highestMatch = settings.get("autoInstallPeersFromHighestMatch");
+            if (highestMatch != null && highestMatch != Js.UNDEFINED) {
+                assertBoolean(highestMatch, "autoInstallPeersFromHighestMatch");
+            }
+            Object externalDependencies = settings.get("externalDependencies");
+            if (externalDependencies != null && externalDependencies != Js.UNDEFINED) {
+                assertStringArray(externalDependencies, "externalDependencies");
+            }
+        }
         if (release.validatesTheStringArraySettings()) {
             for (String key : new String[]{"ignoredOptionalDependencies", "requiredScripts"}) {
                 Object value = settings.get(key);
