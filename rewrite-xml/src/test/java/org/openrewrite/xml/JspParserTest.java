@@ -35,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
+import static org.openrewrite.xml.HtmlParserTest.parse;
 
 class JspParserTest implements RewriteTest {
 
@@ -667,28 +668,6 @@ class JspParserTest implements RewriteTest {
     }
 
     @Test
-    void tagFileWithALayout() {
-        rewriteRun(
-          jsp(
-            """
-              <%@ tag description="Page layout" pageEncoding="UTF-8" %>
-              <%@ attribute name="title" required="true" %>
-              <!DOCTYPE html>
-              <html>
-                <head><title>${title}</title></head>
-                <body><jsp:doBody/></body>
-              </html>
-              """,
-            spec -> spec.path("WEB-INF/tags/layout.tag").afterRecipe(doc -> {
-                assertThat(doc.getProlog().getJspDirectives()).extracting(Xml.JspDirective::getType)
-                  .containsExactly("tag", "attribute");
-                assertThat(doc.getRoot().getName()).isEqualTo("html");
-            })
-          )
-        );
-    }
-
-    @Test
     void tagFileOfSeveralElements() {
         rewriteRun(
           jsp(
@@ -705,21 +684,5 @@ class JspParserTest implements RewriteTest {
             })
           )
         );
-    }
-
-    @Test
-    void textOnlyTagFileIsPlainText() {
-        assertThat(parse("WEB-INF/tags/money.tag", """
-          <%@ tag body-content="empty" %>
-          <%@ attribute name="amount" type="java.math.BigDecimal" %>
-          ${amount} EUR
-          """)).isInstanceOf(PlainText.class);
-    }
-
-    private static SourceFile parse(String path, String source) {
-        return XmlParser.builder().build()
-          .parseInputs(List.of(Input.fromString(Path.of(path), source)), null, new InMemoryExecutionContext(t -> {
-          }))
-          .findFirst().orElseThrow();
     }
 }

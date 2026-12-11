@@ -38,6 +38,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
@@ -86,24 +87,7 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
 
     @Override
     public Xml.Document visitDocument(XMLParser.DocumentContext ctx) {
-        Xml.Document document = convert(ctx, (c, prefix) -> new Xml.Document(
-                randomId(),
-                path,
-                prefix,
-                Markers.EMPTY,
-                charset.name(),
-                charsetBomMarked,
-                null,
-                fileAttributes,
-                visitProlog(ctx.prolog()),
-                visitElement(ctx.element()),
-                source.substring(cursor))
-        );
-        if (unbalancedTag != null && (unclosedElement || !htmlMode)) {
-            throw unbalancedTag;
-        }
-        requireNothingAfterRoot(document.getEof(), document.getRoot() != null);
-        return document;
+        return document(ctx, () -> visitProlog(ctx.prolog()), ctx.element());
     }
 
     /// An HTML page may declare beans before its `<html>`, or be a fragment of several elements, so its last
@@ -112,30 +96,35 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
     @Override
     public Xml.Document visitHtmlDocument(XMLParser.HtmlDocumentContext ctx) {
         List<ParserRuleContext> nodes = new ArrayList<>();
-        int rootIndex = -1;
+        XMLParser.@Nullable ElementContext root = null;
+        int prologEnd = 0;
         for (int i = 0; i < ctx.getChildCount(); i++) {
             ParseTree child = ctx.getChild(i);
             if (isRecoveredFrom(child)) {
                 break;
             }
-            if (child instanceof XMLParser.ContentContext || child instanceof XMLParser.DoctypedeclContext) {
-                if (child instanceof XMLParser.ContentContext && ((XMLParser.ContentContext) child).element() != null) {
-                    rootIndex = nodes.size();
+            if (child instanceof XMLParser.ContentContext) {
+                XMLParser.ElementContext element = ((XMLParser.ContentContext) child).element();
+                if (element != null) {
+                    root = element;
+                    prologEnd = nodes.size();
                 }
-                nodes.add((ParserRuleContext) child);
+                nodes.add((XMLParser.ContentContext) child);
+            } else if (child instanceof XMLParser.DoctypedeclContext) {
+                nodes.add((XMLParser.DoctypedeclContext) child);
             }
         }
-        int prologEnd = rootIndex;
-        if (rootIndex < 0) {
-            prologEnd = 0;
+        if (root == null) {
             while (prologEnd < nodes.size() && isXmlMisc(nodes.get(prologEnd))) {
                 prologEnd++;
             }
         }
         List<ParserRuleContext> prologNodes = nodes.subList(0, prologEnd);
-        XMLParser.@Nullable ElementContext rootElement = rootIndex < 0 ? null :
-                ((XMLParser.ContentContext) nodes.get(rootIndex)).element();
+        return document(ctx, () -> prolog("", ctx.xmldecl(), prologNodes), root);
+    }
 
+    private Xml.Document document(ParserRuleContext ctx, Supplier<Xml.Prolog> prolog,
+                                  XMLParser.@Nullable ElementContext root) {
         Xml.Document document = convert(ctx, (c, prefix) -> new Xml.Document(
                 randomId(),
                 path,
@@ -145,17 +134,11 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                 charsetBomMarked,
                 null,
                 fileAttributes,
-                new Xml.Prolog(
-                        randomId(),
-                        "",
-                        Markers.EMPTY,
-                        visitXmldecl(ctx.xmldecl()),
-                        prologNodes.stream().map(this::visit).map(Misc.class::cast).collect(toList()),
-                        emptyList()),
-                visitElement(rootElement),
+                prolog.get(),
+                visitElement(root),
                 source.substring(cursor))
         );
-        if (unbalancedTag != null && unclosedElement) {
+        if (unbalancedTag != null && (unclosedElement || !htmlMode)) {
             throw unbalancedTag;
         }
         requireNothingAfterRoot(document.getEof(), document.getRoot() != null);
@@ -247,14 +230,18 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
 
     @Override
     public Xml.Prolog visitProlog(XMLParser.PrologContext ctx) {
-        return convert(ctx, (c, prefix) -> new Xml.Prolog(
+        return convert(ctx, (c, prefix) -> prolog(prefix, ctx.xmldecl(), ctx.misc()));
+    }
+
+    private Xml.Prolog prolog(String prefix, XMLParser.@Nullable XmldeclContext xmldecl,
+                              List<? extends ParserRuleContext> misc) {
+        return new Xml.Prolog(
                 randomId(),
                 prefix,
                 Markers.EMPTY,
-                visitXmldecl(ctx.xmldecl()),
-                ctx.misc().stream().map(this::visit).map(Misc.class::cast).collect(toList()),
-                emptyList())
-        );
+                visitXmldecl(xmldecl),
+                misc.stream().map(this::visit).map(Misc.class::cast).collect(toList()),
+                emptyList());
     }
 
     @Override

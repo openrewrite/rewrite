@@ -15,6 +15,7 @@
  */
 package org.openrewrite.xml;
 
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Misc;
 import org.openrewrite.xml.tree.Xml;
@@ -37,65 +38,62 @@ public class RemoveContentVisitor<P> extends XmlVisitor<P> {
     @Override
     public Xml visitTag(Xml.Tag tag, P p) {
         Xml.Tag t = (Xml.Tag) super.visitTag(tag, p);
-
-        if (t.getContent() != null) {
-            for (Content content : t.getContent()) {
-                if (scope.isScope(content)) {
-                    List<Content> contents = new ArrayList<>(t.getContent());
-                    int indexOf = contents.indexOf(content);
-                    contents.remove(indexOf);
-                    while (removePrecedingComment && content instanceof Xml.Tag && indexOf < contents.size() &&
-                           contents.get(indexOf) instanceof Xml.Comment && !contents.get(indexOf).getPrefix().contains("\n")) {
-                        contents.remove(indexOf);
-                    }
-
-                    if (indexOf < contents.size() && content.getPrefix().contains("\n") &&
-                        !contents.get(indexOf).getPrefix().contains("\n")) {
-                        contents.set(indexOf, (Content) contents.get(indexOf).withPrefix(content.getPrefix()));
-                    }
-
-                    if (removePrecedingComment && 0 < indexOf && contents.get(indexOf - 1) instanceof Xml.Comment &&
-                        !isTrailingComment(contents, indexOf - 1)) {
-                        doAfterVisit(new RemoveContentVisitor<>(contents.get(indexOf - 1), true, removePrecedingComment));
-                    }
-
-                    if (removeEmptyAncestors && contents.isEmpty() && t.getAttributes().isEmpty()) {
-                        if (getCursor().getParentOrThrow().getValue() instanceof Xml.Document) {
-                            return t.withContent(null).withClosing(null);
-                        } else {
-                            doAfterVisit(new RemoveContentVisitor<>(t, true, removePrecedingComment));
-                        }
-                    } else {
-                        return t.withContent(contents);
-                    }
-                }
-            }
+        List<Content> contents = t.getContent() == null ? null : this.<Content>withoutScope(t.getContent());
+        if (contents == null) {
+            return t;
         }
-
-        return t;
+        if (removeEmptyAncestors && contents.isEmpty() && t.getAttributes().isEmpty()) {
+            if (getCursor().getParentOrThrow().getValue() instanceof Xml.Document) {
+                return t.withContent(null).withClosing(null);
+            }
+            doAfterVisit(new RemoveContentVisitor<>(t, true, removePrecedingComment));
+            return t;
+        }
+        return t.withContent(contents);
     }
 
     @Override
     public Xml visitProlog(Xml.Prolog prolog, P p) {
         Xml.Prolog pl = (Xml.Prolog) super.visitProlog(prolog, p);
-        List<Misc> misc = new ArrayList<>(pl.getMisc());
-        for (int i = 0; i < misc.size(); i++) {
-            Misc removed = misc.get(i);
-            if (scope.isScope(removed)) {
-                misc.remove(i);
-                if (i < misc.size() && removed.getPrefix().contains("\n") && !misc.get(i).getPrefix().contains("\n")) {
-                    misc.set(i, (Misc) misc.get(i).withPrefix(removed.getPrefix()));
-                }
-                return pl.withMisc(misc);
-            }
+        List<Misc> misc = withoutScope(pl.getMisc());
+        return misc == null ? pl : pl.withMisc(misc);
+    }
+
+    /// The siblings without the removed node, which hands its line break to the node after it, or `null` when the
+    /// removed node is not among them.
+    @SuppressWarnings("unchecked")
+    private <T extends Xml> @Nullable List<T> withoutScope(List<? extends T> siblings) {
+        int indexOf = 0;
+        while (indexOf < siblings.size() && !scope.isScope(siblings.get(indexOf))) {
+            indexOf++;
         }
-        return pl;
+        if (indexOf == siblings.size()) {
+            return null;
+        }
+        List<T> remaining = new ArrayList<>(siblings);
+        T removed = remaining.remove(indexOf);
+        while (removePrecedingComment && removed instanceof Xml.Tag && indexOf < remaining.size() &&
+               remaining.get(indexOf) instanceof Xml.Comment && !remaining.get(indexOf).getPrefix().contains("\n")) {
+            remaining.remove(indexOf);
+        }
+
+        if (indexOf < remaining.size() && removed.getPrefix().contains("\n") &&
+            !remaining.get(indexOf).getPrefix().contains("\n")) {
+            remaining.set(indexOf, (T) remaining.get(indexOf).withPrefix(removed.getPrefix()));
+        }
+
+        if (removePrecedingComment && 0 < indexOf && remaining.get(indexOf - 1) instanceof Xml.Comment &&
+            !isTrailingComment(remaining, indexOf - 1)) {
+            doAfterVisit(new RemoveContentVisitor<>((Xml.Comment) remaining.get(indexOf - 1), true,
+                    removePrecedingComment));
+        }
+        return remaining;
     }
 
     /**
      * A comment that shares a line with the sibling before it documents that sibling, not the one after it.
      */
-    private static boolean isTrailingComment(List<Content> contents, int index) {
-        return 0 < index && !contents.get(index).getPrefix().contains("\n");
+    private static boolean isTrailingComment(List<? extends Xml> siblings, int index) {
+        return 0 < index && !siblings.get(index).getPrefix().contains("\n");
     }
 }

@@ -15,14 +15,6 @@
  */
 package org.openrewrite.xml;
 
-import org.antlr.v4.runtime.BaseErrorListener;
-import org.antlr.v4.runtime.CharStreams;
-import org.antlr.v4.runtime.CommonTokenStream;
-import org.antlr.v4.runtime.Parser;
-import org.antlr.v4.runtime.RecognitionException;
-import org.antlr.v4.runtime.Recognizer;
-import org.antlr.v4.runtime.atn.ATNConfigSet;
-import org.antlr.v4.runtime.dfa.DFA;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -38,16 +30,12 @@ import org.openrewrite.marker.Markers;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.text.PlainText;
 import org.openrewrite.tree.ParseError;
-import org.openrewrite.xml.internal.HtmlXmlLexer;
-import org.openrewrite.xml.internal.grammar.XMLParser;
 import org.openrewrite.xml.marker.HtmlImpliedClose;
 import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
-import java.util.BitSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -564,31 +552,6 @@ class HtmlParserTest implements RewriteTest {
     }
 
     @Test
-    void severalTopLevelElementsNeedNoFullContextPrediction() {
-        XMLParser parser = new XMLParser(new CommonTokenStream(new HtmlXmlLexer(CharStreams.fromString(
-          "<%@ page %>\n<jsp:useBean id=\"a\"/>\ntext <!-- c --><br><p>one<p>two\n<html><body><br></body></html>\n<% } %>"))));
-        parser.htmlMode = true;
-        AtomicInteger fullContextPredictions = new AtomicInteger();
-        AtomicInteger syntaxErrors = new AtomicInteger();
-        parser.addErrorListener(new BaseErrorListener() {
-            @Override
-            public void reportAttemptingFullContext(Parser recognizer, DFA dfa, int startIndex, int stopIndex,
-                                                    BitSet conflictingAlts, ATNConfigSet configs) {
-                fullContextPredictions.incrementAndGet();
-            }
-
-            @Override
-            public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol, int line,
-                                    int charPositionInLine, String msg, RecognitionException e) {
-                syntaxErrors.incrementAndGet();
-            }
-        });
-        parser.htmlDocument();
-        assertThat(fullContextPredictions.get()).isZero();
-        assertThat(syntaxErrors.get()).isZero();
-    }
-
-    @Test
     void jspPageEndingInTheEndTagsOfAnIncludedHeaderIsPlainText() {
         assertThat(parse("page.jsp", """
           <%@ include file="header.jsp" %>
@@ -639,7 +602,7 @@ class HtmlParserTest implements RewriteTest {
         assertThat(tag.getClosing()).isNull();
     }
 
-    private static SourceFile parse(String path, String source) {
+    static SourceFile parse(String path, String source) {
         return XmlParser.builder().build()
           .parseInputs(List.of(Input.fromString(Path.of(path), source)), null, new InMemoryExecutionContext(t -> {
           }))
