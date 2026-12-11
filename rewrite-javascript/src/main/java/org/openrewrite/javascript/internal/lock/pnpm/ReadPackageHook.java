@@ -599,6 +599,8 @@ final class ReadPackageHook {
                 protocol = "file:";
             } else if (spec.startsWith("link:")) {
                 protocol = "link:";
+            } else if (spec.startsWith("workspace:.") && release.anchorsAWorkspacePathOverrideAtTheRoot()) {
+                protocol = "workspace:";
             } else if (!DRIVE_LETTER_PREFIX.matcher(spec).find() && FILESPEC.matcher(spec).find()) {
                 protocol = "";
             } else {
@@ -617,6 +619,16 @@ final class ReadPackageHook {
             String spec = override.getNewBareSpecifier();
             if (protocol == null) {
                 return spec;
+            }
+            // 11.28.7's workspace: path, which renders absolute nowhere, a version range as it would read then,
+            // and opens with . so the resolver reads it as a path (PnpmRelease#anchorsAWorkspacePathOverrideAtTheRoot)
+            if ("workspace:".equals(protocol)) {
+                if (pkgDir == null) {
+                    return spec;
+                }
+                String resolved = resolveLocalOverride(pkgPath, !pkgPath.startsWith("/") &&
+                                                                !HOME_RELATIVE.matcher(pkgPath).find(), true, pkgDir);
+                return protocol + (resolved.startsWith(".") ? resolved : "./" + resolved);
             }
             String before = protocol.isEmpty() ? spec : protocol + resolveLocalOverride(pkgPath, !pkgPath.startsWith("/"),
                     false, pkgDir);

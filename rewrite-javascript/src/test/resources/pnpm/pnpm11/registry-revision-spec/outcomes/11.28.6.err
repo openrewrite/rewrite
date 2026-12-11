@@ -1,0 +1,6 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 14ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[ERR_PNPM_NO_MATCHING_REVISION] No revision 1 is advertised for x@1.0.0
+
+This error happened while installing a direct dependency of /project

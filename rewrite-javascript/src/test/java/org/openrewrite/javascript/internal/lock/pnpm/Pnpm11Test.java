@@ -1545,4 +1545,92 @@ class Pnpm11Test {
                                                              "2026-12-11T06:00:00.000Z, within the minimumReleaseAge " +
                                                              "cutoff");
     }
+
+    /**
+     * A packument of {@code a} whose name is {@code b}: from 11.28.7 it is {@code ERR_PNPM_REGISTRY_NAME_MISMATCH}
+     * (pnpm/pnpm#16968).
+     */
+    @Test
+    void aPackumentOfAnotherNameFailsFrom11287() {
+        PnpmRecording.assertRecorded("pnpm11/registry-name-mismatch", "11.28.7");
+    }
+
+    /**
+     * {@code overrides: {b: workspace:./packages/b}} in a workspace whose {@code packages/a} depends on {@code b}:
+     * from 11.28.7 the path is anchored at the root, so a links {@code ../b} (pnpm/pnpm#17016).
+     */
+    @Test
+    void aWorkspacePathOverrideIsAnchoredAtTheRootFrom11287() {
+        PnpmRecording.assertRecorded("pnpm11/override-workspace-path", "11.28.7");
+    }
+
+    /**
+     * Before 11.28.7 the path is passed on as written, to a directory below {@code packages/a} the inputs do not hold.
+     */
+    @Test
+    void aWorkspacePathOverrideIsCannotKnowBefore11287() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/override-workspace-path");
+
+        // when
+        Result result = recording.regenerate("11.28.6");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("packages/a/packages/b");
+    }
+
+    /**
+     * A package that depends on {@code bravo} and declares it an optional peer: from 11.28.7 its entry records the
+     * peer (pnpm/pnpm#17067); then, adding {@code bravo} directly binds it, which the fast path leaves to the
+     * resolver.
+     */
+    @ParameterizedTest
+    @CsvSource({"declared-peers-recorded, 11.28.6", "declared-peers-recorded, 11.28.7",
+      "declared-peer-added-directly, 11.28.6", "declared-peer-added-directly, 11.28.7"})
+    void everyDeclaredPeerIsRecordedFrom11287(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code autoInstallPeersFromHighestMatch: "yes"} and {@code externalDependencies: foo}: from 11.28.7 each is
+     * {@code ERR_PNPM_INVALID_SETTING} (pnpm/pnpm#17153).
+     */
+    @ParameterizedTest
+    @CsvSource({"highest-match-string, 11.28.6", "highest-match-string, 11.28.7",
+      "external-dependencies-string, 11.28.6", "external-dependencies-string, 11.28.7"})
+    void theHighestMatchAndExternalDependenciesSettingsAreValidatedFrom11287(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Two workspace projects that depend on each other through {@code link:}, under {@code disallowWorkspaceCycles}:
+     * from 11.28.7 the links are edges of the projects graph, so the cycle fails (pnpm/pnpm#17177).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.6", "11.28.7"})
+    void aLinkDependencyIsAnEdgeOfTheProjectsGraphFrom11287(String version) {
+        PnpmRecording.assertRecorded("pnpm11/link-workspace-cycle", version);
+    }
+
+    /**
+     * A {@code 1.0.0+r1} specifier: from 11.28.7 registry revisions are {@code ERR_PNPM_REGISTRY_REVISIONS_UNSUPPORTED}
+     * (pnpm/pnpm#17092).
+     */
+    @Test
+    void aRegistryRevisionFailsFrom11287() {
+        PnpmRecording.assertRecorded("pnpm11/registry-revision-spec", "11.28.7");
+    }
+
+    /**
+     * A download pin of the running pnpm under {@code trustPolicy: no-downgrade}, an older release published by a
+     * trusted publisher: from 11.28.7 the pin resolves under the trust policy and fails as a downgrade
+     * (pnpm/pnpm#17038).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.6", "11.28.7"})
+    void thePinnedPnpmResolvesUnderTheTrustPolicyFrom11287(String version) {
+        PnpmRecording.assertRecorded("pnpm11/trust-policy-pinned-pnpm-" + version, version);
+    }
 }

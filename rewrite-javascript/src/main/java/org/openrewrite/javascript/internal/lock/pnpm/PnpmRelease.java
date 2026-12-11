@@ -1202,6 +1202,14 @@ public final class PnpmRelease {
     }
 
     /**
+     * {@code autoInstallPeersFromHighestMatch} must be a boolean and {@code externalDependencies} an array of strings
+     * where set ({@code ERR_PNPM_INVALID_SETTING}, pnpm/pnpm#17153), from 11.28.7; before, they are read as they are.
+     */
+    boolean validatesTheHighestMatchAndExternalDependenciesSettings() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
      * {@code httpProxy} and {@code httpsProxy} must be strings where set, null included ({@code ERR_PNPM_INVALID_SETTING},
      * pnpm/pnpm#16536), from 11.28.5; before, they reach the fetcher as they are.
      */
@@ -1279,6 +1287,14 @@ public final class PnpmRelease {
     }
 
     // @pnpm/config.parse-overrides src/index.ts, @pnpm/hooks.read-package-hook src/createVersionsOverrider.ts
+
+    /**
+     * An override value {@code workspace:./x} is anchored at the workspace root and rendered relative to each
+     * consumer, opening with {@code .} (pnpm/pnpm#17016), from 11.28.7; before, it is passed on as written.
+     */
+    boolean anchorsAWorkspacePathOverrideAtTheRoot() {
+        return atLeast(11, 28, 7);
+    }
 
     /**
      * A removal override ({@code "-"}) of a name {@code peerDependenciesMeta} holds but {@code peerDependencies} does
@@ -1436,6 +1452,15 @@ public final class PnpmRelease {
     }
 
     /**
+     * A {@code +rN} selector, a packument's {@code dist.revision} and a lock entry's {@code resolution.revision} fail
+     * with {@code ERR_PNPM_REGISTRY_REVISIONS_UNSUPPORTED}, and an integrity-addressed tarball URL is a plain tarball
+     * (pnpm/pnpm#17092), from 11.28.7; from 11.25.0, pnpm resolves registry revisions.
+     */
+    boolean rejectsRegistryRevisions() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
      * An importer whose {@code publishConfig} has a {@code directory} and {@code linkDirectory: false} records
      * {@code linkDirectory: false} beside its {@code publishDirectory}, and a mismatch with the manifest is drift
      * (pnpm/pnpm#14517), from 11.26.0; before, the lock has no such field.
@@ -1582,6 +1607,15 @@ public final class PnpmRelease {
      */
     boolean recordsAMaturePnpmForARangePin() {
         return atLeast(11, 28, 4);
+    }
+
+    /**
+     * The pinned pnpm and @pnpm/exe resolve into the env document under the project's {@code trustPolicy},
+     * {@code trustPolicyExclude} and {@code trustPolicyIgnoreAfter} (resolvePackageManagerIntegrities,
+     * pnpm/pnpm#17038), from 11.28.7; before, under none.
+     */
+    boolean resolvesThePinnedPnpmUnderTheTrustPolicy() {
+        return atLeast(11, 28, 7);
     }
 
     /**
@@ -1881,6 +1915,14 @@ public final class PnpmRelease {
     // @pnpm/workspace.projects-graph src/index.ts
 
     /**
+     * A {@code link:} dependency is an edge of the projects graph, as a {@code file:} directory, so
+     * {@code disallowWorkspaceCycles} sees a cycle through it (pnpm/pnpm#17177), from 11.28.7; before, it is no edge.
+     */
+    boolean addsALinkDependencyToTheProjectsGraph() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
      * A {@code workspace:} spec that is a relative path ({@code workspace:../b}) is an edge to the project in that
      * directory, and one no bare specifier parses is taken as it is, from 11.19.0 (pnpm/pnpm#13189); before, neither
      * is an edge.
@@ -1926,6 +1968,15 @@ public final class PnpmRelease {
     }
 
     // @pnpm/resolving.npm-resolver src/pickPackage.ts, pickPackageFromMeta.ts
+
+    /**
+     * A packument whose {@code name} is not the requested package's fails with
+     * {@code ERR_PNPM_REGISTRY_NAME_MISMATCH}, and the picked manifest takes the requested name (pnpm/pnpm#16968),
+     * from 11.28.7; before, the manifest takes the packument's name.
+     */
+    boolean keepsTheRequestedNameOfAPackument() {
+        return atLeast(11, 28, 7);
+    }
 
     /**
      * A dist tag whose target the release-age filter drops moves to the best kept version by tier first: one of the
@@ -2408,6 +2459,23 @@ public final class PnpmRelease {
 
     // @pnpm/installing.deps-resolver src/resolveDependencies.ts, getWantedDependencies.ts,
     // getNonDevWantedDependencies.ts, updateLockfile.ts
+
+    /**
+     * A package's lock entry records every peer it declares, one that is also among its {@code dependencies} too,
+     * whichever scope wrote it (getDeclaredPeerDependencies, pnpm/pnpm#17067), from 11.28.7; before, only the peers it
+     * takes in the scope that wrote it.
+     */
+    boolean recordsEveryDeclaredPeer() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * The importer fast path adds no direct dependency under a name the lock records as a peer, which the resolver
+     * binds (tryFastUpdateImporters, pnpm/pnpm#17067), from 11.28.7; before, it adds it.
+     */
+    boolean leavesADirectDependencyUnderAPeerNameToTheResolver() {
+        return atLeast(11, 28, 7);
+    }
 
     /**
      * A registry or git package reused from a lock written under the current settings and hooks keeps the

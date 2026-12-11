@@ -166,11 +166,19 @@ final class PickPackageFromMeta {
         return true;
     }
 
+    // createRegistryRevisionsUnsupportedError's hint (11.28.7, PnpmRelease#rejectsRegistryRevisions)
+    static final String REGISTRY_REVISIONS_HINT = "Registry revisions are supported by pnpm v12 and later.";
+
     // version-selector-type's {type, normalized} for a package name
     private static @Nullable RegistryPackageSpec selectorSpec(String name, String selector, PnpmRelease release) {
         String type = Verification.versionSelectorType(selector, release);
         if (type == null) {
             return null;
+        }
+        if ("version".equals(type) && isRevisionSelector(selector) && release.rejectsRegistryRevisions()) {
+            throw new PnpmError("REGISTRY_REVISIONS_UNSUPPORTED", "Cannot resolve version specifier \"" + selector +
+                                                                  "\": it selects a registry revision.",
+                    REGISTRY_REVISIONS_HINT);
         }
         if ("version".equals(type) && isRevisionSelector(selector) && release.handlesRegistryRevisions()) {
             throw new CannotKnow("which revision of " + name + " the selector " + selector + " picks (pnpm selects " +
@@ -340,6 +348,14 @@ final class PickPackageFromMeta {
             @Nullable Map<String, PreferredVersions.Selector> preferredVersionSelectors,
             @Nullable Instant publishedBy, @Nullable Function<String, @Nullable Object> publishedByExclude,
             Map<String, @Nullable Object> meta, RegistryPackageSpec spec, PnpmRelease release) {
+        // from 11.28.7 the registry may confirm the requested name but not change it
+        // (PnpmRelease#keepsTheRequestedNameOfAPackument)
+        boolean keepsTheRequestedName = release.keepsTheRequestedNameOfAPackument();
+        if (keepsTheRequestedName && Js.truthy(meta.get("name")) && !spec.getName().equals(meta.get("name"))) {
+            throw new PnpmError("REGISTRY_NAME_MISMATCH", "The registry returned metadata for \"" +
+                                                          Js.string(meta.get("name")) + "\" when \"" +
+                                                          spec.getName() + "\" was requested");
+        }
         if (publishedBy != null) {
             Object excludeResult = publishedByExclude == null ? null :
                     publishedByExclude.apply(Js.string(meta.get("name")));
@@ -391,7 +407,12 @@ final class PickPackageFromMeta {
                 return null;
             }
             Object manifest = ((Map<String, Object>) meta.get("versions")).get(version);
-            if (manifest instanceof Map && Js.truthy(meta.get("name"))) {
+            if (keepsTheRequestedName) {
+                if (manifest instanceof Map && !spec.getName().equals(((Map<String, Object>) manifest).get("name"))) {
+                    manifest = new LinkedHashMap<>((Map<String, Object>) manifest);
+                    ((Map<String, Object>) manifest).put("name", spec.getName());
+                }
+            } else if (manifest instanceof Map && Js.truthy(meta.get("name"))) {
                 ((Map<String, Object>) manifest).put("name", meta.get("name"));
             }
             return (Map<String, @Nullable Object>) manifest;
