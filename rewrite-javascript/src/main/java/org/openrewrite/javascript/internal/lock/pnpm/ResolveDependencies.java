@@ -1373,11 +1373,11 @@ final class ResolveDependencies {
             if (directDepVersions != null) {
                 addDirectDepVersion(directDepVersions, resolvedPackage);
                 selectors.put(resolvedPackage.getVersion(), PreferredVersions.Selector.of("version",
-                        weightOf(selectors.get(resolvedPackage.getVersion())) +
-                        PreferredVersions.DIRECT_DEP_SELECTOR_WEIGHT));
+                        weightOf(selectors.get(resolvedPackage.getVersion()), ctx.getRelease()) +
+                        PreferredVersions.directDepSelectorWeight(ctx.getRelease())));
             } else if (selectors.get(resolvedPackage.getVersion()) == null) {
                 selectors.put(resolvedPackage.getVersion(), PreferredVersions.Selector.of("version",
-                        PreferredVersions.DIRECT_DEP_SELECTOR_WEIGHT));
+                        PreferredVersions.directDepSelectorWeight(ctx.getRelease())));
             }
         }
         if (directDepVersions != null) {
@@ -1567,7 +1567,8 @@ final class ResolveDependencies {
             Map<String, PreferredVersions.Selector> selectors = newPreferredVersions.get(resolvedPackage.getName());
             if (ctx.getRelease().prefersTheImportersOwnDirectVersions()) {
                 selectors.put(resolvedPackage.getVersion(), PreferredVersions.Selector.of("version",
-                        weightOf(selectors.get(resolvedPackage.getVersion())) + 1));
+                        weightOf(selectors.get(resolvedPackage.getVersion()), ctx.getRelease()) +
+                        PreferredVersions.resolvedVersionSelectorWeight(ctx.getRelease())));
             } else if (selectors.get(resolvedPackage.getVersion()) == null) {
                 selectors.put(resolvedPackage.getVersion(), PreferredVersions.Selector.of("version"));
             }
@@ -2392,9 +2393,10 @@ final class ResolveDependencies {
         }
     }
 
-    // a preferred selector's weight where weights add up: a bare type counts 1, none 0
-    private static long weightOf(PreferredVersions.@Nullable Selector selector) {
-        return selector == null ? 0 : selector.getWeight() == null ? 1 : selector.getWeight();
+    // a preferred selector's weight where weights add up: a bare type counts as a resolved version, none 0
+    private static long weightOf(PreferredVersions.@Nullable Selector selector, PnpmRelease release) {
+        return selector == null ? 0 : selector.getWeight() == null ?
+                PreferredVersions.resolvedVersionSelectorWeight(release) : selector.getWeight();
     }
 
     // getPinnedNameVer (11.8.0): the name and version of the package a locked reference pins, null for none
@@ -2446,7 +2448,10 @@ final class ResolveDependencies {
             String candidate = selector.getKey();
             Long weight = selector.getValue().getWeight();
             if (weight != null && "version".equals(selector.getValue().getSelectorType()) &&
-                (release.prefersTheImportersOwnDirectVersions() ?
+                (release.ordersThePreferredVersionsByTier() ?
+                        weight >= PreferredVersions.directDepSelectorWeight(release) && weight < 1_000_000_000L &&
+                        !PreferredVersions.pinnedByLockfile(weight, release) :
+                        release.prefersTheImportersOwnDirectVersions() ?
                         weight >= PreferredVersions.DIRECT_DEP_SELECTOR_WEIGHT &&
                         weight < PreferredVersions.EXISTING_VERSION_SELECTOR_WEIGHT :
                         weight == PreferredVersions.DIRECT_DEP_SELECTOR_WEIGHT) &&

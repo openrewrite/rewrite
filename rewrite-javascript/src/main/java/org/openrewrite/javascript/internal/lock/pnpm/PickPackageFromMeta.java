@@ -143,7 +143,8 @@ final class PickPackageFromMeta {
             }
         }
         if (bareSpecifier.startsWith(registry)) {
-            String[] pkg = parseNpmTarballUrl(bareSpecifier);
+            String[] pkg = release.readsATarballNameAfterTheRegistryPath() ?
+                    parseNpmTarballUrl(bareSpecifier, registry) : parseNpmTarballUrl(bareSpecifier);
             if (pkg != null) {
                 return new RegistryPackageSpec("version", pkg[0], pkg[1], bareSpecifier);
             }
@@ -292,6 +293,40 @@ final class PickPackageFromMeta {
     }
 
     // parse-npm-tarball-url 5.0.0: the name and version a registry tarball URL names, null for another URL
+    // parseBareSpecifier.ts' parseNpmTarballUrl (11.28.7): the name after the registry's path, the file name opening
+    // with its scopeless name and a dash, null for a URL that does not parse or a malformed escape
+    static String @Nullable [] parseNpmTarballUrl(String url, String registry) {
+        WhatwgUrl parsed = WhatwgUrl.tryParse(url);
+        WhatwgUrl registryUrl = WhatwgUrl.tryParse(registry);
+        if (parsed == null || parsed.getHost().isEmpty() || registryUrl == null) {
+            return null;
+        }
+        String registryPath = registryUrl.getPathname().replaceFirst("/+$", "");
+        if (!parsed.getPathname().startsWith(registryPath)) {
+            return null;
+        }
+        String[] parts = parsed.getPathname().substring(registryPath.length()).split("/-/", -1);
+        if (parts.length != 2 || !parts[0].startsWith("/")) {
+            return null;
+        }
+        String name;
+        try {
+            name = UriComponent.decodeURIComponent(parts[0].substring(1));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        if (name.isEmpty()) {
+            return null;
+        }
+        String scopelessNamePrefix = name.substring(name.lastIndexOf('/') + 1) + "-";
+        String fileName = parts[1].replaceFirst("\\.tgz$", "");
+        if (!fileName.startsWith(scopelessNamePrefix)) {
+            return null;
+        }
+        String version = fileName.substring(scopelessNamePrefix.length());
+        return NodeSemver.valid(version, NodeSemver.Options.LOOSE) == null ? null : new String[]{name, version};
+    }
+
     private static String @Nullable [] parseNpmTarballUrl(String url) {
         WhatwgUrl parsed = WhatwgUrl.tryParse(url);
         if (parsed == null) {
@@ -593,7 +628,8 @@ final class PickPackageFromMeta {
         }
         for (String preferredSelector : Js.keys(preferredVerSelectors)) {
             PreferredVersions.Selector selector = preferredVerSelectors.get(preferredSelector);
-            long weight = selector.getWeight() == null ? 1 : selector.getWeight();
+            long weight = selector.getWeight() == null ? PreferredVersions.resolvedVersionSelectorWeight(release) :
+                    selector.getWeight();
             if (preferredSelector.equals(versionRange)) {
                 continue;
             }

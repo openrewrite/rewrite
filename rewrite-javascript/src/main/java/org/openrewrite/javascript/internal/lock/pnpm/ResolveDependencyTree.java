@@ -370,7 +370,8 @@ final class ResolveDependencyTree {
     // from their locked versions in a copy of the preferred versions
     private static PreferredVersions.ByName releaseStalePeerPins(Map<String, String> stalePeerPins,
                                                                  PreferredVersions.ByName preferredVersions,
-                                                                 Map<String, @Nullable String> resolvedDependencies) {
+                                                                 Map<String, @Nullable String> resolvedDependencies,
+                                                                 PnpmRelease release) {
         PreferredVersions.ByName released = PreferredVersions.ByName.of(preferredVersions.spreadOwn());
         for (Map.Entry<String, String> pin : stalePeerPins.entrySet()) {
             String alias = pin.getKey();
@@ -379,11 +380,11 @@ final class ResolveDependencyTree {
             Map<String, PreferredVersions.Selector> existing = preferredVersions.get(alias);
             PreferredVersions.Selector selector = existing == null ? null : existing.get(pinnedVersion);
             if (selector == null || selector.getWeight() == null || !"version".equals(selector.getSelectorType()) ||
-                selector.getWeight() < PreferredVersions.EXISTING_VERSION_SELECTOR_WEIGHT) {
+                !PreferredVersions.pinnedByLockfile(selector.getWeight(), release)) {
                 continue;
             }
             Map<String, PreferredVersions.Selector> selectors = new LinkedHashMap<>(existing);
-            long manifestWeight = selector.getWeight() - PreferredVersions.EXISTING_VERSION_SELECTOR_WEIGHT;
+            long manifestWeight = selector.getWeight() - PreferredVersions.existingVersionSelectorWeight(release);
             if (manifestWeight > 0) {
                 selectors.put(pinnedVersion, PreferredVersions.Selector.of("version", manifestWeight));
             } else {
@@ -468,7 +469,7 @@ final class ResolveDependencyTree {
                     findStalePeerPins(resolvedDependencies, directSpecsByName, importer.getManifest(), ctx);
             if (!stalePeerPins.isEmpty()) {
                 importerPreferredVersions = releaseStalePeerPins(stalePeerPins, preferredVersions,
-                        resolvedDependencies);
+                        resolvedDependencies, ctx.getRelease());
             }
             options.setResolvedDependencies(resolvedDependencies);
             options.setUpdateDepth(-1);
