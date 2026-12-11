@@ -48,6 +48,14 @@ public class MavenParser implements Parser {
     private final boolean skipDependencyResolution;
     private final @Nullable String mavenVersion;
 
+    /**
+     * Kept for callers compiled before {@code mavenVersion} was added. Poms resolve as they do in Maven 3.9.
+     */
+    public MavenParser(Collection<String> activeProfiles, Map<String, String> properties,
+                       boolean skipDependencyResolution) {
+        this(activeProfiles, properties, skipDependencyResolution, null);
+    }
+
     @Override
     public Stream<SourceFile> parse(@Language("xml") String... sources) {
         return parse(new InMemoryExecutionContext(), sources);
