@@ -49,6 +49,11 @@ public class Parent {
      * of a path, so it cannot point to a parent pom.
      */
     public static boolean hasIllegalRelativePathCharacter(String relativePath) {
-        return relativePath.chars().anyMatch(c -> ILLEGAL_RELATIVE_PATH_CHARS.indexOf(c) >= 0);
+        for (int i = 0; i < relativePath.length(); i++) {
+            if (ILLEGAL_RELATIVE_PATH_CHARS.indexOf(relativePath.charAt(i)) >= 0) {
+                return true;
+            }
+        }
+        return false;
     }
 }
