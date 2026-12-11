@@ -22,7 +22,9 @@ import org.openrewrite.javascript.internal.lock.LocaleCompare;
 import org.openrewrite.javascript.internal.lock.ValidateNpmPackageName;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -88,7 +90,7 @@ final class VerifyLockfileResolutions {
         // from 11.5.3 a registry dep path backed by another resolution fails ahead of any verifier
         List<ResolutionPolicyViolation> shapeViolations = collectShapeViolations(lockfile, release);
         if (!shapeViolations.isEmpty() && release.rejectsARegistryDepPathWithANonRegistryResolution()) {
-            throw buildVerificationError(shapeViolations);
+            throw buildVerificationError(shapeViolations, release);
         }
         if (verifiers.isEmpty()) {
             return;
@@ -99,11 +101,15 @@ final class VerifyLockfileResolutions {
         }
         List<ResolutionPolicyViolation> violations = iterateLockfileViolations(candidates, verifiers);
         if (!violations.isEmpty()) {
-            throw buildVerificationError(violations);
+            throw buildVerificationError(violations, release);
         }
     }
 
-    static PnpmError buildVerificationError(List<ResolutionPolicyViolation> violations) {
+    private static final Set<String> POLICY_VIOLATION_CODES = new HashSet<>(Arrays.asList(
+            NpmResolutionVerifier.MINIMUM_RELEASE_AGE_VIOLATION_CODE,
+            NpmResolutionVerifier.TRUST_DOWNGRADE_VIOLATION_CODE));
+
+    static PnpmError buildVerificationError(List<ResolutionPolicyViolation> violations, PnpmRelease release) {
         List<ResolutionPolicyViolation> sorted = new ArrayList<>(violations);
         try {
             sorted.sort((a, b) -> LocaleCompare.en(a.getName() + "@" + a.getVersion(),
@@ -128,13 +134,37 @@ final class VerifyLockfileResolutions {
         String breakdown = String.join("\n", lines);
         String details = omitted > 0 ? breakdown + "\n  …and " + omitted + " more" : breakdown;
         return new PnpmError(errorCode, sorted.size() + " lockfile entries failed verification:\n" + details,
+                verificationHint(violations, release));
+    }
+
+    private static String verificationHint(List<ResolutionPolicyViolation> violations, PnpmRelease release) {
+        if (!release.hintsAtAPolicyOnlyForPolicyViolations()) {
+            return "The lockfile contains entries that the active policies reject. " +
+                   "This can mean the lockfile is stale, or that someone committed a " +
+                   "lockfile that bypassed the policy locally — inspect recent changes " +
+                   "to pnpm-lock.yaml before trusting it. If the changes look expected, " +
+                   "run \"pnpm clean --lockfile\" and then \"pnpm install\" to rebuild from " +
+                   "a fresh resolution. Alternatively, relax the policy that flagged " +
+                   "them.";
+        }
+        boolean policyViolations = true;
+        for (ResolutionPolicyViolation v : violations) {
+            policyViolations &= POLICY_VIOLATION_CODES.contains(v.getCode());
+        }
+        return policyViolations ?
                 "The lockfile contains entries that the active policies reject. " +
                 "This can mean the lockfile is stale, or that someone committed a " +
                 "lockfile that bypassed the policy locally — inspect recent changes " +
                 "to pnpm-lock.yaml before trusting it. If the changes look expected, " +
                 "run \"pnpm clean --lockfile\" and then \"pnpm install\" to rebuild from " +
-                "a fresh resolution. Alternatively, relax the policy that flagged " +
-                "them.");
+                "a fresh resolution. If the fresh resolution still fails and you " +
+                "trust the affected packages, relax the policy that flagged them." :
+                "The lockfile contains entries that pnpm cannot verify, whatever " +
+                "the configured policies. This can mean the lockfile is stale, or " +
+                "that it was tampered with — inspect recent changes to " +
+                "pnpm-lock.yaml before trusting it. If the changes look expected, " +
+                "run \"pnpm clean --lockfile\" and then \"pnpm install\" to rebuild " +
+                "from a fresh resolution.";
     }
 
     private static Map<String, Candidate> collectCandidates(LockfileObject lockfile, PnpmRelease release) {

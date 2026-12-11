@@ -424,7 +424,7 @@ final class Verification {
             for (Object pattern : ignoredOptionalDependencies) {
                 patterns.add(Js.string(pattern));
             }
-            Predicate<String> matcher = Matcher.createMatcher(patterns);
+            Predicate<String> matcher = Matcher.createMatcher(patterns, release);
             for (String name : Js.keys(field(pkg, "optionalDependencies"))) {
                 if (matcher.test(name)) {
                     ignored.add(name);

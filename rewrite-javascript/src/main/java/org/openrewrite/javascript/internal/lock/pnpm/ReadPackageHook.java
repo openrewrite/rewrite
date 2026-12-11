@@ -127,7 +127,7 @@ final class ReadPackageHook {
             for (Object pattern : (List<?>) ignoredOptionalDependencies) {
                 toBeRemoved.add(Js.string(pattern));
             }
-            rest.add(createOptionalDependenciesRemover(toBeRemoved));
+            rest.add(createOptionalDependenciesRemover(toBeRemoved, release));
         }
         hooks.addAll(rest);
         if (projectHooks != null) {
@@ -337,7 +337,8 @@ final class ReadPackageHook {
     }
 
     static ReadPackageHook optionalDependenciesRemover(List<String> toBeRemoved) {
-        return new ReadPackageHook(Collections.singletonList(createOptionalDependenciesRemover(toBeRemoved)));
+        return new ReadPackageHook(Collections.singletonList(createOptionalDependenciesRemover(toBeRemoved,
+                PnpmRelease.PORTED)));
     }
 
     static ReadPackageHook of(UnaryOperator<Map<String, @Nullable Object>> hook) {
@@ -900,11 +901,11 @@ final class ReadPackageHook {
     }
 
     @SuppressWarnings("unchecked")
-    private static Hook createOptionalDependenciesRemover(List<String> toBeRemoved) {
+    private static Hook createOptionalDependenciesRemover(List<String> toBeRemoved, PnpmRelease release) {
         if (toBeRemoved.isEmpty()) {
             return (manifest, dir) -> manifest;
         }
-        Predicate<String> shouldBeRemoved = Matcher.createMatcher(toBeRemoved);
+        Predicate<String> shouldBeRemoved = Matcher.createMatcher(toBeRemoved, release);
         return (manifest, dir) -> {
             Object optionalDependencies = manifest.get("optionalDependencies");
             if (!(optionalDependencies instanceof Map)) {

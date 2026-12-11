@@ -243,6 +243,7 @@ final class Install {
                 wantedLockfile.getImporters().put(project.getId(), new ProjectSnapshot());
             }
         }
+        refuseAPrototypeNamedDependency(projects);
         boolean existsNonEmptyWantedLockfile = existsWantedLockfile && !LockfileWriter.isEmptyLockfile(wantedLockfile);
         // from 11.1.3 the lock's resolutions are verified, unless trustLockfile (from 11.3.0) trusts it
         PnpmRelease release = options.getRelease();
@@ -1070,6 +1071,26 @@ final class Install {
     }
 
     @SuppressWarnings("unchecked")
+    // the importer's specifiers are a plain object, so a dependency named after an Object.prototype member reads the
+    // member, on which pnpm fails as a TypeError through 11.28.6
+    private static void refuseAPrototypeNamedDependency(List<Verification.Project> projects) {
+        for (Verification.Project project : projects) {
+            for (String field : new String[]{"dependencies", "devDependencies", "optionalDependencies"}) {
+                Object deps = project.getManifest().get(field);
+                if (!(deps instanceof Map)) {
+                    continue;
+                }
+                for (Object name : ((Map<?, ?>) deps).keySet()) {
+                    if (KeySorting.OBJECT_PROTOTYPE.contains(String.valueOf(name))) {
+                        throw new CannotKnow("what pnpm makes of the dependency \"" + name + "\" of " +
+                                             (project.getId().equals(".") ? "the root" : project.getId()) +
+                                             ", which an Object.prototype member shadows");
+                    }
+                }
+            }
+        }
+    }
+
     private Map<String, @Nullable Object> patchedDependencies(PnpmOptions options) {
         Object patched = options.get("patchedDependencies");
         if (!Js.truthy(patched)) {
