@@ -24,6 +24,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.java.JavaTypeMapping;
 import org.openrewrite.java.internal.JavaTypeFactory;
+import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 
@@ -231,7 +232,8 @@ class ReloadableJava17TypeMapping implements JavaTypeMapping<Tree> {
         // A generic class arrives through its own symbol type only once javac has completed it, since javac
         // completes an owner before its nested classes and a class before any of its members.
         boolean parameterized = classType.typarams_field != null && classType.typarams_field.length() > 0;
-        // flags_field is empty until javac completes the symbol, so the initializer sets flags and kind again.
+        // flags_field is empty until javac completes the symbol, so the initializer sets flags and kind again,
+        // keeping only the bits a Flag names: the rest is javac's own bookkeeping, such as FROM_SOURCE and ACYCLIC.
         JavaType.Class clazz = typeFactory.computeClass(fqn, sym.flags_field, getKind(sym), source(sym), stub -> {
             if (!sym.completer.isTerminal()) {
                 completeClassSymbol(sym);
@@ -290,7 +292,8 @@ class ReloadableJava17TypeMapping implements JavaTypeMapping<Tree> {
                     typeParameters.add(type(tParam));
                 }
             }
-            stub.unsafeSet(sym.flags_field, getKind(sym), fqn, typeParameters, supertype, owner, listAnnotations(sym),
+            stub.unsafeSet(sym.flags_field & Flag.VALID_FLAGS,
+                    getKind(sym), fqn, typeParameters, supertype, owner, listAnnotations(sym),
                     interfaces, fields, methods);
         });
 

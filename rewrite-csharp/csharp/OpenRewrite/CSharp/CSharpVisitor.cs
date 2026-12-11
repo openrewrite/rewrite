@@ -178,6 +178,12 @@ public class CSharpVisitor<P> : JavaVisitor<P>
         {
             return semicolonPrefix.WithPrefix(VisitSpace(semicolonPrefix.Prefix, p));
         }
+        if (marker is ConstraintParentheses parentheses)
+        {
+            return parentheses
+                .WithPrefix(VisitSpace(parentheses.Prefix, p))
+                .WithInside(VisitSpace(parentheses.Inside, p));
+        }
 
         return base.VisitMarker(marker, p);
     }

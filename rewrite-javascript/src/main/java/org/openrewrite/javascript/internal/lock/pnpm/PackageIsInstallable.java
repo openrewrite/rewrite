@@ -83,12 +83,15 @@ final class PackageIsInstallable {
                                                   @Nullable Object nodeVersion, boolean optional,
                                                   @Nullable Object supportedArchitectures, Host host,
                                                   PnpmRelease release) {
-        PnpmError warn = checkPackage(pkgId, pkg, nodeVersion, null, supportedArchitectures, host, release);
+        // before 9.0.4 the running pnpm's own version (PnpmRelease#ignoresTheEnginesPnpmOfDependencies)
+        String pnpmVersion = Js.truthy(property(pkg.get("engines"), "pnpm")) &&
+                             !release.ignoresTheEnginesPnpmOfDependencies() ? release.version() : null;
+        PnpmError warn = checkPackage(pkgId, pkg, nodeVersion, pnpmVersion, supportedArchitectures, host, release);
         // from 11.6.0 an optional package that does not declare its whole platform takes the rest from its name
         // (PnpmRelease#infersAnOptionalPackagesPlatformFromItsName), asked where that makes it installable otherwise
         Map<String, @Nullable Object> effective = optional ? effectivePlatform(pkg) : null;
         if (effective != null) {
-            PnpmError inferred = checkPackage(pkgId, effective, nodeVersion, null, supportedArchitectures, host,
+            PnpmError inferred = checkPackage(pkgId, effective, nodeVersion, pnpmVersion, supportedArchitectures, host,
                     release);
             if ((inferred == null) != (warn == null) && release.infersAnOptionalPackagesPlatformFromItsName()) {
                 warn = inferred;

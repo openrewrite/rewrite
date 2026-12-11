@@ -19,6 +19,7 @@ package org.openrewrite.csharp;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.SourceFile;
+import org.openrewrite.csharp.marker.ConstraintParentheses;
 import org.openrewrite.csharp.marker.RecordClass;
 import org.openrewrite.csharp.marker.SemicolonPrefix;
 import org.openrewrite.csharp.marker.Struct;
@@ -1451,6 +1452,12 @@ public class CSharpVisitor<P> extends JavaVisitor<P>
             SemicolonPrefix semicolonPrefix = (SemicolonPrefix) marker;
             //noinspection unchecked
             return (M) semicolonPrefix.withPrefix(visitSpace(semicolonPrefix.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p));
+        }
+        if (marker instanceof ConstraintParentheses) {
+            ConstraintParentheses parentheses = (ConstraintParentheses) marker;
+            parentheses = parentheses.withPrefix(visitSpace(parentheses.getPrefix(), Space.Location.LANGUAGE_EXTENSION, p));
+            //noinspection unchecked
+            return (M) parentheses.withInside(visitSpace(parentheses.getInside(), Space.Location.LANGUAGE_EXTENSION, p));
         }
         return super.visitMarker(marker, p);
     }

@@ -17,6 +17,7 @@ package org.openrewrite.javascript.internal;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
+import org.openrewrite.javascript.internal.lock.EcmaScript;
 import org.openrewrite.javascript.internal.lock.ManifestRules;
 import org.openrewrite.javascript.internal.lock.pnpm.PnpmReleases;
 import org.openrewrite.javascript.internal.lock.pnpm.WorkspaceManifestWriter;
@@ -67,6 +68,7 @@ public final class PnpmRelease {
     private final boolean readsWorkspaceSettings;
     private final boolean writesCatalogEntries;
     private final boolean cleansUpUnusedCatalogs;
+    private final boolean keepsEmptyDependencyFieldsOnAdd;
 
     private PnpmRelease(String version, int major, @Nullable String declined) {
         this(version, major, declined, major, null);
@@ -82,6 +84,7 @@ public final class PnpmRelease {
         this.readsWorkspaceSettings = installs != null && installs.readsSettingsFromWorkspaceManifest();
         this.writesCatalogEntries = installs != null && WorkspaceManifestWriter.writesCatalogEntries(installs);
         this.cleansUpUnusedCatalogs = installs != null && WorkspaceManifestWriter.cleansUpUnusedCatalogs(installs);
+        this.keepsEmptyDependencyFieldsOnAdd = installs != null && installs.keepsTheEmptyDependencyFieldsAddReads();
     }
 
     /**
@@ -194,10 +197,29 @@ public final class PnpmRelease {
     }
 
     /**
+     * Whether {@code pnpm add} keeps the dependency fields the manifest held empty (pnpm 11 from 11.28.0).
+     */
+    public boolean keepsEmptyDependencyFieldsOnAdd() {
+        return declined == null && keepsEmptyDependencyFieldsOnAdd;
+    }
+
+    /**
      * Whether the release's installs apply {@code cleanupUnusedCatalogs} (pnpm 10 from 10.15.0).
      */
     public boolean cleansUpUnusedCatalogs() {
         return declined == null && cleansUpUnusedCatalogs;
+    }
+
+    /**
+     * Whether {@code settings} turn the catalog cleanup on: {@code catalogPrune}, else {@code cleanupUnusedCatalogs},
+     * from 11.22.0; before, {@code cleanupUnusedCatalogs} alone.
+     */
+    public boolean prunesCatalogs(Map<String, @Nullable Object> settings) {
+        Object cleanup = settings.get("cleanupUnusedCatalogs");
+        Object prune = settings.get("catalogPrune");
+        boolean byOldName = EcmaScript.truthy(cleanup);
+        boolean byNewName = prune == null || prune == EcmaScript.UNDEFINED ? byOldName : EcmaScript.truthy(prune);
+        return byOldName == byNewName || installs == null || !installs.readsCatalogPrune() ? byOldName : byNewName;
     }
 
     /**

@@ -53,6 +53,12 @@ final class PickPackage {
         @Nullable
         Function<String, @Nullable Object> publishedByExclude;
 
+        /**
+         * The minimumReleaseAge cutoff, tried where a tighter time-based one admits no version (11.28.1).
+         */
+        @Nullable
+        Instant fallbackPublishedBy;
+
         boolean pickLowestVersion;
 
         boolean includeLatestTag;
@@ -123,6 +129,17 @@ final class PickPackage {
             if (highest != null || pickerOpts.isStrictPublishedByCheck() &&
                                    !pickerOpts.getRelease().checksTheReleaseAgeAsAPolicy()) {
                 return highest;
+            }
+            Instant fallbackPublishedBy = pickerOpts.getFallbackPublishedBy();
+            if (fallbackPublishedBy != null && pickerOpts.getPublishedBy() != null &&
+                fallbackPublishedBy.isAfter(pickerOpts.getPublishedBy()) &&
+                pickerOpts.getRelease().picksUnderTheReleaseAgeCutoffAfterTheTimeBasedOne()) {
+                Map<String, @Nullable Object> fallback = pickLowest(pickerOpts.getPreferredVersionSelectors(),
+                        fallbackPublishedBy, pickerOpts.getPublishedByExclude(), meta, targetSpec,
+                        pickerOpts.getRelease());
+                if (fallback != null) {
+                    return fallback;
+                }
             }
             return pickLowest(pickerOpts.getPreferredVersionSelectors(), null, null, meta, targetSpec,
                     pickerOpts.getRelease());
@@ -313,7 +330,30 @@ final class PickPackage {
         if (!(meta instanceof Map)) {
             throw new CannotKnow("what pnpm makes of the packument of " + name + " (JSON, but not an object)");
         }
+        dropIncompletePublishTimes((Map<String, @Nullable Object>) meta, release);
         return (Map<String, @Nullable Object>) meta;
+    }
+
+    /**
+     * publishTimes.ts {@code dropIncompletePublishTimes} (11.23.0): a {@code time} that lacks a version the packument
+     * lists, or dates one with an empty string, is dropped ({@link PnpmRelease#dropsAnIncompletePublishTimeMap}).
+     */
+    @SuppressWarnings("unchecked")
+    static void dropIncompletePublishTimes(Map<String, @Nullable Object> meta, PnpmRelease release) {
+        Object time = meta.get("time");
+        Object versions = meta.get("versions");
+        if (!(time instanceof Map) || !(versions instanceof Map)) {
+            return;
+        }
+        Map<String, @Nullable Object> times = (Map<String, @Nullable Object>) time;
+        for (String version : Js.keys((Map<String, @Nullable Object>) versions)) {
+            if (!times.containsKey(version) || !Js.truthy(times.get(version))) {
+                if (release.dropsAnIncompletePublishTimeMap()) {
+                    meta.remove("time");
+                }
+                return;
+            }
+        }
     }
 
     // the registry path of a name, a scoped name's slash escaped

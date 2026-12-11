@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -796,6 +798,173 @@ class MavenPomDownloaderTest implements RewriteTest {
                 .download(new GroupArtifactVersion("com.bad", "bad-artifact", "1"), null, null, List.of(mavenLocal)));
         }
 
+        @Nested
+        class GradleModuleMetadata {
+            @Test
+            void addsPlatformsFromLocalModule(@TempDir Path localRepository) throws Exception {
+                Path version = writeGradlePublishedArtifact(localRepository);
+                Files.writeString(version.resolve("gradle-published-1.0.module"),
+                  //language=json
+                  """
+                    {
+                      "formatVersion": "1.1",
+                      "component": {"group": "com.example", "module": "gradle-published", "version": "1.0"},
+                      "variants": [
+                        {
+                          "name": "apiElements",
+                          "dependencies": [
+                            {
+                              "group": "com.example",
+                              "module": "example-bom",
+                              "version": {"requires": "2.0"},
+                              "attributes": {"org.gradle.category": "platform"}
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                    """
+                );
+
+                Pom pom = downloadGradlePublished(localRepository);
+
+                assertThat(pom.getDependencyManagement())
+                  .containsExactly(new ManagedDependency.Imported(new GroupArtifactVersion("com.example", "example-bom", "2.0")));
+            }
+
+            @Test
+            void readsLocalPomWithoutModule(@TempDir Path localRepository) throws Exception {
+                writeGradlePublishedArtifact(localRepository);
+
+                Pom pom = downloadGradlePublished(localRepository);
+
+                assertThat(pom.getDependencyManagement()).isEmpty();
+            }
+
+            @Test
+            void readsLocalPomDespiteMalformedModule(@TempDir Path localRepository) throws Exception {
+                Path version = writeGradlePublishedArtifact(localRepository);
+                Files.writeString(version.resolve("gradle-published-1.0.module"), "not json");
+
+                Pom pom = downloadGradlePublished(localRepository);
+
+                assertThat(pom.getArtifactId()).isEqualTo("gradle-published");
+                assertThat(pom.getDependencyManagement()).isEmpty();
+            }
+
+            @Test
+            void addsPlatformsFromRemoteModule() throws Exception {
+                try (MockWebServer mockRepo = new MockWebServer()) {
+                    mockRepo.setDispatcher(new Dispatcher() {
+                        @Override
+                        public MockResponse dispatch(RecordedRequest request) {
+                            String path = request.getPath() == null ? "" : request.getPath();
+                            if (path.endsWith("/com/example/gradle-published/1.0/gradle-published-1.0.pom")) {
+                                return new MockResponse().setResponseCode(200).setBody(
+                                  //language=xml
+                                  """
+                                    <project>
+                                        <!-- do_not_remove: published-with-gradle-metadata -->
+                                        <modelVersion>4.0.0</modelVersion>
+                                        <groupId>com.example</groupId>
+                                        <artifactId>gradle-published</artifactId>
+                                        <version>1.0</version>
+                                        <dependencyManagement>
+                                            <dependencies>
+                                                <dependency>
+                                                    <groupId>com.example</groupId>
+                                                    <artifactId>pom-bom</artifactId>
+                                                    <version>3.0</version>
+                                                    <type>pom</type>
+                                                    <scope>import</scope>
+                                                </dependency>
+                                            </dependencies>
+                                        </dependencyManagement>
+                                    </project>
+                                    """);
+                            }
+                            if (path.endsWith("/com/example/gradle-published/1.0/gradle-published-1.0.module")) {
+                                return new MockResponse().setResponseCode(200).setBody(
+                                  //language=json
+                                  """
+                                    {
+                                      "formatVersion": "1.1",
+                                      "component": {"group": "com.example", "module": "gradle-published", "version": "1.0"},
+                                      "variants": [
+                                        {
+                                          "name": "apiElements",
+                                          "dependencies": [
+                                            {
+                                              "group": "com.example",
+                                              "module": "example-bom",
+                                              "version": {"requires": "2.0"},
+                                              "attributes": {"org.gradle.category": "platform"}
+                                            },
+                                            {
+                                              "group": "com.example",
+                                              "module": "pom-bom",
+                                              "version": {"requires": "3.0"},
+                                              "attributes": {"org.gradle.category": "platform"}
+                                            },
+                                            {
+                                              "group": "com.example",
+                                              "module": "unversioned-bom",
+                                              "attributes": {"org.gradle.category": "enforcedPlatform"}
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                    """);
+                            }
+                            return new MockResponse().setResponseCode(404);
+                        }
+                    });
+                    mockRepo.start();
+                    MavenRepository repository = MavenRepository.builder()
+                      .id("remote")
+                      .uri(mockRepo.url("/maven").toString())
+                      .knownToExist(true)
+                      .build();
+
+                    Pom pom = new MavenPomDownloader(emptyMap(), ctx)
+                      .download(new GroupArtifactVersion("com.example", "gradle-published", "1.0"), null, null, List.of(repository));
+
+                    assertThat(pom.getDependencyManagement()).containsExactly(
+                      new ManagedDependency.Imported(new GroupArtifactVersion("com.example", "pom-bom", "3.0")),
+                      new ManagedDependency.Imported(new GroupArtifactVersion("com.example", "example-bom", "2.0")));
+                }
+            }
+
+            private Path writeGradlePublishedArtifact(Path localRepository) throws IOException {
+                Path version = Files.createDirectories(localRepository.resolve("com/example/gradle-published/1.0"));
+                Files.writeString(version.resolve("gradle-published-1.0.pom"),
+                  //language=xml
+                  """
+                    <project>
+                        <!-- do_not_remove: published-with-gradle-metadata -->
+                        <modelVersion>4.0.0</modelVersion>
+                        <groupId>com.example</groupId>
+                        <artifactId>gradle-published</artifactId>
+                        <version>1.0</version>
+                    </project>
+                    """
+                );
+                Files.writeString(version.resolve("gradle-published-1.0.jar"), "jar");
+                return version;
+            }
+
+            private Pom downloadGradlePublished(Path localRepository) throws MavenDownloadingException {
+                MavenRepository mavenLocal = MavenRepository.builder()
+                  .id("local")
+                  .uri(localRepository.toUri().toString())
+                  .knownToExist(true)
+                  .build();
+                return new MavenPomDownloader(emptyMap(), ctx)
+                  .download(new GroupArtifactVersion("com.example", "gradle-published", "1.0"), null, null, List.of(mavenLocal));
+            }
+        }
+
         @Test
         void dontAllowPomDownloadFailureWithoutJar(@TempDir Path localRepository) {
             MavenRepository mavenLocal = MavenRepository.builder()
@@ -1080,6 +1249,87 @@ class MavenPomDownloaderTest implements RewriteTest {
             // instead of URISyntaxException from URI.create().
             assertThrows(MavenDownloadingException.class,
               () -> downloader.download(requestedGav, "", resolvedPom, singletonList(nonexistentRepo)));
+        }
+
+        // A directory with one of these characters in its name can only exist off Windows, where
+        // RemoveInvalidParentRelativePathTest covers the same characters instead
+        @DisabledOnOs(OS.WINDOWS)
+        @ParameterizedTest
+        @ValueSource(strings = {":", "\"", "<", ">", "|", "?", "*"})
+        void relativePathWithCharacterInvalidOnWindowsIsNotLookedUpLocally(String character) {
+            // As in emptyRelativePathSkipsLocalParentLookup, only the relativePath lookup in download() could find this
+            // parent, and a parent does exist at that path
+            Path parentPomXml = Path.of("odd" + character + "dir/pom.xml");
+            Pom parentPom = Pom.builder()
+              .sourcePath(parentPomXml)
+              .repository(MAVEN_CENTRAL)
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "parent", "1.0.0", null))
+              .build();
+
+            var requestedGav = new GroupArtifactVersion("test.notreal", "parent", "${revision}");
+            String relativePath = "../odd" + character + "dir";
+            Path childPomXml = Path.of("child/pom.xml");
+            Pom childPom = Pom.builder()
+              .sourcePath(childPomXml)
+              .repository(MAVEN_CENTRAL)
+              .parent(new Parent(requestedGav, relativePath))
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "child", "1.0.0", null))
+              .build();
+
+            ResolvedPom resolvedPom = ResolvedPom.builder()
+              .requested(childPom)
+              .repositories(singletonList(MAVEN_CENTRAL))
+              .build();
+
+            var mavenCtx = MavenExecutionContextView.view(ctx);
+            mavenCtx.setAddCentralRepository(false);
+            mavenCtx.setAddLocalRepository(false);
+            var nonexistentRepo = new MavenRepository("repo", "http://%s.com".formatted(UUID.randomUUID()),
+              null, null, false, null, null, null, null);
+
+            var downloader = new MavenPomDownloader(Map.of(parentPomXml, parentPom, childPomXml, childPom), ctx);
+
+            assertThrows(MavenDownloadingException.class,
+              () -> downloader.download(requestedGav, relativePath, resolvedPom, singletonList(nonexistentRepo)));
+        }
+
+        @DisabledOnOs(OS.WINDOWS)
+        @ParameterizedTest
+        @ValueSource(strings = {":", "\"", "<", ">", "|", "?", "*"})
+        void relativePathWithCharacterInvalidOnWindowsIsNotAnAncestorWithinProject(String character) {
+            // The child's version is only known from the revision property of a parent at that path, so looking the
+            // child up by its resolved version succeeds only if that parent counts as its ancestor
+            Path parentPomXml = Path.of("odd" + character + "dir/pom.xml");
+            Pom parentPom = Pom.builder()
+              .sourcePath(parentPomXml)
+              .repository(MAVEN_CENTRAL)
+              .properties(singletonMap("revision", "1.0.0"))
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "parent", "1.0.0", null))
+              .build();
+
+            Path childPomXml = Path.of("child/pom.xml");
+            Pom childPom = Pom.builder()
+              .sourcePath(childPomXml)
+              .repository(MAVEN_CENTRAL)
+              .parent(new Parent(new GroupArtifactVersion("test.notreal", "parent", "1.0.0"), "../odd" + character + "dir"))
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "child", "${revision}", null))
+              .build();
+
+            var mavenCtx = MavenExecutionContextView.view(ctx);
+            mavenCtx.setAddCentralRepository(false);
+            mavenCtx.setAddLocalRepository(false);
+            var nonexistentRepo = new MavenRepository("repo", "http://%s.com".formatted(UUID.randomUUID()),
+              null, null, false, null, null, null, null);
+
+            var downloader = new MavenPomDownloader(Map.of(parentPomXml, parentPom, childPomXml, childPom), ctx);
+
+            assertThrows(MavenDownloadingException.class,
+              () -> downloader.download(new GroupArtifactVersion("test.notreal", "child", "1.0.0"),
+                null, null, singletonList(nonexistentRepo)));
         }
 
     }

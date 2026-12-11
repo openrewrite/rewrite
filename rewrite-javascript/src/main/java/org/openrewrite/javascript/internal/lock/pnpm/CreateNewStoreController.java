@@ -165,7 +165,8 @@ final class CreateNewStoreController {
     // the named registries the npm resolver reads, each checked, from 11.1.0
     static Map<String, String> namedRegistries(PnpmOptions options) {
         return options.getRelease().readsNamedRegistries() ?
-                NpmResolver.mergeNamedRegistries(options.getNamedRegistries()) : Collections.emptyMap();
+                NpmResolver.mergeNamedRegistries(options.getNamedRegistries(), options.getRelease()) :
+                Collections.emptyMap();
     }
 
     /**
@@ -175,12 +176,12 @@ final class CreateNewStoreController {
         NpmResolutionVerifier npmVerifier = NpmResolutionVerifier.createNpmResolutionVerifier(
                 NpmResolutionVerifier.Options.builder()
                         .minimumReleaseAge(options.getNumber("minimumReleaseAge"))
-                        .minimumReleaseAgeExclude(options.getStrings("minimumReleaseAgeExclude"))
+                        .minimumReleaseAgeExclude(options.getVersionPolicyPatterns("minimumReleaseAgeExclude"))
                         .ignoreMissingTimeField(
                                 Boolean.TRUE.equals(options.get("minimumReleaseAgeIgnoreMissingTime")))
                         .trustPolicy(options.get("trustPolicy") == null ? null :
                                 Js.string(options.get("trustPolicy")))
-                        .trustPolicyExclude(options.getStrings("trustPolicyExclude"))
+                        .trustPolicyExclude(options.getVersionPolicyPatterns("trustPolicyExclude"))
                         .trustPolicyIgnoreAfter(options.getNumber("trustPolicyIgnoreAfter"))
                         .registries(options.getRegistries())
                         .namedRegistries(options.getNamedRegistries())

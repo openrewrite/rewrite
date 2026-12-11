@@ -22,6 +22,8 @@ import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencyTree.Resol
 import org.openrewrite.javascript.internal.lock.pnpm.ResolvePeers.DependenciesGraphNode;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -49,6 +51,11 @@ final class DepsResolver {
         boolean resolvePeersFromWorkspaceRoot;
         int peersSuffixMaxLength;
         Map<String, String> registries;
+
+        /**
+         * The configured named registries and {@code gh}, unchecked ({@code normalizeNamedRegistries}).
+         */
+        Map<String, String> namedRegistries;
         boolean allowUnusedPatches;
         Consumer<List<ResolveDependencies.PolicyViolation>> handleResolutionPolicyViolations;
     }
@@ -158,9 +165,19 @@ final class DepsResolver {
                 }
             }
             ProjectSnapshot projectSnapshot = wantedLockfile.getImporters().get(project.getId());
+            Map<String, @Nullable String> previousDirectRefs = previousDirectRefs(projectSnapshot);
+            Set<String> updateTargetedAliases = new HashSet<>();
+            for (ResolveDependencies.WantedDependency wanted : project.getWantedDependencies()) {
+                String prevSpecifier = wanted.getPrevSpecifier();
+                if (wanted.getAlias() != null && (wanted.isNew() ||
+                                                  prevSpecifier != null &&
+                                                  !prevSpecifier.equals(wanted.getBareSpecifier()))) {
+                    updateTargetedAliases.add(wanted.getAlias());
+                }
+            }
             ProjectSnapshot newSnapshot = addDirectDependenciesToLockfile(updatedManifest, projectSnapshot,
                     resolvedImporter.getLinkedDependencies(), resolvedImporter.getDirectDependencies(),
-                    opts.isExcludeLinksFromLockfile());
+                    opts.isExcludeLinksFromLockfile(), ctx.getRelease());
             wantedLockfile.getImporters().put(project.getId(), newSnapshot);
 
             for (Map.Entry<String, String> dep : peers.getDependenciesByProjectId().get(project.getId()).entrySet()) {
@@ -171,6 +188,14 @@ final class DepsResolver {
                 String depPath = dep.getValue();
                 DependenciesGraphNode depNode = dependenciesGraph.get(depPath);
                 String ref = UpdateLockfile.depPathToRef(depPath, alias, depNode.getResolvedPackage().getName());
+                String previousRef = previousDirectRefs.get(alias);
+                if (!updateTargetedAliases.contains(alias) && ref.startsWith("file:") && previousRef != null &&
+                    previousRef.startsWith("link:") &&
+                    ctx.getRelease().keepsTheLinkOfAnUntargetedWorkspaceDependency() &&
+                    (opts.isDedupeInjectedDeps() ||
+                     !ctx.getRelease().keepsTheLinkOfAnUntargetedWorkspaceDependencyOnlyWhenDedupingInjectedDeps())) {
+                    ref = previousRef;
+                }
                 if (truthy(newSnapshot.getDependencies(), alias)) {
                     newSnapshot.getDependencies().put(alias, ref);
                 } else if (truthy(newSnapshot.getDevDependencies(), alias)) {
@@ -182,7 +207,8 @@ final class DepsResolver {
         }
 
         LockfileObject newLockfile = UpdateLockfile.updateLockfile(dependenciesGraph, wantedLockfile,
-                opts.getRegistries(), opts.isLockfileIncludeTarballUrl(), ctx.getRelease());
+                opts.getRegistries(), opts.getNamedRegistries(), opts.isLockfileIncludeTarballUrl(),
+                ctx.getAllowBuild(), ctx.getRelease());
         if (tree.getTime() != null) {
             Map<String, @Nullable Object> time = new LinkedHashMap<>();
             Object previous = wantedLockfile.getTime();
@@ -214,6 +240,20 @@ final class DepsResolver {
         return false;
     }
 
+    // { ...dependencies, ...devDependencies, ...optionalDependencies } of the importer as the lock had it
+    private static Map<String, @Nullable String> previousDirectRefs(@Nullable ProjectSnapshot previous) {
+        Map<String, @Nullable String> refs = new HashMap<>();
+        if (previous != null) {
+            for (String depField : new String[]{"dependencies", "devDependencies", "optionalDependencies"}) {
+                Map<String, @Nullable String> refsOfField = previous.field(depField);
+                if (refsOfField != null) {
+                    refs.putAll(refsOfField);
+                }
+            }
+        }
+        return refs;
+    }
+
     private static boolean truthy(@Nullable Map<String, @Nullable String> refs, String alias) {
         return refs != null && Js.truthy(refs.get(alias));
     }
@@ -222,7 +262,8 @@ final class DepsResolver {
                                                                    ProjectSnapshot projectSnapshot,
                                                                    List<ResolvedDirectDependency> linkedPackages,
                                                                    List<ResolvedDirectDependency> directDependencies,
-                                                                   boolean excludeLinksFromLockfile) {
+                                                                   boolean excludeLinksFromLockfile,
+                                                                   PnpmRelease release) {
         ProjectSnapshot newProjectSnapshot = new ProjectSnapshot();
         newProjectSnapshot.setDependencies(new LinkedHashMap<>());
         newProjectSnapshot.setDevDependencies(new LinkedHashMap<>());
@@ -230,6 +271,11 @@ final class DepsResolver {
         Object publishConfig = newManifest.get("publishConfig");
         if (publishConfig instanceof Map && Js.truthy(((Map<?, ?>) publishConfig).get("directory"))) {
             newProjectSnapshot.setPublishDirectory(((Map<?, ?>) publishConfig).get("directory"));
+            // from 11.26.0 (PnpmRelease#recordsALinkDirectory)
+            if (Boolean.FALSE.equals(((Map<?, ?>) publishConfig).get("linkDirectory")) &&
+                release.recordsALinkDirectory()) {
+                newProjectSnapshot.setLinkDirectory(false);
+            }
         }
         for (ResolvedDirectDependency linkedPkg : linkedPackages) {
             newProjectSnapshot.getSpecifiers().put(linkedPkg.getAlias(),

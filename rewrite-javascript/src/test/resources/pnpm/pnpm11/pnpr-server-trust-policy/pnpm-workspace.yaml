@@ -1,0 +1,2 @@
+pnprServer: http://localhost:9
+trustPolicy: no-downgrade

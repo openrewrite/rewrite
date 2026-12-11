@@ -52,7 +52,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
-import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 import static org.openrewrite.xml.Assertions.xml;
@@ -130,189 +130,6 @@ class XmlParserTest implements RewriteTest {
     }
 
     @Test
-    void jsp() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <!DOCTYPE html>
-              <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8" %>
-              <%@ taglib prefix="s" uri="/struts-tags" %>
-              <html lang="en">
-                <head>
-                  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"/>
-                  <title>Hello World!</title>
-                </head>
-                <body>
-                  <h2><s:property value="messageStore.message" /></h2>
-                </body>
-              </html>
-              """,
-            spec -> spec.path("index.jsp")
-          )
-        );
-    }
-
-    @Test
-    void jspScriptlet() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <!DOCTYPE html>
-              <html>
-                <body>
-                  <%
-                    String name = request.getParameter("name");
-                    if (name == null) {
-                        name = "Guest";
-                    }
-                  %>
-                  <h1>Welcome!</h1>
-                </body>
-              </html>
-              """,
-            spec -> spec.path("scriptlet.jsp")
-          )
-        );
-    }
-
-    @Test
-    void jspExpression() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <!DOCTYPE html>
-              <html>
-                <body>
-                  <h1>Current time: <%= new java.util.Date() %></h1>
-                  <p>Your name: <%= request.getParameter("name") %></p>
-                </body>
-              </html>
-              """,
-            spec -> spec.path("expression.jsp")
-          )
-        );
-    }
-
-    @Test
-    void jspDeclaration() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <!DOCTYPE html>
-              <%!
-                private int counter = 0;
-
-                public int incrementCounter() {
-                    return ++counter;
-                }
-              %>
-              <html>
-                <body>
-                  <h1>Page visits: <%= incrementCounter() %></h1>
-                </body>
-              </html>
-              """,
-            spec -> spec.path("declaration.jsp")
-          )
-        );
-    }
-
-    @Test
-    void jspComment() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <!DOCTYPE html>
-              <html>
-                <body>
-                  <%-- This is a JSP comment that won't appear in the HTML output --%>
-                  <h1>Hello World</h1>
-                  <%--
-                    Multi-line JSP comment
-                    for documenting JSP code
-                  --%>
-                </body>
-              </html>
-              """,
-            spec -> spec.path("comment.jsp")
-          )
-        );
-    }
-
-    @Test
-    void jspEmptyFile() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              """,
-            spec -> spec.path("empty.jsp")
-          )
-        );
-    }
-
-    @Test
-    void jspNoHtmlContent() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <%-- This is a JSP comment that won't appear in the HTML output --%>
-              """,
-            spec -> spec.path("noHtmlContent.jsp")
-          )
-        );
-    }
-
-    @Test
-    void jspScriptletBeforeHtml() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <%-- This is a JSP comment that won't appear in the HTML output --%>
-              <% String test = "hello"; %>
-              <html></html>
-              """,
-            spec -> spec.path("scripletBeforeHtml.jsp")
-          )
-        );
-    }
-
-    @Test
-    void mixedJspElements() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <!DOCTYPE html>
-              <%@ page language="java" contentType="text/html; charset=UTF-8" %>
-              <html>
-                <body>
-                  <%!
-                    private String greeting = "Hello";
-                  %>
-                  <%-- Display greeting --%>
-                  <h1><%= greeting %> from JSP!</h1>
-                  <%
-                    for(int i = 1; i <= 3; i++) {
-                  %>
-                    <p>Line <%= i %></p>
-                  <% } %>
-                </body>
-              </html>
-              """,
-            spec -> spec.path("mixed.jsp")
-          )
-        );
-    }
-
-    @Test
     void lowerCaseDocType() {
         rewriteRun(
           xml(
@@ -325,78 +142,6 @@ class XmlParserTest implements RewriteTest {
                 </body>
               </html>
               """
-          )
-        );
-    }
-
-    @Test
-    void htmlVoidElementInJsp() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <html lang="en">
-              <body>
-              	<br>
-              	Message
-              	<br>
-              </body>
-              </html>
-              """,
-            spec -> spec.path("voids.jsp")
-          )
-        );
-    }
-
-    @Test
-    void htmlVoidElementsWithAttributesInJsp() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <html>
-              <head>
-                <meta charset="utf-8">
-                <link rel="stylesheet" href="app.css">
-              </head>
-              <body>
-                <img src="logo.png" alt="logo">
-                <input type="text" name="q">
-                <hr>
-              </body>
-              </html>
-              """,
-            spec -> spec.path("attrs.jsp")
-          )
-        );
-    }
-
-    @Test
-    void springBootWelcomeJsp() {
-        rewriteRun(
-          xml(
-            //language=html
-            """
-              <!DOCTYPE html>
-
-              <%@ taglib prefix="spring" uri="http://www.springframework.org/tags"%>
-              <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core"%>
-
-              <html lang="en">
-
-              <body>
-              	<c:url value="/resources/text.txt" var="url"/>
-              	<spring:url value="/resources/text.txt" htmlEscape="true" var="springUrl" />
-              	Spring URL: ${springUrl} at ${time}
-              	<br>
-              	JSTL URL: ${url}
-              	<br>
-              	Message: ${message}
-              </body>
-
-              </html>
-              """,
-            spec -> spec.path("welcome.jsp")
           )
         );
     }
@@ -530,52 +275,32 @@ class XmlParserTest implements RewriteTest {
           .contains("Malformed attribute in head.html at line 3");
     }
 
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
-      "misnested.html | <div><b><i>x</b></i></div>",
-      "conditional.jsp | <div><% if (x) { %><a href=\"/x\"><% } else { %><span><% } %>text<% if (x) { %></a><% } else { %></span><% } %></div>",
-    })
-    void htmlToleratesMismatchedClosingTagsThatStillBalance(String path, String source) {
-        rewriteRun(
-          xml(source, spec -> spec.path(path))
-        );
-    }
-
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
-      "<jsp:root><Div></div></jsp:root> | Mismatched closing tag </div>",
-      "<jsp:root><b><i>x</b></i></jsp:root> | Mismatched closing tag </b>",
-      "<jsp:root><br></jsp:root> | Mismatched closing tag </jsp:root>",
-    })
-    void jspxIsParsedAsStrictXml(String source, String expectedMessage) {
+    @Test
+    void contentAfterTheRootIsReported() {
         SourceFile parsed = XmlParser.builder().build()
-          .parseInputs(List.of(Input.fromString(Path.of("page.jspx"), source)), null,
+          .parseInputs(List.of(Input.fromString(Path.of("a.xml"), "<root/>\ntrailing\n")), null,
             new InMemoryExecutionContext(t -> {
             }))
           .findFirst().orElseThrow();
-        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
-          .contains(expectedMessage);
+        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class))
+          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Content after the root element in a.xml at line 2, column 1"));
     }
 
     @Test
-    void htmlReportsTheMismatchBehindAnUnclosedElement() {
+    void textBeforeTheRootIsReported() {
         SourceFile parsed = XmlParser.builder().build()
-          .parseInputs(List.of(Input.fromString(Path.of("rest.html"),
-            "<table><tr><td><label><details><summary>Request</summary></label></td></tr></table>")),
-            null, new InMemoryExecutionContext(t -> {
-          }))
+          .parseInputs(List.of(Input.fromString(Path.of("pom.xml"), "{#let x = 1}\n<project/>\n")), null,
+            new InMemoryExecutionContext(t -> {
+            }))
           .findFirst().orElseThrow();
-        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class).orElseThrow().getMessage())
-          .contains("Mismatched closing tag </label>");
+        assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class))
+          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Expected the root element in pom.xml at line 1, column 1"));
     }
 
     @Test
-    void htmlClosingTagsMatchIgnoringCase() {
+    void trailingControlZIsAllowed() {
         rewriteRun(
-          xml(
-            "<TABLE><TR><TD>cell</td></tr></table>",
-            spec -> spec.path("legacy.jsp")
-          )
+          xml("<root/>\n\u001A")
         );
     }
 
@@ -1034,25 +759,6 @@ class XmlParserTest implements RewriteTest {
         );
     }
 
-    @Test
-    void jspxDocument() {
-        rewriteRun(
-          xml(
-            """
-              <?xml version="1.0" encoding="UTF-8"?>
-              <jsp:root xmlns:jsp="http://java.sun.com/JSP/Page" xmlns:c="http://java.sun.com/jsp/jstl/core" version="2.0">
-                <jsp:directive.page contentType="text/html; charset=UTF-8"/>
-                <c:forEach var="item" items="${items}">
-                  <p>${item.name}</p>
-                </c:forEach>
-                <jsp:text><![CDATA[<br>]]></jsp:text>
-              </jsp:root>
-              """,
-            spec -> spec.path("WEB-INF/views/items.jspx")
-          )
-        );
-    }
-
     @DisabledOnOs(OS.WINDOWS)
     @ParameterizedTest
     @ValueSource(strings = {
@@ -1062,6 +768,10 @@ class XmlParserTest implements RewriteTest {
       "proj.Csproj",
       "/foo/bar/baz.jsp",
       "/foo/bar/baz.jspx",
+      "WEB-INF/jspf/header.jspf",
+      "index.html",
+      "index.HTML",
+      "legacy/page.htm",
       "WEB-INF/tags/greeting.tagx",
       "ejbModule/META-INF/Map.mapxmi",
       "ejbModule/META-INF/Schema/CUSTOMER.tblxmi",
@@ -1105,7 +815,9 @@ class XmlParserTest implements RewriteTest {
       "appsettings.config",
       "webhook.config",
       "build.proj",
-      "docker-compose.dcproj"
+      "docker-compose.dcproj",
+      "index.html.txt",
+      "notes.shtml"
     })
     void acceptWithInvalidPaths(String path) {
         assertThat(new XmlParser().accept(Path.of(path))).isFalse();

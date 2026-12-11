@@ -33,7 +33,8 @@ class ChangeTableRowValueTest implements RewriteTest {
             "Alice Smith",
             null,
             "email",
-            "\"alice.new@example.com\""
+            "\"alice.new@example.com\"",
+            null
           )),
           toml(
             """
@@ -67,7 +68,8 @@ class ChangeTableRowValueTest implements RewriteTest {
             ".*@example\\.com",
             true,
             "active",
-            "false"
+            "false",
+            null
           )),
           toml(
             """
@@ -105,7 +107,8 @@ class ChangeTableRowValueTest implements RewriteTest {
             "lib-a",
             null,
             "version",
-            "\"2.0.0\""
+            "\"2.0.0\"",
+            null
           )),
           toml(
             """
@@ -139,7 +142,8 @@ class ChangeTableRowValueTest implements RewriteTest {
             "plugin-a",
             null,
             "enabled",
-            "false"
+            "false",
+            null
           )),
           toml(
             """
@@ -173,7 +177,8 @@ class ChangeTableRowValueTest implements RewriteTest {
             "NonExistent",
             null,
             "role",
-            "\"manager\""
+            "\"manager\"",
+            null
           )),
           toml(
             """
@@ -198,7 +203,8 @@ class ChangeTableRowValueTest implements RewriteTest {
             "web",
             null,
             "port",
-            "8080"
+            "8080",
+            null
           )),
           toml(
             """
@@ -246,7 +252,8 @@ class ChangeTableRowValueTest implements RewriteTest {
             "setting-a",
             null,
             "value",
-            "\"enabled\""
+            "\"enabled\"",
+            null
           )),
           toml(
             """
@@ -271,6 +278,7 @@ class ChangeTableRowValueTest implements RewriteTest {
             "Alice Smith",
             null,
             "role",
+            null,
             null
           )),
           toml(
@@ -308,7 +316,8 @@ class ChangeTableRowValueTest implements RewriteTest {
             "Alice Smith",
             null,
             "email",
-            "\"alice.new@example.com\""
+            "\"alice.new@example.com\"",
+            null
           )),
           toml(
             """
@@ -344,7 +353,7 @@ class ChangeTableRowValueTest implements RewriteTest {
     @Test
     void keepTheKeyAsWrittenAndAligned() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeTableRowValue("bin", "name", "cli", null, "path", "\"src/main.rs\"")),
+          spec -> spec.recipe(new ChangeTableRowValue("bin", "name", "cli", null, "path", "\"src/main.rs\"", null)),
           toml(
             """
               [[bin]]
@@ -414,7 +423,7 @@ class ChangeTableRowValueTest implements RewriteTest {
     @Test
     void valueThatIsNotTomlBecomesAString() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeTableRowValue("pkg", "name", "a", false, "version", "2.0.0")),
+          spec -> spec.recipe(new ChangeTableRowValue("pkg", "name", "a", false, "version", "2.0.0", null)),
           toml(
             """
               [[pkg]]

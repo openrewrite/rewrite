@@ -1,0 +1,8 @@
+Progress: resolved 1, reused 0, downloaded 0, added 0
+ ERR_PNPM_NO_MATCHING_VERSION  No matching version found for pkg-c@^2.0.0
+
+This error happened while installing the dependencies of pkg-b@1.0.0
+
+The latest release of pkg-c is "1.0.0".
+
+If you need the full list of all 1 published versions run "$ pnpm view pkg-c versions".

@@ -84,7 +84,7 @@ final class DedupeInjectedDeps {
                     String target = targetProjectDeps == null ? null : targetProjectDeps.get(child.getKey());
                     boolean same = child.getValue().equals(target);
                     isSubset &= same;
-                    isCoveredSubset &= same || coversInjectedChild(depGraph, target, child.getValue());
+                    isCoveredSubset &= same || coversInjectedChild(depGraph, target, child.getValue(), release);
                 }
                 if (isSubset == isCoveredSubset ? isSubset :
                         release.dedupesAnInjectedChildTheTargetCovers() ? isCoveredSubset : isSubset) {
@@ -123,7 +123,8 @@ final class DedupeInjectedDeps {
     // getDedupeMap's check of a child that is not the target project's own (11.13.0): the target's child of that alias
     // is a node of the same package that is compatible with the injected one and has as many dependencies
     private static boolean coversInjectedChild(Map<String, DependenciesGraphNode> depGraph,
-                                               @Nullable String targetDepPath, String depPath) {
+                                               @Nullable String targetDepPath, String depPath,
+                                               PnpmRelease release) {
         if (targetDepPath == null) {
             return false;
         }
@@ -136,6 +137,6 @@ final class DedupeInjectedDeps {
                 injectedChildNode.getResolvedPackage().getPkgIdWithPatchHash())) {
             return false;
         }
-        return ResolvePeers.isCompatibleAndHasMoreDeps(depGraph, targetDepPath, depPath);
+        return ResolvePeers.isCompatibleAndHasMoreDeps(depGraph, targetDepPath, depPath, release);
     }
 }

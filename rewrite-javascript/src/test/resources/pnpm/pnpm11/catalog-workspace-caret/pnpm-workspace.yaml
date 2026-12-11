@@ -1,0 +1,5 @@
+packages:
+  - foo
+  - bar
+catalog:
+  foo: "workspace:^"

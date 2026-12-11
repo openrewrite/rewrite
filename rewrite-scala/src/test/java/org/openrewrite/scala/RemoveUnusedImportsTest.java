@@ -463,4 +463,18 @@ class RemoveUnusedImportsTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void keepsImportUsedOnlyByATypeAlias() {
+        rewriteRun(
+          scala(
+            """
+              import java.util.concurrent.ConcurrentHashMap
+              object T {
+                type M = ConcurrentHashMap[String, Int]
+              }
+              """
+          )
+        );
+    }
 }

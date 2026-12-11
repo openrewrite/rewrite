@@ -28,6 +28,7 @@ import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.PeerDep
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.ResolvedPackage;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolvePeers.DependenciesGraphNode;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolvePeers.ProjectToResolve;
+import org.openrewrite.javascript.semver.NodeSemver;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -61,16 +62,21 @@ class PnpmReleaseTest {
 
     @Test
     void reproducesTheProvenReleases() {
-        assertThat(PnpmReleases.all()).startsWith("9.0.0").contains("11.2.2", "12.12.1");
+        assertThat(PnpmReleases.all()).startsWith("8.0.0").contains("11.2.2", "12.12.1");
         assertThat(PnpmReleases.runs(null)).isNull();
         assertThat(PnpmReleases.runs("11.0.6")).hasToString("11.0.6");
         assertThat(PnpmReleases.runs("11.5.1")).hasToString("11.5.1");
+        assertThat(PnpmReleases.runs("8.0.0")).hasToString("8.0.0");
+        assertThat(PnpmReleases.runs("8.15.2")).hasToString("8.15.2");
+        assertThat(PnpmReleases.runs("8.15.9")).hasToString("8.15.9");
         assertThat(PnpmReleases.isProven("11.0.6 - 11.5.1")).isTrue();
+        assertThat(PnpmReleases.isProven("8.0.0 - 8.15.9")).isTrue();
+        assertThat(PnpmReleases.isProven("^8.15.0")).isFalse();
         assertThat(PnpmReleases.isProven("^11.0.6")).isFalse();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"11.0.2", "10.34.2", "12.0.0", "11.6.0-rc.0", "13.0.0"})
+    @ValueSource(strings = {"11.0.2", "10.34.2", "12.0.0", "11.6.0-rc.0", "13.0.0", "7.33.0"})
     void aReleaseOutsideTheProvenOnesIsCannotKnow(String version) {
         assertThatThrownBy(() -> PnpmReleases.runs(version))
           .isInstanceOf(CannotKnow.class)
@@ -86,6 +92,101 @@ class PnpmReleaseTest {
           .isInstanceOf(CannotKnow.class)
           .hasMessageContaining("one of 11.2.2 || 11.5.1, where the releases from 11.5.0 install it otherwise");
         assertThatThrownBy(either::version).isInstanceOf(CannotKnow.class);
+    }
+
+    /**
+     * @pnpm/lockfile-file and @pnpm/constants of pnpm 8: the lockfile v6 until 9.0.0, {@code '6.1'} in 8.6.0 and
+     * 8.6.1 (pnpm/pnpm#6557, #6664), the settings from 8.6.0, lines never folded from 8.15.2.
+     */
+    /**
+     * @pnpm/resolve-dependencies of pnpm 8: both bundledDependencies spellings from 8.13.1 (pnpm/pnpm#7412), no false
+     * written from 8.15.1 (pnpm/pnpm#7580), peerDependenciesMeta from the peers from 8.15.2 (pnpm/pnpm#7583).
+     */
+    @Test
+    void answersTheBundledAndPeerMetaQuestionsByTheReleasesThatChangedThem() {
+        assertThat(release("8.13.0").readsBothBundledDependenciesSpellings()).isFalse();
+        assertThat(release("8.13.1").readsBothBundledDependenciesSpellings()).isTrue();
+        assertThat(release("8.15.0").leavesOutAFalseBundledDependencies()).isFalse();
+        assertThat(release("8.15.1").leavesOutAFalseBundledDependencies()).isTrue();
+        assertThat(release("8.15.1").derivesPeerDependenciesMetaFromThePeers()).isFalse();
+        assertThat(release("8.15.2").derivesPeerDependenciesMetaFromThePeers()).isTrue();
+    }
+
+    @Test
+    void answersTheLockfileV6QuestionsByTheReleasesThatChangedThem() {
+        assertThat(release("8.15.9").writesALockfileV6()).isTrue();
+        assertThat(release("9.0.0").writesALockfileV6()).isFalse();
+        assertThat(release("8.5.1").writesLockfileVersion61()).isFalse();
+        assertThat(release("8.6.0").writesLockfileVersion61()).isTrue();
+        assertThat(release("8.6.1").writesLockfileVersion61()).isTrue();
+        assertThat(release("8.6.2").writesLockfileVersion61()).isFalse();
+        assertThat(release("8.6.1").takesALockfileV61AsUpToDate()).isFalse();
+        assertThat(release("8.6.2").takesALockfileV61AsUpToDate()).isTrue();
+        assertThat(release("8.5.1").revertsTheDepPathsOfALockfileV61()).isFalse();
+        assertThat(release("8.6.0").revertsTheDepPathsOfALockfileV61()).isTrue();
+        assertThat(release("8.5.1").writesTheLockfileSettings()).isFalse();
+        assertThat(release("8.6.0").writesTheLockfileSettings()).isTrue();
+        assertThat(release("8.15.1").neverWrapsLockfileLines()).isFalse();
+        assertThat(release("8.15.2").neverWrapsLockfileLines()).isTrue();
+        for (String version : new String[]{"8.0.0", "8.15.9", "9.0.0"}) {
+            boolean pnpm8 = version.startsWith("8.");
+            assertThat(release(version).writesASingleProjectLockWithoutImporters()).isEqualTo(pnpm8);
+            assertThat(release(version).writesTheDevField()).isEqualTo(pnpm8);
+            assertThat(release(version).writesRequiresBuild()).isEqualTo(pnpm8);
+            assertThat(release(version).writesBuiltDependencyListsToTheLock()).isEqualTo(pnpm8);
+            assertThat(release(version).readsALockfileV9()).isEqualTo(!pnpm8);
+            assertThat(release(version).dumpsBlankLinesUnderASnapshotsKey()).isEqualTo(!pnpm8);
+        }
+        assertThat(PnpmReleases.writes("8.15.9")).hasToString("8.15.9");
+        assertThat(PnpmReleases.installs("8.15.9")).hasToString("8.15.9");
+    }
+
+    /**
+     * @pnpm/core, @pnpm/resolve-dependencies and @pnpm/package-requester of pnpm 8: the lock's settings compared from
+     * 8.6.0 (pnpm/pnpm#6557), packageExtensions sorted before hashing from 8.6.10 (pnpm/pnpm#6839), and until 9.0.0
+     * no packageManager check (pnpm/pnpm#7635), no ignoredOptionalDependencies (pnpm/pnpm#7714), locked packages read
+     * from their tarballs (pnpm/pnpm#7715), previous dependencies kept (pnpm/pnpm#7662) and optional peers under
+     * dependencies (pnpm/pnpm#7918).
+     */
+    @Test
+    void answersThePnpm8LockSemanticsByTheReleasesThatChangedThem() {
+        assertThat(release("8.5.1").comparesTheLockfileSettings()).isFalse();
+        assertThat(release("8.6.0").comparesTheLockfileSettings()).isTrue();
+        assertThat(release("8.6.9").sortsPackageExtensionsBeforeHashing()).isFalse();
+        assertThat(release("8.6.10").sortsPackageExtensionsBeforeHashing()).isTrue();
+        for (String version : new String[]{"8.0.0", "8.15.9", "9.0.0"}) {
+            boolean pnpm8 = version.startsWith("8.");
+            assertThat(release(version).checksThePackageManagerField()).isEqualTo(!pnpm8);
+            assertThat(release(version).readsIgnoredOptionalDependencies()).isEqualTo(!pnpm8);
+            assertThat(release(version).resolvesALockedPackageFromTheRegistry()).isEqualTo(!pnpm8);
+            assertThat(release(version).keepsAPackagesPreviousDependencies()).isEqualTo(pnpm8);
+            assertThat(release(version).listsAResolvedOptionalPeerUnderOptionalDependencies()).isEqualTo(!pnpm8);
+        }
+    }
+
+    /**
+     * @pnpm/resolve-dependencies, @pnpm/config, @pnpm/hooks.read-package-hook and @pnpm/workspace.pkgs-graph of pnpm 8:
+     * until 9.0.0 flat peer suffixes (pnpm/pnpm#7606), peers hoisted only under auto-install-peers (pnpm/pnpm#7841),
+     * at their range (pnpm/pnpm#7812), never an optional one (pnpm/pnpm#7830), link-workspace-packages on
+     * (pnpm/pnpm#7485), peerDependencyRules patching the manifests (pnpm/pnpm#7758) and @yarnpkg/extensions
+     * 2.0.0-rc.22 (pnpm/pnpm#7460); peer edges in the projects graph from 8.15.6 (pnpm/pnpm#7821).
+     */
+    @Test
+    void answersThePnpm8PeersAndConfigByTheReleasesThatChangedThem() {
+        for (String version : new String[]{"8.15.2", "8.15.9", "9.0.0"}) {
+            boolean pnpm8 = version.startsWith("8.");
+            assertThat(release(version).nestsThePeersOfAPeerInTheSuffix()).isEqualTo(!pnpm8);
+            assertThat(release(version).hoistsPeersUnderDedupePeerDependents()).isEqualTo(!pnpm8);
+            assertThat(release(version).hoistsAMissingPeerAtAPreferredVersion()).isEqualTo(!pnpm8);
+            assertThat(release(version).tracksMissingOptionalPeers()).isEqualTo(!pnpm8);
+            assertThat(release(version).linksWorkspacePackagesByDefault()).isEqualTo(pnpm8);
+            assertThat(release(version).patchesPeerDependenciesByTheRules()).isEqualTo(pnpm8);
+            assertThat(release(version).usesCompatibilityDatabase201()).isEqualTo(!pnpm8);
+            assertThat(release(version).semver()).isEqualTo(NodeSemver.Release.V7_7_2);
+        }
+        assertThat(release("8.15.5").takesPeerDependenciesIntoTheProjectsGraph()).isFalse();
+        assertThat(release("8.15.6").takesPeerDependenciesIntoTheProjectsGraph()).isTrue();
+        assertThat(release("9.0.0").takesPeerDependenciesIntoTheProjectsGraph()).isTrue();
     }
 
     /**
@@ -215,6 +316,69 @@ class PnpmReleaseTest {
     }
 
     /**
+     * lockfile/utils toLockfileResolution.ts (11.22.0, pnpm/pnpm#13748): a git resolution's integrity is left out;
+     * before, written back.
+     */
+    @Test
+    void dropsTheIntegrityOfAGitResolutionFrom11220() {
+        Map<String, @Nullable Object> git = obj("{'type':'git','repo':'https://github.com/a/b.git','commit':'abc'," +
+                                                "'integrity':'sha512-AAAA'}");
+        assertThat(json(LockfileUtils.toLockfileResolution("b", "1.0.0", git, REGISTRY, false, release("11.22.0"))))
+          .isEqualTo("{'type':'git','repo':'https://github.com/a/b.git','commit':'abc'}");
+        assertThat(json(LockfileUtils.toLockfileResolution("b", "1.0.0", git, REGISTRY, false, release("11.21.0"))))
+          .isEqualTo("{'type':'git','repo':'https://github.com/a/b.git','commit':'abc','integrity':'sha512-AAAA'}");
+    }
+
+    /**
+     * deps/path src/index.ts parse (11.20.0, pnpm/pnpm#13528): a registry-qualified dependency path is its named
+     * registry and version; before, a non-semver version.
+     */
+    @Test
+    void parsesARegistryQualifiedDepPathFrom11200() {
+        assertThat(DepPath.parse("is-odd@work:1.1.0(foo@1.0.0)", release("11.20.0")))
+          .isEqualTo(new DepPath.DependencyPath("is-odd", "(foo@1.0.0)", "1.1.0", null, null, "work"));
+        assertThat(DepPath.parse("is-odd@work:1.1.0(foo@1.0.0)", release("11.19.0")))
+          .isEqualTo(new DepPath.DependencyPath("is-odd", "(foo@1.0.0)", null, "work:1.1.0", null));
+        assertThat(DepPath.parse("is-odd@file:1.1.0", release("11.20.0")).getRegistryName()).isNull();
+    }
+
+    /**
+     * lockfile/utils pkgSnapshotToResolution.ts (11.20.0, pnpm/pnpm#13528): a registry-qualified package's tarball URL
+     * is its named registry's, ERR_PNPM_MISSING_NAMED_REGISTRY where none is configured.
+     */
+    @Test
+    void resolvesARegistryQualifiedPackageFromItsNamedRegistryFrom11200() {
+        PackageSnapshot snapshot = new PackageSnapshot();
+        snapshot.setResolution(obj("{'integrity':'sha512-AAAA'}"));
+        Map<String, String> registries = Collections.singletonMap("default", REGISTRY);
+        assertThatThrownBy(() -> LockfileUtils.pkgSnapshotToResolution("is-odd@work:1.1.0", snapshot, registries,
+          NpmResolver.normalizeNamedRegistries(null), release("11.20.0")))
+          .isInstanceOfSatisfying(PnpmError.class, e -> {
+              assertThat(e.getCode()).isEqualTo("ERR_PNPM_MISSING_NAMED_REGISTRY");
+              assertThat(e.getMessage()).isEqualTo("Cannot install package \"is-odd@work:1.1.0\": it was resolved " +
+                                                   "from the named registry 'work:', which is not present in the " +
+                                                   "namedRegistries setting.");
+          });
+        assertThat(json(LockfileUtils.pkgSnapshotToResolution("is-odd@work:1.1.0", snapshot, registries,
+          NpmResolver.normalizeNamedRegistries(obj("{'work':'https://npm.work.example/'}")), release("11.20.0"))))
+          .isEqualTo("{'integrity':'sha512-AAAA','tarball':'https://npm.work.example/is-odd/-/is-odd-1.1.0.tgz'}");
+    }
+
+    /**
+     * core/constants BUILTIN_NAMED_REGISTRIES (11.20.0, pnpm/pnpm#13528): npmjs is a named registry beside gh, which a
+     * configured one shadows; before, only gh.
+     */
+    @Test
+    void hasTheNpmjsNamedRegistryFrom11200() {
+        Map<String, String> builtIn = NpmResolver.normalizeNamedRegistries(null);
+        assertThat(NpmResolver.namedRegistry(builtIn, "npmjs", release("11.20.0")))
+          .isEqualTo("https://registry.npmjs.org/");
+        assertThat(NpmResolver.namedRegistry(builtIn, "npmjs", release("11.19.0"))).isNull();
+        assertThat(NpmResolver.namedRegistry(NpmResolver.normalizeNamedRegistries(
+          obj("{'npmjs':'https://proxy.example/'}")), "npmjs", release("11.19.0"))).isEqualTo("https://proxy.example/");
+    }
+
+    /**
      * lockfile/fs yamlDocuments.ts (11.1.3, pnpm/pnpm#11612): a lock with CRLF line ends reads its env document;
      * before, the document separator is not found.
      */
@@ -304,6 +468,30 @@ class PnpmReleaseTest {
         assertThatThrownBy(() -> PnpmOptions.getNodeVersionFromEnginesRuntime(manifest, release("11.3.0")))
           .isInstanceOf(JsError.class)
           .hasMessageContaining("Invalid comparator: >=x.y");
+    }
+
+    // the nodeVersion getConfig reads from a root manifest whose devEngines.runtime is node at version with onFail
+    private static @Nullable Object nodeVersion(String workspace, String version, String onFail, String release) {
+        return options(workspace, null, obj("{'devEngines':{'runtime':{'name':'node','version':'" + version +
+                                            "','onFail':'" + onFail + "'}}}"), Collections.emptyMap(), release)
+          .getNodeVersion();
+    }
+
+    /**
+     * config/reader index.ts getNodeVersionFromEnginesRuntime (11.28.0, pnpm/pnpm#15256): a runtime's range gives
+     * nodeVersion, its lower bound, only where it is downloaded, runtimeOnFail applied first, and an exact version
+     * otherwise; before, the lower bound of any range.
+     */
+    @Test
+    void takesTheNodeVersionOfARangeOnlyWhereItIsDownloadedFrom11280() {
+        assertThat(nodeVersion("", ">=18", "warn", "11.28.0")).isNull();
+        assertThat(nodeVersion("", ">=18", "warn", "11.27.1")).isEqualTo("18.0.0");
+        assertThat(nodeVersion("runtimeOnFail: download\n", ">=18", "warn", "11.28.0")).isEqualTo("18.0.0");
+        assertThat(nodeVersion("runtimeOnFail: warn\n", ">=18", "download", "11.28.0")).isNull();
+        assertThat(nodeVersion("", ">=18", "download", "11.28.0")).isEqualTo("18.0.0");
+        assertThat(nodeVersion("", " 18.1.0 ", "warn", "11.28.0")).isEqualTo("18.1.0");
+        assertThat(options("", null, obj("{'devEngines':{'runtime':{'name':'node','version':'18.1.0'}}}"),
+          Collections.emptyMap(), "11.28.0").isNodeVersionFromEnginesRuntime()).isTrue();
     }
 
     /**
@@ -662,6 +850,22 @@ class PnpmReleaseTest {
           .containsEntry("@org", "https://.test/");
         assertThat(options("", npmrc, null, Collections.emptyMap(), "11.1.2").getRegistries())
           .containsEntry("@org", "https://${unset}.test/");
+    }
+
+    /**
+     * config/reader loadNpmrcFiles.ts substituteEnv (11.28.0, pnpm/pnpm#15565): the user .npmrc's {@code ${VAR?}} is
+     * VAR's value, or empty where VAR is unset; before, it names a variable {@code VAR?}, and is dropped.
+     */
+    @Test
+    void expandsAnOptionalNpmrcPlaceholderFrom11280() {
+        String userNpmrc = "@acme:registry=${ACME_REG?}\n@other:registry=https://${UNSET?}other.test/\n";
+        Map<String, String> env = Collections.singletonMap("ACME_REG", "http://localhost:4873/");
+        assertThat(PnpmOptions.load("", null, userNpmrc, null, env, release("11.28.0")).getRegistries())
+          .containsEntry("@acme", "http://localhost:4873/")
+          .containsEntry("@other", "https://other.test/");
+        assertThat(PnpmOptions.load("", null, userNpmrc, null, env, release("11.27.1")).getRegistries())
+          .doesNotContainEntry("@acme", "http://localhost:4873/")
+          .containsEntry("@other", "https://other.test/");
     }
 
     /**
@@ -1129,8 +1333,9 @@ class PnpmReleaseTest {
         PackageSnapshot locked = new PackageSnapshot();
         locked.setResolution(obj("{'tarball':'" + XLSX + "','integrity':'" + XLSX_INTEGRITY + "'}"));
         lockfile.setPackages(new LinkedHashMap<>(Collections.singletonMap(depPath, locked)));
-        return UpdateLockfile.updateLockfile(graph, lockfile, Collections.singletonMap("default", REGISTRY), false,
-          release(release)).getPackages().get(depPath).getResolution();
+        return UpdateLockfile.updateLockfile(graph, lockfile, Collections.singletonMap("default", REGISTRY),
+          NpmResolver.normalizeNamedRegistries(null), false, release(release)).getPackages().get(depPath)
+          .getResolution();
     }
 
     /**
@@ -1384,6 +1589,58 @@ class PnpmReleaseTest {
         assertThat(verifyTarball("11.5.1", "https://evil.example/foo-1.0.0.tgz").isOk()).isTrue();
     }
 
+    // the verification of name 1.0.0 locked at lockedTarball, where @acme's registry is https://acme.example/ and each
+    // registry lists the version's tarball under its own URL
+    private static ResolutionVerifier.Result verifyScopeRegistryTarball(String release, String name,
+                                                                        String lockedTarball) {
+        RegistryMetadata eachRegistrysOwn = new RegistryMetadata() {
+            @Override
+            public @Nullable String packument(String registry, String packageName, boolean fullMetadata) {
+                return "{\"name\":\"" + packageName + "\",\"dist-tags\":{\"latest\":\"1.0.0\"},\"versions\":{" +
+                       "\"1.0.0\":{\"name\":\"" + packageName + "\",\"version\":\"1.0.0\",\"dist\":{" +
+                       "\"integrity\":\"sha512-x\",\"tarball\":\"" + registry + packageName + "/-/x-1.0.0.tgz\"}}}}";
+            }
+
+            @Override
+            public @Nullable String attestations(String registry, String packageName, String version) {
+                return null;
+            }
+
+            @Override
+            public @Nullable String document(String url) {
+                return null;
+            }
+        };
+        Map<String, String> registries = new LinkedHashMap<>();
+        registries.put("default", REGISTRY);
+        registries.put("@acme", "https://acme.example/");
+        registries.put("@own", "https://own.example/");
+        NpmResolutionVerifier verifier = NpmResolutionVerifier.createNpmResolutionVerifier(
+          NpmResolutionVerifier.Options.builder()
+            .minimumReleaseAge(0.0)
+            .registries(registries)
+            .fetch(eachRegistrysOwn)
+            .now(NOW)
+            .release(release(release))
+            .build());
+        assertThat(verifier).isNotNull();
+        return verifier.verify(obj("{'integrity':'sha512-x','tarball':'" + lockedTarball + "'}"), name, "1.0.0", null);
+    }
+
+    /**
+     * resolving/npm-resolver createNpmResolutionVerifier.ts pickRegistryForVersion (11.28.0, pnpm/pnpm#15579): a
+     * locked tarball URL is matched against the scope registries too, a scoped package's own alone; before, against
+     * the named registries, else the package's registry.
+     */
+    @Test
+    void matchesALockedTarballAgainstTheScopeRegistriesFrom11280() {
+        String onAcme = "https://acme.example/foo/-/x-1.0.0.tgz";
+        assertThat(verifyScopeRegistryTarball("11.28.0", "foo", onAcme).isOk()).isTrue();
+        assertThat(verifyScopeRegistryTarball("11.27.1", "foo", onAcme).getCode()).isEqualTo("TARBALL_URL_MISMATCH");
+        assertThat(verifyScopeRegistryTarball("11.28.0", "@own/lib", "https://acme.example/@own/lib/-/x-1.0.0.tgz")
+          .getCode()).isEqualTo("TARBALL_URL_MISMATCH");
+    }
+
     /**
      * resolving/npm-resolver createNpmResolutionVerifier.ts isNpmRegistryResolution (11.5.2): a tarball neither http
      * nor https is no registry resolution to verify; before, it is.
@@ -1426,7 +1683,7 @@ class PnpmReleaseTest {
         Map<String, Map<String, PreferredVersions.Selector>> allPreferred = Collections.singletonMap("foo", preferred);
         return ResolveDependencies.hoistPeers(true, allPreferred, Collections.emptyList(),
           Collections.singletonList(new java.util.AbstractMap.SimpleEntry<>("foo",
-            new ResolveDependencies.MissingPeerInfo(range, false))), release(release));
+            new ResolveDependencies.MissingPeerInfo(range, false))), null, release(release));
     }
 
     /**
@@ -1450,7 +1707,7 @@ class PnpmReleaseTest {
         return ResolveDependencies.hoistPeers(true, Collections.singletonMap("react", preferred),
           Collections.singletonList(rootDep),
           Collections.singletonList(new java.util.AbstractMap.SimpleEntry<>("react",
-            new ResolveDependencies.MissingPeerInfo("*", false))), release(release));
+            new ResolveDependencies.MissingPeerInfo("*", false))), null, release(release));
     }
 
     /**
@@ -1632,7 +1889,8 @@ class PnpmReleaseTest {
             ResolveDependencies.ExtendedWantedDependency dep = ResolveDependencies.getDepsToResolve(
               Collections.singletonList(new ResolveDependencies.WantedDependency("wrappy", "1", false, false)),
               lockfile, Collections.singletonMap("default", REGISTRY), null, false,
-              Collections.singletonMap("wrappy", "1.0.1"), preferred, release(release)).get(0);
+              Collections.singletonMap("wrappy", "1.0.1"), preferred, NpmResolver.normalizeNamedRegistries(null),
+              Collections.emptySet(), null, 1, null, release(release)).get(0);
             if ("11.8.0".equals(release)) {
                 assertThat(dep.getPreferredVersion()).isEqualTo("1.0.2");
                 assertThat(dep.getInfoFromLockfile()).isNull();
@@ -1716,9 +1974,9 @@ class PnpmReleaseTest {
         Map<String, PackageSnapshot> snapshots = new LinkedHashMap<>();
         snapshots.put("constructor@1.0.0", new PackageSnapshot());
         assertThat(PreferredVersions.getPreferredVersionsFromLockfileAndManifests(snapshots,
-          Collections.emptyList(), release("11.10.0"))).containsKey("constructor");
+          Collections.emptyList(), Collections.emptyMap(), release("11.10.0"))).containsKey("constructor");
         assertThatThrownBy(() -> PreferredVersions.getPreferredVersionsFromLockfileAndManifests(snapshots,
-          Collections.emptyList(), release("11.9.0")))
+          Collections.emptyList(), Collections.emptyMap(), release("11.9.0")))
           .isInstanceOfSatisfying(JsError.class, e -> {
               assertThat(e.getName()).isEqualTo("TypeError");
               assertThat(e.getMessage()).isEqualTo("uniqueNameVersions[name].add is not a function");
@@ -3007,6 +3265,20 @@ class PnpmReleaseTest {
           .isEqualTo("^1 || ^2 || *");
     }
 
+    /**
+     * deps/peer-range getPeerVersionRange's rows from 11.27.0 (pnpm/pnpm#14774): a bare {@code workspace:} shorthand
+     * is any version, an explicit version stays; before, the shorthand is stripped of its prefix alone.
+     */
+    @Test
+    void takesAWorkspaceShorthandPeerAsAnyVersionFrom11270() {
+        for (String shorthand : new String[]{"workspace:^", "workspace:~", "workspace:", "workspace:*"}) {
+            assertThat(ReadPackageHook.getPeerVersionRange(shorthand, release("11.27.0"))).isEqualTo("*");
+        }
+        assertThat(ReadPackageHook.getPeerVersionRange("workspace:1.2.3", release("11.27.0"))).isEqualTo("1.2.3");
+        assertThat(ReadPackageHook.getPeerVersionRange("workspace:^", release("11.26.0"))).isEqualTo("^");
+        assertThat(ReadPackageHook.getPeerVersionRange("workspace:", release("11.26.0"))).isEmpty();
+    }
+
     // a lock of foo from github:u/foo at a commit, locked as pnpm 11 locks it
     private static final String GIT_HOSTED_LOCK =
       "lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\n" +
@@ -3231,5 +3503,176 @@ class PnpmReleaseTest {
     void dropsOnlyTheRuntimesTheEnginesFieldNamesFrom11151() {
         assertThat(json(ignoringRuntimes("11.15.1"))).isEqualTo("{'bun':'runtime:1.2.0','foo':'1.0.0'}");
         assertThat(json(ignoringRuntimes("11.15.0"))).isEqualTo("{'foo':'1.0.0'}");
+    }
+
+    // a Node.js mirror serving the documents whose URLs end with the given keys, and no registry
+    private static RegistryMetadata nodeMirror(String... urlSuffixesAndDocuments) {
+        return new RegistryMetadata() {
+            @Override
+            public @Nullable String packument(String registry, String name, boolean fullMetadata) {
+                return null;
+            }
+
+            @Override
+            public @Nullable String attestations(String registry, String name, String version) {
+                return null;
+            }
+
+            @Override
+            public @Nullable String document(String url) {
+                for (int i = 0; i < urlSuffixesAndDocuments.length; i += 2) {
+                    if (url.endsWith(urlSuffixesAndDocuments[i])) {
+                        return urlSuffixesAndDocuments[i + 1];
+                    }
+                }
+                return null;
+            }
+        };
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> nodeVariants(RegistryMetadata mirror, String version, String release) {
+        ResolveDependencies.WantedDependency node = new ResolveDependencies.WantedDependency("node",
+          "runtime:rc/" + version, false, false);
+        NpmResolver.ResolveResult resolved = NodeRuntimeResolver.resolveNodeRuntime(mirror, node, null, null,
+          Collections.singletonMap("rc", "https://mirror.test/rc/"), "linux", release(release));
+        assertThat(resolved).isNotNull();
+        return (List<Object>) resolved.resolution.get("variants");
+    }
+
+    /**
+     * engine/runtime/node-resolver src/index.ts and normalizeArch.ts (11.28.0, pnpm/pnpm#15386): a win32 x64 asset
+     * of a Node.js below 20 also targets win32 arm64, a darwin x64 one below 16 darwin arm64, and a win32 arm64 asset
+     * below 20 is fetched as the x64 one; before, each asset targets its own platform and cpu alone.
+     */
+    @Test
+    void targetsArm64WithAnOlderX64NodeAssetFrom11280() {
+        RegistryMetadata node18 = nodeMirror("/rc/index.json", "[{\"version\":\"v18.20.0\",\"lts\":false}]",
+          "/rc/v18.20.0/SHASUMS256.txt", "c3  node-v18.20.0-win-x64.zip\nd4  node-v18.20.0-win-arm64.zip\n");
+        assertThat(json(nodeVariants(node18, "18.20.0", "11.28.0"))).isEqualTo(
+          "[{'targets':[{'os':'win32','cpu':'x64'},{'os':'win32','cpu':'arm64'}],'resolution':{'type':'binary'," +
+          "'archive':'zip','bin':{'node':'node.exe'},'integrity':'sha256-ww==','url':" +
+          "'https://mirror.test/rc/v18.20.0/node-v18.20.0-win-x64.zip','prefix':'node-v18.20.0-win-x64'}}," +
+          "{'targets':[{'os':'win32','cpu':'arm64'}],'resolution':{'type':'binary','archive':'zip'," +
+          "'bin':{'node':'node.exe'},'integrity':'sha256-1A==','url':" +
+          "'https://mirror.test/rc/v18.20.0/node-v18.20.0-win-x64.zip','prefix':'node-v18.20.0-win-x64'}}]");
+        assertThat(json(nodeVariants(node18, "18.20.0", "11.27.1"))).isEqualTo(
+          "[{'targets':[{'os':'win32','cpu':'x64'}],'resolution':{'type':'binary','archive':'zip'," +
+          "'bin':{'node':'node.exe'},'integrity':'sha256-ww==','url':" +
+          "'https://mirror.test/rc/v18.20.0/node-v18.20.0-win-x64.zip','prefix':'node-v18.20.0-win-x64'}}," +
+          "{'targets':[{'os':'win32','cpu':'arm64'}],'resolution':{'type':'binary','archive':'zip'," +
+          "'bin':{'node':'node.exe'},'integrity':'sha256-1A==','url':" +
+          "'https://mirror.test/rc/v18.20.0/node-v18.20.0-win-arm64.zip','prefix':'node-v18.20.0-win-arm64'}}]");
+
+        RegistryMetadata node14 = nodeMirror("/rc/index.json", "[{\"version\":\"v14.21.3\",\"lts\":false}]",
+          "/rc/v14.21.3/SHASUMS256.txt", "c3  node-v14.21.3-darwin-x64.tar.gz\n");
+        assertThat(json(nodeVariants(node14, "14.21.3", "11.28.0"))).startsWith(
+          "[{'targets':[{'os':'darwin','cpu':'x64'},{'os':'darwin','cpu':'arm64'}],");
+        assertThat(json(nodeVariants(node14, "14.21.3", "11.27.1"))).startsWith(
+          "[{'targets':[{'os':'darwin','cpu':'x64'}],");
+
+        RegistryMetadata node22 = nodeMirror("/rc/index.json", "[{\"version\":\"v22.11.0\",\"lts\":false}]",
+          "/rc/v22.11.0/SHASUMS256.txt", "c3  node-v22.11.0-win-x64.zip\n");
+        assertThat(json(nodeVariants(node22, "22.11.0", "11.28.0"))).startsWith(
+          "[{'targets':[{'os':'win32','cpu':'x64'}],");
+    }
+
+    /**
+     * engine/runtime/node-resolver src/index.ts (11.27.1, pnpm/pnpm#14854): only a 404 from unofficial-builds leaves
+     * a release's musl assets out, which status the inputs do not hold; before, any failure leaves them out.
+     */
+    @Test
+    void leavesOutMuslAssetsOnlyOnA404From11271() {
+        RegistryMetadata noMusl = nodeMirror("/release/index.json", "[{\"version\":\"v22.0.0\",\"lts\":false}]",
+          "//nodejs.org/download/release/v22.0.0/SHASUMS256.txt", "aa  node-v22.0.0-linux-x64.tar.gz\n");
+        RegistryMetadata musl = nodeMirror("/release/index.json", "[{\"version\":\"v22.0.0\",\"lts\":false}]",
+          "unofficial-builds.nodejs.org/download/release/v22.0.0/SHASUMS256.txt",
+          "bb  node-v22.0.0-linux-x64-musl.tar.gz\n",
+          "//nodejs.org/download/release/v22.0.0/SHASUMS256.txt", "aa  node-v22.0.0-linux-x64.tar.gz\n");
+        ResolveDependencies.WantedDependency node = new ResolveDependencies.WantedDependency("node",
+          "runtime:22.0.0", false, false);
+
+        assertThatThrownBy(() -> NodeRuntimeResolver.resolveNodeRuntime(noMusl, node, null, null, null, "linux",
+          release("11.27.1")))
+          .isInstanceOf(CannotKnow.class)
+          .hasMessageContaining("unofficial-builds.nodejs.org/download/release/v22.0.0/SHASUMS256.txt");
+        NpmResolver.ResolveResult without = NodeRuntimeResolver.resolveNodeRuntime(noMusl, node, null, null, null,
+          "linux", release("11.27.0"));
+        assertThat(without).isNotNull();
+        assertThat((List<?>) without.resolution.get("variants")).hasSize(1);
+        NpmResolver.ResolveResult with = NodeRuntimeResolver.resolveNodeRuntime(musl, node, null, null, null,
+          "linux", release("11.27.1"));
+        assertThat(with).isNotNull();
+        assertThat((List<?>) with.resolution.get("variants")).hasSize(2);
+    }
+
+    /**
+     * lockfile/utils refIsLocalTarball.ts (11.28.0, pnpm/pnpm#15313): a {@code file:} ref names a local tarball by a
+     * {@code .tar.bz2}, {@code .tbz2} or {@code .tbz} too, in any case; before, by a lower-case {@code .tgz},
+     * {@code .tar.gz} or {@code .tar} alone.
+     */
+    @Test
+    void readsABzip2TarballAsALocalTarballFrom11280() {
+        for (String ref : Arrays.asList("file:pkg.tbz", "file:pkg.tbz2", "file:pkg.tar.bz2", "file:pkg.TGZ")) {
+            assertThat(Verification.refIsLocalTarball(ref, false, release("11.28.0"))).as(ref).isTrue();
+            assertThat(Verification.refIsLocalTarball(ref, false, release("11.27.1"))).as(ref).isFalse();
+        }
+        assertThat(Verification.refIsLocalTarball("file:pkg.tgz", false, release("11.27.1"))).isTrue();
+        assertThat(PackageRequester.isTarballFilename("file:pkg.tbz", false, release("11.28.0"))).isTrue();
+        assertThat(PackageRequester.isTarballFilename("file:pkg.tbz", false, release("11.27.1"))).isFalse();
+    }
+
+    // the lock-only install of a root depending on foo, which depends on a file: path inside itself
+    private static String installAFileDependencyInsideItsPackage(String release) {
+        return new PnpmLockRegenerator(PnpmLockRegenerator.Inputs.builder()
+          .manifest("", "{\"name\":\"root\",\"version\":\"1.0.0\",\"dependencies\":{\"foo\":\"1.0.0\"}}")
+          .file("pnpm-workspace.yaml", "minimumReleaseAge: 0\n")
+          .env(Collections.emptyMap())
+          .now(NOW)
+          .release(release(release))
+          .build(), registry(new String[]{"foo", "\"@types/css-tree\":\"file:./typings/css-tree\"", ""}))
+          .writeLock();
+    }
+
+    /**
+     * installing/package-requester packageRequester.ts linkFileDepsInsidePackage (11.28.1, pnpm/pnpm#16296): a
+     * package's relative {@code file:} dependency inside it is a {@code link:<root>/} edge, which the port refuses;
+     * before, it is resolved from the importer's directory, which holds no such directory.
+     */
+    @Test
+    void linksAFileDependencyInsideItsPackageFrom11281() {
+        assertThat(PackageRequester.fileSpecToPackageRootLink("file:./typings/css-tree"))
+          .isEqualTo("link:<root>/typings/css-tree");
+        assertThat(PackageRequester.fileSpecToPackageRootLink("file:typings/css-tree/")).isEqualTo(
+          "link:<root>/typings/css-tree");
+        for (String outside : Arrays.asList("file:..", "file:.", "file:../x", "file:/x", "file:~/x", "file:x.tgz",
+          "file:c:x", "file:", "link:./x")) {
+            assertThat(PackageRequester.fileSpecToPackageRootLink(outside)).as(outside).isNull();
+        }
+        assertThatThrownBy(() -> installAFileDependencyInsideItsPackage("11.28.1"))
+          .isInstanceOf(CannotKnow.class)
+          .hasMessageContaining("link:<root>/");
+        assertThatThrownBy(() -> installAFileDependencyInsideItsPackage("11.28.0"))
+          .isInstanceOf(CannotKnow.class)
+          .hasMessageContaining("typings/css-tree");
+    }
+
+    /**
+     * lockfile/fs checkPatchedDepPaths.ts (11.28.3, pnpm/pnpm#16419): a peer segment without peers of its own, which
+     * a cycle collapses to {@code foo@1.0.0}, is no patched path to judge; from 11.28.1, where the check came in, it
+     * is judged, and found stale for its missing hash.
+     */
+    @Test
+    void judgesOnlyAPeerWithItsOwnPeersAsPatchedFrom11283() {
+        String lock = "lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n" +
+                      "  excludeLinksFromLockfile: false\n\npatchedDependencies:\n  foo@1.0.0: abc\n\n" +
+                      "importers:\n\n  .:\n    dependencies:\n      bar:\n        specifier: 1.0.0\n" +
+                      "        version: 1.0.0(foo@1.0.0)\n\npackages:\n\n  bar@1.0.0:\n" +
+                      "    resolution: {integrity: sha512-x}\n\n  foo@1.0.0:\n    resolution: {integrity: sha512-y}\n\n" +
+                      "snapshots:\n\n  bar@1.0.0(foo@1.0.0): {}\n\n  foo@1.0.0(patch_hash=abc): {}\n";
+        assertThat(CheckPatchedDepPaths.checkPatchedDepPaths(LockfileReader.read(lock, release("11.28.3"))
+          .getLockfile(), release("11.28.3"))).isEqualTo(CheckPatchedDepPaths.UP_TO_DATE);
+        assertThat(CheckPatchedDepPaths.checkPatchedDepPaths(LockfileReader.read(lock, release("11.28.1"))
+          .getLockfile(), release("11.28.1"))).isEqualTo(CheckPatchedDepPaths.STALE);
     }
 }

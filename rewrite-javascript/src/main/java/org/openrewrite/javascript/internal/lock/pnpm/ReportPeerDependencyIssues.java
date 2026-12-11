@@ -160,9 +160,9 @@ final class ReportPeerDependencyIssues {
             return peerDependencyIssuesByProjects;
         }
         Predicate<String> ignoreMissingMatcher = Matcher.createMatcher(new ArrayList<>(new LinkedHashSet<>(
-                rules.getIgnoreMissing() == null ? Collections.emptyList() : rules.getIgnoreMissing())));
+                rules.getIgnoreMissing() == null ? Collections.emptyList() : rules.getIgnoreMissing())), release);
         Predicate<String> allowAnyMatcher = Matcher.createMatcher(new ArrayList<>(new LinkedHashSet<>(
-                rules.getAllowAny() == null ? Collections.emptyList() : rules.getAllowAny())));
+                rules.getAllowAny() == null ? Collections.emptyList() : rules.getAllowAny())), release);
         Map<String, List<String>> allowedVersionsMatchAll = new LinkedHashMap<>();
         Map<String, Map<String, List<AllowedVersionsByParent>>> allowedVersionsByParentPkgName = new LinkedHashMap<>();
         parseAllowedVersions(rules.getAllowedVersions() == null ? Collections.emptyMap() :

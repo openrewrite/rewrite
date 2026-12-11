@@ -48,6 +48,7 @@ import static org.openrewrite.java.Assertions.withSourceTypesOnClasspath;
 import static org.openrewrite.properties.Assertions.properties;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 import static org.openrewrite.test.SourceSpecs.text;
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 import static org.openrewrite.yaml.Assertions.yaml;
 
@@ -5015,6 +5016,53 @@ class ChangeTypeTest implements RewriteTest {
                   }
               }
               """
+          )
+        );
+    }
+
+    @Test
+    void changeTypeInJsp() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("com.acme.model.Owner", "com.acme.domain.PetOwner", null)),
+          jsp(
+            """
+              <%@ page import="com.acme.model.Owner, com.acme.model.OwnerRepository, com.acme.model.*" %>
+              <html>
+              <jsp:useBean id="owner" class="com.acme.model.Owner" scope="request"/>
+              </html>
+              """,
+            """
+              <%@ page import="com.acme.domain.PetOwner, com.acme.model.OwnerRepository, com.acme.model.*" %>
+              <html>
+              <jsp:useBean id="owner" class="com.acme.domain.PetOwner" scope="request"/>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void changeTypeInTagFile() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("com.acme.model.Owner", "com.acme.domain.PetOwner", null)),
+          xml(
+            """
+              <jsp:root xmlns:jsp="http://java.sun.com/JSP/Page" version="2.0">
+                <jsp:directive.tag body-content="empty" import="com.acme.model.Owner"/>
+                <jsp:directive.attribute name="owner" required="true" type="com.acme.model.Owner"/>
+                <jsp:directive.variable name-given="current" variable-class="com.acme.model.Owner"/>
+                <span>${owner.lastName}</span>
+              </jsp:root>
+              """,
+            """
+              <jsp:root xmlns:jsp="http://java.sun.com/JSP/Page" version="2.0">
+                <jsp:directive.tag body-content="empty" import="com.acme.domain.PetOwner"/>
+                <jsp:directive.attribute name="owner" required="true" type="com.acme.domain.PetOwner"/>
+                <jsp:directive.variable name-given="current" variable-class="com.acme.domain.PetOwner"/>
+                <span>${owner.lastName}</span>
+              </jsp:root>
+              """,
+            spec -> spec.path("WEB-INF/tags/owner.tagx")
           )
         );
     }
