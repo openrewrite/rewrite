@@ -15,6 +15,7 @@
  */
 package org.openrewrite.maven;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
@@ -54,6 +55,37 @@ public class ChangeExclusion extends Recipe {
     @Nullable
     String newArtifactId;
 
+    @Option(displayName = "Dependency groupId",
+            description = "Only change exclusions declared on dependencies with this groupId. Supports glob expressions. " +
+                          "Defaults to exclusions on any dependency.",
+            example = "com.fasterxml.jackson.core",
+            required = false)
+    @Nullable
+    String dependencyGroupId;
+
+    @Option(displayName = "Dependency artifactId",
+            description = "Only change exclusions declared on dependencies with this artifactId. Supports glob expressions. " +
+                          "Defaults to exclusions on any dependency.",
+            example = "jackson-databind",
+            required = false)
+    @Nullable
+    String dependencyArtifactId;
+
+    public ChangeExclusion(String oldGroupId, String oldArtifactId, @Nullable String newGroupId, @Nullable String newArtifactId) {
+        this(oldGroupId, oldArtifactId, newGroupId, newArtifactId, null, null);
+    }
+
+    @JsonCreator
+    public ChangeExclusion(String oldGroupId, String oldArtifactId, @Nullable String newGroupId, @Nullable String newArtifactId,
+                           @Nullable String dependencyGroupId, @Nullable String dependencyArtifactId) {
+        this.oldGroupId = oldGroupId;
+        this.oldArtifactId = oldArtifactId;
+        this.newGroupId = newGroupId;
+        this.newArtifactId = newArtifactId;
+        this.dependencyGroupId = dependencyGroupId;
+        this.dependencyArtifactId = dependencyArtifactId;
+    }
+
     @Override
     public String getDisplayName() {
         return "Change Maven dependency exclusion";
@@ -92,7 +124,7 @@ public class ChangeExclusion extends Recipe {
             @Override
             public Xml visitTag(Xml.Tag tag, ExecutionContext ctx) {
                 Xml.Tag t = (Xml.Tag) super.visitTag(tag, ctx);
-                if ("exclusion".equals(t.getName())) {
+                if ("exclusion".equals(t.getName()) && isOnMatchingDependency()) {
                     if (matchesGlob(t.getChildValue("groupId").orElse(null), oldGroupId) &&
                         matchesGlob(t.getChildValue("artifactId").orElse(null), oldArtifactId)) {
                         if (newGroupId != null) {
@@ -107,6 +139,20 @@ public class ChangeExclusion extends Recipe {
                     maybeUpdateModel();
                 }
                 return t;
+            }
+
+            private boolean isOnMatchingDependency() {
+                if (dependencyGroupId == null && dependencyArtifactId == null) {
+                    return true;
+                }
+                Cursor exclusions = getCursor().getParentTreeCursor();
+                Object dependency = exclusions.getParentTreeCursor().getValue();
+                if (!(dependency instanceof Xml.Tag)) {
+                    return false;
+                }
+                Xml.Tag tag = (Xml.Tag) dependency;
+                return (dependencyGroupId == null || matchesGlob(tag.getChildValue("groupId").orElse(null), dependencyGroupId)) &&
+                       (dependencyArtifactId == null || matchesGlob(tag.getChildValue("artifactId").orElse(null), dependencyArtifactId));
             }
         };
     }

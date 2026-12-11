@@ -379,4 +379,87 @@ class ChangeExclusionTest implements RewriteTest {
           )
         );
     }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10458")
+    @Test
+    void changeExclusionOnlyOnMatchingDependency() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeExclusion(
+            "commons-logging",
+            "commons-logging",
+            "org.slf4j",
+            "jcl-over-slf4j",
+            "com.fasterxml.jackson.core",
+            "jackson-databind"
+          )),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1.0.0</version>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>com.fasterxml.jackson.core</groupId>
+                              <artifactId>jackson-databind</artifactId>
+                              <version>2.13.0</version>
+                              <exclusions>
+                                  <exclusion>
+                                      <groupId>commons-logging</groupId>
+                                      <artifactId>commons-logging</artifactId>
+                                  </exclusion>
+                              </exclusions>
+                          </dependency>
+                          <dependency>
+                              <groupId>com.fasterxml.jackson.core</groupId>
+                              <artifactId>jackson-core</artifactId>
+                              <version>2.13.0</version>
+                              <exclusions>
+                                  <exclusion>
+                                      <groupId>commons-logging</groupId>
+                                      <artifactId>commons-logging</artifactId>
+                                  </exclusion>
+                              </exclusions>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1.0.0</version>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>com.fasterxml.jackson.core</groupId>
+                              <artifactId>jackson-databind</artifactId>
+                              <version>2.13.0</version>
+                              <exclusions>
+                                  <exclusion>
+                                      <groupId>org.slf4j</groupId>
+                                      <artifactId>jcl-over-slf4j</artifactId>
+                                  </exclusion>
+                              </exclusions>
+                          </dependency>
+                          <dependency>
+                              <groupId>com.fasterxml.jackson.core</groupId>
+                              <artifactId>jackson-core</artifactId>
+                              <version>2.13.0</version>
+                              <exclusions>
+                                  <exclusion>
+                                      <groupId>commons-logging</groupId>
+                                      <artifactId>commons-logging</artifactId>
+                                  </exclusion>
+                              </exclusions>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+              </project>
+              """
+          )
+        );
+    }
 }
