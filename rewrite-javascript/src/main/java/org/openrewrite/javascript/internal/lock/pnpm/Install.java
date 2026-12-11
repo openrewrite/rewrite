@@ -67,6 +67,12 @@ final class Install {
         List<Verification.Project> projects;
 
         boolean lockfileHadConflicts;
+
+        /**
+         * {@code patchedDepPathsStatus} (11.28.1, {@link PnpmRelease#checksThePatchHashesOfTheLock}): whether the
+         * lock's {@code (patch_hash=...)} paths agree with its {@code patchedDependencies}.
+         */
+        String patchedDepPathsStatus;
     }
 
     /**
@@ -194,7 +200,8 @@ final class Install {
      */
     Result unchanged(InstallOptions opts) {
         return new Result(lockFile.text(), null, new PnpmContext(new LockfileObject(), lockDir,
-                Collections.emptyList(), false), new StrictInstallOptions(opts, Collections.emptyList(), null),
+                Collections.emptyList(), false, CheckPatchedDepPaths.UP_TO_DATE), new StrictInstallOptions(opts,
+                Collections.emptyList(), null),
                 Collections.emptyList(), Collections.emptyMap());
     }
 
@@ -258,7 +265,11 @@ final class Install {
             throw new JsError(JsError.ERROR,
                     "No package.json found in \"" + (missingManifest.isEmpty() ? "." : missingManifest) + "\"");
         }
-        PnpmContext ctx = new PnpmContext(wantedLockfile, lockDir, projects, read.isHadConflicts());
+        String patchedDepPathsStatus = !release.checksThePatchHashesOfTheLock() ? CheckPatchedDepPaths.UP_TO_DATE :
+                read.isHadConflicts() ? CheckPatchedDepPaths.INDETERMINATE :
+                        CheckPatchedDepPaths.checkPatchedDepPaths(wantedLockfile, release);
+        PnpmContext ctx = new PnpmContext(wantedLockfile, lockDir, projects, read.isHadConflicts(),
+                patchedDepPathsStatus);
 
         Object packageExtensions = options.get("packageExtensions");
         String packageExtensionsChecksum = release.hashesWithSha256() ?
@@ -308,7 +319,9 @@ final class Install {
         // from 11.4.0 updateChecksums resolves in full (PnpmRelease#resolvesInFullToUpdateChecksums)
         boolean updateChecksums = options.isTrue("updateChecksums") &&
                                   options.getRelease().resolvesInFullToUpdateChecksums();
-        boolean needsFullResolution = outdatedLockfileSettings || updateChecksums || !upToDateLockfileMajorVersion;
+        boolean needsFullResolution = outdatedLockfileSettings ||
+                                      !CheckPatchedDepPaths.UP_TO_DATE.equals(ctx.getPatchedDepPathsStatus()) ||
+                                      updateChecksums || !upToDateLockfileMajorVersion;
         if (release.writesTheLockfileSettings()) {
             wantedLockfile.set("settings", options.getLockfileSettings());
         }
@@ -328,6 +341,8 @@ final class Install {
                 wantedLockfile.set("onlyBuiltDependencies", undefinedIfNull(options.get("onlyBuiltDependencies")));
             }
             return new Result(null, outdatedLockfileSettings ? outdatedLockfileSettingName :
+                    !CheckPatchedDepPaths.UP_TO_DATE.equals(ctx.getPatchedDepPathsStatus()) ?
+                            "patch hashes " + ctx.getPatchedDepPathsStatus() :
                     updateChecksums ? "updateChecksums" :
                             "lockfileVersion " + Js.string(wantedLockfile.getLockfileVersion()), ctx, opts,
                     workspaceProjects, patchHashes(patchedDependencies), staleOverrideTargets);
@@ -460,6 +475,7 @@ final class Install {
                                            !options.isTrue("updateChecksums") &&
                                            !options.isTrue("force") &&
                                            !ctx.isLockfileHadConflicts() &&
+                                           CheckPatchedDepPaths.UP_TO_DATE.equals(ctx.getPatchedDepPathsStatus()) &&
                                            LockfileObject.lockfileVersion(options.getRelease())
                                                    .equals(target.getLockfileVersion()) &&
                                            !LockfileWriter.isEmptyLockfile(target) &&
@@ -530,6 +546,7 @@ final class Install {
                 !options.isTrue("updateChecksums") &&
                 !options.isTrue("force") &&
                 !ctx.isLockfileHadConflicts() &&
+                CheckPatchedDepPaths.UP_TO_DATE.equals(ctx.getPatchedDepPathsStatus()) &&
                 LockfileObject.lockfileVersion(release).equals(wantedLockfile.getLockfileVersion()) &&
                 !LockfileWriter.isEmptyLockfile(wantedLockfile) &&
                 (!installOptions.isPruneLockfileImporters() ||

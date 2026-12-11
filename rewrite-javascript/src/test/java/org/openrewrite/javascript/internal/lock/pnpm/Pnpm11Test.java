@@ -17,6 +17,7 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Kind;
 import org.openrewrite.javascript.internal.LockFileRegeneration.Result;
@@ -1066,5 +1067,116 @@ class Pnpm11Test {
     @ValueSource(strings = {"11.27.1", "11.28.0"})
     void aBzip2NamedDirectoryIsATarballFrom11280(String version) {
         PnpmRecording.assertRecorded("pnpm11/bzip2-named-directory", version);
+    }
+
+    /**
+     * A root project named {@code @angular/build}, which pnpm's compatibility entries extend with {@code tslib}: from
+     * 11.28.1 the database extends no project's manifest (pnpm/pnpm#13670); before, the root depends on tslib.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void theCompatibilityDatabaseExtendsNoProjectFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/compat-database-project-manifest", version);
+    }
+
+    /**
+     * {@code x > m1 > m2 > shared@^1.0.0} locked at 1.0.0 beside {@code z}'s {@code shared@1.2.0}, then a new {@code w}
+     * whose {@code shared@1.2.0} is a new edge: from 11.28.1 only an importer's update marks {@code shared} updated, so
+     * {@code m2} keeps 1.0.0 (pnpm/pnpm#11461); before, {@code m2}'s edge is resolved again and moves to 1.2.0.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void aNewTransitiveEdgeKeepsTheLockedPinsOfItsAliasFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/transitive-update-keeps-locked-pins", version);
+    }
+
+    /**
+     * resolutionMode time-based under minimumReleaseAge, {@code a}'s {@code b@^1.0.0} with no version under the
+     * time-based cutoff, 1.0.0 immature and 1.1.0 mature: from 11.28.1 the lowest mature one, 1.1.0
+     * (pnpm/pnpm#16304); before, the lowest of any age, 1.0.0, and pnpm fails with
+     * {@code ERR_PNPM_NO_MATURE_MATCHING_VERSION}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void timeBasedFallsBackToTheReleaseAgeCutoffFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/time-based-release-age-fallback", version);
+    }
+
+    /**
+     * The same, {@code b}'s only version 1.1.0 mature but after the time-based cutoff: from 11.28.1 its violation is
+     * checked against minimumReleaseAge's cutoff, which it passes (pnpm/pnpm#16207); before, the time-based cutoff's
+     * violation fails with {@code ERR_PNPM_NO_MATURE_MATCHING_VERSION}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void aTimeBasedPickIsCheckedAgainstTheReleaseAgeCutoffFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/time-based-release-age-recheck", version);
+    }
+
+    /**
+     * {@code a}'s {@code consumer} with an optional peer {@code opt}, which {@code b} has at 1.0.0, whose own peer
+     * {@code react@^17.0.0} {@code a} gives at 18.0.0: from 11.28.1 {@code a} hoists no {@code opt}
+     * (pnpm/pnpm#15573); before, it hoists 1.0.0 over react 18.0.0.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void anOptionalPeerProviderWhoseOwnPeersTheImporterRejectsIsNotHoistedFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/optional-peer-provider-own-peers", version);
+    }
+
+    /**
+     * The root's {@code typescript@2.0.0} and {@code parser}, and {@code shadow}'s own {@code typescript@1.0.0} and
+     * {@code parser}, whose {@code wrapper > plugin} peers on both: from 11.28.1 the grandchild {@code plugin} closes
+     * the peer diamond, so {@code shadow}'s own parser binds typescript 1.0.0 (pnpm/pnpm#15674); before, only a
+     * direct child does, and plugin gets the root's parser over typescript 2.0.0. With and without dedupePeers.
+     */
+    @ParameterizedTest
+    @CsvSource({"peer-diamond-deeper-descendant, 11.28.0", "peer-diamond-deeper-descendant, 11.28.1",
+      "peer-diamond-deeper-descendant-dedupe-peers, 11.28.0", "peer-diamond-deeper-descendant-dedupe-peers, 11.28.1"})
+    void aDeeperDescendantClosesThePeerDiamondFrom11281(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * engineStrict and nodeVersion 22.0.0 over a patched {@code foo@1.0.0} whose engines want {@code node >=99}: from
+     * 11.28.1 its engines are checked once patched, which a lock-only install never does (pnpm/pnpm#15675); before,
+     * pnpm fails with {@code ERR_PNPM_UNSUPPORTED_ENGINE}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void aPatchedPackagesEnginesAreCheckedOncePatchedFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/patched-package-engines", version);
+    }
+
+    /**
+     * {@code a}'s {@code b: workspace:../b} under injectWorkspacePackages: from 11.28.1 an injected {@code file:b}
+     * (pnpm/pnpm#15655); before, {@code link:../b}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void aWorkspacePathIsInjectedFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/injected-workspace-path", version);
+    }
+
+    /**
+     * A lock whose {@code foo@1.0.0} snapshot key carries a patch hash other than its {@code patchedDependencies}
+     * one: from 11.28.1 the lock disagrees with itself and is resolved in full (pnpm/pnpm#15336); before, it is up to
+     * date and written back as it is.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void aStalePatchHashIsResolvedAgainFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/stale-patch-hash", version);
+    }
+
+    /**
+     * The root's {@code foo} moved from 1.0.0 to {@code ^1.1.0}, which the lock holds patched for {@code bar}: from
+     * 11.28.1 the importer fast path takes no patched version, and the root gets {@code 1.1.0(patch_hash=...)}
+     * (pnpm/pnpm#15336); before, the fast path writes a bare {@code 1.1.0}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.0", "11.28.1"})
+    void theFastPathTakesNoPatchedVersionFrom11281(String version) {
+        PnpmRecording.assertRecorded("pnpm11/fast-path-patched-version", version);
     }
 }

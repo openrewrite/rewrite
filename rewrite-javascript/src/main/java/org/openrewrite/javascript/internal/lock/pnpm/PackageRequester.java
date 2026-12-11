@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.internal.lock.Host;
 import org.openrewrite.javascript.internal.lock.JsError;
+import org.openrewrite.javascript.internal.lock.PosixPath;
 import org.openrewrite.javascript.internal.lock.RootRelativePath;
 import org.openrewrite.javascript.internal.lock.WhatwgUrl;
 import org.openrewrite.javascript.semver.NodeSemver;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -98,6 +100,7 @@ final class PackageRequester {
         @Nullable String currentPkgPublishedAt;
         @Nullable String defaultTag;
         @Nullable Instant publishedBy;
+        @Nullable Instant fallbackPublishedBy;
         @Nullable Function<String, @Nullable Object> publishedByExclude;
         boolean pickLowestVersion;
         @Nullable String lockfileDir;
@@ -117,6 +120,11 @@ final class PackageRequester {
          * The Node.js version the package's engines are checked against (11.28.0), the store's where null.
          */
         @Nullable String nodeVersion;
+
+        /**
+         * {@code deferEnginesCheck} (11.28.1): a manifest whose engines are checked after a patch applies to it.
+         */
+        @Nullable Predicate<Map<String, @Nullable Object>> deferEnginesCheck;
     }
 
     /**
@@ -246,8 +254,12 @@ final class PackageRequester {
                 unknown = e;
             }
         }
-        Boolean isInstallable = manifest == null ? null : packageIsInstallable(id, manifest,
-                wantedDependency.isOptional(), options.nodeVersion != null ? options.nodeVersion : nodeVersion);
+        if (manifest != null && npmResolver.getRelease().linksAFileDependencyInsideItsPackage()) {
+            refuseAFileDependencyInsideThePackage(id, manifest);
+        }
+        Boolean isInstallable = manifest == null ? null : packageIsInstallable(id,
+                manifestForEngineCheck(manifest, options), wantedDependency.isOptional(),
+                options.nodeVersion != null ? options.nodeVersion : nodeVersion);
         PackageResponse response = new PackageResponse(resolveResult, false, isInstallable, manifest, updated);
         response.unknownManifest = unknown;
         if (npmResolver.getRelease().writesRequiresBuild()) {
@@ -578,7 +590,12 @@ final class PackageRequester {
         } else if (bareSpecifier.startsWith("link:")) {
             protocol = "link:";
         } else {
-            protocol = "directory".equals(type) && !Boolean.TRUE.equals(wd.getInjected()) ? "link:" : "file:";
+            // from 11.28.1 a workspace: path is injected under injectWorkspacePackages
+            // (PnpmRelease#injectsAWorkspacePathUnderInjectWorkspacePackages)
+            boolean isInjected = Boolean.TRUE.equals(wd.getInjected()) ||
+                                 bareSpecifier.startsWith("workspace:") && options.injectWorkspacePackages &&
+                                 npmResolver.getRelease().injectsAWorkspacePathUnderInjectWorkspacePackages();
+            protocol = "directory".equals(type) && !isInjected ? "link:" : "file:";
         }
         if (spec.startsWith("~/") || spec.startsWith("/") || spec.matches("^[A-Za-z]:.*")) {
             throw new CannotKnow("the directory " + bareSpecifier + " names (a path outside the project)");
@@ -637,6 +654,60 @@ final class PackageRequester {
         String text = files.get(path);
         return text == null ? null : Manifests.normalizedForTheWriter(Manifests.readProjectManifest(text, path,
                 npmResolver.getRelease()), npmResolver.getRelease());
+    }
+
+    // linkFileDepsInsidePackage (11.28.1): a package's relative file: dependency inside it, a link:<root>/... edge
+    // the port does not make
+    @SuppressWarnings("unchecked")
+    private static void refuseAFileDependencyInsideThePackage(String id, Map<String, @Nullable Object> manifest) {
+        for (String depsField : new String[]{"dependencies", "optionalDependencies"}) {
+            Object deps = manifest.get(depsField);
+            if (!(deps instanceof Map)) {
+                continue;
+            }
+            for (String alias : Js.keys((Map<String, @Nullable Object>) deps)) {
+                Object bareSpecifier = ((Map<String, @Nullable Object>) deps).get(alias);
+                if (bareSpecifier instanceof String && fileSpecToPackageRootLink((String) bareSpecifier) != null) {
+                    throw new CannotKnow("the link:<root>/ edge pnpm records for " + alias + "@" + bareSpecifier +
+                                         " of " + id + ", a directory inside that package");
+                }
+            }
+        }
+    }
+
+    // fileSpecToPackageRootLink (11.28.1): link:<root>/<path> for a relative file: path inside the package
+    static @Nullable String fileSpecToPackageRootLink(String bareSpecifier) {
+        if (!bareSpecifier.startsWith("file:")) {
+            return null;
+        }
+        String target = bareSpecifier.substring("file:".length()).replace('\\', '/');
+        if (target.isEmpty() || target.startsWith("/") || target.startsWith("~") ||
+            target.matches("(?i)^[a-z]:.*") || TARBALL_FILENAME.matcher(target).find() ||
+            BZIP2_TARBALL_FILENAME.matcher(target).find()) {
+            return null;
+        }
+        String normalized = PosixPath.normalize(target).replaceFirst("/$", "");
+        if (".".equals(normalized) || "..".equals(normalized) || normalized.startsWith("../")) {
+            return null;
+        }
+        for (String segment : normalized.split("/", -1)) {
+            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment) || segment.contains("\\") ||
+                segment.contains(":")) {
+                return null;
+            }
+        }
+        return "link:<root>/" + normalized;
+    }
+
+    // manifestForEngineCheck (11.28.1): under engineStrict, a manifest without engines where the check is deferred
+    private Map<String, @Nullable Object> manifestForEngineCheck(Map<String, @Nullable Object> manifest,
+                                                              RequestPackageOptions options) {
+        if (!engineStrict || options.deferEnginesCheck == null || !options.deferEnginesCheck.test(manifest)) {
+            return manifest;
+        }
+        Map<String, @Nullable Object> withoutEngines = new LinkedHashMap<>(manifest);
+        withoutEngines.put("engines", Js.UNDEFINED);
+        return withoutEngines;
     }
 
     private @Nullable Boolean packageIsInstallable(String pkgId, Map<String, @Nullable Object> manifest,

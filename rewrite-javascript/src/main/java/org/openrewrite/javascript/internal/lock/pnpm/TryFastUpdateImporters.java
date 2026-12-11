@@ -469,6 +469,12 @@ final class TryFastUpdateImporters {
                 if (version != null && NodeSemver.valid(version, NodeSemver.Options.DEFAULT) != null &&
                     release.underSemver(semver -> NodeSemver.satisfies(version, specifier,
                             NodeSemver.Options.DEFAULT.release(semver)))) {
+                    // from 11.28.1 a patched version, whose reference must carry its hash, is no plain pick
+                    // (PnpmRelease#checksThePatchHashesOfTheLock)
+                    if (DepPath.parse(entry.getKey(), release).getPatchHash() != null &&
+                        release.checksThePatchHashesOfTheLock()) {
+                        return null;
+                    }
                     versions.add(version);
                 }
             }

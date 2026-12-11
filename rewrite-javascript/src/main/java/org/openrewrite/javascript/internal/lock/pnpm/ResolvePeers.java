@@ -1359,6 +1359,9 @@ final class ResolvePeers {
         if (conflictingPeers.isEmpty()) {
             return false;
         }
+        if (ctx.release.findsAPeerDiamondClosedByAnyInheritingDescendant()) {
+            return aDescendantClosesThePeerDiamond(ctx, parentPkg.getName(), conflictingPeers, children);
+        }
         for (NodeId childNodeId : children.values()) {
             DependenciesTreeNode child = ctx.dependenciesTree.get(childNodeId);
             Map<String, PeerDependency> childPeerDependencies = child == null || child.getResolvedPackage() == null ?
@@ -1370,6 +1373,53 @@ final class ResolvePeers {
                 if (childPeerDependencies.get(peerName) != null) {
                     return true;
                 }
+            }
+        }
+        return false;
+    }
+
+    // 11.28.1: any descendant that inherits the provider, each package's children expanded once, the walk stopping
+    // below one that has its own copy
+    private static boolean aDescendantClosesThePeerDiamond(Ctx ctx, String parentPkgName,
+                                                           Set<String> conflictingPeers, Map<String, NodeId> children) {
+        Set<String> visited = new HashSet<>();
+        List<NodeId> pending = new ArrayList<>(children.values());
+        while (!pending.isEmpty()) {
+            NodeId childNodeId = pending.remove(pending.size() - 1);
+            DependenciesTreeNode childNode = ctx.dependenciesTree.get(childNodeId);
+            if (childNode == null) {
+                continue;
+            }
+            ResolvedPackage childPkg = childNode.getResolvedPackage();
+            if (visited.contains(childPkg.getPkgIdWithPatchHash())) {
+                continue;
+            }
+            Map<String, PeerDependency> childPeerDependencies = childPkg.getPeerDependencies();
+            if (childPeerDependencies != null && childPeerDependencies.get(parentPkgName) != null) {
+                for (String peerName : conflictingPeers) {
+                    if (childPeerDependencies.get(peerName) != null) {
+                        return true;
+                    }
+                }
+            }
+            Map<String, NodeId> grandchildren = childNode.children();
+            if (childrenProvidePkg(ctx.dependenciesTree, grandchildren, parentPkgName)) {
+                continue;
+            }
+            visited.add(childPkg.getPkgIdWithPatchHash());
+            pending.addAll(grandchildren.values());
+        }
+        return false;
+    }
+
+    // childrenProvidePkg (11.28.1): a child of the name, or aliased to it
+    private static boolean childrenProvidePkg(Map<NodeId, DependenciesTreeNode> dependenciesTree,
+                                              Map<String, NodeId> children, String pkgName) {
+        for (Map.Entry<String, NodeId> child : children.entrySet()) {
+            DependenciesTreeNode node = dependenciesTree.get(child.getValue());
+            if (child.getKey().equals(pkgName) ||
+                node != null && pkgName.equals(node.getResolvedPackage().getName())) {
+                return true;
             }
         }
         return false;
