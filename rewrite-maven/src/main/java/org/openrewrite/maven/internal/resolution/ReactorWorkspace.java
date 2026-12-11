@@ -21,6 +21,7 @@ import org.apache.maven.artifact.versioning.ArtifactVersion;
 import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
 import org.apache.maven.artifact.versioning.InvalidVersionSpecificationException;
 import org.apache.maven.artifact.versioning.VersionRange;
+import org.apache.maven.model.InputSource;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.io.DefaultModelReader;
 import org.apache.maven.model.io.DefaultModelWriter;
@@ -263,9 +264,14 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
         Model model = null;
         try {
             if (bytes != null) {
+                // Track input locations, as Maven does for the models it reads, so that EffectivePomMapper can
+                // trace an entry a child inherits back to its declaration in this pom.
+                InputSource source = new InputSource();
                 try (InputStream in = new ByteArrayInputStream(bytes)) {
-                    model = modelReader.read(in, Collections.emptyMap());
+                    model = modelReader.read(in, Collections.singletonMap(ModelReader.INPUT_SOURCE, source));
                 }
+                source.setModelId(EffectivePomMapper.rawId(model));
+                source.setLocation(path.toString());
                 // The model builder reads a workspace parent from model.getPomFile(), so the XML needs a real file.
                 // The model cache writes it once per epoch.
                 model.setPomFile(materialize(bytes));
