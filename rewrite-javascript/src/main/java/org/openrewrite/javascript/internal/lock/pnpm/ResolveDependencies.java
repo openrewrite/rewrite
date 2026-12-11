@@ -877,7 +877,7 @@ final class ResolveDependencies {
             Promise<Map<String, List<String>>> required = hoistRequiredPeers(ctx, importer, result,
                     workspaceRootDeps, publishedBy, new LinkedHashMap<>());
             byImporter.add(once ? required.then(allMissingOptionalPeers -> hoistOptionalPeers(ctx, importer, result,
-                    allMissingOptionalPeers, workspaceRootDeps, publishedBy, null, null).then(hoisted ->
+                    allMissingOptionalPeers, workspaceRootDeps, publishedBy, null, null, null).then(hoisted ->
                     Promise.resolved(ctx.getLoop(), Collections.<String, List<String>>emptyMap()))) : required);
         }
         return Promise.all(ctx.getLoop(), byImporter).then(allMissingOptionalPeersByImporters -> {
@@ -893,7 +893,7 @@ final class ResolveDependencies {
             List<Promise<Boolean>> hoisting = new ArrayList<>();
             for (int index = 0; index < allMissingOptionalPeersByImporters.size(); index++) {
                 hoisting.add(hoistOptionalPeers(ctx, importers.get(index), byImporters.get(index),
-                        allMissingOptionalPeersByImporters.get(index), workspaceRootDeps, publishedBy, null, null));
+                        allMissingOptionalPeersByImporters.get(index), workspaceRootDeps, publishedBy, null, null, null));
             }
             return Promise.all(ctx.getLoop(), hoisting).then(hoisted -> hoisted.contains(Boolean.TRUE) ?
                     hoistMissingPeers(ctx, importers, byImporters, workspaceRootDeps, publishedBy,
@@ -919,7 +919,10 @@ final class ResolveDependencies {
             return hoistOptionalPeers(ctx, importers.get(index), byImporters.get(index),
                     allMissingOptionalPeersByImporters.get(index), workspaceRootDeps, publishedBy,
                     (name, version) -> peersAcceptProvidedVersions(candidatePeerRanges.apply(name, version),
-                            providedPeerVersions, ctx.getRelease()), rootDepVersions[0]);
+                            providedPeerVersions, ctx.getRelease()), rootDepVersions[0],
+                    ctx.getRelease().picksAnOptionalPeerByLockfileTiers() ? LockedPeerVersions
+                            .getImporterLockedPeerVersions(ctx.getWantedLockfile(),
+                                    importers.get(index).getOptions().getParentIds().get(0)) : null);
         };
         Promise<Boolean> root;
         if (rootImporterIndex == -1) {
@@ -1050,14 +1053,15 @@ final class ResolveDependencies {
                                                        WorkspaceRootDeps workspaceRootDeps,
                                                        @Nullable Instant publishedBy,
                                                        @Nullable BiPredicate<String, String> acceptsCandidate,
-                                                       @Nullable Map<String, String> rootDepVersions) {
+                                                       @Nullable Map<String, String> rootDepVersions,
+                                                       @Nullable Map<String, Set<String>> lockedVersions) {
         return Promise.async(ctx.getLoop(), () -> {
             if (allMissingOptionalPeers.isEmpty() || ctx.getAllPreferredVersions() == null) {
                 return Promise.resolved(ctx.getLoop(), Boolean.FALSE);
             }
             Map<String, String> optionalDependencies = getHoistableOptionalPeers(allMissingOptionalPeers,
                     ctx.getAllPreferredVersions(), ctx.getPnpmVersion(), workspaceRootDeps, ctx.getRelease(),
-                    acceptsCandidate == null ? (name, version) -> true : acceptsCandidate);
+                    acceptsCandidate == null ? (name, version) -> true : acceptsCandidate, lockedVersions);
             if (optionalDependencies.isEmpty()) {
                 return Promise.resolved(ctx.getLoop(), Boolean.FALSE);
             }
@@ -3891,6 +3895,20 @@ final class ResolveDependencies {
                                                          String pnpmVersion, WorkspaceRootDeps workspaceRootDeps,
                                                          PnpmRelease release,
                                                          BiPredicate<String, String> acceptsCandidate) {
+        return getHoistableOptionalPeers(allMissingOptionalPeers, allPref, pnpmVersion, workspaceRootDeps, release,
+                acceptsCandidate, null);
+    }
+
+    /**
+     * {@link #getHoistableOptionalPeers(Map, Map, String, WorkspaceRootDeps, PnpmRelease, BiPredicate)} picking each
+     * peer from the first of {@code lockedVersions}' tiers that holds a candidate (11.28.7), null for none.
+     */
+    static Map<String, String> getHoistableOptionalPeers(Map<String, List<String>> allMissingOptionalPeers,
+                                                         Map<String, Map<String, PreferredVersions.Selector>> allPref,
+                                                         String pnpmVersion, WorkspaceRootDeps workspaceRootDeps,
+                                                         PnpmRelease release,
+                                                         BiPredicate<String, String> acceptsCandidate,
+                                                         @Nullable Map<String, Set<String>> lockedVersions) {
         Function<String, @Nullable String> rootRange = peerName -> {
             RootDep rootDep = findWorkspaceRootDep(workspaceRootDeps.getCopy(), peerName);
             if (rootDep == null) {
@@ -3905,11 +3923,15 @@ final class ResolveDependencies {
             return range == null || !release.overridesAHoistedPeer() ? null : range;
         };
         Boolean lockedCandidates = Main.releaseIn(pnpmVersion, LOCKED_OPTIONAL_PEER_CANDIDATES);
+        Function<String, List<Set<String>>> tiers = lockedVersions == null ? null : peerName ->
+                getOptionalPeerTiers(allPref.get(peerName), lockedVersions.get(peerName),
+                        workspaceRootDeps.getLockfileOnlyVersions() == null ? null :
+                                workspaceRootDeps.getLockfileOnlyVersions().get(peerName));
         Map<String, String> optionalDependencies = getHoistableOptionalPeers(allMissingOptionalPeers, allPref,
-                !Boolean.FALSE.equals(lockedCandidates), bound, release, acceptsCandidate);
+                !Boolean.FALSE.equals(lockedCandidates), bound, release, acceptsCandidate, tiers);
         if (lockedCandidates == null) {
             Map<String, String> withoutThem = getHoistableOptionalPeers(allMissingOptionalPeers, allPref, false,
-                    bound, release, acceptsCandidate);
+                    bound, release, acceptsCandidate, tiers);
             if (!optionalDependencies.equals(withoutThem)) {
                 throw new CannotKnow("the optional peers pnpm hoists: " + specs(optionalDependencies) + " from " +
                                      "11.5.1, which counts the versions the lock holds, and " + specs(withoutThem) +
@@ -3917,6 +3939,33 @@ final class ResolveDependencies {
             }
         }
         return optionalDependencies;
+    }
+
+    private static List<Set<String>> getOptionalPeerTiers(@Nullable Map<String, PreferredVersions.Selector> selectors,
+                                                          @Nullable Set<String> locked,
+                                                          @Nullable Set<String> lockfileOnly) {
+        Set<String> resolved = new LinkedHashSet<>();
+        if (selectors != null) {
+            for (String version : selectors.keySet()) {
+                if (lockfileOnly == null || !lockfileOnly.contains(version)) {
+                    resolved.add(version);
+                }
+            }
+        }
+        Set<String> lockedVersions = locked == null ? Collections.emptySet() : locked;
+        Set<String> reached = new LinkedHashSet<>();
+        for (String version : lockedVersions) {
+            if (resolved.contains(version)) {
+                reached.add(version);
+            }
+        }
+        List<Set<String>> tiers = new ArrayList<>();
+        for (Set<String> tier : Arrays.asList(reached, resolved, lockedVersions)) {
+            if (!tier.isEmpty()) {
+                tiers.add(tier);
+            }
+        }
+        return tiers;
     }
 
     private static String specs(Map<String, String> dependencies) {
@@ -3936,14 +3985,14 @@ final class ResolveDependencies {
                                                          Map<String, Map<String, PreferredVersions.Selector>> allPref,
                                                          boolean lockedCandidates) {
         return getHoistableOptionalPeers(allMissingOptionalPeers, allPref, lockedCandidates, peerName -> null,
-                PnpmRelease.PORTED, (name, version) -> true);
+                PnpmRelease.PORTED, (name, version) -> true, null);
     }
 
     private static Map<String, String> getHoistableOptionalPeers(
             Map<String, List<String>> allMissingOptionalPeers,
             Map<String, Map<String, PreferredVersions.Selector>> allPref, boolean lockedCandidates,
             Function<String, @Nullable String> rootRangeOf, PnpmRelease release,
-            BiPredicate<String, String> acceptsCandidate) {
+            BiPredicate<String, String> acceptsCandidate, @Nullable Function<String, List<Set<String>>> tiersOf) {
         Map<String, String> optionalDependencies = new LinkedHashMap<>();
         for (Map.Entry<String, List<String>> peer : allMissingOptionalPeers.entrySet()) {
             Map<String, PreferredVersions.Selector> preferred = allPref.get(peer.getKey());
@@ -3957,22 +4006,34 @@ final class ResolveDependencies {
                                !intersectsEvery(rootSpecifierRange, peer.getValue(), release) &&
                                release.boundsAnOptionalPeerOnlyByAnIntersectingRootPin() ? null : rootSpecifierRange;
             String maxSatisfyingVersion = null;
-            for (Map.Entry<String, PreferredVersions.Selector> entry : preferred.entrySet()) {
-                // compared itself, a weighted selector is an object, never the string 'version'
-                if (!lockedCandidates && entry.getValue().getWeight() != null ||
-                    !"version".equals(entry.getValue().getSelectorType())) {
-                    continue;
+            List<Set<String>> tiers = tiersOf == null ? Collections.singletonList(null) :
+                    new ArrayList<>(tiersOf.apply(peer.getKey()));
+            if (tiersOf != null) {
+                tiers.add(null);
+            }
+            for (Set<String> tier : tiers) {
+                for (Map.Entry<String, PreferredVersions.Selector> entry : preferred.entrySet()) {
+                    // compared itself, a weighted selector is an object, never the string 'version'
+                    if (!lockedCandidates && entry.getValue().getWeight() != null ||
+                        !"version".equals(entry.getValue().getSelectorType()) ||
+                        tier != null && !tier.contains(entry.getKey()) ||
+                        tiersOf != null && NodeSemver.valid(entry.getKey(), NodeSemver.Options.DEFAULT) == null) {
+                        continue;
+                    }
+                    String version = entry.getKey();
+                    boolean all = rootRange == null || release.underSemver(semver -> NodeSemver.satisfies(version,
+                            rootRange, NodeSemver.Options.DEFAULT.release(semver)));
+                    for (String range : peer.getValue()) {
+                        all &= satisfies(version, range);
+                    }
+                    if (all && (maxSatisfyingVersion == null ||
+                                NodeSemver.compare(version, maxSatisfyingVersion, NodeSemver.Options.DEFAULT) > 0) &&
+                        acceptsCandidate.test(peer.getKey(), version)) {
+                        maxSatisfyingVersion = version;
+                    }
                 }
-                String version = entry.getKey();
-                boolean all = rootRange == null || release.underSemver(semver -> NodeSemver.satisfies(version,
-                        rootRange, NodeSemver.Options.DEFAULT.release(semver)));
-                for (String range : peer.getValue()) {
-                    all &= satisfies(version, range);
-                }
-                if (all && (maxSatisfyingVersion == null ||
-                            NodeSemver.compare(version, maxSatisfyingVersion, NodeSemver.Options.DEFAULT) > 0) &&
-                    acceptsCandidate.test(peer.getKey(), version)) {
-                    maxSatisfyingVersion = version;
+                if (maxSatisfyingVersion != null) {
+                    break;
                 }
             }
             if (maxSatisfyingVersion != null) {
