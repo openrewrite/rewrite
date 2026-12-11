@@ -10839,6 +10839,21 @@ class ScalaTreeVisitor(
   private def visitTuple(tuple: untpd.Tuple): J = {
     val prefix = extractPrefix(tuple.span)
 
+    if (tuple.trees.isEmpty) {
+      val start = cursor
+      sourceBefore("(")
+      sourceBefore(")")
+      return new J.Literal(
+        Tree.randomId(),
+        prefix,
+        Markers.EMPTY,
+        null,
+        source.substring(start, cursor),
+        Collections.emptyList(),
+        JavaType.Primitive.Void
+      )
+    }
+
     // Consume the opening paren
     sourceBefore("(")
 
@@ -10852,10 +10867,6 @@ class ScalaTreeVisitor(
       }
       val after = if (i < tuple.trees.size - 1) sourceBefore(",") else sourceBefore(")")
       elements.add(JRightPadded.build(elem).withAfter(after))
-    }
-
-    if (tuple.trees.isEmpty) {
-      sourceBefore(")")
     }
 
     S.TuplePattern.build(

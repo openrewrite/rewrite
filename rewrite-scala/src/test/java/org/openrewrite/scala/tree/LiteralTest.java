@@ -21,6 +21,8 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.test.RewriteTest;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -185,6 +187,70 @@ class LiteralTest implements RewriteTest {
         rewriteRun(
           scala("val m = -0x1", spec -> spec.afterRecipe(cu ->
             assertThat(firstLiteral(cu).getValue()).isEqualTo(-1)))
+        );
+    }
+
+    @Test
+    void unitLiteral() {
+        rewriteRun(
+          scala(
+            """
+            object Test {
+              def f(): Unit = ()
+              def g(): Unit = ( )
+              def h(): Unit = {
+                println("x")
+                ()
+              }
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                List<J.Literal> literals = new JavaIsoVisitor<List<J.Literal>>() {
+                    @Override
+                    public J.Literal visitLiteral(J.Literal literal, List<J.Literal> acc) {
+                        if (literal.getType() == JavaType.Primitive.Void) {
+                            acc.add(literal);
+                        }
+                        return literal;
+                    }
+                }.reduce(cu, new ArrayList<>());
+                assertThat(literals)
+                  .extracting(J.Literal::getValueSource)
+                  .containsExactly("()", "( )", "()");
+                assertThat(literals).allSatisfy(l -> assertThat(l.getValue()).isNull());
+            })
+          )
+        );
+    }
+
+    @Test
+    void unitLiteralAsPatternAndArgument() {
+        rewriteRun(
+          scala(
+            """
+            object Test {
+              def f(x: Any): Int = x match {
+                case () => 1
+                case _ => 2
+              }
+              def g(): Int = f(())
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                List<J.Literal> literals = new JavaIsoVisitor<List<J.Literal>>() {
+                    @Override
+                    public J.Literal visitLiteral(J.Literal literal, List<J.Literal> acc) {
+                        if (literal.getType() == JavaType.Primitive.Void) {
+                            acc.add(literal);
+                        }
+                        return literal;
+                    }
+                }.reduce(cu, new ArrayList<>());
+                assertThat(literals)
+                  .extracting(J.Literal::getValueSource)
+                  .containsExactly("()", "()");
+            })
+          )
         );
     }
 
