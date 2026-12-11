@@ -121,7 +121,7 @@ public class ResolverSettings {
         return new ArrayList<>(result.values());
     }
 
-    private static MavenRepository mergePolicies(MavenRepository kept, MavenRepository other) {
+    static MavenRepository mergePolicies(MavenRepository kept, MavenRepository other) {
         MavenRepository merged = kept;
         if ("false".equalsIgnoreCase(kept.getReleases()) && !"false".equalsIgnoreCase(other.getReleases())) {
             merged = merged.withReleases(other.getReleases());
