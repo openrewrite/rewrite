@@ -1575,6 +1575,16 @@ public final class PnpmRelease {
     }
 
     /**
+     * Under minimumReleaseAge, a {@code devEngines.packageManager} range the running pnpm satisfies records it in the
+     * env document only where it is mature, else the newest mature release of the range, else the running one, and
+     * nothing where the lookup fails ({@code pnpmVersionToRecord}, pnpm/pnpm#16437), from 11.28.4; before, the
+     * running release.
+     */
+    boolean recordsAMaturePnpmForARangePin() {
+        return atLeast(11, 28, 4);
+    }
+
+    /**
      * {@code PNPM_CONFIG_WORKSPACE_DIR}, {@code pnpm_config_workspace_dir}, {@code NPM_CONFIG_WORKSPACE_DIR} and
      * {@code npm_config_workspace_dir} name the workspace, the first that is not empty (pnpm/pnpm#16281), from
      * 11.28.1; before, {@code NPM_CONFIG_WORKSPACE_DIR} where set, else {@code npm_config_workspace_dir}.
@@ -2352,6 +2362,25 @@ public final class PnpmRelease {
 
     // @pnpm/installing.env-installer src/resolveOptionalSubdeps.ts, resolveAndInstallConfigDeps.ts,
     // installConfigDeps.ts
+
+    /**
+     * Before the env document is written, its config dependencies are checked: a {@code version+integrity} pin must
+     * be locked at that version and integrity, every other one (and its optional dependencies) must resolve from an
+     * npm registry and pass the npm verifier's tarball, release-age and trust checks ({@code ERR_PNPM_BAD_CONFIG_DEP},
+     * createConfigDepsVerifier, pnpm/pnpm#16613), from 11.28.5; before, only the env document's own checks run.
+     */
+    boolean verifiesTheConfigDependencies() {
+        return atLeast(11, 28, 5);
+    }
+
+    /**
+     * A config dependency that is no pin, and its optional dependencies, resolve under minimumReleaseAge and its
+     * exclusions, a violation being {@code ERR_PNPM_BAD_CONFIG_DEP} (createConfigDepResolvers, pnpm/pnpm#16670), from
+     * 11.28.6; before, with no release-age policy.
+     */
+    boolean resolvesConfigDependenciesUnderMinimumReleaseAge() {
+        return atLeast(11, 28, 6);
+    }
 
     /**
      * A config dependency's optionalDependencies are resolved into the env document and checked, from 11.2.0; before,
