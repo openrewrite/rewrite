@@ -179,9 +179,15 @@ final class DepsResolver {
                     resolvedImporter.getLinkedDependencies(), resolvedImporter.getDirectDependencies(),
                     opts.isExcludeLinksFromLockfile(), ctx.getRelease());
             wantedLockfile.getImporters().put(project.getId(), newSnapshot);
+            // from 11.28.4 a project with no dependency of its own records its dependenciesMeta too
+            // (PnpmRelease#recordsTheDependenciesMetaOfEveryProject)
+            boolean recordsEveryDependenciesMeta = ctx.getRelease().recordsTheDependenciesMetaOfEveryProject();
+            if (recordsEveryDependenciesMeta && project.getManifest().get("dependenciesMeta") != null) {
+                newSnapshot.setDependenciesMeta(project.getManifest().get("dependenciesMeta"));
+            }
 
             for (Map.Entry<String, String> dep : peers.getDependenciesByProjectId().get(project.getId()).entrySet()) {
-                if (project.getManifest().get("dependenciesMeta") != null) {
+                if (!recordsEveryDependenciesMeta && project.getManifest().get("dependenciesMeta") != null) {
                     newSnapshot.setDependenciesMeta(project.getManifest().get("dependenciesMeta"));
                 }
                 String alias = dep.getKey();

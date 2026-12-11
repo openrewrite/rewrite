@@ -127,7 +127,7 @@ final class ReadPackageHook {
             for (Object pattern : (List<?>) ignoredOptionalDependencies) {
                 toBeRemoved.add(Js.string(pattern));
             }
-            rest.add(createOptionalDependenciesRemover(toBeRemoved));
+            rest.add(createOptionalDependenciesRemover(toBeRemoved, release));
         }
         hooks.addAll(rest);
         if (projectHooks != null) {
@@ -337,7 +337,8 @@ final class ReadPackageHook {
     }
 
     static ReadPackageHook optionalDependenciesRemover(List<String> toBeRemoved) {
-        return new ReadPackageHook(Collections.singletonList(createOptionalDependenciesRemover(toBeRemoved)));
+        return new ReadPackageHook(Collections.singletonList(createOptionalDependenciesRemover(toBeRemoved,
+                PnpmRelease.PORTED)));
     }
 
     static ReadPackageHook of(UnaryOperator<Map<String, @Nullable Object>> hook) {
@@ -598,6 +599,8 @@ final class ReadPackageHook {
                 protocol = "file:";
             } else if (spec.startsWith("link:")) {
                 protocol = "link:";
+            } else if (spec.startsWith("workspace:.") && release.anchorsAWorkspacePathOverrideAtTheRoot()) {
+                protocol = "workspace:";
             } else if (!DRIVE_LETTER_PREFIX.matcher(spec).find() && FILESPEC.matcher(spec).find()) {
                 protocol = "";
             } else {
@@ -616,6 +619,16 @@ final class ReadPackageHook {
             String spec = override.getNewBareSpecifier();
             if (protocol == null) {
                 return spec;
+            }
+            // 11.28.7's workspace: path, which renders absolute nowhere, a version range as it would read then,
+            // and opens with . so the resolver reads it as a path (PnpmRelease#anchorsAWorkspacePathOverrideAtTheRoot)
+            if ("workspace:".equals(protocol)) {
+                if (pkgDir == null) {
+                    return spec;
+                }
+                String resolved = resolveLocalOverride(pkgPath, !pkgPath.startsWith("/") &&
+                                                                !HOME_RELATIVE.matcher(pkgPath).find(), true, pkgDir);
+                return protocol + (resolved.startsWith(".") ? resolved : "./" + resolved);
             }
             String before = protocol.isEmpty() ? spec : protocol + resolveLocalOverride(pkgPath, !pkgPath.startsWith("/"),
                     false, pkgDir);
@@ -696,8 +709,36 @@ final class ReadPackageHook {
                         peerDependenciesMeta instanceof Map ? (Map<String, @Nullable Object>) peerDependenciesMeta :
                                 null, release);
             }
+            Object meta = manifest.get("peerDependenciesMeta");
+            if (meta instanceof Map && release.removesAMetaOnlyPeerAnOverrideRemoves()) {
+                removeMetaOnlyPeers(versionOverridesWithParent, genericVersionOverrides,
+                        (Map<String, @Nullable Object>) meta, manifest.get("peerDependencies"), release);
+            }
             return manifest;
         };
+    }
+
+    // removeMetaOnlyPeers (11.28.6): a removal override of a peerDependenciesMeta name peerDependencies does not
+    // declare, which the resolver reads as an optional * peer, removes its meta
+    private static void removeMetaOnlyPeers(List<VersionOverride> versionOverrides,
+                                            List<VersionOverride> genericVersionOverrides,
+                                            Map<String, @Nullable Object> peerDependenciesMeta,
+                                            @Nullable Object peerDependencies, PnpmRelease release) {
+        for (String peerName : new ArrayList<>(Js.keys(peerDependenciesMeta))) {
+            Object declared = peerDependencies instanceof Map ? ((Map<?, ?>) peerDependencies).get(peerName) : null;
+            if (declared != null && declared != Js.UNDEFINED) {
+                continue;
+            }
+            VersionOverride versionOverride = pickMostSpecificVersionOverride(
+                    matching(versionOverrides, peerName, "*", release), release);
+            if (versionOverride == null) {
+                versionOverride = pickMostSpecificVersionOverride(
+                        matching(genericVersionOverrides, peerName, "*", release), release);
+            }
+            if (versionOverride != null && "-".equals(versionOverride.override.getNewBareSpecifier())) {
+                peerDependenciesMeta.remove(peerName);
+            }
+        }
     }
 
     /**
@@ -900,11 +941,11 @@ final class ReadPackageHook {
     }
 
     @SuppressWarnings("unchecked")
-    private static Hook createOptionalDependenciesRemover(List<String> toBeRemoved) {
+    private static Hook createOptionalDependenciesRemover(List<String> toBeRemoved, PnpmRelease release) {
         if (toBeRemoved.isEmpty()) {
             return (manifest, dir) -> manifest;
         }
-        Predicate<String> shouldBeRemoved = Matcher.createMatcher(toBeRemoved);
+        Predicate<String> shouldBeRemoved = Matcher.createMatcher(toBeRemoved, release);
         return (manifest, dir) -> {
             Object optionalDependencies = manifest.get("optionalDependencies");
             if (!(optionalDependencies instanceof Map)) {

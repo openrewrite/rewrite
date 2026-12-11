@@ -124,6 +124,12 @@ final class UpdateLockfile {
         return newLockfile;
     }
 
+    // the peers the entry records: from 11.28.7 every one the package declares (PnpmRelease#recordsEveryDeclaredPeer)
+    private static Map<String, PeerDependency> recordedPeers(DependenciesGraphNode pkg, PnpmRelease release) {
+        return release.recordsEveryDeclaredPeer() ? pkg.getResolvedPackage().getDeclaredPeerDependencies() :
+                pkg.getPeerDependencies();
+    }
+
     // @pnpm/resolve-dependencies' finishLockfileUpdates (pnpm 8.15.9): an optional package is taken to require a
     // build, any other one where its tarball has install scripts, which a registry manifest stands in for
     private static void finishLockfileUpdates(Map<String, DependenciesGraphNode> dependenciesGraph,
@@ -230,10 +236,10 @@ final class UpdateLockfile {
                     result.setPeerDependenciesMeta(meta);
                 }
             }
-        } else if (!pkg.getPeerDependencies().isEmpty()) {
+        } else if (!recordedPeers(pkg, release).isEmpty()) {
             Map<String, @Nullable Object> peerPkgs = new LinkedHashMap<>();
             Map<String, @Nullable Object> meta = new LinkedHashMap<>();
-            for (Map.Entry<String, PeerDependency> peer : pkg.getPeerDependencies().entrySet()) {
+            for (Map.Entry<String, PeerDependency> peer : recordedPeers(pkg, release).entrySet()) {
                 peerPkgs.put(peer.getKey(), peer.getValue().getVersion());
                 if (Boolean.TRUE.equals(peer.getValue().getOptional())) {
                     Map<String, @Nullable Object> optional = new LinkedHashMap<>();

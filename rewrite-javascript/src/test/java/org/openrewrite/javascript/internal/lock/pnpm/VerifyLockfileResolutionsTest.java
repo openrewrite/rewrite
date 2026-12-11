@@ -95,6 +95,32 @@ class VerifyLockfileResolutionsTest {
     }
 
     @Test
+    void theHintOffersToRelaxAPolicyOnlyForPolicyViolationsFrom11281() {
+        LockfileObject lockfile = makeLockfile(Collections.singletonMap("is-odd@0.1.2",
+          tarballResolution("sha512-deadbeef")));
+        assertThatThrownBy(() -> VerifyLockfileResolutions.verifyLockfileResolutions(lockfile,
+          singletonList(failing("MINIMUM_RELEASE_AGE_VIOLATION", "was published yesterday")),
+          PnpmRelease.of("11.28.1")))
+          .isInstanceOfSatisfying(PnpmError.class, e -> assertThat(e.getHint())
+            .endsWith("If the fresh resolution still fails and you trust the affected packages, relax the policy " +
+                      "that flagged them."));
+        assertThatThrownBy(() -> VerifyLockfileResolutions.verifyLockfileResolutions(lockfile,
+          singletonList(failing("TARBALL_URL_MISMATCH", "is served from elsewhere")), PnpmRelease.of("11.28.1")))
+          .isInstanceOfSatisfying(PnpmError.class, e -> assertThat(e.getHint())
+            .startsWith("The lockfile contains entries that pnpm cannot verify, whatever the configured policies."));
+    }
+
+    @Test
+    void theHintOffersToRelaxAPolicyForAnyViolationBefore11281() {
+        LockfileObject lockfile = makeLockfile(Collections.singletonMap("is-odd@0.1.2",
+          tarballResolution("sha512-deadbeef")));
+        assertThatThrownBy(() -> VerifyLockfileResolutions.verifyLockfileResolutions(lockfile,
+          singletonList(failing("TARBALL_URL_MISMATCH", "is served from elsewhere")), PnpmRelease.of("11.28.0")))
+          .isInstanceOfSatisfying(PnpmError.class, e -> assertThat(e.getHint())
+            .endsWith("Alternatively, relax the policy that flagged them."));
+    }
+
+    @Test
     void throwsAGenericCodeWithPerEntryCodesInTheBreakdownWhenViolationsSpanPolicies() {
         Map<String, @Nullable Object> packages = new LinkedHashMap<>();
         packages.put("is-odd@0.1.2", tarballResolution("sha512-a"));

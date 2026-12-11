@@ -1,0 +1,4 @@
+packages:
+  - packages/*
+overrides:
+  b: workspace:./packages/b

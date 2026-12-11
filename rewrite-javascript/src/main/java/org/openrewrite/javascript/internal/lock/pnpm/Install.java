@@ -110,6 +110,12 @@ final class Install {
          */
         Set<String> staleOverrideTargets;
 
+        /**
+         * {@code lockedPeersAreCurrent} (11.28.5): the lock is of the current version and pnpm resolves it with no
+         * force, no full resolution, no merge conflicts and no untracked readPackage hook.
+         */
+        boolean lockedPeersAreCurrent;
+
         Result(@Nullable String written, @Nullable String resolution, PnpmContext ctx, StrictInstallOptions opts,
                List<Verification.Project> allProjects, Map<String, String> patchedDependencies) {
             this(written, resolution, ctx, opts, allProjects, patchedDependencies, Collections.emptySet());
@@ -118,6 +124,12 @@ final class Install {
         Result(@Nullable String written, @Nullable String resolution, PnpmContext ctx, StrictInstallOptions opts,
                List<Verification.Project> allProjects, Map<String, String> patchedDependencies,
                Set<String> staleOverrideTargets) {
+            this(written, resolution, ctx, opts, allProjects, patchedDependencies, staleOverrideTargets, false);
+        }
+
+        Result(@Nullable String written, @Nullable String resolution, PnpmContext ctx, StrictInstallOptions opts,
+               List<Verification.Project> allProjects, Map<String, String> patchedDependencies,
+               Set<String> staleOverrideTargets, boolean lockedPeersAreCurrent) {
             this.written = written;
             this.resolution = resolution;
             this.ctx = ctx;
@@ -125,6 +137,7 @@ final class Install {
             this.allProjects = allProjects;
             this.patchedDependencies = patchedDependencies;
             this.staleOverrideTargets = staleOverrideTargets;
+            this.lockedPeersAreCurrent = lockedPeersAreCurrent;
         }
     }
 
@@ -243,6 +256,7 @@ final class Install {
                 wantedLockfile.getImporters().put(project.getId(), new ProjectSnapshot());
             }
         }
+        refuseAPrototypeNamedDependency(projects);
         boolean existsNonEmptyWantedLockfile = existsWantedLockfile && !LockfileWriter.isEmptyLockfile(wantedLockfile);
         // from 11.1.3 the lock's resolutions are verified, unless trustLockfile (from 11.3.0) trusts it
         PnpmRelease release = options.getRelease();
@@ -378,7 +392,11 @@ final class Install {
             wantedLockfile.set("pnpmfileChecksum", Js.UNDEFINED);
         }
         if (reason != null) {
-            return new Result(null, reason, ctx, opts, workspaceProjects, patches);
+            boolean lockedPeersAreCurrent = LockfileObject.LOCKFILE_VERSION.equals(
+                    Js.string(wantedLockfile.getLockfileVersion())) && !options.isTrue("force") &&
+                                            !read.isHadConflicts() && !untrackedReadPackageHookMayHaveChanged;
+            return new Result(null, reason, ctx, opts, workspaceProjects, patches, Collections.emptySet(),
+                    lockedPeersAreCurrent);
         }
         return new Result(lockFile.writeWantedLockfile(wantedLockfile, release), null, ctx, opts, workspaceProjects,
                 patches);
@@ -796,6 +814,8 @@ final class Install {
         ctx.setCatalogs(catalogs);
         ctx.setDefaultTag(options.getTag());
         ctx.setForceFullResolution(true);
+        ctx.setLockedPeersAreCurrent(install.isLockedPeersAreCurrent() &&
+                                     options.getRelease().keepsTheLockedPeersOfAReusedPackage());
         ctx.setStaleOverrideTargets(install.getStaleOverrideTargets());
         if (options.getRelease().writesRequiresBuild()) {
             ctx.setAllowBuild(createAllowBuildFunction(options.get("onlyBuiltDependencies"),
@@ -1070,6 +1090,26 @@ final class Install {
     }
 
     @SuppressWarnings("unchecked")
+    // the importer's specifiers are a plain object, so a dependency named after an Object.prototype member reads the
+    // member, on which pnpm fails as a TypeError through 11.28.6
+    private static void refuseAPrototypeNamedDependency(List<Verification.Project> projects) {
+        for (Verification.Project project : projects) {
+            for (String field : new String[]{"dependencies", "devDependencies", "optionalDependencies"}) {
+                Object deps = project.getManifest().get(field);
+                if (!(deps instanceof Map)) {
+                    continue;
+                }
+                for (Object name : ((Map<?, ?>) deps).keySet()) {
+                    if (KeySorting.OBJECT_PROTOTYPE.contains(String.valueOf(name))) {
+                        throw new CannotKnow("what pnpm makes of the dependency \"" + name + "\" of " +
+                                             (project.getId().equals(".") ? "the root" : project.getId()) +
+                                             ", which an Object.prototype member shadows");
+                    }
+                }
+            }
+        }
+    }
+
     private Map<String, @Nullable Object> patchedDependencies(PnpmOptions options) {
         Object patched = options.get("patchedDependencies");
         if (!Js.truthy(patched)) {

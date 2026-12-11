@@ -48,6 +48,7 @@ import org.openrewrite.scala.marker.ParameterClause;
 import org.openrewrite.scala.marker.SObject;
 import org.openrewrite.scala.marker.Semicolon;
 import org.openrewrite.scala.marker.TrailingComma;
+import org.openrewrite.scala.marker.TypeParameterVariance;
 import org.openrewrite.scala.marker.TypeProjection;
 import org.openrewrite.scala.marker.ScalaForLoop;
 import org.openrewrite.scala.marker.TypeAscription;
@@ -1896,6 +1897,10 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
 
     public J visitWildcard(S.Wildcard wildcard, PrintOutputCapture<P> p) {
         beforeSyntax(wildcard, Space.Location.LANGUAGE_EXTENSION, p);
+        wildcard.getMarkers().findFirst(TypeParameterVariance.class).ifPresent(variance -> {
+            p.append(variance.isCovariant() ? '+' : '-');
+            visitSpace(variance.getSuffix(), Space.Location.LANGUAGE_EXTENSION, p);
+        });
         p.append('_');
         afterSyntax(wildcard, p);
         return wildcard;

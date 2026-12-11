@@ -43,6 +43,7 @@ import org.openrewrite.scala.marker.PackageObject
 import org.openrewrite.scala.marker.SObject
 import org.openrewrite.scala.marker.Semicolon
 import org.openrewrite.scala.marker.TrailingComma
+import org.openrewrite.scala.marker.TypeParameterVariance
 import org.openrewrite.scala.marker.TypeProjection
 import org.openrewrite.scala.marker.ScalaForLoop
 import org.openrewrite.scala.marker.BlockArgument
@@ -5208,12 +5209,11 @@ class ScalaTreeVisitor(
           }
 
           val semicolonLimit = if (i == block.stats.length - 1 && isSyntheticUnit) blockEndAdj else nextStart
-          var (trailingSpace, rpMarkers) = consumeTrailingSemicolon(statEnd, semicolonLimit)
+          val (trailingSpace, rpMarkers) = consumeTrailingSemicolon(statEnd, semicolonLimit)
           if (rpMarkers.getMarkers.isEmpty) {
             val trailStart = Math.max(statEnd, cursor)
-            if (trailStart < nextStart && nextStart <= source.length) {
-              trailingSpace = Space.format(source.substring(trailStart, nextStart))
-              cursor = nextStart
+            if (trailStart <= nextStart && nextStart <= source.length) {
+              cursor = trailStart
             }
           }
 
@@ -10392,7 +10392,15 @@ class ScalaTreeVisitor(
           buildHigherKindedName(inner, innerLt, innerStart, elemPrefix)
         case _ =>
           val nm = inner.name.toString
-          if (nm == "_" || nm.startsWith("_$")) new S.Wildcard(Tree.randomId(), elemPrefix, Markers.EMPTY, null)
+          if (nm == "_" || nm.startsWith("_$")) {
+            val variance = if (innerStart < source.length) source.charAt(innerStart) else ' '
+            val markers = if (variance == '+' || variance == '-') {
+              val wildcardStart = indexOfNextNonWhitespace(innerStart + 1)
+              Markers.EMPTY.add(TypeParameterVariance.create(variance == '+',
+                ScalaSpace.format(source, innerStart + 1, wildcardStart)))
+            } else Markers.EMPTY
+            new S.Wildcard(Tree.randomId(), elemPrefix, markers, null)
+          }
           else ident(source.substring(innerStart, innerEnd), elemPrefix)
       }
       val delimPos = if (idx < n - 1) {
@@ -10658,7 +10666,7 @@ class ScalaTreeVisitor(
               parameters,
               Space.EMPTY, // no space before => for underscore syntax
               body,
-              null
+              typeOfTree(func)
             )
 
             return lambda
@@ -10840,6 +10848,21 @@ class ScalaTreeVisitor(
   private def visitTuple(tuple: untpd.Tuple): J = {
     val prefix = extractPrefix(tuple.span)
 
+    if (tuple.trees.isEmpty) {
+      val start = cursor
+      sourceBefore("(")
+      sourceBefore(")")
+      return new J.Literal(
+        Tree.randomId(),
+        prefix,
+        Markers.EMPTY,
+        null,
+        source.substring(start, cursor),
+        Collections.emptyList(),
+        JavaType.Primitive.Void
+      )
+    }
+
     // Consume the opening paren
     sourceBefore("(")
 
@@ -10853,10 +10876,6 @@ class ScalaTreeVisitor(
       }
       val after = if (i < tuple.trees.size - 1) sourceBefore(",") else sourceBefore(")")
       elements.add(JRightPadded.build(elem).withAfter(after))
-    }
-
-    if (tuple.trees.isEmpty) {
-      sourceBefore(")")
     }
 
     S.TuplePattern.build(

@@ -55,9 +55,9 @@ final class PeerDependencyPatcher {
     static UnaryOperator<Map<String, @Nullable Object>> createPeerDependencyPatcher(
             ReportPeerDependencyIssues.PeerDependencyRules rules, PnpmRelease release) {
         Predicate<String> ignoreMissingMatcher = Matcher.createMatcher(rules.getIgnoreMissing() == null ?
-                Collections.emptyList() : rules.getIgnoreMissing());
+                Collections.emptyList() : rules.getIgnoreMissing(), release);
         Predicate<String> allowAnyMatcher = Matcher.createMatcher(rules.getAllowAny() == null ?
-                Collections.emptyList() : rules.getAllowAny());
+                Collections.emptyList() : rules.getAllowAny(), release);
         Map<String, List<String>> allowedVersionsMatchAll = new LinkedHashMap<>();
         Map<String, List<AllowedVersionsOfParent>> allowedVersionsByParentPkgName = new LinkedHashMap<>();
         parseAllowedVersions(rules.getAllowedVersions() == null ? Collections.emptyMap() :
