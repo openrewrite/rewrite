@@ -16,6 +16,8 @@
 package org.openrewrite.maven.internal.resolution;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.apache.maven.model.Model;
 import org.eclipse.aether.artifact.DefaultArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
@@ -101,6 +103,28 @@ class ReactorWorkspaceTest {
 
         assertNotNull(workspace.resolveRawModel("com.example", "child", "1.0"),
                 "child version resolved from the in-project parent's revision property");
+    }
+
+    // Maven rejects a relativePath with any of these characters (MNG-8129), and some are not valid in a Windows path
+    @ParameterizedTest
+    @ValueSource(strings = {":", "\"", "<", ">", "|", "?", "*"})
+    void relativePathWithIllegalCharacterIsNotAnAncestorWithinProject(String character) {
+        // The child's version is only known from the parent's revision property, so the child is found by its
+        // resolved version only if that parent counts as its ancestor
+        String parentPath = "odd" + character + "dir/pom.xml";
+        Pom parent = pom(parentPath, "com.example", "parent", "1.0", singletonMap("revision", "1.0"), null);
+        Pom child = pom("child/pom.xml", "com.example", "child", "${revision}", emptyMap(),
+                new Parent(new GroupArtifactVersion("com.example", "parent", "1.0"), "../odd" + character + "dir"));
+
+        Map<Path, Pom> poms = new LinkedHashMap<>();
+        poms.put(Paths.get(parentPath), parent);
+        poms.put(Paths.get("child/pom.xml"), child);
+        Function<Path, byte[]> source = p -> p.equals(Paths.get("child/pom.xml")) ?
+                xml("com.example", "child", "${revision}") : xml("com.example", "parent", "1.0");
+
+        ReactorWorkspace workspace = new ReactorWorkspace(poms, source);
+
+        assertNull(workspace.resolveRawModel("com.example", "child", "1.0"));
     }
 
     @Test

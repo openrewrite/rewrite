@@ -36,6 +36,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
@@ -306,7 +307,10 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
         if (relativePath == null) {
             relativePath = "../pom.xml";
         }
-        Path resolvedRelativePath = Paths.get(relativePath);
+        Path resolvedRelativePath = relativePath(relativePath);
+        if (resolvedRelativePath == null) {
+            return null;
+        }
         if (!relativePath.endsWith(".xml")) {
             resolvedRelativePath = resolvedRelativePath.resolve("pom.xml");
         }
@@ -315,5 +319,17 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
         return parentPom != null &&
                parentPom.getGav().getGroupId().equals(parent.getGav().getGroupId()) &&
                parentPom.getGav().getArtifactId().equals(parent.getGav().getArtifactId()) ? parentPom : null;
+    }
+
+    // A relativePath that Maven rejects, or that this file system can't read as a path, can't point to a project pom
+    private static @Nullable Path relativePath(String relativePath) {
+        if (Parent.hasIllegalRelativePathCharacter(relativePath)) {
+            return null;
+        }
+        try {
+            return Paths.get(relativePath);
+        } catch (InvalidPathException e) {
+            return null;
+        }
     }
 }
