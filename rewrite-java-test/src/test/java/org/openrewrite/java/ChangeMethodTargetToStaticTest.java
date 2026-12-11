@@ -18,7 +18,6 @@ package org.openrewrite.java;
 import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-import org.junitpioneer.jupiter.ExpectedToFail;
 import org.openrewrite.Issue;
 import org.openrewrite.test.RecipeQualityValidation;
 import org.openrewrite.test.RewriteTest;
@@ -351,7 +350,6 @@ class ChangeMethodTargetToStaticTest implements RewriteTest {
         );
     }
 
-    @ExpectedToFail("Deleting the read of a statically imported field also deletes the class initialization of its declaring class (JLS 12.4.1)")
     @Test
     void staticallyImportedFieldReceiverNotChanged() {
         rewriteRun(
@@ -398,7 +396,118 @@ class ChangeMethodTargetToStaticTest implements RewriteTest {
         );
     }
 
-    @ExpectedToFail("Collapsing a chain where the pattern matches both calls drops the intermediate call's arguments and their side effects")
+    @Test
+    void staticFieldReceiverOfUninitializedClassNotChanged() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodTargetToStatic("a.A nonStatic()", "b.B", null, null, false)),
+          java(A_NON_STATIC),
+          java(B_STATIC),
+          java(
+            """
+              package holder;
+              import a.A;
+              public class Holder {
+                 public static final A INSTANCE = new A();
+              }
+              """
+          ),
+          java(
+            """
+              import a.A;
+              import holder.Holder;
+
+              class C {
+                 static A shared = new A();
+
+                 static class Nested {
+                     void test() {
+                         C.shared.nonStatic();
+                         shared.nonStatic();
+                     }
+                 }
+
+                 void test() {
+                     Holder.INSTANCE.nonStatic();
+                 }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void staticFieldReceiverOfInitializedClassIsDropped() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeMethodTargetToStatic("a.A nonStatic()", "b.B", null, null, false)),
+          java(A_NON_STATIC),
+          java(B_STATIC),
+          java(
+            """
+              package holder;
+              import a.A;
+              public class Holder {
+                 public static final A INSTANCE = new A();
+              }
+              """
+          ),
+          java(
+            """
+              import a.A;
+              import holder.Holder;
+
+              class C extends Holder {
+                 static A shared = new A();
+
+                 class Inner {
+                     void test() {
+                         shared.nonStatic();
+                     }
+                 }
+
+                 void test() {
+                     shared.nonStatic();
+                     C.shared.nonStatic();
+                     Holder.INSTANCE.nonStatic();
+                     INSTANCE.nonStatic();
+                     Runnable r = new Runnable() {
+                         public void run() {
+                             shared.nonStatic();
+                         }
+                     };
+                 }
+              }
+              """,
+            """
+              import a.A;
+              import b.B;
+              import holder.Holder;
+
+              class C extends Holder {
+                 static A shared = new A();
+
+                 class Inner {
+                     void test() {
+                         B.nonStatic();
+                     }
+                 }
+
+                 void test() {
+                     B.nonStatic();
+                     B.nonStatic();
+                     B.nonStatic();
+                     B.nonStatic();
+                     Runnable r = new Runnable() {
+                         public void run() {
+                             B.nonStatic();
+                         }
+                     };
+                 }
+              }
+              """
+          )
+        );
+    }
+
     @Test
     void chainedCallsNotCollapsedWhenArgumentsWouldBeDropped() {
         rewriteRun(
@@ -716,7 +825,15 @@ class ChangeMethodTargetToStaticTest implements RewriteTest {
               }
               """
           ),
-          java(B_VALUE),
+          java(
+            """
+              package b;
+              import a.A;
+              public class B {
+                 public static A value() { return null; }
+              }
+              """
+          ),
           java(
             """
               import a.A;
@@ -746,7 +863,8 @@ class ChangeMethodTargetToStaticTest implements RewriteTest {
     @Test
     void chainedCallOnRewrittenStaticFactoryCollapses() {
         rewriteRun(
-          spec -> spec.recipe(new ChangeMethodTargetToStatic("a.A *(..)", "b.B", "java.util.List", null, false)),
+          spec -> spec.recipe(new ChangeMethodTargetToStatic("a.A *(..)", "b.B", "java.util.List", null, false))
+            .recipeQualityValidation(RecipeQualityValidation.builder().parserTypedTrees(RecipeQualityValidation.ParserTypes.Erasure).build()),
           java(
             """
               package a;

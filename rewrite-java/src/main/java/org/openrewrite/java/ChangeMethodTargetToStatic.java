@@ -136,7 +136,7 @@ public class ChangeMethodTargetToStatic extends Recipe {
             }
             if (unwrapped instanceof J.Identifier) {
                 JavaType.Variable fieldType = ((J.Identifier) unwrapped).getFieldType();
-                return fieldType == null || !fieldType.hasFlags(Flag.Volatile);
+                return fieldType == null || isSafeToDiscard(fieldType);
             }
             if (unwrapped instanceof J.FieldAccess) {
                 J.FieldAccess fieldAccess = (J.FieldAccess) unwrapped;
@@ -145,7 +145,7 @@ public class ChangeMethodTargetToStatic extends Recipe {
                 }
                 JavaType.Variable fieldType = fieldAccess.getName().getFieldType();
                 return isTypeReference(fieldAccess.getTarget()) &&
-                       (fieldType == null || !fieldType.hasFlags(Flag.Volatile));
+                       (fieldType == null || isSafeToDiscard(fieldType));
             }
             if (unwrapped instanceof J.NewClass) {
                 // `new A().staticMethod()` is the shape this recipe exists to rewrite, so the instantiation is
@@ -160,6 +160,56 @@ public class ChangeMethodTargetToStatic extends Recipe {
                     }
                 }
                 return true;
+            }
+            return false;
+        }
+
+        private boolean isSafeToDiscard(JavaType.Variable field) {
+            return !field.hasFlags(Flag.Volatile) &&
+                   (!field.hasFlags(Flag.Static) || isInitializedWhereCalled(TypeUtils.asFullyQualified(field.getOwner())));
+        }
+
+        /**
+         * Reading a static field initializes its declaring class (JLS 12.4.1), unless that already happened. Code
+         * running in a class has initialized it and its superclasses, and code in a local, anonymous or inner class
+         * runs only once its enclosing class has been initialized too.
+         */
+        private boolean isInitializedWhereCalled(JavaType.@Nullable FullyQualified owner) {
+            if (owner == null) {
+                return false;
+            }
+            for (Cursor c = getCursor(); c != null; c = c.getParent()) {
+                Object value = c.getValue();
+                JavaType.FullyQualified type;
+                if (value instanceof J.ClassDeclaration) {
+                    type = ((J.ClassDeclaration) value).getType();
+                } else if (value instanceof J.NewClass && ((J.NewClass) value).getBody() != null) {
+                    type = TypeUtils.asFullyQualified(((J.NewClass) value).getType());
+                    if (type != null && type.getKind() == JavaType.FullyQualified.Kind.Interface) {
+                        type = null;
+                    }
+                } else {
+                    continue;
+                }
+                for (JavaType.FullyQualified t = type; t != null; t = t.getSupertype()) {
+                    if (TypeUtils.fullyQualifiedNamesAreEqual(t.getFullyQualifiedName(), owner.getFullyQualifiedName())) {
+                        return true;
+                    }
+                }
+                if (value instanceof J.ClassDeclaration && isStaticMemberClass(c)) {
+                    return false;
+                }
+            }
+            return false;
+        }
+
+        private boolean isStaticMemberClass(Cursor classCursor) {
+            J.ClassDeclaration classDecl = classCursor.getValue();
+            Object enclosing = classCursor.getParentTreeCursor().getParentTreeCursor().getValue();
+            if (enclosing instanceof J.ClassDeclaration) {
+                return classDecl.hasModifier(J.Modifier.Type.Static) ||
+                       classDecl.getKind() != J.ClassDeclaration.Kind.Type.Class ||
+                       ((J.ClassDeclaration) enclosing).getKind() == J.ClassDeclaration.Kind.Type.Interface;
             }
             return false;
         }
