@@ -15,9 +15,11 @@
  */
 package org.openrewrite.scala.internal.template;
 
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.java.internal.template.Substitutions;
 import org.openrewrite.java.tree.Expression;
+import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.scala.ScalaParenthesizeVisitor;
 
@@ -94,6 +96,11 @@ public class ScalaSubstitutions extends Substitutions {
         return primitive == null || primitive == JavaType.Primitive.String || javaName.isEmpty() ?
                 javaName :
                 Character.toUpperCase(javaName.charAt(0)) + javaName.substring(1);
+    }
+
+    @Override
+    protected boolean restoresExpressionTrivia(@Nullable JavaSourceFile sourceFile) {
+        return true;
     }
 
     @Override

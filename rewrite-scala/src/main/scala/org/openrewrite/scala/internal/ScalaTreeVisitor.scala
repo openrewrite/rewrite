@@ -5208,12 +5208,11 @@ class ScalaTreeVisitor(
           }
 
           val semicolonLimit = if (i == block.stats.length - 1 && isSyntheticUnit) blockEndAdj else nextStart
-          var (trailingSpace, rpMarkers) = consumeTrailingSemicolon(statEnd, semicolonLimit)
+          val (trailingSpace, rpMarkers) = consumeTrailingSemicolon(statEnd, semicolonLimit)
           if (rpMarkers.getMarkers.isEmpty) {
             val trailStart = Math.max(statEnd, cursor)
-            if (trailStart < nextStart && nextStart <= source.length) {
-              trailingSpace = Space.format(source.substring(trailStart, nextStart))
-              cursor = nextStart
+            if (trailStart <= nextStart && nextStart <= source.length) {
+              cursor = trailStart
             }
           }
 
@@ -10658,7 +10657,7 @@ class ScalaTreeVisitor(
               parameters,
               Space.EMPTY, // no space before => for underscore syntax
               body,
-              null
+              typeOfTree(func)
             )
 
             return lambda
