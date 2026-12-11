@@ -54,6 +54,20 @@ import static org.openrewrite.test.SourceSpecs.dir;
 
 class MavenParserTest implements RewriteTest {
 
+    // Callers outside rewrite construct the parser directly, as moderneinc/rewrite-spring does
+    @Test
+    void constructorWithoutMavenVersion() {
+        MavenParser parser = new MavenParser(List.of("default"), Map.of(), false);
+        assertThat(parser.parse(new InMemoryExecutionContext(), """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """).findFirst()).hasValueSatisfying(sf ->
+          assertThat(sf.getMarkers().findFirst(MavenResolutionResult.class)).isPresent());
+    }
+
     @Test
     void rangeVersion() {
         rewriteRun(
