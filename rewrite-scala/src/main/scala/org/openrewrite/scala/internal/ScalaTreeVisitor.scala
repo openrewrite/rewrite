@@ -10244,11 +10244,16 @@ class ScalaTreeVisitor(
       beforeFirstColon
     }
 
+    val boundsTree = tparam.rhs match {
+      case lt: untpd.LambdaTypeTree => lt.body
+      case rhs => rhs
+    }
+
     // Handle bounds from AST.
     // - TypeBoundsTree: upper/lower bounds like `<: Comparable` or `>: Null`
     // - untpd.ContextBounds: context bounds like `: ClassTag` (wraps TypeBoundsTree + cxBounds list)
     // Each bound is wrapped in J.TypeBound to carry its Kind (Upper/Lower).
-    val bounds: JContainer[TypeTree] = tparam.rhs match {
+    val bounds: JContainer[TypeTree] = boundsTree match {
       case cb: untpd.ContextBounds =>
         // Context bounds: [T: ClassTag] or [T: Ordering : Show]
         // May also have type bounds: [V >: Null : ClassTag]
