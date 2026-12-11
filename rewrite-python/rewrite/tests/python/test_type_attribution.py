@@ -5255,7 +5255,7 @@ class TestCallsOnProjectInstances:
                 client = Client()
                 return client.get("/")
             ''')
-        [(_, get)] = [(n, t) for n, t in method_types if n == 'get']
+        [get] = [t for n, t in method_types if n == 'get']
         assert get.declaring_type.fully_qualified_name == 'acme._client.Client'
         assert get.return_type == JavaType.Primitive.String
 
