@@ -361,7 +361,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 }
                 MavenResolutionResult mrr = getResolutionResult();
                 ResolvedPom pom = mrr.getPom();
-                boolean upgraded = false;
+                Set<GroupArtifact> upgradedBoms = new HashSet<>();
                 List<ResolvedManagedDependency> forModules = new ArrayList<>();
                 MavenDownloadingException failure = null;
                 for (ManagedDependency requested : pom.getRequested().getDependencyManagement()) {
@@ -384,7 +384,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         try {
                             String newerVersion = findNewerVersion(bomGroup, bomArtifact, oldBom.getVersion(), ctx);
                             if (newerVersion != null) {
-                                upgraded = true;
+                                upgradedBoms.add(new GroupArtifact(bomGroup, bomArtifact));
                                 if (!mrr.getModules().isEmpty()) {
                                     MavenPomDownloader downloader = new MavenPomDownloader(mrr.getProjectPoms(), ctx,
                                             MavenExecutionContextView.view(ctx).effectiveSettings(mrr), mrr.getActiveProfiles());
@@ -400,9 +400,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         break;
                     }
                 }
-                if (upgraded) {
+                if (!upgradedBoms.isEmpty()) {
                     // Plan against the old model before a version property's after-visitor can replace it.
-                    RetainVersions.plan(this, retainVersions, forModules).forEach(this::doAfterVisit);
+                    RetainVersions.plan(this, retainVersions, forModules, upgradedBoms).forEach(this::doAfterVisit);
                 }
                 if (failure != null) {
                     throw failure;

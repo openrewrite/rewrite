@@ -74,7 +74,7 @@ public class RetainVersions {
      * for dependencies matching the GAVs in param `retainVersions`
      */
     public static List<Recipe> plan(MavenVisitor<?> visitor, List<String> retainVersions) {
-        return plan(visitor, retainVersions, emptyList(), null);
+        return plan(visitor, retainVersions, emptyList(), null, null);
     }
 
     /**
@@ -85,6 +85,17 @@ public class RetainVersions {
      */
     public static List<TreeVisitor<?, ExecutionContext>> plan(MavenVisitor<?> visitor, List<String> retainVersions,
                                                              List<ResolvedManagedDependency> forModules) {
+        return plan(visitor, retainVersions, forModules, null);
+    }
+
+    /**
+     * {@link #plan(MavenVisitor, List, List)} for an upgrade of the imported BOMs {@code upgradedBoms}. A dependency
+     * without a version keeps none when its management comes from elsewhere, or when an ancestor in the reactor
+     * imports the same BOM and so retains that management for its modules.
+     */
+    public static List<TreeVisitor<?, ExecutionContext>> plan(MavenVisitor<?> visitor, List<String> retainVersions,
+                                                             List<ResolvedManagedDependency> forModules,
+                                                             @Nullable Set<GroupArtifact> upgradedBoms) {
         Xml.Document document = visitor.getCursor().firstEnclosingOrThrow(Xml.Document.class);
         // AddManagedDependencyVisitor adds nothing for a groupId and artifactId the pom already manages.
         Set<GroupArtifact> addedGroupArtifacts = new HashSet<>();
@@ -97,7 +108,7 @@ public class RetainVersions {
         }
         List<TreeVisitor<?, ExecutionContext>> visitors = new ArrayList<>();
         for (Recipe recipe : plan(visitor, retainVersions, added,
-                document.getMarkers().findFirst(MavenResolutionResult.class).map(MavenResolutionResult::getPom).orElse(null))) {
+                document.getMarkers().findFirst(MavenResolutionResult.class).orElse(null), upgradedBoms)) {
             visitors.add(recipe.getVisitor());
         }
         for (ResolvedManagedDependency dependency : added) {
@@ -109,7 +120,9 @@ public class RetainVersions {
     }
 
     private static List<Recipe> plan(MavenVisitor<?> visitor, List<String> retainVersions,
-                                     List<ResolvedManagedDependency> managedHere, @Nullable ResolvedPom pom) {
+                                     List<ResolvedManagedDependency> managedHere, @Nullable MavenResolutionResult mrr,
+                                     @Nullable Set<GroupArtifact> upgradedBoms) {
+        ResolvedPom pom = mrr == null ? null : mrr.getPom();
         List<Recipe> recipes = new ArrayList<>();
         for (String gav : retainVersions) {
             if (StringUtils.isBlank(gav)) {
@@ -138,7 +151,8 @@ public class RetainVersions {
                 String retainedVersion = requestedRetainedVersion;
 
                 if (pom != null && !existingDependency.getChildValue("version").isPresent() &&
-                    isManagedBy(managedHere, pom, existingDependency)) {
+                    (isManagedBy(managedHere, pom, existingDependency) ||
+                     upgradedBoms != null && staysManaged(mrr, existingDependency, upgradedBoms))) {
                     continue;
                 }
                 if (retainedVersion == null) {
@@ -191,6 +205,41 @@ public class RetainVersions {
             }
         }
         return new ArrayList<>(retained.values());
+    }
+
+    // Management that no upgraded BOM supplies stays, and so does management an ancestor importing the same BOM
+    // retains for its modules (planForModules)
+    private static boolean staysManaged(MavenResolutionResult mrr, Xml.Tag dependency, Set<GroupArtifact> upgradedBoms) {
+        ResolvedPom pom = mrr.getPom();
+        String groupId = pom.getValue(dependency.getChildValue("groupId").orElse(null));
+        String artifactId = pom.getValue(dependency.getChildValue("artifactId").orElse(null));
+        String type = pom.getValue(dependency.getChildValue("type").orElse(null));
+        String classifier = pom.getValue(dependency.getChildValue("classifier").orElse(null));
+        if (artifactId == null) {
+            return false;
+        }
+        ResolvedManagedDependency managed = pom.getManagedDependency(groupId, artifactId, type, classifier);
+        if (managed == null) {
+            return false;
+        }
+        ResolvedGroupArtifactVersion bom = managed.getBomGav();
+        if (bom == null || !upgradedBoms.contains(new GroupArtifact(bom.getGroupId(), bom.getArtifactId()))) {
+            return true;
+        }
+        for (MavenResolutionResult ancestor = mrr.getParent(); ancestor != null; ancestor = ancestor.getParent()) {
+            ResolvedPom ancestorPom = ancestor.getPom();
+            if (ancestorPom.getManagedDependency(groupId, artifactId, type, classifier) == null) {
+                continue;
+            }
+            for (ManagedDependency requested : ancestorPom.getRequested().getDependencyManagement()) {
+                if (requested instanceof ManagedDependency.Imported &&
+                    bom.getGroupId().equals(ancestorPom.getValue(requested.getGroupId())) &&
+                    bom.getArtifactId().equals(ancestorPom.getValue(requested.getArtifactId()))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean isManagedBy(List<ResolvedManagedDependency> managed, ResolvedPom pom, Xml.Tag dependency) {

@@ -195,7 +195,9 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         } catch (MavenDownloadingExceptions e) {
             // The pom itself resolved, so the recipes that run next see its new properties and managed versions,
             // with the dependencies as they were last resolved, rather than a model of the pom before this change.
-            Xml.Document warned = e.warn(document);
+            // A direct dependency without a version is a recipe run's transient state, like a MavenParsingException,
+            // such as a version a parent's management supplies once a later edit adds it, so it gets no warning.
+            Xml.Document warned = onlyMissingVersions(e) ? document : e.warn(document);
             return warned.withMarkers(warned.getMarkers().computeByType(getResolutionResult(),
                     (original, ignored) -> withPom));
         } catch (MavenParsingException e) {
@@ -229,6 +231,16 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
             }
             markModulesRecursive(ctx, module);
         }
+    }
+
+    // Collection fails a direct dependency without a version on a coordinate that names no version
+    private static boolean onlyMissingVersions(MavenDownloadingExceptions e) {
+        for (MavenDownloadingException exception : e.getExceptions()) {
+            if (exception.getFailedOn().getVersion() != null) {
+                return false;
+            }
+        }
+        return !e.getExceptions().isEmpty();
     }
 
     // The Maven that a BuildTool marker names builds the project, and UpdateMavenWrapper keeps the marker current
