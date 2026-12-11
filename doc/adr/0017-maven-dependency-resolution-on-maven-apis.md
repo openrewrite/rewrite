@@ -4,75 +4,85 @@ Date: 2026-07-09
 
 ## Status
 
-Accepted
+Accepted. Revised on December 10, 2026, when the old resolver was removed. Resolution moved from a separate,
+shaded `rewrite-maven-engine` module into `rewrite-maven`, behind its own classloader. The switch between the two
+resolvers and the comparison of their results went away with the old resolver.
 
 ## Context
 
-`rewrite-maven` historically re-implemented Maven's dependency resolution — effective-POM
-construction (inheritance, interpolation, profile activation, BOM import), dependency
-collection, conflict mediation, and scope derivation — in its own ~4.5k lines of algorithm
-(`ResolvedPom.Resolver`, `doResolveDependencies`, `VersionRequirement`). That
-re-implementation drifted from Maven in dozens of observable ways. A systematic
-differential study against real Maven (3.9.x sources, `mvn dependency:tree` ground truth,
-and a recorded corpus of real-world POMs) catalogued every divergence in
-[`doc/maven-resolution-ledger.md`](../maven-resolution-ledger.md): environment-variable-based
-profile activation where Maven reads properties, nondeterministic metaversion resolution,
-classifier shadowing in dependency deduplication, dropped `<pluginRepositories>`, ignored
-`<distributionManagement><relocation>`, `<os>`/`<jdk>`/`<file>` profile blindness, scope
-narrowing, plugin-merge ordering, and tolerance of POMs Maven rejects outright.
+`rewrite-maven` re-implemented Maven's dependency resolution in about 4,500 lines of its own
+(`ResolvedPom.Resolver`, `doResolveDependencies`, `VersionRequirement`). This covered effective POM construction
+(inheritance, interpolation, profile activation, BOM import), dependency collection, conflict mediation and scope
+derivation. It drifted from Maven in dozens of observable ways. A differential study against the Maven 3.9.x
+sources, `mvn dependency:tree` output and a recorded corpus of real POMs catalogued each divergence in
+[`doc/maven-resolution-ledger.md`](../maven-resolution-ledger.md). Among them:
 
-Every one of those divergences produces wrong answers for recipes that reason about a
-project's dependency graph — and each fix to the custom resolver risked introducing new
-divergence. The complete design, including the adversarial critiques and spike results that
-shaped it, lives in `maven-resolution-plan/DESIGN.md`.
+- profile activation that read environment variables where Maven reads properties
+- nondeterministic metaversion resolution
+- classifiers shadowing each other in dependency deduplication
+- dropped `<pluginRepositories>` and ignored `<distributionManagement><relocation>`
+- `<os>`, `<jdk>` and `<file>` profiles that never activated
+- narrowed scopes and reordered plugin merges
+- POMs that Maven rejects being accepted
+
+Each divergence gives wrong answers to recipes that reason about a project's dependency graph, and each fix to the
+custom resolver risked new ones. The planning record, with the spikes and critiques that shaped this decision, is
+in `maven-resolution-plan/`. Parts of it describe the earlier module and the comparison.
 
 ## Decision
 
-**Any divergence from Maven's resolution behavior is a bug, not a feature.** Resolution
-semantics are delegated to real Maven APIs; rewrite keeps only the seams it must own.
+**A divergence from Maven's resolution behavior is a bug.** Maven's own code decides resolution semantics, and
+rewrite keeps only what it must own.
 
-- A new **`rewrite-maven-engine`** module embeds Maven Resolver 2.0.x and Maven 3.9.16's
-  model builder, shaded to `org.openrewrite.maven.engine.shaded.*` (Maven's core realm
-  force-exports un-relocated `org.eclipse.aether.*` to plugins, so shading is
-  non-negotiable). No shaded type appears in `org.openrewrite.maven.tree.*` signatures or
-  serialized LSTs; the frozen tree API stays wire- and identity-compatible.
-- **Ownership split**: anything deciding *which version/scope/property wins* is Maven's
-  (`DefaultModelBuilder`, the breadth-first collector, verbose `ConflictResolver`).
-  Anything deciding *where bytes come from, where they are cached, and how results are
-  reported* is rewrite's (`HttpSenderTransporter` as the sole network transport,
-  `MavenPomCache`/`MavenArtifactCache` bridges, the mappers projecting into the frozen
-  tree types).
-- **Single flip-over, no user-facing compatibility flags.** The internal
-  `ResolutionEngineSelector` (dev/CI-only, never public API) defaults to the Maven engine.
-  The legacy resolver stays in-tree but unreachable through any supported surface for one
-  release — revert-by-release insurance — then is deleted.
-- **The dual-engine shadow oracle is permanent.** SHADOW mode runs both engines, diffs a
-  normalized resolution snapshot under a mask registry in which every mask must cite a
-  ledger row, and fails on any unexplained difference. It returns the engine result, so
-  enabling it never changes behavior. Pre-flip it proved parity; post-flip it guards
-  optimization work on the engine path.
-- **Behavior changes ship as ledger rows with pinning tests.** Each deliberate flip
-  (classifier-aware dedup, relocation following, Maven-strict model validation,
-  property-based and `<os>`/`<jdk>`/`<file>` profile activation, literal metaversions in
-  `<dependencyManagement>`, declaration-order plugin merges, retained
-  `<pluginRepositories>`) is pinned by a test asserting the Maven-identical behavior and
-  documented for release notes. The unit suite — not the implementation — is the contract.
+- **Maven decides which version, scope and property wins.** Maven 3.9's `DefaultModelBuilder` builds every
+  effective model: the project's, its parents', each imported BOM's and each dependency's descriptor. Maven
+  Resolver 2.0 collects the graph with its breadth-first collector and verbose `ConflictResolver`.
+- **rewrite decides where bytes come from, where they are cached and how results are reported.**
+  - `HttpSenderTransporter` is Maven Resolver's only network transport. It and `MavenPomDownloader` send through
+    `MavenRepositoryRequests`, over the host's `HttpSender`. Like Maven, it sends anonymously first and with
+    credentials once a repository answers with a 4xx.
+  - `MavenPomCache` keeps POM bytes, parsed POMs and metadata between runs. Resolution writes to a private scratch
+    local repository, never to `~/.m2`.
+  - `EffectivePomMapper` and `DependencyGraphMapper` project Maven's results into `ResolvedPom` and
+    `ResolvedDependency`, whose shape and serialized form are unchanged.
+- **Resolution lives in `rewrite-maven`, behind its own classloader.** `org.openrewrite.maven.internal.resolution`
+  is the only package that uses Maven types. `MavenResolverClassLoader` loads it together with the Maven jars,
+  which are bundled as resources under `META-INF/rewrite/maven-resolver/` instead of declared as dependencies.
+  Maven exports its resolver and model classes to every plugin ahead of the plugin's own jars, and drops them from
+  plugin dependencies. So inside `rewrite-maven-plugin` an ordinary dependency would resolve to the host Maven's
+  versions. Maven's classes keep their own package names, with nothing relocated. The rest of `rewrite-maven`
+  reaches resolution only through the `MavenResolution` interface.
+- **One resolver, no switch.** The old resolver is removed. Each deliberate behavior change is a row in the
+  ledger, pinned by a test that asserts Maven's behavior. The unit suite, not the implementation, is the contract.
+- **Strict at parse, lenient while recipes run.** Parsing applies Maven's model validation. During a recipe run,
+  a missing dependency version, a missing or relative `systemPath` and an aggregator without `pom` packaging are
+  only warnings. A recipe run passes through such states between edits, for example when a BOM upgrade drops a
+  managed version before another recipe sets an explicit one.
+- **A dependency whose POM no repository has stays in the graph without transitive dependencies**, as in Maven.
+  The resolution listener hears about it at parse. During a recipe run, `UpdateMavenModel` puts a warning on each
+  direct dependency whose POM is missing. A POM that could not be fetched (a 5xx, a timeout, a refused credential)
+  fails resolution.
+- **A repository that can never be requested is left out and reported**, as `MavenPomDownloader` does. That is
+  one with an unresolved `${...}` URL, the 0.0.0.0 address or a scheme other than http(s) or file.
+- **Markers keep values as written.** Plugins keep their `${...}` placeholders, and `ResolvedPom.getValue`
+  computes interpolated values from the properties the marker already holds.
 
 ## Consequences
 
-- Recipes see Maven's actual dependency graph. POMs that real Maven rejects (self-parents,
-  jar-packaged parents/aggregators, missing dependency versions, recursive property
-  cycles, invalid `systemPath`) now fail resolution exactly as Maven does, surfaced per
-  file via `ParseExceptionResult` without aborting the run.
-- Resolution inputs are explicit embedder inputs: hosts can pin
-  `MavenExecutionContextView.setActivationSystemProperties` for fleet-deterministic
-  `<os>`/`<jdk>` profile activation; the default (host JVM properties) matches Maven
-  exactly.
-- Performance: the steady-state recipe re-resolution loop is at parity with the legacy
-  resolver; a warm full parse costs 1.26–1.49× (the structural price of real
-  `DefaultModelBuilder` builds for transitive descriptors); cold-network parses benefit
-  from parallel prefetch. The shadow oracle makes later optimization safe.
-- The legacy resolver (~4.5k lines) is deleted one release after the flip, shrinking
-  `MavenPomDownloader` to a transport/cache facade.
-- `Pom.modelVersion` bumps (3→4, adding the pom-bytes descriptor region) in coordination
-  with LST consumers; deferred until that format lands.
+- Recipes see Maven's dependency graph. POMs that Maven rejects fail at parse as they do in Maven: self-parents,
+  parents or aggregators without `pom` packaging, missing dependency versions, recursive property expressions and
+  invalid `systemPath`. Each is reported per file through `ParseExceptionResult` without stopping the run.
+- `<os>` and `<jdk>` profile activation reads the host JVM's system properties, as Maven does. Hosts that need the
+  same answer on every machine pin them with `MavenExecutionContextView.setActivationSystemProperties`.
+- `MavenPomCache` has a region for POM bytes, because the model builder needs the XML and a parsed `Pom` does not
+  keep it. The in-memory, RocksDB and composite caches implement it. A cache that does not fetches POM bytes again
+  in every run.
+- `rewrite-maven`'s published POM has no Maven dependencies. The compiler no longer guards the boundary, so
+  `MavenResolverClassLoaderTest` does. It checks that Maven classes come from the bundle and not the host, that
+  only the resolution package refers to Maven types or to the resolution package, and that the bundled classes run
+  on Java 8.
+- `ResolvedPom.resolveDependencies(Scope, Map<GroupArtifact, VersionRequirement>, …)` is removed. It only ran the
+  old resolver, and its signature exposed an internal type.
+- On July 9, 2026, measured against the old resolver on the Camel benchmark, the re-resolution loop that recipes
+  run cost 1.04 to 1.10 times as much. A warm full parse cost 1.26 to 1.49 times as much, the price of building a
+  real effective model for each dependency's descriptor.
