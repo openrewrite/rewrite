@@ -7778,7 +7778,7 @@ public interface Cs extends J {
     @ToString
     @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @RequiredArgsConstructor
+    @RequiredArgsConstructor(onConstructor_ = {@JsonCreator(mode = JsonCreator.Mode.PROPERTIES)})
     @AllArgsConstructor(access = AccessLevel.PRIVATE)
     final class PragmaWarningDirective implements Cs, Statement {
 
