@@ -853,6 +853,25 @@ public final class PnpmRelease {
     }
 
     /**
+     * A local directory dependency's dependencies are judged by the resolver's rules (localDirectoryDepIsUpToDate,
+     * pnpm/pnpm#17065), from 11.28.7: the children it walks in the manifest the read-package hook gives, its peers
+     * dropped where it skips them, its declared peers as the lock records them, catalog entries resolved, and a locked
+     * version by {@code lockedVersionSatisfies}, each directory once per peer scope. Before, the manifest's own
+     * {@code dependencies}, {@code optionalDependencies} and {@code peerDependencies} against the snapshot's.
+     */
+    boolean judgesALocalDirectoryByTheResolversRules() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * The up-to-date check reads the path of an aliased {@code file:} child recorded as {@code name@file:<path>}
+     * ({@code getLocalPath}, pnpm/pnpm#17136), from 11.28.7; before, such a child never matches its spec.
+     */
+    boolean readsThePathOfAnAliasedFileChild() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
      * The up-to-date check (checkLinkedPackagesAreUpToDate) holds a project out of date where a dependency of a local
      * directory dependency is a {@code link:}, {@code file:} or {@code workspace:} edge that no longer matches the lock,
      * or its optional peers changed (pnpm/pnpm#15356), and where a workspace range is locked to a directory without
@@ -2709,6 +2728,23 @@ public final class PnpmRelease {
      */
     boolean matchesALockedReferenceByTheRangeOfAnNpmAlias() {
         return atLeast(11, 28, 0);
+    }
+
+    /**
+     * A plain range is satisfied only by a locked package of the alias's own name ({@code getRangeOfLockedPackage},
+     * pnpm/pnpm#16658), from 11.28.6; before, a locked npm alias of another package satisfies it by its version.
+     */
+    boolean rejectsALockedPackageOfAnotherNameForAPlainRange() {
+        return atLeast(11, 28, 6);
+    }
+
+    /**
+     * A named-registry specifier is satisfied only by a locked package of the name it gives, else of the alias
+     * ({@code getRangeOfNamedRegistrySpec}, pnpm/pnpm#17065), from 11.28.7; before, by the range after the name
+     * whatever package is locked.
+     */
+    boolean checksTheNameANamedRegistrySpecifierNames() {
+        return atLeast(11, 28, 7);
     }
 
     /**

@@ -375,6 +375,44 @@ class ResolveDependenciesTest {
           Collections.singletonMap("peer", locked == null ? Collections.emptySet() : locked)).get("peer");
     }
 
+    @Test
+    void lockedVersionSatisfiesChecksThePackageANamedRegistrySpecNames() {
+        PnpmRelease release = PnpmRelease.of("11.28.7");
+        assertThat(lockedVersionSatisfies("foo", "work:bar@^1.0.0", release)).isTrue();
+        assertThat(lockedVersionSatisfies("foo", "work:baz@^1.0.0", release)).isFalse();
+        assertThat(lockedVersionSatisfies("foo", "work:^1.0.0", release)).isFalse();
+        assertThat(lockedVersionSatisfies("bar", "work:^1.0.0", release)).isTrue();
+    }
+
+    @Test
+    void lockedVersionSatisfiesTakesTheRangeOfANamedRegistrySpecBefore11287() {
+        PnpmRelease release = PnpmRelease.of("11.28.6");
+        assertThat(lockedVersionSatisfies("foo", "work:baz@^1.0.0", release)).isTrue();
+        assertThat(lockedVersionSatisfies("foo", "work:^1.0.0", release)).isTrue();
+    }
+
+    @Test
+    void lockedVersionSatisfiesCannotJudgeASpecThatIsNotARange() {
+        assertThat(ResolveDependencies.lockedVersionSatisfies("foo", "latest", "foo", "1.0.0", null,
+          PnpmRelease.of("11.28.7"))).isNull();
+    }
+
+    @Test
+    void aPlainRangeIsSatisfiedOnlyByALockedPackageOfTheAliasFrom11286() {
+        assertThat(ResolveDependencies.getRangeOfLockedPackage("ajv", "^8.0.0", "alt", null,
+          PnpmRelease.of("11.28.6"))).isNull();
+        assertThat(ResolveDependencies.getRangeOfLockedPackage("ajv", "^8.0.0", "ajv", null,
+          PnpmRelease.of("11.28.6"))).isEqualTo("^8.0.0");
+        assertThat(ResolveDependencies.getRangeOfLockedPackage("ajv", "github:org/alt", "alt", null,
+          PnpmRelease.of("11.28.6"))).isEqualTo("github:org/alt");
+        assertThat(ResolveDependencies.getRangeOfLockedPackage("ajv", "^8.0.0", "alt", null,
+          PnpmRelease.of("11.28.5"))).isEqualTo("^8.0.0");
+    }
+
+    private static @Nullable Boolean lockedVersionSatisfies(String alias, String bareSpecifier, PnpmRelease release) {
+        return ResolveDependencies.lockedVersionSatisfies(alias, bareSpecifier, "bar", "1.2.0", "work", release);
+    }
+
     private static Map<String, Map<String, Selector>> preferred(String name, String spec, Selector selector) {
         Map<String, Selector> selectors = new LinkedHashMap<>();
         selectors.put(spec, selector);
