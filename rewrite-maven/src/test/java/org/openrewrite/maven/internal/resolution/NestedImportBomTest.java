@@ -138,7 +138,7 @@ class NestedImportBomTest {
         ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), (Function<Path, byte[]>) p -> null);
         try (CloseableSession session = factory.newSession(tmp.resolve("lrm"), TestResolverSettings.of(sender()))) {
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
-                    factory.getRepositorySystem(), session, repositories, null);
+                    factory.getRepositorySystem(), session, repositories, null, true);
             ModelBuildingOutcome outcome = modelBuilder.build(
                     rootXml.getBytes(StandardCharsets.UTF_8), requested, settings, reactor, ctx);
             assertTrue(outcome.isSuccess(), () -> "model build failed: " + outcome.getFailure());

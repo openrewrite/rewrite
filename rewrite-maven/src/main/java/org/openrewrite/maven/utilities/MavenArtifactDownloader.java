@@ -95,7 +95,7 @@ public class MavenArtifactDownloader {
         this.mavenArtifactCache = mavenArtifactCache;
         this.onError = onError;
         this.ctx = ctx;
-        this.requests = new MavenRepositoryRequests(httpSender, ctx, settings);
+        this.requests = new MavenRepositoryRequests(httpSender, MavenExecutionContextView.view(ctx), settings);
         this.serverIdToServer = settings == null || settings.getServers() == null ?
                 new HashMap<>() :
                 settings.getServers().getServers().stream()

@@ -45,10 +45,7 @@ import java.util.Map;
 public class RepositorySystemSessionFactory implements Closeable {
 
     @Getter
-    private final RepositorySystem repositorySystem;
-
-    @Getter
-    private final ResolutionOptions options;
+    private final RepositorySystem repositorySystem = new SystemSupplier().get();
 
     // Selects in-memory locks instead of Maven Resolver's default file locks.
     static final String NAMED_LOCK_FACTORY_KEY = "aether.syncContext.named.factory";
@@ -56,15 +53,6 @@ public class RepositorySystemSessionFactory implements Closeable {
 
     // Shared by every session, so pom and model results are reused across builds.
     private final RepositoryCache repositoryCache = new DefaultRepositoryCache();
-
-    public RepositorySystemSessionFactory(ResolutionOptions options) {
-        this.options = options;
-        this.repositorySystem = new SystemSupplier().get();
-    }
-
-    public RepositorySystemSessionFactory() {
-        this(ResolutionOptions.DEFAULT);
-    }
 
     /**
      * Opens a session that uses a private local repository. Its settings match the sessions that Maven 3.9 opens.

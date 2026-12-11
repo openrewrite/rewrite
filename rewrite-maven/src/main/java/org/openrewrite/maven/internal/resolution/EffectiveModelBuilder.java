@@ -65,42 +65,29 @@ import java.util.regex.Pattern;
  * {@link PomCacheModelResolver}, and other poms in the build come from {@link ReactorWorkspace}. One instance serves a
  * whole resolution run, and {@link #build} is called once for each pom.
  */
+@RequiredArgsConstructor
 public class EffectiveModelBuilder {
 
     private final RepositorySystem system;
     private final RepositorySystemSession session;
     private final List<MavenRepository> requestRepositories;
+
+    /**
+     * Backs the model cache. With {@code null}, each build gets a fresh store and reads every parent and BOM again, so
+     * its {@code servedBy} map is complete. A shared store lets builds reuse cached parents and BOMs. That is safe only
+     * when the caller collects {@code servedBy} itself, as {@link DependencyGraphCollector} does.
+     */
     private final @Nullable RepositoryCache modelCacheStore;
+
+    /**
+     * Whether the model builder records {@code InputLocation}s. {@link EffectivePomMapper} needs them to find where
+     * each managed entry was declared. Reading the poms of transitive dependencies never uses them, so that path turns
+     * them off, as Maven does.
+     */
     private final boolean locationTracking;
 
-    /**
-     * @param modelCacheStore backs the model cache. With {@code null}, each build gets a fresh store and reads every
-     *                        parent and BOM again, so its {@code servedBy} map is complete. A shared store lets builds
-     *                        reuse cached parents and BOMs. That is safe only when the caller collects
-     *                        {@code servedBy} itself, as {@link DependencyGraphCollector} does.
-     */
-    public EffectiveModelBuilder(RepositorySystem system, RepositorySystemSession session,
-                              List<MavenRepository> requestRepositories, @Nullable RepositoryCache modelCacheStore) {
-        this(system, session, requestRepositories, modelCacheStore, true);
-    }
-
-    /**
-     * @param locationTracking whether the model builder records {@code InputLocation}s. {@link EffectivePomMapper}
-     *                         needs them to find where each managed entry was declared. Reading the poms of
-     *                         transitive dependencies never uses them, so that path turns them off, as Maven does.
-     */
-    public EffectiveModelBuilder(RepositorySystem system, RepositorySystemSession session,
-                              List<MavenRepository> requestRepositories, @Nullable RepositoryCache modelCacheStore,
-                              boolean locationTracking) {
-        this.system = system;
-        this.session = session;
-        this.requestRepositories = requestRepositories;
-        this.modelCacheStore = modelCacheStore;
-        this.locationTracking = locationTracking;
-    }
-
     public ModelBuildingOutcome build(byte[] requestedPomXml, Pom requested, EffectiveSettings settings,
-                                            ReactorWorkspace reactor, ExecutionContext ctx) {
+                                      ReactorWorkspace reactor, ExecutionContext ctx) {
         MavenPomCache pomCache = MavenExecutionContextView.view(ctx).getPomCache();
         RepositoryPomReader pomReader = new RepositoryPomReader(system, session, pomCache);
 

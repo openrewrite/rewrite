@@ -382,7 +382,8 @@ class MavenPomDownloaderTest implements RewriteTest {
 
         @Test
         void retryConnectException() throws Exception {
-            var requests = new MavenRepositoryRequests(HttpSenderExecutionContextView.view(ctx).getHttpSender(), ctx, null);
+            var requests = new MavenRepositoryRequests(HttpSenderExecutionContextView.view(ctx).getHttpSender(),
+              MavenExecutionContextView.view(ctx), null);
             try (var server = new MockWebServer()) {
                 server.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE));
                 server.enqueue(new MockResponse().setResponseCode(200).setBody("body"));

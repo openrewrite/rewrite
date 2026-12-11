@@ -138,7 +138,7 @@ public final class FixtureHarness {
             try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
                  CloseableSession session = factory.newSession(scratch.resolve("lrm"), TestResolverSettings.of(sender()))) {
                 EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
-                        factory.getRepositorySystem(), session, repositories, null);
+                        factory.getRepositorySystem(), session, repositories, null, true);
                 ModelBuildingOutcome outcome = modelBuilder.build(xml, requested, settings, reactor, ctx);
                 if (!outcome.isSuccess()) {
                     throw new IllegalStateException("Failed to resolve fixture " + fixture, outcome.getFailure());
@@ -191,7 +191,7 @@ public final class FixtureHarness {
             try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
                  CloseableSession session = factory.newSession(scratch.resolve("lrm"), TestResolverSettings.of(sender()))) {
                 EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
-                        factory.getRepositorySystem(), session, repositories, null);
+                        factory.getRepositorySystem(), session, repositories, null, true);
                 ModelBuildingOutcome outcome = modelBuilder.build(xml, requested, settings, reactor, ctx);
                 if (!outcome.isSuccess()) {
                     throw new IllegalStateException("Failed to resolve fixture " + fixture, outcome.getFailure());

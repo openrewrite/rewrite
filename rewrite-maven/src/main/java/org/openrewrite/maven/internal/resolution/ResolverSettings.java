@@ -56,7 +56,7 @@ public class ResolverSettings {
     private final MavenRepositoryRequests repositoryRequests;
 
     public ResolverSettings(MavenExecutionContextView ctx, @Nullable MavenSettings settings,
-                          @Nullable List<String> activeProfiles) {
+                            @Nullable List<String> activeProfiles) {
         this.ctx = ctx;
         this.settings = settings;
         this.activeProfiles = activeProfiles;

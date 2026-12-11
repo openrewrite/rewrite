@@ -38,8 +38,7 @@ public interface MavenResolution {
     }
 
     /**
-     * @param mavenVersion the version of Maven that builds the project, which chooses the super POM, or null when
-     *                     unknown
+     * @param mavenVersion the version of Maven that builds the project, or null when unknown. It picks the super POM.
      */
     ResolvedPom effectivePom(Pom requested, Iterable<String> activeProfiles, @Nullable String mavenVersion,
                              MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingException;

@@ -215,7 +215,7 @@ class EffectiveModelBuilderTest {
             ExecutionContext ctx = ctx(new InMemoryMavenPomCache());
             try (CloseableSession session = factory.newSession(tmp.resolve("lrm"), TestResolverSettings.of(sender()))) {
                 EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(factory.getRepositorySystem(), session,
-                        repos(server), null);
+                        repos(server), null, true);
 
                 ModelBuildingOutcome first = modelBuilder.build(rootXml.getBytes(StandardCharsets.UTF_8),
                         requestedPom(), settings(), reactor, ctx);
@@ -275,10 +275,10 @@ class EffectiveModelBuilderTest {
     // ---- harness ----
 
     private ModelBuildingOutcome build(RepositorySystemSessionFactory factory, MockMavenServer server, Path tmp, ExecutionContext ctx,
-                                             ReactorWorkspace reactor, String rootXml) throws Exception {
+                                       ReactorWorkspace reactor, String rootXml) throws Exception {
         try (CloseableSession session = factory.newSession(tmp.resolve("lrm"), TestResolverSettings.of(sender()))) {
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(factory.getRepositorySystem(), session,
-                    repos(server), null);
+                    repos(server), null, true);
             return modelBuilder.build(rootXml.getBytes(StandardCharsets.UTF_8), requestedPom(), settings(),
                     reactor, ctx);
         }

@@ -18,8 +18,8 @@ package org.openrewrite.maven.internal;
 import dev.failsafe.Failsafe;
 import dev.failsafe.FailsafeException;
 import dev.failsafe.RetryPolicy;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
-import org.openrewrite.ExecutionContext;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.ipc.http.ProxyStatus;
 import org.openrewrite.maven.MavenExecutionContextView;
@@ -45,6 +45,7 @@ import static java.util.Collections.emptyList;
  * repository answers with a 4xx or not at all. Timeouts are retried. Hosts that asked for credentials, answered 429 or
  * could not be reached are remembered on the execution context.
  */
+@RequiredArgsConstructor
 public class MavenRepositoryRequests {
     private static final RetryPolicy<Object> RETRY_POLICY = RetryPolicy.builder()
             .handle(SocketTimeoutException.class, TimeoutException.class)
@@ -74,25 +75,18 @@ public class MavenRepositoryRequests {
 
     private final HttpSender httpSender;
     private final MavenExecutionContextView ctx;
-    private final @Nullable MavenSettings settings;
 
-    /**
-     * @param settings The settings whose servers set each repository's timeout and HTTP headers.
-     */
-    public MavenRepositoryRequests(HttpSender httpSender, ExecutionContext ctx, @Nullable MavenSettings settings) {
-        this.httpSender = httpSender;
-        this.ctx = MavenExecutionContextView.view(ctx);
-        this.settings = settings;
-    }
+    /** The settings whose servers set each repository's timeout and HTTP headers. */
+    private final @Nullable MavenSettings settings;
 
     /**
      * Sends a request without credentials first, unless its host already asked for them. If that gets a 4xx or no
      * answer, the request is sent again with credentials.
      *
      * @return The response body.
-     * @throws HttpSenderResponseException When the repository answers with an error status, or its host answered
-     *                                     429 too recently to be asked again.
-     * @throws IOException                 When the repository could not be reached, now or earlier in this run.
+     * @throws HttpSenderResponseException When the repository answers with an error status, or its host answered 429
+     * too recently to be asked again.
+     * @throws IOException When the repository could not be reached, now or earlier in this run.
      */
     public byte[] send(MavenRepository repository, HttpSender.Method method, String url)
             throws HttpSenderResponseException, IOException {

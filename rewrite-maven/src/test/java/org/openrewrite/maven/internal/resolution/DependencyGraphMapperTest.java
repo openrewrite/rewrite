@@ -263,7 +263,7 @@ class DependencyGraphMapperTest {
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
              CloseableSession session = factory.newSession(tmp.resolve("lrm"), TestResolverSettings.of(sender()))) {
             EffectiveModelBuilder effectivePom = new EffectiveModelBuilder(
-                    factory.getRepositorySystem(), session, repositories, null);
+                    factory.getRepositorySystem(), session, repositories, null, true);
             ModelBuildingOutcome outcome = effectivePom.build(
                     rootXml.getBytes(StandardCharsets.UTF_8), requested, settings, reactor, ctx);
             assertTrue(outcome.isSuccess(), () -> "root model build failed: " + outcome.getFailure());

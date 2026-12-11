@@ -407,7 +407,7 @@ class DependencyGraphCollectorTest {
     // ---- harness ----
 
     private CollectedGraph collect(MockMavenServer server, Path tmp, ExecutionContext ctx,
-                                         ReactorWorkspace reactor, String rootXml) throws Exception {
+                                   ReactorWorkspace reactor, String rootXml) throws Exception {
         Model model = buildRootModel(server, tmp, ctx, reactor, rootXml);
         try (DependencyGraphCollector collector = new DependencyGraphCollector()) {
             return collector.collect(model, requested(rootXml), repos(server), settings(),
@@ -420,7 +420,7 @@ class DependencyGraphCollectorTest {
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
              CloseableSession session = factory.newSession(tmp.resolve("eff-lrm"), TestResolverSettings.of(sender()))) {
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(factory.getRepositorySystem(), session,
-                    repos(server), null);
+                    repos(server), null, true);
             ModelBuildingOutcome outcome = modelBuilder.build(rootXml.getBytes(StandardCharsets.UTF_8),
                     requested(rootXml), settings(), reactor, ctx);
             assertTrue(outcome.isSuccess(), () -> "root effective model build failed: " + outcome.getFailure());

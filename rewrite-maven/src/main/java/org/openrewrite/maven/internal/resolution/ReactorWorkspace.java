@@ -72,8 +72,8 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
     }
 
     /**
-     * @param initialEpoch the starting {@code epoch}. A workspace made after a re-resolution continues the count,
-     *                     so caches keyed on the epoch never serve a model from before the change.
+     * @param initialEpoch the starting {@code epoch}. A workspace made after a re-resolution continues the count, so
+     * caches keyed on the epoch never serve a model from before the change.
      */
     public ReactorWorkspace(Map<Path, Pom> projectPoms, Function<Path, byte @Nullable []> pomXmlSource, int initialEpoch) {
         this.projectPoms = projectPoms;

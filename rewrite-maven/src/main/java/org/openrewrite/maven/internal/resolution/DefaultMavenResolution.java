@@ -65,7 +65,7 @@ public final class DefaultMavenResolution implements MavenResolution {
 
     @Override
     public ResolvedPom effectivePom(Pom requested, Iterable<String> activeProfiles, @Nullable String mavenVersion,
-                                           MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingException {
+                                    MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingException {
         return buildEffectiveModel(requested, toList(activeProfiles), mavenVersion, downloader, ctx).pom;
     }
 
@@ -113,7 +113,7 @@ public final class DefaultMavenResolution implements MavenResolution {
         try (CloseableSession session = handle.sessionFactory.newSession(handle.localRepository, resolverSettings)) {
             // No shared model cache here. This build then records which repository served every pom it reads.
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
-                    handle.sessionFactory.getRepositorySystem(), session, requestRepositories, null);
+                    handle.sessionFactory.getRepositorySystem(), session, requestRepositories, null, true);
             ModelBuildingOutcome outcome = modelBuilder.build(xml, requested, effectiveSettings, reactor, ctx);
             if (!outcome.isSuccess()) {
                 throw rethrow(outcome.getFailure());

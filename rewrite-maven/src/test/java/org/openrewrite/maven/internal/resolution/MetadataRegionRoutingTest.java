@@ -106,7 +106,7 @@ class MetadataRegionRoutingTest {
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
              CloseableSession session = factory.newSession(tmp.resolve("eff-lrm"), TestResolverSettings.of(sender()))) {
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(factory.getRepositorySystem(), session,
-                    repos(server), null);
+                    repos(server), null, true);
             ModelBuildingOutcome outcome = modelBuilder.build(rootXml.getBytes(StandardCharsets.UTF_8),
                     requested(rootXml), settings(), emptyReactor(), ctx);
             assertTrue(outcome.isSuccess(), () -> "root effective model build failed: " + outcome.getFailure());

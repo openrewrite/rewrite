@@ -47,17 +47,17 @@ public class CanonicalResolution {
     private final ObjectNode json;
 
     public static CanonicalResolution of(MavenResolutionResult mrr, List<Throwable> errors,
-                                        List<RecordingResolutionListener.Event> events) {
+                                         List<RecordingResolutionListener.Event> events) {
         return of(mrr, errors, events, new ResolutionNormalizer(), null);
     }
 
     /**
-     * @param ctx when present, used to probe {@code ResolvedPom.resolve()} no-change instance
-     *            identity against the same (hermetic) context that produced the resolution.
+     * @param ctx when present, used to probe {@code ResolvedPom.resolve()} no-change instance identity against the same
+     * (hermetic) context that produced the resolution.
      */
     public static CanonicalResolution of(MavenResolutionResult mrr, List<Throwable> errors,
-                                        List<RecordingResolutionListener.Event> events,
-                                        ResolutionNormalizer normalizer, @Nullable ExecutionContext ctx) {
+                                         List<RecordingResolutionListener.Event> events,
+                                         ResolutionNormalizer normalizer, @Nullable ExecutionContext ctx) {
         // Aggregate events before the resolve() probe below appends new ones to a live listener
         SortedMap<String, Integer> eventMultiset = new TreeMap<>();
         for (RecordingResolutionListener.Event event : events) {

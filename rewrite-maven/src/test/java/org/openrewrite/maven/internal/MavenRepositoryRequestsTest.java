@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpSender;
+import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.internal.MavenPomDownloader.HttpSenderResponseException;
 import org.openrewrite.maven.tree.MavenRepository;
 
@@ -101,7 +102,7 @@ class MavenRepositoryRequestsTest {
               new ByteArrayInputStream("body".getBytes(StandardCharsets.UTF_8)), () -> {
             });
         };
-        return new MavenRepositoryRequests(sender, new InMemoryExecutionContext(), null);
+        return new MavenRepositoryRequests(sender, MavenExecutionContextView.view(new InMemoryExecutionContext()), null);
     }
 
     private static MavenRepository repository(@Nullable String username) {

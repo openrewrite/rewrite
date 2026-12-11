@@ -158,7 +158,7 @@ public class MavenPomDownloader {
         this.projectPomsByGav = projectPomsByGav(projectPoms);
         this.ctx = MavenExecutionContextView.view(ctx);
         this.mavenSettings = mavenSettings;
-        this.requests = new MavenRepositoryRequests(httpSender, ctx, mavenSettings);
+        this.requests = new MavenRepositoryRequests(httpSender, this.ctx, mavenSettings);
         this.mavenCache = this.ctx.getPomCache();
         this.addCentralRepository = !Boolean.FALSE.equals(MavenExecutionContextView.view(ctx).getAddCentralRepository());
         this.addLocalRepository = !Boolean.FALSE.equals(MavenExecutionContextView.view(ctx).getAddLocalRepository());

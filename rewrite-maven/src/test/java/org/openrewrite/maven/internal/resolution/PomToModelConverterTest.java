@@ -109,7 +109,7 @@ class PomToModelConverterTest {
              CloseableSession session = factory.newSession(tmp.resolve("lrm"),
                      TestResolverSettings.of(new HttpUrlConnectionSender(Duration.ofSeconds(10), Duration.ofSeconds(10))))) {
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
-                    factory.getRepositorySystem(), session, emptyList(), null);
+                    factory.getRepositorySystem(), session, emptyList(), null, true);
             ModelBuildingOutcome outcome = modelBuilder.build(
                     childXml.getBytes(StandardCharsets.UTF_8), requested, settings, reactor, ctx);
 

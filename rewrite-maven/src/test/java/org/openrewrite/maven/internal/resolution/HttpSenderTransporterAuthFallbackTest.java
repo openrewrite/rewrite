@@ -26,6 +26,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpUrlConnectionSender;
+import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.internal.MavenPomDownloader.HttpSenderResponseException;
 import org.openrewrite.maven.internal.MavenRepositoryRequests;
 import org.openrewrite.maven.tree.MavenRepository;
@@ -83,7 +84,8 @@ class HttpSenderTransporterAuthFallbackTest {
     private HttpSenderTransporter transporter(MavenRepository repository) {
         return new HttpSenderTransporter(new MavenRepositoryRequests(
                 new HttpUrlConnectionSender(Duration.ofSeconds(5), Duration.ofSeconds(5)),
-                new InMemoryExecutionContext(), null), repository, new FailedRequests());
+                MavenExecutionContextView.view(new InMemoryExecutionContext()), null), repository,
+                new FailedRequests());
     }
 
     private HttpSenderTransporter anonymousTransporter() {

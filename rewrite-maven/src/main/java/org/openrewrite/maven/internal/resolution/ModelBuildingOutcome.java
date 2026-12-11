@@ -42,12 +42,12 @@ public class ModelBuildingOutcome {
     }
 
     public static ModelBuildingOutcome success(ModelBuildingResult result,
-                                                     Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy) {
+                                               Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy) {
         return new ModelBuildingOutcome(result, null, servedBy);
     }
 
     public static ModelBuildingOutcome failure(Throwable failure,
-                                                     Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy) {
+                                               Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy) {
         return new ModelBuildingOutcome(null, failure, servedBy);
     }
 }

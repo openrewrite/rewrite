@@ -81,9 +81,9 @@ public class DependencyGraphCollector implements Closeable {
     private final Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies = new ConcurrentHashMap<>();
 
     public CollectedGraph collect(Model rootEffectiveModel, Pom requested,
-                                        List<MavenRepository> requestRepositories, EffectiveSettings settings,
-                                        ResolverSettings resolverSettings, ReactorWorkspace reactor, Path scratch,
-                                        ExecutionContext ctx) {
+                                  List<MavenRepository> requestRepositories, EffectiveSettings settings,
+                                  ResolverSettings resolverSettings, ReactorWorkspace reactor, Path scratch,
+                                  ExecutionContext ctx) {
         return collect(rootEffectiveModel, requested, requestRepositories, settings, resolverSettings, reactor, scratch,
                 ctx, false);
     }
@@ -92,9 +92,9 @@ public class DependencyGraphCollector implements Closeable {
      * @param directOnly Whether to read only the direct dependencies' poms, not their children.
      */
     public CollectedGraph collect(Model rootEffectiveModel, Pom requested,
-                                        List<MavenRepository> requestRepositories, EffectiveSettings settings,
-                                        ResolverSettings resolverSettings, ReactorWorkspace reactor, Path scratch,
-                                        ExecutionContext ctx, boolean directOnly) {
+                                  List<MavenRepository> requestRepositories, EffectiveSettings settings,
+                                  ResolverSettings resolverSettings, ReactorWorkspace reactor, Path scratch,
+                                  ExecutionContext ctx, boolean directOnly) {
         MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
         MavenPomCache pomCache = mctx.getPomCache();
         Path materializeDir = scratch.resolve("materialize");
@@ -123,7 +123,7 @@ public class DependencyGraphCollector implements Closeable {
     }
 
     private CollectedGraph outcome(@Nullable DependencyNode root, CollectContext cc, List<DependencyCycle> cycles,
-                                         List<MavenDownloadingException> hardFailures) {
+                                   List<MavenDownloadingException> hardFailures) {
         Map<GroupArtifactVersion, NodeInfo> nodes = new LinkedHashMap<>();
         if (root != null) {
             walk(root, 0, null, nodes, Collections.newSetFromMap(new IdentityHashMap<>()));

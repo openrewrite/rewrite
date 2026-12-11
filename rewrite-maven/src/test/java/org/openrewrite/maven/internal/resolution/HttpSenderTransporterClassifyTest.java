@@ -19,6 +19,7 @@ import org.eclipse.aether.spi.connector.transport.Transporter;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpSender;
+import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.internal.MavenPomDownloader.HttpSenderResponseException;
 import org.openrewrite.maven.internal.MavenRepositoryRequests;
 import org.openrewrite.maven.tree.MavenRepository;
@@ -39,7 +40,7 @@ class HttpSenderTransporterClassifyTest {
     };
 
     private final HttpSenderTransporter transporter = new HttpSenderTransporter(
-            new MavenRepositoryRequests(NOOP_SENDER, new InMemoryExecutionContext(), null),
+            new MavenRepositoryRequests(NOOP_SENDER, MavenExecutionContextView.view(new InMemoryExecutionContext()), null),
             MavenRepository.builder().id("example").uri("https://example.com/").build(), new FailedRequests());
 
     @Test
