@@ -21,6 +21,7 @@ import org.openrewrite.Issue;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 
  class RemoveXmlTagTest implements RewriteTest {
@@ -198,6 +199,24 @@ import static org.openrewrite.xml.Assertions.xml;
                       </plugins>
                   </build>
               </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeElementBeforeTheRootOfAPage() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveXmlTag("//jsp:useBean", null)),
+          jsp(
+            """
+              <%@ page contentType="text/html" %>
+              <jsp:useBean id="a" class="x.A"/>
+              <html></html>
+              """,
+            """
+              <%@ page contentType="text/html" %>
+              <html></html>
               """
           )
         );

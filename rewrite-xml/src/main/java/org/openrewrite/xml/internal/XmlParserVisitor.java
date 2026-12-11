@@ -115,6 +115,9 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
         int rootIndex = -1;
         for (int i = 0; i < ctx.getChildCount(); i++) {
             ParseTree child = ctx.getChild(i);
+            if (isRecoveredFrom(child)) {
+                break;
+            }
             if (child instanceof XMLParser.ContentContext || child instanceof XMLParser.DoctypedeclContext) {
                 if (child instanceof XMLParser.ContentContext && ((XMLParser.ContentContext) child).element() != null) {
                     rootIndex = nodes.size();
@@ -159,6 +162,13 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
         return document;
     }
 
+    /// Markup the grammar could not read, such as a stray end tag, which with everything after it is left to `eof`
+    /// to be reported there.
+    private static boolean isRecoveredFrom(ParseTree child) {
+        return child instanceof ErrorNode ||
+               child instanceof ParserRuleContext && ((ParserRuleContext) child).exception != null;
+    }
+
     private static boolean isXmlMisc(ParserRuleContext node) {
         if (node instanceof XMLParser.DoctypedeclContext) {
             return true;
@@ -195,21 +205,29 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                 String before = source.substring(0, offset);
                 int line = (int) before.chars().filter(c -> c == '\n').count() + 1;
                 int column = offset - before.lastIndexOf('\n');
-                throw new ContentOutsideRootException(hasRoot && htmlMode ? String.format(
-                        "Content after the last top-level element in %s at line %d, column %d, where only " +
-                        "comments, JSP elements and whitespace may follow. This is likely an end tag that closes " +
-                        "no open element, or text after the markup.",
-                        path, line, column) : hasRoot ? String.format(
-                        "Content after the root element in %s at line %d, column %d. A document has a single " +
-                        "root element; this is likely an end tag that closes no open element, or a second " +
-                        "top-level element as in an HTML fragment or a page that leaves out <html>.",
-                        path, line, column) : String.format(
-                        "Expected the root element in %s at line %d, column %d, where there is text instead, " +
-                        "such as a template directive or stray characters before the markup.",
-                        path, line, column));
+                throw new ContentOutsideRootException(outsideRootMessage(hasRoot,
+                        String.format("%s at line %d, column %d", path, line, column)));
             }
             i = end;
         }
+    }
+
+    private String outsideRootMessage(boolean hasRoot, String location) {
+        if (htmlMode && hasRoot) {
+            return "Content after the last top-level element in " + location + ", where only comments, JSP " +
+                   "elements and whitespace may follow. This is likely an end tag that closes no open element, " +
+                   "or text after the markup.";
+        }
+        if (htmlMode) {
+            return "Text in " + location + ", in a page without any element to be its root.";
+        }
+        if (hasRoot) {
+            return "Content after the root element in " + location + ". A document has a single root element; " +
+                   "this is likely an end tag that closes no open element, or a second top-level element as in " +
+                   "an HTML fragment or a page that leaves out <html>.";
+        }
+        return "Expected the root element in " + location + ", where there is text instead, such as a template " +
+               "directive or stray characters before the markup.";
     }
 
     /// Markup outside a document's single root element, or in HTML after its last top-level element, which

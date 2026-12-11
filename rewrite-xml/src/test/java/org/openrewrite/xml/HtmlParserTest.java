@@ -556,6 +556,14 @@ class HtmlParserTest implements RewriteTest {
     }
 
     @Test
+    void strayEndTagBetweenTopLevelElementsIsPlainText() {
+        assertThat(parse("a.html", "<p>one</p>\n</div>\n<p>two</p>"))
+          .isInstanceOfSatisfying(PlainText.class, text -> assertThat(text.getMarkers().findFirst(ParseExceptionResult.class))
+            .hasValueSatisfying(e -> assertThat(e.getMessage())
+              .contains("Content after the last top-level element in a.html at line 2, column 1")));
+    }
+
+    @Test
     void severalTopLevelElementsNeedNoFullContextPrediction() {
         XMLParser parser = new XMLParser(new CommonTokenStream(new HtmlXmlLexer(CharStreams.fromString(
           "<%@ page %>\n<jsp:useBean id=\"a\"/>\ntext <!-- c --><br><p>one<p>two\n<html><body><br></body></html>\n<% } %>"))));

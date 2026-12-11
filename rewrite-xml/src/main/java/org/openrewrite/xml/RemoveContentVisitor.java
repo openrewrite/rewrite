@@ -16,6 +16,7 @@
 package org.openrewrite.xml;
 
 import org.openrewrite.xml.tree.Content;
+import org.openrewrite.xml.tree.Misc;
 import org.openrewrite.xml.tree.Xml;
 
 import java.util.ArrayList;
@@ -72,6 +73,23 @@ public class RemoveContentVisitor<P> extends XmlVisitor<P> {
         }
 
         return t;
+    }
+
+    @Override
+    public Xml visitProlog(Xml.Prolog prolog, P p) {
+        Xml.Prolog pl = (Xml.Prolog) super.visitProlog(prolog, p);
+        List<Misc> misc = new ArrayList<>(pl.getMisc());
+        for (int i = 0; i < misc.size(); i++) {
+            Misc removed = misc.get(i);
+            if (scope.isScope(removed)) {
+                misc.remove(i);
+                if (i < misc.size() && removed.getPrefix().contains("\n") && !misc.get(i).getPrefix().contains("\n")) {
+                    misc.set(i, (Misc) misc.get(i).withPrefix(removed.getPrefix()));
+                }
+                return pl.withMisc(misc);
+            }
+        }
+        return pl;
     }
 
     /**
