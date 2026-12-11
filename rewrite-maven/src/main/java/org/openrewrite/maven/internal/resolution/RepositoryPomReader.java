@@ -161,7 +161,8 @@ public class RepositoryPomReader {
                     responses.put(repo, notFoundResponse(url));
                 } else {
                     notFound = false;
-                    responses.put(repo, rootMessage(e)); // a network error is never cached
+                    // a network error is never cached
+                    responses.put(repo, failureResponse(repo, groupId, artifactId, version, e));
                 }
             } catch (IOException e) {
                 notFound = false;
@@ -349,6 +350,23 @@ public class RepositoryPomReader {
 
     private static boolean isMetaVersion(String version) {
         return "RELEASE".equalsIgnoreCase(version) || "LATEST".equalsIgnoreCase(version);
+    }
+
+    // RELEASE, LATEST and snapshots are read from maven-metadata.xml first. When that request failed, its status, like
+    // "HTTP 401", says more than Maven Resolver's message about its own local repository.
+    private String failureResponse(MavenRepository repo, String groupId, String artifactId, String version,
+                                   Exception e) {
+        String artifactUrl = repo.getUri() + (repo.getUri().endsWith("/") ? "" : "/") +
+                groupId.replace('.', '/') + '/' + artifactId + '/';
+        FailedRequests failed = FailedRequests.of(session);
+        for (String metadataUrl : Arrays.asList(artifactUrl + "maven-metadata.xml",
+                artifactUrl + version + "/maven-metadata.xml")) {
+            String response = failed.response(metadataUrl);
+            if (response != null) {
+                return response;
+            }
+        }
+        return rootMessage(e);
     }
 
     private static String rootMessage(Throwable t) {
