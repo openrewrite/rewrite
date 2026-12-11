@@ -133,7 +133,7 @@ public final class FixtureHarness {
             requested.getProperties().putAll(injected);
             List<MavenRepository> repositories = singletonList(MavenRepository.builder()
                     .id("fixture").uri(repoUri).knownToExist(true).build());
-            EffectiveSettings settings = new EffectiveSettings(emptyList(), activeProfiles, injected);
+            EffectiveSettings settings = new EffectiveSettings(emptyList(), activeProfiles, injected, null);
             ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), p -> null);
 
             Path scratch = Files.createTempDirectory("rewrite-maven-fixture-");
@@ -184,7 +184,7 @@ public final class FixtureHarness {
             requested.getProperties().putAll(injected);
             List<MavenRepository> repositories = singletonList(MavenRepository.builder()
                     .id("fixture").uri(repoUri).knownToExist(true).build());
-            EffectiveSettings settings = new EffectiveSettings(emptyList(), activeProfiles, injected);
+            EffectiveSettings settings = new EffectiveSettings(emptyList(), activeProfiles, injected, null);
             ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), p -> null);
 
             Path scratch = Files.createTempDirectory("rewrite-maven-fixture-graph-");

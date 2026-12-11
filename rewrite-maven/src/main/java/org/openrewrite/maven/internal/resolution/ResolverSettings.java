@@ -210,9 +210,10 @@ public class ResolverSettings {
 
     /**
      * (d) The {@link EffectiveSettings} for the model builder's {@code ModelBuildingRequest}: settings profiles as
-     * Maven model profiles (Maven owns their activation), explicitly-active profile ids, and the given user properties.
+     * Maven model profiles (Maven owns their activation), explicitly-active profile ids, and the given user properties
+     * and Maven version.
      */
-    public EffectiveSettings effectiveSettings(Map<String, String> userProperties) {
+    public EffectiveSettings effectiveSettings(Map<String, String> userProperties, @Nullable String mavenVersion) {
         List<Profile> externalProfiles = new ArrayList<>();
         List<String> activeProfileIds = new ArrayList<>();
         if (settings != null) {
@@ -232,7 +233,8 @@ public class ResolverSettings {
                 }
             }
         }
-        return new EffectiveSettings(externalProfiles, activeProfileIds, new LinkedHashMap<>(userProperties));
+        return new EffectiveSettings(externalProfiles, activeProfileIds, new LinkedHashMap<>(userProperties),
+                mavenVersion);
     }
 
     private static Profile toModelProfile(MavenSettings.Profile profile) {

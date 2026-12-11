@@ -15,6 +15,7 @@
  */
 package org.openrewrite.maven.internal;
 
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenDownloadingExceptions;
@@ -36,8 +37,12 @@ public interface MavenResolution {
         return MavenResolverClassLoader.resolution();
     }
 
-    ResolvedPom effectivePom(Pom requested, Iterable<String> activeProfiles, MavenPomDownloader downloader,
-                             ExecutionContext ctx) throws MavenDownloadingException;
+    /**
+     * @param mavenVersion the version of Maven that builds the project, which chooses the super POM, or null when
+     *                     unknown
+     */
+    ResolvedPom effectivePom(Pom requested, Iterable<String> activeProfiles, @Nullable String mavenVersion,
+                             MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingException;
 
     /**
      * Collects the dependency graph once and projects all four scopes.

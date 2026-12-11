@@ -18,11 +18,10 @@ package org.openrewrite.maven.parity.synthetic;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.Parser;
-import org.openrewrite.maven.MavenDownloadingException;
-import org.openrewrite.maven.MavenDownloadingExceptions;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenSettings;
 import org.openrewrite.maven.tree.MavenRepository;
+import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.Scope;
 
 import java.io.IOException;
@@ -198,7 +197,7 @@ class MirrorMatrixTest {
     /**
      * Applying a mirror replaces the repository's release/snapshot policy with the mirror's:
      * a snapshots-disabled mirror makes the mirrored repository unusable for snapshot GAVs, so
-     * the (transitive) snapshot dependency fails without a single snapshot request being sent.
+     * the (transitive) snapshot dependency's POM is missing without a single snapshot request being sent.
      */
     @Test
     void mirrorPolicyOverridesRepositoryPolicy() {
@@ -222,35 +221,17 @@ class MirrorMatrixTest {
                 """.formatted(EXTERNAL_URL) +
                 dependencies(G + ":rel:1.0")));
 
-            // Partial-failure contract: the marker survives the snapshot dependency failure; the error is surfaced
+            // Like Maven, a dependency whose POM no repository may serve stays in the graph without transitive
+            // dependencies
             assertThat(resolution.failed()).isFalse();
-            assertThat(resolution.errored()).isTrue();
-            // The failure names the snapshot coordinate in the surfaced error, not a downloadError listener event
-            assertThat(resolution.errors())
-              .anyMatch(t -> mentions(t, G + ":snap:1.0-SNAPSHOT"));
+            assertThat(resolution.errored()).isFalse();
+            assertThat(resolution.marker().getDependencies().get(Scope.Compile))
+              .extracting(ResolvedDependency::getArtifactId)
+              .contains("snap");
             assertThat(mirrorRepo.artifactRequests())
               .contains("GET " + pomPath(G, "rel", "1.0", "1.0"))
               .noneMatch(r -> r.contains("SNAPSHOT"));
         }
-    }
-
-    private static boolean mentions(Throwable t, String coordinate) {
-        for (Throwable x = t; x != null; x = x.getCause()) {
-            if (x.getMessage() != null && x.getMessage().contains(coordinate)) {
-                return true;
-            }
-            if (x instanceof MavenDownloadingExceptions) {
-                for (MavenDownloadingException e : ((MavenDownloadingExceptions) x).getExceptions()) {
-                    if (mentions(e, coordinate)) {
-                        return true;
-                    }
-                }
-            }
-            if (x.getCause() == x) {
-                break;
-            }
-        }
-        return false;
     }
 
     @Test

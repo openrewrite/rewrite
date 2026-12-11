@@ -46,6 +46,7 @@ public class MavenParser implements Parser {
     private final Collection<String> activeProfiles;
     private final Map<String, String> properties;
     private final boolean skipDependencyResolution;
+    private final @Nullable String mavenVersion;
 
     @Override
     public Stream<SourceFile> parse(@Language("xml") String... sources) {
@@ -112,7 +113,8 @@ public class MavenParser implements Parser {
 
         for (Map.Entry<Xml.Document, Pom> docToPom : projectPoms.entrySet()) {
             try {
-                ResolvedPom resolvedPom = docToPom.getValue().resolve(effectivelyActiveProfiles, downloader, ctx);
+                ResolvedPom resolvedPom = docToPom.getValue()
+                        .resolve(effectivelyActiveProfiles, mavenVersion, downloader, ctx);
                 MavenResolutionResult model = new MavenResolutionResult(randomId(),
                         null,
                         resolvedPom,
@@ -201,6 +203,7 @@ public class MavenParser implements Parser {
         private final Collection<String> activeProfiles = new HashSet<>();
         private final Map<String, String> properties = new HashMap<>();
         private boolean skipDependencyResolution;
+        private @Nullable String mavenVersion;
 
         public Builder() {
             super(Xml.Document.class);
@@ -236,6 +239,17 @@ public class MavenParser implements Parser {
             return this;
         }
 
+        /**
+         * @param mavenVersion The version of Maven that builds the project, such as the one its Maven wrapper names.
+         *                     Maven 3.10 and later give every project default encoding and output timestamp
+         *                     properties, and earlier versions do not. When it is unknown, poms resolve as Maven 3.9
+         *                     resolves them.
+         */
+        public Builder mavenVersion(@Nullable String mavenVersion) {
+            this.mavenVersion = mavenVersion;
+            return this;
+        }
+
         public Builder property(@Nullable String key, @Nullable String value) {
             //noinspection ConstantConditions
             if (key != null && value != null) {
@@ -246,7 +260,7 @@ public class MavenParser implements Parser {
 
         @Override
         public MavenParser build() {
-            return new MavenParser(activeProfiles, properties, skipDependencyResolution);
+            return new MavenParser(activeProfiles, properties, skipDependencyResolution, mavenVersion);
         }
 
         @Override

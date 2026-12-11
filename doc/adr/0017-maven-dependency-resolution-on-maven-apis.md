@@ -34,9 +34,15 @@ in `maven-resolution-plan/`. Parts of it describe the earlier module and the com
 **A divergence from Maven's resolution behavior is a bug.** Maven's own code decides resolution semantics, and
 rewrite keeps only what it must own.
 
-- **Maven decides which version, scope and property wins.** Maven 3.9's `DefaultModelBuilder` builds every
+- **Maven decides which version, scope and property wins.** Maven's `DefaultModelBuilder` builds every
   effective model: the project's, its parents', each imported BOM's and each dependency's descriptor. Maven
-  Resolver 2.0 collects the graph with its breadth-first collector and verbose `ConflictResolver`.
+  Resolver collects the graph with its breadth-first collector and verbose `ConflictResolver`. Both follow Maven
+  Resolver's latest release and the Maven 3 its `maven-resolver-supplier-mvn3` pairs with it.
+- **The super POM is the one of the Maven that builds the project.** Maven 3.10's super POM sets default
+  encodings and an output timestamp, which earlier super POMs do not. `MavenParser.Builder.mavenVersion` names the
+  version at parse, and the document's `BuildTool` marker names it while recipes run. A project whose Maven is
+  unknown gets Maven 3.9's super POM. Hosts such as `rewrite-maven-plugin` and the Moderne CLI pass the version
+  they build with.
 - **rewrite decides where bytes come from, where they are cached and how results are reported.**
   - `HttpSenderTransporter` is Maven Resolver's only network transport. It and `MavenPomDownloader` send through
     `MavenRepositoryRequests`, over the host's `HttpSender`. Like Maven, it sends anonymously first and with
@@ -58,7 +64,8 @@ rewrite keeps only what it must own.
   a missing dependency version, a missing or relative `systemPath` and an aggregator without `pom` packaging are
   only warnings. A recipe run passes through such states between edits, for example when a BOM upgrade drops a
   managed version before another recipe sets an explicit one.
-- **A dependency whose POM no repository has stays in the graph without transitive dependencies**, as in Maven.
+- **A dependency whose POM no repository has, or no repository's release or snapshot policy allows, stays in
+  the graph without transitive dependencies**, as in Maven.
   The resolution listener hears about it at parse. During a recipe run, `UpdateMavenModel` puts a warning on each
   direct dependency whose POM is missing. A POM that could not be fetched (a 5xx, a timeout, a refused credential)
   fails resolution.

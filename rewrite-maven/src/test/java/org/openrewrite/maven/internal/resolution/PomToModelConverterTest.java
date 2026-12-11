@@ -103,7 +103,7 @@ class PomToModelConverterTest {
 
         ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
         MavenExecutionContextView.view(ctx).setPomCache(new InMemoryMavenPomCache());
-        EffectiveSettings settings = new EffectiveSettings(emptyList(), emptyList(), Map.of());
+        EffectiveSettings settings = new EffectiveSettings(emptyList(), emptyList(), Map.of(), null);
 
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
              CloseableSession session = factory.newSession(tmp.resolve("lrm"),

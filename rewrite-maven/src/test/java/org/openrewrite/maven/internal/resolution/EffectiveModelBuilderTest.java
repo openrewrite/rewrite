@@ -295,7 +295,7 @@ class EffectiveModelBuilderTest {
     }
 
     private static EffectiveSettings settings() {
-        return new EffectiveSettings(Collections.emptyList(), Collections.emptyList(), Collections.emptyMap());
+        return new EffectiveSettings(Collections.emptyList(), Collections.emptyList(), Collections.emptyMap(), null);
     }
 
     private static ReactorWorkspace emptyReactor() {

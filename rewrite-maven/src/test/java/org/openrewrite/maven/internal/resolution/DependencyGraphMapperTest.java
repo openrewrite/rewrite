@@ -145,7 +145,7 @@ class DependencyGraphMapperTest {
         Pom requested = parse(rootXml);
         List<MavenRepository> repositories = singletonList(
                 new MavenRepository("mock", server.baseUrl(), "true", "true", false, null, null, null, null));
-        EffectiveSettings settings = new EffectiveSettings(emptyList(), emptyList(), emptyMap());
+        EffectiveSettings settings = new EffectiveSettings(emptyList(), emptyList(), emptyMap(), null);
         ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), (Function<Path, byte[]>) p -> null);
 
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();

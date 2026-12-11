@@ -17,6 +17,7 @@ package org.openrewrite.maven.internal.resolution;
 
 import lombok.Value;
 import org.apache.maven.model.Profile;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 
@@ -40,6 +41,10 @@ public class EffectiveSettings {
 
     /** {@code -D}-equivalent user properties (parser {@code .property()} + ctx), Maven's interpolation inputs. */
     Map<String, String> userProperties;
+
+    /** The version of Maven that builds the project, which chooses the super POM, or null when unknown. */
+    @Nullable
+    String mavenVersion;
 
     /**
      * The ids in {@link #getActiveProfiles()} without a {@code !} or {@code -} prefix.

@@ -134,7 +134,7 @@ class NestedImportBomTest {
                 .toPom(Paths.get("pom.xml"), null);
         List<MavenRepository> repositories = singletonList(
                 new MavenRepository("mock", server.baseUrl(), "true", "true", false, null, null, null, null));
-        EffectiveSettings settings = new EffectiveSettings(emptyList(), emptyList(), emptyMap());
+        EffectiveSettings settings = new EffectiveSettings(emptyList(), emptyList(), emptyMap(), null);
         ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), (Function<Path, byte[]>) p -> null);
         try (CloseableSession session = factory.newSession(tmp.resolve("lrm"), TestResolverSettings.of(sender()))) {
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(

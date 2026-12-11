@@ -133,7 +133,14 @@ public class RepositoryPomReader {
         Map<MavenRepository, String> responses = new LinkedHashMap<>();
         List<String> attemptedUris = new ArrayList<>();
         boolean notFound = true;
+        boolean snapshot = new DefaultArtifact(groupId, artifactId, "", "pom", version).isSnapshot();
         for (MavenRepository repo : repositories) {
+            // Maven Resolver answers not found for a repository whose policy refuses the version, without a request.
+            // That is no negative to cache, because the same URL can serve the version for another declaration.
+            if ("false".equalsIgnoreCase(snapshot ? repo.getSnapshots() : repo.getReleases())) {
+                responses.put(repo, snapshot ? "snapshots disabled" : "releases disabled");
+                continue;
+            }
             ResolvedGroupArtifactVersion key =
                     new ResolvedGroupArtifactVersion(repo.getUri(), groupId, artifactId, version, null);
 

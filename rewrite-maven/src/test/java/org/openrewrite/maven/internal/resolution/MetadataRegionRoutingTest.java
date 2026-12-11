@@ -154,7 +154,7 @@ class MetadataRegionRoutingTest {
     }
 
     private static EffectiveSettings settings() {
-        return new EffectiveSettings(emptyList(), emptyList(), emptyMap());
+        return new EffectiveSettings(emptyList(), emptyList(), emptyMap(), null);
     }
 
     private static ReactorWorkspace emptyReactor() {

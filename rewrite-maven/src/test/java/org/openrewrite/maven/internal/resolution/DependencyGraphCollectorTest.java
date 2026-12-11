@@ -17,6 +17,7 @@ package org.openrewrite.maven.internal.resolution;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
@@ -323,6 +324,36 @@ class DependencyGraphCollectorTest {
         }
     }
 
+    // Maven Resolver before 2.0.25 never completed a descriptor read that threw an Error on a worker thread, so the
+    // collect waited forever.
+    @Test
+    @Timeout(60)
+    void errorOnAWorkerThreadFailsTheCollect(@TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "a", "1", project("a", "jar", ""));
+            String rootXml = project("root", "jar", deps(dep("a", "1")));
+            Model model = buildRootModel(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+
+            ExecutionContext ctx = ctx(new InMemoryMavenPomCache());
+            HttpUrlConnectionSender sender = sender();
+            HttpSenderExecutionContextView.view(ctx).setHttpSender(request -> {
+                if (request.getUrl().getPath().contains("/a/1/")) {
+                    throw new NoClassDefFoundError("simulated");
+                }
+                return sender.send(request);
+            });
+
+            CollectedGraph outcome;
+            try (DependencyGraphCollector collector = new DependencyGraphCollector()) {
+                outcome = collector.collect(model, requested(rootXml), repos(server), settings(),
+                        TestResolverSettings.of(ctx), emptyReactor(), tmp.resolve("collect"), ctx);
+            }
+
+            assertEquals(1, outcome.getDirectFailures().size(),
+                    () -> "the collect fails: " + outcome.getDirectFailures());
+        }
+    }
+
     // (j) A warm re-collect on the same session cache performs zero network requests.
     @Test
     void warmReCollectPerformsNoNetwork(@TempDir Path tmp) throws Exception {
@@ -407,7 +438,7 @@ class DependencyGraphCollectorTest {
     }
 
     private static EffectiveSettings settings() {
-        return new EffectiveSettings(emptyList(), emptyList(), emptyMap());
+        return new EffectiveSettings(emptyList(), emptyList(), emptyMap(), null);
     }
 
     private static ReactorWorkspace emptyReactor() {

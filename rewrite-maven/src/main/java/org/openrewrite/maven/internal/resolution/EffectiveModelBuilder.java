@@ -99,7 +99,9 @@ public class EffectiveModelBuilder {
         MavenPomCache pomCache = MavenExecutionContextView.view(ctx).getPomCache();
         RepositoryPomReader pomReader = new RepositoryPomReader(system, session, pomCache);
 
-        DefaultModelBuilder builder = isRecipeRunning(ctx) ? ModelBuilderFactory.lenient() : ModelBuilderFactory.shared();
+        DefaultModelBuilder builder = isRecipeRunning(ctx) ?
+                ModelBuilderFactory.lenient(settings.getMavenVersion()) :
+                ModelBuilderFactory.shared(settings.getMavenVersion());
         DefaultModelBuildingRequest request = new DefaultModelBuildingRequest();
         request.setModelSource(new StringModelSource(new String(requestedPomXml, StandardCharsets.UTF_8), sourceLabel(requested)));
         request.setPomFile(pomFile(requested));

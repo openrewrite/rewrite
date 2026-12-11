@@ -11,15 +11,23 @@ val mavenResolver: Configuration by configurations.creating
 configurations.named("compileOnly").configure { extendsFrom(mavenResolver) }
 configurations.named("testImplementation").configure { extendsFrom(mavenResolver) }
 
+// The model builder of a project built with Maven before 3.10 starts from Maven 3.9's super POM
+val maven39ModelBuilder: Configuration by configurations.creating { isTransitive = false }
+
 val bundleMavenResolver by tasks.registering(Sync::class) {
     val jars = mavenResolver
-    inputs.files(jars)
+    inputs.files(jars, maven39ModelBuilder)
     into(layout.buildDirectory.dir("generated/mavenResolverBundle"))
     into("META-INF/rewrite/maven-resolver") {
         from({ jars.map { zipTree(it) } })
         // No DI container reads sisu indexes or plexus descriptors, and jar metadata would misidentify rewrite-maven
         exclude("META-INF/**", "**/module-info.class")
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    }
+    from({ maven39ModelBuilder.map { zipTree(it) } }) {
+        include("org/apache/maven/model/pom-4.0.0.xml")
+        eachFile { path = "META-INF/rewrite/maven-3.9/$name" }
+        includeEmptyDirs = false
     }
     // Each bundled jar's license and notice, as its license requires
     doLast {
@@ -66,7 +74,7 @@ dependencies {
 
     // Maven Resolver and Maven's model builder, bootstrapped without a DI container. HttpSender is the only transport,
     // so the Apache HTTP transport and its client are left out.
-    mavenResolver("org.apache.maven.resolver:maven-resolver-supplier-mvn3:2.0.20") {
+    mavenResolver("org.apache.maven.resolver:maven-resolver-supplier-mvn3:latest.release") {
         exclude(group = "org.apache.maven.resolver", module = "maven-resolver-transport-apache")
         exclude(group = "org.apache.httpcomponents", module = "httpclient")
         exclude(group = "org.apache.httpcomponents", module = "httpcore")
@@ -74,6 +82,7 @@ dependencies {
         exclude(group = "com.google.errorprone", module = "error_prone_annotations")
         exclude(group = "org.slf4j", module = "slf4j-api")
     }
+    maven39ModelBuilder("org.apache.maven:maven-model-builder:3.9.+")
     // The resolver logs through slf4j, bound to whatever the host provides. 2.0.x is what the resolver targets.
     implementation("org.slf4j:slf4j-api:2.0.+")
 

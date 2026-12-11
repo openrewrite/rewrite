@@ -69,9 +69,9 @@ public final class DefaultMavenResolution implements MavenResolution {
     }
 
     @Override
-    public ResolvedPom effectivePom(Pom requested, Iterable<String> activeProfiles,
+    public ResolvedPom effectivePom(Pom requested, Iterable<String> activeProfiles, @Nullable String mavenVersion,
                                            MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingException {
-        return buildEffectiveModel(requested, toList(activeProfiles), downloader, ctx).pom;
+        return buildEffectiveModel(requested, toList(activeProfiles), mavenVersion, downloader, ctx).pom;
     }
 
     // The effective pom plus the Maven Model and settings the dependency collector needs. The effective model already
@@ -79,7 +79,8 @@ public final class DefaultMavenResolution implements MavenResolution {
     // it. Model builds are served warm from the bytes cache, so rebuilding here (rather than stashing the Model on the
     // frozen ResolvedPom) stays cheap.
     private static EffectiveModel buildEffectiveModel(Pom requested, List<String> profiles,
-                                                      MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingException {
+                                                      @Nullable String mavenVersion, MavenPomDownloader downloader,
+                                                      ExecutionContext ctx) throws MavenDownloadingException {
         MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
         Map<String, String> injected = PomXmlRegistry.injectedProperties(ctx);
 
@@ -92,13 +93,14 @@ public final class DefaultMavenResolution implements MavenResolution {
         xml = ensureModelVersion(xml);
 
         // Effective-model memo: the mapped effective result is a pure function of the requested pom's bytes,
-        // the active profiles, and the reactor epoch. Keying on all three lets repeated builds of the same module skip
-        // ModelBuilder entirely — the resolution facade and the dependency-graph facade each build the same module's
+        // the active profiles, the Maven version and the reactor epoch. Keying on them lets repeated builds of the same
+        // module skip ModelBuilder entirely — the resolution facade and the dependency-graph facade each build the same module's
         // effective pom, and a steady-state re-resolution loop rebuilds every module every cycle. The global epoch (bumped
         // by every UpdateMavenModel re-resolution) invalidates the whole memo when any reactor member mutates, so a mutated
         // parent is never served stale to an inheriting sibling; remote-only builds share one epoch and stay warm.
         Cache<String, EffectiveModel> memo = effectiveMemo(ctx);
-        String memoKey = effectiveMemoKey(PomXmlRegistry.epoch(ctx), EffectiveModelBuilder.isRecipeRunning(ctx), profiles, requested, xml);
+        String memoKey = effectiveMemoKey(PomXmlRegistry.epoch(ctx), EffectiveModelBuilder.isRecipeRunning(ctx),
+                profiles, mavenVersion, requested, xml);
         EffectiveModel memoized = memo.getIfPresent(memoKey);
         if (memoized != null) {
             if (ResolutionProfiler.ENABLED) {
@@ -120,7 +122,7 @@ public final class DefaultMavenResolution implements MavenResolution {
                 ResolverSettings.addLocalRepository(mctx),
                 ResolverSettings.addCentralRepository(mctx),
                 requested.getProperties());
-        EffectiveSettings effectiveSettings = resolverSettings.effectiveSettings(injected);
+        EffectiveSettings effectiveSettings = resolverSettings.effectiveSettings(injected, mavenVersion);
 
         SessionHandle handle = sessionHandle(ctx);
         ResolvedPom pom;
@@ -137,7 +139,7 @@ public final class DefaultMavenResolution implements MavenResolution {
             }
             BomGavAttributor attributor = new BomGavAttributor(modelBuilder, effectiveSettings, reactor, ctx, mctx.getPomCache());
             EffectivePomMapper mapper = new EffectivePomMapper(mctx.getPomCache(), attributor, reactor);
-            pom = mapper.map(outcome, requested, profiles, injected);
+            pom = mapper.map(outcome, requested, profiles, injected).withMavenVersion(mavenVersion);
             effectiveModel = requireNonNull(outcome.getResult()).getEffectiveModel();
         }
         // The collect resolves transitives through the parent-merged effective repositories (declared order), not the
@@ -163,11 +165,14 @@ public final class DefaultMavenResolution implements MavenResolution {
         return effectiveMemo(ctx).stats();
     }
 
-    // The memo identity: reactor epoch + active profiles + the requested pom's gav and exact bytes. The gav keeps distinct
-    // modules apart at one epoch; the byte length + hash guards the rare synthetic graph that shares a gav, so a memo hit
-    // only ever returns a result built from byte-identical input under the same profiles and epoch.
-    private static String effectiveMemoKey(int epoch, boolean lenient, List<String> profiles, Pom requested, byte[] xml) {
-        return epoch + "|" + lenient + "|" + String.join(",", profiles) + "|" + requested.getGav() + "|" +
+    // The memo identity: reactor epoch + active profiles + Maven version + the requested pom's gav and exact bytes. The
+    // gav keeps distinct modules apart at one epoch; the byte length + hash guards the rare synthetic graph that shares a
+    // gav, so a memo hit only ever returns a result built from byte-identical input under the same profiles, Maven
+    // version and epoch.
+    private static String effectiveMemoKey(int epoch, boolean lenient, List<String> profiles,
+                                           @Nullable String mavenVersion, Pom requested, byte[] xml) {
+        return epoch + "|" + lenient + "|" + String.join(",", profiles) + "|" + mavenVersion + "|" +
+                requested.getGav() + "|" +
                 xml.length + ":" + Arrays.hashCode(xml);
     }
 
@@ -301,7 +306,8 @@ public final class DefaultMavenResolution implements MavenResolution {
                                                           boolean directOnly) throws MavenDownloadingException {
         Pom requested = callerPom.getRequested();
         long t0 = ResolutionProfiler.ENABLED ? System.nanoTime() : 0;
-        EffectiveModel effective = buildEffectiveModel(requested, profiles, downloader, ctx);
+        EffectiveModel effective =
+                buildEffectiveModel(requested, profiles, callerPom.getMavenVersion(), downloader, ctx);
         if (ResolutionProfiler.ENABLED) {
             ResolutionProfiler.effectiveNanos.addAndGet(System.nanoTime() - t0);
         }

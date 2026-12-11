@@ -74,7 +74,7 @@ class MavenResolverClassLoaderTest {
         ExecutionContext ctx = new InMemoryExecutionContext();
         PomXmlRegistry.put(ctx, pom, xml);
 
-        ResolvedPom resolved = resolution.effectivePom(pom, emptyList(), new MavenPomDownloader(ctx), ctx);
+        ResolvedPom resolved = resolution.effectivePom(pom, emptyList(), null, new MavenPomDownloader(ctx), ctx);
 
         assertThat(resolved.getProperties()).containsEntry("java.version", "17");
         assertThat(askedOfHost).isEmpty();

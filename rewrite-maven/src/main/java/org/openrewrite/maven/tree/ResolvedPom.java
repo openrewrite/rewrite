@@ -50,7 +50,7 @@ import static org.openrewrite.internal.StringUtils.matchesGlob;
 
 @JsonIdentityInfo(generator = ObjectIdGenerators.IntSequenceGenerator.class, property = "@ref")
 // make sure `dependencyManagement` is serialized before `dependencyManagementSorted`
-@JsonPropertyOrder({"requested", "activeProfiles", "properties", "dependencyManagement",
+@JsonPropertyOrder({"requested", "activeProfiles", "mavenVersion", "properties", "dependencyManagement",
         "dependencyManagementSorted", "initialRepositories", "repositories",
         "pluginRepositories", "requestedDependencies", "plugins", "pluginManagement", "subprojects"})
 @Getter
@@ -87,14 +87,23 @@ public class ResolvedPom implements Heavyweight {
     @Builder.Default
     Iterable<String> activeProfiles = emptyList();
 
+    /**
+     * The version of Maven that builds the project, which chooses the super POM. Null when unknown, which resolves as
+     * Maven 3.9 does.
+     */
+    @With
+    @Nullable
+    String mavenVersion;
+
     public ResolvedPom(Pom requested, Iterable<String> activeProfiles) {
-        this(requested, activeProfiles, emptyMap(), emptyList(), true, null, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList());
+        this(requested, activeProfiles, null, emptyMap(), emptyList(), true, null, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList());
     }
 
     @JsonCreator
-    ResolvedPom(Pom requested, Iterable<String> activeProfiles, Map<String, String> properties, List<ResolvedManagedDependency> dependencyManagement, boolean dependencyManagementSorted, @Nullable List<MavenRepository> initialRepositories, List<MavenRepository> repositories, List<MavenRepository> pluginRepositories, List<Dependency> requestedDependencies, List<Plugin> plugins, List<Plugin> pluginManagement, List<String> subprojects) {
+    ResolvedPom(Pom requested, Iterable<String> activeProfiles, @Nullable String mavenVersion, Map<String, String> properties, List<ResolvedManagedDependency> dependencyManagement, boolean dependencyManagementSorted, @Nullable List<MavenRepository> initialRepositories, List<MavenRepository> repositories, List<MavenRepository> pluginRepositories, List<Dependency> requestedDependencies, List<Plugin> plugins, List<Plugin> pluginManagement, List<String> subprojects) {
         this.requested = requested;
         this.activeProfiles = activeProfiles;
+        this.mavenVersion = mavenVersion;
         this.properties = properties;
         this.dependencyManagement = dependencyManagement;
         this.dependencyManagementSorted = dependencyManagementSorted;
@@ -210,7 +219,8 @@ public class ResolvedPom implements Heavyweight {
             return this;
         }
 
-        ResolvedPom resolved = MavenResolution.get().effectivePom(requested, activeProfiles, downloader, ctx);
+        ResolvedPom resolved = MavenResolution.get()
+                .effectivePom(requested, activeProfiles, mavenVersion, downloader, ctx);
 
         if (!getVersion().equals(resolved.getVersion())) {
             return resolved;

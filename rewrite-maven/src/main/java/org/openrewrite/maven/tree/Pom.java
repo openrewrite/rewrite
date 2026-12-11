@@ -199,13 +199,34 @@ public class Pom {
         return resolve(activeProfiles, downloader, emptyList(), ctx);
     }
 
+    /**
+     * @param mavenVersion The version of Maven that builds the project, which chooses the super POM, or null when
+     *                     unknown.
+     * @see #resolve(Iterable, MavenPomDownloader, ExecutionContext)
+     */
+    public ResolvedPom resolve(Iterable<String> activeProfiles,
+                               @Nullable String mavenVersion,
+                               MavenPomDownloader downloader,
+                               ExecutionContext ctx) throws MavenDownloadingException {
+        return resolve(activeProfiles, mavenVersion, downloader, emptyList(), ctx);
+    }
+
     public ResolvedPom resolve(Iterable<String> activeProfiles,
                                MavenPomDownloader downloader,
                                List<MavenRepository> initialRepositories,
                                ExecutionContext ctx) throws MavenDownloadingException {
+        return resolve(activeProfiles, null, downloader, initialRepositories, ctx);
+    }
+
+    private ResolvedPom resolve(Iterable<String> activeProfiles,
+                                @Nullable String mavenVersion,
+                                MavenPomDownloader downloader,
+                                List<MavenRepository> initialRepositories,
+                                ExecutionContext ctx) throws MavenDownloadingException {
         return new ResolvedPom(
                 this,
                 activeProfiles,
+                mavenVersion,
                 properties,
                 emptyList(),
                 true,

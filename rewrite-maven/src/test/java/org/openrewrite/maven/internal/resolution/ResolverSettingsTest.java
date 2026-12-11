@@ -289,7 +289,7 @@ class ResolverSettingsTest {
                 new MavenSettings.ActiveProfiles(singletonList("p1")), null, null);
 
         EffectiveSettings effective = new ResolverSettings(ctx(), settings, singletonList("cliProfile"))
-                .effectiveSettings(singletonMap("k", "v"));
+                .effectiveSettings(singletonMap("k", "v"), null);
 
         assertEquals(1, effective.getExternalProfiles().size());
         Profile modelProfile = effective.getExternalProfiles().get(0);

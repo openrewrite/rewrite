@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.marker.JavaSourceSet;
+import org.openrewrite.marker.BuildTool;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.internal.MissingDependencyPoms;
@@ -178,8 +179,8 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         MavenPomDownloader downloader = downloader(ctx, projectPoms);
         MavenResolutionResult withPom;
         try {
-            withPom = resolvePom(ctx, resolutionResult.withPom(resolutionResult.getPom().withRequested(requested)),
-                    projectPoms, downloader);
+            ResolvedPom pom = withMavenVersion(resolutionResult.getPom().withRequested(requested), document);
+            withPom = resolvePom(ctx, resolutionResult.withPom(pom), projectPoms, downloader);
         } catch (MavenDownloadingExceptions e) {
             return e.warn(document);
         } catch (MavenParsingException e) {
@@ -230,6 +231,14 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         }
     }
 
+    // The Maven that a BuildTool marker names builds the project, and UpdateMavenWrapper keeps the marker current
+    private static ResolvedPom withMavenVersion(ResolvedPom pom, Xml.Document document) {
+        return document.getMarkers().findFirst(BuildTool.class)
+                .filter(buildTool -> buildTool.getType() == BuildTool.Type.Maven)
+                .map(buildTool -> pom.withMavenVersion(buildTool.getVersion()))
+                .orElse(pom);
+    }
+
     private @Nullable List<GroupArtifact> mapExclusions(Xml.Tag tag) {
         return tag.getChild("exclusions")
                 .map(exclusions -> {
@@ -270,7 +279,8 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
                     // its previous resolution rather than discarding this pom's own valid update.
                     .withModules(ListUtils.map(resolutionResult.getModules(), module -> {
                         try {
-                            return updateResult(ctx, module, projectPoms);
+                            return updateResult(ctx, module.withPom(
+                                    module.getPom().withMavenVersion(resolved.getMavenVersion())), projectPoms);
                         } catch (MavenDownloadingExceptions | MavenParsingException e) {
                             return module;
                         }
