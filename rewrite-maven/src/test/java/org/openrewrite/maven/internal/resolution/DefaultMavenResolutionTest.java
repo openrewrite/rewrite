@@ -72,7 +72,7 @@ class DefaultMavenResolutionTest {
     @Test
     void inheritedPluginsComeFirst() {
         ResolvedPom pom = FixtureHarness.parse("plugins-executions").getMarker().getPom();
-        assertThat(pluginGas(pom)).containsExactly("org.apache.maven.plugins:maven-enforcer-plugin", "org.parity.plugins:own-plugin");
+        assertThat(pluginGas(pom)).containsExactly("org.apache.maven.plugins:maven-enforcer-plugin", "org.example.plugins:own-plugin");
     }
 
     // Each scope lists direct dependencies in declaration order, then their transitive dependencies
@@ -80,14 +80,14 @@ class DefaultMavenResolutionTest {
     void dependencyGraphPopulatesEveryScope() {
         Map<Scope, List<String>> scopes = scopeGavs(FixtureHarness.parse("scope-matrix").getMarker());
         assertThat(scopes.get(Scope.Compile)).containsExactly(
-                "org.parity:c-dep:1.0", "org.parity:p-dep:1.0", "org.parity:o-dep:1.0", "org.parity:c-trans:1.0");
+                "org.example:c-dep:1.0", "org.example:p-dep:1.0", "org.example:o-dep:1.0", "org.example:c-trans:1.0");
         assertThat(scopes.get(Scope.Runtime)).containsExactly(
-                "org.parity:c-dep:1.0", "org.parity:r-dep:1.0", "org.parity:o-dep:1.0", "org.parity:c-trans:1.0",
-                "org.parity:r-trans:1.0");
+                "org.example:c-dep:1.0", "org.example:r-dep:1.0", "org.example:o-dep:1.0", "org.example:c-trans:1.0",
+                "org.example:r-trans:1.0");
         assertThat(scopes.get(Scope.Test)).containsExactly(
-                "org.parity:c-dep:1.0", "org.parity:r-dep:1.0", "org.parity:t-dep:1.0", "org.parity:p-dep:1.0",
-                "org.parity:o-dep:1.0", "org.parity:c-trans:1.0", "org.parity:r-trans:1.0");
-        assertThat(scopes.get(Scope.Provided)).containsExactly("org.parity:p-dep:1.0");
+                "org.example:c-dep:1.0", "org.example:r-dep:1.0", "org.example:t-dep:1.0", "org.example:p-dep:1.0",
+                "org.example:o-dep:1.0", "org.example:c-trans:1.0", "org.example:r-trans:1.0");
+        assertThat(scopes.get(Scope.Provided)).containsExactly("org.example:p-dep:1.0");
     }
 
     // Active-profile dependencies follow profile declaration order, not activation precedence
@@ -96,7 +96,7 @@ class DefaultMavenResolutionTest {
         Map<Scope, List<String>> scopes = scopeGavs(FixtureHarness.parse("profile-activation").getMarker());
         for (Scope scope : new Scope[]{Scope.Compile, Scope.Runtime, Scope.Test}) {
             assertThat(scopes.get(scope)).as("scope %s", scope)
-                    .containsExactly("org.parity:jdk-dep:1.0", "org.parity:explicit-dep:1.0");
+                    .containsExactly("org.example:jdk-dep:1.0", "org.example:explicit-dep:1.0");
         }
     }
 

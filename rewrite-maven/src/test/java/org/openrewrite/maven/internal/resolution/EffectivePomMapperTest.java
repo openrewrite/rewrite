@@ -89,9 +89,9 @@ class EffectivePomMapperTest {
     @Test
     void injectedPropertiesAreVisible() {
         FixtureResolution resolution = FixtureHarness.resolve("parent-chain");
-        String repoUri = resolution.getInjectedProperties().get("parity.repo.url");
-        assertThat(resolution.getPom().getProperties()).containsEntry("parity.repo.url", repoUri);
-        assertThat(resolution.getPom().getValue("${parity.repo.url}")).isEqualTo(repoUri);
+        String repoUri = resolution.getInjectedProperties().get("fixture.repo.url");
+        assertThat(resolution.getPom().getProperties()).containsEntry("fixture.repo.url", repoUri);
+        assertThat(resolution.getPom().getValue("${fixture.repo.url}")).isEqualTo(repoUri);
         // and it does not clobber a lineage-declared property
         assertThat(resolution.getPom().getProperties()).containsEntry("leaf.version", "1.0");
     }

@@ -30,9 +30,6 @@ import org.openrewrite.maven.cache.InMemoryMavenPomCache;
 import org.apache.maven.model.Model;
 import org.eclipse.aether.RepositorySystemSession.CloseableSession;
 import org.openrewrite.maven.internal.RawPom;
-import org.openrewrite.maven.internal.parity.RecordingResolutionListener;
-import org.openrewrite.maven.internal.parity.ResolutionSnapshot;
-import org.openrewrite.maven.internal.parity.SnapshotNormalizer;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.Pom;
@@ -56,9 +53,9 @@ import static java.util.Collections.*;
 import static java.util.Objects.requireNonNull;
 
 /**
- * Resolves the hermetic {@code parity/fixtures/}, either through {@link MavenParser} ({@link #parse}) or by driving
+ * Resolves the hermetic {@code resolution-fixtures/}, either through {@link MavenParser} ({@link #parse}) or by driving
  * {@link EffectiveModelBuilder} + {@link EffectivePomMapper} + {@link BomGavAttributor} directly. The fixture {@code repo/}
- * is the only repository, the parser property {@code parity.repo.url} points at it, and only
+ * is the only repository, the parser property {@code fixture.repo.url} points at it, and only
  * {@code profile-activation} activates a profile.
  */
 public final class FixtureHarness {
@@ -101,14 +98,14 @@ public final class FixtureHarness {
 
         MavenParser parser = MavenParser.builder()
                 .activeProfiles(ACTIVE_PROFILES.getOrDefault(fixture, emptyList()).toArray(new String[0]))
-                .property("parity.repo.url", repoDir.toUri().toString())
+                .property("fixture.repo.url", repoDir.toUri().toString())
                 .build();
         SourceFile doc = parser.parseInputs(singletonList(Parser.Input.fromFile(fixtureDir.resolve("pom.xml"))), fixtureDir, ctx)
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("Fixture " + fixture + " did not parse"));
         MavenResolutionResult marker = doc.getMarkers().findFirst(MavenResolutionResult.class)
                 .orElseThrow(() -> new IllegalStateException("Fixture " + fixture + " resolved without a MavenResolutionResult marker; errors: " + errors));
-        return new Parsed(fixture, marker, errors, listener, ctx, new SnapshotNormalizer(fixtureDir));
+        return new Parsed(fixture, marker, errors, listener, ctx, new ResolutionNormalizer(fixtureDir));
     }
 
     public static FixtureResolution resolve(String fixture) {
@@ -118,7 +115,7 @@ public final class FixtureHarness {
         String repoUri = repoDir.toUri().toString();
 
         List<String> activeProfiles = ACTIVE_PROFILES.getOrDefault(fixture, emptyList());
-        Map<String, String> injected = Map.of("parity.repo.url", repoUri);
+        Map<String, String> injected = Map.of("fixture.repo.url", repoUri);
 
         ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
         MavenExecutionContextView.view(ctx).setPomCache(new InMemoryMavenPomCache());
@@ -170,7 +167,7 @@ public final class FixtureHarness {
         String repoUri = repoDir.toUri().toString();
 
         List<String> activeProfiles = ACTIVE_PROFILES.getOrDefault(fixture, emptyList());
-        Map<String, String> injected = Map.of("parity.repo.url", repoUri);
+        Map<String, String> injected = Map.of("fixture.repo.url", repoUri);
 
         ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
         MavenExecutionContextView.view(ctx).setPomCache(new InMemoryMavenPomCache());
@@ -233,7 +230,7 @@ public final class FixtureHarness {
     }
 
     private static Path fixturesRoot() {
-        URL url = requireNonNull(FixtureHarness.class.getResource("/parity/fixtures"), "parity/fixtures not on the test classpath");
+        URL url = requireNonNull(FixtureHarness.class.getResource("/resolution-fixtures"), "resolution-fixtures not on the test classpath");
         try {
             return Paths.get(url.toURI());
         } catch (URISyntaxException e) {
@@ -254,11 +251,11 @@ public final class FixtureHarness {
         @Getter
         private final MavenExecutionContextView ctx;
 
-        private final SnapshotNormalizer normalizer;
-        private @Nullable ResolutionSnapshot snapshot;
+        private final ResolutionNormalizer normalizer;
+        private @Nullable CanonicalResolution canonical;
 
         Parsed(String fixture, MavenResolutionResult marker, List<Throwable> errors,
-               RecordingResolutionListener listener, MavenExecutionContextView ctx, SnapshotNormalizer normalizer) {
+               RecordingResolutionListener listener, MavenExecutionContextView ctx, ResolutionNormalizer normalizer) {
             this.fixture = fixture;
             this.marker = marker;
             this.errors = errors;
@@ -268,11 +265,11 @@ public final class FixtureHarness {
         }
 
         // Memoized: the resolve() identity probe appends events to the live listener
-        public ResolutionSnapshot snapshot() {
-            if (snapshot == null) {
-                snapshot = ResolutionSnapshot.of(marker, errors, listener.getEvents(), normalizer, ctx);
+        public CanonicalResolution canonical() {
+            if (canonical == null) {
+                canonical = CanonicalResolution.of(marker, errors, listener.getEvents(), normalizer, ctx);
             }
-            return snapshot;
+            return canonical;
         }
     }
 
