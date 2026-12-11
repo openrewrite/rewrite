@@ -755,5 +755,4 @@ class RecipeCompatibilityTest implements RewriteTest {
             return wrapped;
         }
     }
-
 }
