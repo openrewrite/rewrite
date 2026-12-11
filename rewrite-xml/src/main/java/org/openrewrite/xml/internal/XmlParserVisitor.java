@@ -205,29 +205,31 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                 String before = source.substring(0, offset);
                 int line = (int) before.chars().filter(c -> c == '\n').count() + 1;
                 int column = offset - before.lastIndexOf('\n');
-                throw new ContentOutsideRootException(outsideRootMessage(hasRoot,
-                        String.format("%s at line %d, column %d", path, line, column)));
+                throw new ContentOutsideRootException(outsideRootMessage(hasRoot, line, column));
             }
             i = end;
         }
     }
 
-    private String outsideRootMessage(boolean hasRoot, String location) {
+    private String outsideRootMessage(boolean hasRoot, int line, int column) {
         if (htmlMode && hasRoot) {
-            return "Content after the last top-level element in " + location + ", where only comments, JSP " +
-                   "elements and whitespace may follow. This is likely an end tag that closes no open element, " +
-                   "or text after the markup.";
+            return String.format("%s has content after its last element, at line %d, column %d. Only comments, " +
+                                 "JSP elements and whitespace can follow the last element. This is usually an end " +
+                                 "tag with no matching start tag, or text at the end of the page.",
+                    path, line, column);
         }
         if (htmlMode) {
-            return "Text in " + location + ", in a page without any element to be its root.";
+            return String.format("%s has text at line %d, column %d, but no elements.", path, line, column);
         }
         if (hasRoot) {
-            return "Content after the root element in " + location + ". A document has a single root element; " +
-                   "this is likely an end tag that closes no open element, or a second top-level element as in " +
-                   "an HTML fragment or a page that leaves out <html>.";
+            return String.format("%s has content after its root element, at line %d, column %d. An XML document " +
+                                 "has exactly one root element. This is usually an end tag with no matching start " +
+                                 "tag, or a second top-level element.",
+                    path, line, column);
         }
-        return "Expected the root element in " + location + ", where there is text instead, such as a template " +
-               "directive or stray characters before the markup.";
+        return String.format("%s has text where its root element should start, at line %d, column %d. This is " +
+                             "usually a template directive or stray characters before the first element.",
+                path, line, column);
     }
 
     /// Markup outside a document's single root element, or in HTML after its last top-level element, which

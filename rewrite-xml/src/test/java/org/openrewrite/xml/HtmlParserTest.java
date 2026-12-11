@@ -550,7 +550,7 @@ class HtmlParserTest implements RewriteTest {
               assertThat(text.getMarkers().findFirst(ParseExceptionResult.class)).hasValueSatisfying(e -> {
                   assertThat(e.getParserType()).isEqualTo("XmlParser");
                   assertThat(e.getMessage())
-                    .contains("Content after the last top-level element in a.html at line 3, column 1");
+                    .contains("a.html has content after its last element, at line 3, column 1");
               });
           });
     }
@@ -560,7 +560,7 @@ class HtmlParserTest implements RewriteTest {
         assertThat(parse("a.html", "<p>one</p>\n</div>\n<p>two</p>"))
           .isInstanceOfSatisfying(PlainText.class, text -> assertThat(text.getMarkers().findFirst(ParseExceptionResult.class))
             .hasValueSatisfying(e -> assertThat(e.getMessage())
-              .contains("Content after the last top-level element in a.html at line 2, column 1")));
+              .contains("a.html has content after its last element, at line 2, column 1")));
     }
 
     @Test

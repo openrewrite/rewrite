@@ -283,7 +283,7 @@ class XmlParserTest implements RewriteTest {
             }))
           .findFirst().orElseThrow();
         assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class))
-          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Content after the root element in a.xml at line 2, column 1"));
+          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("a.xml has content after its root element, at line 2, column 1"));
     }
 
     @Test
@@ -294,7 +294,7 @@ class XmlParserTest implements RewriteTest {
             }))
           .findFirst().orElseThrow();
         assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class))
-          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Expected the root element in pom.xml at line 1, column 1"));
+          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("pom.xml has text where its root element should start, at line 1, column 1"));
     }
 
     @Test

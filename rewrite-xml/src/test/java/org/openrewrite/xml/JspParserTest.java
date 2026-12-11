@@ -656,7 +656,9 @@ class JspParserTest implements RewriteTest {
         assertThat(parse("data.jsp", """
           <%@ page contentType="application/json" %>
           {"name": "<%= name %>"}
-          """)).isInstanceOf(PlainText.class);
+          """)).isInstanceOfSatisfying(PlainText.class, text ->
+          assertThat(text.getMarkers().findFirst(ParseExceptionResult.class)).hasValueSatisfying(e ->
+            assertThat(e.getMessage()).contains("data.jsp has text at line 2, column 1, but no elements.")));
     }
 
     @Test
