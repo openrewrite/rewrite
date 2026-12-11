@@ -57,12 +57,22 @@ final class ReadPackageHook {
 
     private final List<Hook> hooks;
 
+    /**
+     * The hooks of a project's manifest (11.28.1), the same as {@link #hooks} where null.
+     */
+    private final @Nullable List<Hook> projectHooks;
+
     private interface Hook {
         Map<String, @Nullable Object> apply(Map<String, @Nullable Object> manifest, @Nullable String dir);
     }
 
     private ReadPackageHook(List<Hook> hooks) {
+        this(hooks, null);
+    }
+
+    private ReadPackageHook(List<Hook> hooks, @Nullable List<Hook> projectHooks) {
         this.hooks = hooks;
+        this.projectHooks = projectHooks;
     }
 
     /**
@@ -97,20 +107,33 @@ final class ReadPackageHook {
                     packageExtender(false, userExtensions, release, CompatibilityDatabase.V2_0_7),
                     packageExtender(false, userExtensions, release, CompatibilityDatabase.V2_0_7_AND_PNPM), release);
         }
+        List<Hook> projectHooks = null;
+        if (!ignoreCompatibilityDb && release.extendsOnlyDependenciesByTheCompatibilityDatabase()) {
+            projectHooks = new ArrayList<>();
+            Hook userExtender = packageExtender(true, userExtensions, release, CompatibilityDatabase.V2_0_6);
+            if (userExtender != null) {
+                projectHooks.add(userExtender);
+            }
+        }
         if (extender != null) {
             hooks.add(extender);
         }
+        List<Hook> rest = new ArrayList<>();
         if (!overrides.isEmpty()) {
-            hooks.add(createVersionsOverrider(overrides, lockfileDir, release));
+            rest.add(createVersionsOverrider(overrides, lockfileDir, release));
         }
         if (ignoredOptionalDependencies instanceof List && !((List<?>) ignoredOptionalDependencies).isEmpty()) {
             List<String> toBeRemoved = new ArrayList<>();
             for (Object pattern : (List<?>) ignoredOptionalDependencies) {
                 toBeRemoved.add(Js.string(pattern));
             }
-            hooks.add(createOptionalDependenciesRemover(toBeRemoved));
+            rest.add(createOptionalDependenciesRemover(toBeRemoved));
         }
-        return hooks.isEmpty() ? null : new ReadPackageHook(hooks);
+        hooks.addAll(rest);
+        if (projectHooks != null) {
+            projectHooks.addAll(rest);
+        }
+        return hooks.isEmpty() ? null : new ReadPackageHook(hooks, projectHooks);
     }
 
     private static final String[] PACKAGE_EXTENSION_FIELDS = {"dependencies", "optionalDependencies",
@@ -324,7 +347,12 @@ final class ReadPackageHook {
     ReadPackageHook then(UnaryOperator<Map<String, @Nullable Object>> hook) {
         List<Hook> all = new ArrayList<>(hooks);
         all.add((manifest, dir) -> hook.apply(manifest));
-        return new ReadPackageHook(all);
+        List<Hook> allOfAProject = null;
+        if (projectHooks != null) {
+            allOfAProject = new ArrayList<>(projectHooks);
+            allOfAProject.add((manifest, dir) -> hook.apply(manifest));
+        }
+        return new ReadPackageHook(all, allOfAProject);
     }
 
     /**
@@ -332,7 +360,7 @@ final class ReadPackageHook {
      */
     Map<String, @Nullable Object> apply(Map<String, @Nullable Object> manifest, @Nullable String dir) {
         Map<String, @Nullable Object> pkg = deepCopy(manifest);
-        for (Hook hook : hooks) {
+        for (Hook hook : dir != null && projectHooks != null ? projectHooks : hooks) {
             pkg = hook.apply(pkg, dir);
         }
         return pkg;

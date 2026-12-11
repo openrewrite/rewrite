@@ -674,6 +674,14 @@ public final class PnpmRelease {
     }
 
     /**
+     * The compatibility database extends only a dependency's manifest, never a project's, which the project's own
+     * packageExtensions still extend (pnpm/pnpm#13670), from 11.28.1; before, every manifest.
+     */
+    boolean extendsOnlyDependenciesByTheCompatibilityDatabase() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
      * pnpm's own compatibility entries, tslib for @angular/build and unplugin for @nuxt/vite-builder, are merged after
      * @yarnpkg/extensions from 11.21.0 (pnpm/pnpm#13727); before, there are none.
      */
@@ -1535,6 +1543,77 @@ public final class PnpmRelease {
         return atLeast(11, 28, 0);
     }
 
+    /**
+     * A dependency updated below an importer's own dependencies no longer marks its alias updated, which re-resolves
+     * every locked edge of that alias (pnpm/pnpm#11461), from 11.28.1; before, an update at any depth does.
+     */
+    boolean takesOnlyAnImportersUpdateAsUpdated() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * An optional peer is not hoisted at a version whose own peers the importer's direct dependencies, or the
+     * workspace root's, give out of their ranges, and the root importer hoists its optional peers before the others
+     * (pnpm/pnpm#15573), from 11.28.1; before, at the highest version known, every importer at once.
+     */
+    boolean checksTheOwnPeersOfAnOptionalPeerProvider() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * The peer diamond that makes a node's own child of a package win over the inherited one is closed by any
+     * descendant that inherits it, down to one with its own copy (pnpm/pnpm#15674), from 11.28.1; before, only by a
+     * direct child.
+     */
+    boolean findsAPeerDiamondClosedByAnyInheritingDescendant() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * Under engineStrict, a package a patch applies to has its engines checked once patched, which a lock-only
+     * install never does (pnpm/pnpm#15675, pnpm/pnpm#15735), from 11.28.1; before, its published engines are
+     * checked.
+     */
+    boolean defersTheEnginesOfAPatchedPackage() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * A {@code workspace:} path such as {@code workspace:../b} is injected, a {@code file:} dependency, under
+     * injectWorkspacePackages (pnpm/pnpm#15655), from 11.28.1; before, it is a link.
+     */
+    boolean injectsAWorkspacePathUnderInjectWorkspacePackages() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * A registry or tarball package's relative {@code file:} dependency inside it is a {@code link:<root>/<path>}
+     * edge the lock records (pnpm/pnpm#16296), from 11.28.1; before, it is resolved from the importer's directory,
+     * where pnpm finds no such directory.
+     */
+    boolean linksAFileDependencyInsideItsPackage() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * The lock's {@code (patch_hash=...)} paths are checked against its own {@code patchedDependencies}: a lock they
+     * disagree with, or one they cannot be checked against, is resolved in full and composes no fast update, and the
+     * importer fast path takes no patched locked version (checkPatchedDepPaths, pnpm/pnpm#15336), from 11.28.1;
+     * before, the patchedDependencies map alone is compared, and the fast path writes a patched version bare.
+     */
+    boolean checksThePatchHashesOfTheLock() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * A peer segment without peers of its own, as a cycle collapses one to {@code name@version}, is no patched path
+     * the patch-hash check infers (pnpm/pnpm#16419), from 11.28.3; before, a bare segment naming a patched package
+     * is judged, and found stale for its missing hash.
+     */
+    boolean judgesOnlyAPeerWithItsOwnPeersAsPatched() {
+        return atLeast(11, 28, 3);
+    }
+
     // @pnpm/pkg-manifest.utils src/convertEnginesRuntimeToDependencies.ts
 
     /**
@@ -1780,6 +1859,23 @@ public final class PnpmRelease {
      */
     boolean picksTheLowestMatureVersion() {
         return atLeast(11, 22, 0);
+    }
+
+    /**
+     * Where the time-based cutoff, tighter than minimumReleaseAge's, admits no version, the lowest one minimumReleaseAge
+     * admits is picked before any version at all (pnpm/pnpm#16304), from 11.28.1; before, the lowest of any age.
+     */
+    boolean picksUnderTheReleaseAgeCutoffAfterTheTimeBasedOne() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * A pick's minimumReleaseAge violation is checked again against minimumReleaseAge's own cutoff and exclusions, so
+     * that the tighter time-based cutoff it was picked under flags none (pnpm/pnpm#16207), from 11.28.1; before, the
+     * time-based cutoff's violation stands.
+     */
+    boolean rechecksAViolationAgainstTheReleaseAgeCutoff() {
+        return atLeast(11, 28, 1);
     }
 
     /**
