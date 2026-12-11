@@ -1281,6 +1281,15 @@ public final class PnpmRelease {
     // @pnpm/config.parse-overrides src/index.ts, @pnpm/hooks.read-package-hook src/createVersionsOverrider.ts
 
     /**
+     * A removal override ({@code "-"}) of a name {@code peerDependenciesMeta} holds but {@code peerDependencies} does
+     * not, which the resolver reads as an optional {@code *} peer, removes its meta too (pnpm/pnpm#16682), from
+     * 11.28.6; before, the meta stays.
+     */
+    boolean removesAMetaOnlyPeerAnOverrideRemoves() {
+        return atLeast(11, 28, 6);
+    }
+
+    /**
      * An override of a package with an empty range ({@code foo@}) converges: its value must be an exact version, and
      * it replaces only a declared range (a peer's too) that version satisfies, where no other override matches; an
      * empty range in a parent>child selector, and a convergence value that is no version, are
@@ -1909,6 +1918,16 @@ public final class PnpmRelease {
     // @pnpm/resolving.npm-resolver src/pickPackage.ts, pickPackageFromMeta.ts
 
     /**
+     * A dist tag whose target the release-age filter drops moves to the best kept version by tier first: one of the
+     * target's prerelease-ness and major, then a prerelease of a stable target's major below it, then (for
+     * {@code latest}) a lower major (pnpm/pnpm#16407), from 11.28.3; before, only a version of the target's
+     * prerelease-ness counts, the highest.
+     */
+    boolean ranksADistTagFallbackByTier() {
+        return atLeast(11, 28, 3);
+    }
+
+    /**
      * A packument the run already holds, abbreviated and changed after the release-age cutoff, is fetched again in
      * full, from 11.1.2 (maybeUpgradeAbbreviatedMetaForReleaseAge); before, it is picked from as it is. pnpm 10 fetches
      * it again from 10.34.0 (pnpm/pnpm#11630), whatever its {@code modified}
@@ -2248,6 +2267,15 @@ public final class PnpmRelease {
     // @pnpm/installing.deps-installer src/install/verifyLockfileResolutions.ts
 
     /**
+     * A {@code variations} resolution is registry-shaped only with variants that each have a resolution, and the npm
+     * verifier verifies each variant's (pnpm/pnpm#16611), from 11.28.5; before, an empty list passes, a variant
+     * without a resolution is skipped and no variant is verified.
+     */
+    boolean verifiesTheVariantsOfAVariationsResolution() {
+        return atLeast(11, 28, 5);
+    }
+
+    /**
      * A lock entry whose dep path is a registry version ({@code name@version}) but whose resolution is no registry
      * tarball (typed, git-hosted, or a tarball URL neither http nor https) fails the lock's verification with
      * {@code ERR_PNPM_RESOLUTION_SHAPE_MISMATCH}, ahead of any verifier and with none active, from 11.5.3; before, it
@@ -2351,6 +2379,24 @@ public final class PnpmRelease {
 
     // @pnpm/installing.deps-resolver src/resolveDependencies.ts, getWantedDependencies.ts,
     // getNonDevWantedDependencies.ts, updateLockfile.ts
+
+    /**
+     * A registry or git package reused from a lock written under the current settings and hooks keeps the
+     * {@code peerDependencies} and {@code peerDependenciesMeta} its entry records (pnpm/pnpm#16622), from 11.28.5;
+     * before, those of the registry's manifest.
+     */
+    boolean keepsTheLockedPeersOfAReusedPackage() {
+        return atLeast(11, 28, 5);
+    }
+
+    /**
+     * Where an occurrence of a package takes over the resolution of its children, it also sets the package's peers,
+     * so a dependency that is also an optional peer stays one or the other (pnpm/pnpm#16903), from 11.28.6; before,
+     * the first occurrence's peers stand.
+     */
+    boolean setsThePeersAtTheChildrenOwner() {
+        return atLeast(11, 28, 6);
+    }
 
     /**
      * The children of one package are taken in the order they are wanted, from 11.3.0 (pnpm/pnpm#8155); before, in
@@ -2549,6 +2595,15 @@ public final class PnpmRelease {
     }
 
     // @pnpm/installing.package-requester src/packageRequester.ts
+
+    /**
+     * A path-shaped specifier opening with a scheme of two or more characters ({@code patch:}) whose directory is
+     * missing fails with {@code ERR_PNPM_UNSUPPORTED_PROTOCOL} (local-resolver, pnpm/pnpm#16592), from 11.28.5;
+     * before, it links the missing directory.
+     */
+    boolean rejectsAnUnsupportedProtocolOfAMissingDirectory() {
+        return atLeast(11, 28, 5);
+    }
 
     /**
      * A git-hosted tarball the install fetches for its manifest gives a resolution without an integrity the one it
@@ -2822,6 +2877,15 @@ public final class PnpmRelease {
     // @pnpm/installing.deps-resolver src/index.ts
 
     /**
+     * Every project records its manifest's {@code dependenciesMeta}, one whose dependencies are all workspace links
+     * too (updateLockfileImporters, pnpm/pnpm#16364), from 11.28.4; before, only a project with a dependency the
+     * graph resolved.
+     */
+    boolean recordsTheDependenciesMetaOfEveryProject() {
+        return atLeast(11, 28, 4);
+    }
+
+    /**
      * A project's direct dependency locked as {@code link:} keeps that reference where it now resolves to a
      * {@code file:} one and the install does not target it, from 11.19.0 (pnpm/pnpm#13112); before, it takes the
      * {@code file:} one.
@@ -2920,6 +2984,23 @@ public final class PnpmRelease {
     }
 
     // @pnpm/installing.deps-resolver src/hoistPeers.ts (ResolveDependencies.LOCKED_OPTIONAL_PEER_CANDIDATES)
+
+    /**
+     * A hoisted required peer takes a version only the lock holds only where no version this run resolved satisfies
+     * its range (getLockfileOnlyVersions, pnpm/pnpm#16474), from 11.28.5; before, the highest preferred version.
+     */
+    boolean demotesALockfileOnlyPeerVersion() {
+        return atLeast(11, 28, 5);
+    }
+
+    /**
+     * An optional peer picked at the version a root {@code workspace:} dependency resolved to keeps that specifier,
+     * so it links the workspace project (getOptionalPeerSpecifier, pnpm/pnpm#16707), from 11.28.6; before, the bare
+     * version, which resolves from the registry.
+     */
+    boolean hoistsAnOptionalPeerAsTheRootsWorkspaceDependency() {
+        return atLeast(11, 28, 6);
+    }
 
     /**
      * A version only the lock holds is a candidate for a missing optional peer, from 11.5.1 (pnpm/pnpm#12075). The

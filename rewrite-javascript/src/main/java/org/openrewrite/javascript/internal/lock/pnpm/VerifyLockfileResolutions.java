@@ -285,9 +285,17 @@ final class VerifyLockfileResolutions {
             if (!(variants instanceof List)) {
                 return false;
             }
+            // from 11.28.5 an empty list, or a variant with no resolution, is no registry shape
+            // (PnpmRelease#verifiesTheVariantsOfAVariationsResolution)
+            boolean strict = release.verifiesTheVariantsOfAVariationsResolution();
+            if (strict && ((List<Object>) variants).isEmpty()) {
+                return false;
+            }
             for (Object variant : (List<Object>) variants) {
-                if (variant instanceof Map &&
-                    !isRegistryShapedResolution(((Map<String, Object>) variant).get("resolution"), release)) {
+                Object variantResolution = variant instanceof Map ? ((Map<String, Object>) variant).get("resolution") :
+                        null;
+                if (strict && (variantResolution == null || variantResolution == Js.UNDEFINED) ||
+                    variant instanceof Map && !isRegistryShapedResolution(variantResolution, release)) {
                     return false;
                 }
             }
