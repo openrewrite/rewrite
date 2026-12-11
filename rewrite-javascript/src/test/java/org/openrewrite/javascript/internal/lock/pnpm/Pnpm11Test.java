@@ -1496,4 +1496,53 @@ class Pnpm11Test {
     void anOptionalPeerThatIsAlsoADependencyIsSetAtItsChildrenOwnerFrom11286(String version) {
         PnpmRecording.assertRecorded("pnpm11/optional-peer-also-a-dependency", version);
     }
+
+    /**
+     * A {@code devEngines.packageManager} range {@code ^11.28.0} under {@code minimumReleaseAge}, the running pnpm
+     * published an hour ago and 11.28.0 long before: from 11.28.4 the env document records the newest mature release
+     * of the range (pnpm/pnpm#16437); before, the running one.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.3", "11.28.4"})
+    void aRangePinRecordsAMaturePnpmFrom11284(String version) {
+        PnpmRecording.assertRecorded("pnpm11/range-pin-records-a-mature-pnpm", version);
+    }
+
+    /**
+     * The same range under {@code onFail: download}: 11.28.4 runs no syncEnvLockfile and records itself.
+     */
+    @Test
+    void aRangePinUnderDownloadRecordsTheRunningPnpm() {
+        PnpmRecording.assertRecorded("pnpm11/range-pin-under-download", "11.28.4");
+    }
+
+    /**
+     * A config dependency {@code ^1.0.0} whose newest version is an hour old, under {@code minimumReleaseAge}: from
+     * 11.28.6 it resolves to the mature 1.0.0 (pnpm/pnpm#16670).
+     */
+    @Test
+    void aConfigDependencyResolvesUnderTheReleaseAgeFrom11286() {
+        PnpmRecording.assertRecorded("pnpm11/config-dependency-release-age", "11.28.6");
+    }
+
+    /**
+     * In 11.28.5 it resolves to 1.1.0, which the config dependency verifier then rejects (pnpm/pnpm#16613); pnpm
+     * names the cutoff of the hour it ran, which the replay's own clock moves.
+     */
+    @Test
+    void anImmatureConfigDependencyFailsItsVerificationIn11285() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/config-dependency-release-age");
+
+        // when
+        Result result = recording.regenerate("11.28.5");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.PM_REJECTS);
+        assertThat(result.getFailure().getDetail()).contains("[ERR_PNPM_BAD_CONFIG_DEP] Configuration dependency " +
+                                                             "\"cfg-x@1.1.0\" was published at " +
+                                                             "2026-12-11T06:00:00.000Z, within the minimumReleaseAge " +
+                                                             "cutoff");
+    }
 }

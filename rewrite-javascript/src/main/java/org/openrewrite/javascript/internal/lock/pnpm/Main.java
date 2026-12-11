@@ -576,10 +576,29 @@ public final class Main {
         String version = SyncEnvLockfile.syncEnvLockfile(pm, rootLockFile::readEnvLockfile, running());
         if (version != null) {
             PnpmOptions bootstrap = options.packageManagerBootstrap(running());
-            envInstaller.resolvePackageManagerIntegrities(version, rootLockFile.readEnvLockfile(), true, rootLockFile,
-                    stores.createStoreController(bootstrap), bootstrap);
+            NpmResolver store = stores.createStoreController(bootstrap);
+            String recorded = pnpmVersionToRecord(Js.string(pm.getVersion()), version, store, options);
+            if (recorded != null) {
+                envInstaller.resolvePackageManagerIntegrities(recorded, rootLockFile.readEnvLockfile(), true,
+                        rootLockFile, store, bootstrap);
+            }
         }
         return current;
+    }
+
+    // syncEnvLockfile's pnpmVersionToRecord: from 11.28.4 a range pin records the running release only where it meets
+    // minimumReleaseAge, nothing where the lookup fails (PnpmRelease#recordsAMaturePnpmForARangePin)
+    private @Nullable String pnpmVersionToRecord(String wantedVersion, String running, NpmResolver store,
+                                                 PnpmOptions options) {
+        if (!running().recordsAMaturePnpmForARangePin() || options.isTrue("frozenLockfile") ||
+            NodeSemver.valid(wantedVersion, NodeSemver.Options.DEFAULT) != null) {
+            return running;
+        }
+        try {
+            return envInstaller.maturePnpmVersionForRange(wantedVersion, running, store, options);
+        } catch (PnpmError | JsError e) {
+            return null;
+        }
     }
 
     /**
@@ -847,11 +866,13 @@ public final class Main {
             String rootDir = lockfileDir == null ? WORKSPACE_DIR : lockfileDir;
             EnvLockfile.OnDisk rootLockFile = lockFileOf(rootDir);
             if (rootLockFile != null) {
-                envInstaller.resolveAndInstallConfigDeps(configDeps, rootLockFile, options);
+                envInstaller.resolveAndInstallConfigDeps(configDeps, rootLockFile, options,
+                        stores.resolutionVerifiers(options));
             } else {
                 // into the env document of rootDir's lock, which the inputs do not hold: what it does not lock resolves
                 try {
-                    envInstaller.resolveAndInstallConfigDeps(configDeps, new EnvLockfile.OnDisk(null), options);
+                    envInstaller.resolveAndInstallConfigDeps(configDeps, new EnvLockfile.OnDisk(null), options,
+                            stores.resolutionVerifiers(options));
                 } catch (PnpmError | JsError e) {
                     throw new CannotKnow("whether pnpm resolves the config dependencies, which fail here (" +
                                          Js.message(e) + ") unless the env document of " +
