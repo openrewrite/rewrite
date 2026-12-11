@@ -20,7 +20,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.tree.*;
 
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Optional;
@@ -129,51 +128,5 @@ class MavenPomBytesCacheTest {
         l2.putPomBytes(GAV, null);
         assertThat(composite.getPomBytes(GAV)).isNotNull().isEmpty();
         assertThat(l1.getPomBytes(GAV)).isNull();
-    }
-
-    @Test
-    void defaultMethodsMakeLegacyImplementationsCompile() throws MavenDownloadingException {
-        MavenPomCache minimal = new MavenPomCache() {
-            @Override
-            public ResolvedPom getResolvedDependencyPom(ResolvedGroupArtifactVersion dependency) {
-                return null;
-            }
-
-            @Override
-            public void putResolvedDependencyPom(ResolvedGroupArtifactVersion dependency, ResolvedPom resolved) {
-            }
-
-            @Override
-            public Optional<MavenMetadata> getMavenMetadata(URI repo, GroupArtifactVersion gav) {
-                return null;
-            }
-
-            @Override
-            public void putMavenMetadata(URI repo, GroupArtifactVersion gav, MavenMetadata metadata) {
-            }
-
-            @Override
-            public Optional<Pom> getPom(ResolvedGroupArtifactVersion gav) {
-                return null;
-            }
-
-            @Override
-            public void putPom(ResolvedGroupArtifactVersion gav, Pom pom) {
-            }
-
-            @Override
-            public Optional<MavenRepository> getNormalizedRepository(MavenRepository repository) {
-                return null;
-            }
-
-            @Override
-            public void putNormalizedRepository(MavenRepository repository, MavenRepository normalized) {
-            }
-        };
-
-        // The new region defaults to unknown / no-op without the implementation supplying it.
-        assertThat(minimal.getPomBytes(GAV)).isNull();
-        minimal.putPomBytes(GAV, xml());
-        assertThat(minimal.getPomBytes(GAV)).isNull();
     }
 }

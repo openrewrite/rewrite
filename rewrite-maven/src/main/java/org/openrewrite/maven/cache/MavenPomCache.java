@@ -42,16 +42,16 @@ public interface MavenPomCache {
     /**
      * Gets the raw bytes of a POM, keyed like {@link #getPom}. The model builder needs the real XML, and a parsed
      * {@link Pom} does not keep all of it. Returns {@code null} when the cache has no entry and
-     * {@link Optional#empty()} when the POM is known not to exist.
+     * {@link Optional#empty()} when the POM is known not to exist. A cache that always returns {@code null} makes
+     * every run download its POMs again.
      */
-    @SuppressWarnings("OptionalAssignedToNull")
     @Nullable
-    default Optional<byte[]> getPomBytes(ResolvedGroupArtifactVersion gav) throws MavenDownloadingException {
-        return null;
-    }
+    Optional<byte[]> getPomBytes(ResolvedGroupArtifactVersion gav) throws MavenDownloadingException;
 
-    default void putPomBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
-    }
+    /**
+     * Stores the raw bytes of a POM, or {@code null} to remember that no repository has it.
+     */
+    void putPomBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes);
 
     @Nullable
     Optional<MavenRepository> getNormalizedRepository(MavenRepository repository);

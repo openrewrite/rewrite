@@ -84,9 +84,9 @@ rewrite keeps only what it must own.
   same answer on every machine pin them with `MavenExecutionContextView.setActivationSystemProperties`. `<file>`
   activation reads the file system under the root the parser was given. A profile it activated at parse stays
   active on re-resolution, which may run without that file system.
-- `MavenPomCache` has a region for POM bytes, because the model builder needs the XML and a parsed `Pom` does not
-  keep it. The in-memory, RocksDB and composite caches implement it. A cache that does not fetches POM bytes again
-  in every run.
+- `MavenPomCache` stores POM bytes too, because the model builder needs the XML and a parsed `Pom` does not keep it.
+  `getPomBytes` and `putPomBytes` are abstract, so every cache, including those hosts write, has to decide how to
+  store them. A cache that returns `null` downloads every POM again in every run.
 - `rewrite-maven`'s published POM has no Maven dependencies. The compiler no longer guards the boundary, so
   `MavenResolverClassLoaderTest` does. It checks that Maven classes come from the bundle and not the host, that
   only the resolution package refers to Maven types or to the resolution package, and that the bundled classes run
