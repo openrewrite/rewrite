@@ -1334,6 +1334,52 @@ class MavenPomDownloaderTest implements RewriteTest {
                 null, null, singletonList(nonexistentRepo)));
         }
 
+        // Like Maven's FileModelSource#getRelatedSource, either separator, naming the parent pom, whatever its file
+        // name, or its directory
+        @ParameterizedTest
+        @CsvSource(delimiter = '|', textBlock = """
+          parent/pom.xml    | ../parent
+          parent/pom.xml    | ../parent/pom.xml
+          parent/pom.xml    | ..\\parent
+          parent/parent.pom | ../parent/parent.pom
+          """)
+        void relativePathFindsLocalParent(String parentPath, String relativePath) throws MavenDownloadingException {
+            // As in emptyRelativePathSkipsLocalParentLookup, only the relativePath lookup can find this parent
+            Path parentPomXml = Path.of(parentPath);
+            Pom parentPom = Pom.builder()
+              .sourcePath(parentPomXml)
+              .repository(MAVEN_CENTRAL)
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "parent", "1.0.0", null))
+              .build();
+
+            var requestedGav = new GroupArtifactVersion("test.notreal", "parent", "${revision}");
+            Path childPomXml = Path.of("child/pom.xml");
+            Pom childPom = Pom.builder()
+              .sourcePath(childPomXml)
+              .repository(MAVEN_CENTRAL)
+              .parent(new Parent(requestedGav, relativePath))
+              .gav(new ResolvedGroupArtifactVersion(
+                MAVEN_CENTRAL.getUri(), "test.notreal", "child", "1.0.0", null))
+              .build();
+
+            ResolvedPom resolvedPom = ResolvedPom.builder()
+              .requested(childPom)
+              .repositories(singletonList(MAVEN_CENTRAL))
+              .build();
+
+            var mavenCtx = MavenExecutionContextView.view(ctx);
+            mavenCtx.setAddCentralRepository(false);
+            mavenCtx.setAddLocalRepository(false);
+            var nonexistentRepo = new MavenRepository("repo", "http://%s.com".formatted(UUID.randomUUID()),
+              null, null, false, null, null, null, null);
+
+            var downloader = new MavenPomDownloader(Map.of(parentPomXml, parentPom, childPomXml, childPom), ctx);
+
+            assertThat(downloader.download(requestedGav, relativePath, resolvedPom, singletonList(nonexistentRepo)))
+              .isSameAs(parentPom);
+        }
+
     }
 
     @Nested
