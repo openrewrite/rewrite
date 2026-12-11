@@ -17,6 +17,10 @@ package org.openrewrite.maven.internal.resolution;
 
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
+import org.apache.maven.artifact.versioning.ArtifactVersion;
+import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
+import org.apache.maven.artifact.versioning.InvalidVersionSpecificationException;
+import org.apache.maven.artifact.versioning.VersionRange;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.io.DefaultModelReader;
 import org.apache.maven.model.io.DefaultModelWriter;
@@ -25,6 +29,7 @@ import org.apache.maven.model.resolution.WorkspaceModelResolver;
 import org.apache.maven.repository.internal.MavenWorkspaceReader;
 import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.repository.WorkspaceRepository;
+import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.Parent;
 import org.openrewrite.maven.tree.Pom;
@@ -37,9 +42,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.*;
 import java.util.function.Function;
 
@@ -153,7 +156,42 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
     @Override
     public @Nullable Model resolveRawModel(String groupId, String artifactId, String versionId) {
         Pom pom = match(groupId, artifactId, versionId);
+        if (pom == null) {
+            pom = matchRange(groupId, artifactId, versionId);
+        }
         return pom == null ? null : readModel(pom);
+    }
+
+    /**
+     * The highest reactor pom whose version is in a requested range. Maven's
+     * {@code DefaultModelBuilder#readParentLocally} accepts a local parent whose version is in the range, and checks
+     * the version again itself.
+     */
+    private @Nullable Pom matchRange(String groupId, String artifactId, String versionId) {
+        VersionRange range;
+        try {
+            range = VersionRange.createFromVersionSpec(versionId);
+        } catch (InvalidVersionSpecificationException e) {
+            return null;
+        }
+        if (range == null || !range.hasRestrictions()) {
+            return null;
+        }
+        Pom highest = null;
+        ArtifactVersion highestVersion = null;
+        for (Map.Entry<GroupArtifactVersion, Pom> entry : projectPomsByGav.entrySet()) {
+            GroupArtifactVersion gav = entry.getKey();
+            if (!groupId.equals(gav.getGroupId()) || !artifactId.equals(gav.getArtifactId()) ||
+                gav.getVersion() == null) {
+                continue;
+            }
+            ArtifactVersion version = new DefaultArtifactVersion(gav.getVersion());
+            if (range.containsVersion(version) && (highestVersion == null || version.compareTo(highestVersion) > 0)) {
+                highest = entry.getValue();
+                highestVersion = version;
+            }
+        }
+        return highest;
     }
 
     @Override
@@ -297,37 +335,7 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
         if (parent == null || projectPom.getSourcePath() == null) {
             return null;
         }
-        String relativePath = parent.getRelativePath();
-        // An explicit empty <relativePath/> means "do not look for the parent locally".
-        if (relativePath != null && relativePath.isEmpty()) {
-            return null;
-        }
-        if (relativePath == null) {
-            relativePath = "../pom.xml";
-        }
-        Path resolvedRelativePath = relativePath(relativePath);
-        if (resolvedRelativePath == null) {
-            return null;
-        }
-        if (!relativePath.endsWith(".xml")) {
-            resolvedRelativePath = resolvedRelativePath.resolve("pom.xml");
-        }
-        Path parentPath = projectPom.getSourcePath().resolve("..").resolve(resolvedRelativePath).normalize();
-        Pom parentPom = projectPoms.get(parentPath);
-        return parentPom != null &&
-               parentPom.getGav().getGroupId().equals(parent.getGav().getGroupId()) &&
-               parentPom.getGav().getArtifactId().equals(parent.getGav().getArtifactId()) ? parentPom : null;
-    }
-
-    // A relativePath that Maven rejects, or that this file system can't read as a path, can't point to a project pom
-    private static @Nullable Path relativePath(String relativePath) {
-        if (Parent.hasIllegalRelativePathCharacter(relativePath)) {
-            return null;
-        }
-        try {
-            return Paths.get(relativePath);
-        } catch (InvalidPathException e) {
-            return null;
-        }
+        return MavenPomDownloader.findLocalParent(projectPoms, projectPom.getSourcePath(), parent.getRelativePath(),
+                parent.getGroupId(), parent.getArtifactId());
     }
 }

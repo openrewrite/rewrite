@@ -5536,4 +5536,46 @@ class MavenParserTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void parentVersionRangeSatisfiedByLocalParent() {
+        // Maven's DefaultModelBuilder#readParentLocally accepts a local parent whose version is within the range
+        rewriteRun(
+          mavenProject("parent",
+            pomXml(
+              """
+                <project>
+                    <groupId>com.example</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1.0.0</version>
+                    <packaging>pom</packaging>
+                    <properties>
+                        <from.parent>yes</from.parent>
+                    </properties>
+                </project>
+                """
+            )
+          ),
+          mavenProject("child",
+            pomXml(
+              """
+                <project>
+                    <parent>
+                        <groupId>com.example</groupId>
+                        <artifactId>parent</artifactId>
+                        <version>[1.0,2.0)</version>
+                        <relativePath>../parent</relativePath>
+                    </parent>
+                    <artifactId>child</artifactId>
+                    <version>1.0.0</version>
+                </project>
+                """,
+              spec -> spec.afterRecipe(pomXml -> {
+                  MavenResolutionResult mrr = pomXml.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+                  assertThat(mrr.getPom().getValue("${from.parent}")).isEqualTo("yes");
+              })
+            )
+          )
+        );
+    }
 }

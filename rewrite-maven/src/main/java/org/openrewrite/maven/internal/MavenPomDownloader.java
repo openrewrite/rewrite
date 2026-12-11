@@ -207,31 +207,37 @@ public class MavenPomDownloader {
         if (parent == null || projectPom.getSourcePath() == null) {
             return null;
         }
-        String relativePath = parent.getRelativePath();
-        // An explicit empty <relativePath/> means "do not look for the parent locally"
-        if (relativePath != null && relativePath.isEmpty()) {
+        return findLocalParent(projectPoms, projectPom.getSourcePath(), parent.getRelativePath(),
+                parent.getGroupId(), parent.getArtifactId());
+    }
+
+    /**
+     * Resolves {@code relativePath} like Maven's {@code FileModelSource#getRelatedSource}: either separator, and the
+     * path names the parent pom itself or its directory. Only the groupId and artifactId are checked, so callers decide
+     * which versions to accept.
+     */
+    public static @Nullable Pom findLocalParent(Map<Path, Pom> projectPoms, Path pomPath,
+                                                @Nullable String relativePath, String groupId, String artifactId) {
+        if (relativePath == null) {
+            relativePath = Parent.DEFAULT_RELATIVE_PATH;
+        } else if (relativePath.isEmpty()) {
+            // An explicit empty <relativePath/> means "do not look for the parent locally"
             return null;
         }
-        if (relativePath == null) {
-            relativePath = "../pom.xml";
-        }
-        // Maven resolves <relativePath> to a directory + /pom.xml when it doesn't
-        // already point to a file. Match that behaviour so that directory-style
-        // relative paths like "../my-parent" resolve correctly.
-        Path resolvedRelativePath = relativePath(relativePath);
+        Path resolvedRelativePath = relativePath(relativePath.replace('\\', '/'));
         if (resolvedRelativePath == null) {
             return null;
         }
-        if (!relativePath.endsWith(".xml")) {
-            resolvedRelativePath = resolvedRelativePath.resolve("pom.xml");
-        }
-        Path parentPath = projectPom.getSourcePath()
+        Path parentPath = pomPath
                 .resolve("..")
                 .resolve(resolvedRelativePath)
                 .normalize();
         Pom parentPom = projectPoms.get(parentPath);
-        return parentPom != null && parentPom.getGav().getGroupId().equals(parent.getGav().getGroupId()) &&
-               parentPom.getGav().getArtifactId().equals(parent.getGav().getArtifactId()) ? parentPom : null;
+        if (parentPom == null) {
+            parentPom = projectPoms.get(parentPath.resolve("pom.xml"));
+        }
+        return parentPom != null && parentPom.getGav().getGroupId().equals(groupId) &&
+               parentPom.getGav().getArtifactId().equals(artifactId) ? parentPom : null;
     }
 
     /**
@@ -537,30 +543,17 @@ public class MavenPomDownloader {
             }
         }
 
-        // An explicit empty <relativePath/> means "do not look for the parent locally"
-        if (containingPom != null && containingPom.getRequested().getSourcePath() != null &&
-                !(relativePath != null && relativePath.isEmpty())) {
-            // Maven POM §4.0.0 specifies that <relativePath> defaults to ".." when omitted.
-            // See DefaultModelBuilder#readParentLocally in maven-model-builder.
-            String effectiveRelativePath = relativePath == null ? ".." : relativePath;
-            Path relativePathToParent = relativePath(effectiveRelativePath);
-            if (relativePathToParent != null) {
-                Path folderContainingPom = containingPom.getRequested().getSourcePath().getParent();
-                if (folderContainingPom != null) {
-                    Pom maybeLocalPom = projectPoms.get(folderContainingPom.resolve(relativePathToParent.resolve("pom.xml"))
-                            .normalize());
-                    // Even poms published to remote repositories still contain relative paths to their parent poms.
-                    // Like Maven 3's DefaultModelBuilder#readParentLocally, check groupId, artifactId,
-                    // and version to guard against a relative path like ".." or "../.." coincidentally
-                    // resolving to an unrelated local pom. The version check is relaxed when it contains
-                    // unresolved placeholders (e.g. ${project.version}) that only the parent can resolve.
-                    if (maybeLocalPom != null &&
-                            gav.getGroupId().equals(maybeLocalPom.getGroupId()) &&
-                            gav.getArtifactId().equals(maybeLocalPom.getArtifactId()) &&
-                            (gav.getVersion().equals(maybeLocalPom.getVersion()) || gav.getVersion().contains("${"))) {
-                        return maybeLocalPom;
-                    }
-                }
+        if (containingPom != null && containingPom.getRequested().getSourcePath() != null) {
+            Pom maybeLocalPom = findLocalParent(projectPoms, containingPom.getRequested().getSourcePath(),
+                    relativePath, gav.getGroupId(), gav.getArtifactId());
+            // Even poms published to remote repositories still contain relative paths to their parent poms.
+            // Like Maven 3's DefaultModelBuilder#readParentLocally, check groupId, artifactId,
+            // and version to guard against a relative path like ".." or "../.." coincidentally
+            // resolving to an unrelated local pom. The version check is relaxed when it contains
+            // unresolved placeholders (e.g. ${project.version}) that only the parent can resolve.
+            if (maybeLocalPom != null &&
+                    (gav.getVersion().equals(maybeLocalPom.getVersion()) || gav.getVersion().contains("${"))) {
+                return maybeLocalPom;
             }
         }
 
