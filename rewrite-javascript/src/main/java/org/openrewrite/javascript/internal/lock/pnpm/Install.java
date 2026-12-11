@@ -176,12 +176,35 @@ final class Install {
     }
 
     /**
-     * Fails as the run does once it wrote the lock, where it does.
+     * What the run checks once the lock is written, given the lock it wrote.
      */
-    void throwFailureAfterWrite() {
+    private @Nullable Consumer<String> checkAfterWrite;
+
+    void checkAfterWrite(Consumer<String> check) {
+        checkAfterWrite = check;
+    }
+
+    /**
+     * Fails as the run does once it wrote {@code written}, where it does.
+     */
+    void throwFailureAfterWrite(String written) {
+        if (checkAfterWrite != null) {
+            try {
+                checkAfterWrite.accept(written);
+            } catch (PnpmError e) {
+                failAfterWrite(e);
+            }
+        }
         if (failureAfterWrite != null) {
             throw failureAfterWrite;
         }
+    }
+
+    // from 11.28.7 a project of a workspace whose projects install into their own locks leaves its unused patches to
+    // the check over every project's lock (PnpmRelease#verifiesThePatchesOfUnsharedProjectsTogether)
+    static boolean leavesUnusedPatchesToEveryProject(PnpmOptions options, @Nullable List<?> allProjects) {
+        return allProjects != null && !options.isTrue("sharedWorkspaceLockfile") &&
+               options.getRelease().verifiesThePatchesOfUnsharedProjectsTogether();
     }
 
     // the install command's dryRun of 11.8.0, which resolves without writing the lock
@@ -524,7 +547,8 @@ final class Install {
                         workspacePackages, !"highest".equals(Js.string(options.get("resolutionMode"))), release))
                 .ignoredOptionalDependencies(options.getIgnoredOptionalDependencies())
                 .patchedDependencies(new TryFastUpdatePatchedDependencies.Options(
-                        lockfileSettings.getPatchedDependencies(), options.isTrue("allowUnusedPatches")))
+                        lockfileSettings.getPatchedDependencies(), options.isTrue("allowUnusedPatches") ||
+                        leavesUnusedPatchesToEveryProject(options, installOptions.getAllProjects())))
                 .settings(new TryFastUpdateSettings.Options(changedSettingsFields, projects,
                         options.getLockfileSettings(), workspacePackages))
                 .catalogs(options.getCatalogs())
@@ -886,7 +910,8 @@ final class Install {
                 !options.getRelease().shortensAPeersSuffixLongerThanItsMaxLength() ? Integer.MAX_VALUE :
                         peersSuffixMaxLength instanceof Number ? ((Number) peersSuffixMaxLength).intValue() : 1000,
                 registries, NpmResolver.normalizeNamedRegistries(options.getNamedRegistries()),
-                options.isTrue("allowUnusedPatches"), violations -> {
+                options.isTrue("allowUnusedPatches") ||
+                leavesUnusedPatchesToEveryProject(options, opts.getOpts().getAllProjects()), violations -> {
                     if (handler != null) {
                         handler.accept(violations);
                     }

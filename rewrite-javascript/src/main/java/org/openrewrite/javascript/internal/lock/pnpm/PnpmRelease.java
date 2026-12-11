@@ -1714,6 +1714,16 @@ public final class PnpmRelease {
     }
 
     /**
+     * An auto-installed peer's pin is stale where any project's specifier of it that meets the peer range rejects
+     * it, and releasing it takes the lock's weight from the versions a project's specifier names exactly too
+     * ({@code findStalePeerPins}, {@code releaseStalePeerPins}, pnpm/pnpm#17077), from 11.28.7; before, where every
+     * such specifier rejects it, and only the pinned version loses the lock's weight.
+     */
+    boolean releasesAPeerPinAnyOverlappingSpecifierRejects() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
      * A dependency updated below an importer's own dependencies no longer marks its alias updated, which re-resolves
      * every locked edge of that alias (pnpm/pnpm#11461), from 11.28.1; before, an update at any depth does.
      */
@@ -3043,6 +3053,24 @@ public final class PnpmRelease {
      */
     boolean keepsTheLinkOfAnUntargetedWorkspaceDependencyOnlyWhenDedupingInjectedDeps() {
         return atLeast(11, 22, 0);
+    }
+
+    /**
+     * A project's direct dependency is recorded as it resolves, a {@code file:} injected copy even where the lock had
+     * it as {@code link:} (pnpm/pnpm#17075), from 11.28.7; before,
+     * {@link #keepsTheLinkOfAnUntargetedWorkspaceDependency}.
+     */
+    boolean recordsAWorkspaceDependencyAsItResolves() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * In a workspace whose projects install into their own locks, a project's install leaves its unused patches to
+     * one check over every project's lock once all of them installed ({@code verifyPatchesOfLockfiles},
+     * pnpm/pnpm#17155), from 11.28.7; before, each project's install fails on the patches its own lock does not use.
+     */
+    boolean verifiesThePatchesOfUnsharedProjectsTogether() {
+        return atLeast(11, 28, 7);
     }
 
     // @pnpm/installing.deps-resolver src/dedupeInjectedDeps.ts

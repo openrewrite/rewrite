@@ -1610,6 +1610,61 @@ class Pnpm11Test {
     }
 
     /**
+     * {@code lib}'s auto-installed peer {@code p}, which {@code app} names as 1.0.0: from 11.28.7 its pin is released
+     * where any specifier of {@code p} rejects it, and the versions a specifier names exactly lose the lock's weight
+     * (pnpm/pnpm#17077). In {@code stale-peer-pin-any} {@code p} is locked at 1.0.0 and {@code other} now names 2.0.0,
+     * so it moves to 2.0.0, where before {@code app} still accepts the pin; in {@code stale-peer-pin-named} it is locked
+     * at 2.0.0, which {@code app} rejects, and stays there as 1.0.0 loses the lock's weight.
+     */
+    @ParameterizedTest
+    @CsvSource({"stale-peer-pin-any, 11.28.6", "stale-peer-pin-any, 11.28.7",
+      "stale-peer-pin-named, 11.28.6", "stale-peer-pin-named, 11.28.7"})
+    void aPeerPinIsReleasedWhereAnyOverlappingSpecifierRejectsItFrom11287(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Under {@code injectWorkspacePackages}, {@code consumer} depends on {@code n}, whose {@code q} takes its peer
+     * {@code foo} from an ancestor, and now adds {@code foo@100.1.0}: from 11.28.7 {@code n} is recorded as the
+     * injected copy it resolves to (pnpm/pnpm#17075); before, it keeps its locked {@code link:}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.6", "11.28.7"})
+    void anInjectedWorkspaceDependencyIsRecordedAsItResolvesFrom11287(String version) {
+        PnpmRecording.assertRecorded("pnpm11/injected-link-follows-peers", version);
+    }
+
+    /**
+     * {@code sharedWorkspaceLockfile: false} and a patch of {@code is-odd}, which {@code a} depends on and {@code b}
+     * does not: from 11.28.7 one check over every project's lock finds it used and {@code b}'s lock is written
+     * (pnpm/pnpm#17155); in {@code unshared-unused-patch-everywhere} no project depends on it, so it is still
+     * {@code ERR_PNPM_UNUSED_PATCH}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"unshared-unused-patch", "unshared-unused-patch-everywhere"})
+    void theUnsharedProjectsPatchesAreVerifiedTogetherFrom11287(String recording) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, "11.28.7");
+    }
+
+    /**
+     * Before 11.28.7 the root project's own install fails on the patch, and whether pnpm writes {@code b}'s lock before
+     * it does is not in the port.
+     */
+    @Test
+    void anUnsharedProjectsUnusedPatchIsCannotKnowBefore11287() {
+        // given
+        PnpmRecording recording = PnpmRecording.of("pnpm11/unshared-unused-patch");
+
+        // when
+        Result result = recording.regenerate("11.28.6");
+
+        // then
+        assertThat(result.getFailure()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+        assertThat(result.getFailure().getDetail()).contains("The following patches were not used: is-odd@1.0.0");
+    }
+
+    /**
      * {@code autoInstallPeersFromHighestMatch: "yes"} and {@code externalDependencies: foo}: from 11.28.7 each is
      * {@code ERR_PNPM_INVALID_SETTING} (pnpm/pnpm#17153).
      */
