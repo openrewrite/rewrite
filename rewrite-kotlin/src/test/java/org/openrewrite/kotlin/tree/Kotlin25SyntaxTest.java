@@ -138,6 +138,21 @@ class Kotlin25SyntaxTest implements RewriteTest {
     }
 
     @Test
+    void annotatedNameBasedDestructuring() {
+        rewriteRun(
+          kotlin(
+            """
+              data class Point(val x: Int, val y: Int)
+
+              fun test(p: Point) {
+                  @Suppress("UNUSED_VARIABLE")  (val x, val y) = p
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void unnamedLocalVariable() {
         rewriteRun(
           kotlin(

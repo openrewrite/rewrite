@@ -2448,14 +2448,19 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
     public J visitDestructuringDeclaration(KtDestructuringDeclaration multiDeclaration, ExecutionContext data) {
         // Name-based destructuring (Kotlin 2.5) puts `val` / `var` on each entry rather than before the parenthesis
         boolean nameBased = multiDeclaration.getValOrVarKeyword() == null && isNameBasedDestructuring(multiDeclaration);
-        List<J.Modifier> modifiers = nameBased ? emptyList() : singletonList(new J.Modifier(
-                Tree.randomId(),
-                prefix(multiDeclaration.getValOrVarKeyword(), preConsumedInfix(multiDeclaration)),
-                Markers.EMPTY,
-                multiDeclaration.isVar() ? "var" : null,
-                multiDeclaration.isVar() ? J.Modifier.Type.LanguageExtension : J.Modifier.Type.Final,
-                emptyList()
-        ));
+        List<J.Annotation> leadingAnnotations = new ArrayList<>();
+        List<J.Annotation> lastAnnotations = new ArrayList<>();
+        List<J.Modifier> modifiers = mapModifiers(multiDeclaration.getModifierList(), leadingAnnotations, lastAnnotations, data);
+        if (!nameBased) {
+            modifiers.add(new J.Modifier(
+                    Tree.randomId(),
+                    prefix(multiDeclaration.getValOrVarKeyword(), preConsumedInfix(multiDeclaration)),
+                    Markers.EMPTY,
+                    multiDeclaration.isVar() ? "var" : null,
+                    multiDeclaration.isVar() ? J.Modifier.Type.LanguageExtension : J.Modifier.Type.Final,
+                    lastAnnotations
+            ));
+        }
 
         JLeftPadded<Expression> paddedInitializer = null;
         if (multiDeclaration.getInitializer() != null) {
@@ -2480,7 +2485,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                 randomId(),
                 deepPrefix(multiDeclaration),
                 Markers.EMPTY,
-                emptyList(),
+                leadingAnnotations,
                 modifiers,
                 null,
                 null,
