@@ -659,6 +659,61 @@ class JspParserTest implements RewriteTest {
           """)).isInstanceOf(PlainText.class);
     }
 
+    @Test
+    void tagFileIsAccepted() {
+        assertThat(XmlParser.builder().build().accept(Path.of("WEB-INF/tags/layout.tag"))).isTrue();
+    }
+
+    @Test
+    void tagFileWithALayout() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ tag description="Page layout" pageEncoding="UTF-8" %>
+              <%@ attribute name="title" required="true" %>
+              <!DOCTYPE html>
+              <html>
+                <head><title>${title}</title></head>
+                <body><jsp:doBody/></body>
+              </html>
+              """,
+            spec -> spec.path("WEB-INF/tags/layout.tag").afterRecipe(doc -> {
+                assertThat(doc.getProlog().getJspDirectives()).extracting(Xml.JspDirective::getType)
+                  .containsExactly("tag", "attribute");
+                assertThat(doc.getRoot().getName()).isEqualTo("html");
+            })
+          )
+        );
+    }
+
+    @Test
+    void tagFileOfSeveralElements() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ tag body-content="scriptless" %>
+              <%@ attribute name="field" required="true" %>
+              <label for="${field}"><jsp:doBody/></label>
+              <input type="text" id="${field}" name="${field}">
+              """,
+            spec -> spec.path("WEB-INF/tags/field.tag").afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).hasExactlyElementsOfTypes(
+                  Xml.JspDirective.class, Xml.JspDirective.class, Xml.Tag.class);
+                assertThat(doc.getRoot().getName()).isEqualTo("input");
+            })
+          )
+        );
+    }
+
+    @Test
+    void textOnlyTagFileIsPlainText() {
+        assertThat(parse("WEB-INF/tags/money.tag", """
+          <%@ tag body-content="empty" %>
+          <%@ attribute name="amount" type="java.math.BigDecimal" %>
+          ${amount} EUR
+          """)).isInstanceOf(PlainText.class);
+    }
+
     private static SourceFile parse(String path, String source) {
         return XmlParser.builder().build()
           .parseInputs(List.of(Input.fromString(Path.of(path), source)), null, new InMemoryExecutionContext(t -> {
