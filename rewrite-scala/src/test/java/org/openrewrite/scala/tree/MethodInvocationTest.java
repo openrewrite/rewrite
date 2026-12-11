@@ -223,6 +223,31 @@ class MethodInvocationTest implements RewriteTest {
     }
 
     @Test
+    void companionApplications() {
+        rewriteRun(
+          scala(
+            """
+              import scala.collection.mutable
+              class Holder {
+                val entries = List(1, 2)
+              }
+              object Test {
+                val unqualified = List[Int](1, 2)
+                val qualified = scala.collection.mutable.Map[String, Int]()
+                val spaced = mutable . ArrayBuffer [Int] (1, 2)
+                val block = mutable.ArrayBuffer[Int] { 1 }
+                val indented = mutable.ArrayBuffer[Int]:
+                  1
+                val explicit = mutable.ArrayBuffer.apply[Int](1)
+                val holder = new Holder
+                val entry = holder.entries(0)
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void explicitApplyMethod() {
         rewriteRun(
           scala(

@@ -30,7 +30,7 @@ The table below catalogs every Scala syntax element, the LST element it maps to,
 | Lambda parameter | `J.VariableDeclarations` + `LambdaParameter` | `(x: Int) => x + 1` | Lambda params look like variable declarations but must not print `val`/`var`. The marker suppresses the keyword. |
 | Underscore placeholder lambda | `J.Lambda` + `UnderscorePlaceholderLambda` | `_ + 1`, `_.toString` | The lambda has no explicit parameter list. The marker tells the printer to skip parameters and print `_` placeholders in the body via `S.Wildcard`. |
 | Type wildcard | `J.Wildcard` (+ `UnderscoreWildcard` for `_`) | `List[?]`, `List[_ <: Number]`, `List[_ >: Int]` | `Extends`/`Super` bounds print as `<:`/`>:`. The marker records the Scala 2 `_` spelling; without it the printer emits Scala 3's `?`. |
-| Function application | `J.MethodInvocation` + `FunctionApplication` | `println("hi")`, `arr(0)` | Syntactic sugar for `.apply()`. Structurally a method invocation, but printed without a dot or method name — just `target(args)`. |
+| Function application | `J.MethodInvocation` + `FunctionApplication` | `List(1)`, `arr(0)`, `mutable.Map[String, Int]()` | Syntactic sugar for `.apply()`. Structurally a method invocation, but printed without a dot or method name — just `target(args)`. |
 | Infix notation | `J.MethodInvocation` + `InfixNotation` | `list map f`, `a + b` (custom ops) | A method call written as `a op b` instead of `a.op(b)`. The marker tells the printer to omit the dot and parentheses. |
 | Implicit return | `J.Return` + `ImplicitReturn` | `def add(a: Int, b: Int) = a + b` | Scala returns the last expression without `return`. The marker tells the printer to emit only the expression, not the `return` keyword. |
 | Omitted braces | `J.Block` + `OmitBraces` | `object Empty` (no body) | The class has no body block in source. The marker tells the printer to skip emitting `{ }`. |
@@ -73,6 +73,24 @@ The table below catalogs every Scala syntax element, the LST element it maps to,
 | Annotation | `J.Annotation` | `@deprecated`, `@throws(classOf[Exception])` |
 | Synchronized | `J.Synchronized` | `synchronized { counter += 1 }` |
 | Break / Continue | `J.Break` / `J.Continue` | `break`, `continue` (via `scala.util.control.Breaks`) |
+
+### Companion references
+
+An elided `apply`, such as `scala.collection.mutable.Map[String, Int]()`, is a
+`J.MethodInvocation` with the companion reference as its select, `apply` as its
+name, and a `FunctionApplication` marker. Explicit type arguments remain on the
+invocation. The printer omits `.apply` while preserving the original call syntax.
+
+An object used as a call receiver, when it has a companion class or trait, uses
+that class or trait's type, following the same convention as Scala imports. Paired
+type/value aliases such as the default `List` and `Set` names follow this convention
+as well; ordinary callable values keep their variable attribution. Thus `FindTypes`
+and `ChangeType` targeting `scala.collection.mutable.Map` also see its companion calls,
+and `TypesInUse` includes this source-level type. This does not depend on the return
+type of `apply`. The method type retains the actual declaring type, including the
+`$` suffix for methods declared on objects and the factory owner for inherited
+methods. Object declarations, extractor patterns, other value references, and objects
+without a companion class retain their separate JVM module types.
 
 ### Printing differences
 
