@@ -17,6 +17,9 @@ package org.openrewrite.maven.internal.resolution;
 
 import okhttp3.mockwebserver.MockResponse;
 import org.junit.jupiter.api.Test;
+import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.tree.GroupArtifact;
 
 import java.util.List;
 
@@ -38,6 +41,40 @@ class MetaVersionFailureTest {
 
             assertThat(session.errors).isNotEmpty();
             assertThat(session.errors).anyMatch(e -> String.valueOf(e.getMessage()).contains(repo.url() + ": HTTP 401"));
+        }
+    }
+
+    // A refusal is not a missing file, so neither asking again nor reading the directory listing can help
+    @Test
+    void metadataARepositoryRefusedIsAskedForOnce() {
+        try (MockMavenRepo repo = new MockMavenRepo()) {
+            repo.serve("/org/example/lib/maven-metadata.xml", request -> new MockResponse().setResponseCode(401));
+            SyntheticHarness.Session session =
+              new SyntheticHarness.Session(ctx -> ctx.setRepositories(List.of(repo.repo("mock"))));
+
+            session.resolve(rootPom(dependencies("org.example:lib:RELEASE")));
+
+            assertThat(repo.requests()).containsExactly("GET /org/example/lib/maven-metadata.xml");
+        }
+    }
+
+    // As before resolution moved to Maven Resolver: moderne-cli lists a recipe's versions after a refused resolution
+    @Test
+    void metadataARepositoryRefusedIsNotAskedForAgainByTheDownloader() {
+        try (MockMavenRepo repo = new MockMavenRepo()) {
+            repo.serve("/org/example/lib/maven-metadata.xml", request -> new MockResponse().setResponseCode(401));
+            SyntheticHarness.Session session =
+              new SyntheticHarness.Session(ctx -> ctx.setRepositories(List.of(repo.repo("mock"))));
+            session.resolve(rootPom(dependencies("org.example:lib:RELEASE")));
+
+            try {
+                new MavenPomDownloader(session.ctx)
+                  .downloadMetadata(new GroupArtifact("org.example", "lib"), null, List.of(repo.repo("mock")));
+            } catch (MavenDownloadingException expected) {
+                // the repository refused it
+            }
+
+            assertThat(repo.requests()).filteredOn(r -> r.endsWith("maven-metadata.xml")).hasSize(1);
         }
     }
 }

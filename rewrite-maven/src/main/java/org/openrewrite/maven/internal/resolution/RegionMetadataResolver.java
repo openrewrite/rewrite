@@ -229,10 +229,12 @@ class RegionMetadataResolver implements MetadataResolver {
         GroupArtifactVersion gav = keyFor(request.getMetadata());
         Exception exception = result.getException();
         if (exception != null) {
-            if (rootedIn(exception, MetadataNotFoundException.class)) {
-                cache.putMavenMetadata(repo, gav, null); // cache the "not found" answer
+            // A "not found" answer is cached, and so is a refusal like a 401, as MavenPomDownloader caches it. Then
+            // nothing in this run asks that repository again. A network error is not cached.
+            if (rootedIn(exception, MetadataNotFoundException.class) || refused(exception)) {
+                cache.putMavenMetadata(repo, gav, null);
             }
-            return; // a network error is not cached
+            return;
         }
         File file = result.getMetadata() == null ? null : result.getMetadata().getFile();
         if (file == null || !file.isFile()) {
@@ -328,6 +330,16 @@ class RegionMetadataResolver implements MetadataResolver {
         if (value != null) {
             sb.append("    <").append(name).append('>').append(value).append("</").append(name).append(">\n");
         }
+    }
+
+    // A 4xx answer that asking again would not change
+    private static boolean refused(Throwable t) {
+        for (Throwable c = t; c != null; c = c.getCause() == c ? null : c.getCause()) {
+            if (c instanceof HttpSenderResponseException) {
+                return ((HttpSenderResponseException) c).isClientSideException();
+            }
+        }
+        return false;
     }
 
     private static boolean rootedIn(Throwable t, Class<? extends Throwable> type) {
