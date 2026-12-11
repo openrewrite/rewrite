@@ -2486,23 +2486,10 @@ final class ResolveDependencies {
         }
         String[] nameVer = nameVerFromPkgSnapshot(depPath, pkgSnapshot, release);
         String version = nameVer[1];
-        String registryName = nameVer[3];
-        String bareSpecifier = wantedDep.getBareSpecifier();
-        if (registryName == null && bareSpecifier.startsWith("npm:") &&
-            release.matchesALockedReferenceByTheRangeOfAnNpmAlias()) {
-            String[] npmAlias = unwrapPackageName(wantedDep.getAlias(), bareSpecifier);
-            if (!npmAlias[0].equals(nameVer[0])) {
-                return false;
-            }
-            bareSpecifier = npmAlias[1];
-        } else if (registryName != null) {
-            // 11.20.0: a registry-qualified entry satisfies only a spec of its named registry, by the range after it
-            if (!bareSpecifier.startsWith(registryName + ":")) {
-                return false;
-            }
-            String body = bareSpecifier.substring(registryName.length() + 1);
-            int versionDelimiter = body.lastIndexOf('@');
-            bareSpecifier = versionDelimiter > 0 ? body.substring(versionDelimiter + 1) : body;
+        String bareSpecifier = getRangeOfLockedPackage(wantedDep.getAlias(), wantedDep.getBareSpecifier(),
+                nameVer[0], nameVer[3], release);
+        if (bareSpecifier == null) {
+            return false;
         }
         if (validRange(bareSpecifier, release) == null && release.keepsALockedReferenceOfANonRangeSpecifier()) {
             for (ProjectSnapshot importer : lockfile.getImporters().values()) {
@@ -2512,6 +2499,53 @@ final class ResolveDependencies {
             }
         }
         return satisfiesLoose(version, bareSpecifier, release);
+    }
+
+    /**
+     * {@code getRangeOfLockedPackage}: the part of the wanted specifier the locked package's version is checked
+     * against, or {@code null} when the locked package cannot satisfy it whatever its version.
+     */
+    static @Nullable String getRangeOfLockedPackage(String alias, String bareSpecifier, String name,
+                                                    @Nullable String registryName, PnpmRelease release) {
+        if (registryName == null && bareSpecifier.startsWith("npm:") &&
+            release.matchesALockedReferenceByTheRangeOfAnNpmAlias()) {
+            String[] npmAlias = unwrapPackageName(alias, bareSpecifier);
+            return npmAlias[0].equals(name) ? npmAlias[1] : null;
+        }
+        if (registryName == null) {
+            return !release.rejectsALockedPackageOfAnotherNameForAPlainRange() || name.equals(alias) ||
+                   validRange(bareSpecifier, release) == null ? bareSpecifier : null;
+        }
+        // 11.20.0: a registry-qualified entry satisfies only a spec of its named registry, by the range after it
+        if (!bareSpecifier.startsWith(registryName + ":")) {
+            return null;
+        }
+        String body = bareSpecifier.substring(registryName.length() + 1);
+        int versionDelimiter = body.lastIndexOf('@');
+        if (!release.checksTheNameANamedRegistrySpecifierNames()) {
+            return versionDelimiter > 0 ? body.substring(versionDelimiter + 1) : body;
+        }
+        if (versionDelimiter > 0) {
+            return body.substring(0, versionDelimiter).equals(name) ? body.substring(versionDelimiter + 1) : null;
+        }
+        return name.equals(alias) ? body : null;
+    }
+
+    /**
+     * {@code lockedVersionSatisfies} (11.28.7): whether the locked version still satisfies the wanted specifier, as
+     * the resolver judges a locked reference; {@code null} when the specifier is no range it checks.
+     */
+    static @Nullable Boolean lockedVersionSatisfies(String alias, String bareSpecifier, String name,
+                                                    @Nullable String version,
+                                                    @Nullable String registryName, PnpmRelease release) {
+        String range = getRangeOfLockedPackage(alias, bareSpecifier, name, registryName, release);
+        if (range == null) {
+            return false;
+        }
+        if (validRange(range, release) == null) {
+            return null;
+        }
+        return satisfiesLoose(version, range, release);
     }
 
     /**
@@ -2975,25 +3009,25 @@ final class ResolveDependencies {
         return meta instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) meta).get("optional"));
     }
 
-    // resolveDependency after the readPackage hook
-    private static @Nullable PkgAddress pkgAddress(WantedDependency wantedDependency, ResolutionContext ctx,
-                                                   ResolveDependencyOptions options,
-                                                   @Nullable InfoFromLockfile currentPkg,
-                                                   PackageRequester.PackageResponse pkgResponse,
-                                                   Map<String, @Nullable Object> manifest) {
-        boolean prepare;
-        boolean hasBin;
-        Map<String, @Nullable Object> pkg = manifest;
+    /**
+     * {@code prepareDependencyManifest}: a resolved package's manifest as the resolver walks it, after the
+     * read-package hook, the dependencies a peer supplies dropped and an {@code engines.runtime} entry a dependency.
+     * {@code pkg} may be modified.
+     */
+    static Map<String, @Nullable Object> prepareDependencyManifest(Map<String, @Nullable Object> pkg,
+                                                                   boolean autoInstallPeers,
+                                                                   Map<String, ?> parentPkgAliases,
+                                                                   PnpmRelease release) {
         Object peerDependencies = pkg.get("peerDependencies");
         if (Js.truthy(peerDependencies) && Js.truthy(pkg.get("dependencies"))) {
             Map<String, @Nullable Object> copy = new LinkedHashMap<>(pkg);
             Map<String, @Nullable Object> dependencies = new LinkedHashMap<>(asMap(pkg.get("dependencies")));
             Object peerDependenciesMeta = pkg.get("peerDependenciesMeta");
             for (String peer : Js.ownKeys(peerDependencies)) {
-                boolean autoInstalledPeer = ctx.isAutoInstallPeers() &&
-                        (!ctx.getRelease().keepsADependencyThatIsAlsoAnOptionalPeer() ||
+                boolean autoInstalledPeer = autoInstallPeers &&
+                        (!release.keepsADependencyThatIsAlsoAnOptionalPeer() ||
                          !isOptionalPeer(peerDependenciesMeta, peer));
-                if (autoInstalledPeer || Js.truthy(options.parentPkgAliases.get(peer))) {
+                if (autoInstalledPeer || Js.truthy(parentPkgAliases.get(peer))) {
                     dependencies.remove(peer);
                 }
             }
@@ -3002,9 +3036,22 @@ final class ResolveDependencies {
         }
         Object engines = pkg.get("engines");
         if (engines instanceof Map && ((Map<?, ?>) engines).get("runtime") != null &&
-            ctx.getRelease().convertsTheEnginesRuntimeOfADependency()) {
-            PkgManifestUtils.convertEnginesRuntimeToDependencies(pkg, "engines", "dependencies", ctx.getRelease());
+            release.convertsTheEnginesRuntimeOfADependency()) {
+            PkgManifestUtils.convertEnginesRuntimeToDependencies(pkg, "engines", "dependencies", release);
         }
+        return pkg;
+    }
+
+    // resolveDependency after the readPackage hook
+    private static @Nullable PkgAddress pkgAddress(WantedDependency wantedDependency, ResolutionContext ctx,
+                                                   ResolveDependencyOptions options,
+                                                   @Nullable InfoFromLockfile currentPkg,
+                                                   PackageRequester.PackageResponse pkgResponse,
+                                                   Map<String, @Nullable Object> manifest) {
+        boolean prepare;
+        boolean hasBin;
+        Map<String, @Nullable Object> pkg = prepareDependencyManifest(manifest, ctx.isAutoInstallPeers(),
+                options.parentPkgAliases, ctx.getRelease());
         if (!Js.truthy(pkg.get("name"))) {
             throw new PnpmError("MISSING_PACKAGE_NAME", "Can't install " + wantedDependency.getBareSpecifier() +
                                                         ": Missing package name");
@@ -3307,9 +3354,8 @@ final class ResolveDependencies {
 
     // peerDependenciesExcept: the peers but the package's own name, its optionalDependencies and, where
     // exceptDependencies, its dependencies
-    private static Map<String, PeerDependency> peerDependenciesExcept(Map<String, @Nullable Object> pkg,
-                                                                      boolean exceptDependencies,
-                                                                      PnpmRelease release) {
+    static Map<String, PeerDependency> peerDependenciesExcept(Map<String, @Nullable Object> pkg,
+                                                              boolean exceptDependencies, PnpmRelease release) {
         Object peers = pkg.get("peerDependencies");
         Object peersMeta = pkg.get("peerDependenciesMeta");
         if (peers == null && peersMeta == null) {

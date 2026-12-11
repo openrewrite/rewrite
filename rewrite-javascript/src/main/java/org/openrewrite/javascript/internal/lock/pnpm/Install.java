@@ -407,7 +407,8 @@ final class Install {
         } else if (!Verification.allProjectsAreUpToDate(projects, options.getCatalogs(),
                 options.isTrue("autoInstallPeers"), options.isTrue("excludeLinksFromLockfile"),
                 options.getLinkWorkspacePackagesDepth() >= 0, wantedLockfile, workspacePackages, filesWithManifests(),
-                lockDir, options.getIgnoredOptionalDependencies(), options.getRelease())) {
+                lockDir, options.getIgnoredOptionalDependencies(), opts.getReadPackageHook(),
+                options.getRelease())) {
             reason = "projects not up to date with the lock";
         }
         Map<String, String> patches = patchHashes(patchedDependencies);
@@ -529,7 +530,7 @@ final class Install {
                 Verification.allProjectsAreUpToDate(projects, options.getCatalogs(),
                         options.isTrue("autoInstallPeers"), options.isTrue("excludeLinksFromLockfile"),
                         options.getLinkWorkspacePackagesDepth() >= 0, lockfile, workspacePackages, filesWithManifests(),
-                        lockDir, options.getIgnoredOptionalDependencies(), release);
+                        lockDir, options.getIgnoredOptionalDependencies(), opts.getReadPackageHook(), release);
         TryFastUpdateOverrides.Options rewriteOptions = hasAsyncDrift ? new TryFastUpdateOverrides.Options(
                 options.isTrue("lockfileIncludeTarballUrl"), lockfileSettings.getOverrides(),
                 opts.getParsedOverrides(), isLockfileUpToDate, opts.getReadPackageHook(),
@@ -631,7 +632,7 @@ final class Install {
                 Verification.allProjectsAreUpToDate(projects, options.getCatalogs(),
                         options.isTrue("autoInstallPeers"), options.isTrue("excludeLinksFromLockfile"),
                         options.getLinkWorkspacePackagesDepth() >= 0, lockfile, workspacePackages, filesWithManifests(),
-                        lockDir, options.getIgnoredOptionalDependencies(), release);
+                        lockDir, options.getIgnoredOptionalDependencies(), opts.getReadPackageHook(), release);
         TryFastUpdateOverrides.Options rewriteOptions = new TryFastUpdateOverrides.Options(
                 options.isTrue("lockfileIncludeTarballUrl"), lockfileSettings.getOverrides(),
                 opts.getParsedOverrides(), isLockfileUpToDate, opts.getReadPackageHook(),

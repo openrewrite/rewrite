@@ -305,6 +305,24 @@ final class Verification {
                                           Map<String, String> files, String lockfileDir,
                                           @Nullable List<@Nullable Object> ignoredOptionalDependencies,
                                           PnpmRelease release) {
+        return allProjectsAreUpToDate(projects, catalogs, autoInstallPeers, excludeLinksFromLockfile,
+                linkWorkspacePackages, wantedLockfile, workspacePackages, files, lockfileDir,
+                ignoredOptionalDependencies, null, release);
+    }
+
+    /**
+     * {@link #allProjectsAreUpToDate(List, Map, boolean, boolean, boolean, LockfileObject, Map, Map, String, List,
+     * PnpmRelease)} with the read-package hook the lock was resolved with, which from 11.28.7 a local directory
+     * dependency's manifest goes through ({@link PnpmRelease#judgesALocalDirectoryByTheResolversRules}).
+     */
+    static boolean allProjectsAreUpToDate(List<Project> projects,
+                                          Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
+                                          boolean autoInstallPeers, boolean excludeLinksFromLockfile,
+                                          boolean linkWorkspacePackages, LockfileObject wantedLockfile,
+                                          @Nullable Map<String, Map<String, Project>> workspacePackages,
+                                          Map<String, String> files, String lockfileDir,
+                                          @Nullable List<@Nullable Object> ignoredOptionalDependencies,
+                                          @Nullable ReadPackageHook readPackageHook, PnpmRelease release) {
         if (!allCatalogsAreUpToDate(catalogs, wantedLockfile.getCatalogs(), release)) {
             return false;
         }
@@ -335,7 +353,7 @@ final class Verification {
                         new LinkedPackagesCheck(linkWorkspacePackages, manifestsByDir, workspacePackages,
                                 wantedLockfile.getPackages(), files, lockfileDir,
                                 Js.truthy(asMap(wantedLockfile.getSettings()).get("injectWorkspacePackages")),
-                                release).areUpToDate(project, importer) :
+                                catalogs, autoInstallPeers, readPackageHook, release).areUpToDate(project, importer) :
                         linkedPackagesAreUpToDate(linkWorkspacePackages, manifestsByDir, workspacePackages,
                                 wantedLockfile.getPackages(), project, importer, files, lockfileDir, release))) {
                 return false;
@@ -769,6 +787,29 @@ final class Verification {
         return value instanceof Map ? (Map<String, @Nullable Object>) value : new LinkedHashMap<>();
     }
 
+    // the aliases a project depends on, which supply the peers of its dependencies
+    private static Map<String, Object> dependencyAliases(Map<String, @Nullable Object> manifest) {
+        Map<String, Object> aliases = new LinkedHashMap<>();
+        for (String depField : ProjectSnapshot.DEPENDENCIES_FIELDS) {
+            for (String alias : Js.ownKeys(manifest.get(depField))) {
+                aliases.put(alias, true);
+            }
+        }
+        return aliases;
+    }
+
+    /**
+     * A walk of {@code localDirectoryDepIsUpToDate} (11.28.7): the aliases of every ancestor, which supply the
+     * package's peers; the peer scopes each snapshot was checked in; and every peer the lock records for a package,
+     * which bounds the part of a scope a package's descendants can take.
+     */
+    @RequiredArgsConstructor
+    private static final class DirectoryWalk {
+        private final Map<String, ?> parentPkgAliases;
+        private final IdentityHashMap<PackageSnapshot, Set<String>> visited;
+        private final List<String> recordedPeers;
+    }
+
     /**
      * {@code checkLinkedPackagesAreUpToDate} from 11.28.0 ({@link PnpmRelease#rechecksLocalAndWorkspaceDependencies}),
      * with {@code skipLocalDirectoryDependencies} unset, as a lock-only install calls it.
@@ -782,7 +823,12 @@ final class Verification {
         private final Map<String, String> files;
         private final String lockfileDir;
         private final boolean injectWorkspacePackages;
+        private final Map<String, @Nullable Map<String, @Nullable Object>> catalogs;
+        private final boolean autoInstallPeers;
+        private final @Nullable ReadPackageHook readPackageHook;
         private final PnpmRelease release;
+        private final Map<String, @Nullable Map<String, @Nullable Object>> hookedManifests = new LinkedHashMap<>();
+        private @Nullable List<String> recordedPeers;
 
         @SuppressWarnings("unchecked")
         boolean areUpToDate(Project project, ProjectSnapshot snapshot) {
@@ -825,7 +871,9 @@ final class Verification {
                 String depPath = DepPath.refToRelative(lockfileRef, depName);
                 PackageSnapshot pkgSnapshot = depPath == null || lockfilePackages == null ? null :
                         lockfilePackages.get(depPath);
-                if (pkgSnapshot == null || !isLocalFileDepUpdated(pkgSnapshot)) {
+                if (pkgSnapshot == null || !(release.judgesALocalDirectoryByTheResolversRules() ?
+                        localDirectoryDepIsUpToDate(pkgSnapshot, dependencyAliases(project.getManifest())) :
+                        isLocalFileDepUpdated(pkgSnapshot))) {
                     return false;
                 }
                 return !isWorkspaceRange || checkInjectedWorkspacePackage(depName, currentSpec, pkgSnapshot);
@@ -998,6 +1046,215 @@ final class Verification {
             return isLocalFileDepUpdated(childSnapshot, visited);
         }
 
+        /**
+         * {@code localDirectoryDepIsUpToDate} (11.28.7), as an install that may resolve calls it
+         * ({@code frozenLockfile} unset): {@code parentPkgAliases} are the dependencies of the project that depends on
+         * the package, which supply its peers.
+         */
+        private boolean localDirectoryDepIsUpToDate(PackageSnapshot pkgSnapshot, Map<String, ?> parentPkgAliases) {
+            return localDirectoryDepIsUpToDate(pkgSnapshot, new DirectoryWalk(parentPkgAliases,
+                    new IdentityHashMap<>(), recordedPeers()));
+        }
+
+        private boolean localDirectoryDepIsUpToDate(PackageSnapshot pkgSnapshot, DirectoryWalk walk) {
+            Map<String, @Nullable Object> resolution = pkgSnapshot.getResolution();
+            if (resolution == null || !resolution.containsKey("directory")) {
+                return true;
+            }
+            String localDepDir = RootRelativePath.join(lockfileDir, Js.string(resolution.get("directory")));
+            Map<String, @Nullable Object> manifest = hookedManifest(localDepDir);
+            if (!markVisited(walk, pkgSnapshot, manifest)) {
+                return true;
+            }
+            if (!recordedPeersMatch(manifest, pkgSnapshot)) {
+                return false;
+            }
+            List<ResolveDependencies.WantedDependency> children = ResolveDependencies.getNonDevWantedDependencies(
+                    ResolveDependencies.prepareDependencyManifest(ReadPackageHook.deepCopy(manifest),
+                            autoInstallPeers, walk.parentPkgAliases, release), release);
+            if (!recordedChildrenAreExpected(manifest, children, pkgSnapshot)) {
+                return false;
+            }
+            Map<String, @Nullable Object> childAliases = new LinkedHashMap<>(walk.parentPkgAliases);
+            for (String alias : Js.ownKeys(pkgSnapshot.getDependencies())) {
+                childAliases.put(alias, true);
+            }
+            for (String alias : Js.ownKeys(pkgSnapshot.getOptionalDependencies())) {
+                childAliases.put(alias, true);
+            }
+            DirectoryWalk childWalk = new DirectoryWalk(childAliases, walk.visited, walk.recordedPeers);
+            for (ResolveDependencies.WantedDependency child : children) {
+                if (!childIsUpToDate(localDepDir, pkgSnapshot, child, childWalk)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private List<String> recordedPeers() {
+            if (recordedPeers == null) {
+                Set<String> peers = new LinkedHashSet<>();
+                if (lockfilePackages != null) {
+                    for (PackageSnapshot pkg : lockfilePackages.values()) {
+                        peers.addAll(Js.ownKeys(pkg.getPeerDependencies()));
+                    }
+                }
+                recordedPeers = new ArrayList<>(peers);
+            }
+            return recordedPeers;
+        }
+
+        // a revisit in the same peer scope is a cycle or a shared dependency already being checked
+        private boolean markVisited(DirectoryWalk walk, PackageSnapshot pkgSnapshot,
+                                    Map<String, @Nullable Object> manifest) {
+            Set<String> names = new LinkedHashSet<>(Js.ownKeys(manifest.get("peerDependencies")));
+            names.addAll(walk.recordedPeers);
+            List<String> scopePeers = new ArrayList<>();
+            for (String peer : names) {
+                if (Js.truthy(walk.parentPkgAliases.get(peer))) {
+                    scopePeers.add(peer);
+                }
+            }
+            Collections.sort(scopePeers);
+            return walk.visited.computeIfAbsent(pkgSnapshot, s -> new LinkedHashSet<>())
+                    .add(String.join("\0", scopePeers));
+        }
+
+        /**
+         * The manifest the resolver describes the directory with, after the read-package hook, read once a check.
+         * The engine reads no directory but through its package.json.
+         */
+        private Map<String, @Nullable Object> hookedManifest(String dir) {
+            Map<String, @Nullable Object> hooked = hookedManifests.get(dir);
+            if (hooked == null) {
+                Map<String, @Nullable Object> declared = readPackageJson(files, dir);
+                if (declared == null) {
+                    throw new CannotKnow("the package.json of " + (dir.isEmpty() ? "." : dir) +
+                                         " (a local directory dependency)");
+                }
+                hooked = readPackageHook == null ? declared : readPackageHook.apply(declared, null);
+                hookedManifests.put(dir, hooked);
+            }
+            return hooked;
+        }
+
+        // the lock records the declared peers; one written before it recorded every declared peer, those taken
+        private boolean recordedPeersMatch(Map<String, @Nullable Object> manifest, PackageSnapshot pkgSnapshot) {
+            Map<String, ResolveDependencies.PeerDependency> declared =
+                    ResolveDependencies.peerDependenciesExcept(manifest, false, release);
+            Map<String, ResolveDependencies.PeerDependency> taken =
+                    ResolveDependencies.peerDependenciesExcept(manifest, true, release);
+            Map<String, @Nullable Object> recorded = asMap(pkgSnapshot.getPeerDependencies());
+            for (String name : taken.keySet()) {
+                if (!recorded.containsKey(name)) {
+                    return false;
+                }
+            }
+            Map<String, @Nullable Object> recordedMeta = asMap(pkgSnapshot.getPeerDependenciesMeta());
+            for (String name : Js.keys(recorded)) {
+                ResolveDependencies.PeerDependency peer = declared.get(name);
+                if (peer == null || !peerRangeMatches(name, peer.getVersion(), recorded.get(name)) ||
+                    Boolean.TRUE.equals(peer.getOptional()) !=
+                    Js.truthy(asMap(recordedMeta.get(name)).get("optional"))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private boolean peerRangeMatches(String alias, String bareSpecifier, @Nullable Object recordedRange) {
+            return recordedRange != null && recordedRange != Js.UNDEFINED &&
+                   (Js.strictEquals(recordedRange, bareSpecifier) ||
+                    Js.strictEquals(recordedRange, resolveCatalogSpec(alias, bareSpecifier)));
+        }
+
+        // every child the snapshot records is one the resolver walks, or a peer, whose resolution it records too
+        private boolean recordedChildrenAreExpected(Map<String, @Nullable Object> manifest,
+                                                    List<ResolveDependencies.WantedDependency> children,
+                                                    PackageSnapshot pkgSnapshot) {
+            Set<String> expected = new LinkedHashSet<>();
+            for (ResolveDependencies.WantedDependency child : children) {
+                expected.add(child.getAlias());
+            }
+            expected.addAll(ResolveDependencies.peerDependenciesExcept(manifest, false, release).keySet());
+            expected.addAll(Js.ownKeys(manifest.get("peerDependencies")));
+            for (String name : Js.ownKeys(pkgSnapshot.getDependencies())) {
+                if (!expected.contains(name)) {
+                    return false;
+                }
+            }
+            for (String name : Js.ownKeys(pkgSnapshot.getOptionalDependencies())) {
+                if (!expected.contains(name)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // an unrecorded optional child is resolved again, as is a spec no range judges: neither is kept outside a
+        // frozen install
+        private boolean childIsUpToDate(String localDepDir, PackageSnapshot pkgSnapshot,
+                                        ResolveDependencies.WantedDependency child, DirectoryWalk walk) {
+            Map<String, @Nullable String> recorded = child.isOptional() ? pkgSnapshot.getOptionalDependencies() :
+                    pkgSnapshot.getDependencies();
+            String lockfileDep = recorded == null ? null : recorded.get(child.getAlias());
+            if (lockfileDep == null || lockfileDep.isEmpty()) {
+                return false;
+            }
+            String currentSpec = resolveCatalogSpec(child.getAlias(), child.getBareSpecifier());
+            if (currentSpec == null) {
+                return false;
+            }
+            if (currentSpec.startsWith("link:") || currentSpec.startsWith("file:") ||
+                currentSpec.startsWith("workspace:")) {
+                if (!localSubdependencyIsUpdated(localDepDir, child.getAlias(), currentSpec, lockfileDep)) {
+                    return false;
+                }
+                String depPath = DepPath.refToRelative(lockfileDep, child.getAlias());
+                if (depPath == null) {
+                    return true;
+                }
+                PackageSnapshot childSnapshot = lockfilePackages == null ? null : lockfilePackages.get(depPath);
+                if (childSnapshot == null) {
+                    return currentSpec.startsWith("workspace:");
+                }
+                return localDirectoryDepIsUpToDate(childSnapshot, walk);
+            }
+            String depPath = DepPath.refToRelative(lockfileDep, child.getAlias());
+            PackageSnapshot locked = depPath == null || lockfilePackages == null ? null :
+                    lockfilePackages.get(depPath);
+            if (depPath == null || locked == null) {
+                return false;
+            }
+            String[] nameVer = ResolveDependencies.nameVerFromPkgSnapshot(depPath, locked, release);
+            return Boolean.TRUE.equals(ResolveDependencies.lockedVersionSatisfies(child.getAlias(), currentSpec,
+                    Js.string(nameVer[0]), nameVer[1], nameVer[3], release));
+        }
+
+        // the spec with a catalog: reference replaced by the catalog's entry; null where the catalog has none
+        private @Nullable String resolveCatalogSpec(String alias, String bareSpecifier) {
+            Catalogs.Resolution result = Catalogs.resolveFromCatalog(catalogs, alias, bareSpecifier, release);
+            switch (result.getType()) {
+                case "found":
+                    return result.getSpecifier();
+                case "unused":
+                    return bareSpecifier;
+                default:
+                    return null;
+            }
+        }
+
+        private @Nullable String getLocalPath(String lockfileDep) {
+            if (lockfileDep.startsWith("link:") || lockfileDep.startsWith("file:")) {
+                return lockfileDep.substring(5);
+            }
+            if (!release.readsThePathOfAnAliasedFileChild()) {
+                return null;
+            }
+            int aliasEnd = lockfileDep.indexOf("@file:", 1);
+            return aliasEnd == -1 ? null : lockfileDep.substring(aliasEnd + 6);
+        }
+
         private boolean localSubdependencyIsUpdated(String localDepDir, String depName, String currentSpec,
                                                     String lockfileDep) {
             if (currentSpec.startsWith("link:")) {
@@ -1005,8 +1262,7 @@ final class Verification {
                         .equals(resolveSpecPath(lockfileDir, lockfileDep.substring(5)));
             }
             String cleanLockfileDep = DepPath.removeSuffix(lockfileDep);
-            String lockfilePath = cleanLockfileDep.startsWith("link:") || cleanLockfileDep.startsWith("file:") ?
-                    cleanLockfileDep.substring(5) : null;
+            String lockfilePath = getLocalPath(cleanLockfileDep);
             if (currentSpec.startsWith("file:")) {
                 return lockfilePath != null && resolveSpecPath(localDepDir, currentSpec.substring(5))
                         .equals(resolveSpecPath(lockfileDir, lockfilePath));
