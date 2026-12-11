@@ -1786,8 +1786,9 @@ class AddDependencyTest implements RewriteTest {
         );
     }
 
-    @Test
-    void addDependencyUpgradesVersionVariable() {
+    @ParameterizedTest
+    @ValueSource(strings = {"${guavaVersion}", "${project.guavaVersion}"})
+    void addDependencyUpgradesVersionVariable(String versionRef) {
         rewriteRun(
           spec -> spec.recipe(addDependency("com.google.guava:guava:29.0-jre", "com.google.common.math.IntMath")),
           mavenProject("project",
@@ -1809,9 +1810,9 @@ class AddDependencyTest implements RewriteTest {
                 }
 
                 dependencies {
-                    implementation "com.google.guava:guava:${guavaVersion}"
+                    implementation "com.google.guava:guava:%s"
                 }
-                """,
+                """.formatted(versionRef),
               """
                 plugins {
                     id 'java-library'
@@ -1826,9 +1827,9 @@ class AddDependencyTest implements RewriteTest {
                 }
 
                 dependencies {
-                    implementation "com.google.guava:guava:${guavaVersion}"
+                    implementation "com.google.guava:guava:%s"
                 }
-                """
+                """.formatted(versionRef)
             )
           )
         );
