@@ -150,6 +150,43 @@ class MavenParserTest implements RewriteTest {
         );
     }
 
+    // Moxy also declares persistence.core as a test-jar in a profile, a different coordinate. mvn dependency:tree on
+    // Maven 3.9.16 and 3.10.2 keeps the jar on the compile classpath
+    @Test
+    void dependencyAlsoDeclaredAsTestJar() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.eclipse.persistence</groupId>
+                          <artifactId>org.eclipse.persistence.moxy</artifactId>
+                          <version>4.0.0</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            spec -> spec.afterRecipe(p ->
+              assertThat(p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+                .getDependencies().get(Scope.Compile))
+                .extracting(d -> d.getGroupId() + ":" + d.getArtifactId() + ":" + d.getVersion())
+                .containsExactlyInAnyOrder(
+                  "org.eclipse.persistence:org.eclipse.persistence.moxy:4.0.0",
+                  "jakarta.xml.bind:jakarta.xml.bind-api:4.0.0",
+                  "org.eclipse.persistence:org.eclipse.persistence.asm:9.4.0",
+                  "org.eclipse.persistence:org.eclipse.persistence.core:4.0.0",
+                  "org.eclipse.angus:angus-activation:1.0.0",
+                  "jakarta.activation:jakarta.activation-api:2.1.0",
+                  "org.eclipse.angus:angus-mail:1.0.0",
+                  "jakarta.mail:jakarta.mail-api:2.1.0"))
+          )
+        );
+    }
+
     @Test
     void repositoryWithPropertyPlaceholders() {
         rewriteRun(
