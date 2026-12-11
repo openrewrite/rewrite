@@ -307,7 +307,8 @@ final class ResolveDependencyTree {
     }
 
     // findStalePeerPins (11.28.0): by alias, the locked versions of the importer's auto-installed peers that no
-    // project's specifier of the package accepts, where one of them meets the peer range
+    // project's specifier of the package accepts, where one of them meets the peer range; from 11.28.7 that one of
+    // those specifiers rejects (PnpmRelease#releasesAPeerPinAnyOverlappingSpecifierRejects)
     @SuppressWarnings("unchecked")
     private static Map<String, String> findStalePeerPins(Map<String, @Nullable String> resolvedDependencies,
                                                          Map<String, Set<String>> directSpecsByName,
@@ -348,11 +349,14 @@ final class ResolveDependencyTree {
                 continue;
             }
             boolean accepted = false;
+            boolean rejected = false;
             for (String spec : overlappingSpecs) {
-                accepted |= release.underSemver(semver -> NodeSemver.satisfies(pinned[1], spec,
+                boolean satisfies = release.underSemver(semver -> NodeSemver.satisfies(pinned[1], spec,
                         NodeSemver.Options.LOOSE.release(semver)));
+                accepted |= satisfies;
+                rejected |= !satisfies;
             }
-            if (!accepted) {
+            if (release.releasesAPeerPinAnyOverlappingSpecifierRejects() ? rejected : !accepted) {
                 stale.put(alias, pinned[1]);
             }
         }
@@ -367,32 +371,53 @@ final class ResolveDependencyTree {
     }
 
     // releaseStalePeerPins (11.28.0): the peers dropped from the importer's locked dependencies, and the lock's weight
-    // from their locked versions in a copy of the preferred versions
-    private static PreferredVersions.ByName releaseStalePeerPins(Map<String, String> stalePeerPins,
-                                                                 PreferredVersions.ByName preferredVersions,
-                                                                 Map<String, @Nullable String> resolvedDependencies,
-                                                                 PnpmRelease release) {
+    // from their locked versions in a copy of the preferred versions; from 11.28.7 from the versions a project's
+    // specifier names exactly too (PnpmRelease#releasesAPeerPinAnyOverlappingSpecifierRejects)
+    static PreferredVersions.ByName releaseStalePeerPins(Map<String, String> stalePeerPins,
+                                                         Map<String, Set<String>> directSpecsByName,
+                                                         PreferredVersions.ByName preferredVersions,
+                                                         Map<String, @Nullable String> resolvedDependencies,
+                                                         PnpmRelease release) {
         PreferredVersions.ByName released = PreferredVersions.ByName.of(preferredVersions.spreadOwn());
         for (Map.Entry<String, String> pin : stalePeerPins.entrySet()) {
             String alias = pin.getKey();
-            String pinnedVersion = pin.getValue();
             resolvedDependencies.remove(alias);
             Map<String, PreferredVersions.Selector> existing = preferredVersions.get(alias);
-            PreferredVersions.Selector selector = existing == null ? null : existing.get(pinnedVersion);
-            if (selector == null || selector.getWeight() == null || !"version".equals(selector.getSelectorType()) ||
-                !PreferredVersions.pinnedByLockfile(selector.getWeight(), release)) {
+            if (existing == null) {
                 continue;
             }
+            List<String> versions = new ArrayList<>(Collections.singletonList(pin.getValue()));
+            if (release.releasesAPeerPinAnyOverlappingSpecifierRejects()) {
+                for (String spec : directSpecsByName.getOrDefault(alias, Collections.emptySet())) {
+                    String version = release.underSemver(semver -> NodeSemver.clean(spec,
+                            NodeSemver.Options.DEFAULT.release(semver)));
+                    if (version != null) {
+                        versions.add(version);
+                    }
+                }
+            }
             Map<String, PreferredVersions.Selector> selectors = new LinkedHashMap<>(existing);
-            long manifestWeight = selector.getWeight() - PreferredVersions.existingVersionSelectorWeight(release);
-            if (manifestWeight > 0) {
-                selectors.put(pinnedVersion, PreferredVersions.Selector.of("version", manifestWeight));
-            } else {
-                selectors.remove(pinnedVersion);
+            for (String version : versions) {
+                removeLockfileWeight(selectors, version, release);
             }
             released.put(alias, selectors);
         }
         return released;
+    }
+
+    private static void removeLockfileWeight(Map<String, PreferredVersions.Selector> selectors, String version,
+                                             PnpmRelease release) {
+        PreferredVersions.Selector selector = selectors.get(version);
+        if (selector == null || selector.getWeight() == null || !"version".equals(selector.getSelectorType()) ||
+            !PreferredVersions.pinnedByLockfile(selector.getWeight(), release)) {
+            return;
+        }
+        long manifestWeight = selector.getWeight() - PreferredVersions.existingVersionSelectorWeight(release);
+        if (manifestWeight > 0) {
+            selectors.put(version, PreferredVersions.Selector.of("version", manifestWeight));
+        } else {
+            selectors.remove(version);
+        }
     }
 
     // findLockedRootNodeRuntime: {specifier, version} of the root importer's node runtime dependency
@@ -468,7 +493,7 @@ final class ResolveDependencyTree {
             Map<String, String> stalePeerPins = directSpecsByName == null ? Collections.emptyMap() :
                     findStalePeerPins(resolvedDependencies, directSpecsByName, importer.getManifest(), ctx);
             if (!stalePeerPins.isEmpty()) {
-                importerPreferredVersions = releaseStalePeerPins(stalePeerPins, preferredVersions,
+                importerPreferredVersions = releaseStalePeerPins(stalePeerPins, directSpecsByName, preferredVersions,
                         resolvedDependencies, ctx.getRelease());
             }
             options.setResolvedDependencies(resolvedDependencies);

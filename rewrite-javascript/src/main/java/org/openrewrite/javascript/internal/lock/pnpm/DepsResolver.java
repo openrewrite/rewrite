@@ -198,6 +198,7 @@ final class DepsResolver {
                 if (!updateTargetedAliases.contains(alias) && ref.startsWith("file:") && previousRef != null &&
                     previousRef.startsWith("link:") &&
                     ctx.getRelease().keepsTheLinkOfAnUntargetedWorkspaceDependency() &&
+                    !ctx.getRelease().recordsAWorkspaceDependencyAsItResolves() &&
                     (opts.isDedupeInjectedDeps() ||
                      !ctx.getRelease().keepsTheLinkOfAnUntargetedWorkspaceDependencyOnlyWhenDedupingInjectedDeps())) {
                     ref = previousRef;
@@ -233,6 +234,38 @@ final class DepsResolver {
         newLockfile.set("catalogs", UpdateLockfile.getCatalogSnapshots(allDirect));
         return new Result(newLockfile, peers.getPeerDependencyIssuesByProjects(),
                 tree.getResolutionPolicyViolations());
+    }
+
+    /**
+     * {@code getAppliedPatchKeys} (11.28.7): the configured patch keys the lock's packages are patched with.
+     */
+    static Set<String> getAppliedPatchKeys(LockfileObject lockfile,
+                                           Map<String, PatchingConfig.PatchGroup> patchedDependencies,
+                                           PnpmRelease release) {
+        Set<String> appliedPatchKeys = new LinkedHashSet<>();
+        if (lockfile.getPackages() == null) {
+            return appliedPatchKeys;
+        }
+        for (Map.Entry<String, PackageSnapshot> entry : lockfile.getPackages().entrySet()) {
+            String depPath = entry.getKey();
+            if (!depPath.contains("(patch_hash=")) {
+                continue;
+            }
+            String patchHash = DepPath.parse(depPath, release).getPatchHash();
+            if (patchHash == null) {
+                continue;
+            }
+            String[] nameVer = ResolveDependencies.nameVerFromPkgSnapshot(depPath, entry.getValue(), release);
+            if (nameVer[1] == null) {
+                continue;
+            }
+            PatchingConfig.PatchInfo patch = PatchingConfig.getPatchInfo(patchedDependencies, Js.string(nameVer[0]),
+                    nameVer[1], release);
+            if (patch != null && patchHash.equals("(patch_hash=" + patch.getHash() + ")")) {
+                appliedPatchKeys.add(patch.getKey());
+            }
+        }
+        return appliedPatchKeys;
     }
 
     // treeHasLockedPeerContexts (11.5.2)
