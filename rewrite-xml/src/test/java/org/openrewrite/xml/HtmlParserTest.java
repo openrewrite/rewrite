@@ -31,6 +31,7 @@ import org.openrewrite.test.RewriteTest;
 import org.openrewrite.text.PlainText;
 import org.openrewrite.tree.ParseError;
 import org.openrewrite.xml.marker.HtmlImpliedClose;
+import org.openrewrite.xml.marker.HtmlVoidElement;
 import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
@@ -124,6 +125,35 @@ class HtmlParserTest implements RewriteTest {
     @Test
     void booleanAttributeIsStillAnErrorInXml() {
         assertThat(parse("a.xml", "<input checked/>")).isInstanceOf(ParseError.class);
+    }
+
+    @Test
+    void frameIsAVoidElement() {
+        rewriteRun(
+          html(
+            """
+              <html>
+                <frameset cols="20%,80%">
+                  <frame src="menu.jsp">
+                  <frame src="content.jsp">
+                </frameset>
+              </html>
+              """,
+            spec -> spec.path("frames.html").afterRecipe(doc -> {
+                Xml.Tag frameset = doc.getRoot().getChildren().getFirst();
+                assertThat(frameset.getChildren()).extracting(Xml.Tag::getName).containsExactly("frame", "frame");
+                assertThat(frameset.getChildren()).allSatisfy(frame ->
+                  assertThat(frame.getMarkers().findFirst(HtmlVoidElement.class)).isPresent());
+            })
+          ),
+          html("<frameset><frame src=\"a\"></frame></frameset>", spec -> spec.path("explicit.html")),
+          xml("<frameset><frame src=\"a\"></frame></frameset>", spec -> spec.path("frames.xml"))
+        );
+    }
+
+    @Test
+    void unclosedFrameIsStillAnErrorInXml() {
+        assertThat(parse("frames.xml", "<frameset><frame src=\"a\"></frameset>")).isInstanceOf(ParseError.class);
     }
 
     @Test

@@ -44,6 +44,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
@@ -283,7 +284,10 @@ public class MavenPomDownloader {
         // Maven resolves <relativePath> to a directory + /pom.xml when it doesn't
         // already point to a file. Match that behaviour so that directory-style
         // relative paths like "../my-parent" resolve correctly.
-        Path resolvedRelativePath = Paths.get(relativePath);
+        Path resolvedRelativePath = relativePath(relativePath);
+        if (resolvedRelativePath == null) {
+            return null;
+        }
         if (!relativePath.endsWith(".xml")) {
             resolvedRelativePath = resolvedRelativePath.resolve("pom.xml");
         }
@@ -294,6 +298,21 @@ public class MavenPomDownloader {
         Pom parentPom = projectPoms.get(parentPath);
         return parentPom != null && parentPom.getGav().getGroupId().equals(parent.getGav().getGroupId()) &&
                parentPom.getGav().getArtifactId().equals(parent.getGav().getArtifactId()) ? parentPom : null;
+    }
+
+    /**
+     * A {@code <relativePath>} that Maven rejects, or that is otherwise not a valid path on this file system, cannot
+     * point to a pom in the project.
+     */
+    private static @Nullable Path relativePath(String relativePath) {
+        if (Parent.hasIllegalRelativePathCharacter(relativePath)) {
+            return null;
+        }
+        try {
+            return Paths.get(relativePath);
+        } catch (InvalidPathException e) {
+            return null;
+        }
     }
 
     public MavenMetadata downloadMetadata(GroupArtifact groupArtifact, @Nullable ResolvedPom containingPom, List<MavenRepository> repositories) throws MavenDownloadingException {
@@ -590,10 +609,11 @@ public class MavenPomDownloader {
             // Maven POM §4.0.0 specifies that <relativePath> defaults to ".." when omitted.
             // See DefaultModelBuilder#readParentLocally in maven-model-builder.
             String effectiveRelativePath = relativePath == null ? ".." : relativePath;
-            if (!effectiveRelativePath.contains(":")) {
+            Path relativePathToParent = relativePath(effectiveRelativePath);
+            if (relativePathToParent != null) {
                 Path folderContainingPom = containingPom.getRequested().getSourcePath().getParent();
                 if (folderContainingPom != null) {
-                    Pom maybeLocalPom = projectPoms.get(folderContainingPom.resolve(Paths.get(effectiveRelativePath).resolve("pom.xml"))
+                    Pom maybeLocalPom = projectPoms.get(folderContainingPom.resolve(relativePathToParent.resolve("pom.xml"))
                             .normalize());
                     // Even poms published to remote repositories still contain relative paths to their parent poms.
                     // Like Maven 3's DefaultModelBuilder#readParentLocally, check groupId, artifactId,

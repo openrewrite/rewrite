@@ -73,6 +73,29 @@ class FindTypesTest implements RewriteTest {
         );
     }
 
+    @Test
+    void fullyQualifiedParameterizedType() {
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("java.util.LinkedList", false))
+            .dataTable(TypeUses.Row.class, rows -> assertThat(rows)
+              .containsExactly(
+                new TypeUses.Row("B.java", "java.util.LinkedList<String>", "java.util.LinkedList")
+              )),
+          java(
+            """
+              public class B {
+                  java.util.LinkedList<String> x;
+              }
+              """,
+            """
+              public class B {
+                  /*~~>*/java.util.LinkedList<String> x;
+              }
+              """
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/1466")
     @Test
     void wildcard() {

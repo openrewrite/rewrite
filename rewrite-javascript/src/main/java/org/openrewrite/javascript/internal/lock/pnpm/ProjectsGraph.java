@@ -150,6 +150,9 @@ final class ProjectsGraph {
             }
         }
         boolean isWorkspaceSpec = rawSpec.startsWith("workspace:");
+        // from 11.28.7 a link: dependency is a directory edge (PnpmRelease#addsALinkDependencyToTheProjectsGraph)
+        boolean isLinkSpec = !isWorkspaceSpec && rawSpec.startsWith("link:") &&
+                             release.addsALinkDependencyToTheProjectsGraph();
         String dir;
         Spec.Type type;
         try {
@@ -184,9 +187,14 @@ final class ProjectsGraph {
                 String[] parsed = parseRegistrySpec(depName, rawSpec);
                 depName = parsed[0];
                 rawSpec = parsed[1];
+            } else if (isLinkSpec) {
+                rawSpec = "file:" + rawSpec.substring("link:".length());
             }
             type = Spec.resolve(depName, rawSpec, PosixPath.join(PLACEMENTS[0], project.getRootDir()),
                     Spec.Release.PNPM_2_0_0).getType();
+            if (isLinkSpec && type == Spec.Type.FILE) {
+                type = Spec.Type.DIRECTORY;
+            }
             dir = type == Spec.Type.DIRECTORY ? directory(depName, rawSpec, project.getRootDir()) : null;
         } catch (IllegalArgumentException | JsError | PnpmError e) {
             return null;

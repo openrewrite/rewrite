@@ -20,6 +20,8 @@ import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeTree;
+import org.openrewrite.scala.ScalaIsoVisitor;
+import org.openrewrite.scala.marker.TypeParameterVariance;
 import org.openrewrite.test.RewriteTest;
 
 import java.util.concurrent.atomic.AtomicReference;
@@ -233,6 +235,180 @@ class ParameterizedTypeTest implements RewriteTest {
             object Test {
               def transform[F[_], A, B](fa: F[A])(f: A => B): F[B] = ???
             }
+            """
+          )
+        );
+    }
+
+    @Test
+    void covariantHigherKindedTypeParameter() {
+        rewriteRun(
+          scala(
+            """
+            object Test {
+              def lift[F[+_]](f: F[Int]): F[Int] = f
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void contravariantHigherKindedTypeParameter() {
+        rewriteRun(
+          scala(
+            """
+            object Test {
+              def lift[F[-_]](f: F[Int]): F[Int] = f
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void nestedHigherKindedTypeParameterVariance() {
+        rewriteRun(
+          scala(
+            """
+            trait Test[F[ +_, -_, _ ], G[H[+_]]] {
+              val x: Int = 1
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void whitespaceBetweenVarianceAndWildcard() {
+        rewriteRun(
+          scala(
+            """
+            object Test {
+              def lift[F[+ _], G[- /* c */ _]](f: F[Int]): F[Int] = f
+            }
+            """
+          )
+        );
+    }
+
+    @Test
+    void wildcardVarianceIsMarker() {
+        rewriteRun(
+          scala(
+            """
+            trait Test[F[+_, -_, _]] {
+              val x: Int = 1
+            }
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                java.util.List<String> variances = new java.util.ArrayList<>();
+                new ScalaIsoVisitor<Integer>() {
+                    @Override
+                    public S.Wildcard visitWildcard(S.Wildcard wildcard, Integer p) {
+                        variances.add(wildcard.getMarkers().findFirst(TypeParameterVariance.class)
+                          .map(v -> v.isCovariant() ? "+" : "-")
+                          .orElse(""));
+                        return super.visitWildcard(wildcard, p);
+                    }
+                }.visit(cu, 0);
+                assertThat(variances).containsExactly("+", "-", "");
+            })
+          )
+        );
+    }
+
+    @Test
+    void higherKindedUpperBound() {
+        rewriteRun(
+          scala(
+            """
+            trait F[CC[X] <: Iterable[X]]
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(cu.getStatements().getFirst()).isInstanceOf(J.ClassDeclaration.class);
+                J.ClassDeclaration declaration = (J.ClassDeclaration) cu.getStatements().getFirst();
+                J.TypeParameter parameter = declaration.getTypeParameters().getFirst();
+                assertThat(parameter.getName()).isInstanceOfSatisfying(J.ParameterizedType.class, name -> {
+                    assertThat(name.getClazz()).isInstanceOfSatisfying(J.Identifier.class, identifier ->
+                      assertThat(identifier.getSimpleName()).isEqualTo("CC"));
+                    assertThat(name.getTypeParameters()).singleElement()
+                      .isInstanceOfSatisfying(J.Identifier.class, inner ->
+                        assertThat(inner.getSimpleName()).isEqualTo("X"));
+                });
+                assertThat(parameter.getBounds()).singleElement()
+                  .isInstanceOfSatisfying(J.TypeBound.class, bound -> {
+                      assertThat(bound.getKind()).isEqualTo(J.TypeBound.Kind.Upper);
+                      assertThat(bound.getBoundedType()).isInstanceOf(J.ParameterizedType.class);
+                  });
+            })
+          )
+        );
+    }
+
+    @Test
+    void higherKindedLowerBound() {
+        rewriteRun(
+          scala(
+            """
+            def f[CC[X] >: Nil.type]: Int = 0
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(cu.getStatements().getFirst()).isInstanceOf(J.MethodDeclaration.class);
+                J.MethodDeclaration declaration = (J.MethodDeclaration) cu.getStatements().getFirst();
+                assertThat(declaration.getTypeParameters().getFirst().getBounds()).singleElement()
+                  .isInstanceOfSatisfying(J.TypeBound.class, bound ->
+                    assertThat(bound.getKind()).isEqualTo(J.TypeBound.Kind.Lower));
+            })
+          )
+        );
+    }
+
+    @Test
+    void higherKindedLowerAndUpperBounds() {
+        rewriteRun(
+          scala(
+            """
+            trait F[CC[X] >: List[X] <: Iterable[X]]
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(cu.getStatements().getFirst()).isInstanceOf(J.ClassDeclaration.class);
+                J.ClassDeclaration declaration = (J.ClassDeclaration) cu.getStatements().getFirst();
+                assertThat(declaration.getTypeParameters().getFirst().getBounds())
+                  .allSatisfy(bound -> assertThat(bound).isInstanceOf(J.TypeBound.class))
+                  .extracting(bound -> ((J.TypeBound) bound).getKind())
+                  .containsExactly(J.TypeBound.Kind.Lower, J.TypeBound.Kind.Upper);
+            })
+          )
+        );
+    }
+
+    @Test
+    void higherKindedContextBound() {
+        rewriteRun(
+          scala(
+            """
+            trait Functor[F[_]]
+            def f[F[_]: Functor]: Int = 0
+            """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(cu.getStatements().get(1)).isInstanceOf(J.MethodDeclaration.class);
+                J.MethodDeclaration declaration = (J.MethodDeclaration) cu.getStatements().get(1);
+                assertThat(declaration.getTypeParameters().getFirst().getBounds()).singleElement()
+                  .isInstanceOfSatisfying(J.Identifier.class, bound ->
+                    assertThat(bound.getSimpleName()).isEqualTo("Functor"));
+            })
+          )
+        );
+    }
+
+    @Test
+    void higherKindedTypeAndContextBounds() {
+        rewriteRun(
+          scala(
+            """
+            trait Functor[F[_]]
+            def f[F[X] >: List[X] <: Iterable[X] : Functor]: Int = 0
             """
           )
         );

@@ -1,0 +1,3 @@
+minimumReleaseAge: 1440
+configDependencies:
+  cfg-x: ^1.0.0

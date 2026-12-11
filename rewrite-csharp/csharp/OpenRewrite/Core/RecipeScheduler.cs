@@ -113,7 +113,7 @@ public static class RecipeScheduler
                 return s;
             }
 
-            var after = GeneratedCode.Gate(r, visitor).Visit(s, state.Ctx);
+            var after = LineEndings.Preserve(s, GeneratedCode.Gate(r, visitor).Visit(s, state.Ctx));
             return after == null ? null : after as SourceFile ?? s;
         });
     }

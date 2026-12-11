@@ -34,7 +34,8 @@ public abstract class XMLParserBase extends Parser {
     public boolean htmlMode = false;
 
     private static final Set<String> VOID_ELEMENTS = new HashSet<>(Arrays.asList(
-            "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"));
+            "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link",
+            "meta", "param", "source", "track", "wbr"));
 
     protected XMLParserBase(TokenStream input) {
         super(input);

@@ -48,6 +48,7 @@ import org.openrewrite.scala.marker.ParameterClause;
 import org.openrewrite.scala.marker.SObject;
 import org.openrewrite.scala.marker.Semicolon;
 import org.openrewrite.scala.marker.TrailingComma;
+import org.openrewrite.scala.marker.TypeParameterVariance;
 import org.openrewrite.scala.marker.TypeProjection;
 import org.openrewrite.scala.marker.ScalaForLoop;
 import org.openrewrite.scala.marker.TypeAscription;
@@ -170,11 +171,7 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
                 JRightPadded<TypeTree> elem = boundElems.get(i);
                 TypeTree boundTree = elem.getElement();
                 if (boundTree instanceof J.TypeBound) {
-                    J.TypeBound tb = (J.TypeBound) boundTree;
-                    beforeSyntax(tb, Space.Location.TYPE_BOUNDS, p);
-                    p.append(tb.getKind() == J.TypeBound.Kind.Lower ? ">:" : "<:");
-                    visit((J) tb.getBoundedType(), p);
-                    afterSyntax(tb, p);
+                    visit(boundTree, p);
                 } else {
                     // Context bound or plain type — use `:`
                     visitSpace(typeParam.getPadding().getBounds().getBefore(), Space.Location.TYPE_BOUNDS, p);
@@ -186,6 +183,15 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
 
         afterSyntax(typeParam, p);
         return typeParam;
+    }
+
+    @Override
+    public J visitTypeBound(J.TypeBound typeBound, PrintOutputCapture<P> p) {
+        beforeSyntax(typeBound, Space.Location.TYPE_BOUND_PREFIX, p);
+        p.append(typeBound.getKind() == J.TypeBound.Kind.Lower ? ">:" : "<:");
+        visit(typeBound.getBoundedType(), p);
+        afterSyntax(typeBound, p);
+        return typeBound;
     }
 
     @Override
@@ -1891,6 +1897,10 @@ public class ScalaPrinter<P> extends JavaPrinter<P> {
 
     public J visitWildcard(S.Wildcard wildcard, PrintOutputCapture<P> p) {
         beforeSyntax(wildcard, Space.Location.LANGUAGE_EXTENSION, p);
+        wildcard.getMarkers().findFirst(TypeParameterVariance.class).ifPresent(variance -> {
+            p.append(variance.isCovariant() ? '+' : '-');
+            visitSpace(variance.getSuffix(), Space.Location.LANGUAGE_EXTENSION, p);
+        });
         p.append('_');
         afterSyntax(wildcard, p);
         return wildcard;

@@ -26,6 +26,8 @@ import org.openrewrite.javascript.semver.NodeSemver;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -424,7 +426,7 @@ final class Verification {
             for (Object pattern : ignoredOptionalDependencies) {
                 patterns.add(Js.string(pattern));
             }
-            Predicate<String> matcher = Matcher.createMatcher(patterns);
+            Predicate<String> matcher = Matcher.createMatcher(patterns, release);
             for (String name : Js.keys(field(pkg, "optionalDependencies"))) {
                 if (matcher.test(name)) {
                     ignored.add(name);
@@ -918,8 +920,17 @@ final class Verification {
                     range, NodeSemver.Options.LOOSE.release(semver)));
         }
 
-        @SuppressWarnings("unchecked")
         private boolean isLocalFileDepUpdated(PackageSnapshot pkgSnapshot) {
+            return isLocalFileDepUpdated(pkgSnapshot, Collections.newSetFromMap(new IdentityHashMap<>()));
+        }
+
+        // from 11.28.7 a directory child whose spec still matches is checked against its own snapshot, each once
+        // (PnpmRelease#checksTheLocalDirectoriesBeneathALocalDirectory)
+        @SuppressWarnings("unchecked")
+        private boolean isLocalFileDepUpdated(PackageSnapshot pkgSnapshot, Set<PackageSnapshot> visited) {
+            if (!visited.add(pkgSnapshot)) {
+                return true;
+            }
             Map<String, @Nullable Object> resolution = pkgSnapshot.getResolution();
             if (resolution == null || !resolution.containsKey("directory")) {
                 return true;
@@ -960,9 +971,31 @@ final class Verification {
                             Js.string(manifestDeps.get(depName)), Js.string(lockfileDeps.get(depName)))) {
                         return false;
                     }
+                    String currentSpec = Js.string(manifestDeps.get(depName));
+                    if (release.checksTheLocalDirectoriesBeneathALocalDirectory() &&
+                        (currentSpec.startsWith("link:") || currentSpec.startsWith("file:") ||
+                         currentSpec.startsWith("workspace:")) &&
+                        !localChildIsUpdated(depName, currentSpec, Js.string(lockfileDeps.get(depName)), visited)) {
+                        return false;
+                    }
                 }
             }
             return true;
+        }
+
+        // localChildIsUpToDate (11.28.7): a link has no snapshot to check; a workspace child with none is the
+        // workspace's to check, a file: one with none an incomplete entry
+        private boolean localChildIsUpdated(String depName, String currentSpec, String lockfileDep,
+                                            Set<PackageSnapshot> visited) {
+            String depPath = DepPath.refToRelative(lockfileDep, depName);
+            if (depPath == null) {
+                return true;
+            }
+            PackageSnapshot childSnapshot = lockfilePackages == null ? null : lockfilePackages.get(depPath);
+            if (childSnapshot == null) {
+                return currentSpec.startsWith("workspace:");
+            }
+            return isLocalFileDepUpdated(childSnapshot, visited);
         }
 
         private boolean localSubdependencyIsUpdated(String localDepDir, String depName, String currentSpec,
