@@ -3675,4 +3675,58 @@ class PnpmReleaseTest {
         assertThat(CheckPatchedDepPaths.checkPatchedDepPaths(LockfileReader.read(lock, release("11.28.1"))
           .getLockfile(), release("11.28.1"))).isEqualTo(CheckPatchedDepPaths.STALE);
     }
+
+    /**
+     * A tarball URL under a registry served at {@code /npm/}: from 11.28.7 the name is read after the registry's path,
+     * so it is a registry spec of {@code pkg}; before, of {@code npm/pkg}.
+     */
+    @Test
+    void readsATarballNameAfterTheRegistryPathFrom11287() {
+        String url = "https://host/npm/pkg/-/pkg-1.0.0.tgz";
+        PickPackageFromMeta.RegistryPackageSpec later = PickPackageFromMeta.parseBareSpecifier(url, "pkg", "latest",
+          "https://host/npm/", release("11.28.7"));
+        assertThat(later).isNotNull();
+        assertThat(later.getName()).isEqualTo("pkg");
+        assertThat(later.getFetchSpec()).isEqualTo("1.0.0");
+        PickPackageFromMeta.RegistryPackageSpec earlier = PickPackageFromMeta.parseBareSpecifier(url, "pkg",
+          "latest", "https://host/npm/", release("11.28.6"));
+        assertThat(earlier).isNotNull();
+        assertThat(earlier.getName()).isEqualTo("npm/pkg");
+    }
+
+    /**
+     * A malformed escape in the name: from 11.28.7 no registry spec; before, {@code URIError}.
+     */
+    @Test
+    void declinesATarballUrlWithAMalformedEscapeFrom11287() {
+        String url = "https://host/%E0%A4%A/-/x-1.0.0.tgz";
+        assertThat(PickPackageFromMeta.parseBareSpecifier(url, "x", "latest", "https://host/", release("11.28.7")))
+          .isNull();
+        assertThatThrownBy(() -> PickPackageFromMeta.parseBareSpecifier(url, "x", "latest", "https://host/",
+          release("11.28.6")))
+          .hasMessageContaining("URI malformed");
+    }
+
+    /**
+     * An env document whose config dependency pins pnpm 11.0.0 beside the package manager's 11.28.7: from 11.28.7 the
+     * prune keeps both; before, it merges the two and keeps the package manager's.
+     */
+    @Test
+    void prunesTheConfigAndPackageManagerPinsApartFrom11287() {
+        String env = "---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    configDependencies:\n" +
+                     "      pnpm:\n        specifier: 11.0.0\n        version: 11.0.0\n" +
+                     "    packageManagerDependencies:\n      pnpm:\n        specifier: 11.28.7\n" +
+                     "        version: 11.28.7\n\npackages:\n\n  pnpm@11.0.0:\n" +
+                     "    resolution: {integrity: sha512-a}\n\n  pnpm@11.28.7:\n" +
+                     "    resolution: {integrity: sha512-b}\n\nsnapshots:\n\n  pnpm@11.0.0: {}\n" +
+                     "\n  pnpm@11.28.7: {}\n---\nlockfileVersion: '9.0'\n";
+        EnvLockfile later = new EnvLockfile.OnDisk(env).readEnvLockfile();
+        assertThat(later).isNotNull();
+        PruneEnvLockfile.pruneEnvLockfile(later, release("11.28.7"));
+        assertThat(later.packages()).containsOnlyKeys("pnpm@11.0.0", "pnpm@11.28.7");
+        EnvLockfile earlier = new EnvLockfile.OnDisk(env).readEnvLockfile();
+        assertThat(earlier).isNotNull();
+        PruneEnvLockfile.pruneEnvLockfile(earlier, release("11.28.6"));
+        assertThat(earlier.packages()).containsOnlyKeys("pnpm@11.28.7");
+    }
 }

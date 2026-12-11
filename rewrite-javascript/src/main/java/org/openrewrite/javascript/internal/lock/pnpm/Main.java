@@ -853,8 +853,23 @@ public final class Main {
      * getConfig.ts' installConfigDepsAndLoadHooks: the config dependencies into the env document of the lock in
      * lockfileDir, else rootProjectManifestDir; the pnpmfiles, its plugins' among them, from lockfileDir or config.dir.
      */
+    // readConfigDependencyLockfile in reconcile mode (11.28.7): with none declared, an env document that locks config
+    // dependencies drops them; one that locks none, like a .pnpm-config no checkout holds, leaves nothing to do
+    private void reconcileUndeclaredConfigDependencies(PnpmOptions options, @Nullable String lockfileDir) {
+        EnvLockfile.OnDisk rootLockFile = lockFileOf(lockfileDir == null ? WORKSPACE_DIR : lockfileDir);
+        EnvLockfile envLockfile = rootLockFile == null ? null : rootLockFile.readEnvLockfile();
+        if (envLockfile == null || envLockfile.configDependencies().isEmpty()) {
+            return;
+        }
+        envInstaller.resolveAndInstallConfigDeps(Collections.emptyMap(), rootLockFile, options,
+                stores.resolutionVerifiers(options));
+    }
+
     void installConfigDepsAndLoadHooks(PnpmOptions options, @Nullable String lockfileDir) {
         Object configDependencies = options.get("configDependencies");
+        if (!Js.truthy(configDependencies) && options.getRelease().reconcilesTheConfigDependencies()) {
+            reconcileUndeclaredConfigDependencies(options, lockfileDir);
+        }
         if (Js.truthy(configDependencies)) {
             stores.createStoreController(options);
             if (!(configDependencies instanceof Map)) {

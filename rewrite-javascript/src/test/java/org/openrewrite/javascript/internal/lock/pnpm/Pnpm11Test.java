@@ -1633,4 +1633,35 @@ class Pnpm11Test {
     void thePinnedPnpmResolvesUnderTheTrustPolicyFrom11287(String version) {
         PnpmRecording.assertRecorded("pnpm11/trust-policy-pinned-pnpm-" + version, version);
     }
+
+    /**
+     * A lock pinning {@code foo@1.0.0}, then {@code a} (foo 1.1.0) depending on {@code b} (foo ^1.0.0): from 11.28.7
+     * the version resolved higher in the chain outweighs the lock's pin, so b takes 1.1.0 and one foo is left
+     * (pnpm/pnpm#17090).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.6", "11.28.7"})
+    void aResolvedVersionOutweighsTheLocksPinFrom11287(String version) {
+        PnpmRecording.assertRecorded("pnpm11/preferred-version-weight-tiers", version);
+    }
+
+    /**
+     * An env document that locks a config dependency the workspace no longer declares: from 11.28.7 it is dropped
+     * (pnpm/pnpm#17149).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.6", "11.28.7"})
+    void anUndeclaredConfigDependencyIsDroppedFrom11287(String version) {
+        PnpmRecording.assertRecorded("pnpm11/config-dependency-undeclared", version);
+    }
+
+    /**
+     * {@code file:./a} depending on {@code file:../b}, whose dependencies grew: from 11.28.7 the directory beneath is
+     * checked too, so b's snapshot takes the new dependency (pnpm/pnpm#17141).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.6", "11.28.7"})
+    void aLocalDirectoryBeneathALocalDirectoryIsCheckedFrom11287(String version) {
+        PnpmRecording.assertRecorded("pnpm11/local-directory-transitive", version);
+    }
 }

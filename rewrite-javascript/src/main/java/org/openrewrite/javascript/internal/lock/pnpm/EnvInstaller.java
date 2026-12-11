@@ -70,7 +70,10 @@ final class EnvInstaller {
         Map<String, @Nullable Object> lockfileConfigDeps = envLockfile.configDependencies();
         Map<String, String> depsToResolve = new LinkedHashMap<>();
         Map<String, String> pinnedIntegrities = new LinkedHashMap<>();
-        boolean lockfileChanged = false;
+        // from 11.28.7 a config root the workspace no longer declares is dropped
+        // (PnpmRelease#reconcilesTheConfigDependencies)
+        boolean lockfileChanged = release.reconcilesTheConfigDependencies() &&
+                                  PruneEnvLockfile.retainConfigDependencies(envLockfile, configDeps::containsKey);
         for (String name : Js.keys(configDeps)) {
             Object value = configDeps.get(name);
             if (value == null || value instanceof Map || value instanceof List) {
@@ -134,6 +137,9 @@ final class EnvInstaller {
         }
         if (depsToResolve.isEmpty()) {
             verifyConfigDeps(configDeps, envLockfile, verifiers, release);
+            if (lockfileChanged && release.reconcilesTheConfigDependencies()) {
+                PruneEnvLockfile.pruneEnvLockfile(envLockfile, release);
+            }
             if (lockfileChanged) {
                 verifyEnvLockfile(envLockfile, release);
                 lockFile.writeEnvLockfile(envLockfile);
@@ -185,7 +191,7 @@ final class EnvInstaller {
             }
             envLockfile.snapshots().put(pkgKey, snapshot);
         }
-        PruneEnvLockfile.pruneEnvLockfile(envLockfile);
+        PruneEnvLockfile.pruneEnvLockfile(envLockfile, release);
         verifyConfigDeps(configDeps, envLockfile, verifiers, release);
         verifyEnvLockfile(envLockfile, release);
         lockFile.writeEnvLockfile(envLockfile);
@@ -570,7 +576,7 @@ final class EnvInstaller {
             }
         }
         lockfileToUpdate.importer().put("packageManagerDependencies", packageManagerDependencies);
-        LockfileObject merged = PruneEnvLockfile.convertToLockfileEnvObject(lockfileToUpdate);
+        LockfileObject merged = PruneEnvLockfile.convertToLockfileEnvObject(lockfileToUpdate, options.getRelease());
         if (merged.getPackages() == null) {
             merged.setPackages(new LinkedHashMap<>());
         }

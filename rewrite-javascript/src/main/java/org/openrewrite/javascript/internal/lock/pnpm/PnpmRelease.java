@@ -844,6 +844,15 @@ public final class PnpmRelease {
     // gitSpecifiersAreEquivalent.ts
 
     /**
+     * A local directory dependency is up to date only where every directory dependency beneath it, whose spec still
+     * names its recorded directory, is too (localDirectoryDepIsUpToDate, pnpm/pnpm#17141), from 11.28.7; before, only
+     * the directory the project depends on is checked.
+     */
+    boolean checksTheLocalDirectoriesBeneathALocalDirectory() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
      * The up-to-date check (checkLinkedPackagesAreUpToDate) holds a project out of date where a dependency of a local
      * directory dependency is a {@code link:}, {@code file:} or {@code workspace:} edge that no longer matches the lock,
      * or its optional peers changed (pnpm/pnpm#15356), and where a workspace range is locked to a directory without
@@ -1800,6 +1809,16 @@ public final class PnpmRelease {
     // @pnpm/lockfile.preferred-versions src/index.ts
 
     /**
+     * The preferred versions weigh by tier, a digit each: a version the command line names (1e9) over a manifest's
+     * specifier (1e6) over a version resolved higher in the chain (1000) over a lock's pin (1), so a re-resolved edge
+     * lands where a fresh install lands (pnpm/pnpm#17090), from 11.28.7; before, a lock's pin (1e6) outweighs a
+     * manifest's specifier (1000) and a resolved version counts 1.
+     */
+    boolean ordersThePreferredVersionsByTier() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
      * The preferred versions are seeded without a prototype, so that a lock package named after an Object.prototype
      * member ({@code constructor}) is a package as any other, from 11.10.0; before, pnpm finds that member and throws
      * {@code TypeError: uniqueNameVersions[name].add is not a function}.
@@ -1975,6 +1994,15 @@ public final class PnpmRelease {
      * from 11.28.7; before, the manifest takes the packument's name.
      */
     boolean keepsTheRequestedNameOfAPackument() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * A tarball URL under the registry reads the package name after the registry's own path, its file name opening
+     * with the scopeless name, and a malformed escape is no registry spec (pnpm/pnpm#17086), from 11.28.7; before,
+     * the name is the whole path before {@code /-/}, and a malformed escape fails.
+     */
+    boolean readsATarballNameAfterTheRegistryPath() {
         return atLeast(11, 28, 7);
     }
 
@@ -2413,6 +2441,24 @@ public final class PnpmRelease {
 
     // @pnpm/installing.env-installer src/resolveOptionalSubdeps.ts, resolveAndInstallConfigDeps.ts,
     // installConfigDeps.ts
+
+    /**
+     * An install reconciles the env document's config dependencies with the declared ones, none declared included:
+     * a root no longer declared is dropped and the document pruned (retainConfigDependencies, pnpm/pnpm#17149), from
+     * 11.28.7; before, only declared ones are resolved and none dropped.
+     */
+    boolean reconcilesTheConfigDependencies() {
+        return atLeast(11, 28, 7);
+    }
+
+    /**
+     * The env document prunes its config and package manager dependencies as two importers, so a package both hold at
+     * different versions keeps both (pruneEnvLockfile, pnpm/pnpm#17149), from 11.28.7; before, as one, the package
+     * manager's pin winning.
+     */
+    boolean prunesTheConfigAndPackageManagerPinsApart() {
+        return atLeast(11, 28, 7);
+    }
 
     /**
      * Before the env document is written, its config dependencies are checked: a {@code version+integrity} pin must
