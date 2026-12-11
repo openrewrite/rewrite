@@ -28,11 +28,9 @@ import java.util.Map;
 import java.util.StringJoiner;
 
 /**
- * Maps a {@link ModelBuildingException} to the exception rewrite-maven has always thrown for it: a parent/BOM that
- * could not be <em>downloaded</em> surfaces as a {@link MavenDownloadingException} (as
- * {@code MavenPomDownloader.download} throws), while a Maven-<em>fatal validation</em> problem — a parent cycle, a
- * relativePath cycle, a self-parent, a non-constant parent version — surfaces as a {@link MavenParsingException}. These
- * fail where Maven fails, with no cycle-breaking leniency; the captured problem text is preserved in the message.
+ * Turns a {@link ModelBuildingException} into the exception callers expect. A parent or BOM that could not be
+ * downloaded becomes a {@link MavenDownloadingException}. Any other problem, such as a parent cycle, becomes a
+ * {@link MavenParsingException}. Both keep Maven's problem messages.
  */
 public final class ModelBuildingErrors {
 
@@ -66,7 +64,7 @@ public final class ModelBuildingErrors {
         return null;
     }
 
-    /** The fatal/error problem messages verbatim (cycle text, self-parent text), falling back to the exception message. */
+    /** Joins Maven's error messages, or uses the exception message when there are none. */
     private static String summarize(ModelBuildingException exception) {
         StringJoiner joiner = new StringJoiner("; ");
         for (ModelProblem problem : exception.getProblems()) {

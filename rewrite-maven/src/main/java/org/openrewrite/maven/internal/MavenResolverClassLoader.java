@@ -26,19 +26,18 @@ import java.util.Collections;
 import java.util.Enumeration;
 
 /**
- * Loads Maven Resolver, Maven's model builder and rewrite-maven's code that uses them apart from the rest of
- * rewrite-maven. The Maven jars are bundled as resources under {@link #BUNDLE} rather than as classes, because a host
- * may have its own versions: Maven exports its resolver and model classes to every plugin, ahead of the plugin's own
- * jars, and drops them from plugin dependencies. Any other class comes from the parent, so rewrite's types are shared.
+ * Loads Maven Resolver, Maven's model builder and the rewrite-maven code that uses them in their own classloader. The
+ * Maven jars are bundled as resources under {@link #BUNDLE}, because Maven puts its own versions of these classes
+ * ahead of every plugin's jars. Every other class comes from the parent, so rewrite's types are shared.
  */
 public class MavenResolverClassLoader extends ClassLoader {
     static final String BUNDLE = "META-INF/rewrite/maven-resolver/";
 
-    // rewrite-maven's own code that uses Maven types, defined here from the parent's class files
+    // rewrite-maven's code that uses Maven types, loaded here from the parent's class files
     private static final String RESOLVER_PACKAGE = "org.openrewrite.maven.internal.resolution.";
     private static final String IMPLEMENTATION = RESOLVER_PACKAGE + "DefaultMavenResolution";
 
-    // Never taken from the parent, where a host's versions would mix with the bundled ones
+    // Never loaded from the parent, so a host's versions never mix with the bundled ones
     private static final String[] MAVEN_PACKAGES = {"org.eclipse.aether.", "org.apache.maven.", "org.codehaus.plexus."};
 
     private static volatile @Nullable MavenResolution resolution;
@@ -125,7 +124,7 @@ public class MavenResolverClassLoader extends ClassLoader {
                 try {
                     definePackage(packageName, null, null, null, null, null, null, null);
                 } catch (IllegalArgumentException ignored) {
-                    // defined concurrently
+                    // another thread defined it first
                 }
             }
         }

@@ -66,11 +66,6 @@ public class RecordingResolutionListener implements ResolutionEventListener {
     }
 
     @Override
-    public void clear() {
-        record("clear", "");
-    }
-
-    @Override
     public void downloadMetadata(GroupArtifactVersion gav) {
         record("downloadMetadata", gav(gav));
     }
@@ -88,32 +83,6 @@ public class RecordingResolutionListener implements ResolutionEventListener {
     @Override
     public void downloadError(GroupArtifactVersion gav, List<String> attemptedUris, @Nullable Pom containing) {
         record("downloadError", gav(gav) + "<-" + gav(containing) + ":" + String.join(",", attemptedUris));
-    }
-
-    @Override
-    public void parent(Pom parent, Pom containing) {
-        record("parent", gav(parent) + "<-" + gav(containing));
-    }
-
-    @Override
-    public void dependency(Scope scope, ResolvedDependency resolvedDependency, ResolvedPom containing) {
-        record("dependency", scope + ":" + gav(resolvedDependency.getGav()) + "<-" + gav(containing));
-    }
-
-    @Override
-    public void bomImport(ResolvedGroupArtifactVersion gav, Pom containing) {
-        record("bomImport", gav(gav) + "<-" + gav(containing));
-    }
-
-    @Override
-    public void property(String key, String value, Pom containing) {
-        record("property", key + "=" + value + "<-" + gav(containing));
-    }
-
-    @Override
-    public void dependencyManagement(ManagedDependency dependencyManagement, Pom containing) {
-        record("dependencyManagement", dependencyManagement.getGroupId() + ":" + dependencyManagement.getArtifactId() +
-                ":" + dependencyManagement.getVersion() + "<-" + gav(containing));
     }
 
     @Override

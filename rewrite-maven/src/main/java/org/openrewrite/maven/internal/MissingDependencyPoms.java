@@ -27,9 +27,9 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The direct dependencies whose own POM no repository had, from the latest resolution of each pom during a recipe run.
- * Like Maven, resolution keeps such a dependency without transitive dependencies, so a recipe that re-resolves the pom
- * flags it with a warning instead.
+ * Tracks direct dependencies whose pom no repository had, from the latest resolution of each pom in a recipe run. Like
+ * Maven, resolution keeps such a dependency without its transitive dependencies. A recipe that re-resolves the pom
+ * marks it with a warning instead of failing.
  */
 public class MissingDependencyPoms {
     private static final String KEY = "org.openrewrite.maven.internal.resolution.missingDependencyPoms";
@@ -50,7 +50,7 @@ public class MissingDependencyPoms {
     }
 
     /**
-     * Marks each dependency of the document whose POM its latest resolution could not find.
+     * Adds a warning to each dependency in the document whose pom its latest resolution could not find.
      */
     public static Xml.Document warn(ExecutionContext ctx, Xml.Document document) {
         Map<Path, List<MavenDownloadingException>> byPom = ctx.getMessage(KEY);

@@ -32,12 +32,9 @@ import java.io.Closeable;
 import java.nio.file.Path;
 
 /**
- * Bootstrap facade: the only class that knows Maven Resolver is underneath. Owns a single plain-{@code new}
- * {@link RepositorySystem} (no DI container) and a shared {@link RepositoryCache}, and hands out sessions whose
- * template mirrors Maven 3.9's {@code DefaultRepositorySystemSessionFactory} knob for knob.
- * <p>
- * One factory per resolution run, cached on the {@code ExecutionContext} by {@link DefaultMavenResolution}; one session
- * per effective model build.
+ * Creates Maven Resolver's {@link RepositorySystem} and opens sessions on it. All sessions share one
+ * {@link RepositoryCache}. {@link DefaultMavenResolution} keeps one factory per {@code ExecutionContext} and opens one
+ * session per effective model build.
  */
 public class RepositorySystemSessionFactory implements Closeable {
 
@@ -47,11 +44,11 @@ public class RepositorySystemSessionFactory implements Closeable {
     @Getter
     private final ResolutionOptions options;
 
-    // Resolver's named-lock selection: use the in-JVM ReentrantReadWriteLock factory, never the default file locks.
+    // Selects in-memory locks instead of Maven Resolver's default file locks.
     static final String NAMED_LOCK_FACTORY_KEY = "aether.syncContext.named.factory";
     static final String NAMED_LOCK_FACTORY_LOCAL = "rwlock-local";
 
-    // Shared across every session this factory serves (descriptor/model results), like the factory's request cache.
+    // Shared by every session, so pom and model results are reused across builds.
     private final RepositoryCache repositoryCache = new DefaultRepositoryCache();
 
     public RepositorySystemSessionFactory(ResolutionOptions options) {
@@ -64,42 +61,30 @@ public class RepositorySystemSessionFactory implements Closeable {
     }
 
     /**
-     * Build a session against a private per-run scratch local repository. The template mirrors Maven 3.9's session
-     * factory; the collection knobs (ClassicDependencyManager, verbose ConflictResolver chain, artifact-type registry)
-     * are inherited unchanged from {@link SessionBuilderSupplier}, which itself reproduces
-     * {@code MavenRepositorySystemUtils.newSession()}.
+     * Opens a session that uses a private local repository. Its settings match the sessions that Maven 3.9 opens.
      *
-     * @param localRepositoryScratch a private per-run directory; resolution never writes to {@code ~/.m2}
+     * @param localRepositoryScratch a private directory for this run, so resolution never writes to {@code ~/.m2}
      * @param settings               the session's mirrors, credentials and repository requests
      */
     public CloseableSession newSession(Path localRepositoryScratch, ResolverSettings settings) {
         SessionBuilder builder = new SessionBuilderSupplier(repositorySystem).get()
-                // factory L160: session.setCache(request.getRepositoryCache()) — one cache shared across sessions.
                 .setCache(repositoryCache)
-                // factory L163: ConfigurationProperties.USER_AGENT.
                 .setConfigProperty(ConfigurationProperties.USER_AGENT, userAgent())
-                // Private per-run scratch LRM; never ~/.m2.
                 .withLocalRepositoryBaseDirectories(localRepositoryScratch)
-                // factory L173, set to IGNORE: rewrite has never validated checksums.
                 .setChecksumPolicy(RepositoryPolicy.CHECKSUM_POLICY_IGNORE)
-                // factory L179: neither -nsu nor -U set → null, defer to each repository's own policy.
+                // Use each repository's own update policy.
                 .setUpdatePolicy(null)
-                // factory L182-190 with default request flags (cacheNotFound=false, cacheTransferError=false):
-                // artifact policy CACHE_DISABLED(0), metadata policy CACHE_NOT_FOUND. rewrite's negative caching is
-                // owned by MavenPomCache, not aether's error policy.
+                // Cache only "not found" answers for metadata. MavenPomCache remembers missing poms.
                 .setResolutionErrorPolicy(
                         new SimpleResolutionErrorPolicy(0, ResolutionErrorPolicy.CACHE_NOT_FOUND))
-                // factory L353 (default isIgnoreTransitiveRepositories()=false): descriptor-declared repositories are
-                // aggregated into child requests.
+                // Search the repositories that dependency poms declare for their own dependencies too.
                 .setIgnoreArtifactDescriptorRepositories(false)
-                // newSession() L124: tolerate missing/invalid transitive descriptors, matching mvn dependency:tree.
+                // Tolerate missing or invalid dependency poms, as mvn dependency:tree does.
                 .setArtifactDescriptorPolicy(new SimpleArtifactDescriptorPolicy(true, true))
-                // In-JVM named locks (ReentrantReadWriteLock) instead of the default file-lock factory: the private
-                // per-run scratch LRM has no cross-process contention, so file locks are pure overhead — and each holds
-                // an open FileChannel on a .locks/ file, which a BOM-heavy reactor's concurrent collect accumulates to
-                // the OS file-descriptor cap. rwlock-local synchronizes the collector's worker threads with zero files.
+                // Use in-memory locks. No other process shares this local repository, and file locks keep files open
+                // until a large project runs out of file handles.
                 .setConfigProperty(NAMED_LOCK_FACTORY_KEY, NAMED_LOCK_FACTORY_LOCAL)
-                // Repositories that POMs declare are mirrored and authenticated as the request repositories are.
+                // Mirror and authenticate repositories that poms declare, the same way as the request repositories.
                 .setMirrorSelector(settings.mirrorSelector())
                 .setAuthenticationSelector(settings.authenticationSelector())
                 .setConfigProperty(ResolverSettings.SESSION_KEY, settings);

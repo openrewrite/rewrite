@@ -41,19 +41,10 @@ import org.openrewrite.maven.tree.*;
 import java.util.*;
 
 /**
- * Projects real Maven's model-building output into the frozen {@link ResolvedPom}. This is the
- * identity-contract-critical layer: {@code requestedDependencies} thread the exact {@link org.openrewrite.maven.tree.Dependency}
- * instances of the declaring {@link Pom}s, and every {@link ResolvedManagedDependency#getRequested() requested}/{@link
- * ResolvedManagedDependency#getRequestedBom() requestedBom} is the same {@link ManagedDependency} instance found in a
- * declaring pom's {@code <dependencyManagement>}, so {@code getResolvedDependency}/{@code getResolvedManagedDependency}
- * keep matching by reference.
- * <p>
- * Deliberate field sourcing: {@code properties} are the RAW-lineage merge (child→parent, active-profile properties
- * first, first-wins) with parser/ctx-injected properties overlaid — <em>not</em> the interpolated effective map, which
- * {@code getValue()} still produces lazily; {@code dependencyManagement}/{@code plugins}/{@code repositories} come from
- * the effective model. Managed entries join to their declaring instances by {@link InputLocation} line/column (never
- * GACT or positional in the effective model — {@code ${project.groupId}} defaults and de-duping break those), and BOM
- * provenance is stamped by {@link BomGavAttributor}.
+ * Turns the effective model that Maven builds into a {@link ResolvedPom}. Its requested and managed dependencies are
+ * the same objects that the declaring {@link Pom}s hold, so callers can look them up by reference. Properties are
+ * merged from the raw poms, and {@link ResolvedPom#getValue} fills in their placeholders when asked.
+ * {@link BomGavAttributor} finds the BOM each imported managed dependency came from.
  */
 public class EffectivePomMapper {
 
@@ -75,15 +66,13 @@ public class EffectivePomMapper {
         String rootModelId = lineage.get(0);
         Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy = outcome.getServedBy();
 
-        // getModelIds() are interpolated g:a:v; an InputLocation's source modelId is the RAW g:a:v (may hold ${...}).
-        // Map every source-id form to its interpolated lineage id so declared entries in a ${revision}/${project.version}
-        // pom still resolve to their lineage model.
+        // Ids in the parent chain are interpolated, but an InputLocation names its model by the raw id, which may hold
+        // ${...}. This map lets both forms find the same model.
         Map<String, String> lineageIdBySourceId = lineageIdBySourceId(result, lineage);
 
-        // Real contributing models (the inheritance lineage + imported BOMs); the super-POM contributes an empty model
-        // id and is excluded, so its injected pluginManagement/repositories/pluginRepositories never surface — rewrite
-        // only carries declared/inherited entries. Derived from the lineage (not servedBy) so it holds on a warm cache,
-        // where a parent served from cached bytes is absent from servedBy.
+        // The ids of the poms and BOMs that built this model. The super POM has no id, so its repositories and
+        // plugins are left out. Parents come from the parent chain, because a parent read from the cache is not in
+        // servedBy.
         Set<String> knownModelIds = knownModelIds(lineageIdBySourceId, servedBy);
 
         Map<String, String> properties = mergeProperties(result, lineage, rootModelId, requested, servedBy, injectedProperties);
@@ -115,8 +104,7 @@ public class EffectivePomMapper {
         return withInterpolatedGav(resolved);
     }
 
-    // Interpolate the requested gav's coordinates through getValue once properties are merged (CI-friendly ${revision},
-    // ${project.version}, g/a-as-property), the gav shape rewrite-maven has always produced.
+    // Fills in placeholders like ${revision} in the requested pom's coordinates, now that the properties are merged.
     private static ResolvedPom withInterpolatedGav(ResolvedPom resolved) {
         ResolvedGroupArtifactVersion gav = resolved.getGav();
         ResolvedGroupArtifactVersion interpolated = gav
@@ -128,15 +116,14 @@ public class EffectivePomMapper {
         return interpolated.equals(gav) ? resolved : resolved.withRequested(resolved.getRequested().withGav(interpolated));
     }
 
-    // ---- properties (raw lineage merge + injected overlay) ----
+    // ---- properties ----
 
     private Map<String, String> mergeProperties(ModelBuildingResult result, List<String> lineage, String rootModelId,
                                                 Pom requested, Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
                                                 Map<String, String> injected) {
         Map<String, String> merged = new LinkedHashMap<>();
         for (String id : lineage) {
-            // The RawPom-parsed pom for this model carries rewrite's XML-syntax-sensitive empty representation, which
-            // Maven's model collapses (see putAllIfAbsent); consult it so the merge keeps rewrite's representation.
+            // The parsed Pom knows how an empty property was written, and Maven's model does not. See putAllIfAbsent.
             Pom declaring = declaringPom(id, rootModelId, requested, servedBy);
             for (Profile profile : result.getActivePomProfiles(id)) {
                 putAllIfAbsent(merged, profile.getProperties(), declaring);
@@ -146,10 +133,8 @@ public class EffectivePomMapper {
                 putAllIfAbsent(merged, raw.getProperties(), declaring);
             }
         }
-        // Parser/config-injected properties (MavenParser.builder().property(...)) override POM-declared values:
-        // MavenParser bakes them into every PROJECT pom at parse time, so they win the raw-lineage merge.
-        // A downloaded pom resolved standalone (e.g. a parent probed by ChangeParentPom) never had them baked, so only
-        // overlay a key the requested pom actually carries with that value — never leak them into a foreign pom.
+        // Properties set on the parser win over the poms' own values. The parser wrote them into each project pom, so
+        // apply one only when the requested pom holds it with the same value. A downloaded pom never gets them.
         for (Map.Entry<String, String> entry : injected.entrySet()) {
             if (Objects.equals(requested.getProperties().get(entry.getKey()), entry.getValue())) {
                 merged.put(entry.getKey(), entry.getValue());
@@ -162,8 +147,8 @@ public class EffectivePomMapper {
         for (String name : properties.stringPropertyNames()) {
             if (!target.containsKey(name)) {
                 String value = properties.getProperty(name);
-                // A self-closing <tag/> is null in rewrite's RawPom, an open/close <tag></tag> is ""; Maven's model
-                // collapses both to "". Preserve the declaring RawPom's representation where it knows the property.
+                // The parsed Pom reads <tag/> as null and <tag></tag> as "", but Maven reads both as "". Keep the
+                // Pom's value when it has the property.
                 if (value.isEmpty() && rawSource != null && rawSource.getProperties().containsKey(name)) {
                     target.put(name, rawSource.getProperties().get(name));
                 } else {
@@ -184,10 +169,8 @@ public class EffectivePomMapper {
         }
         BomGavAttributor.Attribution attribution = bomGavAttributor.attribute(requested, servedBy, mergedProperties);
         List<ResolvedManagedDependency> managed = new ArrayList<>(dm.getDependencies().size());
-        // Maven keeps every raw dependencyManagement entry (its ModelNormalizer dedups only <dependencies>), but
-        // rewrite-maven has always keyed effective DM on g:a:classifier:type first-wins. Keep that output shape so
-        // duplicate type/classifier variants collapse identically and getManagedDependency's g:a:classifier:type lookup
-        // is exact.
+        // Maven keeps duplicate managed entries. Keep only the first one for each group, artifact, classifier and
+        // type, so a lookup by those four finds a single entry.
         Set<GroupArtifactClassifierType> seenManaged = new HashSet<>();
         for (Dependency e : dm.getDependencies()) {
             if (!seenManaged.add(BomGavAttributor.key(e.getGroupId(), e.getArtifactId(), e.getClassifier(), e.getType()))) {
@@ -219,10 +202,9 @@ public class EffectivePomMapper {
     }
 
     /**
-     * The declaring {@link ManagedDependency} instance for an effective management entry. Lineage models (root + parents)
-     * join by {@link InputLocation} line/column then map by index into the declaring pom's {@code <dependencyManagement>}
-     * (raw order == parsed order); {@code lineageId} is the interpolated id for the entry's raw source id. Imported BOM
-     * entries (no lineage id) fall back to a within-pom GACT match against the BOM's own pom.
+     * Finds the {@link ManagedDependency} that declared an effective managed entry. For the pom and its parents, the
+     * entry's line and column give its position in the declaring pom. Otherwise, as for an imported BOM, it matches
+     * on group, artifact and classifier.
      */
     private ManagedDependency joinRequested(
             ModelBuildingResult result, String sourceId, @Nullable String lineageId, @Nullable InputLocation location,
@@ -245,7 +227,7 @@ public class EffectivePomMapper {
                 return candidate;
             }
         }
-        // Never seen for the fixtures; keep the requested field non-null so the reference-lookup contract holds.
+        // Not expected to happen. A stand-in keeps the requested field non-null.
         return new ManagedDependency.Defined(
                 new GroupArtifactVersion(effective.getGroupId(), effective.getArtifactId(), effective.getVersion()),
                 effective.getScope(), effective.getType(), effective.getClassifier(), null);
@@ -270,7 +252,7 @@ public class EffectivePomMapper {
         return md instanceof ManagedDependency.Defined ? ((ManagedDependency.Defined) md).getClassifier() : null;
     }
 
-    // ---- requested dependencies (GA-keyed child-wins, threading original instances) ----
+    // ---- requested dependencies ----
 
     private List<org.openrewrite.maven.tree.Dependency> requestedDependencies(
             ModelBuildingResult result, Pom requested,
@@ -292,10 +274,8 @@ public class EffectivePomMapper {
         return requestedDependencies;
     }
 
-    // Merges requested dependencies the way rewrite-maven always has: the first non-empty contribution is copied whole
-    // (so a pom's own duplicate g:a declarations are BOTH retained — resolution is last-declaration-wins and threads
-    // the resolved dep to the last instance); every later (ancestor/profile) contribution adds only a g:a not already
-    // present (child-wins).
+    // The first non-empty list is copied whole, so a pom's own duplicate declarations all stay. Each later list adds
+    // only dependencies whose group and artifact are not there yet, so the child wins.
     private static void mergeRequested(List<org.openrewrite.maven.tree.Dependency> target,
                                        List<org.openrewrite.maven.tree.Dependency> incoming) {
         if (incoming.isEmpty()) {
@@ -345,8 +325,8 @@ public class EffectivePomMapper {
         return result;
     }
 
-    // Repositories that active settings.xml profiles inject into the effective model. Like MavenPomDownloader, rewrite
-    // applies settings at download time and keeps only the repositories the pom and its parents declare.
+    // Repositories that active settings.xml profiles add to the effective model. Settings apply at download time, so
+    // the result keeps only the repositories that the pom and its parents declare.
     private static Set<String> settingsRepositories(ModelBuildingResult result) {
         Set<String> keys = new HashSet<>();
         for (Profile profile : result.getActiveExternalProfiles()) {
@@ -364,7 +344,7 @@ public class EffectivePomMapper {
         return repo.getId() + "|" + repo.getUrl();
     }
 
-    // The profiles a <file> activated stay active on re-resolution, which may run where that file system is absent
+    // Profiles that a <file> activated stay active on re-resolution, which may run where the file is missing.
     private static List<String> withFileActivatedProfiles(List<String> activeProfiles, ModelBuildingResult result) {
         List<String> profiles = new ArrayList<>(activeProfiles);
         for (String modelId : result.getModelIds()) {
@@ -382,12 +362,11 @@ public class EffectivePomMapper {
         return profiles;
     }
 
-    // Maps an InputLocation source modelId (raw g:a:v, possibly with ${...}) to the interpolated lineage id it belongs
-    // to, plus the identity mapping for the interpolated id, so concrete- and property-versioned poms both resolve.
+    // Maps each model's raw id and its interpolated id to the interpolated id.
     private static Map<String, String> lineageIdBySourceId(ModelBuildingResult result, List<String> lineage) {
         Map<String, String> map = new HashMap<>();
         for (String id : lineage) {
-            // The super-POM's inheritance entry carries an empty model id; every real model has a g:a:v id.
+            // The super POM has an empty id.
             if (id.isEmpty()) {
                 continue;
             }
@@ -409,8 +388,7 @@ public class EffectivePomMapper {
         return known;
     }
 
-    // Mirrors Maven's ModelProblemUtils.toId(Model): the raw g:a:v an InputLocation source carries, with parent-fallback
-    // for groupId/version and Maven's placeholder tokens for absent coordinates.
+    // The raw id that an InputLocation names, built the way Maven's ModelProblemUtils.toId(Model) builds it.
     private static String rawId(Model model) {
         String groupId = model.getGroupId();
         if (groupId == null && model.getParent() != null) {
@@ -429,7 +407,7 @@ public class EffectivePomMapper {
         return value != null && !value.isEmpty() ? value : fallback;
     }
 
-    // A declared/inherited element carries a real contributing model id; the super-POM's do not (it is never fetched).
+    // False for an element from the super POM, whose model id is never known.
     private static boolean isKnownModel(@Nullable InputLocation location, Set<String> knownModelIds) {
         return location == null || knownModelIds.contains(location.getSource().getModelId());
     }
@@ -440,8 +418,8 @@ public class EffectivePomMapper {
 
     // ---- plugins ----
 
-    // Maven's duplicate merging, profile injection and inheritance over the raw models, without interpolation, so
-    // plugins keep their ${...} references and ResolvedPom.getValue computes their values from the properties.
+    // Applies Maven's duplicate merging, profiles and inheritance to the raw models, but not interpolation. Plugins
+    // then keep their ${...} references, and ResolvedPom.getValue fills them in from the properties.
     private static Model uninterpolatedModel(ModelBuildingResult result, List<String> lineage) {
         ModelBuildingRequest request = new DefaultModelBuildingRequest();
         ModelProblemCollector problems = problem -> {
@@ -452,7 +430,7 @@ public class EffectivePomMapper {
         for (String id : lineage) {
             Model raw = id.isEmpty() ? null : result.getRawModel(id);
             if (raw == null) {
-                // The super-POM, whose plugins rewrite does not carry
+                // The super POM, whose plugins are left out
                 continue;
             }
             Model model = raw.clone();
@@ -565,12 +543,11 @@ public class EffectivePomMapper {
                         return pom.get();
                     }
                 } catch (Exception ignored) {
-                    // fall through to the next candidate / null
+                    // Try the next candidate.
                 }
             }
         }
-        // A reactor parent is served by the WorkspaceModelResolver, never recorded in servedBy; consult the reactor so
-        // its declared instances/properties still thread (its Pom carries RawPom's exact empty representation).
+        // A parent in the reactor is never in servedBy, so look for it in the reactor.
         return reactor.findReactorPom(coordinates[0], coordinates[1], coordinates[2]);
     }
 
@@ -580,23 +557,5 @@ public class EffectivePomMapper {
             throw new IllegalArgumentException("Cannot map a failed model-building outcome: " + outcome.getFailure());
         }
         return result;
-    }
-
-    /**
-     * A {@code ResolvedPom.resolve()}-style no-change identity gate for the re-resolution loop: returns {@code previous}
-     * when a freshly mapped pom is field-for-field equal (the signal recipes rely on), else {@code fresh}. Mirrors the
-     * comparison cascade in {@link ResolvedPom#resolve}.
-     */
-    public static ResolvedPom sameIfUnchanged(ResolvedPom previous, ResolvedPom fresh) {
-        if (!previous.getVersion().equals(fresh.getVersion()) ||
-                !previous.getProperties().equals(fresh.getProperties()) ||
-                !previous.getRequestedDependencies().equals(fresh.getRequestedDependencies()) ||
-                !previous.getDependencyManagement().equals(fresh.getDependencyManagement()) ||
-                !previous.getRepositories().equals(fresh.getRepositories()) ||
-                !previous.getPlugins().equals(fresh.getPlugins()) ||
-                !previous.getPluginManagement().equals(fresh.getPluginManagement())) {
-            return fresh;
-        }
-        return previous;
     }
 }

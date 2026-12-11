@@ -40,9 +40,8 @@ public class MavenDownloadingExceptions extends Exception {
     private final List<MavenDownloadingException> exceptions = new ArrayList<>();
 
     /**
-     * When dependency resolution computed some scopes before failing, the resolution result
-     * with the resolvable scopes populated, so consumers can retain the complete model
-     * alongside the failure.
+     * The resolution result with every scope that did resolve, when other scopes failed.
+     * Callers can keep this model along with the failure.
      */
     @Nullable
     private MavenResolutionResult partialResult;

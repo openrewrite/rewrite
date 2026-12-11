@@ -145,8 +145,8 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
             requested = requested.withRepositories(emptyList());
         }
 
-        // Re-read each profile's <properties> from the document so a recipe that edits a profile property (e.g.
-        // ChangePropertyValue in a <profile>) doesn't leave the re-resolved model's profile properties stale.
+        // Re-read each profile's <properties> from the document. A recipe may have changed one, and the new model
+        // must see the new value.
         List<Xml.Tag> profileTags = document.getRoot().getChild("profiles")
                 .map(ps -> ps.getChildren("profile")).orElse(emptyList());
         if (!requested.getProfiles().isEmpty() && !profileTags.isEmpty()) {
@@ -171,8 +171,8 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         if (sourcePath != null) {
             projectPoms.put(sourcePath, requested);
         }
-        // Re-resolution reads the mutated document's current bytes; bumping the reactor epoch makes every GAV-keyed
-        // model cache re-read them.
+        // Resolution reads the edited document's bytes. Bumping the epoch clears the cached models, so they are
+        // built again from the new bytes.
         PomXmlRegistry.put(ctx, requested, document.printAll().getBytes(StandardCharsets.UTF_8));
         PomXmlRegistry.setInjectedProperties(ctx, resolutionResult.getUserProperties());
         PomXmlRegistry.bumpEpoch(ctx);
@@ -184,9 +184,8 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         } catch (MavenDownloadingExceptions e) {
             return e.warn(document);
         } catch (MavenParsingException e) {
-            // A recipe's intermediate edit can leave the document transiently invalid under Maven's model
-            // validation (e.g. a managed version renamed before its dependency); keep the previous resolution
-            // and let the update after the completing edit re-resolve.
+            // A recipe can leave the pom invalid between two edits, such as renaming a managed version before its
+            // dependency. Keep the old model until a later edit makes the pom valid again.
             return document;
         }
         MavenResolutionResult updated;
@@ -195,8 +194,8 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         } catch (MavenDownloadingExceptions e) {
             // The pom itself resolved, so the recipes that run next see its new properties and managed versions,
             // with the dependencies as they were last resolved, rather than a model of the pom before this change.
-            // A direct dependency without a version is a recipe run's transient state, like a MavenParsingException,
-            // such as a version a parent's management supplies once a later edit adds it, so it gets no warning.
+            // A direct dependency without a version is often a step between edits, such as before a later edit adds
+            // the managed version to a parent. It gets no warning.
             Xml.Document warned = onlyMissingVersions(e) ? document : e.warn(document);
             return warned.withMarkers(warned.getMarkers().computeByType(getResolutionResult(),
                     (original, ignored) -> withPom));
@@ -233,7 +232,7 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         }
     }
 
-    // Collection fails a direct dependency without a version on a coordinate that names no version
+    // True when every failure is for a direct dependency that has no version
     private static boolean onlyMissingVersions(MavenDownloadingExceptions e) {
         for (MavenDownloadingException exception : e.getExceptions()) {
             if (exception.getFailedOn().getVersion() != null) {
@@ -243,7 +242,7 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         return !e.getExceptions().isEmpty();
     }
 
-    // The Maven that a BuildTool marker names builds the project, and UpdateMavenWrapper keeps the marker current
+    // A Maven BuildTool marker names the Maven version that builds the project. UpdateMavenWrapper keeps it current.
     private static ResolvedPom withMavenVersion(ResolvedPom pom, Xml.Document document) {
         return document.getMarkers().findFirst(BuildTool.class)
                 .filter(buildTool -> buildTool.getType() == BuildTool.Type.Maven)

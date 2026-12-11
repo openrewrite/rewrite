@@ -39,11 +39,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Stock Maven {@link DefaultModelBuilderFactory} except for a no-op {@link PluginManagementInjector}: rewrite's
- * output contract keeps {@code <pluginManagement>} separate from the effective {@code <plugins>} list, so
- * management must not be folded into plugins. A project built with Maven before 3.10, or with an unknown Maven, starts
- * from Maven 3.9's super POM, which has none of the default encoding and output timestamp properties of 3.10's. Every
- * other pipeline component is wired by the stock factory via plain {@code new} (no DI container).
+ * Maven's {@link DefaultModelBuilderFactory} with a few changes. Its {@link PluginManagementInjector} does nothing, so
+ * {@code <pluginManagement>} stays apart from {@code <plugins>}. A project built with Maven before 3.10, or with an
+ * unknown version, uses Maven 3.9's super POM. The lenient builders report some errors as warnings.
  */
 public class ModelBuilderFactory extends DefaultModelBuilderFactory {
 
@@ -51,11 +49,8 @@ public class ModelBuilderFactory extends DefaultModelBuilderFactory {
 
     private static final Pattern MAJOR_MINOR = Pattern.compile("^(\\d+)\\.(\\d+)");
 
-    // One shared builder for the whole process, as Maven treats its DefaultModelBuilder: every per-build input lives on
-    // the ModelBuildingRequest, and the wired components (super-pom provider, readers, injectors) are stateless and
-    // thread-safe. Building a fresh instance per model build re-read the super-POM resource from the jar every time
-    // (the DefaultSuperPomProvider cache is per-instance) — a jar-URL open and full super-POM re-parse on each of the
-    // ~9 builds/module, the dominant model-phase allocation and the file-handle churn a BOM-heavy reactor exhausts on.
+    // Each builder is shared by the whole process, as in Maven. Its parts keep no state and every input is on the
+    // request, so it is thread-safe. Sharing it also means the super POM is read from the jar only once.
     private static final DefaultModelBuilder SHARED = new ModelBuilderFactory(false, false).newInstance();
 
     private static final DefaultModelBuilder LENIENT = new ModelBuilderFactory(true, false).newInstance();
@@ -74,17 +69,17 @@ public class ModelBuilderFactory extends DefaultModelBuilderFactory {
     }
 
     /**
-     * The shared, reusable model builder for a project built with {@code mavenVersion}. The first (single-threaded)
-     * root build warms the super-POM cache before any concurrent collect reads it.
+     * The shared model builder for a project built with {@code mavenVersion}. The first build runs on one thread and
+     * caches the super POM before other threads use it.
      */
     public static DefaultModelBuilder shared(@Nullable String mavenVersion) {
         return isMaven310OrLater(mavenVersion) ? SHARED : MAVEN_3_9;
     }
 
     /**
-     * A builder for re-resolution while recipes run, which reports a pom's missing dependency versions, missing or
-     * relative system paths and non-pom aggregator packaging as warnings. A recipe run passes through such states
-     * between edits, such as a BOM upgrade that drops a managed version before the recipe that sets an explicit one.
+     * The model builder to use while recipes run. It reports these errors as warnings: a missing dependency version,
+     * a missing or relative system path, and modules in a project whose packaging is not pom. A pom can pass through
+     * such states between two recipe edits.
      */
     public static DefaultModelBuilder lenient(@Nullable String mavenVersion) {
         return isMaven310OrLater(mavenVersion) ? LENIENT : MAVEN_3_9_LENIENT;
@@ -140,7 +135,7 @@ public class ModelBuilderFactory extends DefaultModelBuilderFactory {
 
     @Override
     protected PluginManagementInjector newPluginManagementInjector() {
-        // Leave build/pluginManagement and build/plugins as authored; EffectivePomMapper reads them separately.
+        // Keep plugins and plugin management apart. EffectivePomMapper reads each one on its own.
         return (model, request, problems) -> {
         };
     }

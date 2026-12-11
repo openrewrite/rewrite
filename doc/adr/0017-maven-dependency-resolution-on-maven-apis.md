@@ -10,12 +10,12 @@ resolvers and the comparison of their results went away with the old resolver.
 
 ## Context
 
-`rewrite-maven` re-implemented Maven's dependency resolution in about 4,500 lines of its own
-(`ResolvedPom.Resolver`, `doResolveDependencies`, `VersionRequirement`). This covered effective POM construction
+`rewrite-maven` re-implemented Maven's dependency resolution in about 900 lines of its own
+(`ResolvedPom.Resolver` and `doResolveDependencies`). This covered effective POM construction
 (inheritance, interpolation, profile activation, BOM import), dependency collection, conflict mediation and scope
 derivation. It drifted from Maven in dozens of observable ways. A differential study against the Maven 3.9.x
 sources, `mvn dependency:tree` output and a recorded corpus of real POMs catalogued each divergence in
-[`doc/maven-resolution-ledger.md`](../maven-resolution-ledger.md). Among them:
+[the ledger](0017-maven-dependency-resolution-on-maven-apis/ledger.md). Among them:
 
 - profile activation that read environment variables where Maven reads properties
 - nondeterministic metaversion resolution
@@ -26,8 +26,7 @@ sources, `mvn dependency:tree` output and a recorded corpus of real POMs catalog
 - POMs that Maven rejects being accepted
 
 Each divergence gives wrong answers to recipes that reason about a project's dependency graph, and each fix to the
-custom resolver risked new ones. The planning record, with the spikes and critiques that shaped this decision, is
-in `maven-resolution-plan/`. Parts of it describe the earlier module and the comparison.
+custom resolver risked new ones.
 
 ## Decision
 
@@ -94,6 +93,11 @@ rewrite keeps only what it must own.
   on Java 8.
 - `ResolvedPom.resolveDependencies(Scope, Map<GroupArtifact, VersionRequirement>, …)` is removed. It only ran the
   old resolver, and its signature exposed an internal type.
+- `ResolutionEventListener` still hears about each POM that resolution fetches (`download`, `repository`,
+  `downloadSuccess`, `downloadError`) and about repositories it can't reach. The Maven plugin and the Moderne CLI
+  log these. Maven Resolver reads POMs on several threads, so the listener gets these events one at a time. The
+  events about the model (`clear`, `parent`, `dependency`, `bomImport`, `property`, `dependencyManagement`) are
+  deprecated and no longer sent, because no host uses them. Resolution does not send `downloadMetadata`.
 - On July 9, 2026, measured against the old resolver on the Camel benchmark, the re-resolution loop that recipes
   run cost 1.04 to 1.10 times as much. A warm full parse cost 1.26 to 1.49 times as much, the price of building a
   real effective model for each dependency's descriptor.

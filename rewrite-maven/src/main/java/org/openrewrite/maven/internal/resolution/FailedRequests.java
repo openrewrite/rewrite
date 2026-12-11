@@ -22,9 +22,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The HTTP response each failed request of a session got, by URL. Maven Resolver replaces the exception of a resource
- * that is not found with one that has no cause, even for its transfer listeners, so this is where a "HTTP 404" is
- * still known.
+ * Remembers the HTTP response of each failed request in a session, by URL. Maven Resolver drops the cause of a "not
+ * found" error, so this is the only place where a "HTTP 404" is still known.
  */
 class FailedRequests {
 

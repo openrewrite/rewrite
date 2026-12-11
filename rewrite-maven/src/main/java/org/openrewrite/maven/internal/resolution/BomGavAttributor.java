@@ -42,13 +42,10 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Reconstructs {@code bomGav}/{@code requestedBom} for dependency-management entries that arrived through a
- * {@code scope=import} BOM. Maven 3.9 {@link org.apache.maven.model.InputLocation}
- * attributes an imported entry to the model that <em>defined</em> the version, which for a multi-level BOM (a BOM that
- * inherits its own management from a parent BOM) is the parent BOM, not the directly-imported one rewrite reports. So
- * instead of trusting the location, this resolves each directly-imported BOM's effective dependency-management (through
- * the same cached {@link EffectiveModelBuilder} pipeline) and stamps membership in import declaration order — first
- * import wins ties, matching Maven's first-wins merge.
+ * Finds the imported BOM that each managed dependency came from. Maven's {@link org.apache.maven.model.InputLocation}
+ * names the pom that set the version, which may be the BOM's parent instead of the BOM that was imported. So this
+ * builds each imported BOM's effective model and checks which one manages each entry. When two BOMs manage the same
+ * entry, the one imported first wins, as in Maven.
  */
 public class BomGavAttributor {
 
@@ -72,9 +69,7 @@ public class BomGavAttributor {
     public Attribution attribute(Pom requested, Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
                                  Map<String, String> properties) {
         List<Membership> memberships = new ArrayList<>();
-        // BOM imports declared in the requested pom AND inherited from its ancestry (a parent's import contributes its
-        // managed entries to the child's effective DM — see indirectBomImportedFromParent). Import declaration order,
-        // child-first, matches Maven's first-wins merge.
+        // BOM imports from the pom and its parents, child first and in declaration order, since the first import wins.
         for (ManagedDependency md : inheritedImports(requested, servedBy)) {
             ResolvedGroupArtifactVersion bomKey = findServedKey(md, servedBy, properties);
             if (bomKey == null) {
@@ -126,17 +121,16 @@ public class BomGavAttributor {
                         return parentPom.get();
                     }
                 } catch (Exception ignored) {
-                    // fall through
+                    // Try the next candidate.
                 }
             }
         }
         return null;
     }
 
-    // A directly-imported BOM's effective management key set is a pure function of its gav (its pom bytes + parent
-    // chain), so caching it ctx-wide collapses the O(modules × BOMs) rebuild the per-module fresh model cache otherwise
-    // pays on a large reactor (the superlinear effective phase at 400 modules). Keyed with the reactor epoch so an
-    // in-place UpdateMavenModel re-resolution (bumpEpoch) never serves a stale reactor-BOM key set.
+    // A BOM's managed keys depend only on its gav, so they are cached on the ExecutionContext. Without this, a large
+    // reactor rebuilds every BOM for every module. The key holds the reactor epoch, so a re-resolution never reads a
+    // stale entry for a BOM in the reactor.
     private @Nullable Set<GroupArtifactClassifierType> effectiveManagementKeys(ResolvedGroupArtifactVersion bomKey) {
         Map<String, Optional<Set<GroupArtifactClassifierType>>> cache = ctx.computeMessageIfAbsent(
                 KEYS_CACHE_KEY, k -> new java.util.concurrent.ConcurrentHashMap<String, Optional<Set<GroupArtifactClassifierType>>>());
@@ -188,8 +182,7 @@ public class BomGavAttributor {
     private static @Nullable ResolvedGroupArtifactVersion findServedKey(
             ManagedDependency imported, Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
             Map<String, String> properties) {
-        // A BOM import can declare its coordinates as ${...} (e.g. Quarkus' maven.config platform g:a:v); servedBy keys
-        // are interpolated, so interpolate the import's coordinates through the merged properties before matching.
+        // An import's coordinates may hold ${...}, but servedBy keys do not. So fill in the placeholders first.
         String groupId = interpolate(imported.getGroupId(), properties);
         String artifactId = interpolate(imported.getArtifactId(), properties);
         String version = interpolate(imported.getVersion(), properties);
@@ -209,7 +202,7 @@ public class BomGavAttributor {
         return value == null ? null : ResolvedPom.placeholderHelper.replacePlaceholders(value, properties::get);
     }
 
-    /** Per-import membership: the directly-imported BOM's identity plus the GACT keys its effective management covers. */
+    /** One imported BOM and the keys of the dependencies it manages. */
     @Value
     private static class Membership {
         ManagedDependency imported;
@@ -223,7 +216,7 @@ public class BomGavAttributor {
         ResolvedGroupArtifactVersion bomGav;
     }
 
-    /** The membership index; {@link #match} returns the first import (declaration order) that manages a key. */
+    /** Looks up which imported BOM manages a dependency. {@link #match} returns the first import that does. */
     public static class Attribution {
         private final List<Membership> memberships;
 

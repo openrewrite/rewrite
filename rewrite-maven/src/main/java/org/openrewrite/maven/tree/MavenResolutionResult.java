@@ -25,7 +25,6 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Heavyweight;
 import org.openrewrite.marker.Marker;
-import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenDownloadingExceptions;
 import org.openrewrite.maven.MavenSettings;
 import org.openrewrite.maven.internal.MavenPomDownloader;
@@ -187,7 +186,8 @@ public class MavenResolutionResult implements Marker, Heavyweight {
         try {
             return withDependencies(MavenResolution.get().dependencyGraph(pom, getActiveProfiles(), downloader, ctx));
         } catch (MavenDownloadingExceptions e) {
-            // Re-attach the partial model with the full marker, keeping its id, parent, modules and settings
+            // Attach the scopes that resolved to this result, so the partial model keeps its id, parent, modules
+            // and settings
             Map<Scope, List<ResolvedDependency>> partial = e.getPartialResult() == null ?
                     new LinkedHashMap<>() : e.getPartialResult().getDependencies();
             throw e.setPartialResult(withDependencies(partial));

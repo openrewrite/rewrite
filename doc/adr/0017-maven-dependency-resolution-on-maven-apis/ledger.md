@@ -1,15 +1,13 @@
 # Maven resolution ledger
 
 Each row is a difference found between rewrite-maven's former resolver and Maven, and what resolution does now
-([ADR 17](adr/0017-maven-dependency-resolution-on-maven-apis.md)). The former resolver re-implemented Maven in
+([ADR 17](../0017-maven-dependency-resolution-on-maven-apis.md)). The former resolver re-implemented Maven in
 `ResolvedPom`, and #8240 removed it.
 
 - **Follows Maven:** rows decide which version, scope or property wins. Each is pinned by a test that asserts
   Maven's behavior.
 - **Follows rewrite:** rows keep rewrite's behavior. They concern output shape, API identity, transport or caching,
   never resolution semantics.
-
-Row ids are stable because the planning record in `maven-resolution-plan/` cites them.
 
 ## Settled
 

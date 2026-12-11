@@ -28,13 +28,11 @@ import org.apache.maven.model.Model;
 import org.apache.maven.model.Repository;
 import org.apache.maven.model.RepositoryPolicy;
 import org.eclipse.aether.RepositorySystemSession.CloseableSession;
-import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.internal.MavenResolution;
 import org.openrewrite.maven.internal.MissingDependencyPoms;
 import org.openrewrite.maven.internal.PomXmlRegistry;
 import org.openrewrite.maven.tree.MavenRepository;
-import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.ResolvedManagedDependency;
@@ -48,16 +46,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 
-import static java.util.Collections.emptyList;
-import static java.util.Collections.emptyMap;
 
 /**
  * Resolves a pom's effective model and dependency graph with Maven's model builder and Maven Resolver.
  */
 public final class DefaultMavenResolution implements MavenResolution {
 
-    // The context keeps instances of this package's classes, so a key is per classloader: a test that uses this class
-    // directly next to the MavenResolverClassLoader would otherwise read the other copy's instances
+    // Each key names the classloader, because a test can load this class twice. Each copy must read only its own
+    // objects from the context.
     private static final String LOADER = "@" + Integer.toHexString(System.identityHashCode(DefaultMavenResolution.class.getClassLoader()));
     private static final String SESSION_HANDLE_KEY = "org.openrewrite.maven.internal.resolution.handle" + LOADER;
     private static final String COLLECTOR_HANDLE_KEY = "org.openrewrite.maven.internal.resolution.collector" + LOADER;
@@ -74,10 +70,7 @@ public final class DefaultMavenResolution implements MavenResolution {
         return buildEffectiveModel(requested, toList(activeProfiles), mavenVersion, downloader, ctx).pom;
     }
 
-    // The effective pom plus the Maven Model and settings the dependency collector needs. The effective model already
-    // had every scope's direct deps DM-injected by model building; the collector seeds a single verbose collect from
-    // it. Model builds are served warm from the bytes cache, so rebuilding here (rather than stashing the Model on the
-    // frozen ResolvedPom) stays cheap.
+    // Builds the effective pom, along with the Maven model and settings that dependency collection needs.
     private static EffectiveModel buildEffectiveModel(Pom requested, List<String> profiles,
                                                       @Nullable String mavenVersion, MavenPomDownloader downloader,
                                                       ExecutionContext ctx) throws MavenDownloadingException {
@@ -86,30 +79,20 @@ public final class DefaultMavenResolution implements MavenResolution {
 
         byte[] xml = PomXmlRegistry.get(ctx, requested);
         if (xml == null) {
-            // No registry bytes match this requested pom: a synthetic Pom.builder() graph (rewrite-gradle), or a recipe
-            // that mutated the requested pom and re-resolved without refreshing the registry. Print from the converter.
+            // No stored XML matches this pom. That happens for a pom built in code or changed by a recipe, so print
+            // the XML from the pom itself.
             xml = new PomToModelConverter().toXml(requested);
         }
         xml = ensureModelVersion(xml);
 
-        // Effective-model memo: the mapped effective result is a pure function of the requested pom's bytes,
-        // the active profiles, the Maven version and the reactor epoch. Keying on them lets repeated builds of the same
-        // module skip ModelBuilder entirely — the resolution facade and the dependency-graph facade each build the same module's
-        // effective pom, and a steady-state re-resolution loop rebuilds every module every cycle. The global epoch (bumped
-        // by every UpdateMavenModel re-resolution) invalidates the whole memo when any reactor member mutates, so a mutated
-        // parent is never served stale to an inheriting sibling; remote-only builds share one epoch and stay warm.
+        // Remembers each built model, keyed by everything the build reads. The key includes an epoch that each
+        // re-resolution bumps, so a changed parent is never served stale to its modules.
         Cache<String, EffectiveModel> memo = effectiveMemo(ctx);
         String memoKey = effectiveMemoKey(PomXmlRegistry.epoch(ctx), EffectiveModelBuilder.isRecipeRunning(ctx),
                 profiles, mavenVersion, requested, xml);
         EffectiveModel memoized = memo.getIfPresent(memoKey);
         if (memoized != null) {
-            if (ResolutionProfiler.ENABLED) {
-                ResolutionProfiler.effectiveMemoHits.incrementAndGet();
-            }
             return memoized;
-        }
-        if (ResolutionProfiler.ENABLED) {
-            ResolutionProfiler.effectiveMemoMisses.incrementAndGet();
         }
 
         ReactorWorkspace reactor = new ReactorWorkspace(
@@ -127,10 +110,9 @@ public final class DefaultMavenResolution implements MavenResolution {
         SessionHandle handle = sessionHandle(ctx);
         ResolvedPom pom;
         Model effectiveModel;
-        // A session per build, so the settings this build was given are the ones its requests use
+        // Each build gets its own session, so its requests use the settings given to this build.
         try (CloseableSession session = handle.sessionFactory.newSession(handle.localRepository, resolverSettings)) {
-            // Root project build: a fresh per-build model cache (null store) so its own servedBy is complete — the
-            // mapper reads this build's attribution directly, not an accumulated one.
+            // No shared model cache here. This build then records which repository served every pom it reads.
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
                     handle.sessionFactory.getRepositorySystem(), session, requestRepositories, null);
             ModelBuildingOutcome outcome = modelBuilder.build(xml, requested, effectiveSettings, reactor, ctx);
@@ -142,9 +124,8 @@ public final class DefaultMavenResolution implements MavenResolution {
             pom = mapper.map(outcome, requested, profiles, injected).withMavenVersion(mavenVersion);
             effectiveModel = requireNonNull(outcome.getResult()).getEffectiveModel();
         }
-        // The collect resolves transitives through the parent-merged effective repositories (declared order), not the
-        // requested pom's own list, so a pom that inherits a repository from its parent attributes bytes to it (spark
-        // declares gcs-maven-central-mirror before central in its parent, so bytes are attributed to the GCS mirror).
+        // Collect dependencies from the effective model's repositories, which include those inherited from parents.
+        // A repository declared only in a parent then gets credit for the files it serves.
         List<MavenRepository> collectRepositories = resolverSettings.requestRepositories(
                 modelRepositories(effectiveModel), ResolverSettings.addLocalRepository(mctx),
                 ResolverSettings.addCentralRepository(mctx), requested.getProperties());
@@ -160,15 +141,13 @@ public final class DefaultMavenResolution implements MavenResolution {
                 k -> Caffeine.newBuilder().maximumSize(4096).recordStats().<String, EffectiveModel>build());
     }
 
-    /** Memo hit/miss stats for the perf-correctness gate ({@code ReResolutionTest}). */
+    /** Hit and miss counts of the effective model cache, which {@code ReResolutionTest} checks. */
     static CacheStats effectiveMemoStats(ExecutionContext ctx) {
         return effectiveMemo(ctx).stats();
     }
 
-    // The memo identity: reactor epoch + active profiles + Maven version + the requested pom's gav and exact bytes. The
-    // gav keeps distinct modules apart at one epoch; the byte length + hash guards the rare synthetic graph that shares a
-    // gav, so a memo hit only ever returns a result built from byte-identical input under the same profiles, Maven
-    // version and epoch.
+    // A cache hit must come from the same pom bytes, profiles, Maven version and epoch. The GAV tells modules apart.
+    // The byte length and hash tell apart poms built in code that share a GAV.
     private static String effectiveMemoKey(int epoch, boolean lenient, List<String> profiles,
                                            @Nullable String mavenVersion, Pom requested, byte[] xml) {
         return epoch + "|" + lenient + "|" + String.join(",", profiles) + "|" + mavenVersion + "|" +
@@ -176,15 +155,13 @@ public final class DefaultMavenResolution implements MavenResolution {
                 xml.length + ":" + Arrays.hashCode(xml);
     }
 
-    // The parent-merged declared repositories the effective model carries, in declaration order (the request universe
-    // the collect resolves and attributes bytes through). Unlike EffectivePomMapper's projected list this is unfiltered
-    // by super-POM provenance — it is a resolution input, not output shape.
+    // The effective model's repositories in declared order, including those inherited from parents. Dependency
+    // collection downloads from these.
     private static List<MavenRepository> modelRepositories(Model effectiveModel) {
         List<MavenRepository> repositories = new ArrayList<>();
         for (Repository repo : effectiveModel.getRepositories()) {
-            // Drop the canonical Maven Central (super-POM injected, or a declared central pointing at it): it is re-added
-            // by the addCentralRepository seam, and letting it into the request universe would clobber a ctx-injected
-            // repo sharing the id 'central' (e.g. a mock/mirror central).
+            // Skip Maven Central, which requestRepositories adds back when allowed. Keeping it here would replace a
+            // context repository that also uses the id "central", such as a mirror.
             if (isCanonicalCentral(repo.getUrl())) {
                 continue;
             }
@@ -228,14 +205,13 @@ public final class DefaultMavenResolution implements MavenResolution {
         }
     }
 
-    // --- dependency-graph routing ---------------------------------------------------------------------------------
+    // --- dependency graph -----------------------------------------------------------------------------------------
 
     @Override
     public Map<Scope, List<ResolvedDependency>> dependencyGraph(
             ResolvedPom pom, Iterable<String> activeProfiles, MavenPomDownloader downloader, ExecutionContext ctx)
             throws MavenDownloadingExceptions {
-        // A Maven-1 pom (<pomVersion>) is deliberately parsed without dependency resolution, so recipes like
-        // ModernizeObsoletePoms can rewrite it
+        // Skip dependencies for a Maven 1 pom, so recipes like ModernizeObsoletePoms can still rewrite it.
         if (pom.getRequested().getObsoletePomVersion() != null) {
             Map<Scope, List<ResolvedDependency>> empty = new LinkedHashMap<>();
             for (Scope scope : RESOLVE_SCOPES) {
@@ -299,40 +275,25 @@ public final class DefaultMavenResolution implements MavenResolution {
         return new ArrayList<>();
     }
 
-    // Builds the effective model, runs one verbose collect, and projects all four scopes. A direct-dependency
-    // failure is captured with the partial projection rather than thrown.
+    // Builds the effective model, collects the graph once and maps all four scopes. A download failure is returned
+    // with the partial result instead of being thrown.
     private static DependencyGraph resolveDependencyGraph(ResolvedPom callerPom, List<String> profiles,
                                                           MavenPomDownloader downloader, ExecutionContext ctx,
                                                           boolean directOnly) throws MavenDownloadingException {
         Pom requested = callerPom.getRequested();
-        long t0 = ResolutionProfiler.ENABLED ? System.nanoTime() : 0;
         EffectiveModel effective =
                 buildEffectiveModel(requested, profiles, callerPom.getMavenVersion(), downloader, ctx);
-        if (ResolutionProfiler.ENABLED) {
-            ResolutionProfiler.effectiveNanos.addAndGet(System.nanoTime() - t0);
-        }
-        // ResolvedPom.resolve's no-change contract: a value-unchanged re-resolution returns the caller's instance, whose
-        // requested/requestedBom thread the PREVIOUS requested pom's declarations (UpdateMavenModel swaps a re-mapped
-        // requested onto it). Thread against the caller's pom whenever the rebuilt pom's threading inputs are
-        // value-equal, so consumers' reference lookups see the instances they already hold.
+        // When nothing changed, reuse the caller's pom. The dependencies then point at the declarations the caller
+        // already holds, so lookups by reference still work.
         ResolvedPom pom = threadingEqual(effective.pom, callerPom) ? callerPom : effective.pom;
         CollectorHandle handle = collectorHandle(ctx);
-        long tCollect = ResolutionProfiler.ENABLED ? System.nanoTime() : 0;
         CollectedGraph outcome = handle.collector.collect(effective.effectiveModel, requested,
                 effective.collectRepositories, effective.effectiveSettings, effective.resolverSettings, effective.reactor,
                 handle.scratch, ctx, directOnly);
-        if (ResolutionProfiler.ENABLED) {
-            ResolutionProfiler.collectNanos.addAndGet(System.nanoTime() - tCollect);
-        }
         MissingDependencyPoms.record(ctx, requested.getSourcePath(), outcome.getMissingDirectPoms());
         DependencyGraphMapper mapper = new DependencyGraphMapper(MavenExecutionContextView.view(ctx).getPomCache());
-        long tProject = ResolutionProfiler.ENABLED ? System.nanoTime() : 0;
         try {
-            DependencyGraph g = new DependencyGraph(pom, mapper.map(outcome, pom, requested, ctx), null);
-            if (ResolutionProfiler.ENABLED) {
-                ResolutionProfiler.projectNanos.addAndGet(System.nanoTime() - tProject);
-            }
-            return g;
+            return new DependencyGraph(pom, mapper.map(outcome, pom, requested, ctx), null);
         } catch (MavenDownloadingExceptions e) {
             Map<Scope, List<ResolvedDependency>> partial = e.getPartialResult() == null ?
                     new LinkedHashMap<>() : e.getPartialResult().getDependencies();
@@ -340,9 +301,8 @@ public final class DefaultMavenResolution implements MavenResolution {
         }
     }
 
-    // The dependency-threading inputs (requested dependencies + managed coordinates) compared by value; managed entries
-    // align by g:a:classifier:type (unique on both sides) and ignore the resolved repository spelling and the threaded
-    // requested/requestedBom instances, so a value-unchanged re-resolution reuses the caller's pom.
+    // True when both poms request the same dependencies and manage the same versions, scopes and exclusions. Managed
+    // entries are matched by group, artifact, classifier and type.
     private static boolean threadingEqual(ResolvedPom rebuilt, ResolvedPom caller) {
         if (!rebuilt.getRequestedDependencies().equals(caller.getRequestedDependencies())) {
             return false;
@@ -389,22 +349,17 @@ public final class DefaultMavenResolution implements MavenResolution {
     private static CollectorHandle collectorHandle(ExecutionContext ctx) {
         return ctx.computeMessageIfAbsent(COLLECTOR_HANDLE_KEY, k -> {
             try {
-                long t0 = ResolutionProfiler.ENABLED ? System.nanoTime() : 0;
                 Path scratch = Files.createTempDirectory("rewrite-maven-collect-");
                 scratch.toFile().deleteOnExit();
-                CollectorHandle h = new CollectorHandle(new DependencyGraphCollector(), scratch);
-                if (ResolutionProfiler.ENABLED) {
-                    ResolutionProfiler.bootstrapNanos.addAndGet(System.nanoTime() - t0);
-                }
-                return h;
+                return new CollectorHandle(new DependencyGraphCollector(), scratch);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
         });
     }
 
-    // Bootstrapped once per ExecutionContext; its RepositorySystem + shared RepositoryCache keep re-collects warm across
-    // a reactor's modules. The collector (Closeable) is intentionally not closed; it dies with the ctx.
+    // Created once per ExecutionContext, so its caches stay warm across a project's modules. The collector is never
+    // closed. It lives as long as the context.
     private static final class CollectorHandle {
         final DependencyGraphCollector collector;
         final Path scratch;
@@ -415,8 +370,8 @@ public final class DefaultMavenResolution implements MavenResolution {
         }
     }
 
-    // Rewrite's RawPom parses poms with no explicit <modelVersion> (it defaults to 4.0.0); Maven's ModelBuilder rejects
-    // them. Default it so the model builder deliberately reads the same lenient model rewrite's parser does.
+    // Rewrite's parser accepts a pom with no <modelVersion>, but Maven's model builder rejects it. Add 4.0.0 so both
+    // accept the same poms.
     static byte[] ensureModelVersion(byte[] xml) {
         String s = new String(xml, StandardCharsets.UTF_8);
         if (s.contains("<modelVersion")) {
@@ -446,7 +401,7 @@ public final class DefaultMavenResolution implements MavenResolution {
 
     // --- repository system session -------------------------------------------------------------------------------
 
-    /** The repository system and its sessions' local repository, bootstrapped once per {@link ExecutionContext}. */
+    /** The repository system and the local repository its sessions use, created once per {@link ExecutionContext}. */
     private static final class SessionHandle {
         final RepositorySystemSessionFactory sessionFactory;
         final Path localRepository;
@@ -458,14 +413,7 @@ public final class DefaultMavenResolution implements MavenResolution {
     }
 
     private static SessionHandle sessionHandle(ExecutionContext ctx) {
-        return ctx.computeMessageIfAbsent(SESSION_HANDLE_KEY, k -> {
-            long t0 = ResolutionProfiler.ENABLED ? System.nanoTime() : 0;
-            SessionHandle h = newSessionHandle();
-            if (ResolutionProfiler.ENABLED) {
-                ResolutionProfiler.bootstrapNanos.addAndGet(System.nanoTime() - t0);
-            }
-            return h;
-        });
+        return ctx.computeMessageIfAbsent(SESSION_HANDLE_KEY, k -> newSessionHandle());
     }
 
     private static SessionHandle newSessionHandle() {

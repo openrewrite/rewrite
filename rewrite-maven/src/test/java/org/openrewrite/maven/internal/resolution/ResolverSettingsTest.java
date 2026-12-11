@@ -182,6 +182,23 @@ class ResolverSettingsTest {
         assertEquals("https://nexus.example/repo", result.get(0).getUri());
     }
 
+    // A parent's snapshots-only repository and Central both go through one mirror, which then serves releases too
+    @Test
+    void mirrorOfSeveralRepositoriesAllowsWhatAnyOfThemAllows() {
+        MavenExecutionContextView ctx = ctx();
+        ctx.setMirrors(singletonList(new MavenRepositoryMirror("mirror", "https://mirror.example", "*", null, null, null)));
+        MavenRepository snapshotsOnly = new MavenRepository("snapshots", "https://snapshots.example", "false", "true",
+                false, null, null, null, null);
+
+        List<MavenRepository> result = new ResolverSettings(ctx, null, null)
+                .requestRepositories(singletonList(snapshotsOnly), false, true, emptyMap());
+
+        assertEquals(1, result.size(), () -> "one mirror: " + result);
+        assertEquals("mirror", result.get(0).getId());
+        assertNotEquals("false", result.get(0).getReleases(), "Central's releases come through the mirror");
+        assertEquals("true", result.get(0).getSnapshots());
+    }
+
     @Test
     void mirrorAppliedInRequestListButNeverToLocal() {
         MavenExecutionContextView ctx = ctx();

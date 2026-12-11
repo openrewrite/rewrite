@@ -179,7 +179,7 @@ public class RocksdbMavenPomCache implements MavenPomCache {
     @Override
     public void putPomBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
         if (bytes == null) {
-            // Negatives are never persisted, matching putPom's stance.
+            // Like putPom, never store a POM that is known not to exist.
             return;
         }
         try {
@@ -189,7 +189,7 @@ public class RocksdbMavenPomCache implements MavenPomCache {
         }
     }
 
-    // Prefixed so bytes never collide with the parsed-Pom region, which keys on the bare gav.
+    // The prefix keeps these keys apart from the parsed POM keys, which use the bare GAV.
     private static byte[] pomBytesKey(ResolvedGroupArtifactVersion gav) {
         return serialize(("pomBytes:" + gav).getBytes(StandardCharsets.UTF_8));
     }

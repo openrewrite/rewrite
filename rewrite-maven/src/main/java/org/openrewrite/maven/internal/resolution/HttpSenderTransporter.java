@@ -31,9 +31,8 @@ import java.net.SocketTimeoutException;
 import java.net.URI;
 
 /**
- * Maven Resolver's only network {@link org.eclipse.aether.spi.connector.transport.Transporter}. Its requests go through
- * {@link MavenRepositoryRequests}, as {@code MavenPomDownloader}'s do, and it tells Maven Resolver whether each failure
- * means the resource is not found or could not be fetched.
+ * Maven Resolver's only HTTP transport. It sends requests through {@link MavenRepositoryRequests} and tells Maven
+ * Resolver whether each failure means the file is missing or could not be fetched.
  */
 class HttpSenderTransporter extends AbstractTransporter {
 
@@ -42,8 +41,8 @@ class HttpSenderTransporter extends AbstractTransporter {
     private final FailedRequests failedRequests;
     private final URI baseUri;
 
-    // An http:// repository URL is tried over https once an http request fails to connect (a TLS-only endpoint
-    // answering plaintext with garbage, say), and a TLS answer sticks for the rest of this transporter's life.
+    // When an http:// request fails to connect, it is retried over https. Once https answers, this transporter keeps
+    // using it.
     private volatile boolean httpsUpgraded;
 
     HttpSenderTransporter(MavenRepositoryRequests requests, MavenRepository repository, FailedRequests failedRequests) {
@@ -55,10 +54,8 @@ class HttpSenderTransporter extends AbstractTransporter {
     }
 
     /**
-     * The one method driving all of Maven's negative caching. A deterministic 4xx (client error unlikely to change:
-     * everything except 408/425/429) means the resource is authoritatively absent, so {@code ERROR_NOT_FOUND}; anything
-     * else (5xx, timeouts, the transient 4xx, connection failures) is a transfer error, so {@code ERROR_OTHER}. A
-     * refused credential (401&ndash;403) says nothing about whether the resource exists, so it is a transfer error too.
+     * Decides which failures Maven Resolver caches as "not found". That is a 4xx answer that a retry would not change.
+     * Refused credentials, 5xx answers, timeouts and connection failures mean the file could not be fetched.
      */
     @Override
     public int classify(Throwable error) {
@@ -105,12 +102,18 @@ class HttpSenderTransporter extends AbstractTransporter {
     }
 
     /**
-     * When an http request and its https retry both fail to connect, the endpoint is remembered as unreachable for
-     * the rest of the run and the http failure propagates.
+     * Sends a request, and retries an http:// URL over https when it fails to connect. If both fail, the URL is marked
+     * unreachable and the http error is thrown.
      */
     private byte[] send(HttpSender.Method method, String url) throws HttpSenderResponseException, IOException {
+        String target = httpsUpgraded ? toHttps(url) : url;
+        if (requests.isUnreachable(target) || requests.isThrottled(target)) {
+            // Fails at once with what happened before
+            requests.listener().repositoryAccessFailedPreviously(repository.getUri());
+            return requests.send(repository, method, target);
+        }
         try {
-            return requests.send(repository, method, httpsUpgraded ? toHttps(url) : url);
+            return requests.send(repository, method, target);
         } catch (IOException e) {
             if (httpsUpgraded || !url.regionMatches(true, 0, "http://", 0, 7)) {
                 markUnreachable(url, e);
@@ -121,7 +124,7 @@ class HttpSenderTransporter extends AbstractTransporter {
                 httpsUpgraded = true;
                 return body;
             } catch (HttpSenderResponseException tls) {
-                httpsUpgraded = true; // the server answered over TLS; its status is the authoritative answer
+                httpsUpgraded = true; // https answered, so keep using it and report its status
                 throw tls;
             } catch (IOException tlsFailure) {
                 markUnreachable(url, e);
@@ -130,7 +133,9 @@ class HttpSenderTransporter extends AbstractTransporter {
         }
     }
 
+    // Tells the listener, and remembers the host unless the request only timed out.
     private void markUnreachable(String url, IOException e) {
+        requests.listener().repositoryAccessFailed(repository.getUri(), e);
         if (!(e instanceof SocketTimeoutException)) {
             requests.markUnreachable(url);
         }

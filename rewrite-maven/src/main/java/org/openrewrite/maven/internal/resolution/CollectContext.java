@@ -33,15 +33,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Per-run state the collector shares with {@link PomArtifactDescriptorReader} and {@link PinnedVersionResolver}. Both are
- * stateless components wired into the {@link RepositorySystem} at bootstrap, so the run-specific inputs (the effective
- * settings, reactor, pom cache, request repositories, pinned versions) travel on the session's config properties — the
- * same mechanism {@link org.openrewrite.maven.internal.resolution.HttpSenderTransporterFactory} uses to resolve its sender. The
- * component reads it back with {@link #from} from the session it is handed.
- * <p>
- * {@link #servedBy} and {@link #descriptorFailures} are the collect's accumulating outputs: the {@code gav → repository}
- * attribution for every descriptor read, and the GAVs whose descriptor Maven tolerated (missing/invalid) so the
- * collector can fail the direct ones and warn on the transitive ones ({@link DependencyGraphCollector}).
+ * The state of one collect, shared with {@link PomArtifactDescriptorReader} and {@link PinnedVersionResolver}. Those
+ * are created once with the {@link RepositorySystem}, so each run's inputs travel on the session's config properties.
+ * They read them back with {@link #from}. The context also gathers outputs, such as the repository that served each
+ * pom and the poms that failed.
  */
 @Value
 class CollectContext {
@@ -57,16 +52,14 @@ class CollectContext {
     List<MavenRepository> requestRepositories;
     Collection<ResolvedGroupArtifactVersion> pinnedSnapshotVersions;
 
-    // Cumulative across every collect sharing the collector's DataPool: a descriptor served warm from the pool skips
-    // PomArtifactDescriptorReader entirely (descriptorReads == 0), so per-collect attribution would drop it. Keying the
-    // attribution on the collector (not the collect) keeps a gav's repository / effective dependencies attributed on the
-    // warm reads that follow — the reactor's later modules and any repeat coordinate.
+    // Shared by every collect on the collector. A pom reused from the cache skips PomArtifactDescriptorReader, so these
+    // must keep what an earlier collect recorded.
     Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy;
     Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies;
 
     Map<GroupArtifactVersion, DescriptorFailure> descriptorFailures = new ConcurrentHashMap<>();
 
-    /** Descriptor reads (effective-model builds) this collect performed; 0 on a warm re-collect served from the DataPool. */
+    /** How many poms this collect read. It is 0 when every pom came from the cache. */
     AtomicInteger descriptorReads = new AtomicInteger();
 
     static CollectContext from(RepositorySystemSession session) {
@@ -77,7 +70,7 @@ class CollectContext {
         return (CollectContext) value;
     }
 
-    /** A descriptor Maven's policy tolerated: a dependency's own pom missing, or its model invalid. */
+    /** A dependency whose pom was missing or had an invalid model. */
     @Value
     static class DescriptorFailure {
         boolean missing;

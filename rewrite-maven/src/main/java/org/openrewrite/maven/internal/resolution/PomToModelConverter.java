@@ -43,16 +43,13 @@ import java.util.Map;
 import java.util.Properties;
 
 /**
- * Converts a synthetic {@link Pom} (rewrite-gradle's {@code Pom.builder()} marker-approximation graphs, which have no
- * backing XML) into the raw {@link Model} the model builder consumes, carrying exactly what the
- * {@link Pom} carries. It is the fill for {@link ReactorWorkspace}'s null-bytes seam; real project/remote poms always
- * come from XML (printed document bytes or the pom-bytes cache region) and never touch this converter.
+ * Converts a {@link Pom} that has no XML behind it into the raw {@link Model} that Maven's model builder reads. Such
+ * poms come from {@code Pom.builder()}, which rewrite-gradle uses. Poms parsed from XML never pass through here.
  */
 public class PomToModelConverter {
 
     /**
-     * Convert a synthetic {@link Pom} and print it as raw XML bytes — the XML-first input the model builder needs for a
-     * root pom that has no backing document (rewrite-gradle's {@code Pom.builder()} graphs).
+     * Converts a {@link Pom} that has no XML behind it and prints it as pom XML for the model builder.
      */
     public byte[] toXml(Pom pom) {
         try {

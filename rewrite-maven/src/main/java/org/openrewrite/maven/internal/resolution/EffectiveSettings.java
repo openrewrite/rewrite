@@ -25,24 +25,25 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The settings/context inputs a {@code ModelBuildingRequest} needs, translated out of rewrite's world by
- * {@link ResolverSettings}. {@link EffectiveModelBuilder} threads these onto the request ({@code setProfiles},
- * {@code setActiveProfileIds}, {@code setUserProperties}); Maven then owns profile activation (property/jdk/os/file)
- * and interpolation.
+ * The settings that {@link EffectiveModelBuilder} puts on a model building request. {@link ResolverSettings} makes
+ * them. Maven then decides which profiles are active and fills in placeholders.
  */
 @Value
 public class EffectiveSettings {
 
-    /** Settings-declared profiles as Maven model profiles (id, activation, repositories); Maven activates them. */
+    /** The profiles declared in settings.xml. Maven decides which of them are active. */
     List<Profile> externalProfiles;
 
-    /** Explicitly-active profile ids: settings {@code <activeProfiles>} plus parser/host-supplied ids. */
+    /**
+     * Profile ids named in settings {@code <activeProfiles>} or by the parser. A {@code !} or {@code -} prefix turns
+     * a profile off.
+     */
     List<String> activeProfiles;
 
-    /** {@code -D}-equivalent user properties (parser {@code .property()} + ctx), Maven's interpolation inputs. */
+    /** User properties, like {@code -D} on the command line, that Maven uses to fill in placeholders. */
     Map<String, String> userProperties;
 
-    /** The version of Maven that builds the project, which chooses the super POM, or null when unknown. */
+    /** The version of Maven that builds the project, or null when unknown. It picks the super POM. */
     @Nullable
     String mavenVersion;
 
@@ -61,7 +62,7 @@ public class EffectiveSettings {
     }
 
     /**
-     * The ids that {@code -P !id} or {@code -P -id} deactivates, which Maven applies over any activation.
+     * The ids turned off with {@code -P !id} or {@code -P -id}. These win over any activation.
      */
     public List<String> inactiveProfileIds() {
         List<String> ids = new ArrayList<>();

@@ -89,9 +89,10 @@ public class RetainVersions {
     }
 
     /**
-     * {@link #plan(MavenVisitor, List, List)} for an upgrade of the imported BOMs {@code upgradedBoms}. A dependency
-     * without a version keeps none when its management comes from elsewhere, or when an ancestor in the reactor
-     * imports the same BOM and so retains that management for its modules.
+     * Like {@link #plan(MavenVisitor, List, List)}, for an upgrade of the imported BOMs in {@code upgradedBoms}.
+     * A dependency without a version keeps none when its managed version does not come from an upgraded BOM.
+     * It also keeps none when an ancestor pom imports the same BOM, because that ancestor keeps the management
+     * for its modules.
      */
     public static List<TreeVisitor<?, ExecutionContext>> plan(MavenVisitor<?> visitor, List<String> retainVersions,
                                                              List<ResolvedManagedDependency> forModules,
@@ -207,8 +208,8 @@ public class RetainVersions {
         return new ArrayList<>(retained.values());
     }
 
-    // Management that no upgraded BOM supplies stays, and so does management an ancestor importing the same BOM
-    // retains for its modules (planForModules)
+    // A managed dependency stays managed when its managed version does not come from an upgraded BOM. It also stays
+    // managed when an ancestor imports the same BOM, since planForModules keeps that management for its modules.
     private static boolean staysManaged(MavenResolutionResult mrr, Xml.Tag dependency, Set<GroupArtifact> upgradedBoms) {
         ResolvedPom pom = mrr.getPom();
         String groupId = pom.getValue(dependency.getChildValue("groupId").orElse(null));

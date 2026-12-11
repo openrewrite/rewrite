@@ -47,22 +47,9 @@ import java.io.UncheckedIOException;
 import java.util.*;
 
 /**
- * Maven Resolver's {@code ArtifactDescriptorReader} — the one seam the collector reads a pom through — implemented over
- * {@link EffectiveModelBuilder} so a transitive dependency's effective model is built by the exact same machinery that
- * built the root's (the {@link ModelBuilderFactory} model builder, property overlay, reactor, and pom-bytes cache).
- * Stateless: the run's inputs arrive on the session's config property as a {@link CollectContext}.
- * <p>
- * The control flow mirrors Maven 3.9's {@code DefaultArtifactDescriptorReader.loadPom} exactly, including its tolerance
- * split (fail where Maven fails, tolerate where Maven tolerates):
- * <ul>
- *   <li>the dependency's own pom missing → {@code IGNORE_MISSING} returns an empty descriptor (childless node);</li>
- *   <li>an <em>unresolvable parent/BOM</em> during model building → always fails the read (Maven never tolerates it,
- *       {@code DefaultArtifactDescriptorReader:287-290});</li>
- *   <li>any other model-building failure (invalid model, cycle) → {@code IGNORE_INVALID} returns an empty descriptor;</li>
- *   <li>{@code <distributionManagement><relocation>} is followed with a g:a:baseVersion cycle guard.</li>
- * </ul>
- * The {@link CollectContext#getDescriptorFailures()} record lets {@link DependencyGraphCollector} fail dependencies
- * whose pom is genuinely missing while warning on the tolerated-invalid ones.
+ * Reads a dependency's pom for Maven Resolver, building its effective model with {@link EffectiveModelBuilder}. As in
+ * Maven, a missing or invalid pom gives a dependency with no children. A parent or BOM that cannot be downloaded
+ * always fails the read. Each run's inputs come from the {@link CollectContext} on the session.
  */
 class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
 
@@ -72,18 +59,11 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
             throws ArtifactDescriptorException {
         CollectContext cc = CollectContext.from(session);
         cc.getDescriptorReads().incrementAndGet();
-        if (ResolutionProfiler.ENABLED) {
-            ResolutionProfiler.descriptorReads.incrementAndGet();
-        }
         ArtifactDescriptorResult result = new ArtifactDescriptorResult(request);
         List<MavenRepository> repositories = toMavenRepositories(request.getRepositories(), cc);
         RepositoryPomReader pomReader = new RepositoryPomReader(cc.getSystem(), session, cc.getPomCache());
-        // Share the session's model cache across every descriptor read: a shared parent/BOM builds its model once for
-        // the whole reactor instead of once per dependent. Safe here because gav→repo attribution is accumulated on the
-        // collector (cc.getServedBy()), so a warm cache-served build that skips resolvePom keeps the attribution the
-        // first (cold) build recorded — unlike the root project build, whose servedBy stands alone.
-        // Descriptor-grade (locationTracking off, as Maven's own DefaultArtifactDescriptorReader.loadPom builds): the
-        // descriptor projection reads only dependencies/management/repositories, never an InputLocation.
+        // Share the session's model cache, so a common parent or BOM is built only once. Location tracking is off,
+        // because only dependencies, dependency management and repositories are read.
         EffectiveModelBuilder effectivePom =
                 new EffectiveModelBuilder(cc.getSystem(), session, repositories, session.getCache(), false);
 
@@ -98,7 +78,7 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
 
             byte[] xml = pomXml(cc, pomReader, repositories, g, a, v);
             if (xml == null) {
-                // The pom itself is missing. IGNORE_MISSING tolerates it (empty descriptor); STRICT fails the read.
+                // IGNORE_MISSING allows a missing pom and returns an empty descriptor. Otherwise the read fails.
                 cc.getDescriptorFailures().put(new GroupArtifactVersion(g, a, v),
                         new CollectContext.DescriptorFailure(true,
                                 pomReader.isNotFoundEverywhere(new GroupArtifactVersion(g, a, v)), "not found",
@@ -116,8 +96,8 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
             cc.getServedBy().putAll(outcome.getServedBy());
             if (!outcome.isSuccess()) {
                 Throwable failure = requireNonNull(outcome.getFailure());
-                // An unresolvable parent/BOM is never tolerated (mirrors DefaultArtifactDescriptorReader:287-290); a
-                // model that merely fails validation (a cycle, a bad packaging) is tolerated by IGNORE_INVALID.
+                // Maven always fails on a parent or BOM it cannot download. An invalid model, like one with a cycle,
+                // is allowed under IGNORE_INVALID.
                 if (failure instanceof MavenDownloadingException) {
                     result.addException((Exception) failure);
                     throw new ArtifactDescriptorException(result, failure.getMessage(), failure);
@@ -139,15 +119,14 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
         }
     }
 
-    /** Reactor members are served from their printed XML; everything else is fetched (and cached) through {@link RepositoryPomReader}. */
+    /** A reactor member's printed XML, or else the pom fetched through {@link RepositoryPomReader}, or null. */
     private byte @Nullable [] pomXml(CollectContext cc, RepositoryPomReader pomReader,
                                      List<MavenRepository> repositories, String g, String a, String v) {
         byte[] reactorXml = cc.getReactor().reactorPomXml(g, a, v);
         if (reactorXml != null) {
             byte[] ensured = DefaultMavenResolution.ensureModelVersion(reactorXml);
-            // Attribute the reactor member into servedBy / the parsed-pom region like a repository-resolved one, so a
-            // dependency reached THROUGH it is attributed (repository=null, licenses from the pom) and the mapper can
-            // read this pom's raw declared versions when threading `requested` onto its transitive children.
+            // Record the reactor pom as if a repository served it. The mapper then finds its licenses and declared
+            // dependencies.
             pomReader.recordReactorServed(g, a, v, ensured);
             return ensured;
         }
@@ -170,13 +149,13 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
         throw new ArtifactDescriptorException(result, reason);
     }
 
-    // --- Model -> ArtifactDescriptorResult (a port of ArtifactDescriptorReaderDelegate.populateResult) --------------
+    // --- Model -> ArtifactDescriptorResult, as Maven's ArtifactDescriptorReaderDelegate.populateResult does --------
 
     private void populateResult(RepositorySystemSession session, ArtifactDescriptorResult result, Model model) {
         ArtifactTypeRegistry stereotypes = session.getArtifactTypeRegistry();
         ResolverSettings settings = ResolverSettings.from(session);
         for (org.apache.maven.model.Repository r : model.getRepositories()) {
-            // Maven Resolver mirrors it later; one that can never be requested is left out
+            // Maven Resolver applies mirrors later. A repository that can never be requested is left out.
             if (settings == null || settings.declaredRepository(new MavenRepository(r.getId(), r.getUrl(),
                     null, null, false, null, null, null, null)) != null) {
                 result.addRepository(ArtifactDescriptorUtils.toRemoteRepository(r));
@@ -193,10 +172,8 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
         }
     }
 
-    // Records the node's effective (parent-merged) declared dependencies as g:a so the exclusion-report post-pass can
-    // enumerate all of them — notably a dependency inherited from a parent pom, which a node's own <dependencies> omit.
-    // Keyed by base version to match the mapper's node gav; putIfAbsent because a warm re-read would otherwise be a
-    // no-op anyway.
+    // Records the effective model's dependencies, including inherited ones, for the exclusion report. The key uses the
+    // base version to match the mapper's node GAV.
     private static void recordDeclaredDependencies(CollectContext cc, Artifact artifact, Model model) {
         GroupArtifactVersion gav =
                 new GroupArtifactVersion(artifact.getGroupId(), artifact.getArtifactId(), artifact.getBaseVersion());
@@ -214,8 +191,8 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
         return distMgmt == null ? null : distMgmt.getRelocation();
     }
 
-    // A relocation's absent coordinates default to the original's (Maven's RelocatedArtifact semantics), preserving the
-    // original type/classifier/extension.
+    // As in Maven, a relocation keeps any original coordinate it does not set. The classifier and extension never
+    // change.
     private static Artifact relocate(Artifact artifact, Relocation relocation) {
         String g = relocation.getGroupId() != null ? relocation.getGroupId() : artifact.getGroupId();
         String a = relocation.getArtifactId() != null ? relocation.getArtifactId() : artifact.getArtifactId();
@@ -262,8 +239,8 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
         }
         List<MavenRepository> out = new ArrayList<>(remotes.size());
         for (RemoteRepository remote : remotes) {
-            // Reuse the caller's MavenRepository (carries auth) when the URL matches; otherwise a descriptor-discovered
-            // repo, which carries no credentials on the hermetic path.
+            // Reuse the caller's repository when the URL matches, since it carries credentials. A repository found in a
+            // pom has none.
             MavenRepository known = byUri.get(remote.getUrl());
             out.add(known != null ? known : new MavenRepository(remote.getId(), remote.getUrl(),
                     enabled(remote, false), enabled(remote, true), false, null, null, null, null));

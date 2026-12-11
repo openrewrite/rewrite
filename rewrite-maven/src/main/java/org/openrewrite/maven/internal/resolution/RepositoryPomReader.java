@@ -17,7 +17,6 @@ package org.openrewrite.maven.internal.resolution;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.maven.MavenDownloadingException;
-import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.cache.MavenPomCache;
 import org.apache.maven.model.building.ModelSource;
 import org.apache.maven.model.building.StringModelSource;
@@ -43,6 +42,7 @@ import org.openrewrite.maven.internal.RawPom;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.Pom;
+import org.openrewrite.maven.tree.ResolutionEventListener;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 
 import java.io.ByteArrayInputStream;
@@ -57,16 +57,9 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The pom-XML supply chain the model builder resolves parents and imported BOMs through. Given a GAV, it consults the
- * pom-bytes region of {@link MavenPomCache} (tri-state: a known-absent entry replays the not-found with no I/O), and on
- * a miss resolves the {@code .pom} through Maven Resolver's {@link RepositorySystem} (the {@code ArtifactResolver} path
- * over the private per-run scratch LRM, {@code HttpSenderTransporter} doing the byte transfer and 4xx/transfer
- * classification). Success populates the bytes region and, parse-through, the parsed-{@link Pom} region; the repository
- * that served each GAV is recorded so the mappers can attribute {@code gav → repository}.
- * <p>
- * Repository iteration mirrors {@code MavenPomDownloader.download}: each repository is keyed independently
- * ({@code ResolvedGroupArtifactVersion(repo.uri, g, a, v)}), so a warm hit or a cached negative is per-repository, and a
- * deterministic 4xx caches a negative while a transfer error never does.
+ * Reads the pom XML of parents and imported BOMs for the model builder. It checks {@link MavenPomCache} first, then
+ * downloads the pom with Maven Resolver and caches its bytes and parsed {@link Pom}. It records which repository served
+ * each pom. A "not found" answer is cached for each repository, but a network error never is.
  */
 public class RepositoryPomReader {
 
@@ -84,21 +77,18 @@ public class RepositoryPomReader {
         this.pomCache = pomCache;
     }
 
-    // A synthetic repository standing in for reactor-served poms so an imported reactor BOM is recorded in servedBy /
-    // the pom regions exactly like a repository-resolved one (its identity never surfaces — bomGav renders g:a:v only).
+    // Stands in for the project itself, so a BOM imported from a project module is recorded like a downloaded one.
     private static final MavenRepository REACTOR =
             new MavenRepository("reactor", "reactor:workspace", "true", "true", true, null, null, null, false);
 
-    /** {@code gav → repository} that served it this run; empty for GAVs answered from the warm bytes region (no repo re-derived). */
+    /** The repository that served each pom in this build. */
     public Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy() {
         return servedBy;
     }
 
     /**
-     * Record a reactor-served import BOM (bytes already model-version-ensured) into {@code servedBy} and the pom-bytes /
-     * parsed-{@link Pom} regions so {@link BomGavAttributor} and {@link EffectivePomMapper}'s declaring-pom join treat it
-     * uniformly with a repository-resolved BOM. The model builder reads the import from the {@code ModelSource}
-     * {@link PomCacheModelResolver} returns; this only backs the mappers' cache lookups.
+     * Records a BOM imported from a project module, so {@link BomGavAttributor} and {@link EffectivePomMapper} find it
+     * in the cache like a downloaded BOM. The model builder itself does not read it from here.
      */
     public void recordReactorServed(String groupId, String artifactId, String version, byte[] bytes) {
         ResolvedGroupArtifactVersion key =
@@ -108,12 +98,12 @@ public class RepositoryPomReader {
         parseThrough(key, REACTOR, bytes);
     }
 
-    /** The per-repository responses recorded for a GAV that failed to resolve, for {@link ModelBuildingErrors}. */
+    /** What each repository answered for a GAV that failed to resolve, used by {@link ModelBuildingErrors}. */
     public @Nullable Map<MavenRepository, String> responsesFor(GroupArtifactVersion gav) {
         return responsesByGav.get(gav);
     }
 
-    /** Whether every repository answered that it does not have the POM of a GAV that failed to resolve. */
+    /** Whether every repository said it does not have the pom of a GAV that failed to resolve. */
     public boolean isNotFoundEverywhere(GroupArtifactVersion gav) {
         return notFoundEverywhere.contains(gav);
     }
@@ -123,20 +113,22 @@ public class RepositoryPomReader {
     }
 
     /**
-     * Resolve a pom to a {@link ModelSource}, walking {@code repositories} in order. The source is byte-backed (the
-     * model builder reads bytes, not a {@link Path}; a repository pom needs no local file), so a warm hit is served with
-     * no file I/O. A known-absent entry short-circuits that repository with no I/O; a miss is resolved through Maven
-     * Resolver and cached (positive bytes + parse-through, or a 4xx negative).
+     * Returns the pom from the first repository that has it. A cached pom or a cached "not found" answer needs no
+     * download.
      */
     public ModelSource resolvePom(String groupId, String artifactId, String version, List<MavenRepository> repositories)
             throws UnresolvableModelException {
+        GroupArtifactVersion gav = new GroupArtifactVersion(groupId, artifactId, version);
+        ResolutionEventListener listener = listener();
+        listener.download(gav);
         Map<MavenRepository, String> responses = new LinkedHashMap<>();
         List<String> attemptedUris = new ArrayList<>();
         boolean notFound = true;
         boolean snapshot = new DefaultArtifact(groupId, artifactId, "", "pom", version).isSnapshot();
         for (MavenRepository repo : repositories) {
-            // Maven Resolver answers not found for a repository whose policy refuses the version, without a request.
-            // That is no negative to cache, because the same URL can serve the version for another declaration.
+            listener.repository(repo, null);
+            // Skip a repository whose policy refuses this version. Don't cache that as not found, because the same
+            // URL may allow the version when another pom declares it.
             if ("false".equalsIgnoreCase(snapshot ? repo.getSnapshots() : repo.getReleases())) {
                 responses.put(repo, snapshot ? "snapshots disabled" : "releases disabled");
                 continue;
@@ -160,10 +152,8 @@ public class RepositoryPomReader {
                 ArtifactResult result = resolveArtifact(repo, groupId, artifactId, version);
                 File pomFile = result.getArtifact().getFile();
                 byte[] bytes = Files.readAllBytes(pomFile.toPath());
-                // A file repository (notably the local ~/.m2) only *serves* a jar-packaged artifact when its jar is
-                // present and non-empty, mirroring MavenPomDownloader's local-repo gate. Otherwise skip it so
-                // attribution falls through to the remote — a partially-populated ~/.m2 never rewrites the repository
-                // attribution.
+                // A file repository like ~/.m2 serves a jar artifact only when its jar is there too. Otherwise a
+                // remote repository gets the credit.
                 if (isFileRepository(repo) && !jarPresentForJarPackaging(repo, groupId, artifactId, version, bytes)) {
                     responses.put(repo, "not found");
                     continue;
@@ -171,41 +161,37 @@ public class RepositoryPomReader {
                 pomCache.putPomBytes(key, bytes);
                 parseThrough(key, repo, bytes);
                 servedBy.put(key, repo);
+                listener.downloadSuccess(key, null);
                 return byteSource(groupId, artifactId, version, bytes);
             } catch (ArtifactResolutionException e) {
                 if (isNotFound(e)) {
-                    pomCache.putPomBytes(key, null); // deterministic 4xx → cache the negative
+                    pomCache.putPomBytes(key, null); // a "not found" answer is cached
                     responses.put(repo, notFoundResponse(url));
                 } else {
                     notFound = false;
-                    responses.put(repo, rootMessage(e)); // transfer error → never cached
+                    responses.put(repo, rootMessage(e)); // a network error is never cached
                 }
             } catch (IOException e) {
                 notFound = false;
                 responses.put(repo, rootMessage(e));
             }
         }
-        GroupArtifactVersion gav = new GroupArtifactVersion(groupId, artifactId, version);
         responsesByGav.put(gav, responses);
         if (notFound) {
             notFoundEverywhere.add(gav);
         }
-        // The definitive pom-download failure: every repository declined. Mirrors MavenPomDownloader's event.
-        notifyDownloadError(gav, attemptedUris);
+        listener.downloadError(gav, attemptedUris, null);
         throw new UnresolvableModelException(
                 "Could not resolve " + groupId + ":" + artifactId + ":" + version + " " + responses,
                 groupId, artifactId, version);
     }
 
-    private void notifyDownloadError(GroupArtifactVersion gav, List<String> attemptedUris) {
-        Object cc = session.getConfigProperties().get(CollectContext.SESSION_KEY);
-        if (cc instanceof CollectContext) {
-            MavenExecutionContextView.view(((CollectContext) cc).getCtx())
-                    .getResolutionListener().downloadError(gav, attemptedUris, null);
-        }
+    private ResolutionEventListener listener() {
+        ResolverSettings settings = ResolverSettings.from(session);
+        return settings == null ? ResolutionEventListener.NOOP : settings.listener();
     }
 
-    // The status the repository answered, such as "HTTP 404", which Maven Resolver's not-found exception leaves out
+    // The status the repository answered, such as "HTTP 404". Maven Resolver's not-found error leaves it out.
     private String notFoundResponse(String url) {
         String response = FailedRequests.of(session).response(url);
         return response == null ? "not found" : response;
@@ -218,10 +204,8 @@ public class RepositoryPomReader {
     }
 
     /**
-     * Resolve a {@code <parent>}/BOM version to a concrete version: a range (e.g. {@code [1.0,2.0)}) via Maven
-     * Resolver's {@code VersionRangeResolver}, a {@code RELEASE}/{@code LATEST} metaversion (case-insensitive, as
-     * rewrite-maven has always accepted them) via the {@code VersionResolver}/metadata path; a plain version is
-     * returned unchanged with no I/O.
+     * Turns a parent or BOM version range, or {@code RELEASE} or {@code LATEST}, into a concrete version. A plain
+     * version is returned as it is.
      */
     public String resolveHighestMatchingVersion(String groupId, String artifactId, String version,
                                                 List<MavenRepository> repositories) throws UnresolvableModelException {
@@ -269,7 +253,7 @@ public class RepositoryPomReader {
         try {
             return pomCache.getPomBytes(key);
         } catch (MavenDownloadingException e) {
-            return null; // a cache read failure is treated as unknown and resolved fresh
+            return null; // a failed cache read counts as a miss
         }
     }
 
@@ -277,8 +261,7 @@ public class RepositoryPomReader {
         return repo.getUri().regionMatches(true, 0, "file:", 0, 5);
     }
 
-    // Mirrors MavenPomDownloader's local/file-repo gate: a jar-packaged artifact (packaging null/jar/bundle) is only
-    // resolvable from a file repo when a non-empty sibling jar exists; a pom/other-packaged artifact needs no jar.
+    // A jar or bundle artifact needs a non-empty jar next to its pom. Other packagings need no jar.
     private static boolean jarPresentForJarPackaging(MavenRepository repo, String groupId, String artifactId,
                                                      String version, byte[] pomBytes) {
         String packaging = RawPom.parse(new ByteArrayInputStream(pomBytes), null).getPackaging();
@@ -310,10 +293,7 @@ public class RepositoryPomReader {
         pomCache.putPom(key, raw.toPom(inputPath, repo).withGav(key));
     }
 
-    // A byte-backed ModelSource: the model builder reads its bytes directly, so a repository pom is served with no
-    // FileInputStream and no scratch file (a repository parent/BOM legitimately has no local pomFile; the reactor path
-    // is already served from a StringModelSource). Eliminates the per-resolution file write and the GC-reclaimable
-    // FileInputStream the model reader opened on the materialized file.
+    // The model builder reads these bytes directly, so no file is written or opened.
     private static ModelSource byteSource(String groupId, String artifactId, String version, byte[] bytes) {
         return new StringModelSource(new String(bytes, StandardCharsets.UTF_8),
                 groupId + ':' + artifactId + ':' + version);
@@ -346,13 +326,13 @@ public class RepositoryPomReader {
                     .addPassword(repo.getPassword())
                     .build());
         } else if (session.getAuthenticationSelector() != null) {
-            // A repository a POM declares carries no credentials of its own; the session's come by its id
+            // A repository declared in a pom has no credentials of its own, so look them up by its id.
             builder.setAuthentication(session.getAuthenticationSelector().getAuthentication(builder.build()));
         }
         return builder.build();
     }
 
-    // CHECKSUM_POLICY_IGNORE mirrors the session (rewrite never validated); ALWAYS because the scratch LRM is empty.
+    // Ignore checksums, as the session does. Always update, because the local repository starts empty.
     private static RepositoryPolicy policy(@Nullable String enabled) {
         return new RepositoryPolicy(!"false".equalsIgnoreCase(enabled),
                 RepositoryPolicy.UPDATE_POLICY_ALWAYS, RepositoryPolicy.CHECKSUM_POLICY_IGNORE);

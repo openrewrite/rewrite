@@ -19,8 +19,7 @@ import lombok.Value;
 import lombok.With;
 
 /**
- * Immutable factory-wide options, set once when the {@link RepositorySystemSessionFactory} is created and shared
- * across every session it serves.
+ * Options set once when the {@link RepositorySystemSessionFactory} is created, and shared by all its sessions.
  */
 @Value
 @With
@@ -29,10 +28,8 @@ public class ResolutionOptions {
     public static final ResolutionOptions DEFAULT = new ResolutionOptions(false);
 
     /**
-     * When {@code true}, Gradle Module Metadata ({@code .module}) platform injection is honored on the parsing path.
-     * Inert: no code path reads it yet; the flag exists so rewrite-gradle's approximation path can opt in later
-     * without an API change. Off by default because Maven ignores {@code .module} metadata, so injecting it on the
-     * Maven path would diverge from Maven.
+     * Whether to apply platforms from Gradle's {@code .module} metadata files. Nothing reads it yet. It is off by
+     * default because Maven ignores these files.
      */
     boolean gradleMetadataInjection;
 }

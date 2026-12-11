@@ -40,9 +40,9 @@ public interface MavenPomCache {
     void putPom(ResolvedGroupArtifactVersion gav, @Nullable Pom pom);
 
     /**
-     * Raw POM bytes keyed exactly like {@link #getPom}. The model builder needs real XML, which the
-     * parsed {@link Pom} is lossy for, so the bytes are the durable cache unit. Tri-state as elsewhere:
-     * {@code null} = unknown, {@link Optional#empty()} = known-absent, present = hit.
+     * Gets the raw bytes of a POM, keyed like {@link #getPom}. The model builder needs the real XML, and a parsed
+     * {@link Pom} does not keep all of it. Returns {@code null} when the cache has no entry and
+     * {@link Optional#empty()} when the POM is known not to exist.
      */
     @SuppressWarnings("OptionalAssignedToNull")
     @Nullable

@@ -24,19 +24,9 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * The stock no-DI supplier ({@code RepositorySystemSupplier}) customized purely through its {@code protected create*()}
- * override points — no container, no reflection. Two deliberate departures from the bare mvn3 supplier:
- * <ul>
- *   <li>{@link #createTransporterFactories()} drops the stock Apache http transport, leaving
- *       {@link HttpSenderTransporterFactory} as the <em>only</em> http/https transport (plus file).</li>
- *   <li>{@link #createRemoteRepositoryFilterSources()} returns nothing: the bare mvn3 supplier enables GroupId and
- *       Prefixes filter sources ({@code DEFAULT_ENABLED=true}) that fetch {@code .meta/prefixes.txt} out of band and
- *       even reach live Central, which is non-hermetic and something Maven 3.9's resolver does not do.</li>
- * </ul>
- * <p>
- * This is the single owner of the transport-monopoly and RRF-off overrides: the collect-side supplier in rewrite-maven
- * subclasses it (adding only its descriptor reader / version resolver / metadata resolver) rather than re-declaring
- * them, so both {@code RepositorySystem}s expose the identical override set by construction.
+ * Maven Resolver's standard {@link RepositorySystemSupplier} with two changes. {@link HttpSenderTransporterFactory} is
+ * the only HTTP transport. Repository filters are off, because they download extra files that Maven 3.9 does not.
+ * {@link CollectRepositorySystemSupplier} extends this class, so it gets the same changes.
  */
 public class HttpSenderRepositorySystemSupplier extends RepositorySystemSupplier {
 
@@ -44,7 +34,7 @@ public class HttpSenderRepositorySystemSupplier extends RepositorySystemSupplier
     protected Map<String, TransporterFactory> createTransporterFactories() {
         Map<String, TransporterFactory> factories = new HashMap<>();
         factories.put(FileTransporterFactory.NAME, new FileTransporterFactory());
-        // Deliberate absence of ApacheTransporterFactory: HttpSenderTransporter is the sole http/https transport.
+        // No Apache transport, so HttpSenderTransporter handles every http and https request.
         factories.put("openrewrite-http", new HttpSenderTransporterFactory());
         return factories;
     }

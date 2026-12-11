@@ -37,19 +37,12 @@ import org.openrewrite.maven.tree.*;
 import java.util.*;
 
 /**
- * Pure translation (no I/O) of {@link MavenExecutionContextView} + its {@link MavenSettings} into the inputs Maven
- * Resolver and the model builder need: the ordered request-repository list, the session-level
- * {@link MirrorSelector}/{@link AuthenticationSelector} for descriptor-discovered repositories, the
- * {@link MavenRepositoryRequests} the transport sends, and {@link EffectiveSettings}.
- * <p>
- * Ordering and the settings-presence seam trap mirror {@code MavenPomDownloader.distinctNormalizedRepositories} /
- * {@code MavenExecutionContextView.getRepositories} exactly. Mirrors are applied on both the request list (a) and the
- * session {@link #mirrorSelector()} (b) through the same {@link MavenRepositoryMirror} semantics, so both paths agree.
- * There is deliberately no {@code ProxySelector}: settings {@code <proxies>} stay the sender's concern.
+ * Turns the execution context and its {@link MavenSettings} into the inputs that Maven Resolver and the model builder
+ * need. It does no I/O. Proxies are left to the HTTP sender.
  */
 public class ResolverSettings {
 
-    /** Session config-property key under which a session's {@link ResolverSettings} is stored. */
+    /** The session config property that holds the session's {@link ResolverSettings}. */
     static final String SESSION_KEY = "openrewrite.resolverSettings";
 
     private final MavenExecutionContextView ctx;
@@ -75,23 +68,25 @@ public class ResolverSettings {
         return settings instanceof ResolverSettings ? (ResolverSettings) settings : null;
     }
 
-    /** Default for the Maven-parsing path (project-poms constructor): absent knob means include. */
+    /** Whether to add the local repository, which is true unless the context turns it off. */
+    /** The listener to tell about downloads and repositories that can't be reached. It gets one event at a time. */
+    public ResolutionEventListener listener() {
+        return repositoryRequests.listener();
+    }
+
     public static boolean addLocalRepository(MavenExecutionContextView ctx) {
         return !Boolean.FALSE.equals(ctx.getAddLocalRepository());
     }
 
-    /** Default for the Maven-parsing path (project-poms constructor): absent knob means include. */
+    /** Whether to add Maven Central, which is true unless the context turns it off. */
     public static boolean addCentralRepository(MavenExecutionContextView ctx) {
         return !Boolean.FALSE.equals(ctx.getAddCentralRepository());
     }
 
     /**
-     * (a) The ordered request-repository list: local &rarr; settings/ctx &rarr; passed pom repos &rarr; central,
-     * id-keyed with later same-id entries overwriting earlier, then each interpolated, mirror-applied, and
-     * credential-attached, then de-duplicated by resulting id (first wins), leaving out any that can never be
-     * requested (see {@link #declaredRepository}). When {@code settings != null} the
-     * settings-presence seam trap applies: {@code ctx.getRepositories} returns only the settings' active repositories
-     * (enriched by same-id ctx repos), so ctx-injected repos without a matching settings id are dropped.
+     * The repositories to request, in order: local, settings or context, the pom's own, then Maven Central. A later
+     * repository replaces an earlier one with the same id. Each gets its mirror and credentials, and a repository that
+     * can never be requested is left out.
      */
     public List<MavenRepository> requestRepositories(List<MavenRepository> pomRepositories,
                                                      boolean addLocalRepository,
@@ -111,15 +106,27 @@ public class ResolverSettings {
             byId.put("central", MavenRepository.MAVEN_CENTRAL);
         }
 
-        List<MavenRepository> result = new ArrayList<>();
-        Set<@Nullable String> seen = new HashSet<>();
+        // A mirror can stand for several repositories. As in Maven, it then allows releases or snapshots if any of them
+        // does.
+        Map<@Nullable String, MavenRepository> result = new LinkedHashMap<>();
         for (MavenRepository repo : byId.values()) {
             MavenRepository normalized = normalize(repo, properties);
-            if (isRequestable(normalized) && seen.add(normalized.getId())) {
-                result.add(normalized);
+            if (isRequestable(normalized)) {
+                result.merge(normalized.getId(), normalized, ResolverSettings::mergePolicies);
             }
         }
-        return result;
+        return new ArrayList<>(result.values());
+    }
+
+    private static MavenRepository mergePolicies(MavenRepository kept, MavenRepository other) {
+        MavenRepository merged = kept;
+        if ("false".equalsIgnoreCase(kept.getReleases()) && !"false".equalsIgnoreCase(other.getReleases())) {
+            merged = merged.withReleases(other.getReleases());
+        }
+        if ("false".equalsIgnoreCase(kept.getSnapshots()) && !"false".equalsIgnoreCase(other.getSnapshots())) {
+            merged = merged.withSnapshots(other.getSnapshots());
+        }
+        return merged;
     }
 
     private MavenRepository normalize(MavenRepository repo, Map<String, String> properties) {
@@ -134,10 +141,8 @@ public class ResolverSettings {
     }
 
     /**
-     * A repository a POM declares, mirrored and with credentials as the request repositories are, or null when it can
-     * never be requested. Like {@code MavenPomDownloader.normalizeRepository}, that is a repository with an unresolved
-     * placeholder, the 0.0.0.0 address Maven's http blocker mirrors to, or a scheme other than http(s) or file, and it
-     * is reported to the resolution listener.
+     * Applies mirrors and credentials to a repository that a pom declares. Returns null when the repository can never
+     * be requested, and reports it to the resolution listener.
      */
     public @Nullable MavenRepository declaredRepository(MavenRepository repository) {
         MavenRepository normalized = MavenRepositoryCredentials.apply(credentials,
@@ -163,10 +168,8 @@ public class ResolverSettings {
     }
 
     /**
-     * (b) The session mirror selector for descriptor-discovered repositories. It delegates to the same
-     * {@link MavenRepositoryMirror} semantics as {@link #requestRepositories}, so a repository the request list would
-     * mirror is mirrored identically here — the two paths agree by construction. Returns {@code null} (aether's
-     * "no mirror" contract) when no mirror matches.
+     * Mirrors the repositories that dependency poms declare, with the same rules as {@link #requestRepositories}. It
+     * returns {@code null} when no mirror matches.
      */
     public MirrorSelector mirrorSelector() {
         return this::applyMirror;
@@ -186,9 +189,8 @@ public class ResolverSettings {
     }
 
     /**
-     * (b) The session authentication selector, populated from settings servers (whose passwords are already decrypted
-     * by {@code MavenSettings.parse} via {@code MavenSecuritySettings}) plus any ctx-injected credentials, keyed by
-     * server/repository id.
+     * Finds credentials by repository id, from the settings servers and the context. Settings passwords are already
+     * decrypted.
      */
     public AuthenticationSelector authenticationSelector() {
         DefaultAuthenticationSelector selector = new DefaultAuthenticationSelector();
@@ -202,16 +204,15 @@ public class ResolverSettings {
     }
 
     /**
-     * (c) The requests the session's transport sends, with each server's timeout, HTTP headers and credentials.
+     * The requests the session sends, with each server's timeout, HTTP headers and credentials.
      */
     public MavenRepositoryRequests repositoryRequests() {
         return repositoryRequests;
     }
 
     /**
-     * (d) The {@link EffectiveSettings} for the model builder's {@code ModelBuildingRequest}: settings profiles as
-     * Maven model profiles (Maven owns their activation), explicitly-active profile ids, and the given user properties
-     * and Maven version.
+     * The settings for the model builder. Settings profiles become Maven model profiles, so Maven decides when they
+     * are active.
      */
     public EffectiveSettings effectiveSettings(Map<String, String> userProperties, @Nullable String mavenVersion) {
         List<Profile> externalProfiles = new ArrayList<>();

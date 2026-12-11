@@ -29,37 +29,32 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * What {@link DependencyGraphCollector} hands {@link DependencyGraphMapper}: the single verbose collect's root
- * {@link DependencyNode} (all scopes, losers retained childless with {@code NODE_DATA_WINNER}, premanaged state readable
- * through {@code DependencyManagerUtils}), the {@code gav → repository} attribution every descriptor read accumulated,
- * the dependency cycles Maven recorded and tolerated ({@code CollectResult.getCycles()}), and the per-node failures the
- * collector surfaces.
- * <p>
- * {@code directFailures} are the failures that fail the resolution, such as a collect Maven itself gave up on, already
- * shaped as {@link MavenDownloadingException} with root-GA attribution for the mapper to aggregate.
- * {@code toleratedFailures} are the dependencies whose POM was missing or invalid, which, as in Maven, stay in the graph
- * without transitive dependencies.
+ * The dependency graph that {@link DependencyGraphCollector} hands to {@link DependencyGraphMapper}. It covers every
+ * scope and keeps conflict losers, each linked to its winner. It also records the repository that served each pom,
+ * the cycles Maven allowed, and the failures it found.
  */
 @Value
 public class CollectedGraph {
 
-    /** The verbose root; {@code null} only when the collect failed so hard aether returned no partial graph. */
+    /** The root of the graph, or {@code null} when a failed collect returned no partial graph. */
     @Nullable DependencyNode root;
 
     Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy;
 
-    /** {@code gav → effective (parent-merged, managed-injected) declared dependencies} for the exclusion-report post-pass. */
+    /** The dependencies each pom declares, including inherited ones, for the exclusion report. */
     Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies;
 
     List<DependencyCycle> cycles;
 
+    /** Failures that fail the resolution, each tied to the direct dependency it came through. */
     List<MavenDownloadingException> directFailures;
 
+    /** Dependencies whose POM was missing or invalid. As in Maven, they stay in the graph without children. */
     List<GroupArtifactVersion> toleratedFailures;
 
     /** The direct dependencies among {@code toleratedFailures} whose own POM no repository had. */
     List<MavenDownloadingException> missingDirectPoms;
 
-    /** Effective-model builds this collect performed (0 on a warm re-collect served entirely from the DataPool). */
+    /** How many poms this collect read. It is 0 when every pom came from the cache. */
     int descriptorReads;
 }

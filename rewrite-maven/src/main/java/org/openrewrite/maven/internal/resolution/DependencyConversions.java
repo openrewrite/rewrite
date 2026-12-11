@@ -31,11 +31,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Maven-model {@code Dependency} → aether {@code Dependency}, a verbatim port of
- * {@code ArtifactDescriptorReaderDelegate.convert} (type→stereotype, {@code systemPath}→{@code local.path} property,
- * exclusions normalized to {@code g:a:*:*}). Shared by {@link PomArtifactDescriptorReader} (transitive descriptors) and
- * {@link DependencyGraphCollector} (the root effective model's seeds), so both read exactly what Maven's collector
- * would.
+ * Converts Maven model dependencies to Maven Resolver dependencies, as Maven's
+ * {@code ArtifactDescriptorReaderDelegate.convert} does. {@link PomArtifactDescriptorReader} uses it for each
+ * dependency's pom, and {@link DependencyGraphCollector} for the project's own pom.
  */
 final class DependencyConversions {
 

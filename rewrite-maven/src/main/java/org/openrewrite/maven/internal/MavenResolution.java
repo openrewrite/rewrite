@@ -45,7 +45,7 @@ public interface MavenResolution {
                              MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingException;
 
     /**
-     * Collects the dependency graph once and projects all four scopes.
+     * Collects the dependency graph once and returns it for all four scopes.
      */
     Map<Scope, List<ResolvedDependency>> dependencyGraph(ResolvedPom pom, Iterable<String> activeProfiles,
                                                          MavenPomDownloader downloader, ExecutionContext ctx)

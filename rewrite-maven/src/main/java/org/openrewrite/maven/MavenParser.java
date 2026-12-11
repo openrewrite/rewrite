@@ -92,7 +92,7 @@ public class MavenParser implements Parser {
 
                     projectPoms.put(xml, pom);
                     projectPomsByPath.put(pomPath, pom);
-                    // Resolution reads this pom from its printed document bytes.
+                    // Resolution reads this pom from the bytes of its printed document.
                     PomXmlRegistry.put(ctx, pom, xml.printAll().getBytes(StandardCharsets.UTF_8));
                 } else {
                     parsed.add(sourceFile);
@@ -116,7 +116,8 @@ public class MavenParser implements Parser {
             try {
                 ResolvedPom resolvedPom = docToPom.getValue()
                         .resolve(effectivelyActiveProfiles, mavenVersion, downloader, ctx);
-                // The resolved model's active profiles add those a <file> activated, so re-resolution keeps them
+                // The resolved pom also lists profiles that a <file> activation turned on.
+                // Store them all so re-resolution keeps them.
                 List<String> modelActiveProfiles = new ArrayList<>();
                 resolvedPom.getActiveProfiles().forEach(modelActiveProfiles::add);
                 MavenResolutionResult model = new MavenResolutionResult(randomId(),
@@ -135,7 +136,7 @@ public class MavenParser implements Parser {
             } catch (MavenDownloadingExceptions e) {
                 Xml.Document doc = docToPom.getKey();
                 if (e.getPartialResult() != null) {
-                    // Keep the complete model with every resolvable scope populated; the failure is surfaced below
+                    // Keep the model with every scope that resolved. The failure is reported below.
                     doc = doc.withMarkers(doc.getMarkers().compute(e.getPartialResult(), (old, n) -> n));
                 }
                 if (e.getExceptions().size() == 1) {
@@ -244,10 +245,9 @@ public class MavenParser implements Parser {
         }
 
         /**
-         * @param mavenVersion The version of Maven that builds the project, such as the one its Maven wrapper names.
-         *                     Maven 3.10 and later give every project default encoding and output timestamp
-         *                     properties, and earlier versions do not. When it is unknown, poms resolve as Maven 3.9
-         *                     resolves them.
+         * @param mavenVersion The Maven version that builds the project, such as the one its Maven wrapper names.
+         *                     Maven 3.10 and later add default encoding and output timestamp properties to every
+         *                     project. When null, poms resolve as they do in Maven 3.9.
          */
         public Builder mavenVersion(@Nullable String mavenVersion) {
             this.mavenVersion = mavenVersion;

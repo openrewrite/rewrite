@@ -26,10 +26,9 @@ import org.openrewrite.maven.internal.MavenRepositoryRequests;
 import org.openrewrite.maven.tree.MavenRepository;
 
 /**
- * Registers {@link HttpSenderTransporter} as the only http(s) transport. The {@link MavenRepositoryRequests} it sends
- * through come from the session's {@link ResolverSettings} on each {@link #newInstance}, so one
- * {@code RepositorySystem} can serve many sessions. Credentials come from the repository's authentication, as Maven's
- * transport reads them.
+ * Creates the {@link HttpSenderTransporter} for each http or https repository. It reads the
+ * {@link MavenRepositoryRequests} from each session's {@link ResolverSettings}, so one repository system can serve
+ * many sessions.
  */
 public class HttpSenderTransporterFactory implements TransporterFactory {
 
@@ -69,7 +68,7 @@ public class HttpSenderTransporterFactory implements TransporterFactory {
 
     @Override
     public float getPriority() {
-        // Beat the stock ApacheTransporterFactory (priority 5.0f) so this is chosen for http/https.
+        // Higher than Maven Resolver's own HTTP transports, so this one is chosen.
         return 100.0f;
     }
 }

@@ -253,8 +253,8 @@ public class RemoveRedundantDependencyVersions extends Recipe {
             }
 
             /**
-             * Unlike {@link MavenVisitor#findPlugin(Xml.Tag)}, interpolates properties in the tag's version
-             * so that a declaration like {@code ${kotlin.version}} matches the effective plugin version.
+             * Finds the plugin that matches the tag. Unlike {@link MavenVisitor#findPlugin(Xml.Tag)}, it fills in
+             * properties in the tag's version, so {@code ${kotlin.version}} matches the plugin's actual version.
              */
             private @Nullable Plugin findPlugin(Xml.Tag tag, List<Plugin> plugins) {
                 ResolvedPom pom = getResolutionResult().getPom();
@@ -396,7 +396,7 @@ public class RemoveRedundantDependencyVersions extends Recipe {
                     return false;
                 }
                 return parent.getPluginManagement().stream()
-                        // an entry the parent declares with inherited=false never reaches this pom
+                        // A parent entry with inherited=false never reaches this pom
                         .filter(plugin -> !"false".equals(parent.getValue(plugin.getInherited())))
                         .filter(plugin -> plugin.getGroupId().equals(p.getGroupId()) && plugin.getArtifactId().equals(p.getArtifactId()))
                         .findFirst()

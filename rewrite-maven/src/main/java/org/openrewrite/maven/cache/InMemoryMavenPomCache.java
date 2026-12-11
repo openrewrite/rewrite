@@ -67,7 +67,8 @@ public class InMemoryMavenPomCache implements MavenPomCache {
                                  Cache<ResolvedGroupArtifactVersion, ResolvedPom> dependencyCache) {
 
         this.pomCache = CaffeineCacheMetrics.monitor(Metrics.globalRegistry, pomCache, "Maven POMs - " + cacheNickname);
-        // Bytes region is created internally to keep the existing constructor signatures host-compatible; sized like the pom region.
+        // Built here so the public constructors keep their signatures.
+        // It holds as many entries as the default pom cache.
         this.pomBytesCache = CaffeineCacheMetrics.monitor(Metrics.globalRegistry,
                 Caffeine.newBuilder().recordStats().maximumSize(100_000).build(), "Maven POM bytes - " + cacheNickname);
         this.mavenMetadataCache = CaffeineCacheMetrics.monitor(Metrics.globalRegistry, mavenMetadataCache, "Maven metadata - " + cacheNickname);

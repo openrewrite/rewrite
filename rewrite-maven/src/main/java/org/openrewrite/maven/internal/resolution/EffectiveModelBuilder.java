@@ -42,18 +42,9 @@ import java.util.Map;
 import java.util.Properties;
 
 /**
- * Real Maven's {@link DefaultModelBuilder} wired to rewrite's seams, producing an effective {@link ModelBuildingResult}
- * from real pom XML. The request is configured with {@code validationLevel=MINIMAL}, {@code processPlugins=false},
- * {@code locationTracking} per grade (on for the provenance-grade root/BOM builds, off for the transitive descriptor
- * path, mirroring Maven's own reader), the {@link ModelBuilderFactory} whose no-op {@code PluginManagementInjector}
- * keeps management out of the effective plugin list, external profiles + user properties from
- * {@link EffectiveSettings}, {@link ReactorWorkspace} as the {@code WorkspaceModelResolver},
- * {@link PomCacheModelResolver} over {@link RepositoryPomReader} as the {@code ModelResolver}, and an epoch-keyed
- * {@link RepositoryCacheModelCache}.
- * <p>
- * Constructed once per resolution run (stable repository system + session + base request repositories); {@code build}
- * is called per project pom. The pom-bytes cache comes from the {@link ExecutionContext} so it outlives the session
- * (the warm path).
+ * Builds a pom's effective model with Maven's {@link DefaultModelBuilder}. Parents and BOMs come through
+ * {@link PomCacheModelResolver}, and other poms in the build come from {@link ReactorWorkspace}. One instance serves a
+ * whole resolution run, and {@link #build} is called once for each pom.
  */
 public class EffectiveModelBuilder {
 
@@ -64,13 +55,10 @@ public class EffectiveModelBuilder {
     private final boolean locationTracking;
 
     /**
-     * @param modelCacheStore backs the per-build model cache. {@code null} gives a fresh store per build — the
-     *                        model-building walk (resolvePom for parents/BOMs) then runs each build so the
-     *                        {@code servedBy} gav→repo attribution the mappers read is complete on its own (the root
-     *                        project build, whose servedBy is not accumulated elsewhere). A shared store lets warm
-     *                        parents/BOMs serve their model from cache across builds — safe where servedBy is
-     *                        accumulated at a higher level (the collector's descriptor reads, see
-     *                        {@link DependencyGraphCollector}).
+     * @param modelCacheStore backs the model cache. With {@code null}, each build gets a fresh store and reads every
+     *                        parent and BOM again, so its {@code servedBy} map is complete. A shared store lets builds
+     *                        reuse cached parents and BOMs. That is safe only when the caller collects
+     *                        {@code servedBy} itself, as {@link DependencyGraphCollector} does.
      */
     public EffectiveModelBuilder(RepositorySystem system, RepositorySystemSession session,
                               List<MavenRepository> requestRepositories, @Nullable RepositoryCache modelCacheStore) {
@@ -78,12 +66,9 @@ public class EffectiveModelBuilder {
     }
 
     /**
-     * @param locationTracking whether the model builder records {@code InputLocation}s. The provenance-grade root and
-     *                         imported-BOM builds need them ({@link EffectivePomMapper} joins managed entries to their
-     *                         declaring pom by line/column). The transitive descriptor path never reads a location — it
-     *                         projects only {@code <dependencies>}/{@code <dependencyManagement>}/{@code <repositories>}
-     *                         into an {@code ArtifactDescriptorResult} — so it builds descriptor-grade (tracking off),
-     *                         mirroring Maven's own {@code DefaultArtifactDescriptorReader.loadPom}.
+     * @param locationTracking whether the model builder records {@code InputLocation}s. {@link EffectivePomMapper}
+     *                         needs them to find where each managed entry was declared. Reading the poms of
+     *                         transitive dependencies never uses them, so that path turns them off, as Maven does.
      */
     public EffectiveModelBuilder(RepositorySystem system, RepositorySystemSession session,
                               List<MavenRepository> requestRepositories, @Nullable RepositoryCache modelCacheStore,
@@ -120,22 +105,16 @@ public class EffectiveModelBuilder {
         request.setSystemProperties(systemProperties(MavenExecutionContextView.view(ctx).getActivationSystemProperties()));
         request.setUserProperties(userProperties(settings.getUserProperties()));
 
-        long t0 = ResolutionProfiler.ENABLED ? System.nanoTime() : 0;
         try {
             ModelBuildingResult result = builder.build(request);
             return ModelBuildingOutcome.success(result, pomReader.servedBy());
         } catch (ModelBuildingException e) {
             return ModelBuildingOutcome.failure(ModelBuildingErrors.map(e, pomReader), pomReader.servedBy());
-        } finally {
-            if (ResolutionProfiler.ENABLED) {
-                ResolutionProfiler.modelBuildNanos.addAndGet(System.nanoTime() - t0);
-                ResolutionProfiler.modelBuilds.incrementAndGet();
-            }
         }
     }
 
     /**
-     * Whether a recipe run is in progress, during which a pom may pass through states Maven would reject between edits.
+     * Whether a recipe run is in progress. Between edits, a pom may be in a state that Maven would reject.
      */
     static boolean isRecipeRunning(ExecutionContext ctx) {
         return ctx.getMessage(ExecutionContext.CURRENT_CYCLE) != null;
@@ -145,19 +124,18 @@ public class EffectiveModelBuilder {
         return requested.getSourcePath() != null ? requested.getSourcePath().toString() : requested.getGav().toString();
     }
 
-    // Maven derives ${project.basedir} and file-based profile activation from the pom's location, under the
-    // parser's root, and rejects a system-scope path that is not absolute. The model source is set, so Maven never
-    // reads this file.
+    // Maven uses the pom's location for ${project.basedir} and for profiles that a file activates. The path is
+    // absolute because Maven rejects a relative system-scope path. Maven never reads this file, since the model
+    // source is set.
     private static File pomFile(Pom requested, ExecutionContext ctx) {
         Path sourcePath = requested.getSourcePath() != null ? requested.getSourcePath() : Paths.get("pom.xml");
         Path projectRoot = PomXmlRegistry.projectRoot(ctx);
         return (projectRoot == null ? sourcePath : projectRoot.resolve(sourcePath)).toAbsolutePath().toFile();
     }
 
-    // Maven's own precedence has POM properties beat system properties, so os/jdk profile activation reads these
-    // without them overriding the model. Defaults to a copy of the live System.getProperties(), as Maven does; a
-    // caller-pinned map (MavenExecutionContextView.setActivationSystemProperties) makes <os>/<jdk> profile
-    // activation reproducible across machines.
+    // System properties drive <os> and <jdk> profile activation, and pom properties still win over them. By default
+    // this copies System.getProperties(), as Maven does. A map pinned with
+    // MavenExecutionContextView.setActivationSystemProperties gives the same activation on every machine.
     private static Properties systemProperties(@Nullable Map<String, String> pinned) {
         Properties properties = new Properties();
         if (pinned == null) {

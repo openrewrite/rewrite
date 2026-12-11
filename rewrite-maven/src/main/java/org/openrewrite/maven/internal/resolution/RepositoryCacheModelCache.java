@@ -20,17 +20,9 @@ import org.eclipse.aether.RepositoryCache;
 import org.eclipse.aether.RepositorySystemSession;
 
 /**
- * The model builder's {@link ModelCache} (flat {@code (g,a,v,tag) → Object} for {@code RAW} models and {@code IMPORT}
- * dependency-management) backed by the shared session {@link RepositoryCache}, so warm entries survive across the
- * sessions one {@link RepositorySystemSessionFactory} serves.
- * <p>
- * Reactor GAVs are deliberately <em>not</em> cached here — {@link ReactorWorkspace} is their authoritative source and
- * its own model cache is dropped on {@link ReactorWorkspace#bumpEpoch()}, so a re-resolution after an in-place
- * {@code UpdateMavenModel} mutation re-reads the printed bytes. Caching them would also be actively wrong:
- * Maven 3.9 {@code readParent}, on a RAW cache hit whose model carries a {@code pomFile} (which a workspace parent must,
- * to be read as a {@code FileModelSource}), cross-checks that file against the child's {@code relativePath} and, for an
- * in-memory root that resolves to none, distrusts the entry and re-resolves against the repositories. Skipping reactor
- * GAVs keeps every reactor parent resolving through the workspace. Non-reactor GAVs cache normally and stay warm.
+ * Caches the models Maven's model builder reads, in a {@link RepositoryCache} that sessions share. Poms in the
+ * reactor are left out, because {@link ReactorWorkspace} serves them and clears its cache when they change. A cached
+ * reactor parent would also fail Maven's {@code relativePath} check and be fetched from a repository instead.
  */
 public class RepositoryCacheModelCache implements ModelCache {
 
@@ -56,11 +48,7 @@ public class RepositoryCacheModelCache implements ModelCache {
         if (reactor.isReactorMember(groupId, artifactId, version)) {
             return null;
         }
-        Object hit = cache.get(session, key(groupId, artifactId, version, tag));
-        if (ResolutionProfiler.ENABLED) {
-            (hit == null ? ResolutionProfiler.modelCacheMisses : ResolutionProfiler.modelCacheHits).incrementAndGet();
-        }
-        return hit;
+        return cache.get(session, key(groupId, artifactId, version, tag));
     }
 
     private static String key(String groupId, String artifactId, String version, String tag) {

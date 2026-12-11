@@ -272,8 +272,8 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                         // The edit-phase visitor re-attempts the download for the changed pom and surfaces
                         // any failure there; nothing needs to be recorded for descendants in that case.
                     } catch (MavenParsingException e) {
-                        // The new parent may no longer manage versions this pom relies on, which fails model
-                        // validation here but is repaired by the visitor's managed-version retention after editing.
+                        // The new parent may not manage versions this pom needs, so the model is invalid here.
+                        // The edit visitor copies those managed versions in after it changes the parent.
                     }
                 }
                 return document;

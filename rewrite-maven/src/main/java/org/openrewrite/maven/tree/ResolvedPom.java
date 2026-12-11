@@ -16,10 +16,6 @@
 package org.openrewrite.maven.tree;
 
 import com.fasterxml.jackson.annotation.*;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.*;
 import lombok.experimental.NonFinal;
 import org.jspecify.annotations.Nullable;
@@ -29,24 +25,13 @@ import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.PropertyPlaceholderHelper;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenDownloadingExceptions;
-import org.openrewrite.maven.MavenExecutionContextView;
-import org.openrewrite.maven.cache.MavenPomCache;
-import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.internal.MavenResolution;
-import org.openrewrite.maven.internal.VersionRequirement;
 import org.openrewrite.maven.tree.ManagedDependency.Defined;
-import org.openrewrite.maven.tree.ManagedDependency.Imported;
-import org.openrewrite.maven.tree.Plugin.Execution;
 
 import java.util.*;
-import java.util.function.Function;
-import java.util.function.UnaryOperator;
 
 import static java.util.Collections.*;
-import static java.util.Objects.requireNonNull;
-import static java.util.stream.Collectors.toMap;
-import static org.openrewrite.internal.StringUtils.matchesGlob;
 
 @JsonIdentityInfo(generator = ObjectIdGenerators.IntSequenceGenerator.class, property = "@ref")
 // make sure `dependencyManagement` is serialized before `dependencyManagementSorted`
@@ -69,12 +54,6 @@ public class ResolvedPom implements Heavyweight {
             "os.name", "os.arch", "os.version", "file.separator", "path.separator", "line.separator",
             "user.name", "user.home", "user.dir", "file.encoding", "native.encoding", "stdout.encoding", "stderr.encoding"));
 
-    // https://maven.apache.org/ref/3.6.3/maven-model-builder/super-pom.html
-    private static final ResolvedPom SUPER_POM = ResolvedPom.builder()
-            .repositories(singletonList(MavenRepository.MAVEN_CENTRAL))
-            .pluginRepositories(singletonList(MavenRepository.MAVEN_CENTRAL))
-            .build();
-
     private static final Comparator<ResolvedManagedDependency> MANAGED_DEPENDENCY_COMPARATOR = Comparator.comparing(ResolvedManagedDependency::getGroupId)
             .thenComparing(ResolvedManagedDependency::getArtifactId)
             .thenComparing(ResolvedManagedDependency::getClassifier, Comparator.nullsFirst(String::compareTo))
@@ -88,8 +67,8 @@ public class ResolvedPom implements Heavyweight {
     Iterable<String> activeProfiles = emptyList();
 
     /**
-     * The version of Maven that builds the project, which chooses the super POM. Null when unknown, which resolves as
-     * Maven 3.9 does.
+     * The Maven version that builds the project. It picks the super POM. When null, the pom resolves as it does in
+     * Maven 3.9.
      */
     @With
     @Nullable

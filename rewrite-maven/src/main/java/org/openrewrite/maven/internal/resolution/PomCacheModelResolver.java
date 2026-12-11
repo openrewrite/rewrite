@@ -31,15 +31,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The model builder's {@link ModelResolver} over {@link RepositoryPomReader}: it turns a parent/BOM GAV into a
- * {@link ModelSource} of real pom XML. It accumulates descriptor-declared {@code <repositories>} the way Maven's
- * {@code DefaultModelResolver} does — recessively (an existing id is not overwritten unless {@code replace}), so the
- * root/parent poms' own repositories become resolvable for their descendants. Parent and BOM-import versions honor
- * ranges via {@link RepositoryPomReader#resolveHighestMatchingVersion}.
- * <p>
- * Per Maven's contract {@link #newCopy()} returns an independent resolver seeded with the current repository set, so a
- * recursive BOM build starts from the aggregated repositories without polluting the caller's list. The shared
- * {@link RepositoryPomReader} keeps one pom-bytes cache and one {@code gav → repository} map across the whole build.
+ * Finds the pom XML for a parent or BOM when Maven's model builder asks. A pom in the reactor comes from
+ * {@link ReactorWorkspace}, and any other from {@link RepositoryPomReader}. Repositories that poms declare are added
+ * as Maven adds them, so a parent's repositories also serve its children. A version range picks the highest match.
  */
 public class PomCacheModelResolver implements ModelResolver {
 
@@ -56,13 +50,12 @@ public class PomCacheModelResolver implements ModelResolver {
     @Override
     public ModelSource resolveModel(String groupId, String artifactId, String version)
             throws UnresolvableModelException {
-        // Workspace-first, mirroring parent resolution: an imported BOM (or its transitive imports) that lives in the
-        // reactor is served from its printed XML instead of the repository. Maven consults the workspace for imports
-        // only via resolveEffectiveModel (which we defer), so intercept here and let the model builder build it.
+        // A BOM in the reactor is read from its current XML. Maven asks the workspace for imports only through
+        // resolveEffectiveModel, which returns null, so check the reactor here first.
         byte[] reactorXml = reactor.reactorPomXml(groupId, artifactId, version);
         if (reactorXml != null) {
             byte[] xml = DefaultMavenResolution.ensureModelVersion(reactorXml);
-            // Record it as served so the mappers attribute the imported BOM's gav→repo and thread its managed entries.
+            // Record the BOM as served, so the mappers can find it and its managed dependencies.
             pomReader.recordReactorServed(groupId, artifactId, version, xml);
             return new StringModelSource(new String(xml, StandardCharsets.UTF_8), groupId + ":" + artifactId + ":" + version);
         }
@@ -92,7 +85,7 @@ public class PomCacheModelResolver implements ModelResolver {
 
     @Override
     public void addRepository(Repository repository, boolean replace) {
-        // Mirrored and with credentials, as in Maven's DefaultModelResolver, unless it can never be requested
+        // Apply mirrors and credentials as Maven does, and skip a repository that can never be used.
         MavenRepository added = toMavenRepository(repository);
         ResolverSettings settings = ResolverSettings.from(pomReader.session());
         if (settings != null) {
@@ -106,7 +99,7 @@ public class PomCacheModelResolver implements ModelResolver {
                 if (replace) {
                     repositories.set(i, added);
                 }
-                return; // recessive: an already-known id is not re-added
+                return; // an id already known is never added twice
             }
         }
         repositories.add(added);

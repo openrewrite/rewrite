@@ -26,6 +26,7 @@ import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenSettings;
 import org.openrewrite.maven.internal.MavenPomDownloader.HttpSenderResponseException;
 import org.openrewrite.maven.tree.MavenRepository;
+import org.openrewrite.maven.tree.ResolutionEventListener;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -40,10 +41,9 @@ import java.util.concurrent.TimeoutException;
 import static java.util.Collections.emptyList;
 
 /**
- * Sends requests to Maven repositories: anonymously first and with the repository's credentials and server headers
- * once it answers with a 4xx, as Maven's transport does, or does not answer at all, retrying timeouts. Endpoints that
- * asked for credentials, answered 429 or could not be connected to are remembered on the execution context for the
- * rest of the run.
+ * Sends requests to Maven repositories. A request goes out without credentials first, and again with them when the
+ * repository answers with a 4xx or not at all. Timeouts are retried. Hosts that asked for credentials, answered 429 or
+ * could not be reached are remembered on the execution context.
  */
 public class MavenRepositoryRequests {
     private static final RetryPolicy<Object> RETRY_POLICY = RetryPolicy.builder()
@@ -55,16 +55,16 @@ public class MavenRepositoryRequests {
             .build();
 
     /**
-     * Repository reachability probes retry a timeout once rather than five times. Each probe of a host that accepts
-     * connections but never answers would otherwise wait out six timeouts before normalization moved on.
+     * A reachability check retries a timeout only once. Otherwise a host that accepts connections but never answers
+     * would hold each check for six timeouts.
      */
     private static final RetryPolicy<Object> PROBE_RETRY_POLICY = RetryPolicy.builder(RETRY_POLICY.getConfig())
             .withMaxRetries(1)
             .build();
 
     /**
-     * The anonymous request to a repository with credentials retries a timeout once, as the credentialed request that
-     * follows when the host does not answer gets the full retry budget.
+     * When a repository has credentials, the first request without them retries a timeout only once. The request with
+     * credentials that follows gets the full number of retries.
      */
     private static final RetryPolicy<Object> ANONYMOUS_RETRY_POLICY = RetryPolicy.builder(RETRY_POLICY.getConfig())
             .withMaxRetries(1)
@@ -77,7 +77,7 @@ public class MavenRepositoryRequests {
     private final @Nullable MavenSettings settings;
 
     /**
-     * @param settings The settings whose servers give each repository's timeout and HTTP headers, by repository id.
+     * @param settings The settings whose servers set each repository's timeout and HTTP headers.
      */
     public MavenRepositoryRequests(HttpSender httpSender, ExecutionContext ctx, @Nullable MavenSettings settings) {
         this.httpSender = httpSender;
@@ -86,21 +86,20 @@ public class MavenRepositoryRequests {
     }
 
     /**
-     * Sends a request anonymously, unless its endpoint already asked for credentials in this run, and again with
-     * credentials when the anonymous request is answered with a 4xx, like Maven's {@code DeferredCredentialsProvider},
-     * or gets no response, as a private repository may drop anonymous connections rather than answer 401.
+     * Sends a request without credentials first, unless its host already asked for them. If that gets a 4xx or no
+     * answer, the request is sent again with credentials.
      *
      * @return The response body.
-     * @throws HttpSenderResponseException When the repository answers with an error status, or its endpoint answered
+     * @throws HttpSenderResponseException When the repository answers with an error status, or its host answered
      *                                     429 too recently to be asked again.
      * @throws IOException                 When the repository could not be reached, now or earlier in this run.
      */
     public byte[] send(MavenRepository repository, HttpSender.Method method, String url)
             throws HttpSenderResponseException, IOException {
-        String endpoint = endpoint(URI.create(url));
-        if (endpoint != null && ctx.getUnreachableEndpoints().contains(endpoint)) {
-            throw new IOException("Host " + endpoint + " could not be connected to earlier in this run");
+        if (isUnreachable(url)) {
+            throw new IOException("Host " + endpoint(URI.create(url)) + " could not be connected to earlier in this run");
         }
+        String endpoint = endpoint(URI.create(url));
         if (isThrottled(url)) {
             throw new HttpSenderResponseException(null, 429, "");
         }
@@ -132,17 +131,15 @@ public class MavenRepositoryRequests {
     }
 
     /**
-     * Whether an authenticated request to this repository would differ from an anonymous one at all, and so
-     * whether retrying with authentication after a 4xx is worth a round-trip. A {@code <server>} may carry
-     * only {@code <httpHeaders>} (a bearer token or PAT) with no username or password, which authenticates
-     * just as much as basic credentials do.
+     * Whether a request with credentials would differ from one without. A {@code <server>} with only
+     * {@code <httpHeaders>}, such as a bearer token, counts as credentials too.
      */
     public boolean hasAuthentication(MavenRepository repository) {
         return hasCredentials(repository) || !httpHeaders(repository).isEmpty();
     }
 
     /**
-     * Whether the endpoint of {@code url} answered HTTP 429 recently enough that it is still cooling down.
+     * Whether the host of {@code url} answered HTTP 429 and is still cooling down.
      */
     public boolean isThrottled(String url) {
         Map<String, Instant> throttled = ctx.getThrottledEndpoints();
@@ -162,7 +159,22 @@ public class MavenRepositoryRequests {
     }
 
     /**
-     * Remembers that the endpoint of {@code url} could not be connected to, so later requests to it fail at once.
+     * Whether the host of {@code url} could not be reached earlier in this run.
+     */
+    public boolean isUnreachable(String url) {
+        String endpoint = endpoint(URI.create(url));
+        return endpoint != null && ctx.getUnreachableEndpoints().contains(endpoint);
+    }
+
+    /**
+     * The listener to tell about downloads and repositories that can't be reached. It gets one event at a time.
+     */
+    public ResolutionEventListener listener() {
+        return new SynchronizedResolutionEventListener(ctx.getResolutionListener());
+    }
+
+    /**
+     * Remembers that the host of {@code url} could not be reached, so later requests to it fail at once.
      */
     public void markUnreachable(String url) {
         String endpoint = endpoint(URI.create(url));
@@ -172,7 +184,7 @@ public class MavenRepositoryRequests {
     }
 
     /**
-     * The {@code host:port} key of the endpoint sets on {@link MavenExecutionContextView}.
+     * The {@code host:port} key that {@link MavenExecutionContextView} uses to remember hosts.
      */
     public static @Nullable String endpoint(URI uri) {
         String host = uri.getHost();
@@ -180,16 +192,16 @@ public class MavenRepositoryRequests {
     }
 
     /**
-     * @param anonymousException The anonymous request's error response, or null when it got no response.
+     * @param anonymousException The error answer to the request without credentials, or null if it got no answer.
      */
     private byte[] retryWithAuthentication(MavenRepository repository, HttpSender.Method method, String url,
                                            @Nullable HttpSenderResponseException anonymousException)
             throws HttpSenderResponseException, IOException {
-        // A host that does not answer anonymous requests at all asks for credentials as plainly as a 401
+        // Some private repositories drop requests without credentials, so no answer counts the same as a 401.
         boolean challenged = anonymousException == null || anonymousException.isAuthenticationChallenge();
         try {
             byte[] responseBody = send(request(repository, method, url, true), RETRY_POLICY);
-            // Served with credentials what it refused anonymously
+            // It refused the request without credentials but served it with them.
             rememberAuthenticationRequired(url);
             return responseBody;
         } catch (HttpSenderResponseException retryException) {
@@ -204,15 +216,10 @@ public class MavenRepositoryRequests {
     }
 
     /**
-     * Call only once the endpoint has shown that it needs credentials, so they are sent first for the rest of the
-     * run: a 401, or no answer at all to an anonymous request, answered with credentials the endpoint did not refuse
-     * — the same two halves Apache HttpClient's {@code AuthCache} arms on, the layer Maven Resolver's auth cache is
-     * built on — or a request refused anonymously and served with credentials. Otherwise the endpoint never asked for
-     * credentials, and recording it would attach them to every later request to a server that serves anonymously.
-     * After a 401 the credentialed request need only avoid a fresh challenge and not succeed: resolution asks every
-     * repository in the list for every artifact, so most credentialed requests to any one repository answer 404, and
-     * arming on a 200 alone would leave this set empty for as long as a repository serves nothing but misses — every
-     * one of which then pays another anonymous round-trip.
+     * Remembers that a host needs credentials, so later requests send them first. Call it when the host ignored a
+     * request without credentials and then answered one with them, or refused it and then served it with credentials.
+     * After a 401, any answer with credentials counts unless it is a refusal. A 404 counts too, because most
+     * requests ask a repository for files it does not have.
      */
     private void rememberAuthenticationRequired(String url) {
         String endpoint = endpoint(URI.create(url));
@@ -256,8 +263,8 @@ public class MavenRepositoryRequests {
     }
 
     /**
-     * A request with the repository's timeouts and, when {@code authenticated}, its server's HTTP headers and its
-     * credentials.
+     * Builds a request with the repository's timeouts. When {@code authenticated}, it also adds the server's HTTP
+     * headers and credentials.
      */
     private HttpSender.Request request(MavenRepository repository, HttpSender.Method method, String url,
                                        boolean authenticated) {

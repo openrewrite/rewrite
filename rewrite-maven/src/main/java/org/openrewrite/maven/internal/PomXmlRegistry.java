@@ -29,16 +29,10 @@ import java.util.function.Function;
 import static java.util.Collections.emptyMap;
 
 /**
- * Per-context registry of the printed pom XML bytes that Maven resolution reads. {@code MavenParser} populates it with
- * each project pom's printed document bytes at parse time; {@code UpdateMavenModel} refreshes it with a mutated
- * document's bytes and bumps the reactor epoch on re-resolution. All state lives on the {@link ExecutionContext} as
- * internal messages, with no public API. Synthetic {@code Pom.builder()} graphs have no entry here and route
- * through {@link PomToModelConverter} at the facade.
- * <p>
- * Each entry remembers the {@link Pom} its bytes were printed from, so {@link #get(ExecutionContext, Pom)} serves them
- * only while the {@code requested} pom still matches. A recipe that mutates the requested pom and re-resolves without
- * refreshing this registry (e.g. {@code ChangeParentPom}'s scanner, which re-resolves a {@code withParent} pom directly)
- * therefore does not get stale bytes; the facade falls back to {@link PomToModelConverter} on the mutated pom.
+ * Holds the printed XML of each project pom for Maven resolution, on the {@link ExecutionContext}. {@code MavenParser}
+ * fills it, and {@code UpdateMavenModel} refreshes it after a recipe changes a pom. An entry is served only while the
+ * requested {@link Pom} still equals the pom it was printed from. Otherwise resolution prints the pom again with
+ * {@code PomToModelConverter}.
  */
 public final class PomXmlRegistry {
 
@@ -73,7 +67,7 @@ public final class PomXmlRegistry {
         return "gav:" + gav.getGroupId() + ":" + gav.getArtifactId() + ":" + gav.getVersion();
     }
 
-    /** Record a project pom's printed XML, keyed by both its source path and its GAV so either lookup finds it. */
+    /** Stores a project pom's printed XML under both its source path and its GAV. */
     public static void put(ExecutionContext ctx, Pom source, byte[] xml) {
         Map<String, Entry> entries = entries(ctx);
         Entry entry = new Entry(xml, source);
@@ -86,8 +80,8 @@ public final class PomXmlRegistry {
     }
 
     /**
-     * The printed XML for {@code requested}, or {@code null} if no entry matches it. An entry matches only when the pom
-     * its bytes were printed from still equals {@code requested}, so a mutated re-resolution never reads stale bytes.
+     * The printed XML for {@code requested}, or {@code null} if none matches. An entry matches only while its pom still
+     * equals {@code requested}, so a changed pom never gets old XML.
      */
     public static byte @Nullable [] get(ExecutionContext ctx, Pom requested) {
         Map<String, Entry> entries = entries(ctx);
@@ -98,7 +92,7 @@ public final class PomXmlRegistry {
         return entry != null && entry.source.equals(requested) ? entry.xml : null;
     }
 
-    /** The {@code Function<Path, byte[]>} a {@link ReactorWorkspace} reads printed bytes through. */
+    /** Looks up printed XML by source path, for {@code ReactorWorkspace}. */
     public static Function<Path, byte @Nullable []> pathSource(ExecutionContext ctx) {
         Map<String, Entry> entries = entries(ctx);
         return path -> {
@@ -118,12 +112,12 @@ public final class PomXmlRegistry {
         return epochCounter(ctx).get();
     }
 
-    /** Called on marker replacement (re-resolution): fresh workspaces seed their epoch from here. */
+    /** Called on each re-resolution, so models cached before it are no longer used. */
     public static int bumpEpoch(ExecutionContext ctx) {
         return epochCounter(ctx).incrementAndGet();
     }
 
-    /** The parser/host {@code -D}-style properties overlaid onto the effective model (see {@code EffectivePomMapper}). */
+    /** Sets the {@code -D} properties that are added on top of each effective model. */
     public static void setInjectedProperties(ExecutionContext ctx, Map<String, String> injectedProperties) {
         ctx.putMessage(INJECTED_PROPERTIES_KEY, injectedProperties);
     }
@@ -133,7 +127,7 @@ public final class PomXmlRegistry {
         return injected == null ? emptyMap() : injected;
     }
 
-    /** The directory the parsed POMs' source paths are relative to, where their {@code ${project.basedir}} lies. */
+    /** Sets the directory that pom source paths are relative to, which decides each {@code ${project.basedir}}. */
     public static void setProjectRoot(ExecutionContext ctx, @Nullable Path projectRoot) {
         if (projectRoot == null) {
             ctx.pollMessage(PROJECT_ROOT_KEY);

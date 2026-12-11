@@ -58,29 +58,20 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Dependency collection: one verbose {@code collectDependencies} over the whole root effective model (every scope's
- * direct dependencies seeded together, per-scope trees projected downstream). The {@code RepositorySystem} is
- * {@link CollectRepositorySystemSupplier}'s (its descriptor reader builds effective models with
- * {@link EffectiveModelBuilder}, its version resolver honors pinned snapshots), and the session template mirrors
- * {@code RepositorySystemSessionFactory}'s Maven-3.9 knobs plus the verbose {@code ConflictResolver}/{@code DependencyManager} config the
- * mapper needs (winner/loser links, premanaged state).
- * <p>
- * The output {@link CollectedGraph} carries the verbose root, the {@code gav → repository} attribution, the
- * dependency cycles Maven recorded and tolerated, and the failures split as Maven's tolerance profile dictates: a direct
- * dependency whose descriptor was tolerated but that rewrite must fail on becomes a {@link MavenDownloadingException};
- * transitive descriptor failures are surfaced for warn events but never fail the collect.
+ * Collects a project's dependency graph with Maven Resolver, covering the direct dependencies of every scope at once.
+ * Poms are read by {@link PomArtifactDescriptorReader}, which builds effective models with
+ * {@link EffectiveModelBuilder}. A failure Maven would stop on is returned as a {@link MavenDownloadingException}.
+ * {@link DependencyGraphMapper} then builds each scope's tree from the {@link CollectedGraph}.
  */
 public class DependencyGraphCollector implements Closeable {
 
     private final RepositorySystem system = new CollectRepositorySystemSupplier().get();
 
-    // Shared across every session so the DataPool descriptor pool survives a warm re-collect — the second
-    // collect reads its descriptors from the pool and rebuilds no models.
+    // Shared by every session, so a later collect reuses the descriptors an earlier one read and rebuilds no models.
     private final RepositoryCache repositoryCache = new DefaultRepositoryCache();
 
-    // Attribution accumulated across every collect on this collector: because a warm read skips PomArtifactDescriptorReader,
-    // the gav → repository / effective-dependency attribution a descriptor produced on its first (cold) read must
-    // outlive that collect so the reactor's later modules — which reach the same coordinate warm — stay attributed.
+    // Kept across collects, because a descriptor reused from the cache skips PomArtifactDescriptorReader. Later modules
+    // that reach the same dependency still know its repository and declared dependencies.
     private final Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy = new ConcurrentHashMap<>();
     private final Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies = new ConcurrentHashMap<>();
 
@@ -93,7 +84,7 @@ public class DependencyGraphCollector implements Closeable {
     }
 
     /**
-     * @param directOnly Whether to read only the direct dependencies' descriptors, without their transitive dependencies.
+     * @param directOnly Whether to read only the direct dependencies' poms, not their children.
      */
     public CollectedGraph collect(Model rootEffectiveModel, Pom requested,
                                         List<MavenRepository> requestRepositories, EffectiveSettings settings,
@@ -115,8 +106,8 @@ public class DependencyGraphCollector implements Closeable {
                 root = result.getRoot();
                 return outcome(root, cc, result.getCycles(), hardFailures);
             } catch (DependencyCollectionException e) {
-                // Maven failed the whole collect (an untolerated failure — e.g. an unresolvable parent/BOM of a
-                // dependency). Surface it against the partial graph aether still returns.
+                // Maven failed the whole collect, for example on a dependency's missing parent or BOM. Report the
+                // failure with the partial graph.
                 CollectResult partial = e.getResult();
                 root = partial == null ? null : partial.getRoot();
                 hardFailures.add(toDownloadingException(e, requested));
@@ -139,17 +130,14 @@ public class DependencyGraphCollector implements Closeable {
         cc.getDescriptorFailures().forEach((gav, failure) -> {
             NodeInfo info = nodes.get(gav);
             int depth = info == null ? -1 : info.depth;
-            // Like Maven, a dependency whose POM every repository reports not found, or whose POM is invalid, stays in
-            // the graph without transitive dependencies; RepositoryPomReader has reported each such POM to the resolution
-            // listener. A POM that could not be fetched for another reason, such as a server error or a refused
-            // credential, fails the build as in Maven: for a direct dependency, or for a transitive one that is a
-            // resolved-graph member rather than a pom-typed entry, an optional dependency or a conflict loser.
+            // As in Maven, a dependency whose POM is not found or is invalid stays in the graph without children.
+            // Other download errors fail the build for a direct dependency, or for a required transitive jar that won
+            // its conflict.
             boolean notFound = failure.isMissing() && failure.isNotFound();
             boolean failsBuild = failure.isMissing() && !notFound && (depth == 1 ||
                     (depth >= 2 && info != null && info.jarLike && !info.optional && info.winner));
-            // Attribute the failure to its direct (depth-1) ancestor so the mapper fails only the scopes that ancestor
-            // participates in; a direct failure is its own root. The message embeds the GAV as MavenPomDownloader's
-            // does ("Unable to download POM: <gav>."), so coordinate-grepping consumers keep working.
+            // Tie the failure to its direct dependency, so the mapper fails only the scopes that dependency is in. The
+            // message includes the GAV, because callers search messages for it.
             GroupArtifactVersion root0 = info != null && info.directAncestor != null ? info.directAncestor : gav;
             MavenDownloadingException ex = new MavenDownloadingException(
                     "Unable to download POM: " + gav + ".", null, gav).setRoot(root0);
@@ -177,8 +165,8 @@ public class DependencyGraphCollector implements Closeable {
         List<Dependency> direct = new ArrayList<>();
         for (Dependency dependency : DependencyConversions.toAether(model.getDependencies(),
                 session.getArtifactTypeRegistry())) {
-            // A direct dependency with no version cannot be collected. Parsing rejects such a pom, but a recipe run
-            // tolerates it between edits, so it fails that dependency the way a download failure would.
+            // A direct dependency with no version cannot be collected. A recipe can leave a pom like that between
+            // edits, so fail just that dependency.
             Artifact artifact = dependency.getArtifact();
             String version = artifact.getVersion();
             if (version == null || version.isEmpty()) {
@@ -188,17 +176,15 @@ public class DependencyGraphCollector implements Closeable {
                         " is missing.", null, gav).setRoot(gav));
                 continue;
             }
-            // A RELEASE/LATEST metaversion is resolved through merged metadata before collection, as MavenPomDownloader
-            // does. Maven's effective model keeps the metaversion literal (concrete selection is deferred),
-            // so the descriptor read would request e.g. guava-latest.pom → 404; resolve it here so the seeded node
-            // carries the concrete version aether can descend into.
+            // The effective model keeps RELEASE and LATEST as written, and no pom exists for them. Resolve them to a
+            // real version from repository metadata first.
             if (isMetaVersion(version)) {
                 try {
                     String concrete = pomReader.resolveHighestMatchingVersion(
                             artifact.getGroupId(), artifact.getArtifactId(), version, requestRepositories);
                     dependency = dependency.setArtifact(artifact.setVersion(concrete));
                 } catch (UnresolvableModelException e) {
-                    // Leave the metaversion literal; aether then fails it exactly as before (no regression).
+                    // Leave it as written, and let the collect report the failure.
                 }
             }
             direct.add(dependency);
@@ -221,14 +207,13 @@ public class DependencyGraphCollector implements Closeable {
         return new DefaultArtifact(model.getGroupId(), model.getArtifactId(), "", extension, model.getVersion());
     }
 
-    // Mirrors RepositorySystemSessionFactory.newSession (its Maven-3.9 session-factory template) and adds the verbose collect config and
-    // the per-run CollectContext. A separate system+session from RepositorySystemSessionFactory's because the collector needs the
-    // PomArtifactDescriptorReader wired into the RepositorySystem.
+    // Uses the settings of RepositorySystemSessionFactory.newSession, plus the verbose collect settings and this run's
+    // CollectContext. The collector needs its own system, because PomArtifactDescriptorReader is wired into it.
     private CloseableSession newSession(Path localRepositoryScratch, ResolverSettings settings, CollectContext cc,
                                         boolean directOnly) {
         RepositorySystemSession.SessionBuilder builder = new SessionBuilderSupplier(system).get();
         if (directOnly) {
-            // Direct dependencies' descriptors are still read, for their repository and type, but not descended into
+            // Still read the direct dependencies' poms for their repository and type, but not their children
             builder.setDependencyTraverser(new StaticDependencyTraverser(false));
         }
         return builder
@@ -240,24 +225,23 @@ public class DependencyGraphCollector implements Closeable {
                 .setResolutionErrorPolicy(new SimpleResolutionErrorPolicy(0, ResolutionErrorPolicy.CACHE_NOT_FOUND))
                 .setIgnoreArtifactDescriptorRepositories(false)
                 .setArtifactDescriptorPolicy(new SimpleArtifactDescriptorPolicy(true, true))
-                // In-JVM named locks over the private scratch LRM (mirrors RepositorySystemSessionFactory.newSession): the default
-                // file-lock factory holds an open FileChannel per artifact .lock, which the verbose multi-threaded
-                // collect on a BOM-heavy reactor accumulates to the OS file-descriptor cap.
+                // Use in-memory locks, since the local repository is private to this run. File locks keep a file
+                // open per artifact, and a large collect can run out of file handles.
                 .setConfigProperty("aether.syncContext.named.factory", "rwlock-local")
-                // Repositories that POMs declare are mirrored and authenticated as the request repositories are
+                // Mirror and authenticate repositories declared in POMs the same way as the request repositories
                 .setMirrorSelector(settings.mirrorSelector())
                 .setAuthenticationSelector(settings.authenticationSelector())
                 .setConfigProperty(ResolverSettings.SESSION_KEY, settings)
-                // Verbose STANDARD keeps losers with a NODE_DATA_WINNER link; verbose DependencyManager
-                // records premanaged version/scope/optional/exclusions the mapper reads.
+                // Keep conflict losers with a link to their winner. Record each dependency's values from before
+                // dependency management, which the mapper reads.
                 .setConfigProperty(ConflictResolver.CONFIG_PROP_VERBOSE, ConflictResolver.Verbosity.STANDARD)
                 .setConfigProperty(DependencyManagerUtils.CONFIG_PROP_VERBOSE, Boolean.TRUE)
                 .setConfigProperty(CollectContext.SESSION_KEY, cc)
                 .build();
     }
 
-    // Walks the collected graph recording, per gav, its shallowest depth, its declared type/optional, and the direct
-    // (depth-1) dependency it descends from — the inputs the tolerate-vs-fail split and per-scope failure attribution need.
+    // Records the depth, direct ancestor and flags of each GAV in the graph. They decide whether a POM failure fails
+    // the build, and in which scopes.
     private static void walk(DependencyNode node, int depth, @Nullable GroupArtifactVersion directAncestor,
                              Map<GroupArtifactVersion, NodeInfo> nodes, Set<DependencyNode> visited) {
         if (!visited.add(node)) {
@@ -273,7 +257,7 @@ public class DependencyGraphCollector implements Closeable {
             boolean optional = node.getDependency() != null && node.getDependency().isOptional();
             boolean winner = node.getData().get(ConflictResolver.NODE_DATA_WINNER) == null;
             NodeInfo info = new NodeInfo(depth, directAncestor, jarLike, optional, winner);
-            // Keep the shallowest depth; OR the winner flag so a coordinate that wins anywhere is failable.
+            // Keep the shallowest depth. A coordinate that wins anywhere counts as a winner.
             nodes.merge(gav, info, (existing, added) -> new NodeInfo(
                     Math.min(existing.depth, added.depth),
                     existing.depth <= added.depth ? existing.directAncestor : added.directAncestor,

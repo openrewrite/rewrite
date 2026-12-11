@@ -27,11 +27,9 @@ import java.util.Iterator;
 import java.util.Map;
 
 /**
- * Bidirectional bridge between a Maven {@code <configuration>} {@link Xpp3Dom} (what the model builder hands back
- * from {@code Plugin#getConfiguration()}) and the Jackson {@link JsonNode} shape {@code MavenXmlMapper} produces for
- * {@link org.openrewrite.maven.tree.Plugin#getConfiguration()}: an {@link ObjectNode} keyed by child element name, leaf
- * text as a trimmed {@link TextNode}, repeated siblings as an {@link ArrayNode}, attributes as plain sibling fields
- * (namespace-unaware, so {@code combine.children}/{@code combine.self} surface as fields).
+ * Converts a plugin's {@code <configuration>} between Maven's {@link Xpp3Dom} and the {@link JsonNode} that
+ * {@link org.openrewrite.maven.tree.Plugin#getConfiguration()} holds. The JSON matches what Jackson reads from the
+ * XML. Each child element becomes a field, repeated elements become an array, and attributes become plain fields.
  */
 final class PluginConfigurations {
 
@@ -40,7 +38,7 @@ final class PluginConfigurations {
     private PluginConfigurations() {
     }
 
-    /** The {@code configuration} element itself maps to the ObjectNode of its children, matching Jackson's element deserialization. */
+    /** Converts a {@code <configuration>} element to an object of its children, or null when it is empty. */
     static @Nullable JsonNode toJson(@Nullable Object configuration) {
         if (!(configuration instanceof Xpp3Dom)) {
             return null;
@@ -83,7 +81,7 @@ final class PluginConfigurations {
         return object;
     }
 
-    /** Reverse: a {@code Plugin#getConfiguration()} JsonNode back into an {@code <configuration>} {@link Xpp3Dom}. */
+    /** Converts a configuration {@link JsonNode} back to a {@code <configuration>} element. */
     static @Nullable Xpp3Dom toDom(@Nullable JsonNode configuration) {
         if (configuration == null || !configuration.isObject()) {
             return null;

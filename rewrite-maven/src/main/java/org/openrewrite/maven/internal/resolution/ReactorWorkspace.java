@@ -24,7 +24,6 @@ import org.apache.maven.model.resolution.WorkspaceModelResolver;
 import org.apache.maven.repository.internal.MavenWorkspaceReader;
 import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.repository.WorkspaceRepository;
-import org.openrewrite.maven.internal.PomXmlRegistry;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.Parent;
 import org.openrewrite.maven.tree.Pom;
@@ -43,20 +42,9 @@ import java.util.*;
 import java.util.function.Function;
 
 /**
- * Serves the reactor (other poms in the same build) to Maven's model builder and descriptor reader, so an in-project
- * parent/BOM/module is read from its printed XML instead of the repository. Implements the resolver's
- * {@link org.eclipse.aether.repository.WorkspaceReader} +
- * {@link MavenWorkspaceReader} (artifact/model lookup) and the model-builder's {@link WorkspaceModelResolver}
- * (raw-model lookup for parents).
- * <p>
- * Matching ports {@code MavenPomDownloader}'s project-pom short-circuit exactly: tier 1 exact resolved GAV, tier 2 raw
- * {@code g:a} with raw-version equality, tier 3 the property-merged version (the {@code ${revision}}
- * raw-GAV-before-interpolation behavior). {@code <relativePath>} resolution is deliberately absent — Maven owns it now,
- * so a {@code .m2}-relative parent is never mistaken for a reactor member (only in-reactor poms are ever matched).
- * <p>
- * A monotonic {@link #epoch()} keys workspace identity ({@link #getRepository()}); {@link #bumpEpoch()} is called on
- * {@code UpdateMavenModel} marker replacement so GAV-keyed caches that include the epoch in their keys invalidate and
- * stale printed models are never served.
+ * Gives Maven the other poms in the same build, the reactor. A parent, BOM or module in the project is then read from
+ * its current XML instead of a repository. {@link #bumpEpoch()} runs after the poms change, so caches keyed on
+ * {@link #epoch()} never serve an old model.
  */
 public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelResolver {
 
@@ -64,8 +52,10 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
     private final Map<Pom, Path> pathByPom;
     private final Map<GroupArtifactVersion, Pom> projectPomsByGav;
 
-    /** Printed-XML bytes for a project pom path; {@code null} for synthetic {@code Pom.builder()} graphs — the seam
-     *  {@code PomToModelConverter} fills. */
+    /**
+     * The current XML of the pom at a path. It gives {@code null} for a pom with no XML, which
+     * {@link PomToModelConverter} converts instead.
+     */
     private final Function<Path, byte @Nullable []> pomXmlSource;
 
     private final ModelReader modelReader = new DefaultModelReader();
@@ -78,9 +68,8 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
     }
 
     /**
-     * @param initialEpoch seeds {@link #epoch()} so a fresh workspace built after a re-resolution (a new
-     *                     {@link org.openrewrite.maven.internal.PomXmlRegistry} generation) keeps a monotonic,
-     *                     ctx-wide epoch — caches keyed on it never serve a model from a prior generation.
+     * @param initialEpoch the starting {@link #epoch()}. A workspace made after a re-resolution continues the count,
+     *                     so caches keyed on the epoch never serve a model from before the change.
      */
     public ReactorWorkspace(Map<Path, Pom> projectPoms, Function<Path, byte @Nullable []> pomXmlSource, int initialEpoch) {
         this.projectPoms = projectPoms;
@@ -95,27 +84,26 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
 
     @Override
     public WorkspaceRepository getRepository() {
-        // The key carries the epoch, so aether treats a post-bumpEpoch workspace as a distinct one and never serves a
-        // stale printed model from its own cache. Other caches key on epoch() the same way.
+        // The key holds the epoch. After bumpEpoch, the resolver sees a new workspace and does not reuse old models.
         return new WorkspaceRepository("default", "reactor-" + epoch);
     }
 
-    /** The current reactor epoch; incorporated into the workspace identity so GAV-keyed caches can key on it. */
+    /** A count that goes up each time the poms change. Caches put it in their keys. */
     public int epoch() {
         return epoch;
     }
 
-    /** Whether this GAV resolves to a reactor pom (three-tier match); the model cache keys such GAVs on {@link #epoch()}. */
+    /** Whether these coordinates match a pom in the reactor. */
     public boolean isReactorMember(@Nullable String groupId, @Nullable String artifactId, @Nullable String version) {
         return match(groupId, artifactId, version) != null;
     }
 
-    /** The reactor {@link Pom} for a GAV (three-tier match), or {@code null} if this GAV is not a reactor member. */
+    /** The reactor {@link Pom} that matches these coordinates, or {@code null} when none does. */
     public @Nullable Pom findReactorPom(@Nullable String groupId, @Nullable String artifactId, @Nullable String version) {
         return match(groupId, artifactId, version);
     }
 
-    /** Increment the epoch (on marker replacement) and drop cached models so re-resolution re-reads printed bytes. */
+    /** Call when the poms change. It raises the epoch and drops cached models, so the next build reads the new XML. */
     public synchronized void bumpEpoch() {
         epoch++;
         modelCache.clear();
@@ -123,8 +111,8 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
 
     @Override
     public @Nullable File findArtifact(Artifact artifact) {
-        // Reactor modules aren't built to jars during parsing; only the pom itself is served, and only when it is a
-        // real file on disk (in-memory printed documents resolve through findModel/resolveRawModel instead).
+        // Modules are not built into jars while parsing, so only a pom that exists on disk is served here. Poms that
+        // live only in memory are served by findModel and resolveRawModel.
         if (!"pom".equals(artifact.getExtension())) {
             return null;
         }
@@ -171,16 +159,14 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
 
     @Override
     public @Nullable Model resolveEffectiveModel(String groupId, String artifactId, String versionId) {
-        // The workspace serves raw models only; effective models are the model builder's job. Returning null defers
-        // reactor-BOM effective resolution to the model builder rather than fabricating a half-built model here.
+        // Only raw models are served here. Returning null lets the model builder build the effective model itself.
         return null;
     }
 
     /**
-     * Raw pom XML for a reactor member, for import-BOM resolution (Maven consults the workspace only via
-     * {@link #resolveEffectiveModel}, which we defer, so {@link PomCacheModelResolver} serves the raw bytes here and lets
-     * the model builder build the import itself — mirroring how a reactor parent is served). Synthetic
-     * {@code Pom.builder()} graphs with no backing XML are printed from the converter.
+     * The XML of the reactor pom with these coordinates, or {@code null} when none matches.
+     * {@link PomCacheModelResolver} uses it for BOM imports, because Maven asks the workspace for an import only
+     * through {@link #resolveEffectiveModel}, which returns null. A pom with no XML is converted and printed.
      */
     public byte @Nullable [] reactorPomXml(@Nullable String groupId, @Nullable String artifactId, @Nullable String version) {
         Pom pom = match(groupId, artifactId, version);
@@ -200,8 +186,8 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
     }
 
     /**
-     * Three-tier match, faithful to {@code MavenPomDownloader.download}: exact resolved GAV, then raw {@code g:a} with
-     * raw-version equality, then the property-merged version.
+     * Matches the interpolated coordinates first. Otherwise the raw group and artifact must match. The version must
+     * then equal the pom's raw version, as written or with the pom's properties filled in.
      */
     private @Nullable Pom match(@Nullable String groupId, @Nullable String artifactId, @Nullable String version) {
         Pom exact = projectPomsByGav.get(new GroupArtifactVersion(groupId, artifactId, version));
@@ -243,20 +229,19 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
                 try (InputStream in = new ByteArrayInputStream(bytes)) {
                     model = modelReader.read(in, Collections.emptyMap());
                 }
-                // The model builder resolves a workspace parent as a FileModelSource(model.getPomFile()), so the
-                // printed bytes need a real file behind them; the model cache makes this once per epoch.
+                // The model builder reads a workspace parent from model.getPomFile(), so the XML needs a real file.
+                // The model cache writes it once per epoch.
                 model.setPomFile(materialize(bytes));
             } else {
-                // Synthetic Pom.builder() graph (rewrite-gradle) with no backing XML: convert to a raw Model and back
-                // its pomFile with printed bytes so a workspace-parent read still gets a real FileModelSource.
+                // A Pom.builder() pom has no XML. Convert it, then print it to a file for the same reason.
                 model = new PomToModelConverter().convert(pom);
                 model.setPomFile(materialize(printModel(model)));
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        // Cache the pristine model but hand out a clone: the model builder mutates the raw model it receives, which
-        // would otherwise corrupt the cached copy and make a re-resolution fall through to the repository.
+        // Hand out a clone, because the model builder changes the raw model it gets. A changed cached copy would send
+        // the next resolution to the repository.
         modelCache.put(path, model);
         return model == null ? null : model.clone();
     }

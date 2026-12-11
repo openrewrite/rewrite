@@ -166,8 +166,8 @@ public class MavenArtifactDownloader {
     }
 
     /**
-     * A resolved dependency's repository carries no credentials once serialized, so a settings server with the
-     * repository's id supplies them, as for POMs.
+     * A resolved dependency's repository loses its credentials when it is serialized. This takes them from the
+     * settings server with the same id, as POM downloads do.
      */
     private MavenRepository withServerCredentials(MavenRepository repository) {
         MavenSettings.Server server = serverIdToServer.get(repository.getId());

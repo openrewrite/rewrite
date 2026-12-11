@@ -24,12 +24,9 @@ import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 import java.util.Map;
 
 /**
- * What {@link EffectiveModelBuilder#build} returns: either the {@link ModelBuildingResult} (effective model + raw
- * lineage via {@code getModelIds}/{@code getRawModel} + {@code getActivePomProfiles}) or the mapped failure — a
- * {@link org.openrewrite.maven.MavenDownloadingException} for an unresolvable parent/BOM, a
- * {@link org.openrewrite.maven.internal.MavenParsingException} for a Maven-fatal validation problem (cycles,
- * self-parents), per {@link ModelBuildingErrors}. Exactly one of {@code result}/{@code failure} is non-null.
- * {@code servedBy} carries the {@code gav → repository} attribution for whatever was resolved.
+ * What {@link EffectiveModelBuilder#build} returns. It holds either a {@link ModelBuildingResult} or the failure that
+ * {@link ModelBuildingErrors} made from Maven's error, never both. {@code servedBy} records the repository that
+ * served each pom that was read.
  */
 @Value
 public class ModelBuildingOutcome {

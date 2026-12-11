@@ -105,17 +105,6 @@ class EffectivePomMapperTest {
         assertThat(resolution.getPom().getValue("${dep.version}")).isEqualTo("2.0");
     }
 
-    // resolve()-style no-change identity — equal fields return the previous instance, a change returns fresh.
-    @Test
-    void sameIfUnchangedIdentity() {
-        ResolvedPom pom = FixtureHarness.resolve("bom-import-single").getPom();
-        ResolvedPom remapped = FixtureHarness.resolve("bom-import-single").getPom();
-        assertThat(EffectivePomMapper.sameIfUnchanged(pom, remapped)).isSameAs(pom);
-
-        ResolvedPom different = FixtureHarness.resolve("classifiers").getPom();
-        assertThat(EffectivePomMapper.sameIfUnchanged(pom, different)).isSameAs(different);
-    }
-
     private static MavenResolutionResult wrap(FixtureResolution resolution) {
         return new MavenResolutionResult(UUID.randomUUID(), null, resolution.getPom(), emptyList(), null,
                 new LinkedHashMap<>(), null, resolution.getActiveProfiles(), resolution.getInjectedProperties());
