@@ -165,6 +165,18 @@ class UpgradeDependencyVersionTest implements RewriteTest {
             }
 
             @Override
+            public @Nullable Optional<byte[]> getPomBytes(ResolvedGroupArtifactVersion gav) throws MavenDownloadingException {
+                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
+                return delegate.getPomBytes(gav);
+            }
+
+            @Override
+            public void putPomBytes(ResolvedGroupArtifactVersion gav, byte @Nullable [] bytes) {
+                assertNotFailureAccess(gav.getGroupId(), gav.getArtifactId());
+                delegate.putPomBytes(gav, bytes);
+            }
+
+            @Override
             public @Nullable Optional<MavenRepository> getNormalizedRepository(MavenRepository repository) {
                 return delegate.getNormalizedRepository(repository);
             }

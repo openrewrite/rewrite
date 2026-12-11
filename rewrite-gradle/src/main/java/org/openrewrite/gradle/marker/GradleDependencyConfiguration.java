@@ -36,6 +36,7 @@ import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.Version;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenDownloadingExceptions;
+import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.tree.*;
 import org.openrewrite.semver.Semver;
@@ -299,13 +300,11 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
                                     : singleDependencyResolved.resolveDirectDependencies(Scope.Compile, mpd, ctx);
                             newResolved.add(resolvedList.get(0));
                         }
-                    } catch (MavenDownloadingException | MavenDownloadingExceptions e) {
-                        MavenDownloadingException m;
-                        if (e instanceof MavenDownloadingException) {
-                            m = (MavenDownloadingException) e;
-                        } else {
-                            m = ((MavenDownloadingExceptions) e).getExceptions().get(0);
-                        }
+                    } catch (MavenDownloadingException | MavenDownloadingExceptions | MavenParsingException e) {
+                        // An edit can remove the constraint or BOM that gave a dependency its version, which makes the
+                        // model invalid. Handle that like a download failure instead of failing the recipe run.
+                        Throwable m = e instanceof MavenDownloadingExceptions ?
+                                ((MavenDownloadingExceptions) e).getExceptions().get(0) : e;
                         exceptionType = m.getClass().getName();
                         message = m.getMessage();
                         // There are some dependencies that we cannot resolve with a maven resolver
@@ -788,10 +787,9 @@ public class GradleDependencyConfiguration implements Heavyweight, Serializable,
     }
 
     /**
-     * Whether a declared version is one of Gradle's dynamic version notations. Maven has no concept of
-     * these, so {@link org.openrewrite.maven.internal.VersionRequirement} carries them through to a POM
-     * request verbatim. Maven version ranges and {@code LATEST}/{@code RELEASE} it does resolve from
-     * metadata itself, so those are deliberately left to it.
+     * Whether a declared version is one of Gradle's dynamic version notations. Maven does not know these, so
+     * {@link #withConcreteVersion} picks a version for them first. Maven resolves its own version ranges and
+     * {@code LATEST}/{@code RELEASE} from metadata, so those are left to it.
      */
     private static boolean isGradleDynamicVersion(String version) {
         return version.regionMatches(true, 0, LATEST_STATUS_PREFIX, 0, LATEST_STATUS_PREFIX.length()) ||

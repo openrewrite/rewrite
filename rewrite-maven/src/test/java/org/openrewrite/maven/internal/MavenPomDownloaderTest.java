@@ -155,7 +155,7 @@ class MavenPomDownloaderTest implements RewriteTest {
           List.of(new ProxyStatus("test-proxy", nextHop, "connection_timeout", null, null)));
 
         // when
-        boolean result = MavenPomDownloader.proxyCouldNotConnect(URI.create(requested).toURL(), e);
+        boolean result = MavenPomDownloader.proxyCouldNotConnect(URI.create(requested), e);
 
         // then
         assertThat(result).isEqualTo(couldNotConnect);
@@ -382,11 +382,13 @@ class MavenPomDownloaderTest implements RewriteTest {
 
         @Test
         void retryConnectException() throws Exception {
-            var downloader = new MavenPomDownloader(emptyMap(), ctx);
+            var requests = new MavenRepositoryRequests(HttpSenderExecutionContextView.view(ctx).getHttpSender(),
+              MavenExecutionContextView.view(ctx), null);
             try (var server = new MockWebServer()) {
                 server.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE));
                 server.enqueue(new MockResponse().setResponseCode(200).setBody("body"));
-                var body = new String(downloader.sendRequest(new HttpSender.Request(server.url("/test").url(), "request".getBytes(), HttpSender.Method.GET, Map.of(), null, null)));
+                var body = new String(requests.send(MavenRepository.builder().id("test").uri(server.url("/").toString()).build(),
+                  HttpSender.Method.GET, server.url("/test").toString()));
                 assertThat(body).isEqualTo("body");
                 assertThat(server.getRequestCount()).isEqualTo(2);
                 server.shutdown();

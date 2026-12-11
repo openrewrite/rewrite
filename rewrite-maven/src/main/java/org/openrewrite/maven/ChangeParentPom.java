@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.StringUtils;
 import org.openrewrite.marker.SearchResult;
+import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.*;
@@ -270,6 +271,9 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
                     } catch (MavenDownloadingException e) {
                         // The edit-phase visitor re-attempts the download for the changed pom and surfaces
                         // any failure there; nothing needs to be recorded for descendants in that case.
+                    } catch (MavenParsingException e) {
+                        // The new parent may not manage versions this pom needs, so the model is invalid here.
+                        // The edit visitor copies those managed versions in after it changes the parent.
                     }
                 }
                 return document;

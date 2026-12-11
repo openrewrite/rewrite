@@ -18,11 +18,13 @@ package org.openrewrite.maven;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.java.JavaParser;
+import org.openrewrite.marker.BuildTool;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.maven.Assertions.pomXml;
 
 class UpdateMavenModelTest implements RewriteTest {
@@ -128,6 +130,86 @@ class UpdateMavenModelTest implements RewriteTest {
                   assertThat(result.getPom().getManagedVersion("org.springframework.boot", "spring-boot", null, null))
                     .startsWith("3.0.");
               })
+          )
+        );
+    }
+
+    @Test
+    void buildToolChoosesTheSuperPom() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePropertyValue("guava.version", "30.0-jre", null, null)),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <properties>
+                      <guava.version>29.0-jre</guava.version>
+                  </properties>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <properties>
+                      <guava.version>30.0-jre</guava.version>
+                  </properties>
+              </project>
+              """,
+            spec -> spec
+              .markers(new BuildTool(randomId(), BuildTool.Type.Maven, "3.10.2"))
+              .beforeRecipe(p -> assertThat(p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+                .getPom().getProperties()).doesNotContainKey("project.build.sourceEncoding"))
+              .afterRecipe(p -> {
+                  // Maven 3.10's super POM defaults the encoding
+                  var result = p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+                  assertThat(result.getPom().getMavenVersion()).isEqualTo("3.10.2");
+                  assertThat(result.getPom().getProperties()).containsEntry("project.build.sourceEncoding", "UTF-8");
+              })
+          )
+        );
+    }
+
+    @Test
+    void aggregatorKeepsItsModulesWhenReResolved() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePropertyValue("app.version", "2", null, null)),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>aggregator</artifactId>
+                  <version>1</version>
+                  <packaging>pom</packaging>
+                  <properties>
+                      <app.version>1</app.version>
+                  </properties>
+                  <modules>
+                      <module>a</module>
+                      <module>b</module>
+                  </modules>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>aggregator</artifactId>
+                  <version>1</version>
+                  <packaging>pom</packaging>
+                  <properties>
+                      <app.version>2</app.version>
+                  </properties>
+                  <modules>
+                      <module>a</module>
+                      <module>b</module>
+                  </modules>
+              </project>
+              """,
+            spec -> spec.afterRecipe(p -> assertThat(p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+              .getPom().getSubprojects()).containsExactly("a", "b"))
           )
         );
     }
