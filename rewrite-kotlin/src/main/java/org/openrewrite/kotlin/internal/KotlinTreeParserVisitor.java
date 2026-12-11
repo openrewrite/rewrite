@@ -376,19 +376,6 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
     }
 
     @Override
-    public J visitCompanionBlock(KtCompanionBlock companionBlock, ExecutionContext data) {
-        ownerStack.push(companionBlock);
-        try {
-            J.Block block = requireNonNull(companionBlock.getBody()).accept(this, data)
-                    .withPrefix(deepPrefix(companionBlock));
-            return block.getPadding().withStatic(padRight(true, prefix(companionBlock.getBody())))
-                    .withMarkers(block.getMarkers().addIfAbsent(new CompanionBlock(randomId())));
-        } finally {
-            ownerStack.pop();
-        }
-    }
-
-    @Override
     public J visitClassLiteralExpression(KtClassLiteralExpression expression, ExecutionContext data) {
         return new J.MemberReference(
                 randomId(),
@@ -2433,14 +2420,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
             }
         }
 
-        // `companion { }` blocks (Kotlin 2.5) are not `KtDeclaration`s, so they are merged in by source position
-        List<KtElement> members = new ArrayList<>(classBody.getDeclarations());
-        for (KtCompanionBlock companionBlock : PsiTreeUtil.getChildrenOfTypeAsList(classBody, KtCompanionBlock.class)) {
-            members.add(companionBlock);
-        }
-        members.sort(Comparator.comparingInt(PsiElement::getTextOffset));
-
-        for (KtElement d : members) {
+        for (KtDeclaration d : classBody.getDeclarations()) {
             if (d instanceof KtEnumEntry) {
                 continue;
             }
