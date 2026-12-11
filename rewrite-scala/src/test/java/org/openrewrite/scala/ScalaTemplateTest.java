@@ -105,13 +105,13 @@ class ScalaTemplateTest implements RewriteTest {
           scala(
             """
               class Test {
-                  val x = 1
+                val x = 1
               }
               """,
             """
               class Test {
-                  val x = 1
-                  val  added = true
+                val x = 1
+                val added = true
               }
               """
           ));
