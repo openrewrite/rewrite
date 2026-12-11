@@ -139,9 +139,69 @@ class DependencyGraphMapperTest {
         }
     }
 
+    // Maven gives a conflict winner the widest scope in its conflict group. c:2.0 wins under the test-scoped x, but
+    // c:1.0 loses on a compile path, so c:2.0 is on the compile classpath, where the loser is.
+    @Test
+    void winnerJoinsAScopeWhereALoserIs(@TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "x", "1", project("x", "jar", "<dependencies>" + dep("c", "2.0") + "</dependencies>"))
+                    .pom(G, "y", "1", project("y", "jar", "<dependencies>" + dep("z", "1") + "</dependencies>"))
+                    .pom(G, "z", "1", project("z", "jar", "<dependencies>" + dep("c", "1.0") + "</dependencies>"))
+                    .pom(G, "c", "1.0", project("c", "jar", ""))
+                    .pom(G, "c", "2.0", project("c", "jar", ""));
+            String rootXml = project("root", "jar", "<dependencies>" + scoped("x", "1", "test") + dep("y", "1") +
+                                                    "</dependencies>");
+
+            Map<Scope, List<ResolvedDependency>> dependencies = map(server, tmp, ctx(), rootXml);
+
+            assertThat(coordinates(dependencies.get(Scope.Compile))).containsExactly("c", "y", "z");
+            assertThat(byArtifact(dependencies.get(Scope.Compile), "c").getVersion()).isEqualTo("2.0");
+            assertThat(byArtifact(dependencies.get(Scope.Compile), "z").getDependencies())
+                    .extracting(ResolvedDependency::getArtifactId).containsExactly("c");
+            assertThat(coordinates(dependencies.get(Scope.Test))).containsExactly("c", "x", "y", "z");
+        }
+    }
+
+    @Test
+    void jarAndTestJarOfOneArtifactKeepTheirOwnDeclarations(@TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "core", "1", project("core", "jar", ""));
+            String rootXml = project("root", "jar", "<dependencies>" + dep("core", "1") +
+                                                    "<dependency><groupId>" + G + "</groupId><artifactId>core</artifactId>" +
+                                                    "<version>1</version><type>test-jar</type><scope>test</scope></dependency>" +
+                                                    "</dependencies>");
+
+            Map<Scope, List<ResolvedDependency>> dependencies = map(server, tmp, ctx(), rootXml);
+
+            assertThat(dependencies.get(Scope.Compile)).singleElement()
+                    .satisfies(core -> assertThat(core.getType()).isNotEqualTo("test-jar"));
+            assertThat(dependencies.get(Scope.Test)).extracting(ResolvedDependency::getType)
+                    .containsExactlyInAnyOrder("jar", "test-jar");
+        }
+    }
+
+    // A dependency's POM that declares an artifact's test-jar before the artifact itself
+    @Test
+    void transitiveTestJarDeclaredFirst(@TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "a", "1", project("a", "jar", "<dependencies>" +
+                                                        "<dependency><groupId>" + G + "</groupId><artifactId>core</artifactId>" +
+                                                        "<version>2</version><type>test-jar</type><scope>test</scope></dependency>" +
+                                                        dep("core", "1") + "</dependencies>"))
+                    .pom(G, "core", "1", project("core", "jar", ""));
+            String rootXml = project("root", "jar", "<dependencies>" + dep("a", "1") + "</dependencies>");
+
+            Map<Scope, List<ResolvedDependency>> dependencies = map(server, tmp, ctx(), rootXml);
+
+            assertThat(coordinates(dependencies.get(Scope.Compile))).containsExactly("a", "core");
+            assertThat(byArtifact(dependencies.get(Scope.Compile), "core").getRequested().getVersion()).isEqualTo("1");
+        }
+    }
+
     // ---- harness ----
 
-    private void map(MockMavenServer server, Path tmp, ExecutionContext ctx, String rootXml) throws Exception {
+    private Map<Scope, List<ResolvedDependency>> map(MockMavenServer server, Path tmp, ExecutionContext ctx,
+                                                     String rootXml) throws Exception {
         Pom requested = parse(rootXml);
         List<MavenRepository> repositories = singletonList(
                 new MavenRepository("mock", server.baseUrl(), "true", "true", false, null, null, null, null));
@@ -165,7 +225,7 @@ class DependencyGraphMapperTest {
                 CollectedGraph collectOutcome = collector.collect(
                         effective, requested, repositories, settings, TestResolverSettings.of(ctx), reactor,
                         tmp.resolve("collect"), ctx);
-                new DependencyGraphMapper(MavenExecutionContextView.view(ctx).getPomCache())
+                return new DependencyGraphMapper(MavenExecutionContextView.view(ctx).getPomCache())
                         .map(collectOutcome, pom, requested, ctx);
             }
         }
@@ -212,5 +272,10 @@ class DependencyGraphMapperTest {
     private static String dep(String artifactId, String version) {
         return "<dependency><groupId>" + G + "</groupId><artifactId>" + artifactId + "</artifactId>" +
                 "<version>" + version + "</version></dependency>";
+    }
+
+    private static String scoped(String artifactId, String version, String scope) {
+        return "<dependency><groupId>" + G + "</groupId><artifactId>" + artifactId + "</artifactId>" +
+                "<version>" + version + "</version><scope>" + scope + "</scope></dependency>";
     }
 }

@@ -22,6 +22,7 @@ import org.openrewrite.maven.MavenDownloadingExceptions;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.cache.MavenPomCache;
 import org.eclipse.aether.artifact.Artifact;
+import org.eclipse.aether.artifact.ArtifactProperties;
 import org.eclipse.aether.graph.DependencyNode;
 import org.eclipse.aether.util.graph.manager.DependencyManagerUtils;
 import org.eclipse.aether.util.graph.transformer.ConflictResolver;
@@ -32,6 +33,7 @@ import java.util.*;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.emptyMap;
+import static java.util.Objects.requireNonNull;
 
 /**
  * Projects the single verbose collect ({@link CollectedGraph}) into the frozen per-scope
@@ -41,7 +43,9 @@ import static java.util.Collections.emptyMap;
  *       {@code Compile}; children are filtered by {@link Scope#transitiveOf(Scope)} and
  *       {@link Scope#isInClasspathOf(Scope)}.</li>
  *   <li>Winner nodes only: conflict losers ({@code NODE_DATA_WINNER}) are skipped, so each node links to its single
- *       nearest-declaring parent, the shape rewrite-maven has always produced.</li>
+ *       nearest-declaring parent, the shape rewrite-maven has always produced. The exception is a winner that a scope
+ *       does not reach through its own path while a loser on a path in that scope does. Maven gives a winner the
+ *       widest scope in its conflict group, so the winner is on that classpath, placed where the loser is.</li>
  *   <li>Instances are shared within a scope between the flat list and the nested {@code dependencies} graph, and are
  *       never shared across scopes (each scope projects a fresh tree).</li>
  *   <li>{@code requested} threads the original {@link Dependency} instance of the declaring pom at depth 0; transitive
@@ -102,6 +106,9 @@ public class DependencyGraphMapper {
             return new ArrayList<>();
         }
         Map<DependencyNode, Node> byNode = new IdentityHashMap<>();
+        Set<DependencyNode> members = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<DependencyNode> direct = Collections.newSetFromMap(new IdentityHashMap<>());
+        direct.addAll(root.getChildren());
         List<Node> flat = new ArrayList<>();
         List<Node> roots = new ArrayList<>();
 
@@ -118,25 +125,43 @@ public class DependencyGraphMapper {
         while (!level.isEmpty()) {
             LinkedHashMap<GroupArtifactClassifierType, Frame> next = new LinkedHashMap<>();
             for (Frame frame : level) {
-                Node node = byNode.get(frame.aether);
-                if (node == null) {
+                Node node;
+                if (frame.loser) {
+                    // A loser stands for its winner only where the winner is not already in this scope, and is never
+                    // linked as a non-member
+                    if (members.contains(frame.aether) || frame.propagationScope.transitiveOf(scope) != scope) {
+                        continue;
+                    }
                     node = buildNode(frame, depth, index);
                     byNode.put(frame.aether, node);
-                    if (depth == 0) {
-                        roots.add(node);
+                    requireNonNull(frame.parent).children.add(node);
+                } else {
+                    node = byNode.get(frame.aether);
+                    if (node == null) {
+                        node = buildNode(frame, depth, index);
+                        byNode.put(frame.aether, node);
+                        if (depth == 0) {
+                            roots.add(node);
+                        }
+                    }
+                    if (frame.parent != null) {
+                        frame.parent.children.add(node);
+                    }
+                    // Membership uses the propagation scope; a node that fails it is still linked to its parent but is
+                    // not in the flat list and its subtree is not walked.
+                    if (frame.propagationScope.transitiveOf(scope) != scope) {
+                        continue;
                     }
                 }
-                if (frame.parent != null) {
-                    frame.parent.children.add(node);
-                }
-                // Membership uses the propagation scope; a node that fails it is still linked to its parent but is not
-                // in the flat list and its subtree is not walked.
-                if (frame.propagationScope.transitiveOf(scope) != scope) {
-                    continue;
-                }
                 flat.add(node);
+                members.add(frame.aether);
                 List<Pom> declaringLineage = index.lineageFor(node.gav);
-                for (DependencyNode child : winners(frame.aether)) {
+                for (DependencyNode child : frame.aether.getChildren()) {
+                    DependencyNode winner = winnerOf(child);
+                    // Maven keeps a direct dependency's own scope, so only a transitive winner takes a loser's place
+                    if (winner != child && (direct.contains(winner) || members.contains(winner))) {
+                        continue;
+                    }
                     // The child's scope as DECLARED in its containing pom — not aether's scope, which the
                     // JavaScopeDeriver has already promoted (a compile dependency of a test/provided parent becomes
                     // test/provided). Every root propagates as Compile, so a test-scoped direct dependency's compile
@@ -144,7 +169,8 @@ public class DependencyGraphMapper {
                     // `mvn dependency:tree`).
                     Scope childScope = childScope(child, declaringLineage, rootPom);
                     if (childScope.isInClasspathOf(frame.propagationScope)) {
-                        next.putIfAbsent(gact(child), new Frame(child, childScope, node, transitiveRequested(child, declaringLineage)));
+                        next.putIfAbsent(gact(child), new Frame(winner, childScope, node,
+                                transitiveRequested(child, declaringLineage), winner != child));
                     }
                 }
             }
@@ -231,10 +257,14 @@ public class DependencyGraphMapper {
 
     // The original declared Dependency instance from the requesting pom, so getResolvedDependency stays reference-exact.
     // Duplicate direct declarations resolve last-declaration-wins, as rewrite-maven always has, so a doubly-declared
-    // coordinate threads its LAST declared instance.
+    // coordinate threads its LAST declared instance. A declaration of the node's own type comes first, so a jar and a
+    // test-jar of one artifact each thread their own declaration.
     private @Nullable Dependency matchRequested(DependencyNode node, List<Dependency> requestedDependencies, ResolvedPom rootPom) {
         Artifact artifact = node.getArtifact();
         String classifier = emptyToNull(artifact.getClassifier());
+        String type = typeOf(artifact);
+        Dependency typed = null;
+        Dependency typedDefaultClassifier = null;
         Dependency exact = null;
         Dependency byGa = null;
         // Interpolate each requested coordinate against the root pom's effective properties (groupId/artifactId can both
@@ -246,14 +276,37 @@ public class DependencyGraphMapper {
                 continue;
             }
             byGa = dependency;
-            if (Objects.equals(emptyToNull(rootPom.getValue(dependency.getClassifier())), classifier)) {
+            String declaredClassifier = emptyToNull(rootPom.getValue(dependency.getClassifier()));
+            boolean typeMatches = type.equals(declaredType(rootPom.getValue(dependency.getType())));
+            if (Objects.equals(declaredClassifier, classifier)) {
                 exact = dependency;
+                if (typeMatches) {
+                    typed = dependency;
+                }
+            } else if (typeMatches && declaredClassifier == null) {
+                // The type implies the classifier, as test-jar implies tests
+                typedDefaultClassifier = dependency;
             }
+        }
+        if (typed != null) {
+            return typed;
+        }
+        if (typedDefaultClassifier != null) {
+            return typedDefaultClassifier;
         }
         if (exact != null) {
             return exact;
         }
         return byGa != null ? byGa : synthetic(artifact);
+    }
+
+    // The type a dependency was declared with, which Maven keeps on the artifact it resolves
+    private static String typeOf(Artifact artifact) {
+        return artifact.getProperty(ArtifactProperties.TYPE, artifact.getExtension());
+    }
+
+    private static String declaredType(@Nullable String type) {
+        return type == null || type.isEmpty() ? "jar" : type;
     }
 
     // A transitive node's requested coordinates are what rewrite-maven has always threaded as
@@ -290,21 +343,31 @@ public class DependencyGraphMapper {
     }
 
     // The declaring instance for a coordinate: the declaring pom's own <dependencies> first, then each ancestor's
-    // (child-wins).
+    // (child-wins). A declaration of the artifact's own type comes first, so a jar and a test-jar of one artifact each
+    // find their own declaration.
     private static @Nullable Dependency matchDeclared(List<Pom> declaringLineage, Artifact artifact) {
         String classifier = emptyToNull(artifact.getClassifier());
+        String type = typeOf(artifact);
         for (Pom pom : declaringLineage) {
+            Dependency typedDefaultClassifier = null; // g:a and type match, the type implying the classifier
+            Dependency byClassifier = null; // g:a and classifier match, another type
             Dependency byGa = null;      // exact interpolated g:a match, classifier not yet confirmed
             Dependency byArtifact = null; // artifactId (+classifier) match, groupId a placeholder we could not resolve
             for (Dependency d : pom.getDependencies()) {
                 if (!artifact.getArtifactId().equals(d.getArtifactId())) {
                     continue;
                 }
-                boolean classifierMatches = Objects.equals(
-                        emptyToNull(interpolateIfPlaceholder(declaringLineage, d.getClassifier())), classifier);
+                String declaredClassifier = emptyToNull(interpolateIfPlaceholder(declaringLineage, d.getClassifier()));
+                boolean classifierMatches = Objects.equals(declaredClassifier, classifier);
+                boolean typeMatches = type.equals(declaredType(interpolateIfPlaceholder(declaringLineage, d.getType())));
                 if (groupIdMatches(declaringLineage, d.getGroupId(), artifact.getGroupId())) {
-                    if (classifierMatches) {
+                    if (classifierMatches && typeMatches) {
                         return d;
+                    }
+                    if (classifierMatches && byClassifier == null) {
+                        byClassifier = d;
+                    } else if (typeMatches && declaredClassifier == null && typedDefaultClassifier == null) {
+                        typedDefaultClassifier = d;
                     }
                     if (byGa == null) {
                         byGa = d;
@@ -312,6 +375,12 @@ public class DependencyGraphMapper {
                 } else if (classifierMatches && byArtifact == null) {
                     byArtifact = d;
                 }
+            }
+            if (typedDefaultClassifier != null) {
+                return typedDefaultClassifier;
+            }
+            if (byClassifier != null) {
+                return byClassifier;
             }
             if (byGa != null || byArtifact != null) {
                 return byGa != null ? byGa : byArtifact;
@@ -422,6 +491,11 @@ public class DependencyGraphMapper {
 
     // ---- aether graph helpers ----
 
+    private static DependencyNode winnerOf(DependencyNode node) {
+        Object winner = node.getData().get(ConflictResolver.NODE_DATA_WINNER);
+        return winner instanceof DependencyNode ? (DependencyNode) winner : node;
+    }
+
     private static List<DependencyNode> winners(DependencyNode node) {
         List<DependencyNode> out = new ArrayList<>(node.getChildren().size());
         for (DependencyNode child : node.getChildren()) {
@@ -492,12 +566,20 @@ public class DependencyGraphMapper {
         final Scope propagationScope;
         final @Nullable Node parent;
         final Dependency requested;
+        // Placed where a conflict loser is, standing for its winner
+        final boolean loser;
 
         Frame(DependencyNode aether, Scope propagationScope, @Nullable Node parent, @Nullable Dependency requested) {
+            this(aether, propagationScope, parent, requested, false);
+        }
+
+        Frame(DependencyNode aether, Scope propagationScope, @Nullable Node parent, @Nullable Dependency requested,
+              boolean loser) {
             this.aether = aether;
             this.propagationScope = propagationScope;
             this.parent = parent;
             this.requested = requested == null ? synthetic(aether.getArtifact()) : requested;
+            this.loser = loser;
         }
     }
 
