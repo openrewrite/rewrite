@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.xml.XPathCompiler.*;
 import org.openrewrite.xml.tree.Content;
+import org.openrewrite.xml.tree.Misc;
 import org.openrewrite.xml.tree.Xml;
 
 import java.math.BigDecimal;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
 import static org.openrewrite.xml.XPathCompiler.FLAG_ABSOLUTE_PATH;
 
@@ -701,12 +703,9 @@ public class XPathMatcher {
             case ABSOLUTE_PATH:
                 // Resolve path from document root
                 if (expr.stringValue != null) {
-                    Xml.Tag root = getRootTag(cursor);
-                    if (root != null) {
-                        Set<Xml.Tag> pathMatches = findTagsByPath(root, expr.stringValue);
-                        if (!pathMatches.isEmpty()) {
-                            return pathMatches.iterator().next().getValue().orElse("");
-                        }
+                    Set<Xml.Tag> pathMatches = findTagsByPath(getTopLevelTags(cursor), expr.stringValue);
+                    if (!pathMatches.isEmpty()) {
+                        return pathMatches.iterator().next().getValue().orElse("");
                     }
                 }
                 return "";
@@ -870,11 +869,7 @@ public class XPathMatcher {
                 if (expr.args != null && expr.args.length > 0) {
                     CompiledExpr pathArg = expr.args[0];
                     if (pathArg.type == ExprType.ABSOLUTE_PATH && pathArg.stringValue != null) {
-                        Xml.Tag root = getRootTag(cursor);
-                        if (root != null) {
-                            Set<Xml.Tag> matches = findTagsByPath(root, pathArg.stringValue);
-                            return matches.size();
-                        }
+                        return findTagsByPath(getTopLevelTags(cursor), pathArg.stringValue).size();
                     }
                 }
                 return 0;
@@ -1234,12 +1229,7 @@ public class XPathMatcher {
             return false;
         }
 
-        Xml.Tag root = getRootTag(cursor);
-        if (root == null) {
-            return false;
-        }
-
-        List<Cursor> nodes = findNodesByPath(root, compiled.filterExpr.pathExpr);
+        List<Cursor> nodes = findNodesByPath(getTopLevelTags(cursor), compiled.filterExpr.pathExpr);
         nodes = filterCandidates(nodes, compiled.filterExpr.predicates);
         if (compiled.filterExpr.trailingPath != null) {
             CompiledStep[] steps = compiled.filterExpr.trailingPath;
@@ -1263,23 +1253,37 @@ public class XPathMatcher {
     // ==================== Tree Traversal Helpers ====================
 
     /**
-     * Get the root tag from a cursor by walking up to the document.
+     * The elements an absolute path starts from: the root, preceded by any elements an HTML page has before it.
      */
-    private Xml.@Nullable Tag getRootTag(Cursor cursor) {
-        Cursor c = cursor;
-        while (c.getParent() != null && !(c.getParent().getValue() instanceof Xml.Document)) {
-            c = c.getParent();
+    private static List<Xml.Tag> getTopLevelTags(Cursor cursor) {
+        Xml.Document document = cursor.firstEnclosing(Xml.Document.class);
+        if (document == null) {
+            Cursor top = cursor;
+            while (top.getParent() != null) {
+                top = top.getParent();
+            }
+            return top.getValue() instanceof Xml.Tag ? singletonList(top.getValue()) : emptyList();
         }
-        return c.getValue() instanceof Xml.Tag ? (Xml.Tag) c.getValue() : null;
+        List<Xml.Tag> tags = new ArrayList<>();
+        for (Misc misc : document.getProlog().getMisc()) {
+            if (misc instanceof Xml.Tag) {
+                tags.add((Xml.Tag) misc);
+            }
+        }
+        Xml.@Nullable Tag root = document.getRoot();
+        if (root != null) {
+            tags.add(root);
+        }
+        return tags;
     }
 
     /**
-     * Find tags matching a path expression starting from a root tag.
+     * Find tags matching a path expression starting from the top-level tags.
      * Supports absolute paths (/a/b), descendant paths (//a), and relative paths (a/b).
      */
-    private Set<Xml.Tag> findTagsByPath(Xml.Tag startTag, String pathExpr) {
+    private Set<Xml.Tag> findTagsByPath(List<Xml.Tag> topLevelTags, String pathExpr) {
         Set<Xml.Tag> tags = new LinkedHashSet<>();
-        for (Cursor node : findNodesByPath(startTag, pathExpr)) {
+        for (Cursor node : findNodesByPath(topLevelTags, pathExpr)) {
             if (node.getValue() instanceof Xml.Tag) {
                 tags.add(node.getValue());
             }
@@ -1287,10 +1291,12 @@ public class XPathMatcher {
         return tags;
     }
 
-    private List<Cursor> findNodesByPath(Xml.Tag root, String path) {
+    private List<Cursor> findNodesByPath(List<Xml.Tag> topLevelTags, String path) {
         XPathMatcher matcher = new XPathMatcher(path);
         List<Cursor> candidates = new ArrayList<>();
-        collectDescendants(new Cursor(null, root), candidates);
+        for (Xml.Tag tag : topLevelTags) {
+            collectDescendants(new Cursor(null, tag), candidates);
+        }
         List<Cursor> matches = new ArrayList<>();
         for (Cursor candidate : candidates) {
             if (matcher.matches(candidate)) {

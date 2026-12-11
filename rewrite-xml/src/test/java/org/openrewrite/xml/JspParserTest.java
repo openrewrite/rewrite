@@ -671,6 +671,69 @@ class JspParserTest implements RewriteTest {
     }
 
     @Test
+    void elementsBeforeTheRootResolveAbsolutePredicates() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagAttribute("/jsp:useBean[/html/head/title='Home']", "scope", "session", null, null)),
+          jsp(
+            """
+              <jsp:useBean id="branch" class="x.Branch" scope="request"/>
+              <html>
+                <head><title>Home</title></head>
+              </html>
+              """,
+            """
+              <jsp:useBean id="branch" class="x.Branch" scope="session"/>
+              <html>
+                <head><title>Home</title></head>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void absolutePredicatesSeeElementsBeforeTheRoot() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagAttribute("/html/body[count(/jsp:useBean)=2]", "class", "home", null, null)),
+          jsp(
+            """
+              <jsp:useBean id="a" class="x.A"/>
+              <jsp:useBean id="b" class="x.B"/>
+              <html>
+                <body class="main"></body>
+              </html>
+              """,
+            """
+              <jsp:useBean id="a" class="x.A"/>
+              <jsp:useBean id="b" class="x.B"/>
+              <html>
+                <body class="home"></body>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void filterExpressionSelectsAmongElementsBeforeTheRoot() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagAttribute("(/jsp:useBean)[last()]", "scope", "session", null, null)),
+          jsp(
+            """
+              <jsp:useBean id="a" class="x.A" scope="request"/>
+              <jsp:useBean id="b" class="x.B" scope="request"/>
+              <html></html>
+              """,
+            """
+              <jsp:useBean id="a" class="x.A" scope="request"/>
+              <jsp:useBean id="b" class="x.B" scope="session"/>
+              <html></html>
+              """
+          )
+        );
+    }
+
+    @Test
     void textWithoutAnyElementIsPlainText() {
         assertThat(parse("data.jsp", """
           <%@ page contentType="application/json" %>
