@@ -130,4 +130,20 @@ class Kotlin25SyntaxTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void unnamedLocalVariable() {
+        rewriteRun(
+          kotlin(
+            """
+              fun compute(): Int = 1
+
+              fun test() {
+                  val _ = compute()
+                  val  _ : Int = compute()
+              }
+              """
+          )
+        );
+    }
 }
