@@ -37,7 +37,7 @@ import java.nio.file.Path;
  * template mirrors Maven 3.9's {@code DefaultRepositorySystemSessionFactory} knob for knob.
  * <p>
  * One factory per resolution run, cached on the {@code ExecutionContext} by {@link DefaultMavenResolution}; one session
- * per collect.
+ * per effective model build.
  */
 public class RepositorySystemSessionFactory implements Closeable {
 
@@ -70,9 +70,9 @@ public class RepositorySystemSessionFactory implements Closeable {
      * {@code MavenRepositorySystemUtils.newSession()}.
      *
      * @param localRepositoryScratch a private per-run directory; resolution never writes to {@code ~/.m2}
-     * @param config                 the per-session sender, dead-endpoint set, and accounting hook
+     * @param settings               the session's mirrors, credentials and repository requests
      */
-    public CloseableSession newSession(Path localRepositoryScratch, SessionConfig config) {
+    public CloseableSession newSession(Path localRepositoryScratch, ResolverSettings settings) {
         SessionBuilder builder = new SessionBuilderSupplier(repositorySystem).get()
                 // factory L160: session.setCache(request.getRepositoryCache()) — one cache shared across sessions.
                 .setCache(repositoryCache)
@@ -99,11 +99,10 @@ public class RepositorySystemSessionFactory implements Closeable {
                 // an open FileChannel on a .locks/ file, which a BOM-heavy reactor's concurrent collect accumulates to
                 // the OS file-descriptor cap. rwlock-local synchronizes the collector's worker threads with zero files.
                 .setConfigProperty(NAMED_LOCK_FACTORY_KEY, NAMED_LOCK_FACTORY_LOCAL)
-                // Per-session inputs the transport resolves on each newInstance.
-                .setConfigProperty(HttpSenderTransporterFactory.HTTP_SENDER_KEY, config.getHttpSender())
-                .setConfigProperty(HttpSenderTransporterFactory.UNREACHABLE_HOSTS_KEY, config.getUnreachableHosts())
-                .setConfigProperty(HttpSenderTransporterFactory.RESOLUTION_TIME_RECORDER_KEY,
-                        config.getResolutionTimeRecorder());
+                // Repositories that POMs declare are mirrored and authenticated as the request repositories are.
+                .setMirrorSelector(settings.mirrorSelector())
+                .setAuthenticationSelector(settings.authenticationSelector())
+                .setConfigProperty(ResolverSettings.SESSION_KEY, settings);
         return builder.build();
     }
 

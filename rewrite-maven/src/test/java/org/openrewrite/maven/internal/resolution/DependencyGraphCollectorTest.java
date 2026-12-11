@@ -259,6 +259,21 @@ class DependencyGraphCollectorTest {
     }
 
     @Test
+    void repositoryThatCanNeverBeRequestedLeavesAMissingPomNotFound(@TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "a", "1", project("a", "jar",
+                    "<repositories><repository><id>bucket</id><url>s3://bucket/repo</url></repository></repositories>" +
+                    deps(dep("gone", "1"))));
+            String rootXml = project("root", "jar", deps(dep("a", "1")));
+
+            CollectedGraph outcome = collect(server, tmp, ctx(new InMemoryMavenPomCache()), emptyReactor(), rootXml);
+
+            assertTrue(outcome.getDirectFailures().isEmpty(), () -> "the s3 repository is skipped: " + outcome.getDirectFailures());
+            assertFalse(withArtifactId(walk(outcome.getRoot()), "gone").isEmpty(), "the dependency stays in the graph");
+        }
+    }
+
+    @Test
     void unavailableJarTransitiveFails(@TempDir Path tmp) throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", deps(dep("down", "1"))))
@@ -286,6 +301,9 @@ class DependencyGraphCollectorTest {
             assertTrue(outcome.getDirectFailures().isEmpty(), () -> "a missing POM is tolerated: " + outcome.getDirectFailures());
             assertEquals(1, outcome.getMissingDirectPoms().size());
             assertEquals("gone", outcome.getMissingDirectPoms().get(0).getRoot().getArtifactId());
+            assertEquals(List.of("HTTP 404"),
+                    List.copyOf(outcome.getMissingDirectPoms().get(0).getRepositoryResponses().values()),
+                    "the status the repository answered");
         }
     }
 
@@ -316,12 +334,13 @@ class DependencyGraphCollectorTest {
             ExecutionContext ctx = ctx(new InMemoryMavenPomCache());
             Model model = buildRootModel(server, tmp, ctx, emptyReactor(), rootXml);
 
-            collector.collect(model, requested(rootXml), repos(server), settings(), emptyReactor(), tmp.resolve("scratch"), ctx);
+            collector.collect(model, requested(rootXml), repos(server), settings(),
+                    TestResolverSettings.of(ctx), emptyReactor(), tmp.resolve("scratch"), ctx);
             int afterCold = server.requestCount();
             assertTrue(afterCold > 0);
 
             CollectedGraph warm = collector.collect(model, requested(rootXml), repos(server), settings(),
-                    emptyReactor(), tmp.resolve("scratch"), ctx);
+                    TestResolverSettings.of(ctx), emptyReactor(), tmp.resolve("scratch"), ctx);
             assertFalse(withArtifactId(walk(warm.getRoot()), "c").isEmpty());
             assertEquals(afterCold, server.requestCount(), () -> "warm re-collect hit the network: " + server.requests);
         }
@@ -339,11 +358,11 @@ class DependencyGraphCollectorTest {
             Model model = buildRootModel(server, tmp, ctx, emptyReactor(), rootXml);
 
             CollectedGraph cold = collector.collect(model, requested(rootXml), repos(server), settings(),
-                    emptyReactor(), tmp.resolve("scratch"), ctx);
+                    TestResolverSettings.of(ctx), emptyReactor(), tmp.resolve("scratch"), ctx);
             assertTrue(cold.getDescriptorReads() > 0, "the cold collect builds descriptors");
 
             CollectedGraph warm = collector.collect(model, requested(rootXml), repos(server), settings(),
-                    emptyReactor(), tmp.resolve("scratch"), ctx);
+                    TestResolverSettings.of(ctx), emptyReactor(), tmp.resolve("scratch"), ctx);
             assertEquals(0, warm.getDescriptorReads(), "the warm collect rebuilds no models (served from the DataPool)");
         }
     }
@@ -354,15 +373,15 @@ class DependencyGraphCollectorTest {
                                          ReactorWorkspace reactor, String rootXml) throws Exception {
         Model model = buildRootModel(server, tmp, ctx, reactor, rootXml);
         try (DependencyGraphCollector collector = new DependencyGraphCollector()) {
-            return collector.collect(model, requested(rootXml), repos(server), settings(), reactor,
-                    tmp.resolve("collect"), ctx);
+            return collector.collect(model, requested(rootXml), repos(server), settings(),
+                    TestResolverSettings.of(ctx), reactor, tmp.resolve("collect"), ctx);
         }
     }
 
     private Model buildRootModel(MockMavenServer server, Path tmp, ExecutionContext ctx, ReactorWorkspace reactor,
                                  String rootXml) throws Exception {
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
-             CloseableSession session = factory.newSession(tmp.resolve("eff-lrm"), SessionConfig.forSender(sender()))) {
+             CloseableSession session = factory.newSession(tmp.resolve("eff-lrm"), TestResolverSettings.of(sender()))) {
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(factory.getRepositorySystem(), session,
                     repos(server), null);
             ModelBuildingOutcome outcome = modelBuilder.build(rootXml.getBytes(StandardCharsets.UTF_8),

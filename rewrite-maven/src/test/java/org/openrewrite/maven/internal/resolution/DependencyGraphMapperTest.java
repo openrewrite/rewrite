@@ -149,7 +149,7 @@ class DependencyGraphMapperTest {
         ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), (Function<Path, byte[]>) p -> null);
 
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
-             CloseableSession session = factory.newSession(tmp.resolve("lrm"), SessionConfig.forSender(sender()))) {
+             CloseableSession session = factory.newSession(tmp.resolve("lrm"), TestResolverSettings.of(sender()))) {
             EffectiveModelBuilder effectivePom = new EffectiveModelBuilder(
                     factory.getRepositorySystem(), session, repositories, null);
             ModelBuildingOutcome outcome = effectivePom.build(
@@ -163,7 +163,8 @@ class DependencyGraphMapperTest {
 
             try (DependencyGraphCollector collector = new DependencyGraphCollector()) {
                 CollectedGraph collectOutcome = collector.collect(
-                        effective, requested, repositories, settings, reactor, tmp.resolve("collect"), ctx);
+                        effective, requested, repositories, settings, TestResolverSettings.of(ctx), reactor,
+                        tmp.resolve("collect"), ctx);
                 new DependencyGraphMapper(MavenExecutionContextView.view(ctx).getPomCache())
                         .map(collectOutcome, pom, requested, ctx);
             }

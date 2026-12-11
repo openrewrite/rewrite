@@ -19,8 +19,8 @@ import lombok.Value;
 import lombok.With;
 
 /**
- * Immutable factory-wide options. Distinct from per-session {@link SessionConfig}: these are set once when the
- * {@link RepositorySystemSessionFactory} is created and shared across every session it serves.
+ * Immutable factory-wide options, set once when the {@link RepositorySystemSessionFactory} is created and shared
+ * across every session it serves.
  */
 @Value
 @With

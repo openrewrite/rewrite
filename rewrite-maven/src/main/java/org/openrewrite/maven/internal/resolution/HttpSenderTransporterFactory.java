@@ -15,43 +15,23 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
-import org.eclipse.aether.ConfigurationProperties;
 import org.eclipse.aether.RepositorySystemSession;
 import org.eclipse.aether.repository.AuthenticationContext;
 import org.eclipse.aether.repository.RemoteRepository;
 import org.eclipse.aether.spi.connector.transport.Transporter;
 import org.eclipse.aether.spi.connector.transport.TransporterFactory;
 import org.eclipse.aether.transfer.NoTransporterException;
-import org.eclipse.aether.util.ConfigUtils;
-import org.openrewrite.ipc.http.HttpSender;
-
-import java.time.Duration;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Set;
+import org.jspecify.annotations.Nullable;
+import org.openrewrite.maven.internal.MavenRepositoryRequests;
+import org.openrewrite.maven.tree.MavenRepository;
 
 /**
- * Registers {@link HttpSenderTransporter} as the only http(s) transport. Every per-session input — the sender, the
- * dead-endpoint set, the accounting hook — is resolved from the session on each {@link #newInstance}, so one
- * bootstrapped {@code RepositorySystem} can serve many sessions, each tunneling through a different sender. Per-server
- * credentials, headers, and timeouts come from the session exactly as Maven's {@code DefaultRepositorySystemSessionFactory}
- * carries them (auth selector, {@code aether.transport.http.*} config properties).
+ * Registers {@link HttpSenderTransporter} as the only http(s) transport. The {@link MavenRepositoryRequests} it sends
+ * through come from the session's {@link ResolverSettings} on each {@link #newInstance}, so one
+ * {@code RepositorySystem} can serve many sessions. Credentials come from the repository's authentication, as Maven's
+ * transport reads them.
  */
 public class HttpSenderTransporterFactory implements TransporterFactory {
-
-    /** Session config-property key under which the per-session {@link HttpSender} instance is stored. */
-    public static final String HTTP_SENDER_KEY = "openrewrite.httpSender";
-
-    /** Session config-property key holding the run-scoped {@code Set<String>} of unreachable {@code host:port}. */
-    public static final String UNREACHABLE_HOSTS_KEY = "openrewrite.unreachableHosts";
-
-    /** Session config-property key holding the {@link ResolutionTimeRecorder}. */
-    public static final String RESOLUTION_TIME_RECORDER_KEY = "openrewrite.resolutionTimeRecorder";
-
-    // MavenPomDownloader's defaults: connect 10s, read 30s.
-    private static final int DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
-    private static final int DEFAULT_READ_TIMEOUT_MS = 30_000;
 
     @Override
     public Transporter newInstance(RepositorySystemSession session, RemoteRepository repository)
@@ -60,60 +40,31 @@ public class HttpSenderTransporterFactory implements TransporterFactory {
         if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
             throw new NoTransporterException(repository, "only http/https handled by HttpSenderTransporter");
         }
-        Object sender = session.getConfigProperties().get(HTTP_SENDER_KEY);
-        if (!(sender instanceof HttpSender)) {
+        ResolverSettings settings = ResolverSettings.from(session);
+        if (settings == null) {
             throw new NoTransporterException(repository,
-                    "no HttpSender in session config property '" + HTTP_SENDER_KEY + "'");
+                    "no ResolverSettings in session config property '" + ResolverSettings.SESSION_KEY + "'");
         }
 
-        String repoId = repository.getId();
         String username = null;
         String password = null;
-        AuthenticationContext authCtx = AuthenticationContext.forRepository(session, repository);
-        if (authCtx != null) {
+        AuthenticationContext authentication = AuthenticationContext.forRepository(session, repository);
+        if (authentication != null) {
             try {
-                username = authCtx.get(AuthenticationContext.USERNAME);
-                password = authCtx.get(AuthenticationContext.PASSWORD);
+                username = authentication.get(AuthenticationContext.USERNAME);
+                password = authentication.get(AuthenticationContext.PASSWORD);
             } finally {
-                authCtx.close();
+                authentication.close();
             }
         }
-
-        return new HttpSenderTransporter(
-                (HttpSender) sender,
-                repository.getUrl(),
-                username,
-                password,
-                headers(session, repoId),
-                Duration.ofMillis(ConfigUtils.getInteger(session, DEFAULT_CONNECT_TIMEOUT_MS,
-                        ConfigurationProperties.CONNECT_TIMEOUT + "." + repoId, ConfigurationProperties.CONNECT_TIMEOUT)),
-                Duration.ofMillis(ConfigUtils.getInteger(session, DEFAULT_READ_TIMEOUT_MS,
-                        ConfigurationProperties.REQUEST_TIMEOUT + "." + repoId, ConfigurationProperties.REQUEST_TIMEOUT)),
-                unreachableHosts(session),
-                resolutionTimeRecorder(session));
+        return new HttpSenderTransporter(settings.repositoryRequests(),
+                mavenRepository(repository, username, password), FailedRequests.of(session));
     }
 
-    private static Map<String, String> headers(RepositorySystemSession session, String repoId) {
-        Map<?, ?> configured = ConfigUtils.getMap(session, Collections.emptyMap(),
-                ConfigurationProperties.HTTP_HEADERS + "." + repoId, ConfigurationProperties.HTTP_HEADERS);
-        Map<String, String> headers = new LinkedHashMap<>();
-        for (Map.Entry<?, ?> e : configured.entrySet()) {
-            if (e.getKey() != null && e.getValue() != null) {
-                headers.put(e.getKey().toString(), e.getValue().toString());
-            }
-        }
-        return headers;
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Set<String> unreachableHosts(RepositorySystemSession session) {
-        Object value = session.getConfigProperties().get(UNREACHABLE_HOSTS_KEY);
-        return value instanceof Set ? (Set<String>) value : Collections.emptySet();
-    }
-
-    private static ResolutionTimeRecorder resolutionTimeRecorder(RepositorySystemSession session) {
-        Object value = session.getConfigProperties().get(RESOLUTION_TIME_RECORDER_KEY);
-        return value instanceof ResolutionTimeRecorder ? (ResolutionTimeRecorder) value : ResolutionTimeRecorder.NOOP;
+    private static MavenRepository mavenRepository(RemoteRepository repository, @Nullable String username,
+                                                   @Nullable String password) {
+        return new MavenRepository(repository.getId(), repository.getUrl(), null, null, false,
+                username, password, null, null);
     }
 
     @Override

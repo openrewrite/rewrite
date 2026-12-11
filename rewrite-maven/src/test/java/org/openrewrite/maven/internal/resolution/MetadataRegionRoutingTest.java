@@ -96,15 +96,15 @@ class MetadataRegionRoutingTest {
             throws Exception {
         Model model = buildRootModel(server, tmp, ctx, rootXml);
         try (DependencyGraphCollector collector = new DependencyGraphCollector()) {
-            return collector.collect(model, requested(rootXml), repos(server), settings(), emptyReactor(),
-                    tmp.resolve("collect"), ctx);
+            return collector.collect(model, requested(rootXml), repos(server), settings(),
+                    TestResolverSettings.of(ctx), emptyReactor(), tmp.resolve("collect"), ctx);
         }
     }
 
     private Model buildRootModel(MockMavenServer server, Path tmp, ExecutionContext ctx, String rootXml)
             throws Exception {
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
-             CloseableSession session = factory.newSession(tmp.resolve("eff-lrm"), SessionConfig.forSender(sender()))) {
+             CloseableSession session = factory.newSession(tmp.resolve("eff-lrm"), TestResolverSettings.of(sender()))) {
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(factory.getRepositorySystem(), session,
                     repos(server), null);
             ModelBuildingOutcome outcome = modelBuilder.build(rootXml.getBytes(StandardCharsets.UTF_8),

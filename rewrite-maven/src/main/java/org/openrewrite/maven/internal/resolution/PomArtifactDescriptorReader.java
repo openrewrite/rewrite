@@ -100,7 +100,9 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
             if (xml == null) {
                 // The pom itself is missing. IGNORE_MISSING tolerates it (empty descriptor); STRICT fails the read.
                 cc.getDescriptorFailures().put(new GroupArtifactVersion(g, a, v),
-                        new CollectContext.DescriptorFailure(true, "not found", responses(pomReader, g, a, v)));
+                        new CollectContext.DescriptorFailure(true,
+                                pomReader.isNotFoundEverywhere(new GroupArtifactVersion(g, a, v)), "not found",
+                                responses(pomReader, g, a, v)));
                 if ((policy(session, request, artifact) & ArtifactDescriptorPolicy.IGNORE_MISSING) != 0) {
                     return result;
                 }
@@ -160,7 +162,7 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
                                                  ArtifactDescriptorRequest request, ArtifactDescriptorResult result,
                                                  Artifact artifact, String reason) throws ArtifactDescriptorException {
         cc.getDescriptorFailures().put(gav(artifact),
-                new CollectContext.DescriptorFailure(false, reason, Collections.emptyMap()));
+                new CollectContext.DescriptorFailure(false, false, reason, Collections.emptyMap()));
         if ((policy(session, request, artifact) & ArtifactDescriptorPolicy.IGNORE_INVALID) != 0) {
             return result;
         }
@@ -172,8 +174,13 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
 
     private void populateResult(RepositorySystemSession session, ArtifactDescriptorResult result, Model model) {
         ArtifactTypeRegistry stereotypes = session.getArtifactTypeRegistry();
+        ResolverSettings settings = ResolverSettings.from(session);
         for (org.apache.maven.model.Repository r : model.getRepositories()) {
-            result.addRepository(ArtifactDescriptorUtils.toRemoteRepository(r));
+            // Maven Resolver mirrors it later; one that can never be requested is left out
+            if (settings == null || settings.declaredRepository(new MavenRepository(r.getId(), r.getUrl(),
+                    null, null, false, null, null, null, null)) != null) {
+                result.addRepository(ArtifactDescriptorUtils.toRemoteRepository(r));
+            }
         }
         for (org.apache.maven.model.Dependency d : model.getDependencies()) {
             result.addDependency(DependencyConversions.toAether(d, stereotypes));

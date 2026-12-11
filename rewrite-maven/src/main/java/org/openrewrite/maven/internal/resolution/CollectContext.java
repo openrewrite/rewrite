@@ -81,6 +81,10 @@ class CollectContext {
     @Value
     static class DescriptorFailure {
         boolean missing;
+
+        /** Whether every repository answered that it does not have the pom, as opposed to failing to answer. */
+        boolean notFound;
+
         String reason;
         Map<MavenRepository, String> repositoryResponses;
     }

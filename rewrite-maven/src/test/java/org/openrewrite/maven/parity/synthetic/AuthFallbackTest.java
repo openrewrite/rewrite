@@ -34,10 +34,9 @@ import static org.openrewrite.maven.parity.synthetic.SyntheticHarness.repositori
 import static org.openrewrite.maven.parity.synthetic.SyntheticHarness.rootPom;
 
 /**
- * Credential resolution by settings server id, basic auth, and the authenticated-then-anonymous
- * retry on 4xx (replicating Maven transport behavior). The authenticated
- * repository is declared in the pom because context-injected repositories are dropped once a
- * settings object is present.
+ * Credential resolution by settings server id, basic auth, and Maven's anonymous-then-authenticated
+ * retry on 4xx. The authenticated repository is declared in the pom because context-injected
+ * repositories are dropped once a settings object is present.
  */
 class AuthFallbackTest {
     private static final String G = "org.parity.synthetic";
@@ -105,8 +104,10 @@ class AuthFallbackTest {
               pomWithRepo(repo), settingsWithServer("auth-repo", "admin", "secret"));
 
             assertThat(resolution.failed()).isFalse();
-            assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM);
-            assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization")).isEqualTo(BASIC);
+            // Anonymous first, then with credentials once challenged
+            assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM, "GET " + X_POM);
+            assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization")).isNull();
+            assertThat(repo.recordedArtifacts().get(1).getHeader("Authorization")).isEqualTo(BASIC);
             assertThat(resolution.snapshot().getJson().at("/scopes/Compile/0/gav").asText())
               .isEqualTo(G + ":x:1.0");
         }
@@ -126,38 +127,31 @@ class AuthFallbackTest {
     }
 
     @Test
-    void authenticatedRetriedAnonymouslyOnClientError() {
+    void credentialsNotSentUnlessAsked() {
         try (MockMavenRepo repo = anonymousOnlyRepo()) {
             SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
               pomWithRepo(repo), settingsWithServer("auth-repo", "admin", "secret"));
 
             assertThat(resolution.failed()).isFalse();
-            assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM, "GET " + X_POM);
-            assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization")).isEqualTo(BASIC);
-            assertThat(repo.recordedArtifacts().get(1).getHeader("Authorization")).isNull();
+            assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM);
+            assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization")).isNull();
         }
     }
 
     /**
-     * Unresolvable {@code ${...}} placeholder credentials still resolve anonymously — but on the
-     * POM path the literal placeholder is first sent as basic auth and only recovers through the
-     * anonymous retry, unlike {@code MavenArtifactDownloader} (and Maven), which skip unresolved
-     * credentials up front.
+     * As in Maven, credentials with an unresolvable {@code ${...}} placeholder are never sent.
      */
     @Test
-    void unresolvedPlaceholderCredentialsFallBackToAnonymous() {
-        try (MockMavenRepo repo = anonymousOnlyRepo()) {
+    void unresolvedPlaceholderCredentialsAreNeverSent() {
+        try (MockMavenRepo repo = authenticatedRepo()) {
             SyntheticHarness.Resolution resolution = SyntheticHarness.resolve(
               pomWithRepo(repo),
               settingsWithServer("auth-repo", "${env.PARITY_NO_SUCH_USER}", "${env.PARITY_NO_SUCH_PASSWORD}"));
 
             assertThat(resolution.failed()).isFalse();
-            // The placeholder leaks to the server before the anonymous retry succeeds
-            assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM, "GET " + X_POM);
-            assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization"))
-              .isEqualTo("Basic " + Base64.getEncoder().encodeToString(
-                "${env.PARITY_NO_SUCH_USER}:${env.PARITY_NO_SUCH_PASSWORD}".getBytes()));
-            assertThat(repo.recordedArtifacts().get(1).getHeader("Authorization")).isNull();
+            assertThat(resolution.errored()).isTrue();
+            assertThat(repo.artifactRequests()).containsExactly("GET " + X_POM);
+            assertThat(repo.recordedArtifacts().get(0).getHeader("Authorization")).isNull();
         }
     }
 }

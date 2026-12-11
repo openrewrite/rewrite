@@ -20,7 +20,6 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.stats.CacheStats;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
-import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenDownloadingExceptions;
 import org.openrewrite.maven.MavenExecutionContextView;
@@ -28,7 +27,7 @@ import org.openrewrite.maven.MavenSettings;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Repository;
 import org.apache.maven.model.RepositoryPolicy;
-import org.eclipse.aether.RepositorySystemSession;
+import org.eclipse.aether.RepositorySystemSession.CloseableSession;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.internal.MavenResolution;
@@ -124,25 +123,31 @@ public final class DefaultMavenResolution implements MavenResolution {
         EffectiveSettings effectiveSettings = resolverSettings.effectiveSettings(injected);
 
         SessionHandle handle = sessionHandle(ctx);
-        // Root project build: a fresh per-build model cache (null store) so its own servedBy is complete — the mapper
-        // reads this build's attribution directly, not an accumulated one.
-        EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
-                handle.sessionFactory.getRepositorySystem(), handle.session, requestRepositories, null);
-        ModelBuildingOutcome outcome = modelBuilder.build(xml, requested, effectiveSettings, reactor, ctx);
-        if (!outcome.isSuccess()) {
-            throw rethrow(outcome.getFailure());
+        ResolvedPom pom;
+        Model effectiveModel;
+        // A session per build, so the settings this build was given are the ones its requests use
+        try (CloseableSession session = handle.sessionFactory.newSession(handle.localRepository, resolverSettings)) {
+            // Root project build: a fresh per-build model cache (null store) so its own servedBy is complete — the
+            // mapper reads this build's attribution directly, not an accumulated one.
+            EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
+                    handle.sessionFactory.getRepositorySystem(), session, requestRepositories, null);
+            ModelBuildingOutcome outcome = modelBuilder.build(xml, requested, effectiveSettings, reactor, ctx);
+            if (!outcome.isSuccess()) {
+                throw rethrow(outcome.getFailure());
+            }
+            BomGavAttributor attributor = new BomGavAttributor(modelBuilder, effectiveSettings, reactor, ctx, mctx.getPomCache());
+            EffectivePomMapper mapper = new EffectivePomMapper(mctx.getPomCache(), attributor, reactor);
+            pom = mapper.map(outcome, requested, profiles, injected);
+            effectiveModel = requireNonNull(outcome.getResult()).getEffectiveModel();
         }
-        BomGavAttributor attributor = new BomGavAttributor(modelBuilder, effectiveSettings, reactor, ctx, mctx.getPomCache());
-        EffectivePomMapper mapper = new EffectivePomMapper(mctx.getPomCache(), attributor, reactor);
-        ResolvedPom pom = mapper.map(outcome, requested, profiles, injected);
-        Model effectiveModel = requireNonNull(outcome.getResult()).getEffectiveModel();
         // The collect resolves transitives through the parent-merged effective repositories (declared order), not the
         // requested pom's own list, so a pom that inherits a repository from its parent attributes bytes to it (spark
         // declares gcs-maven-central-mirror before central in its parent, so bytes are attributed to the GCS mirror).
         List<MavenRepository> collectRepositories = resolverSettings.requestRepositories(
                 modelRepositories(effectiveModel), ResolverSettings.addLocalRepository(mctx),
                 ResolverSettings.addCentralRepository(mctx), requested.getProperties());
-        EffectiveModel built = new EffectiveModel(pom, effectiveModel, requestRepositories, collectRepositories, effectiveSettings, reactor);
+        EffectiveModel built = new EffectiveModel(pom, effectiveModel, requestRepositories, collectRepositories,
+                effectiveSettings, resolverSettings, reactor);
         memo.put(memoKey, built);
         return built;
     }
@@ -202,15 +207,18 @@ public final class DefaultMavenResolution implements MavenResolution {
         final List<MavenRepository> requestRepositories;
         final List<MavenRepository> collectRepositories;
         final EffectiveSettings effectiveSettings;
+        final ResolverSettings resolverSettings;
         final ReactorWorkspace reactor;
 
         EffectiveModel(ResolvedPom pom, Model effectiveModel, List<MavenRepository> requestRepositories,
-                       List<MavenRepository> collectRepositories, EffectiveSettings effectiveSettings, ReactorWorkspace reactor) {
+                       List<MavenRepository> collectRepositories, EffectiveSettings effectiveSettings,
+                       ResolverSettings resolverSettings, ReactorWorkspace reactor) {
             this.pom = pom;
             this.effectiveModel = effectiveModel;
             this.requestRepositories = requestRepositories;
             this.collectRepositories = collectRepositories;
             this.effectiveSettings = effectiveSettings;
+            this.resolverSettings = resolverSettings;
             this.reactor = reactor;
         }
     }
@@ -305,7 +313,8 @@ public final class DefaultMavenResolution implements MavenResolution {
         CollectorHandle handle = collectorHandle(ctx);
         long tCollect = ResolutionProfiler.ENABLED ? System.nanoTime() : 0;
         CollectedGraph outcome = handle.collector.collect(effective.effectiveModel, requested,
-                effective.collectRepositories, effective.effectiveSettings, effective.reactor, handle.scratch, ctx, directOnly);
+                effective.collectRepositories, effective.effectiveSettings, effective.resolverSettings, effective.reactor,
+                handle.scratch, ctx, directOnly);
         if (ResolutionProfiler.ENABLED) {
             ResolutionProfiler.collectNanos.addAndGet(System.nanoTime() - tCollect);
         }
@@ -431,21 +440,21 @@ public final class DefaultMavenResolution implements MavenResolution {
 
     // --- repository system session -------------------------------------------------------------------------------
 
-    /** The repository system and its session, bootstrapped once per {@link ExecutionContext}. */
+    /** The repository system and its sessions' local repository, bootstrapped once per {@link ExecutionContext}. */
     private static final class SessionHandle {
         final RepositorySystemSessionFactory sessionFactory;
-        final RepositorySystemSession session;
+        final Path localRepository;
 
-        SessionHandle(RepositorySystemSessionFactory sessionFactory, RepositorySystemSession session) {
+        SessionHandle(RepositorySystemSessionFactory sessionFactory, Path localRepository) {
             this.sessionFactory = sessionFactory;
-            this.session = session;
+            this.localRepository = localRepository;
         }
     }
 
     private static SessionHandle sessionHandle(ExecutionContext ctx) {
         return ctx.computeMessageIfAbsent(SESSION_HANDLE_KEY, k -> {
             long t0 = ResolutionProfiler.ENABLED ? System.nanoTime() : 0;
-            SessionHandle h = newSessionHandle(ctx);
+            SessionHandle h = newSessionHandle();
             if (ResolutionProfiler.ENABLED) {
                 ResolutionProfiler.bootstrapNanos.addAndGet(System.nanoTime() - t0);
             }
@@ -453,14 +462,11 @@ public final class DefaultMavenResolution implements MavenResolution {
         });
     }
 
-    private static SessionHandle newSessionHandle(ExecutionContext ctx) {
+    private static SessionHandle newSessionHandle() {
         try {
             Path scratch = Files.createTempDirectory("rewrite-maven-session-");
             scratch.toFile().deleteOnExit();
-            RepositorySystemSessionFactory sessionFactory = new RepositorySystemSessionFactory();
-            RepositorySystemSession session = sessionFactory.newSession(scratch.resolve("lrm"),
-                    SessionConfig.forSender(HttpSenderExecutionContextView.view(ctx).getHttpSender()));
-            return new SessionHandle(sessionFactory, session);
+            return new SessionHandle(new RepositorySystemSessionFactory(), scratch.resolve("lrm"));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

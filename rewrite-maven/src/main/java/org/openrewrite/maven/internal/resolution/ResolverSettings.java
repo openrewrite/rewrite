@@ -16,6 +16,7 @@
 package org.openrewrite.maven.internal.resolution;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenSettings;
 import org.apache.maven.model.Activation;
@@ -23,12 +24,13 @@ import org.apache.maven.model.ActivationProperty;
 import org.apache.maven.model.Profile;
 import org.apache.maven.model.Repository;
 import org.apache.maven.model.RepositoryPolicy;
-import org.eclipse.aether.ConfigurationProperties;
+import org.eclipse.aether.RepositorySystemSession;
 import org.eclipse.aether.repository.AuthenticationSelector;
 import org.eclipse.aether.repository.MirrorSelector;
 import org.eclipse.aether.repository.RemoteRepository;
 import org.eclipse.aether.util.repository.AuthenticationBuilder;
 import org.eclipse.aether.util.repository.DefaultAuthenticationSelector;
+import org.openrewrite.maven.internal.MavenRepositoryRequests;
 import org.openrewrite.maven.internal.RawRepositories;
 import org.openrewrite.maven.tree.*;
 
@@ -37,8 +39,8 @@ import java.util.*;
 /**
  * Pure translation (no I/O) of {@link MavenExecutionContextView} + its {@link MavenSettings} into the inputs Maven
  * Resolver and the model builder need: the ordered request-repository list, the session-level
- * {@link MirrorSelector}/{@link AuthenticationSelector} for descriptor-discovered repositories, per-server transport
- * config properties, and {@link EffectiveSettings}.
+ * {@link MirrorSelector}/{@link AuthenticationSelector} for descriptor-discovered repositories, the
+ * {@link MavenRepositoryRequests} the transport sends, and {@link EffectiveSettings}.
  * <p>
  * Ordering and the settings-presence seam trap mirror {@code MavenPomDownloader.distinctNormalizedRepositories} /
  * {@code MavenExecutionContextView.getRepositories} exactly. Mirrors are applied on both the request list (a) and the
@@ -47,11 +49,15 @@ import java.util.*;
  */
 public class ResolverSettings {
 
+    /** Session config-property key under which a session's {@link ResolverSettings} is stored. */
+    static final String SESSION_KEY = "openrewrite.resolverSettings";
+
     private final MavenExecutionContextView ctx;
     private final @Nullable MavenSettings settings;
     private final @Nullable List<String> activeProfiles;
     private final Collection<MavenRepositoryMirror> mirrors;
     private final Collection<MavenRepositoryCredentials> credentials;
+    private final MavenRepositoryRequests repositoryRequests;
 
     public ResolverSettings(MavenExecutionContextView ctx, @Nullable MavenSettings settings,
                           @Nullable List<String> activeProfiles) {
@@ -60,6 +66,13 @@ public class ResolverSettings {
         this.activeProfiles = activeProfiles;
         this.mirrors = ctx.getMirrors(settings);
         this.credentials = ctx.getCredentials(settings);
+        this.repositoryRequests = new MavenRepositoryRequests(
+                HttpSenderExecutionContextView.view(ctx).getHttpSender(), ctx, settings);
+    }
+
+    static @Nullable ResolverSettings from(RepositorySystemSession session) {
+        Object settings = session.getConfigProperties().get(SESSION_KEY);
+        return settings instanceof ResolverSettings ? (ResolverSettings) settings : null;
     }
 
     /** Default for the Maven-parsing path (project-poms constructor): absent knob means include. */
@@ -75,7 +88,8 @@ public class ResolverSettings {
     /**
      * (a) The ordered request-repository list: local &rarr; settings/ctx &rarr; passed pom repos &rarr; central,
      * id-keyed with later same-id entries overwriting earlier, then each interpolated, mirror-applied, and
-     * credential-attached, then de-duplicated by resulting id (first wins). When {@code settings != null} the
+     * credential-attached, then de-duplicated by resulting id (first wins), leaving out any that can never be
+     * requested (see {@link #declaredRepository}). When {@code settings != null} the
      * settings-presence seam trap applies: {@code ctx.getRepositories} returns only the settings' active repositories
      * (enriched by same-id ctx repos), so ctx-injected repos without a matching settings id are dropped.
      */
@@ -101,7 +115,7 @@ public class ResolverSettings {
         Set<@Nullable String> seen = new HashSet<>();
         for (MavenRepository repo : byId.values()) {
             MavenRepository normalized = normalize(repo, properties);
-            if (seen.add(normalized.getId())) {
+            if (isRequestable(normalized) && seen.add(normalized.getId())) {
                 result.add(normalized);
             }
         }
@@ -117,6 +131,35 @@ public class ResolverSettings {
         normalized = MavenRepositoryMirror.apply(mirrors, normalized);
         normalized = MavenRepositoryCredentials.apply(credentials, normalized);
         return normalized;
+    }
+
+    /**
+     * A repository a POM declares, mirrored and with credentials as the request repositories are, or null when it can
+     * never be requested. Like {@code MavenPomDownloader.normalizeRepository}, that is a repository with an unresolved
+     * placeholder, the 0.0.0.0 address Maven's http blocker mirrors to, or a scheme other than http(s) or file, and it
+     * is reported to the resolution listener.
+     */
+    public @Nullable MavenRepository declaredRepository(MavenRepository repository) {
+        MavenRepository normalized = MavenRepositoryCredentials.apply(credentials,
+                MavenRepositoryMirror.apply(mirrors, repository));
+        return isRequestable(normalized) ? normalized : null;
+    }
+
+    private boolean isRequestable(MavenRepository repository) {
+        if (repository.isKnownToExist()) {
+            return true;
+        }
+        String uri = repository.getUri();
+        String reason = uri.contains("${") ? "contains an unresolved property placeholder." :
+                uri.contains("0.0.0.0") ? "has invalid IP address." :
+                        !uri.regionMatches(true, 0, "file:", 0, 5) && !uri.regionMatches(true, 0, "http", 0, 4) ?
+                                "is not HTTP(S)." : null;
+        if (reason == null) {
+            return true;
+        }
+        ctx.getResolutionListener().repositoryAccessFailed(uri,
+                new IllegalArgumentException("Repository " + uri + " " + reason));
+        return false;
     }
 
     /**
@@ -159,38 +202,10 @@ public class ResolverSettings {
     }
 
     /**
-     * (c) Per-server transport config properties keyed by server id, in the exact key scheme
-     * {@code HttpSenderTransporterFactory} reads: {@code aether.transport.http.headers.<id>} (a header map),
-     * {@code aether.transport.http.connectTimeout.<id>} and {@code aether.transport.http.requestTimeout.<id>}
-     * (millisecond ints). A server {@code <configuration><timeout>} sets both connect and read timeouts, matching
-     * {@code MavenPomDownloader.applyAuthenticationAndTimeoutToRequest}.
+     * (c) The requests the session's transport sends, with each server's timeout, HTTP headers and credentials.
      */
-    public Map<String, Object> serverConfigProperties() {
-        Map<String, Object> properties = new HashMap<>();
-        if (settings == null || settings.getServers() == null) {
-            return properties;
-        }
-        for (MavenSettings.Server server : settings.getServers().getServers()) {
-            MavenSettings.ServerConfiguration configuration = server.getConfiguration();
-            if (configuration == null) {
-                continue;
-            }
-            String id = server.getId();
-            List<MavenSettings.HttpHeader> httpHeaders = configuration.getHttpHeaders();
-            if (httpHeaders != null && !httpHeaders.isEmpty()) {
-                Map<String, String> headers = new LinkedHashMap<>();
-                for (MavenSettings.HttpHeader header : httpHeaders) {
-                    headers.put(header.getName(), header.getValue());
-                }
-                properties.put(ConfigurationProperties.HTTP_HEADERS + "." + id, headers);
-            }
-            if (configuration.getTimeout() != null) {
-                int timeout = configuration.getTimeout().intValue();
-                properties.put(ConfigurationProperties.CONNECT_TIMEOUT + "." + id, timeout);
-                properties.put(ConfigurationProperties.REQUEST_TIMEOUT + "." + id, timeout);
-            }
-        }
-        return properties;
+    public MavenRepositoryRequests repositoryRequests() {
+        return repositoryRequests;
     }
 
     /**

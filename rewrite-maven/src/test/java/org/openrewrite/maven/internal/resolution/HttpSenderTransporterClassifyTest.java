@@ -17,11 +17,13 @@ package org.openrewrite.maven.internal.resolution;
 
 import org.eclipse.aether.spi.connector.transport.Transporter;
 import org.junit.jupiter.api.Test;
+import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.ipc.http.HttpSender;
+import org.openrewrite.maven.internal.MavenPomDownloader.HttpSenderResponseException;
+import org.openrewrite.maven.internal.MavenRepositoryRequests;
+import org.openrewrite.maven.tree.MavenRepository;
 
 import java.io.IOException;
-import java.time.Duration;
-import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -37,25 +39,15 @@ class HttpSenderTransporterClassifyTest {
     };
 
     private final HttpSenderTransporter transporter = new HttpSenderTransporter(
-            NOOP_SENDER, "https://example.com/", null, null, Collections.emptyMap(),
-            Duration.ofSeconds(10), Duration.ofSeconds(30), Collections.emptySet(), ResolutionTimeRecorder.NOOP);
-
-    @Test
-    void deterministicClientErrorPredicateIsExhaustive() {
-        for (int code = 0; code <= 599; code++) {
-            boolean expected = code >= 400 && code <= 499 && code != 408 && code != 425 && code != 429;
-            assertEquals(expected, HttpSenderTransporter.isDeterministicClientError(code),
-                    "isDeterministicClientError(" + code + ")");
-        }
-    }
+            new MavenRepositoryRequests(NOOP_SENDER, new InMemoryExecutionContext(), null),
+            MavenRepository.builder().id("example").uri("https://example.com/").build(), new FailedRequests());
 
     @Test
     void classifyMapsEveryHttpStatus() {
         for (int code = 400; code <= 599; code++) {
             int expected = (code <= 499 && code != 408 && code != 425 && code != 429 && (code < 401 || code > 403))
                     ? Transporter.ERROR_NOT_FOUND : Transporter.ERROR_OTHER;
-            assertEquals(expected, transporter.classify(new HttpSenderTransporter.HttpResponseException(code)),
-                    "classify(HTTP " + code + ")");
+            assertEquals(expected, transporter.classify(response(code)), "classify(HTTP " + code + ")");
         }
     }
 
@@ -63,8 +55,7 @@ class HttpSenderTransporterClassifyTest {
     void transientClientErrorsAreNotNotFound() {
         // 408/425/429 are likely to change on retry — never negatively cached.
         for (int code : new int[]{408, 425, 429}) {
-            assertEquals(Transporter.ERROR_OTHER,
-                    transporter.classify(new HttpSenderTransporter.HttpResponseException(code)), "HTTP " + code);
+            assertEquals(Transporter.ERROR_OTHER, transporter.classify(response(code)), "HTTP " + code);
         }
     }
 
@@ -72,14 +63,13 @@ class HttpSenderTransporterClassifyTest {
     void refusedCredentialsAreNotNotFound() {
         // A 401-403 says nothing about whether the resource exists, so it is never negatively cached
         for (int code : new int[]{401, 402, 403}) {
-            assertEquals(Transporter.ERROR_OTHER,
-                    transporter.classify(new HttpSenderTransporter.HttpResponseException(code)), "HTTP " + code);
+            assertEquals(Transporter.ERROR_OTHER, transporter.classify(response(code)), "HTTP " + code);
         }
     }
 
     @Test
     void classifyUnwrapsNestedCause() {
-        Throwable nested = new RuntimeException("wrapper", new HttpSenderTransporter.HttpResponseException(404));
+        Throwable nested = new RuntimeException("wrapper", response(404));
         assertEquals(Transporter.ERROR_NOT_FOUND, transporter.classify(nested));
     }
 
@@ -87,5 +77,9 @@ class HttpSenderTransporterClassifyTest {
     void nonHttpErrorsAreOther() {
         assertEquals(Transporter.ERROR_OTHER, transporter.classify(new IOException("connection reset")));
         assertEquals(Transporter.ERROR_OTHER, transporter.classify(new RuntimeException("boom")));
+    }
+
+    private static HttpSenderResponseException response(int code) {
+        return new HttpSenderResponseException(null, code, "");
     }
 }

@@ -107,7 +107,7 @@ class PomToModelConverterTest {
 
         try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
              CloseableSession session = factory.newSession(tmp.resolve("lrm"),
-                     SessionConfig.forSender(new HttpUrlConnectionSender(Duration.ofSeconds(10), Duration.ofSeconds(10))))) {
+                     TestResolverSettings.of(new HttpUrlConnectionSender(Duration.ofSeconds(10), Duration.ofSeconds(10))))) {
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
                     factory.getRepositorySystem(), session, emptyList(), null);
             ModelBuildingOutcome outcome = modelBuilder.build(

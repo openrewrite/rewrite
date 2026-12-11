@@ -136,7 +136,7 @@ class NestedImportBomTest {
                 new MavenRepository("mock", server.baseUrl(), "true", "true", false, null, null, null, null));
         EffectiveSettings settings = new EffectiveSettings(emptyList(), emptyList(), emptyMap());
         ReactorWorkspace reactor = new ReactorWorkspace(emptyMap(), (Function<Path, byte[]>) p -> null);
-        try (CloseableSession session = factory.newSession(tmp.resolve("lrm"), SessionConfig.forSender(sender()))) {
+        try (CloseableSession session = factory.newSession(tmp.resolve("lrm"), TestResolverSettings.of(sender()))) {
             EffectiveModelBuilder modelBuilder = new EffectiveModelBuilder(
                     factory.getRepositorySystem(), session, repositories, null);
             ModelBuildingOutcome outcome = modelBuilder.build(

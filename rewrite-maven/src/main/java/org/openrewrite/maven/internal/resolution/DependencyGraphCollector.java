@@ -17,8 +17,6 @@ package org.openrewrite.maven.internal.resolution;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
-import org.openrewrite.HttpSenderExecutionContextView;
-import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.cache.MavenPomCache;
@@ -88,8 +86,10 @@ public class DependencyGraphCollector implements Closeable {
 
     public CollectedGraph collect(Model rootEffectiveModel, Pom requested,
                                         List<MavenRepository> requestRepositories, EffectiveSettings settings,
-                                        ReactorWorkspace reactor, Path scratch, ExecutionContext ctx) {
-        return collect(rootEffectiveModel, requested, requestRepositories, settings, reactor, scratch, ctx, false);
+                                        ResolverSettings resolverSettings, ReactorWorkspace reactor, Path scratch,
+                                        ExecutionContext ctx) {
+        return collect(rootEffectiveModel, requested, requestRepositories, settings, resolverSettings, reactor, scratch,
+                ctx, false);
     }
 
     /**
@@ -97,7 +97,8 @@ public class DependencyGraphCollector implements Closeable {
      */
     public CollectedGraph collect(Model rootEffectiveModel, Pom requested,
                                         List<MavenRepository> requestRepositories, EffectiveSettings settings,
-                                        ReactorWorkspace reactor, Path scratch, ExecutionContext ctx, boolean directOnly) {
+                                        ResolverSettings resolverSettings, ReactorWorkspace reactor, Path scratch,
+                                        ExecutionContext ctx, boolean directOnly) {
         MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
         MavenPomCache pomCache = mctx.getPomCache();
         Path materializeDir = scratch.resolve("materialize");
@@ -105,8 +106,7 @@ public class DependencyGraphCollector implements Closeable {
         CollectContext cc = new CollectContext(system, materializeDir, pomCache, reactor, settings, ctx,
                 requestRepositories, mctx.getPinnedSnapshotVersions(), servedBy, declaredDependencies);
 
-        try (CloseableSession session = newSession(scratch.resolve("lrm"),
-                HttpSenderExecutionContextView.view(ctx).getHttpSender(), cc, directOnly)) {
+        try (CloseableSession session = newSession(scratch.resolve("lrm"), resolverSettings, cc, directOnly)) {
             List<MavenDownloadingException> hardFailures = new ArrayList<>();
             CollectRequest request = collectRequest(session, rootEffectiveModel, requestRepositories, cc, hardFailures);
             DependencyNode root;
@@ -144,7 +144,7 @@ public class DependencyGraphCollector implements Closeable {
             // listener. A POM that could not be fetched for another reason, such as a server error or a refused
             // credential, fails the build as in Maven: for a direct dependency, or for a transitive one that is a
             // resolved-graph member rather than a pom-typed entry, an optional dependency or a conflict loser.
-            boolean notFound = failure.isMissing() && notFoundEverywhere(failure);
+            boolean notFound = failure.isMissing() && failure.isNotFound();
             boolean failsBuild = failure.isMissing() && !notFound && (depth == 1 ||
                     (depth >= 2 && info != null && info.jarLike && !info.optional && info.winner));
             // Attribute the failure to its direct (depth-1) ancestor so the mapper fails only the scopes that ancestor
@@ -168,16 +168,6 @@ public class DependencyGraphCollector implements Closeable {
 
         return new CollectedGraph(root, cc.getServedBy(), cc.getDeclaredDependencies(), cycles, directFailures,
                 tolerated, missingDirectPoms, cc.getDescriptorReads().get());
-    }
-
-    // Every repository answered that it does not have the POM, as opposed to failing to answer
-    private static boolean notFoundEverywhere(CollectContext.DescriptorFailure failure) {
-        for (String response : failure.getRepositoryResponses().values()) {
-            if (!response.startsWith("not found")) {
-                return false;
-            }
-        }
-        return true;
     }
 
     private CollectRequest collectRequest(RepositorySystemSession session, Model model,
@@ -234,7 +224,8 @@ public class DependencyGraphCollector implements Closeable {
     // Mirrors RepositorySystemSessionFactory.newSession (its Maven-3.9 session-factory template) and adds the verbose collect config and
     // the per-run CollectContext. A separate system+session from RepositorySystemSessionFactory's because the collector needs the
     // PomArtifactDescriptorReader wired into the RepositorySystem.
-    private CloseableSession newSession(Path localRepositoryScratch, HttpSender sender, CollectContext cc, boolean directOnly) {
+    private CloseableSession newSession(Path localRepositoryScratch, ResolverSettings settings, CollectContext cc,
+                                        boolean directOnly) {
         RepositorySystemSession.SessionBuilder builder = new SessionBuilderSupplier(system).get();
         if (directOnly) {
             // Direct dependencies' descriptors are still read, for their repository and type, but not descended into
@@ -253,10 +244,10 @@ public class DependencyGraphCollector implements Closeable {
                 // file-lock factory holds an open FileChannel per artifact .lock, which the verbose multi-threaded
                 // collect on a BOM-heavy reactor accumulates to the OS file-descriptor cap.
                 .setConfigProperty("aether.syncContext.named.factory", "rwlock-local")
-                .setConfigProperty(HttpSenderTransporterFactory.HTTP_SENDER_KEY, sender)
-                .setConfigProperty(HttpSenderTransporterFactory.UNREACHABLE_HOSTS_KEY,
-                        Collections.newSetFromMap(new ConcurrentHashMap<>()))
-                .setConfigProperty(HttpSenderTransporterFactory.RESOLUTION_TIME_RECORDER_KEY, ResolutionTimeRecorder.NOOP)
+                // Repositories that POMs declare are mirrored and authenticated as the request repositories are
+                .setMirrorSelector(settings.mirrorSelector())
+                .setAuthenticationSelector(settings.authenticationSelector())
+                .setConfigProperty(ResolverSettings.SESSION_KEY, settings)
                 // Verbose STANDARD keeps losers with a NODE_DATA_WINNER link; verbose DependencyManager
                 // records premanaged version/scope/optional/exclusions the mapper reads.
                 .setConfigProperty(ConflictResolver.CONFIG_PROP_VERBOSE, ConflictResolver.Verbosity.STANDARD)

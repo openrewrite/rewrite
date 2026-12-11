@@ -15,15 +15,17 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenSettings;
 import org.apache.maven.model.Profile;
-import org.eclipse.aether.ConfigurationProperties;
 import org.eclipse.aether.DefaultRepositorySystemSession;
 import org.eclipse.aether.RepositorySystemSession;
 import org.eclipse.aether.repository.Authentication;
@@ -32,8 +34,10 @@ import org.eclipse.aether.repository.AuthenticationSelector;
 import org.eclipse.aether.repository.RemoteRepository;
 import org.openrewrite.maven.internal.RawRepositories;
 import org.openrewrite.maven.tree.MavenRepository;
+import org.openrewrite.maven.tree.MavenRepositoryCredentials;
 import org.openrewrite.maven.tree.MavenRepositoryMirror;
 import org.openrewrite.maven.tree.ProfileActivation;
+import org.openrewrite.maven.tree.ResolutionEventListener;
 
 import java.util.*;
 
@@ -128,6 +132,46 @@ class ResolverSettingsTest {
     }
 
     @Test
+    void repositoriesThatCanNeverBeRequestedAreLeftOutAndReported() {
+        MavenExecutionContextView ctx = ctx();
+        List<String> reported = new ArrayList<>();
+        ctx.setResolutionListener(new ResolutionEventListener() {
+            @Override
+            public void repositoryAccessFailed(String uri, Throwable e) {
+                reported.add(uri);
+            }
+        });
+        ctx.setMirrors(singletonList(new MavenRepositoryMirror("blocker", "http://0.0.0.0/", "blocked", null, null, null)));
+        ctx.setRepositories(Arrays.asList(
+                repo("unresolved", "${NO_SUCH}/repo"),
+                repo("s3", "s3://bucket/repo"),
+                repo("blocked", "http://old.example/repo"),
+                repo("ok", "https://ok.example/repo")));
+
+        List<MavenRepository> result = new ResolverSettings(ctx, null, null)
+                .requestRepositories(emptyList(), false, false, emptyMap());
+
+        assertEquals(singletonList("ok"), ids(result));
+        assertEquals(Arrays.asList("${NO_SUCH}/repo", "s3://bucket/repo", "http://0.0.0.0/"), reported);
+    }
+
+    @Test
+    void declaredRepositoryIsMirroredAndAuthenticatedUnlessItCanNeverBeRequested() {
+        MavenExecutionContextView ctx = ctx();
+        ctx.setMirrors(Arrays.asList(
+                new MavenRepositoryMirror("blocker", "http://0.0.0.0/", "blocked", null, null, null),
+                new MavenRepositoryMirror("corp", "https://corp.example/maven", "old", null, null, null)));
+        ctx.setCredentials(singletonList(new MavenRepositoryCredentials("corp", "user", "secret")));
+        ResolverSettings settings = new ResolverSettings(ctx, null, emptyList());
+
+        assertNull(settings.declaredRepository(repo("blocked", "http://blocked.example/repo")));
+        MavenRepository mirrored = settings.declaredRepository(repo("old", "http://old.example/repo"));
+        assertNotNull(mirrored);
+        assertEquals("https://corp.example/maven", mirrored.getUri());
+        assertEquals("user", mirrored.getUsername());
+    }
+
+    @Test
     void uriPropertyInterpolationInRequestList() {
         MavenExecutionContextView ctx = ctx();
         ctx.setRepositories(singletonList(repo("nexus", "${NEXUS}/repo")));
@@ -215,18 +259,21 @@ class ResolverSettingsTest {
     }
 
     @Test
-    void perServerHeadersAndTimeoutsAsSessionConfigProperties() {
+    void repositoryRequestsSendServerHeadersOnceAsked() throws Exception {
         MavenSettings.ServerConfiguration configuration = new MavenSettings.ServerConfiguration(
                 singletonList(new MavenSettings.HttpHeader("X-Auth", "token")), 5000L);
-        MavenSettings settings = settingsWithServer("nexus", "u", "p", configuration);
+        MavenSettings settings = settingsWithServer("nexus", null, null, configuration);
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().setResponseCode(401));
+            server.enqueue(new MockResponse().setResponseCode(200).setBody("<project/>"));
+            server.start();
 
-        Map<String, Object> props = new ResolverSettings(ctx(), settings, emptyList()).serverConfigProperties();
+            new ResolverSettings(ctx(), settings, emptyList()).repositoryRequests()
+                    .send(repo("nexus", server.url("/").toString()), HttpSender.Method.GET, server.url("/a.pom").toString());
 
-        @SuppressWarnings("unchecked")
-        Map<String, String> headers = (Map<String, String>) props.get(ConfigurationProperties.HTTP_HEADERS + ".nexus");
-        assertEquals("token", headers.get("X-Auth"));
-        assertEquals(5000, props.get(ConfigurationProperties.CONNECT_TIMEOUT + ".nexus"));
-        assertEquals(5000, props.get(ConfigurationProperties.REQUEST_TIMEOUT + ".nexus"));
+            assertNull(server.takeRequest().getHeader("X-Auth"), "anonymous first");
+            assertEquals("token", server.takeRequest().getHeader("X-Auth"));
+        }
     }
 
     @Test
@@ -264,7 +311,7 @@ class ResolverSettingsTest {
         return new MavenSettings(null, new MavenSettings.Profiles(singletonList(profile)), null, null, null);
     }
 
-    private static MavenSettings settingsWithServer(String id, String username, String password,
+    private static MavenSettings settingsWithServer(String id, @Nullable String username, @Nullable String password,
                                                     MavenSettings.@Nullable ServerConfiguration configuration) {
         MavenSettings.Server server = new MavenSettings.Server(id, username, password, configuration);
         return new MavenSettings(null, null, null, null, new MavenSettings.Servers(singletonList(server)));

@@ -18,6 +18,8 @@ package org.openrewrite.maven.internal.resolution;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.maven.cache.MavenPomCache;
+import org.openrewrite.maven.internal.MavenPomDownloader.HttpSenderResponseException;
+import org.openrewrite.maven.internal.MavenRepositoryRequests;
 import org.eclipse.aether.RepositorySystemSession;
 import org.eclipse.aether.impl.MetadataResolver;
 import org.eclipse.aether.metadata.Metadata;
@@ -29,10 +31,8 @@ import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenMetadata;
 import org.openrewrite.maven.tree.MavenRepository;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -148,8 +148,8 @@ class RegionMetadataResolver implements MetadataResolver {
         if (requestRepo != null && Boolean.FALSE.equals(requestRepo.getDeriveMetadataIfMissing())) {
             return null;
         }
-        Object sender = session.getConfigProperties().get(HttpSenderTransporterFactory.HTTP_SENDER_KEY);
-        if (!(sender instanceof HttpSender)) {
+        ResolverSettings settings = ResolverSettings.from(session);
+        if (settings == null) {
             return null;
         }
         String indexUrl = base + metadata.getGroupId().replace('.', '/') + '/' + metadata.getArtifactId() + '/';
@@ -158,7 +158,8 @@ class RegionMetadataResolver implements MetadataResolver {
             if (derivationDisabled.contains(base)) {
                 return null;
             }
-            versioning = scrape((HttpSender) sender, requestRepo, base, indexUrl);
+            versioning = scrape(settings.repositoryRequests(),
+                    requestRepo != null ? requestRepo : MavenRepository.builder().uri(base).build(), base, indexUrl);
         }
         if (versioning == null) {
             return null;
@@ -168,29 +169,20 @@ class RegionMetadataResolver implements MetadataResolver {
         return hit(request, derived, scratch);
     }
 
-    private MavenMetadata.@Nullable Versioning scrape(HttpSender sender, @Nullable MavenRepository repo,
+    private MavenMetadata.@Nullable Versioning scrape(MavenRepositoryRequests requests, MavenRepository repo,
                                                       String base, String indexUrl) {
-        HttpSender.Request.Builder builder = sender.get(indexUrl);
-        if (repo != null && repo.getUsername() != null && repo.getPassword() != null) {
-            builder.withBasicAuthentication(repo.getUsername(), repo.getPassword());
-        }
-        try (HttpSender.Response response = sender.send(builder.build())) {
-            int code = response.getCode();
-            if (code >= 400) {
-                if (code != 404 && isDeterministicClientError(code)) {
-                    derivationDisabled.add(base);
-                }
-                return null;
+        try {
+            byte[] body = requests.send(repo, HttpSender.Method.GET, indexUrl);
+            return htmlIndexToVersioning(new String(body, StandardCharsets.UTF_8), indexUrl);
+        } catch (HttpSenderResponseException e) {
+            Integer code = e.getResponseCode();
+            if (code != null && code != 404 && e.isClientSideException()) {
+                derivationDisabled.add(base);
             }
-            InputStream body = response.getBody();
-            return body == null ? null : htmlIndexToVersioning(new String(readAll(body), StandardCharsets.UTF_8), indexUrl);
+            return null;
         } catch (IOException | RuntimeException e) {
             return null; // a transfer failure never disables derivation
         }
-    }
-
-    private static boolean isDeterministicClientError(int code) {
-        return code >= 400 && code <= 499 && code != 408 && code != 425 && code != 429;
     }
 
     private static @Nullable MavenRepository requestRepository(RepositorySystemSession session, String base) {
@@ -225,15 +217,6 @@ class RegionMetadataResolver implements MetadataResolver {
     private static String hrefToVersion(String href, String rootUri) {
         String version = href.startsWith(rootUri) ? href.substring(rootUri.length()) : href;
         return version.endsWith("/") ? version.substring(0, version.length() - 1) : version;
-    }
-
-    private static byte[] readAll(InputStream in) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
-        for (int read; (read = in.read(buffer)) != -1; ) {
-            out.write(buffer, 0, read);
-        }
-        return out.toByteArray();
     }
 
     private MetadataResult hit(MetadataRequest request, MavenMetadata md, Path scratch) {

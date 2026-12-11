@@ -92,15 +92,24 @@ public class PomCacheModelResolver implements ModelResolver {
 
     @Override
     public void addRepository(Repository repository, boolean replace) {
+        // Mirrored and with credentials, as in Maven's DefaultModelResolver, unless it can never be requested
+        MavenRepository added = toMavenRepository(repository);
+        ResolverSettings settings = ResolverSettings.from(pomReader.session());
+        if (settings != null) {
+            added = settings.declaredRepository(added);
+            if (added == null) {
+                return;
+            }
+        }
         for (int i = 0; i < repositories.size(); i++) {
-            if (repositories.get(i).getId() != null && repositories.get(i).getId().equals(repository.getId())) {
+            if (repositories.get(i).getId() != null && repositories.get(i).getId().equals(added.getId())) {
                 if (replace) {
-                    repositories.set(i, toMavenRepository(repository));
+                    repositories.set(i, added);
                 }
                 return; // recessive: an already-known id is not re-added
             }
         }
-        repositories.add(toMavenRepository(repository));
+        repositories.add(added);
     }
 
     @Override

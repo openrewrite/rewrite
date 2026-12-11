@@ -38,7 +38,7 @@ class RemoteRepositoryFilteringOffTest {
              TinyMavenRepo repo = new TinyMavenRepo()) {
             RecordingHttpSender sender =
                     new RecordingHttpSender(new HttpUrlConnectionSender(Duration.ofSeconds(10), Duration.ofSeconds(10)));
-            try (CloseableSession session = factory.newSession(scratch, SessionConfig.forSender(sender))) {
+            try (CloseableSession session = factory.newSession(scratch, TestResolverSettings.of(sender))) {
                 GraphAssertions.collect(factory.getRepositorySystem(), session, repo.remoteRepository(), "com.example:app:1");
             }
 

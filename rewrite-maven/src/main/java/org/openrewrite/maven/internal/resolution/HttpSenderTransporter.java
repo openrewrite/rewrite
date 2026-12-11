@@ -15,75 +15,43 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
-import dev.failsafe.Failsafe;
-import dev.failsafe.FailsafeException;
-import dev.failsafe.RetryPolicy;
 import org.eclipse.aether.spi.connector.transport.AbstractTransporter;
 import org.eclipse.aether.spi.connector.transport.GetTask;
 import org.eclipse.aether.spi.connector.transport.PeekTask;
 import org.eclipse.aether.spi.connector.transport.PutTask;
-import org.jspecify.annotations.Nullable;
 import org.openrewrite.ipc.http.HttpSender;
+import org.openrewrite.maven.internal.MavenPomDownloader.HttpSenderResponseException;
+import org.openrewrite.maven.internal.MavenRepositoryRequests;
+import org.openrewrite.maven.tree.MavenRepository;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
-import java.time.Duration;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.TimeoutException;
 
 /**
- * The sole network {@link org.eclipse.aether.spi.connector.transport.Transporter}: every byte is pumped through an
- * injected OpenRewrite {@link HttpSender}. All checksum/resume/negative-caching logic lives above this in
- * BasicRepositoryConnector; this owns byte transfer plus the load-bearing {@link #classify(Throwable)}, timeout-only
- * retry, authenticated&rarr;anonymous fallback, http&rarr;https upgrade, per-server headers/timeouts, and run-scoped
- * dead-endpoint memory — ported from {@code MavenPomDownloader} to match its behavior exactly.
+ * Maven Resolver's only network {@link org.eclipse.aether.spi.connector.transport.Transporter}. Its requests go through
+ * {@link MavenRepositoryRequests}, as {@code MavenPomDownloader}'s do, and it tells Maven Resolver whether each failure
+ * means the resource is not found or could not be fetched.
  */
 class HttpSenderTransporter extends AbstractTransporter {
 
-    // Matches MavenPomDownloader.retryPolicy exactly: timeouts only, 5 retries, 500ms + 10% jitter.
-    private static final RetryPolicy<HttpSender.Response> RETRY_POLICY = RetryPolicy.<HttpSender.Response>builder()
-            .handle(SocketTimeoutException.class, TimeoutException.class)
-            .handleIf(t -> t instanceof UncheckedIOException && t.getCause() instanceof SocketTimeoutException)
-            .withDelay(Duration.ofMillis(500))
-            .withJitter(0.1)
-            .withMaxRetries(5)
-            .build();
-
-    private final HttpSender httpSender;
+    private final MavenRepositoryRequests requests;
+    private final MavenRepository repository;
+    private final FailedRequests failedRequests;
     private final URI baseUri;
 
-    // MavenPomDownloader.normalizeRepository prefers https for an http:// repository URL. Here the upgrade is
-    // learned on demand: an http request failing at the connection level (e.g. a TLS-only endpoint answering plaintext
-    // with garbage) is retried once over https, and a TLS answer sticks for the rest of this transport's life.
+    // An http:// repository URL is tried over https once an http request fails to connect (a TLS-only endpoint
+    // answering plaintext with garbage, say), and a TLS answer sticks for the rest of this transporter's life.
     private volatile boolean httpsUpgraded;
 
-    private final @Nullable String username;
-    private final @Nullable String password;
-    private final Map<String, String> headers;
-    private final Duration connectTimeout;
-    private final Duration readTimeout;
-    private final Set<String> unreachableHosts;
-    private final ResolutionTimeRecorder resolutionTimeRecorder;
-
-    HttpSenderTransporter(HttpSender httpSender, String repositoryUrl, @Nullable String username,
-                          @Nullable String password, Map<String, String> headers, Duration connectTimeout,
-                          Duration readTimeout, Set<String> unreachableHosts,
-                          ResolutionTimeRecorder resolutionTimeRecorder) {
-        this.httpSender = httpSender;
-        String url = repositoryUrl.endsWith("/") ? repositoryUrl : repositoryUrl + "/";
-        this.baseUri = URI.create(url);
-        this.username = username;
-        this.password = password;
-        this.headers = headers;
-        this.connectTimeout = connectTimeout;
-        this.readTimeout = readTimeout;
-        this.unreachableHosts = unreachableHosts;
-        this.resolutionTimeRecorder = resolutionTimeRecorder;
+    HttpSenderTransporter(MavenRepositoryRequests requests, MavenRepository repository, FailedRequests failedRequests) {
+        this.requests = requests;
+        this.repository = repository;
+        this.failedRequests = failedRequests;
+        String url = repository.getUri();
+        this.baseUri = URI.create(url.endsWith("/") ? url : url + "/");
     }
 
     /**
@@ -95,48 +63,30 @@ class HttpSenderTransporter extends AbstractTransporter {
     @Override
     public int classify(Throwable error) {
         for (Throwable t = error; t != null; t = t.getCause()) {
-            if (t instanceof HttpResponseException) {
-                int code = ((HttpResponseException) t).statusCode;
-                return isDeterministicClientError(code) && !isAccessDenied(code) ? ERROR_NOT_FOUND : ERROR_OTHER;
+            if (t instanceof HttpSenderResponseException) {
+                HttpSenderResponseException e = (HttpSenderResponseException) t;
+                return e.isClientSideException() && !e.isAccessDenied() ? ERROR_NOT_FOUND : ERROR_OTHER;
             }
         }
         return ERROR_OTHER;
     }
 
-    /** 400&ndash;499 except 408 (timeout), 425 (too early), 429 (too many requests). */
-    static boolean isDeterministicClientError(int code) {
-        return code >= 400 && code <= 499 && code != 408 && code != 425 && code != 429;
-    }
-
-    /** 401&ndash;403: an access-denied response that anonymous retry should surface as the original failure. */
-    private static boolean isAccessDenied(int code) {
-        return code > 400 && code <= 403;
-    }
-
     @Override
     protected void implPeek(PeekTask task) throws Exception {
-        // PEEK -> HEAD: existence check without downloading the body.
-        try (HttpSender.Response response = exchange(HttpSender.Method.HEAD, resolve(task.getLocation()))) {
-            // Success closed here; failures already threw in exchange().
-        }
+        send(HttpSender.Method.HEAD, task.getLocation());
     }
 
     @Override
     protected void implGet(GetTask task) throws Exception {
-        HttpSender.Response response = exchange(HttpSender.Method.GET, resolve(task.getLocation()));
-        try {
-            long length = contentLength(response.getHeaders());
-            try (InputStream body = response.getBody()) {
-                utilGet(task, body, true, length, false);
-            }
-        } finally {
-            response.close();
+        byte[] body = send(HttpSender.Method.GET, task.getLocation());
+        try (InputStream in = new ByteArrayInputStream(body)) {
+            utilGet(task, in, true, body.length, false);
         }
     }
 
     @Override
     protected void implPut(PutTask task) {
-        // Resolution never deploys; uploads route through rewrite's own machinery, not this transport.
+        // Resolution never deploys
         throw new UnsupportedOperationException("HttpSenderTransporter does not support PUT (deploy)");
     }
 
@@ -144,169 +94,49 @@ class HttpSenderTransporter extends AbstractTransporter {
     protected void implClose() {
     }
 
-    /**
-     * Replicates Apache Maven's authenticated&rarr;anonymous fallback (MavenPomDownloader:1112-1138): try authenticated;
-     * on a deterministic 4xx with credentials present, retry anonymously; if the anonymous retry is access-denied
-     * (401-403) rethrow the <em>original</em> exception, otherwise the retry's.
-     */
-    private HttpSender.Response exchange(HttpSender.Method method, String url) throws Exception {
-        checkReachable(url);
+    private byte[] send(HttpSender.Method method, URI location) throws HttpSenderResponseException, IOException {
+        String url = baseUri.resolve(location).toString();
         try {
-            return send(method, url, true);
-        } catch (HttpResponseException e) {
-            if (hasCredentials() && isDeterministicClientError(e.statusCode)) {
-                try {
-                    return send(method, url, false);
-                } catch (HttpResponseException retry) {
-                    if (isAccessDenied(retry.statusCode)) {
-                        throw e;
-                    }
-                    throw retry;
-                }
-            }
+            return send(method, url);
+        } catch (HttpSenderResponseException e) {
+            failedRequests.record(url, e.getMessage());
             throw e;
         }
     }
 
     /**
-     * Sends one request, retrying an http connection-level failure once over https (see {@link #httpsUpgraded}).
-     * When both fail, the host is remembered as unreachable this run so sibling requests short-circuit, and the
-     * original http failure propagates.
+     * When an http request and its https retry both fail to connect, the endpoint is remembered as unreachable for
+     * the rest of the run and the http failure propagates.
      */
-    private HttpSender.Response send(HttpSender.Method method, String url, boolean authenticated)
-            throws HttpResponseException, IOException {
-        String effectiveUrl = httpsUpgraded ? toHttps(url) : url;
+    private byte[] send(HttpSender.Method method, String url) throws HttpSenderResponseException, IOException {
         try {
-            return sendOnce(method, effectiveUrl, authenticated);
-        } catch (HttpResponseException e) {
-            throw e;
+            return requests.send(repository, method, httpsUpgraded ? toHttps(url) : url);
         } catch (IOException e) {
             if (httpsUpgraded || !url.regionMatches(true, 0, "http://", 0, 7)) {
-                if (!(e instanceof SocketTimeoutException)) {
-                    markUnreachable(url);
-                }
+                markUnreachable(url, e);
                 throw e;
             }
             try {
-                HttpSender.Response response = sendOnce(method, toHttps(url), authenticated);
+                byte[] body = requests.send(repository, method, toHttps(url));
                 httpsUpgraded = true;
-                return response;
-            } catch (HttpResponseException tls) {
+                return body;
+            } catch (HttpSenderResponseException tls) {
                 httpsUpgraded = true; // the server answered over TLS; its status is the authoritative answer
                 throw tls;
             } catch (IOException tlsFailure) {
-                if (!(e instanceof SocketTimeoutException)) {
-                    markUnreachable(url);
-                }
+                markUnreachable(url, e);
                 throw e;
             }
+        }
+    }
+
+    private void markUnreachable(String url, IOException e) {
+        if (!(e instanceof SocketTimeoutException)) {
+            requests.markUnreachable(url);
         }
     }
 
     private static String toHttps(String url) {
         return "https://" + url.substring("http://".length());
-    }
-
-    /** Sends one request with timeout-only retry; throws {@link HttpResponseException} on any HTTP &ge; 400. */
-    private HttpSender.Response sendOnce(HttpSender.Method method, String url, boolean authenticated)
-            throws HttpResponseException, IOException {
-        HttpSender.Request request = build(method, url, authenticated);
-        long start = System.nanoTime();
-        try {
-            return Failsafe.with(RETRY_POLICY).get(() -> {
-                HttpSender.Response response = httpSender.send(request);
-                int code = response.getCode();
-                if (code >= 400) {
-                    response.close();
-                    throw new HttpResponseException(code);
-                }
-                return response;
-            });
-        } catch (FailsafeException e) {
-            Throwable cause = e.getCause();
-            if (cause instanceof HttpResponseException) {
-                throw (HttpResponseException) cause;
-            }
-            if (cause instanceof UncheckedIOException) {
-                throw ((UncheckedIOException) cause).getCause();
-            }
-            if (cause instanceof IOException) {
-                throw (IOException) cause;
-            }
-            throw e;
-        } catch (UncheckedIOException e) {
-            throw e.getCause();
-        } finally {
-            resolutionTimeRecorder.record(Duration.ofNanos(System.nanoTime() - start));
-        }
-    }
-
-    private HttpSender.Request build(HttpSender.Method method, String url, boolean authenticated) {
-        HttpSender.Request.Builder builder = httpSender.newRequest(url).withMethod(method)
-                .withConnectTimeout(connectTimeout)
-                .withReadTimeout(readTimeout);
-        for (Map.Entry<String, String> header : headers.entrySet()) {
-            builder.withHeader(header.getKey(), header.getValue());
-        }
-        if (authenticated && hasCredentials()) {
-            builder.withBasicAuthentication(username, password);
-        }
-        return builder.build();
-    }
-
-    private void checkReachable(String url) throws IOException {
-        String authority = authority(URI.create(url));
-        if (authority != null && unreachableHosts.contains(authority)) {
-            throw new IOException("host " + authority + " is known to be unreachable this run");
-        }
-    }
-
-    private void markUnreachable(String url) {
-        String authority = authority(URI.create(url));
-        if (authority != null) {
-            unreachableHosts.add(authority);
-        }
-    }
-
-    private boolean hasCredentials() {
-        return username != null && password != null;
-    }
-
-    private String resolve(URI location) {
-        return baseUri.resolve(location).toString();
-    }
-
-    private static @Nullable String authority(URI uri) {
-        if (uri.getHost() == null) {
-            return null;
-        }
-        int port = uri.getPort();
-        if (port < 0) {
-            port = "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
-        }
-        return uri.getHost() + ":" + port;
-    }
-
-    private static long contentLength(Map<String, List<String>> headers) {
-        for (Map.Entry<String, List<String>> e : headers.entrySet()) {
-            if ("Content-Length".equalsIgnoreCase(e.getKey()) && e.getValue() != null && !e.getValue().isEmpty()) {
-                try {
-                    return Long.parseLong(e.getValue().get(0));
-                } catch (NumberFormatException ignored) {
-                    return -1L;
-                }
-            }
-        }
-        return -1L;
-    }
-
-    /** Carries the HTTP status so {@link #classify} and the auth fallback can branch on it. */
-    static final class HttpResponseException extends Exception {
-        final int statusCode;
-
-        HttpResponseException(int statusCode) {
-            super("HTTP " + statusCode);
-            this.statusCode = statusCode;
-        }
     }
 }

@@ -76,6 +76,7 @@ public class RepositoryPomReader {
 
     private final Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy = new ConcurrentHashMap<>();
     private final Map<GroupArtifactVersion, Map<MavenRepository, String>> responsesByGav = new ConcurrentHashMap<>();
+    private final Set<GroupArtifactVersion> notFoundEverywhere = ConcurrentHashMap.newKeySet();
 
     public RepositoryPomReader(RepositorySystem system, RepositorySystemSession session, MavenPomCache pomCache) {
         this.system = system;
@@ -112,6 +113,11 @@ public class RepositoryPomReader {
         return responsesByGav.get(gav);
     }
 
+    /** Whether every repository answered that it does not have the POM of a GAV that failed to resolve. */
+    public boolean isNotFoundEverywhere(GroupArtifactVersion gav) {
+        return notFoundEverywhere.contains(gav);
+    }
+
     RepositorySystemSession session() {
         return session;
     }
@@ -126,6 +132,7 @@ public class RepositoryPomReader {
             throws UnresolvableModelException {
         Map<MavenRepository, String> responses = new LinkedHashMap<>();
         List<String> attemptedUris = new ArrayList<>();
+        boolean notFound = true;
         for (MavenRepository repo : repositories) {
             ResolvedGroupArtifactVersion key =
                     new ResolvedGroupArtifactVersion(repo.getUri(), groupId, artifactId, version, null);
@@ -139,7 +146,8 @@ public class RepositoryPomReader {
                 responses.put(repo, "not found (cached)");
                 continue;
             }
-            attemptedUris.add(pomUrl(repo, groupId, artifactId, version));
+            String url = pomUrl(repo, groupId, artifactId, version);
+            attemptedUris.add(url);
 
             try {
                 ArtifactResult result = resolveArtifact(repo, groupId, artifactId, version);
@@ -160,16 +168,21 @@ public class RepositoryPomReader {
             } catch (ArtifactResolutionException e) {
                 if (isNotFound(e)) {
                     pomCache.putPomBytes(key, null); // deterministic 4xx → cache the negative
-                    responses.put(repo, "not found");
+                    responses.put(repo, notFoundResponse(url));
                 } else {
+                    notFound = false;
                     responses.put(repo, rootMessage(e)); // transfer error → never cached
                 }
             } catch (IOException e) {
+                notFound = false;
                 responses.put(repo, rootMessage(e));
             }
         }
         GroupArtifactVersion gav = new GroupArtifactVersion(groupId, artifactId, version);
         responsesByGav.put(gav, responses);
+        if (notFound) {
+            notFoundEverywhere.add(gav);
+        }
         // The definitive pom-download failure: every repository declined. Mirrors MavenPomDownloader's event.
         notifyDownloadError(gav, attemptedUris);
         throw new UnresolvableModelException(
@@ -183,6 +196,12 @@ public class RepositoryPomReader {
             MavenExecutionContextView.view(((CollectContext) cc).getCtx())
                     .getResolutionListener().downloadError(gav, attemptedUris, null);
         }
+    }
+
+    // The status the repository answered, such as "HTTP 404", which Maven Resolver's not-found exception leaves out
+    private String notFoundResponse(String url) {
+        String response = FailedRequests.of(session).response(url);
+        return response == null ? "not found" : response;
     }
 
     private static String pomUrl(MavenRepository repo, String groupId, String artifactId, String version) {
@@ -319,6 +338,9 @@ public class RepositoryPomReader {
                     .addUsername(repo.getUsername())
                     .addPassword(repo.getPassword())
                     .build());
+        } else if (session.getAuthenticationSelector() != null) {
+            // A repository a POM declares carries no credentials of its own; the session's come by its id
+            builder.setAuthentication(session.getAuthenticationSelector().getAuthentication(builder.build()));
         }
         return builder.build();
     }
