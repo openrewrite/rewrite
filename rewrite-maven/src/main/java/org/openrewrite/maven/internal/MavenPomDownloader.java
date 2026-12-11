@@ -300,10 +300,13 @@ public class MavenPomDownloader {
     }
 
     /**
-     * A {@code <relativePath>} that is not a valid path on this file system, such as one containing {@code <} or
-     * {@code ?} on Windows, cannot point to a pom in the project.
+     * A {@code <relativePath>} that Maven rejects, or that is otherwise not a valid path on this file system, cannot
+     * point to a pom in the project.
      */
     private static @Nullable Path relativePath(String relativePath) {
+        if (Parent.hasIllegalRelativePathCharacter(relativePath)) {
+            return null;
+        }
         try {
             return Paths.get(relativePath);
         } catch (InvalidPathException e) {
@@ -605,7 +608,7 @@ public class MavenPomDownloader {
             // Maven POM §4.0.0 specifies that <relativePath> defaults to ".." when omitted.
             // See DefaultModelBuilder#readParentLocally in maven-model-builder.
             String effectiveRelativePath = relativePath == null ? ".." : relativePath;
-            Path relativePathToParent = effectiveRelativePath.contains(":") ? null : relativePath(effectiveRelativePath);
+            Path relativePathToParent = relativePath(effectiveRelativePath);
             if (relativePathToParent != null) {
                 Path folderContainingPom = containingPom.getRequested().getSourcePath().getParent();
                 if (folderContainingPom != null) {
