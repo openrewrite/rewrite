@@ -15,6 +15,7 @@
  */
 package org.openrewrite.maven.internal;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.maven.tree.*;
 
@@ -23,12 +24,9 @@ import java.util.List;
 /**
  * Passes events on one at a time. Maven Resolver reads poms on several threads, but listeners were written for one.
  */
+@RequiredArgsConstructor
 public class SynchronizedResolutionEventListener implements ResolutionEventListener {
     private final ResolutionEventListener delegate;
-
-    public SynchronizedResolutionEventListener(ResolutionEventListener delegate) {
-        this.delegate = delegate;
-    }
 
     @Override
     public void downloadMetadata(GroupArtifactVersion gav) {

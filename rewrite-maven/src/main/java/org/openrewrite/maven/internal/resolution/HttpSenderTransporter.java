@@ -184,7 +184,7 @@ class HttpSenderTransporter extends AbstractTransporter {
                     authentication.close();
                 }
             }
-            return new HttpSenderTransporter(settings.repositoryRequests(),
+            return new HttpSenderTransporter(settings.getRepositoryRequests(),
                     mavenRepository(repository, username, password), FailedRequests.of(session));
         }
 

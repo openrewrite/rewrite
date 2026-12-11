@@ -21,7 +21,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import lombok.AccessLevel;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenDownloadingException;
@@ -37,15 +39,12 @@ import java.util.*;
  * declaration-index references, the event multiset, normalized errors, and identity probes.
  */
 @Getter
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public class CanonicalResolution {
     private static final JsonNodeFactory F = JsonNodeFactory.instance;
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final ObjectNode json;
-
-    private CanonicalResolution(ObjectNode json) {
-        this.json = json;
-    }
 
     public static CanonicalResolution of(MavenResolutionResult mrr, List<Throwable> errors,
                                         List<RecordingResolutionListener.Event> events) {

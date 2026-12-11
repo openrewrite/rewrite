@@ -15,6 +15,8 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenExecutionContextView;
@@ -124,9 +126,9 @@ public class EffectiveModelBuilder {
 
         try {
             ModelBuildingResult result = builder.build(request);
-            return ModelBuildingOutcome.success(result, pomReader.servedBy());
+            return ModelBuildingOutcome.success(result, pomReader.getServedBy());
         } catch (ModelBuildingException e) {
-            return ModelBuildingOutcome.failure(ModelBuildingErrors.map(e, pomReader), pomReader.servedBy());
+            return ModelBuildingOutcome.failure(ModelBuildingErrors.map(e, pomReader), pomReader.getServedBy());
         }
     }
 
@@ -174,6 +176,7 @@ public class EffectiveModelBuilder {
      * so {@code <pluginManagement>} stays apart from {@code <plugins>}. A project built with Maven before 3.10, or with
      * an unknown version, uses Maven 3.9's super POM. The lenient builders report some errors as warnings.
      */
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     static class ModelBuilderFactory extends DefaultModelBuilderFactory {
 
         private static final String MAVEN_3_9_SUPER_POM = "META-INF/rewrite/maven-3.9/pom-4.0.0.xml";
@@ -193,11 +196,6 @@ public class EffectiveModelBuilder {
         private final boolean lenient;
 
         private final boolean maven39SuperPom;
-
-        private ModelBuilderFactory(boolean lenient, boolean maven39SuperPom) {
-            this.lenient = lenient;
-            this.maven39SuperPom = maven39SuperPom;
-        }
 
         /**
          * The shared model builder for a project built with {@code mavenVersion}. The first build runs on one thread

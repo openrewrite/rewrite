@@ -15,6 +15,8 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.eclipse.aether.RepositorySystem;
 import org.eclipse.aether.RepositorySystemSession;
 import org.eclipse.aether.artifact.DefaultArtifact;
@@ -29,10 +31,8 @@ import java.util.Collections;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** Shared collect + graph-assertion helpers for the resolution tests. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class GraphAssertions {
-
-    private GraphAssertions() {
-    }
 
     static CollectResult collect(RepositorySystem system, RepositorySystemSession session, RemoteRepository repo,
                                  String gav) throws Exception {

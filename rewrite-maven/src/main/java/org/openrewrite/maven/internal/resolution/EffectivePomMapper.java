@@ -16,6 +16,7 @@
 package org.openrewrite.maven.internal.resolution;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.maven.cache.MavenPomCache;
 import org.apache.maven.model.Build;
@@ -46,17 +47,12 @@ import java.util.*;
  * merged from the raw poms, and {@link ResolvedPom#getValue} fills in their placeholders when asked.
  * {@link BomGavAttributor} finds the BOM each imported managed dependency came from.
  */
+@RequiredArgsConstructor
 public class EffectivePomMapper {
 
     private final MavenPomCache pomCache;
     private final BomGavAttributor bomGavAttributor;
     private final ReactorWorkspace reactor;
-
-    public EffectivePomMapper(MavenPomCache pomCache, BomGavAttributor bomGavAttributor, ReactorWorkspace reactor) {
-        this.pomCache = pomCache;
-        this.bomGavAttributor = bomGavAttributor;
-        this.reactor = reactor;
-    }
 
     public ResolvedPom map(ModelBuildingOutcome outcome, Pom requested, List<String> activeProfiles,
                            Map<String, String> injectedProperties) {

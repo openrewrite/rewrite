@@ -46,8 +46,8 @@ class RepositorySystemSessionFactoryTest {
                         GraphAssertions.collect(factory.getRepositorySystem(), session, repo.remoteRepository(), "com.example:app:1"));
             }
             // Collection reads POMs only, never JARs — exactly app, lib-a, lib-b.
-            assertEquals(3, sender.countPomGets(), "POM GETs: " + sender.requests());
-            assertFalse(sender.anyJarRequested(), "collect must not request any .jar: " + sender.requests());
+            assertEquals(3, sender.countPomGets(), "POM GETs: " + sender.getRequests());
+            assertFalse(sender.anyJarRequested(), "collect must not request any .jar: " + sender.getRequests());
             assertFalse(repo.anyJarRequested());
         }
     }
@@ -65,7 +65,7 @@ class RepositorySystemSessionFactoryTest {
                 GraphAssertions.collect(factory.getRepositorySystem(), sessionA, repo.remoteRepository(), "com.example:app:1");
             }
             // Cold run through A's sender: all three POMs.
-            assertEquals(3, senderA.countPomGets(), "session A (cold): " + senderA.requests());
+            assertEquals(3, senderA.countPomGets(), "session A (cold): " + senderA.getRequests());
             long senderACountAfterA = senderA.count();
 
             try (CloseableSession sessionB = factory.newSession(scratchB, TestResolverSettings.of(senderB))) {
@@ -74,12 +74,12 @@ class RepositorySystemSessionFactoryTest {
 
             // Per-session isolation: session B routed entirely through its own sender and never A's.
             assertEquals(senderACountAfterA, senderA.count(), "session B leaked onto session A's sender");
-            assertTrue(senderB.count() > 0, "session B's sender received nothing: " + senderB.requests());
+            assertTrue(senderB.count() > 0, "session B's sender received nothing: " + senderB.getRequests());
 
             // No bypass: every request the server saw came through one of the two injected senders.
             assertEquals(senderA.count() + senderB.count(), repo.serverRequestCount(),
                     "server count must equal the sum of both recorders (nothing bypassed the sender)"
-                            + "\n  A=" + senderA.requests() + "\n  B=" + senderB.requests()
+                            + "\n  A=" + senderA.getRequests() + "\n  B=" + senderB.getRequests()
                             + "\n  server=" + repo.requested);
         }
     }
@@ -101,7 +101,7 @@ class RepositorySystemSessionFactoryTest {
             }
             assertEquals(3, cold.countPomGets());
             assertTrue(warm.countPomGets() < cold.countPomGets(),
-                    "warm session should reuse the shared cache: " + warm.requests());
+                    "warm session should reuse the shared cache: " + warm.getRequests());
         }
     }
 

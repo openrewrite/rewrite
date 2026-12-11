@@ -285,7 +285,7 @@ class ResolverSettingsTest {
             server.enqueue(new MockResponse().setResponseCode(200).setBody("<project/>"));
             server.start();
 
-            new ResolverSettings(ctx(), settings, emptyList()).repositoryRequests()
+            new ResolverSettings(ctx(), settings, emptyList()).getRepositoryRequests()
                     .send(repo("nexus", server.url("/").toString()), HttpSender.Method.GET, server.url("/a.pom").toString());
 
             assertNull(server.takeRequest().getHeader("X-Auth"), "anonymous first");

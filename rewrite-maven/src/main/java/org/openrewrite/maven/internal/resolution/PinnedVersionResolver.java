@@ -15,6 +15,8 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.eclipse.aether.RepositorySystemSession;
 import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.impl.VersionResolver;
@@ -28,13 +30,10 @@ import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
  * {@code MavenExecutionContextView.getPinnedSnapshotVersions()} and apply to transitive snapshots too. Every other
  * version goes to the wrapped resolver.
  */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 class PinnedVersionResolver implements VersionResolver {
 
     private final VersionResolver delegate;
-
-    PinnedVersionResolver(VersionResolver delegate) {
-        this.delegate = delegate;
-    }
 
     @Override
     public VersionResult resolveVersion(RepositorySystemSession session, VersionRequest request)

@@ -87,7 +87,7 @@ public class PomCacheModelResolver implements ModelResolver {
     public void addRepository(Repository repository, boolean replace) {
         // Apply mirrors and credentials as Maven does, and skip a repository that can never be used.
         MavenRepository added = toMavenRepository(repository);
-        ResolverSettings settings = ResolverSettings.from(pomReader.session());
+        ResolverSettings settings = ResolverSettings.from(pomReader.getSession());
         if (settings != null) {
             added = settings.declaredRepository(added);
             if (added == null) {

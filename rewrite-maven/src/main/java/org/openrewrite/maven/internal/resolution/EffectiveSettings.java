@@ -47,9 +47,7 @@ public class EffectiveSettings {
     @Nullable
     String mavenVersion;
 
-    /**
-     * The ids in {@link #getActiveProfiles()} without a {@code !} or {@code -} prefix.
-     */
+    /** The ids in {@code activeProfiles} without a {@code !} or {@code -} prefix. */
     public List<String> activeProfileIds() {
         List<String> ids = new ArrayList<>();
         for (String profile : activeProfiles) {

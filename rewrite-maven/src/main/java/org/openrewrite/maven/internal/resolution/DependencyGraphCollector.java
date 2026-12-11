@@ -15,6 +15,8 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenDownloadingException;
@@ -276,21 +278,13 @@ public class DependencyGraphCollector implements Closeable {
         return a == null ? null : new GroupArtifactVersion(a.getGroupId(), a.getArtifactId(), a.getVersion());
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class NodeInfo {
         final int depth;
         final @Nullable GroupArtifactVersion directAncestor;
         final boolean jarLike;
         final boolean optional;
         final boolean winner;
-
-        NodeInfo(int depth, @Nullable GroupArtifactVersion directAncestor, boolean jarLike, boolean optional,
-                 boolean winner) {
-            this.depth = depth;
-            this.directAncestor = directAncestor;
-            this.jarLike = jarLike;
-            this.optional = optional;
-            this.winner = winner;
-        }
     }
 
     private MavenDownloadingException toDownloadingException(DependencyCollectionException e, Pom requested) {

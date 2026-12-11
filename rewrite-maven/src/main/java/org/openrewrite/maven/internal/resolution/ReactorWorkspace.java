@@ -15,6 +15,7 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.io.DefaultModelReader;
@@ -45,7 +46,7 @@ import java.util.function.Function;
 /**
  * Gives Maven the other poms in the same build, the reactor. A parent, BOM or module in the project is then read from
  * its current XML instead of a repository. {@link #bumpEpoch()} runs after the poms change, so caches keyed on
- * {@link #epoch()} never serve an old model.
+ * {@code epoch} never serve an old model.
  */
 public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelResolver {
 
@@ -62,6 +63,8 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
     private final ModelReader modelReader = new DefaultModelReader();
     private final Map<Path, Model> modelCache = new HashMap<>();
 
+    /** A count that goes up each time the poms change. Caches put it in their keys. */
+    @Getter
     private volatile int epoch;
 
     public ReactorWorkspace(Map<Path, Pom> projectPoms, Function<Path, byte @Nullable []> pomXmlSource) {
@@ -69,7 +72,7 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
     }
 
     /**
-     * @param initialEpoch the starting {@link #epoch()}. A workspace made after a re-resolution continues the count,
+     * @param initialEpoch the starting {@code epoch}. A workspace made after a re-resolution continues the count,
      *                     so caches keyed on the epoch never serve a model from before the change.
      */
     public ReactorWorkspace(Map<Path, Pom> projectPoms, Function<Path, byte @Nullable []> pomXmlSource, int initialEpoch) {
@@ -87,11 +90,6 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
     public WorkspaceRepository getRepository() {
         // The key holds the epoch. After bumpEpoch, the resolver sees a new workspace and does not reuse old models.
         return new WorkspaceRepository("default", "reactor-" + epoch);
-    }
-
-    /** A count that goes up each time the poms change. Caches put it in their keys. */
-    public int epoch() {
-        return epoch;
     }
 
     /** Whether these coordinates match a pom in the reactor. */

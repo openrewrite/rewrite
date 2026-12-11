@@ -15,6 +15,8 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.apache.maven.model.Model;
 import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.artifact.ArtifactProperties;
@@ -35,10 +37,8 @@ import java.util.Map;
  * {@code ArtifactDescriptorReaderDelegate.convert} does. {@link PomArtifactDescriptorReader} uses it for each
  * dependency's pom, and {@link DependencyGraphCollector} for the project's own pom.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class DependencyConversions {
-
-    private DependencyConversions() {
-    }
 
     static List<Dependency> toAether(List<org.apache.maven.model.Dependency> deps,
                                      ArtifactTypeRegistry stereotypes) {

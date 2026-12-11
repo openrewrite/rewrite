@@ -15,6 +15,7 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.RequiredArgsConstructor;
 import org.apache.maven.model.building.ModelCache;
 import org.eclipse.aether.RepositoryCache;
 import org.eclipse.aether.RepositorySystemSession;
@@ -24,17 +25,12 @@ import org.eclipse.aether.RepositorySystemSession;
  * reactor are left out, because {@link ReactorWorkspace} serves them and clears its cache when they change. A cached
  * reactor parent would also fail Maven's {@code relativePath} check and be fetched from a repository instead.
  */
+@RequiredArgsConstructor
 public class RepositoryCacheModelCache implements ModelCache {
 
     private final RepositoryCache cache;
     private final RepositorySystemSession session;
     private final ReactorWorkspace reactor;
-
-    public RepositoryCacheModelCache(RepositoryCache cache, RepositorySystemSession session, ReactorWorkspace reactor) {
-        this.cache = cache;
-        this.session = session;
-        this.reactor = reactor;
-    }
 
     @Override
     public void put(String groupId, String artifactId, String version, String tag, Object data) {

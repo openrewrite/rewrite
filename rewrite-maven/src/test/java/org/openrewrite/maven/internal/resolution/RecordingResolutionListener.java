@@ -15,6 +15,7 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.Getter;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.maven.tree.*;
@@ -39,11 +40,8 @@ public class RecordingResolutionListener implements ResolutionEventListener {
         }
     }
 
+    @Getter
     private final List<Event> events = new ArrayList<>();
-
-    public List<Event> getEvents() {
-        return events;
-    }
 
     private void record(String type, String key) {
         events.add(new Event(type, key));

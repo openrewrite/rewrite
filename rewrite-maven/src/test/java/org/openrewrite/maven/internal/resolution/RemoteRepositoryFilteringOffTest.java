@@ -44,10 +44,10 @@ class RemoteRepositoryFilteringOffTest {
             }
 
             assertFalse(repo.anyPrefixesTxtRequested(), "RRF must be off; server saw: " + repo.requested);
-            assertTrue(sender.requests().stream().noneMatch(r -> r.path.contains("prefixes.txt")),
-                    "sender saw prefixes.txt traffic: " + sender.requests());
+            assertTrue(sender.getRequests().stream().noneMatch(r -> r.path.contains("prefixes.txt")),
+                    "sender saw prefixes.txt traffic: " + sender.getRequests());
             // Exactly the three POM GETs and nothing else.
-            assertEquals(3, sender.count(), "expected only 3 POM GETs: " + sender.requests());
+            assertEquals(3, sender.count(), "expected only 3 POM GETs: " + sender.getRequests());
         }
     }
 }

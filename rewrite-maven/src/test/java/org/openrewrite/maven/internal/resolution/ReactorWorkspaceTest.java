@@ -174,7 +174,7 @@ class ReactorWorkspaceTest {
 
         ReactorWorkspace workspace = new ReactorWorkspace(singletonMap(path, app), bytes::get);
 
-        assertEquals(0, workspace.epoch());
+        assertEquals(0, workspace.getEpoch());
         assertEquals("reactor-0", workspace.getRepository().getKey());
         assertEquals("1.0", workspace.resolveRawModel("com.example", "app", "1.0").getVersion());
 
@@ -183,15 +183,15 @@ class ReactorWorkspaceTest {
         assertEquals("1.0", workspace.resolveRawModel("com.example", "app", "1.0").getVersion(), "cached until bumpEpoch");
 
         workspace.bumpEpoch();
-        assertEquals(1, workspace.epoch());
+        assertEquals(1, workspace.getEpoch());
         assertEquals("reactor-1", workspace.getRepository().getKey());
         assertEquals("2.0", workspace.resolveRawModel("com.example", "app", "1.0").getVersion(), "re-read after bumpEpoch");
 
-        int previous = workspace.epoch();
+        int previous = workspace.getEpoch();
         for (int i = 0; i < 3; i++) {
             workspace.bumpEpoch();
-            assertTrue(workspace.epoch() > previous, "epoch must be strictly increasing");
-            previous = workspace.epoch();
+            assertTrue(workspace.getEpoch() > previous, "epoch must be strictly increasing");
+            previous = workspace.getEpoch();
         }
     }
 }

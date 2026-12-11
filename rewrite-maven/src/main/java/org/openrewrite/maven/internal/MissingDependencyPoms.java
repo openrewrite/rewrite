@@ -15,6 +15,8 @@
  */
 package org.openrewrite.maven.internal;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenDownloadingException;
@@ -31,11 +33,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * Maven, resolution keeps such a dependency without its transitive dependencies. A recipe that re-resolves the pom
  * marks it with a warning instead of failing.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class MissingDependencyPoms {
     private static final String KEY = "org.openrewrite.maven.internal.resolution.missingDependencyPoms";
-
-    private MissingDependencyPoms() {
-    }
 
     public static void record(ExecutionContext ctx, @Nullable Path pom, List<MavenDownloadingException> missing) {
         if (pom == null || ctx.getMessage(ExecutionContext.CURRENT_CYCLE) == null) {

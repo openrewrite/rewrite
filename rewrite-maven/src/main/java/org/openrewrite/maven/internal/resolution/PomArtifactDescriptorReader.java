@@ -92,7 +92,7 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
 
             ModelBuildingOutcome outcome = effectivePom.build(
                     xml, syntheticRequested(g, a, v), cc.getSettings(), cc.getReactor(), cc.getCtx());
-            cc.getServedBy().putAll(pomReader.servedBy());
+            cc.getServedBy().putAll(pomReader.getServedBy());
             cc.getServedBy().putAll(outcome.getServedBy());
             if (!outcome.isSuccess()) {
                 Throwable failure = requireNonNull(outcome.getFailure());

@@ -15,6 +15,7 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenDownloadingException;
@@ -41,15 +42,12 @@ import static java.util.Objects.requireNonNull;
  * in where a scope reaches only its loser. Failed direct dependencies are thrown as {@link MavenDownloadingExceptions}
  * that carry the scopes that did resolve.
  */
+@RequiredArgsConstructor
 public class DependencyGraphMapper {
 
     private static final Scope[] RESOLVE_SCOPES = {Scope.Compile, Scope.Runtime, Scope.Test, Scope.Provided};
 
     private final MavenPomCache pomCache;
-
-    public DependencyGraphMapper(MavenPomCache pomCache) {
-        this.pomCache = pomCache;
-    }
 
     public Map<Scope, List<ResolvedDependency>> map(CollectedGraph outcome, ResolvedPom resolvedPom,
                                                     Pom requested, ExecutionContext ctx) throws MavenDownloadingExceptions {

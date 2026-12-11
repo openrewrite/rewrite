@@ -15,6 +15,8 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.apache.maven.model.building.ModelBuildingException;
@@ -32,10 +34,8 @@ import java.util.StringJoiner;
  * downloaded becomes a {@link MavenDownloadingException}. Any other problem, such as a parent cycle, becomes a
  * {@link MavenParsingException}. Both keep Maven's problem messages.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ModelBuildingErrors {
-
-    private ModelBuildingErrors() {
-    }
 
     public static Throwable map(ModelBuildingException exception, RepositoryPomReader pomReader) {
         UnresolvableModelException unresolvable = findUnresolvable(exception);

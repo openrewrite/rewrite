@@ -15,6 +15,8 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.maven.internal.resolution.DependencyGraphMapper.Node;
 import org.openrewrite.maven.tree.GroupArtifact;
@@ -30,13 +32,10 @@ import java.util.function.Function;
  * gathers the exclusions along the path from the root. A removed dependency is reported on the highest ancestor that
  * declares the matching exclusion. As in Maven, an exclusion matches a name exactly or with {@code *}.
  */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 final class ExclusionAttributor {
 
     private final Function<GroupArtifactVersion, List<GroupArtifact>> declaredDepsForGav;
-
-    ExclusionAttributor(Function<GroupArtifactVersion, List<GroupArtifact>> declaredDepsForGav) {
-        this.declaredDepsForGav = declaredDepsForGav;
-    }
 
     void attribute(List<Node> roots) {
         for (Node root : roots) {

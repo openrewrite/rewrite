@@ -20,6 +20,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 
@@ -31,12 +33,10 @@ import java.util.Map;
  * {@link org.openrewrite.maven.tree.Plugin#getConfiguration()} holds. The JSON matches what Jackson reads from the
  * XML. Each child element becomes a field, repeated elements become an array, and attributes become plain fields.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class PluginConfigurations {
 
     private static final JsonNodeFactory F = JsonNodeFactory.instance;
-
-    private PluginConfigurations() {
-    }
 
     /** Converts a {@code <configuration>} element to an object of its children, or null when it is empty. */
     static @Nullable JsonNode toJson(@Nullable Object configuration) {

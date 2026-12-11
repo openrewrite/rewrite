@@ -15,6 +15,8 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ipc.http.HttpSender;
 import org.openrewrite.maven.cache.MavenPomCache;
@@ -53,6 +55,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * to Maven Resolver, and its answer is cached. Pinned snapshots never get here, because {@link PinnedVersionResolver}
  * answers them first.
  */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 class RegionMetadataResolver implements MetadataResolver {
 
     private static final DateTimeFormatter LAST_UPDATED =
@@ -64,10 +67,6 @@ class RegionMetadataResolver implements MetadataResolver {
     // repository, so other threads see a refusal before they send their own request.
     private final Set<String> derivationDisabled = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<String, Object> derivationLocks = new ConcurrentHashMap<>();
-
-    RegionMetadataResolver(MetadataResolver delegate) {
-        this.delegate = delegate;
-    }
 
     @Override
     public List<MetadataResult> resolveMetadata(RepositorySystemSession session,
@@ -150,7 +149,7 @@ class RegionMetadataResolver implements MetadataResolver {
             if (derivationDisabled.contains(base)) {
                 return null;
             }
-            versioning = scrape(settings.repositoryRequests(),
+            versioning = scrape(settings.getRepositoryRequests(),
                     requestRepo != null ? requestRepo : MavenRepository.builder().uri(base).build(), base, indexUrl);
         }
         if (versioning == null) {

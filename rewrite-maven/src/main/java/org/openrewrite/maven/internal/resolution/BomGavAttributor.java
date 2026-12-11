@@ -15,6 +15,8 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
@@ -47,6 +49,7 @@ import java.util.Set;
  * builds each imported BOM's effective model and checks which one manages each entry. When two BOMs manage the same
  * entry, the one imported first wins, as in Maven.
  */
+@RequiredArgsConstructor
 public class BomGavAttributor {
 
     private static final String KEYS_CACHE_KEY = "org.openrewrite.maven.internal.resolution.bomManagementKeys";
@@ -56,15 +59,6 @@ public class BomGavAttributor {
     private final ReactorWorkspace reactor;
     private final ExecutionContext ctx;
     private final MavenPomCache pomCache;
-
-    public BomGavAttributor(EffectiveModelBuilder modelBuilder, EffectiveSettings settings, ReactorWorkspace reactor,
-                            ExecutionContext ctx, MavenPomCache pomCache) {
-        this.modelBuilder = modelBuilder;
-        this.settings = settings;
-        this.reactor = reactor;
-        this.ctx = ctx;
-        this.pomCache = pomCache;
-    }
 
     public Attribution attribute(Pom requested, Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
                                  Map<String, String> properties) {
@@ -134,7 +128,7 @@ public class BomGavAttributor {
     private @Nullable Set<GroupArtifactClassifierType> effectiveManagementKeys(ResolvedGroupArtifactVersion bomKey) {
         Map<String, Optional<Set<GroupArtifactClassifierType>>> cache = ctx.computeMessageIfAbsent(
                 KEYS_CACHE_KEY, k -> new java.util.concurrent.ConcurrentHashMap<String, Optional<Set<GroupArtifactClassifierType>>>());
-        String key = reactor.epoch() + ":" + bomKey;
+        String key = reactor.getEpoch() + ":" + bomKey;
         Optional<Set<GroupArtifactClassifierType>> cached = cache.get(key);
         //noinspection OptionalAssignedToNull
         if (cached != null) {
@@ -217,12 +211,9 @@ public class BomGavAttributor {
     }
 
     /** Looks up which imported BOM manages a dependency. {@link #match} returns the first import that does. */
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     public static class Attribution {
         private final List<Membership> memberships;
-
-        private Attribution(List<Membership> memberships) {
-            this.memberships = memberships;
-        }
 
         public @Nullable Match match(GroupArtifactClassifierType key) {
             for (Membership membership : memberships) {

@@ -15,6 +15,8 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.intellij.lang.annotations.Language;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.HttpSenderExecutionContextView;
@@ -137,17 +139,12 @@ class SyntheticHarness {
         }
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     static class Resolution {
         private final @Nullable MavenResolutionResult marker;
         private final Session session;
         private final ResolutionNormalizer normalizer;
         private @Nullable CanonicalResolution canonical;
-
-        Resolution(@Nullable MavenResolutionResult marker, Session session, ResolutionNormalizer normalizer) {
-            this.marker = marker;
-            this.session = session;
-            this.normalizer = normalizer;
-        }
 
         boolean failed() {
             return marker == null;

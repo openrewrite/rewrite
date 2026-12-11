@@ -15,7 +15,10 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.AccessLevel;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
@@ -58,12 +61,10 @@ import static java.util.Objects.requireNonNull;
  * is the only repository, the parser property {@code fixture.repo.url} points at it, and only
  * {@code profile-activation} activates a profile.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class FixtureHarness {
 
     private static final Map<String, List<String>> ACTIVE_PROFILES = Map.of("profile-activation", List.of("explicit"));
-
-    private FixtureHarness() {
-    }
 
     public static List<String> fixtureNames() {
         try (Stream<Path> dirs = Files.list(fixturesRoot())) {
@@ -238,6 +239,7 @@ public final class FixtureHarness {
         }
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     public static class Parsed {
         @Getter
         private final String fixture;
@@ -253,16 +255,6 @@ public final class FixtureHarness {
 
         private final ResolutionNormalizer normalizer;
         private @Nullable CanonicalResolution canonical;
-
-        Parsed(String fixture, MavenResolutionResult marker, List<Throwable> errors,
-               RecordingResolutionListener listener, MavenExecutionContextView ctx, ResolutionNormalizer normalizer) {
-            this.fixture = fixture;
-            this.marker = marker;
-            this.errors = errors;
-            this.listener = listener;
-            this.ctx = ctx;
-            this.normalizer = normalizer;
-        }
 
         // Memoized: the resolve() identity probe appends events to the live listener
         public CanonicalResolution canonical() {

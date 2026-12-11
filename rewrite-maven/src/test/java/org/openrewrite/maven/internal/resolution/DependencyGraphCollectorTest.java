@@ -15,6 +15,8 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -459,16 +461,11 @@ class DependencyGraphCollectorTest {
 
     // ---- graph walk ----
 
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class NodeInfo {
         final DependencyNode node;
         final int depth;
         final @Nullable String parentId;
-
-        NodeInfo(DependencyNode node, int depth, @Nullable String parentId) {
-            this.node = node;
-            this.depth = depth;
-            this.parentId = parentId;
-        }
     }
 
     private static List<NodeInfo> walk(DependencyNode root) {

@@ -18,6 +18,8 @@ package org.openrewrite.maven.internal.resolution;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.stats.CacheStats;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenDownloadingException;
@@ -60,9 +62,6 @@ public final class DefaultMavenResolution implements MavenResolution {
     private static final String EFFECTIVE_MEMO_KEY = "org.openrewrite.maven.internal.resolution.effectiveMemo" + LOADER;
 
     private static final Scope[] RESOLVE_SCOPES = {Scope.Compile, Scope.Runtime, Scope.Test, Scope.Provided};
-
-    public DefaultMavenResolution() {
-    }
 
     @Override
     public ResolvedPom effectivePom(Pom requested, Iterable<String> activeProfiles, @Nullable String mavenVersion,
@@ -183,6 +182,7 @@ public final class DefaultMavenResolution implements MavenResolution {
         return policy == null ? null : policy.getEnabled();
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class EffectiveModel {
         final ResolvedPom pom;
         final Model effectiveModel;
@@ -191,18 +191,6 @@ public final class DefaultMavenResolution implements MavenResolution {
         final EffectiveSettings effectiveSettings;
         final ResolverSettings resolverSettings;
         final ReactorWorkspace reactor;
-
-        EffectiveModel(ResolvedPom pom, Model effectiveModel, List<MavenRepository> requestRepositories,
-                       List<MavenRepository> collectRepositories, EffectiveSettings effectiveSettings,
-                       ResolverSettings resolverSettings, ReactorWorkspace reactor) {
-            this.pom = pom;
-            this.effectiveModel = effectiveModel;
-            this.requestRepositories = requestRepositories;
-            this.collectRepositories = collectRepositories;
-            this.effectiveSettings = effectiveSettings;
-            this.resolverSettings = resolverSettings;
-            this.reactor = reactor;
-        }
     }
 
     // --- dependency graph -----------------------------------------------------------------------------------------
@@ -334,16 +322,11 @@ public final class DefaultMavenResolution implements MavenResolution {
                 (dm.getType() == null ? "jar" : dm.getType());
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class DependencyGraph {
         final ResolvedPom pom;
         final Map<Scope, List<ResolvedDependency>> dependencies;
         final @Nullable MavenDownloadingExceptions failure;
-
-        DependencyGraph(ResolvedPom pom, Map<Scope, List<ResolvedDependency>> dependencies, @Nullable MavenDownloadingExceptions failure) {
-            this.pom = pom;
-            this.dependencies = dependencies;
-            this.failure = failure;
-        }
     }
 
     private static CollectorHandle collectorHandle(ExecutionContext ctx) {
@@ -360,14 +343,10 @@ public final class DefaultMavenResolution implements MavenResolution {
 
     // Created once per ExecutionContext, so its caches stay warm across a project's modules. The collector is never
     // closed. It lives as long as the context.
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class CollectorHandle {
         final DependencyGraphCollector collector;
         final Path scratch;
-
-        CollectorHandle(DependencyGraphCollector collector, Path scratch) {
-            this.collector = collector;
-            this.scratch = scratch;
-        }
     }
 
     // Rewrite's parser accepts a pom with no <modelVersion>, but Maven's model builder rejects it. Add 4.0.0 so both
@@ -402,14 +381,10 @@ public final class DefaultMavenResolution implements MavenResolution {
     // --- repository system session -------------------------------------------------------------------------------
 
     /** The repository system and the local repository its sessions use, created once per {@link ExecutionContext}. */
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class SessionHandle {
         final RepositorySystemSessionFactory sessionFactory;
         final Path localRepository;
-
-        SessionHandle(RepositorySystemSessionFactory sessionFactory, Path localRepository) {
-            this.sessionFactory = sessionFactory;
-            this.localRepository = localRepository;
-        }
     }
 
     private static SessionHandle sessionHandle(ExecutionContext ctx) {

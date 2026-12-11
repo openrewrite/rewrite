@@ -15,6 +15,9 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.cache.MavenPomCache;
@@ -61,30 +64,23 @@ import java.util.concurrent.ConcurrentHashMap;
  * downloads the pom with Maven Resolver and caches its bytes and parsed {@link Pom}. It records which repository served
  * each pom. A "not found" answer is cached for each repository, but a network error never is.
  */
+@RequiredArgsConstructor
 public class RepositoryPomReader {
 
     private final RepositorySystem system;
+    @Getter(AccessLevel.PACKAGE)
     private final RepositorySystemSession session;
     private final MavenPomCache pomCache;
 
+    /** The repository that served each pom in this build. */
+    @Getter
     private final Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy = new ConcurrentHashMap<>();
     private final Map<GroupArtifactVersion, Map<MavenRepository, String>> responsesByGav = new ConcurrentHashMap<>();
     private final Set<GroupArtifactVersion> notFoundEverywhere = ConcurrentHashMap.newKeySet();
 
-    public RepositoryPomReader(RepositorySystem system, RepositorySystemSession session, MavenPomCache pomCache) {
-        this.system = system;
-        this.session = session;
-        this.pomCache = pomCache;
-    }
-
     // Stands in for the project itself, so a BOM imported from a project module is recorded like a downloaded one.
     private static final MavenRepository REACTOR =
             new MavenRepository("reactor", "reactor:workspace", "true", "true", true, null, null, null, false);
-
-    /** The repository that served each pom in this build. */
-    public Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy() {
-        return servedBy;
-    }
 
     /**
      * Records a BOM imported from a project module, so {@link BomGavAttributor} and {@link EffectivePomMapper} find it
@@ -106,10 +102,6 @@ public class RepositoryPomReader {
     /** Whether every repository said it does not have the pom of a GAV that failed to resolve. */
     public boolean isNotFoundEverywhere(GroupArtifactVersion gav) {
         return notFoundEverywhere.contains(gav);
-    }
-
-    RepositorySystemSession session() {
-        return session;
     }
 
     /**

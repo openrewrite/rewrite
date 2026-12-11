@@ -15,6 +15,8 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.InMemoryExecutionContext;
@@ -26,10 +28,8 @@ import static java.util.Collections.emptyList;
 /**
  * {@link ResolverSettings} without Maven settings, for tests that build sessions and collects directly.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class TestResolverSettings {
-
-    private TestResolverSettings() {
-    }
 
     static ResolverSettings of(ExecutionContext ctx) {
         return new ResolverSettings(MavenExecutionContextView.view(ctx), null, emptyList());

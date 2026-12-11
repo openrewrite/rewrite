@@ -15,6 +15,9 @@
  */
 package org.openrewrite.maven.internal;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.tree.Pom;
@@ -34,6 +37,7 @@ import static java.util.Collections.emptyMap;
  * requested {@link Pom} still equals the pom it was printed from. Otherwise resolution prints the pom again with
  * {@code PomToModelConverter}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PomXmlRegistry {
 
     private static final String BYTES_KEY = "org.openrewrite.maven.internal.resolution.pomXmlBytes";
@@ -41,17 +45,10 @@ public final class PomXmlRegistry {
     private static final String INJECTED_PROPERTIES_KEY = "org.openrewrite.maven.internal.resolution.injectedProperties";
     private static final String PROJECT_ROOT_KEY = "org.openrewrite.maven.internal.resolution.projectRoot";
 
-    private PomXmlRegistry() {
-    }
-
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class Entry {
         final byte[] xml;
         final Pom source;
-
-        Entry(byte[] xml, Pom source) {
-            this.xml = xml;
-            this.source = source;
-        }
     }
 
     @SuppressWarnings("unchecked")

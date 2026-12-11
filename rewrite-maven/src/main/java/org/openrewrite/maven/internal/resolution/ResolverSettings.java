@@ -15,6 +15,7 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.maven.MavenExecutionContextView;
@@ -50,6 +51,8 @@ public class ResolverSettings {
     private final @Nullable List<String> activeProfiles;
     private final Collection<MavenRepositoryMirror> mirrors;
     private final Collection<MavenRepositoryCredentials> credentials;
+    /** The requests the session sends, with each server's timeout, HTTP headers and credentials. */
+    @Getter
     private final MavenRepositoryRequests repositoryRequests;
 
     public ResolverSettings(MavenExecutionContextView ctx, @Nullable MavenSettings settings,
@@ -201,13 +204,6 @@ public class ResolverSettings {
                     .build());
         }
         return selector;
-    }
-
-    /**
-     * The requests the session sends, with each server's timeout, HTTP headers and credentials.
-     */
-    public MavenRepositoryRequests repositoryRequests() {
-        return repositoryRequests;
     }
 
     /**
