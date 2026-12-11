@@ -146,8 +146,13 @@ tasks.withType<Javadoc>().configureEach {
 
 configure<LicenseExtension> {
     excludePatterns.add("**/unresolvable.txt")
-    // Parity fixtures and serialized-LST payloads are verbatim test data; a header breaks them
-    excludePatterns.add("**/parity/**")
+    // Resolution fixtures and serialized-LST payloads are verbatim test data; a header breaks them
+    excludePatterns.add("**/resolution-fixtures/**")
+    excludePatterns.add("**/serialized-lsts/**")
+    // The bundled Maven jars' own files and license texts, and Maven 3.9's super POM, keep their own headers
+    excludePatterns.add("**/META-INF/rewrite/maven-resolver/**")
+    excludePatterns.add("**/META-INF/rewrite/maven-resolver-licenses/**")
+    excludePatterns.add("**/META-INF/rewrite/maven-3.9/**")
 }
 
 tasks.register<JavaExec>("generateRecipeMarketplace") {
