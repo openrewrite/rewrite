@@ -153,7 +153,7 @@ public class DependencyGraphMapper {
                     Scope childScope = childScope(child, declaringLineage, rootPom);
                     if (childScope.isInClasspathOf(frame.propagationScope)) {
                         next.putIfAbsent(gact(child), new Frame(winner, childScope, node,
-                                transitiveRequested(child, declaringLineage), winner != child));
+                                transitiveRequested(child, declaringLineage, node.requested), winner != child));
                     }
                 }
             }
@@ -302,8 +302,9 @@ public class DependencyGraphMapper {
     }
 
     // Builds a transitive node's requested dependency from what its pom or a parent pom declares, with properties
-    // filled in. When no pom declares it, uses the version from before dependency management.
-    private static Dependency transitiveRequested(DependencyNode node, List<Pom> declaringLineage) {
+    // filled in. When no pom declares it, uses the version from before dependency management. Its exclusions are its
+    // own followed by those its dependent's requested dependency carries, since Maven applies them down the path.
+    private static Dependency transitiveRequested(DependencyNode node, List<Pom> declaringLineage, Dependency dependent) {
         Artifact artifact = node.getArtifact();
         Dependency declared = matchDeclared(declaringLineage, artifact);
         String version;
@@ -325,7 +326,27 @@ public class DependencyGraphMapper {
                 .gav(new GroupArtifactVersion(artifact.getGroupId(), artifact.getArtifactId(), version))
                 .classifier(classifier)
                 .type(artifact.getExtension())
+                .scope(declared != null ? interpolateIfPlaceholder(declaringLineage, declared.getScope()) : null)
+                .optional(declared != null ? interpolateIfPlaceholder(declaringLineage, declared.getOptional()) : null)
+                .exclusions(exclusions(declared, declaringLineage, dependent))
                 .build();
+    }
+
+    private static List<GroupArtifact> exclusions(@Nullable Dependency declared, List<Pom> declaringLineage,
+                                                  Dependency dependent) {
+        List<GroupArtifact> own = declared == null || declared.getExclusions() == null ? emptyList() : declared.getExclusions();
+        List<GroupArtifact> inherited = dependent.getExclusions() == null ? emptyList() : dependent.getExclusions();
+        if (own.isEmpty() && inherited.isEmpty()) {
+            return emptyList();
+        }
+        List<GroupArtifact> exclusions = new ArrayList<>(own.size() + inherited.size());
+        for (GroupArtifact exclusion : own) {
+            exclusions.add(new GroupArtifact(
+                    requireNonNull(interpolateIfPlaceholder(declaringLineage, exclusion.getGroupId())),
+                    requireNonNull(interpolateIfPlaceholder(declaringLineage, exclusion.getArtifactId()))));
+        }
+        exclusions.addAll(inherited);
+        return exclusions;
     }
 
     // Finds an artifact's declaration in its pom, then in each parent pom. A declaration of the artifact's own type is

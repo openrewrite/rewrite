@@ -233,6 +233,35 @@ class DependencyGraphMapperTest {
     }
 
     @Test
+    void transitiveRequestedKeepsDeclaredScopeAndExclusions(@TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "a", "1", project("a", "jar", "<dependencies>" +
+                                                    "<dependency><groupId>" + G + "</groupId><artifactId>b</artifactId>" +
+                                                    "<version>1</version><exclusions><exclusion><groupId>" + G +
+                                                    "</groupId><artifactId>x</artifactId></exclusion></exclusions>" +
+                                                    "</dependency>" +
+                                                    "<dependency><groupId>" + G + "</groupId><artifactId>r</artifactId>" +
+                                                    "<version>1</version><scope>runtime</scope></dependency>" +
+                                                    "</dependencies>"))
+                    .pom(G, "b", "1", project("b", "jar", "<dependencies>" + dep("c", "1") + "</dependencies>"))
+                    .pom(G, "c", "1", project("c", "jar", ""))
+                    .pom(G, "r", "1", project("r", "jar", ""));
+            String rootXml = project("root", "jar", "<dependencies><dependency><groupId>" + G + "</groupId>" +
+                                                    "<artifactId>a</artifactId><version>1</version><exclusions><exclusion>" +
+                                                    "<groupId>" + G + "</groupId><artifactId>y</artifactId>" +
+                                                    "</exclusion></exclusions></dependency></dependencies>");
+
+            List<ResolvedDependency> runtime = map(server, tmp, ctx(), rootXml).get(Scope.Runtime);
+
+            assertThat(byArtifact(runtime, "r").getRequested().getScope()).isEqualTo("runtime");
+            assertThat(byArtifact(runtime, "b").getRequested().getExclusions())
+              .containsExactly(new GroupArtifact(G, "x"), new GroupArtifact(G, "y"));
+            assertThat(byArtifact(runtime, "c").getRequested().getExclusions())
+              .containsExactly(new GroupArtifact(G, "x"), new GroupArtifact(G, "y"));
+        }
+    }
+
+    @Test
     void effectiveExclusionsNameWhatTheDeclarerPruned(@TempDir Path tmp) throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", "<dependencies>" + dep("b", "1") + "</dependencies>"))
