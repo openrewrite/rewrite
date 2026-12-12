@@ -2052,7 +2052,7 @@ class ChangeDependencyTest implements RewriteTest {
         }
 
         @Test
-        void doNotPinWhenNotVersionedOnMap() {
+        void pinWhenUnmanagedTargetOnMap() {
             rewriteRun(
               spec -> spec.recipe(new ChangeDependency("mysql", "mysql-connector-java", "com.mysql", "mysql-connector-j", "8.0.x", null, null, true)),
               buildGradle(
@@ -2083,7 +2083,7 @@ class ChangeDependencyTest implements RewriteTest {
                   }
 
                   dependencies {
-                      runtimeOnly group: 'com.mysql', name: 'mysql-connector-j'
+                      runtimeOnly group: 'com.mysql', name: 'mysql-connector-j', version: '8.0.33'
                   }
                   """
               )
@@ -2091,7 +2091,7 @@ class ChangeDependencyTest implements RewriteTest {
         }
 
         @Test
-        void doNotPinWhenNotVersioned() {
+        void pinWhenUnmanagedTarget() {
             rewriteRun(
               spec -> spec.recipe(new ChangeDependency("mysql", "mysql-connector-java", "com.mysql", "mysql-connector-j", "8.0.x", null, null, true)),
               buildGradle(
@@ -2122,7 +2122,7 @@ class ChangeDependencyTest implements RewriteTest {
                   }
 
                   dependencies {
-                      runtimeOnly 'com.mysql:mysql-connector-j'
+                      runtimeOnly 'com.mysql:mysql-connector-j:8.0.33'
                   }
                   """
               )
