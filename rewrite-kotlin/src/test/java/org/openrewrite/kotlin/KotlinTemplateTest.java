@@ -27,6 +27,7 @@ import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaTemplate;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Statement;
 import org.openrewrite.kotlin.marker.SingleExpressionBlock;
 import org.openrewrite.kotlin.tree.K;
@@ -1041,6 +1042,113 @@ class KotlinTemplateTest implements RewriteTest {
               }
               """
           ));
+    }
+
+    @Test
+    void nullLiteralParameter() {
+        List<String> stubs = new ArrayList<>();
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new KotlinVisitor<>() {
+              @Override
+              public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                  if (!"old".equals(method.getSimpleName())) {
+                      return super.visitMethodInvocation(method, ctx);
+                  }
+                  return KotlinTemplate.builder("java.util.Objects.equals(#{any()}, 0)")
+                    .doBeforeParseTemplate(stubs::add)
+                    .build()
+                    .apply(getCursor(), method.getCoordinates().replace(), method.getArguments().getFirst());
+              }
+          })),
+          kotlin(
+            """
+              fun old(s: String?) {}
+              fun test() {
+                  old(null)
+              }
+              """,
+            """
+              fun old(s: String?) {}
+              fun test() {
+                  java.util.Objects.equals(null, 0)
+              }
+              """
+          ));
+        assertThat(stubs).anyMatch(stub -> stub.contains("__P__./*__p0__*/p<kotlin.Nothing?>()"));
+    }
+
+    @Test
+    void unitParameter() {
+        List<String> stubs = new ArrayList<>();
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new KotlinVisitor<>() {
+              @Override
+              public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                  if (!"old".equals(method.getSimpleName())) {
+                      return super.visitMethodInvocation(method, ctx);
+                  }
+                  return KotlinTemplate.builder("#{any()}.hashCode()")
+                    .doBeforeParseTemplate(stubs::add)
+                    .build()
+                    .apply(getCursor(), method.getCoordinates().replace(), method.getArguments().getFirst());
+              }
+          })),
+          kotlin(
+            """
+              fun u() {}
+              fun old(a: Any) {}
+              fun test() {
+                  old(u())
+              }
+              """,
+            """
+              fun u() {}
+              fun old(a: Any) {}
+              fun test() {
+                  u().hashCode()
+              }
+              """
+          ));
+        assertThat(stubs).anyMatch(stub -> stub.contains("__P__./*__p0__*/p<kotlin.Unit>()"));
+    }
+
+    @Test
+    void untypedPrimitiveParameter() {
+        List<String> stubs = new ArrayList<>();
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new KotlinVisitor<>() {
+              @Override
+              public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
+                  if (!"old".equals(method.getSimpleName())) {
+                      return super.visitMethodInvocation(method, ctx);
+                  }
+                  Expression arg = method.getArguments().getFirst();
+                  if (!(arg instanceof J.Literal)) {
+                      return method;
+                  }
+                  return KotlinTemplate.builder("#{any()}.toString()")
+                    .doBeforeParseTemplate(stubs::add)
+                    .build()
+                    .apply(getCursor(), method.getCoordinates().replace(), ((J.Literal) arg).withType(JavaType.Primitive.None));
+              }
+          })),
+          kotlin(
+            """
+              fun old(a: Int) {}
+              fun test() {
+                  old(1)
+              }
+              """,
+            """
+              fun old(a: Int) {}
+              fun test() {
+                  1.toString()
+              }
+              """
+          ));
+        assertThat(stubs)
+          .anyMatch(stub -> stub.contains("__P__./*__p0__*/p<kotlin.Any>()"))
+          .noneMatch(stub -> stub.contains("p<>()"));
     }
 
     @Test

@@ -283,8 +283,11 @@ public final class YarnBerryLockRegenerator {
         if (project.configuration.getKeySources().containsKey("httpTimeout")) {
             network.put("httpTimeout", true);
         }
-        if (!project.configuration.getBoolean("enableNetwork") || !project.configuration.getBoolean("enableStrictSsl")) {
-            network.put("restricted network or custom TLS", true);
+        if (!project.configuration.getBoolean("enableNetwork")) {
+            network.put("restricted network", true);
+        }
+        if (!project.configuration.getBoolean("enableStrictSsl")) {
+            network.put("custom TLS", true);
         }
         RegistrySource requests = registry.withNetworkSettings("Yarn Modern", network);
         project.resolveEverything(loaded.getLegacyMigrationResolver(), requests, hardened);

@@ -18,6 +18,7 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
+import org.openrewrite.javascript.internal.lock.EcmaScript;
 import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.UriComponent;
 import org.openrewrite.javascript.internal.lock.V8Date;
@@ -33,6 +34,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
 /**
  * Port of @pnpm/resolving.npm-resolver src/pickPackageFromMeta.ts and src/parseBareSpecifier.ts (pnpm 11.2.2), with
@@ -132,14 +135,16 @@ final class PickPackageFromMeta {
                 }
             }
         }
-        if (name != null && !name.isEmpty()) {
+        if (name != null && !name.isEmpty() &&
+            !(firstMemberHasColon(bareSpecifier) && release.leavesAProtocolUnionToItsResolver())) {
             RegistryPackageSpec spec = selectorSpec(name, bareSpecifier, release);
             if (spec != null) {
                 return spec;
             }
         }
         if (bareSpecifier.startsWith(registry)) {
-            String[] pkg = parseNpmTarballUrl(bareSpecifier);
+            String[] pkg = release.readsATarballNameAfterTheRegistryPath() ?
+                    parseNpmTarballUrl(bareSpecifier, registry) : parseNpmTarballUrl(bareSpecifier);
             if (pkg != null) {
                 return new RegistryPackageSpec("version", pkg[0], pkg[1], bareSpecifier);
             }
@@ -147,11 +152,38 @@ final class PickPackageFromMeta {
         return null;
     }
 
+    // firstMemberHasColon (11.28.0): no npm version, range or tag holds a colon before its first space or |
+    private static boolean firstMemberHasColon(String selector) {
+        int colon = selector.indexOf(':');
+        if (colon == -1) {
+            return false;
+        }
+        for (int i = 0; i < colon; i++) {
+            char c = selector.charAt(i);
+            if (c == '|' || EcmaScript.isWhiteSpace(c)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // createRegistryRevisionsUnsupportedError's hint (11.28.7, PnpmRelease#rejectsRegistryRevisions)
+    static final String REGISTRY_REVISIONS_HINT = "Registry revisions are supported by pnpm v12 and later.";
+
     // version-selector-type's {type, normalized} for a package name
     private static @Nullable RegistryPackageSpec selectorSpec(String name, String selector, PnpmRelease release) {
         String type = Verification.versionSelectorType(selector, release);
         if (type == null) {
             return null;
+        }
+        if ("version".equals(type) && isRevisionSelector(selector) && release.rejectsRegistryRevisions()) {
+            throw new PnpmError("REGISTRY_REVISIONS_UNSUPPORTED", "Cannot resolve version specifier \"" + selector +
+                                                                  "\": it selects a registry revision.",
+                    REGISTRY_REVISIONS_HINT);
+        }
+        if ("version".equals(type) && isRevisionSelector(selector) && release.handlesRegistryRevisions()) {
+            throw new CannotKnow("which revision of " + name + " the selector " + selector + " picks (pnpm selects " +
+                                 "registry revisions from 11.25.0)");
         }
         String normalized = "version".equals(type) ? NodeSemver.valid(selector, NodeSemver.Options.LOOSE) :
                 "range".equals(type) ? release.underSemver(semver -> NodeSemver.validRange(selector,
@@ -159,8 +191,22 @@ final class PickPackageFromMeta {
         return new RegistryPackageSpec(type, name, normalized, null);
     }
 
+    // parseRevisionSelector of 11.25.0: a build of r and digits alone
+    private static boolean isRevisionSelector(String selector) {
+        String trimmed = selector.trim();
+        int buildIndex = trimmed.indexOf('+');
+        return buildIndex != -1 && REVISION_BUILD.matcher(trimmed.substring(buildIndex + 1)).matches();
+    }
+
+    private static final Pattern REVISION_BUILD = Pattern.compile("r[0-9]+");
+
     static final Map<String, String> BUILTIN_NAMED_REGISTRIES =
             Collections.singletonMap("gh", "https://npm.pkg.github.com/");
+
+    /**
+     * The URL of the built-in {@code npmjs} named registry of 11.20.0.
+     */
+    static final String NPMJS_REGISTRY = "https://registry.npmjs.org/";
 
     @Value
     static class JsrRegistryPackageSpec {
@@ -247,6 +293,40 @@ final class PickPackageFromMeta {
     }
 
     // parse-npm-tarball-url 5.0.0: the name and version a registry tarball URL names, null for another URL
+    // parseBareSpecifier.ts' parseNpmTarballUrl (11.28.7): the name after the registry's path, the file name opening
+    // with its scopeless name and a dash, null for a URL that does not parse or a malformed escape
+    static String @Nullable [] parseNpmTarballUrl(String url, String registry) {
+        WhatwgUrl parsed = WhatwgUrl.tryParse(url);
+        WhatwgUrl registryUrl = WhatwgUrl.tryParse(registry);
+        if (parsed == null || parsed.getHost().isEmpty() || registryUrl == null) {
+            return null;
+        }
+        String registryPath = registryUrl.getPathname().replaceFirst("/+$", "");
+        if (!parsed.getPathname().startsWith(registryPath)) {
+            return null;
+        }
+        String[] parts = parsed.getPathname().substring(registryPath.length()).split("/-/", -1);
+        if (parts.length != 2 || !parts[0].startsWith("/")) {
+            return null;
+        }
+        String name;
+        try {
+            name = UriComponent.decodeURIComponent(parts[0].substring(1));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        if (name.isEmpty()) {
+            return null;
+        }
+        String scopelessNamePrefix = name.substring(name.lastIndexOf('/') + 1) + "-";
+        String fileName = parts[1].replaceFirst("\\.tgz$", "");
+        if (!fileName.startsWith(scopelessNamePrefix)) {
+            return null;
+        }
+        String version = fileName.substring(scopelessNamePrefix.length());
+        return NodeSemver.valid(version, NodeSemver.Options.LOOSE) == null ? null : new String[]{name, version};
+    }
+
     private static String @Nullable [] parseNpmTarballUrl(String url) {
         WhatwgUrl parsed = WhatwgUrl.tryParse(url);
         if (parsed == null) {
@@ -303,6 +383,14 @@ final class PickPackageFromMeta {
             @Nullable Map<String, PreferredVersions.Selector> preferredVersionSelectors,
             @Nullable Instant publishedBy, @Nullable Function<String, @Nullable Object> publishedByExclude,
             Map<String, @Nullable Object> meta, RegistryPackageSpec spec, PnpmRelease release) {
+        // from 11.28.7 the registry may confirm the requested name but not change it
+        // (PnpmRelease#keepsTheRequestedNameOfAPackument)
+        boolean keepsTheRequestedName = release.keepsTheRequestedNameOfAPackument();
+        if (keepsTheRequestedName && Js.truthy(meta.get("name")) && !spec.getName().equals(meta.get("name"))) {
+            throw new PnpmError("REGISTRY_NAME_MISMATCH", "The registry returned metadata for \"" +
+                                                          Js.string(meta.get("name")) + "\" when \"" +
+                                                          spec.getName() + "\" was requested");
+        }
         if (publishedBy != null) {
             Object excludeResult = publishedByExclude == null ? null :
                     publishedByExclude.apply(Js.string(meta.get("name")));
@@ -310,11 +398,13 @@ final class PickPackageFromMeta {
                 if (meta.get("time") != null) {
                     assertMetaHasTime(meta);
                     meta = filterPkgMetadataByPublishDate(meta, publishedBy,
-                            excludeResult instanceof List ? (List<String>) excludeResult : null);
+                            excludeResult instanceof List ? (List<String>) excludeResult : null, release);
                 } else {
                     Instant modifiedDate = parseModifiedDate(meta.get("modified"));
+                    // pnpm 10 reads no modified (PnpmRelease#readsTheModifiedDateOfAnAbbreviatedPackument)
                     if (modifiedDate == null || modifiedDate.isAfter(publishedBy) ||
-                        modifiedDate.equals(publishedBy) && !release.takesAPackumentModifiedAtTheCutoffAsMature()) {
+                        modifiedDate.equals(publishedBy) && !release.takesAPackumentModifiedAtTheCutoffAsMature() ||
+                        !release.readsTheModifiedDateOfAnAbbreviatedPackument()) {
                         assertMetaHasTime(meta);
                     }
                 }
@@ -352,7 +442,12 @@ final class PickPackageFromMeta {
                 return null;
             }
             Object manifest = ((Map<String, Object>) meta.get("versions")).get(version);
-            if (manifest instanceof Map && Js.truthy(meta.get("name"))) {
+            if (keepsTheRequestedName) {
+                if (manifest instanceof Map && !spec.getName().equals(((Map<String, Object>) manifest).get("name"))) {
+                    manifest = new LinkedHashMap<>((Map<String, Object>) manifest);
+                    ((Map<String, Object>) manifest).put("name", spec.getName());
+                }
+            } else if (manifest instanceof Map && Js.truthy(meta.get("name"))) {
                 ((Map<String, Object>) manifest).put("name", meta.get("name"));
             }
             return (Map<String, @Nullable Object>) manifest;
@@ -427,23 +522,33 @@ final class PickPackageFromMeta {
         if (selectors != null && !selectors.isEmpty()) {
             for (List<String> preferredVersions : prioritizePreferredVersions(meta, versionRange, selectors,
                     options.getRelease())) {
-                if (latest != null && preferredVersions.contains(latest) &&
-                    semverSatisfiesLoose(latest, versionRange, options.getRelease())) {
+                boolean latestPreferred = latest != null && preferredVersions.contains(latest) &&
+                                          semverSatisfiesLoose(latest, versionRange, options.getRelease());
+                if (latestPreferred && !options.getRelease().skipsDeprecatedVersionsOnEveryRangePick()) {
                     return latest;
                 }
-                String preferredVersion = options.maxSatisfying(preferredVersions);
+                String preferredVersion = latestPreferred ? latest : options.maxSatisfying(preferredVersions);
                 if (preferredVersion != null) {
+                    if (options.getRelease().skipsDeprecatedVersionsOnEveryRangePick()) {
+                        String nonDeprecated = nonDeprecatedPick(options, preferredVersions, preferredVersion);
+                        return nonDeprecated == null ? preferredVersion : nonDeprecated;
+                    }
                     return preferredVersion;
                 }
             }
         }
         List<String> versions = versionKeys(meta);
+        Map<String, Object> versionManifests = (Map<String, Object>) meta.get("versions");
         if (Js.truthy(latest) && ("*".equals(versionRange) ||
                                   semverSatisfiesLoose(latest, versionRange, options.getRelease()))) {
+            if (options.getRelease().skipsDeprecatedVersionsOnEveryRangePick() &&
+                Js.truthy(deprecated(versionManifests.get(latest)))) {
+                String nonDeprecated = nonDeprecatedPick(options, versions, latest);
+                return nonDeprecated == null ? latest : nonDeprecated;
+            }
             return latest;
         }
         String maxVersion = options.maxSatisfying(versions);
-        Map<String, Object> versionManifests = (Map<String, Object>) meta.get("versions");
         if (maxVersion != null && Js.truthy(deprecated(versionManifests.get(maxVersion))) && versions.size() > 1) {
             List<String> nonDeprecatedVersions = new ArrayList<>();
             for (String version : versions) {
@@ -459,6 +564,51 @@ final class PickPackageFromMeta {
             }
         }
         return maxVersion;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static @Nullable String nonDeprecatedPick(VersionRangeOptions options, List<String> candidates,
+                                                      String picked) {
+        Map<String, Object> versionManifests = (Map<String, Object>) options.getMeta().get("versions");
+        if (!Js.truthy(deprecated(versionManifests.get(picked))) || candidates.size() <= 1) {
+            return null;
+        }
+        List<String> nonDeprecatedVersions = new ArrayList<>();
+        for (String version : candidates) {
+            if (!Js.truthy(deprecated(versionManifests.get(version)))) {
+                nonDeprecatedVersions.add(version);
+            }
+        }
+        String versionRange = options.getVersionRange();
+        PnpmRelease release = options.getRelease();
+        if ("*".equals(versionRange) && !semverSatisfiesLoose(picked, versionRange, release)) {
+            String pickedRelease = releaseOf(picked, release);
+            if (pickedRelease != null) {
+                String sameRelease = null;
+                for (String version : nonDeprecatedVersions) {
+                    String best = sameRelease;
+                    if (pickedRelease.equals(releaseOf(version, release)) && (best == null ||
+                            release.underSemver(semver -> NodeSemver.compare(version, best,
+                                    NodeSemver.Options.LOOSE.release(semver))) > 0)) {
+                        sameRelease = version;
+                    }
+                }
+                if (sameRelease != null) {
+                    return sameRelease;
+                }
+            }
+        }
+        return options.maxSatisfying(nonDeprecatedVersions);
+    }
+
+    private static @Nullable String releaseOf(String version, PnpmRelease release) {
+        String valid = release.underSemver(semver -> NodeSemver.valid(version,
+                NodeSemver.Options.LOOSE.release(semver)));
+        if (valid == null) {
+            return null;
+        }
+        int prerelease = valid.indexOf('-');
+        return prerelease < 0 ? valid : valid.substring(0, prerelease);
     }
 
     @SuppressWarnings("unchecked")
@@ -478,7 +628,8 @@ final class PickPackageFromMeta {
         }
         for (String preferredSelector : Js.keys(preferredVerSelectors)) {
             PreferredVersions.Selector selector = preferredVerSelectors.get(preferredSelector);
-            long weight = selector.getWeight() == null ? 1 : selector.getWeight();
+            long weight = selector.getWeight() == null ? PreferredVersions.resolvedVersionSelectorWeight(release) :
+                    selector.getWeight();
             if (preferredSelector.equals(versionRange)) {
                 continue;
             }
@@ -533,19 +684,44 @@ final class PickPackageFromMeta {
      * @pnpm/resolving.registry.pkg-metadata-filter {@code filterPkgMetadataByPublishDate}: the versions published at
      * or before the cutoff (or trusted), each dist-tag kept or moved to the best version left.
      */
-    @SuppressWarnings("unchecked")
     static Map<String, @Nullable Object> filterPkgMetadataByPublishDate(Map<String, @Nullable Object> pkgDoc,
                                                                        Instant publishedBy,
                                                                        @Nullable List<String> trustedVersions) {
-        Map<String, Object> versions = pkgDoc.get("versions") instanceof Map ?
-                (Map<String, Object>) pkgDoc.get("versions") : new LinkedHashMap<>();
+        return filterPkgMetadataByPublishDate(pkgDoc, publishedBy, trustedVersions, PnpmRelease.PORTED);
+    }
+
+    /**
+     * {@link #filterPkgMetadataByPublishDate(Map, Instant, List)} as {@code release} filters: from 11.19.0 a
+     * {@code latest} tag moves to no version above its own ({@link PnpmRelease#boundsTheLatestFallbackByItsTarget}),
+     * from 11.21.0 any tag ({@link PnpmRelease#boundsEveryTagsFallbackByItsTarget}).
+     */
+    @SuppressWarnings("unchecked")
+    static Map<String, @Nullable Object> filterPkgMetadataByPublishDate(Map<String, @Nullable Object> pkgDoc,
+                                                                       Instant publishedBy,
+                                                                       @Nullable List<String> trustedVersions,
+                                                                       PnpmRelease release) {
         Map<String, Object> time = (Map<String, Object>) pkgDoc.get("time");
-        Map<String, @Nullable Object> versionsWithinDate = new LinkedHashMap<>();
-        for (String version : Js.keys(versions)) {
+        return filterPkgMetadataVersions(pkgDoc, version -> {
             Object timeStr = time.get(version);
             boolean withinDate = Js.truthy(timeStr) && !Double.isNaN(V8Date.dateParse(Js.string(timeStr))) &&
                                  V8Date.dateParse(Js.string(timeStr)) <= publishedBy.toEpochMilli();
-            if (withinDate || trustedVersions != null && trustedVersions.contains(version)) {
+            return withinDate || trustedVersions != null && trustedVersions.contains(version);
+        }, release);
+    }
+
+    /**
+     * {@code filterPkgMetadataVersions} (11.28.0, the filter of {@link #filterPkgMetadataByPublishDate(Map, Instant,
+     * List, PnpmRelease)} before): the versions {@code keep} accepts, each dist-tag kept or moved to the best version
+     * left.
+     */
+    @SuppressWarnings("unchecked")
+    static Map<String, @Nullable Object> filterPkgMetadataVersions(Map<String, @Nullable Object> pkgDoc,
+                                                                  Predicate<String> keep, PnpmRelease release) {
+        Map<String, Object> versions = pkgDoc.get("versions") instanceof Map ?
+                (Map<String, Object>) pkgDoc.get("versions") : new LinkedHashMap<>();
+        Map<String, @Nullable Object> versionsWithinDate = new LinkedHashMap<>();
+        for (String version : Js.keys(versions)) {
+            if (keep.test(version)) {
                 versionsWithinDate.put(version, versions.get(version));
             }
         }
@@ -564,24 +740,41 @@ final class PickPackageFromMeta {
             }
             boolean originalIsPrerelease = original.contains("-");
             long originalMajor = Long.parseLong(original.substring(0, original.indexOf('.')));
+            boolean ranksByTier = release.ranksADistTagFallbackByTier();
             String bestVersion = null;
+            int bestTier = -1;
             for (String candidate : Js.keys(versionsWithinDate)) {
                 String parsed = NodeSemver.valid(candidate, NodeSemver.Options.LOOSE);
-                if (parsed == null ||
-                    !"latest".equals(tag) &&
-                    Long.parseLong(parsed.substring(0, parsed.indexOf('.'))) != originalMajor ||
-                    parsed.contains("-") != originalIsPrerelease) {
+                int tier = -1;
+                if (ranksByTier) {
+                    if (parsed == null || NodeSemver.compare(parsed, original, NodeSemver.Options.LOOSE) > 0) {
+                        continue;
+                    }
+                    tier = getTagCandidateTier(tag, original, parsed);
+                    if (tier < 0) {
+                        continue;
+                    }
+                } else if (parsed == null ||
+                           NodeSemver.compare(parsed, original, NodeSemver.Options.LOOSE) > 0 &&
+                           ("latest".equals(tag) ? release.boundsTheLatestFallbackByItsTarget() :
+                                   release.boundsEveryTagsFallbackByItsTarget()) ||
+                           !"latest".equals(tag) &&
+                           Long.parseLong(parsed.substring(0, parsed.indexOf('.'))) != originalMajor ||
+                           parsed.contains("-") != originalIsPrerelease) {
                     continue;
                 }
                 if (bestVersion == null) {
                     bestVersion = candidate;
+                    bestTier = tier;
                 } else {
                     boolean candidateIsDeprecated = deprecated(versions.get(candidate)) != null;
                     boolean bestVersionIsDeprecated = deprecated(versions.get(bestVersion)) != null;
-                    if (NodeSemver.compare(candidate, bestVersion, NodeSemver.Options.LOOSE) > 0 &&
-                        bestVersionIsDeprecated == candidateIsDeprecated ||
+                    boolean candidateRanksHigher = tier != bestTier ? tier > bestTier :
+                            NodeSemver.compare(candidate, bestVersion, NodeSemver.Options.LOOSE) > 0;
+                    if (candidateRanksHigher && bestVersionIsDeprecated == candidateIsDeprecated ||
                         bestVersionIsDeprecated && !candidateIsDeprecated) {
                         bestVersion = candidate;
+                        bestTier = tier;
                     }
                 }
             }
@@ -593,5 +786,29 @@ final class PickPackageFromMeta {
         filtered.put("versions", versionsWithinDate);
         filtered.put("dist-tags", distTagsWithinDate);
         return filtered;
+    }
+
+    private static final int LOWER_MAJOR = 0;
+    private static final int PRERELEASE_OF_MAJOR = 1;
+    private static final int SAME_LANE = 2;
+
+    // getTagCandidateTier (11.28.3, PnpmRelease#ranksADistTagFallbackByTier): how well a kept version stands in for
+    // the tag's target, -1 where it does not; a prerelease of a stable target's major ranks above a lower major
+    private static int getTagCandidateTier(String tag, String original, String candidate) {
+        boolean originalIsPrerelease = original.contains("-");
+        boolean candidateIsPrerelease = candidate.contains("-");
+        long originalMajor = Long.parseLong(original.substring(0, original.indexOf('.')));
+        long candidateMajor = Long.parseLong(candidate.substring(0, candidate.indexOf('.')));
+        if (candidateIsPrerelease == originalIsPrerelease) {
+            if (candidateMajor == originalMajor) {
+                return SAME_LANE;
+            }
+            return "latest".equals(tag) ? LOWER_MAJOR : -1;
+        }
+        if (candidateIsPrerelease && candidateMajor == originalMajor &&
+            NodeSemver.compare(candidate, original, NodeSemver.Options.LOOSE) < 0) {
+            return PRERELEASE_OF_MAJOR;
+        }
+        return -1;
     }
 }

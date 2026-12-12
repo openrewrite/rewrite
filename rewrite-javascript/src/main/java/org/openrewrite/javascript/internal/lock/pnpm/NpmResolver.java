@@ -16,19 +16,24 @@
 package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.RootRelativePath;
 import org.openrewrite.javascript.internal.lock.Ssri;
 import org.openrewrite.javascript.internal.lock.V8Date;
+import org.openrewrite.javascript.internal.lock.V8Sort;
 import org.openrewrite.javascript.internal.lock.WhatwgUrl;
 import org.openrewrite.javascript.semver.NodeSemver;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -44,6 +49,8 @@ final class NpmResolver {
     private static final Pattern SEMVER_RANGE = Pattern.compile(
             "\\s*((\\|\\||-)|(((?:(?:~?[<>]?)|\\^?)=?)\\s*(v)?([0-9]+)(\\.(x|\\*|[0-9]+))?(\\.(x|\\*|[0-9]+))?" +
             "(([-+])([a-zA-Z0-9.-]+))?))\\s*");
+
+    static final String NPMJS_NAMED_REGISTRY = "npmjs";
 
     private final RegistryMetadata registry;
     private final Map<String, String> registries;
@@ -95,14 +102,35 @@ final class NpmResolver {
     }
 
     /**
-     * {@code mergeNamedRegistries}: the built-in {@code gh} alias under the configured ones, each an http(s) URL.
+     * {@code mergeNamedRegistries}: the built-in {@code gh} alias under the configured ones, each an http(s) URL; the
+     * built-in {@code npmjs} of 11.20.0 is {@link #namedRegistry}'s.
      */
     static Map<String, String> mergeNamedRegistries(@Nullable Map<String, @Nullable Object> userDefined) {
+        return mergeNamedRegistries(userDefined, PnpmRelease.PORTED);
+    }
+
+    /**
+     * {@link #mergeNamedRegistries(Map)} as {@code release} merges: from 11.20.0 an alias that is a reserved version
+     * prefix or not well formed is {@code ERR_PNPM_RESERVED_NAMED_REGISTRY_NAME}
+     * ({@link PnpmRelease#rejectsAReservedNamedRegistryName}).
+     */
+    static Map<String, String> mergeNamedRegistries(@Nullable Map<String, @Nullable Object> userDefined,
+                                                    PnpmRelease release) {
         Map<String, String> merged = new LinkedHashMap<>(PickPackageFromMeta.BUILTIN_NAMED_REGISTRIES);
         if (userDefined == null) {
             return merged;
         }
         for (String alias : Js.keys(userDefined)) {
+            boolean reserved = DepPath.RESERVED_VERSION_PREFIXES.contains(alias);
+            if ((reserved || !DepPath.isWellFormedRegistryName(alias)) &&
+                release.rejectsAReservedNamedRegistryName()) {
+                throw new PnpmError("RESERVED_NAMED_REGISTRY_NAME", reserved ?
+                        "'" + alias + "' cannot be used as a named registry alias: it is a reserved dependency " +
+                        "specifier prefix." :
+                        "'" + alias + "' cannot be used as a named registry alias: aliases must start with a letter " +
+                        "and contain only letters, digits, \".\", \"_\", and \"-\".",
+                        "Rename the entry in the namedRegistries setting.");
+            }
             Object url = userDefined.get(alias);
             if (!(url instanceof String) || !isValidHttpUrl((String) url)) {
                 throw new PnpmError("INVALID_NAMED_REGISTRY_URL", "The named registry alias '" + alias +
@@ -112,6 +140,20 @@ final class NpmResolver {
             merged.put(alias, (String) url);
         }
         return merged;
+    }
+
+    /**
+     * {@code normalizeNamedRegistries} (11.20.0): {@code gh} under the configured named registries, as they are; the
+     * built-in {@code npmjs} is {@link #namedRegistry}'s.
+     */
+    static Map<String, String> normalizeNamedRegistries(@Nullable Map<String, @Nullable Object> userDefined) {
+        Map<String, String> normalized = new LinkedHashMap<>(PickPackageFromMeta.BUILTIN_NAMED_REGISTRIES);
+        if (userDefined != null) {
+            for (String alias : Js.keys(userDefined)) {
+                normalized.put(alias, Js.string(userDefined.get(alias)));
+            }
+        }
+        return normalized;
     }
 
     private static boolean isValidHttpUrl(String url) {
@@ -132,6 +174,86 @@ final class NpmResolver {
         @Nullable String normalizedBareSpecifier;
         @Nullable String alias;
         ResolveDependencies.@Nullable PolicyViolation policyViolation;
+    }
+
+    /**
+     * The registry for {@code wantedDependency}, as {@link #resolveNpm} picks it.
+     */
+    String registryOf(ResolveDependencies.WantedDependency wantedDependency) {
+        String alias = wantedDependency.getAlias();
+        return alias != null && !alias.isEmpty() ?
+                PickRegistryForPackage.pickRegistryForPackage(registries, alias, wantedDependency.getBareSpecifier(),
+                        release) :
+                registries.get("default");
+    }
+
+    /**
+     * The registry's manifest of {@code name@version}, which stands in for the package.json of its tarball: pnpm 8
+     * reads a locked package's manifest from its tarball, resolving nothing
+     * ({@link PnpmRelease#resolvesALockedPackageFromTheRegistry}).
+     *
+     * @throws CannotKnow where the registry lists no such version
+     */
+    Map<String, @Nullable Object> versionManifest(String registryUrl, String name, String version) {
+        PickPackage.PickerOptions pickerOpts = PickPackage.PickerOptions.builder()
+                .ignoreMissingTimeField(ignoreMissingTimeField)
+                .release(release)
+                .build();
+        PickPackage.PickResult pickResult = PickPackage.pickPackage(metaCache, registry,
+                new PickPackageFromMeta.RegistryPackageSpec("version", name, version, null), pickerOpts, registryUrl,
+                false, fullMetadata);
+        if (pickResult.getPickedPackage() == null) {
+            throw new CannotKnow("the package.json of the tarball of " + name + "@" + version + ", a version the " +
+                                 "registry does not list");
+        }
+        return pickResult.getPickedPackage();
+    }
+
+    /**
+     * Whether the tarball of {@code name@version} has install scripts, as its registry manifest
+     * {@code versionManifest} tells: its preinstall, install or postinstall script, else the registry's
+     * {@code hasInstallScript}, which an abbreviated document of registry.npmjs.org (or a replica of it) leaves out for
+     * none, else the scripts of the full document. The stand-in for the tarball's package.json and files pnpm 8 reads
+     * ({@link PnpmRelease#writesRequiresBuild}); a binding.gyp or {@code .hooks/} no script names it misses.
+     *
+     * @throws CannotKnow where neither document tells
+     */
+    boolean hasInstallScripts(String registryUrl, String name, String version,
+                              Map<String, @Nullable Object> versionManifest) {
+        Object scripts = versionManifest.get("scripts");
+        if (scripts instanceof Map) {
+            return installScripts((Map<?, ?>) scripts);
+        }
+        if (versionManifest.containsKey("hasInstallScript")) {
+            return Js.truthy(versionManifest.get("hasInstallScript"));
+        }
+        if (NPM_REGISTRY_HOSTS.contains(registryHost(registryUrl))) {
+            return false;
+        }
+        String full = registry.packument(registryUrl, name, true);
+        Object meta = full == null ? null : Manifests.parseValue(full, registryUrl + name);
+        Object versions = meta instanceof Map ? ((Map<?, ?>) meta).get("versions") : null;
+        Object manifest = versions instanceof Map ? ((Map<?, ?>) versions).get(version) : null;
+        if (!(manifest instanceof Map)) {
+            throw new CannotKnow("whether the tarball of " + name + "@" + version + " has install scripts, which " +
+                                 "pnpm records as requiresBuild (its abbreviated document does not tell)");
+        }
+        Object fullScripts = ((Map<?, ?>) manifest).get("scripts");
+        return fullScripts instanceof Map && installScripts((Map<?, ?>) fullScripts);
+    }
+
+    // registry.npmjs.org and the replicas that serve its abbreviated documents as they are
+    private static final Set<String> NPM_REGISTRY_HOSTS = new LinkedHashSet<>(Arrays.asList(
+            "registry.npmjs.org", "registry.yarnpkg.com", "registry.npmmirror.com", "registry.npm.taobao.org"));
+
+    private static boolean installScripts(Map<?, ?> scripts) {
+        return Js.truthy(scripts.get("preinstall")) || Js.truthy(scripts.get("install")) ||
+               Js.truthy(scripts.get("postinstall"));
+    }
+
+    private static @Nullable String registryHost(String registryUrl) {
+        WhatwgUrl parsed = WhatwgUrl.tryParse(registryUrl);
+        return parsed == null ? null : parsed.getHostname();
     }
 
     @Nullable
@@ -165,6 +287,7 @@ final class NpmResolver {
         PickPackage.PickerOptions pickerOpts = PickPackage.PickerOptions.builder()
                 .preferredVersionSelectors(preferredVersions == null ? null : preferredVersions.get(spec.getName()))
                 .publishedBy(opts.publishedBy)
+                .fallbackPublishedBy(opts.fallbackPublishedBy)
                 .publishedByExclude(opts.publishedByExclude)
                 .pickLowestVersion(opts.pickLowestVersion)
                 .includeLatestTag("latest".equals(opts.update))
@@ -179,7 +302,8 @@ final class NpmResolver {
         } catch (PnpmError e) {
             if (workspacePackages != null && opts.projectDir != null) {
                 try {
-                    return tryResolveFromWorkspacePackages(workspacePackages, spec, wantedDependency, opts, false);
+                    return tryResolveFromWorkspacePackages(workspacePackages, spec, wantedDependency, opts,
+                            opts.update != null && !release.fallsBackOnAWorkspacePackageWithinTheRange());
                 } catch (PnpmError workspaceErr) {
                     // the registry's error is the one pnpm reports, but from 11.10.0 after a 404 that no version of
                     // the workspace matches (PnpmRelease#reportsTheWorkspaceVersionsTheRegistryLacks)
@@ -197,7 +321,8 @@ final class NpmResolver {
         if (pickedPackage == null) {
             if (workspacePackages != null && opts.projectDir != null) {
                 try {
-                    return tryResolveFromWorkspacePackages(workspacePackages, spec, wantedDependency, opts, false);
+                    return tryResolveFromWorkspacePackages(workspacePackages, spec, wantedDependency, opts,
+                            opts.update != null && !release.fallsBackOnAWorkspacePackageWithinTheRange());
                 } catch (PnpmError workspaceErr) {
                     // pnpm reports that no version matches, from 11.10.0 that none of the workspace does
                     // (PnpmRelease#reportsTheWorkspaceVersionsTheRegistryLacks)
@@ -219,9 +344,11 @@ final class NpmResolver {
             throw new PnpmError("NO_MATCHING_VERSION", "No matching version found for " + dep +
                                                        " while fetching it from " + registryUrl);
         }
-        if ("no-downgrade".equals(opts.trustPolicy)) {
+        if ("no-downgrade".equals(opts.trustPolicy) && release.fallsBackPastTrustDowngrades()) {
+            pickedPackage = pickWithoutTrustDowngrade(meta, pickedPackage, spec, pickerOpts, opts);
+        } else if ("no-downgrade".equals(opts.trustPolicy)) {
             TrustChecks.failIfTrustDowngraded(meta, Js.string(pickedPackage.get("version")), opts.trustPolicyExclude,
-                    opts.trustPolicyIgnoreAfter, now, release);
+                    opts.trustPolicyIgnoreAfter, now, ignoreMissingTimeField, release);
         }
         String pickedName = Js.string(pickedPackage.get("name"));
         String pickedVersion = Js.string(pickedPackage.get("version"));
@@ -235,9 +362,12 @@ final class NpmResolver {
                 return local;
             }
             String localVersion = pickMatchingLocalVersionOrNull(workspacePkgsMatchingName, spec);
-            if (localVersion != null &&
-                (NodeSemver.compare(localVersion, pickedVersion, NodeSemver.Options.DEFAULT) > 0 ||
-                 opts.preferWorkspacePackages)) {
+            if (localVersion != null && (release.takesAWorkspaceVersionAsHighAsTheRegistryPick() ?
+                    opts.preferWorkspacePackages ||
+                    NodeSemver.valid(localVersion, NodeSemver.Options.DEFAULT) != null &&
+                    NodeSemver.compare(localVersion, pickedVersion, NodeSemver.Options.DEFAULT) >= 0 :
+                    NodeSemver.compare(localVersion, pickedVersion, NodeSemver.Options.DEFAULT) > 0 ||
+                    opts.preferWorkspacePackages)) {
                 ResolveResult local = resolveFromLocalPackage(workspacePkgsMatchingName.get(localVersion), spec,
                         wantedDependency, opts);
                 local.latest = latestOf(meta);
@@ -247,11 +377,13 @@ final class NpmResolver {
         ResolveResult result = new ResolveResult();
         result.id = pickedName + "@" + pickedVersion;
         Map<String, @Nullable Object> dist = ResolveDependencies.asMap(pickedPackage.get("dist"));
+        refuseARevision(pickedName, pickedVersion, dist);
+        refuseATarballOnAnotherHost(pickedName, pickedVersion, dist, registryUrl);
         String integrity = getIntegrity(dist);
         if (integrity != null) {
             result.resolution.put("integrity", integrity);
         }
-        result.resolution.put("tarball", normalizeRegistryUrl(Js.string(dist.get("tarball"))));
+        result.resolution.put("tarball", normalizeTarballUrl(Js.string(dist.get("tarball"))));
         if (opts.calcSpecifier) {
             result.normalizedBareSpecifier = spec.getNormalizedBareSpecifier() != null ?
                     spec.getNormalizedBareSpecifier() :
@@ -400,12 +532,12 @@ final class NpmResolver {
         }
         PickPackageFromMeta.NamedRegistryPackageSpec spec =
                 PickPackageFromMeta.parseNamedRegistrySpecifierToRegistryPackageSpec(
-                        wantedDependency.getBareSpecifier(), namedRegistries.keySet(), wantedDependency.getAlias(),
-                        opts.defaultTag == null ? "latest" : opts.defaultTag, release);
+                        wantedDependency.getBareSpecifier(), knownNamedRegistries(wantedDependency.getBareSpecifier()),
+                        wantedDependency.getAlias(), opts.defaultTag == null ? "latest" : opts.defaultTag, release);
         if (spec == null) {
             return null;
         }
-        String registryUrl = namedRegistries.get(spec.getRegistryName());
+        String registryUrl = namedRegistry(spec.getRegistryName());
         if (!Js.truthy(registryUrl)) {
             return null;
         }
@@ -417,7 +549,39 @@ final class NpmResolver {
         }
         picked.resolvedVia = "named-registry";
         picked.alias = spec.getSpec().getName();
+        if (release.keysANamedRegistryPackageByItsRegistry()) {
+            picked.id = Js.string(picked.manifest == null ? null : picked.manifest.get("name")) + "@" +
+                        spec.getRegistryName() + ":" + versionOf(picked);
+        }
         return picked;
+    }
+
+    // the aliases a named registry spec may name: from 11.20.0 the built-in npmjs too, asked only of a spec naming it
+    private Set<String> knownNamedRegistries(String bareSpecifier) {
+        if (!namedRegistries.containsKey(NPMJS_NAMED_REGISTRY) &&
+            bareSpecifier.startsWith(NPMJS_NAMED_REGISTRY + ":") && release.hasTheNpmjsNamedRegistry()) {
+            Set<String> known = new LinkedHashSet<>(namedRegistries.keySet());
+            known.add(NPMJS_NAMED_REGISTRY);
+            return known;
+        }
+        return namedRegistries.keySet();
+    }
+
+    /**
+     * The URL of a named registry: a configured one or {@code gh}, and from 11.20.0 {@code npmjs}
+     * ({@link PnpmRelease#hasTheNpmjsNamedRegistry}).
+     */
+    @Nullable
+    String namedRegistry(String alias) {
+        return namedRegistry(namedRegistries, alias, release);
+    }
+
+    static @Nullable String namedRegistry(Map<String, String> namedRegistries, String alias, PnpmRelease release) {
+        String url = namedRegistries.get(alias);
+        if (url == null && NPMJS_NAMED_REGISTRY.equals(alias) && release.hasTheNpmjsNamedRegistry()) {
+            return PickPackageFromMeta.NPMJS_REGISTRY;
+        }
+        return url;
     }
 
     private static String versionOf(ResolveResult picked) {
@@ -435,6 +599,7 @@ final class NpmResolver {
         PickPackage.PickerOptions pickerOpts = PickPackage.PickerOptions.builder()
                 .preferredVersionSelectors(preferredVersions == null ? null : preferredVersions.get(spec.getName()))
                 .publishedBy(opts.publishedBy)
+                .fallbackPublishedBy(opts.fallbackPublishedBy)
                 .publishedByExclude(publishedByExclude)
                 .pickLowestVersion(opts.pickLowestVersion)
                 .includeLatestTag("latest".equals(opts.update))
@@ -459,11 +624,13 @@ final class NpmResolver {
         ResolveResult result = new ResolveResult();
         result.id = pickedName + "@" + pickedVersion;
         Map<String, @Nullable Object> dist = ResolveDependencies.asMap(pickedPackage.get("dist"));
+        refuseARevision(pickedName, pickedVersion, dist);
+        refuseATarballOnAnotherHost(pickedName, pickedVersion, dist, registryUrl);
         String integrity = getIntegrity(dist);
         if (integrity != null) {
             result.resolution.put("integrity", integrity);
         }
-        result.resolution.put("tarball", normalizeRegistryUrl(Js.string(dist.get("tarball"))));
+        result.resolution.put("tarball", normalizeTarballUrl(Js.string(dist.get("tarball"))));
         result.manifest = pickedPackage;
         result.latest = latestOf(meta);
         Object time = meta.get("time");
@@ -493,7 +660,7 @@ final class NpmResolver {
     private @Nullable ResolveResult tryResolveFromWorkspace(ResolveDependencies.WantedDependency wantedDependency,
                                                             String defaultTag, String registryUrl,
                                                             PackageRequester.RequestPackageOptions opts) {
-        String bareSpecifier = workspacePrefToNpm(wantedDependency.getBareSpecifier());
+        String bareSpecifier = workspacePrefToNpm(wantedDependency.getBareSpecifier(), release);
         PickPackageFromMeta.RegistryPackageSpec spec = PickPackageFromMeta.parseBareSpecifier(bareSpecifier,
                 wantedDependency.getAlias(), defaultTag, registryUrl, release);
         if (spec == null) {
@@ -506,6 +673,15 @@ final class NpmResolver {
         if (opts.projectDir == null) {
             throw new JsError(JsError.ERROR,
                     "Cannot resolve package from workspace because opts.projectDir is not defined");
+        }
+        if (!release.reportsAWorkspacePackageNotFound()) {
+            Map<String, Verification.Project> matchingName = opts.workspacePackages.get(spec.getName());
+            if (matchingName == null || pickMatchingLocalVersionOrNull(matchingName, spec) == null) {
+                String alias = wantedDependency.getAlias();
+                throw new PnpmError("NO_MATCHING_VERSION_INSIDE_WORKSPACE", "In " + displayDir(opts.projectDir) +
+                        ": No matching version found for " + (alias == null ? "" : alias) + "@" + bareSpecifier +
+                        " inside the workspace");
+            }
         }
         return tryResolveFromWorkspacePackages(opts.workspacePackages, spec, wantedDependency, opts,
                 opts.update != null);
@@ -528,13 +704,27 @@ final class NpmResolver {
                 new PickPackageFromMeta.RegistryPackageSpec("range", spec.getName(), "*", null) : spec);
         if (localVersion == null) {
             List<String> available = new ArrayList<>(matchingName.keySet());
-            NodeSemver.rsort(available, NodeSemver.Options.DEFAULT);
+            if (release.matchesANonSemverWorkspaceVersion()) {
+                V8Sort.sort(available, NpmResolver::rcompareVersions);
+            } else {
+                NodeSemver.rsort(available, NodeSemver.Options.DEFAULT);
+            }
             throw new PnpmError("NO_MATCHING_VERSION_INSIDE_WORKSPACE", "In " + displayDir(projectDir) +
                     ": No matching version found for " + wantedDependency.getAlias() + "@" +
                     wantedDependency.getBareSpecifier() + " inside the workspace" +
                     (available.isEmpty() ? "" : ". Available versions: " + String.join(", ", available)));
         }
         return resolveFromLocalPackage(matchingName.get(localVersion), spec, wantedDependency, opts);
+    }
+
+    private static int rcompareVersions(String a, String b) {
+        boolean aIsSemver = NodeSemver.valid(a, NodeSemver.Options.DEFAULT) != null;
+        boolean bIsSemver = NodeSemver.valid(b, NodeSemver.Options.DEFAULT) != null;
+        if (aIsSemver != bIsSemver) {
+            return aIsSemver ? -1 : 1;
+        }
+        int bySemver = aIsSemver ? NodeSemver.compare(b, a, NodeSemver.Options.DEFAULT) : 0;
+        return bySemver != 0 ? bySemver : Integer.signum(b.compareTo(a));
     }
 
     private static String displayDir(String projectDir) {
@@ -546,9 +736,14 @@ final class NpmResolver {
         List<String> localVersions = new ArrayList<>(versions.keySet());
         switch (spec.getType()) {
             case "tag":
-                return NodeSemver.maxSatisfying(localVersions, "*", NodeSemver.Options.INCLUDE_PRERELEASE);
+                return release.matchesANonSemverWorkspaceVersion() ? resolveWorkspaceRange("*", localVersions, release) :
+                        NodeSemver.maxSatisfying(localVersions, "*", NodeSemver.Options.INCLUDE_PRERELEASE);
             case "version":
-                return versions.containsKey(spec.getFetchSpec()) ? spec.getFetchSpec() : null;
+                if (versions.containsKey(spec.getFetchSpec())) {
+                    return spec.getFetchSpec();
+                }
+                return release.matchesAWorkspaceVersionByItsRange() ?
+                        resolveWorkspaceRange(spec.getFetchSpec(), localVersions, release) : null;
             case "range":
                 return resolveWorkspaceRange(spec.getFetchSpec(), localVersions, release);
             default:
@@ -558,8 +753,21 @@ final class NpmResolver {
 
     // @pnpm/workspace.range-resolver, over the node-semver the release bundles (any of them reads * alike)
     static @Nullable String resolveWorkspaceRange(String range, List<String> versions, PnpmRelease release) {
-        if ("*".equals(range) || "^".equals(range) || "~".equals(range) || range.isEmpty()) {
-            return NodeSemver.maxSatisfying(versions, "*", NodeSemver.Options.INCLUDE_PRERELEASE);
+        if ("*".equals(range) || "^".equals(range) || "~".equals(range) ||
+            range.isEmpty() && release.readsABareWorkspaceSpecAsAny()) {
+            String max = NodeSemver.maxSatisfying(versions, "*", NodeSemver.Options.INCLUDE_PRERELEASE);
+            if (max != null || !release.matchesANonSemverWorkspaceVersion()) {
+                return max;
+            }
+            for (String version : versions) {
+                if (max == null || version.compareTo(max) > 0) {
+                    max = version;
+                }
+            }
+            return max;
+        }
+        if (release.matchesANonSemverWorkspaceVersion() && versions.contains(range)) {
+            return range;
         }
         return release.underSemver(semver -> NodeSemver.maxSatisfying(versions, range,
                 NodeSemver.Options.LOOSE.release(semver)));
@@ -768,19 +976,89 @@ final class NpmResolver {
     /**
      * workspacePrefToNpm.ts with @pnpm/workspace.spec-parser's {@code WorkspaceSpec.parse}.
      */
-    static String workspacePrefToNpm(String workspaceBareSpecifier) {
+    private static final int TRUST_REPICK_LIMIT = 1000;
+
+    /**
+     * {@code pickWithoutTrustDowngrade} (11.28.0): the pick, else the next one from the packument without each
+     * candidate that is a trust downgrade, each judged against the full packument; the first downgrade where none
+     * is left.
+     */
+    private Map<String, @Nullable Object> pickWithoutTrustDowngrade(Map<String, @Nullable Object> meta,
+                                                                    Map<String, @Nullable Object> pickedPackage,
+                                                                    PickPackageFromMeta.RegistryPackageSpec spec,
+                                                                    PickPackage.PickerOptions pickerOpts,
+                                                                    PackageRequester.RequestPackageOptions opts) {
+        Set<String> rejectedVersions = new LinkedHashSet<>();
+        PnpmError firstDowngrade = null;
+        Map<String, @Nullable Object> candidate = pickedPackage;
+        while (candidate != null && !rejectedVersions.contains(Js.string(candidate.get("version")))) {
+            String version = Js.string(candidate.get("version"));
+            try {
+                TrustChecks.failIfTrustDowngraded(meta, version, opts.trustPolicyExclude, opts.trustPolicyIgnoreAfter,
+                        now, ignoreMissingTimeField, release);
+                return candidate;
+            } catch (PnpmError e) {
+                if (!"ERR_PNPM_TRUST_DOWNGRADE".equals(e.getCode())) {
+                    throw e;
+                }
+                if (firstDowngrade == null) {
+                    firstDowngrade = e;
+                }
+                rejectedVersions.add(version);
+                if (rejectedVersions.size() >= TRUST_REPICK_LIMIT) {
+                    break;
+                }
+            }
+            candidate = PickPackage.pickMatchingVersionFinal(pickerOpts, spec,
+                    PickPackageFromMeta.filterPkgMetadataVersions(meta, v -> !rejectedVersions.contains(v), release));
+        }
+        throw firstDowngrade;
+    }
+
+    static String workspacePrefToNpm(String workspaceBareSpecifier, PnpmRelease release) {
         Matcher m = WORKSPACE_SPEC.matcher(workspaceBareSpecifier);
         if (!m.matches()) {
             throw new JsError(JsError.ERROR, "Invalid workspace spec: " + workspaceBareSpecifier);
         }
         String alias = m.group(1);
         String version = m.group(2);
-        String versionPart = "^".equals(version) || "~".equals(version) || version.isEmpty() ? "*" : version;
+        String versionPart = "^".equals(version) || "~".equals(version) ||
+                             version.isEmpty() && release.readsABareWorkspaceSpecAsAny() ? "*" : version;
         return alias != null ? "npm:" + alias + "@" + versionPart : versionPart;
     }
 
     private static final Pattern WORKSPACE_SPEC = Pattern.compile("^workspace:(?:([^._/][^@]*)@)?(.*)$",
             Pattern.DOTALL);
+
+    // createRegistryTarballResolution of 11.25.0 validates and records a revision the packument advertises
+    // (PnpmRelease#handlesRegistryRevisions)
+    private void refuseARevision(String name, String version, Map<String, @Nullable Object> dist) {
+        Object revision = dist.get("revision");
+        if (revision != null && revision != Js.UNDEFINED && release.rejectsRegistryRevisions()) {
+            throw new PnpmError("REGISTRY_REVISIONS_UNSUPPORTED", "Cannot install " + name + "@" + version + ": the " +
+                                                                  "registry serves it as a registry revision.",
+                    PickPackageFromMeta.REGISTRY_REVISIONS_HINT);
+        }
+        if (revision != null && revision != Js.UNDEFINED && release.handlesRegistryRevisions()) {
+            throw new CannotKnow("what pnpm records for revision " + Js.string(revision) + " of " + name + "@" +
+                                 version + " (pnpm handles registry revisions from 11.25.0)");
+        }
+    }
+
+    // before 8.11.0 createPkgId takes encode-registry of the tarball URL, so the package is keyed by that host where
+    // it is not the registry's (PnpmRelease#keysAPackageByItsRegistry)
+    private void refuseATarballOnAnotherHost(String name, String version, Map<String, @Nullable Object> dist,
+                                             String registryUrl) {
+        if (release.keysAPackageByItsRegistry() || !(dist.get("tarball") instanceof String)) {
+            return;
+        }
+        WhatwgUrl tarball = WhatwgUrl.tryParse((String) dist.get("tarball"));
+        WhatwgUrl registry = WhatwgUrl.tryParse(registryUrl);
+        if (tarball == null || registry == null || !tarball.getHost().equals(registry.getHost())) {
+            throw new CannotKnow("the package id pnpm " + release + " gives " + name + "@" + version + ", whose " +
+                                 "tarball is on another host than its registry (keyed by that host until 8.11.0)");
+        }
+    }
 
     private static @Nullable String getIntegrity(Map<String, @Nullable Object> dist) {
         if (Js.truthy(dist.get("integrity"))) {
@@ -796,6 +1074,11 @@ final class NpmResolver {
                                                              Js.string(dist.get("shasum")));
         }
         return integrity.toString();
+    }
+
+    // resolveNpm's and resolveJsr's tarball (PnpmRelease#normalizesATarballUrl)
+    private String normalizeTarballUrl(String url) {
+        return release.normalizesATarballUrl() ? normalizeRegistryUrl(url) : url;
     }
 
     static String normalizeRegistryUrl(String url) {

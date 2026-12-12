@@ -18,6 +18,7 @@ package org.openrewrite.java;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
+import org.openrewrite.java.internal.LineStart;
 import org.openrewrite.java.service.AutoFormatService;
 import org.openrewrite.java.service.ImportService;
 import org.openrewrite.java.tree.*;
@@ -77,7 +78,11 @@ public class JavaVisitor<P> extends TreeVisitor<J, P> {
     @CheckReturnValue
     public <J2 extends J> J2 maybeAutoFormat(J2 before, J2 after, @Nullable J stopAfter, P p, Cursor parent) {
         if (before != after) {
-            return autoFormat(after, stopAfter, p, parent);
+            // what changed in place keeps the indentation of the line it starts, however the file is indented, and a
+            // declaration also keeps the indentation of the line that holds its modifiers and name
+            J2 formatted = autoFormat(after, stopAfter, p, parent);
+            formatted = formatted.withPrefix(LineStart.keep(formatted.getPrefix(), before.getPrefix(), after.getPrefix()));
+            return LineStart.keepDeclarationLine(formatted, before, after.getPrefix());
         }
         return after;
     }
@@ -282,7 +287,8 @@ public class JavaVisitor<P> extends TreeVisitor<J, P> {
             return null;
         }
         @SuppressWarnings("unchecked") List<JRightPadded<J2>> js = ListUtils.map(nameTrees.getPadding().getElements(),
-                t -> t.getElement() instanceof NameTree ? (JRightPadded<J2>) visitTypeName((JRightPadded<NameTree>) t, p) : t);
+                t -> t.getElement() instanceof NameTree && !(t.getElement() instanceof J.TypeBound) ?
+                        (JRightPadded<J2>) visitTypeName((JRightPadded<NameTree>) t, p) : t);
         return js == nameTrees.getPadding().getElements() ? nameTrees : JContainer.build(nameTrees.getBefore(), js, Markers.EMPTY);
     }
 
@@ -909,6 +915,17 @@ public class JavaVisitor<P> extends TreeVisitor<J, P> {
         return m.withMethodType((JavaType.Method) visitType(m.getMethodType(), p));
     }
 
+    /**
+     * Whether a static call's receiver reads a variable rather than naming a type, as {@code a.staticMethod()} does
+     * in Java, or a C# or Kotlin extension method called on a value does.
+     */
+    private static boolean readsVariable(Expression select) {
+        if (select instanceof J.Identifier) {
+            return ((J.Identifier) select).getFieldType() != null;
+        }
+        return select instanceof J.FieldAccess && ((J.FieldAccess) select).getName().getFieldType() != null;
+    }
+
     public J visitMethodInvocation(J.MethodInvocation method, P p) {
         J.MethodInvocation m = method;
         m = m.withPrefix(visitSpace(m.getPrefix(), Space.Location.METHOD_INVOCATION_PREFIX, p));
@@ -926,7 +943,8 @@ public class JavaVisitor<P> extends TreeVisitor<J, P> {
             m = (J.MethodInvocation) temp2;
         }
         if (m.getPadding().getSelect() != null && m.getPadding().getSelect().getElement() instanceof NameTree &&
-            method.getMethodType() != null && method.getMethodType().hasFlags(Flag.Static)) {
+            method.getMethodType() != null && method.getMethodType().hasFlags(Flag.Static) &&
+            !readsVariable(m.getPadding().getSelect().getElement())) {
             //noinspection unchecked
             m = m.getPadding().withSelect(
                     (JRightPadded<Expression>) (JRightPadded<?>)
@@ -1250,6 +1268,14 @@ public class JavaVisitor<P> extends TreeVisitor<J, P> {
             t = t.getPadding().withBounds(visitContainer(t.getPadding().getBounds(), JContainer.Location.TYPE_BOUNDS, p));
         }
         return t.getPadding().withBounds(visitTypeNames(t.getPadding().getBounds(), p));
+    }
+
+    public J visitTypeBound(J.TypeBound typeBound, P p) {
+        J.TypeBound t = typeBound;
+        t = t.withPrefix(visitSpace(t.getPrefix(), Space.Location.TYPE_BOUND_PREFIX, p));
+        t = t.withMarkers(visitMarkers(t.getMarkers(), p));
+        t = t.withBoundedType(visitAndCast(t.getBoundedType(), p));
+        return t.withBoundedType(visitTypeName(t.getBoundedType(), p));
     }
 
     public J visitTypeParameters(J.TypeParameters typeParameters, P p) {

@@ -230,12 +230,16 @@ internal class XmlParserVisitor : XMLParserBaseVisitor<Xml>
             var piTexts = c.PI_TEXT()
                 .Select(piText => Convert(piText, (cdata, p) => CreateCharData(cdata.GetText(), false, p)))
                 .ToList();
-            var piText = piTexts[0];
-            if (piTexts.Count > 1)
+            CharData? piText = null;
+            if (piTexts.Count > 0)
             {
-                var sb = new System.Text.StringBuilder();
-                foreach (var it in piTexts) sb.Append(it.Text);
-                piText = piText.WithText(sb.ToString());
+                piText = piTexts[0];
+                if (piTexts.Count > 1)
+                {
+                    var sb = new System.Text.StringBuilder();
+                    foreach (var it in piTexts) sb.Append(it.Text);
+                    piText = piText.WithText(sb.ToString());
+                }
             }
 
             return new ProcessingInstruction(
@@ -354,6 +358,11 @@ internal class XmlParserVisitor : XMLParserBaseVisitor<Xml>
             {
                 beforeTagDelimiterPrefix = Prefix(ctx.SLASH_CLOSE());
                 AdvanceCursor(ctx.SLASH_CLOSE().Symbol.StopIndex + 1);
+            }
+            else if (ctx.voidClose() != null)
+            {
+                beforeTagDelimiterPrefix = Prefix(ctx.CLOSE(0));
+                AdvanceCursor(ctx.CLOSE(0).Symbol.StopIndex + 1);
             }
             else
             {

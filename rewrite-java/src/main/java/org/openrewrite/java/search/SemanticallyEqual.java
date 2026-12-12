@@ -1485,6 +1485,24 @@ public class SemanticallyEqual {
         }
 
         @Override
+        public J.TypeBound visitTypeBound(J.TypeBound typeBound, J j) {
+            if (isEqual.get()) {
+                if (!(j instanceof J.TypeBound)) {
+                    isEqual.set(false);
+                    return typeBound;
+                }
+
+                J.TypeBound compareTo = (J.TypeBound) j;
+                if (typeBound.getKind() != compareTo.getKind()) {
+                    isEqual.set(false);
+                    return typeBound;
+                }
+                visit(typeBound.getBoundedType(), compareTo.getBoundedType());
+            }
+            return typeBound;
+        }
+
+        @Override
         public J.Unary visitUnary(J.Unary unary, J j) {
             if (isEqual.get()) {
                 if (!(j instanceof J.Unary)) {

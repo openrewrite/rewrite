@@ -18,6 +18,8 @@ package parser
 
 import (
 	"go/types"
+	"slices"
+	"sort"
 	"strings"
 	"unicode"
 
@@ -41,17 +43,13 @@ type typeMapper struct {
 	// The RPC ref table interns by identity, so a type rebuilt at every use is resent at every use.
 	packages  map[string]*java.JavaTypeClass
 	methods   map[*types.Func]*java.JavaTypeMethod
-	variables map[variableKey]*java.JavaTypeVariable
+	variables map[*types.Var]*java.JavaTypeVariable
+	constants map[*types.Const]*java.JavaTypeVariable
 	// visible, while a package's files are mapped, holds the interfaces that package can see,
 	// for mapNamed to record which of them each of the package's own types satisfies.
 	visible *visibleInterfaces
 	// declaredInterfaces keeps each imported package's interfaces for the next package that imports it.
 	declaredInterfaces map[*types.Package][]*types.Named
-}
-
-type variableKey struct {
-	v         *types.Var
-	enclosing java.JavaType
 }
 
 // maxTypeDepth bounds how deep type attribution follows a type into its
@@ -66,7 +64,8 @@ func newTypeMapper() *typeMapper {
 		fieldOwner: make(map[*types.Var]java.JavaType),
 		packages:   make(map[string]*java.JavaTypeClass),
 		methods:    make(map[*types.Func]*java.JavaTypeMethod),
-		variables:  make(map[variableKey]*java.JavaTypeVariable),
+		variables:  make(map[*types.Var]*java.JavaTypeVariable),
+		constants:  make(map[*types.Const]*java.JavaTypeVariable),
 
 		declaredInterfaces: make(map[*types.Package][]*types.Named),
 	}
@@ -190,13 +189,13 @@ func literalPrimitive(b *types.Basic) *java.JavaTypePrimitive {
 	switch b.Kind() {
 	case types.Bool, types.UntypedBool:
 		return &java.JavaTypePrimitive{Keyword: "boolean"}
-	case types.Int8:
+	case types.Int8, types.Uint8:
 		return &java.JavaTypePrimitive{Keyword: "byte"}
-	case types.Int16:
+	case types.Int16, types.Uint16:
 		return &java.JavaTypePrimitive{Keyword: "short"}
-	case types.Int64:
+	case types.Int64, types.Uint64, types.Uint, types.Uintptr:
 		return &java.JavaTypePrimitive{Keyword: "long"}
-	case types.Int, types.Int32, types.UntypedInt:
+	case types.Int, types.Int32, types.Uint32, types.UntypedInt:
 		return &java.JavaTypePrimitive{Keyword: "int"}
 	case types.Float32:
 		return &java.JavaTypePrimitive{Keyword: "float"}
@@ -207,8 +206,8 @@ func literalPrimitive(b *types.Basic) *java.JavaTypePrimitive {
 	case types.UntypedRune:
 		return &java.JavaTypePrimitive{Keyword: "char"}
 	}
-	// The unsigned widths and the complex types have no Java primitive, and a
-	// complex literal's value crosses as its source text (`3i`) besides.
+	// The complex types have no Java primitive, and a complex literal's value
+	// crosses as its source text (`3i`) besides.
 	return nil
 }
 
@@ -286,6 +285,7 @@ func (m *typeMapper) mapNamed(named *types.Named) *java.JavaTypeClass {
 	case *types.Interface:
 		cls.Kind = "Interface"
 		cls.Methods = m.interfaceMethods(u, cls)
+		cls.Interfaces = m.embeddedInterfaces(u)
 	default:
 		// Named type wrapping a basic type (e.g., type MyInt int)
 		cls.Kind = "Class"
@@ -300,16 +300,40 @@ func (m *typeMapper) mapNamed(named *types.Named) *java.JavaTypeClass {
 	}
 
 	// Go satisfies an interface by method set alone, so a type of the package under parse
-	// names the interfaces it satisfies among those the package can see. Another package's
+	// also names the interfaces it satisfies among those the package can see. Another package's
 	// type is mapped without them, as is a generic type, whose method set varies with its arguments.
 	if m.visible != nil && obj.Pkg() == m.visible.pkg && obj.Parent() == obj.Pkg().Scope() &&
 		(tparams == nil || tparams.Len() == 0) {
 		for _, iface := range m.visible.satisfiedBy(named) {
-			cls.Interfaces = append(cls.Interfaces, m.mapNamed(iface))
+			if satisfied := java.FullyQualified(m.mapNamed(iface)); !slices.Contains(cls.Interfaces, satisfied) {
+				cls.Interfaces = append(cls.Interfaces, satisfied)
+			}
 		}
 	}
+	sort.SliceStable(cls.Interfaces, func(i, j int) bool {
+		return java.FQNOf(cls.Interfaces[i]) < java.FQNOf(cls.Interfaces[j])
+	})
 
 	return cls
+}
+
+// embeddedInterfaces maps the named interfaces iface embeds, which are its direct supertypes, as an interface's
+// extends clause is in Java. A constraint's other type-set terms are no supertypes.
+func (m *typeMapper) embeddedInterfaces(iface *types.Interface) []java.FullyQualified {
+	var embedded []java.FullyQualified
+	for i := 0; i < iface.NumEmbeddeds(); i++ {
+		named, ok := types.Unalias(iface.EmbeddedType(i)).(*types.Named)
+		if !ok {
+			continue
+		}
+		if _, ok := named.Underlying().(*types.Interface); !ok {
+			continue
+		}
+		if fq, ok := m.mapType(named).(java.FullyQualified); ok {
+			embedded = append(embedded, fq)
+		}
+	}
+	return embedded
 }
 
 // mapSignature maps a function signature to JavaTypeMethod.
@@ -493,10 +517,13 @@ func flagsForObject(obj *types.TypeName) int64 {
 	return flagsForExported(obj.Name())
 }
 
-// flagsForVar gives fields and package-level vars their visibility. Locals and parameters have none.
+// flagsForVar gives fields their visibility and package-level vars visibility and Static.
 func flagsForVar(v *types.Var) int64 {
-	if v.IsField() || (v.Pkg() != nil && v.Parent() == v.Pkg().Scope()) {
+	if v.IsField() {
 		return flagsForExported(v.Name())
+	}
+	if v.Pkg() != nil && v.Parent() == v.Pkg().Scope() {
+		return flagsForExported(v.Name()) | 8 // Java Flag.Static
 	}
 	return 0
 }
@@ -543,8 +570,7 @@ func (m *typeMapper) mapObjectToVariable(obj types.Object, enclosing java.JavaTy
 	}
 	switch o := obj.(type) {
 	case *types.Var:
-		key := variableKey{o, enclosing}
-		if v, ok := m.variables[key]; ok {
+		if v, ok := m.variables[o]; ok {
 			return v
 		}
 		v := &java.JavaTypeVariable{
@@ -553,8 +579,24 @@ func (m *typeMapper) mapObjectToVariable(obj types.Object, enclosing java.JavaTy
 			Owner:       m.ownerType(o, enclosing),
 			Type:        m.mapType(o.Type()),
 		}
-		m.variables[key] = v
+		m.variables[o] = v
 		return v
+	case *types.Const:
+		if c, ok := m.constants[o]; ok {
+			return c
+		}
+		owner := enclosing
+		flags := int64(16) // Java Flag.Final
+		if o.Parent() == types.Universe {
+			owner = m.packageClass("builtin")
+			flags |= 1 | 8 // Public and Static: visible in every package
+		} else if pkg := o.Pkg(); pkg != nil && o.Parent() == pkg.Scope() {
+			owner = m.packageClass(pkg.Path())
+			flags |= flagsForExported(o.Name()) | 8
+		}
+		c := &java.JavaTypeVariable{FlagsBitMap: flags, Name: o.Name(), Owner: owner, Type: m.mapType(o.Type())}
+		m.constants[o] = c
+		return c
 	default:
 		return nil
 	}

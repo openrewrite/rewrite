@@ -24,18 +24,21 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.java.JavaTypeMapping;
 import org.openrewrite.java.internal.JavaTypeFactory;
+import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 
 import javax.lang.model.type.NullType;
 import javax.lang.model.type.TypeMirror;
 import java.lang.reflect.Field;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
 import static java.util.Collections.singletonList;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toList;
+import static org.openrewrite.internal.StringUtils.escapeUnpairedSurrogates;
 import static org.openrewrite.java.tree.JavaType.GenericTypeVariable.Variance.*;
 
 @RequiredArgsConstructor
@@ -229,8 +232,9 @@ class ReloadableJava25TypeMapping implements JavaTypeMapping<Tree> {
         // A generic class arrives through its own symbol type only once javac has completed it, since javac
         // completes an owner before its nested classes and a class before any of its members.
         boolean parameterized = classType.typarams_field != null && classType.typarams_field.length() > 0;
-        // flags_field is empty until javac completes the symbol, so the initializer sets flags and kind again.
-        JavaType.Class clazz = typeFactory.computeClass(fqn, sym.flags_field, getKind(sym), stub -> {
+        // flags_field is empty until javac completes the symbol, so the initializer sets flags and kind again,
+        // keeping only the bits a Flag names: the rest is javac's own bookkeeping, such as FROM_SOURCE and ACYCLIC.
+        JavaType.Class clazz = typeFactory.computeClass(fqn, sym.flags_field, getKind(sym), source(sym), stub -> {
             if (!sym.completer.isTerminal()) {
                 completeClassSymbol(sym);
             }
@@ -291,7 +295,15 @@ class ReloadableJava25TypeMapping implements JavaTypeMapping<Tree> {
                     typeParameters.add(type(tParam));
                 }
             }
-            stub.unsafeSet(sym.flags_field, getKind(sym), fqn, typeParameters, supertype, owner, listAnnotations(sym),
+            // The running javac keeps SEALED at bit 62, as Flag.Sealed does, up to JDK 24 and at bit 48 from JDK 25.
+            // Bit 48 is Flag.PotentiallyAmbiguous, which never applies to a class.
+            long flags = sym.flags_field & Flag.VALID_FLAGS &
+                         ~(Flag.Sealed.getBitMask() | Flag.PotentiallyAmbiguous.getBitMask());
+            if (sym.isSealed()) {
+                flags |= Flag.Sealed.getBitMask();
+            }
+            stub.unsafeSet(flags,
+                    getKind(sym), fqn, typeParameters, supertype, owner, listAnnotations(sym),
                     interfaces, fields, methods);
         });
 
@@ -306,6 +318,15 @@ class ReloadableJava25TypeMapping implements JavaTypeMapping<Tree> {
             });
         }
         return clazz;
+    }
+
+    /**
+     * The path of the input that declares the class, which javac entered from that input's compilation unit, or null
+     * for a class it read from a class file.
+     */
+    private static @Nullable Path source(Symbol.ClassSymbol sym) {
+        return sym.sourcefile instanceof ReloadableJava25ParserInputFileObject ?
+                ((ReloadableJava25ParserInputFileObject) sym.sourcefile).getInput().getPath() : null;
     }
 
     private JavaType.FullyQualified.Kind getKind(Symbol.ClassSymbol sym) {
@@ -340,6 +361,12 @@ class ReloadableJava25TypeMapping implements JavaTypeMapping<Tree> {
             return annotatedArray((JCTree.JCAnnotatedType) tree);
         } else if (tree instanceof JCTree.JCRecordPattern) {
             symbol = ((JCTree.JCRecordPattern) tree).record;
+        } else if (tree instanceof JCTree.JCFieldAccess) {
+            JCTree.JCFieldAccess select = (JCTree.JCFieldAccess) tree;
+            // A class literal that javac marks erroneous because of its context still has `Class<X>` on its symbol
+            if (select.type instanceof Type.ErrorType && select.sym != null && select.name.contentEquals("class")) {
+                return type(select.sym.type);
+            }
         }
 
         return type(((JCTree) tree).type, symbol);
@@ -565,11 +592,12 @@ class ReloadableJava25TypeMapping implements JavaTypeMapping<Tree> {
         if (methodSymbol.getDefaultValue() != null) {
             if (methodSymbol.getDefaultValue() instanceof Attribute.Array) {
                 defaultValues = ((Attribute.Array) methodSymbol.getDefaultValue()).getValue().stream()
-                        .map(attr -> attr.getValue().toString())
+                        .map(attr -> escapeUnpairedSurrogates(attr.getValue().toString()))
                         .collect(toList());
             } else {
                 try {
-                    defaultValues = singletonList(methodSymbol.getDefaultValue().getValue().toString());
+                    defaultValues = singletonList(
+                            escapeUnpairedSurrogates(methodSymbol.getDefaultValue().getValue().toString()));
                 } catch (UnsupportedOperationException e) {
                     // not all Attribute implementations define `getValue()`
                 }
@@ -686,7 +714,12 @@ class ReloadableJava25TypeMapping implements JavaTypeMapping<Tree> {
     }
 
     private Object annotationElementValue(Object value) {
-        if (value instanceof String || value instanceof Number || value instanceof Boolean || value instanceof Character) {
+        if (value instanceof String) {
+            return escapeUnpairedSurrogates((String) value);
+        } else if (value instanceof Character && Character.isSurrogate((Character) value)) {
+            // The escape of a lone surrogate takes six chars, so the value becomes a String
+            return escapeUnpairedSurrogates(value.toString());
+        } else if (value instanceof Number || value instanceof Boolean || value instanceof Character) {
             return value;
         } else if (value instanceof Symbol.VarSymbol) {
             JavaType.Variable mapped = variableType((Symbol.VarSymbol) value);

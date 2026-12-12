@@ -31,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -81,17 +82,20 @@ public class RubyCorpusTest {
             } catch (Throwable t) {
                 source = null;
             }
-            if (!(source instanceof ParseError)) {
-                if (source != null) {
+            String message;
+            if (source != null && !(source instanceof ParseError)) {
+                if (Arrays.equals(source.printAllAsBytes(), Files.readAllBytes(path))) {
                     parsed++;
                     continue;
                 }
+                message = "source byte mismatch";
+            } else {
+                message = source == null ? "no result" :
+                        source.getMarkers().findFirst(ParseExceptionResult.class)
+                                .map(ParseExceptionResult::getMessage)
+                                .orElse("unknown");
             }
             failed++;
-            String message = source == null ? "no result" :
-                    source.getMarkers().findFirst(ParseExceptionResult.class)
-                            .map(ParseExceptionResult::getMessage)
-                            .orElse("unknown");
             String cause = classify(message);
             causes.merge(cause, 1, Integer::sum);
             String example = root.relativize(path).toString();

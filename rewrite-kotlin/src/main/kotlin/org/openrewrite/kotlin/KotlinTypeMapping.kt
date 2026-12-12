@@ -16,6 +16,7 @@
 package org.openrewrite.kotlin
 
 import org.jetbrains.kotlin.KtFakeSourceElementKind
+import org.jetbrains.kotlin.KtPsiSourceElement
 import org.jetbrains.kotlin.builtins.PrimitiveType
 import org.jetbrains.kotlin.builtins.jvm.JavaToKotlinClassMap
 import org.jetbrains.kotlin.codegen.classId
@@ -60,6 +61,7 @@ import org.jetbrains.kotlin.name.FqNameUnsafe
 import org.jetbrains.kotlin.name.JvmStandardClassIds
 import org.jetbrains.kotlin.name.StandardClassIds
 import org.jetbrains.kotlin.name.isOneSegmentFQN
+import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.resolve.jvm.JvmPrimitiveType
 import org.jetbrains.kotlin.types.ConstantValueKind
 import org.jetbrains.kotlin.types.Variance
@@ -79,6 +81,7 @@ import org.openrewrite.kotlin.internal.namedClassSymbol
 import org.openrewrite.kotlin.KotlinTypeSignatureBuilder.Companion.convertClassIdToFqn
 import org.openrewrite.kotlin.KotlinTypeSignatureBuilder.Companion.methodName
 import org.openrewrite.kotlin.KotlinTypeSignatureBuilder.Companion.variableName
+import java.nio.file.Path
 
 @Suppress("DuplicatedCode")
 /** The JVM array type each Kotlin array class stands for. */
@@ -86,10 +89,12 @@ private val KOTLIN_ARRAY_ERASURES: Map<String, String> =
     PrimitiveType.entries.associate { it.arrayTypeFqName.asString() to JvmPrimitiveType.get(it).javaKeywordName + "[]" } +
         (StandardClassIds.Array.asFqNameString() to "java.lang.Object[]")
 
-class KotlinTypeMapping(
+class KotlinTypeMapping @JvmOverloads constructor(
     val firSession: FirSession,
     private val firFile: FirFile,
-    private val typeFactory: JavaTypeFactory
+    private val typeFactory: JavaTypeFactory,
+    /** The path of the input each file the compiler read came from, which the factory is told of a class's file by. */
+    private val sourcePaths: Map<KtFile, Path> = emptyMap()
 ) : JavaTypeMapping<Any> {
 
     private val signatureBuilder: KotlinTypeSignatureBuilder = KotlinTypeSignatureBuilder(firSession, firFile)
@@ -284,13 +289,17 @@ class KotlinTypeMapping(
         return Unknown.getInstance()
     }
 
+    /** The path of the input whose file declares [declaration], or null for one the compiler read from a library. */
+    private fun sourcePath(declaration: FirDeclaration): Path? =
+        ((declaration.source as? KtPsiSourceElement)?.psi?.containingFile as? KtFile)?.let { sourcePaths[it] }
+
     @OptIn(DirectDeclarationsAccess::class)
     private fun fileType(file: FirFile, signature: String): JavaType {
         // The file's JVM facade class (e.g. FooKt) is synthesized at codegen
         // and has no FirClass. Its methods are the top-level functions of the
         // file, or of every part of a `@file:JvmMultifileClass`. Populate them
         // into a canonical Class so MethodMatcher and FQN-based lookups work.
-        return typeFactory.computeClass(signature, Flag.Public.getBitMask(), FullyQualified.Kind.Class) { stub ->
+        return typeFactory.computeClass(signature, Flag.Public.getBitMask(), FullyQualified.Kind.Class, sourcePath(file)) { stub ->
             val session = file.moduleData.session
             val parts = if (file.annotations.getAnnotationByClassId(JvmStandardClassIds.JVM_MULTIFILE_CLASS_ID, session) != null) {
                 session.firProvider.getFirFilesByPackage(file.packageFqName).filter { it.facadeFqn == signature }
@@ -449,10 +458,12 @@ class KotlinTypeMapping(
 
             else -> throw UnsupportedOperationException("Unexpected classType: ${type.javaClass}")
         }
+        // A tag the compiler never bound came out of binary metadata, so a class with no FirClass is a library's
         val clazz: Class = typeFactory.computeClass(
             fqn,
             knownClass?.let { classFlags(it) } ?: 0,
-            knownClass?.let { mapKind(it.classKind) } ?: FullyQualified.Kind.Class
+            knownClass?.let { mapKind(it.classKind) } ?: FullyQualified.Kind.Class,
+            knownClass?.let { sourcePath(it) }
         ) { c ->
                 val firClass = knownClass ?: run {
                     val loaded = (type as ConeClassLikeType).loadedClass() ?: return@computeClass
@@ -936,13 +947,7 @@ class KotlinTypeMapping(
                 } else if (declaration.isFromLibrary) {
                     val source = declaration.fir.containerSource
                     if (source is JvmPackagePartSource) {
-                        // JvmPackagePartSource carries only the JVM facade class name
-                        // string — no FIR class to route through. Synthesize a
-                        // canonical Class for the facade so MethodMatcher works;
-                        // we can't enumerate its members from FIR.
-                        declaringType = typeFactory.computeClass(source.facadeFqn, Flag.Public.getBitMask(), FullyQualified.Kind.Class) {
-                            // Synthetic library facade — body is not enumerable from FIR.
-                        }
+                        declaringType = libraryFacadeType(source)
                     } else if (!declaration.fir.origin.generated &&
                         !declaration.fir.origin.fromSupertypes &&
                         !declaration.fir.origin.fromSource
@@ -1377,6 +1382,19 @@ class KotlinTypeMapping(
                     }
                 }
 
+                isFileFacadeMember(variable.symbol) -> {
+                    val source = variable.containerSource
+                    declaringType = if (source is JvmPackagePartSource) {
+                        libraryFacadeType(source)
+                    } else {
+                        TypeUtils.asFullyQualified(type(variable.symbol.getContainingFile() ?: firFile))
+                    }
+                }
+
+                initializerScope(parent) != null -> {
+                    declaringType = initializerType(initializerScope(parent)!!)
+                }
+
                 parent is FirClass -> {
                     declaringType = type(parent)
                 }
@@ -1784,16 +1802,23 @@ class KotlinTypeMapping(
         }
     }
 
+    private fun initializerType(scope: FirDeclaration): Method =
+        typeFactory.methodFor(signatureBuilder.initializerSignature(scope), {
+            Method(null, 0, null, "", null, null as kotlin.Array<String>?, null, null, null, null, null)
+        }) { method ->
+            var declaringType = type(initializerContainer(scope) ?: firFile)
+            if (declaringType is Parameterized) {
+                declaringType = declaringType.type
+            }
+            method.unsafeSet(TypeUtils.asFullyQualified(declaringType), Primitive.Void, null as List<JavaType>?, null, null)
+        }
+
     /**
-     * Top-level functions and properties compile to static members of the file's JVM facade class.
+     * A [JvmPackagePartSource] carries only the JVM facade class name, with no FIR class to route through.
+     * The synthesized class lets MethodMatcher and FQN lookups work, though its members can't be enumerated.
      */
-    @OptIn(SymbolInternals::class)
-    private fun isFileFacadeMember(symbol: FirCallableSymbol<*>): Boolean =
-        (symbol is FirNamedFunctionSymbol && symbol.origin != FirDeclarationOrigin.SamConstructor || symbol is FirPropertySymbol) &&
-                !symbol.isLocal &&
-                symbol.dispatchReceiverType == null &&
-                symbol.containingClassLookupTag() == null &&
-                symbol.fir.isScriptTopLevelDeclaration != true
+    private fun libraryFacadeType(source: JvmPackagePartSource): FullyQualified =
+        typeFactory.computeClass(source.facadeFqn, Flag.Public.getBitMask(), FullyQualified.Kind.Class) {}
 
     private fun mapToFlagsBitmap(visibility: Visibility, modality: Modality?, isStatic: Boolean): Long {
         var bitMask: Long = 0
@@ -1852,18 +1877,20 @@ class KotlinTypeMapping(
     fun primitive(type: FirElement): Primitive {
         return when (type) {
             is FirLiteralExpression -> {
+                // An unsigned kind takes the next wider signed primitive, which holds its whole
+                // range. A ULong above Long.MAX_VALUE keeps its bits, as Java's 0xFFFFFFFFFFFFFFFFL is -1.
                 when (type.kind) {
                     ConstantValueKind.Boolean -> Primitive.Boolean
-                    ConstantValueKind.Byte, ConstantValueKind.UnsignedByte -> Primitive.Byte
+                    ConstantValueKind.Byte -> Primitive.Byte
                     ConstantValueKind.Char -> Primitive.Char
                     ConstantValueKind.Double -> Primitive.Double
                     ConstantValueKind.Float -> Primitive.Float
-                    ConstantValueKind.Int, ConstantValueKind.IntegerLiteral,
-                    ConstantValueKind.UnsignedInt, ConstantValueKind.UnsignedIntegerLiteral -> Primitive.Int
+                    ConstantValueKind.Int, ConstantValueKind.IntegerLiteral, ConstantValueKind.UnsignedShort -> Primitive.Int
 
-                    ConstantValueKind.Long, ConstantValueKind.UnsignedLong -> Primitive.Long
+                    ConstantValueKind.Long, ConstantValueKind.UnsignedInt, ConstantValueKind.UnsignedIntegerLiteral,
+                    ConstantValueKind.UnsignedLong -> Primitive.Long
                     ConstantValueKind.Null -> Primitive.Null
-                    ConstantValueKind.Short, ConstantValueKind.UnsignedShort -> Primitive.Short
+                    ConstantValueKind.Short, ConstantValueKind.UnsignedByte -> Primitive.Short
                     ConstantValueKind.String -> Primitive.String
                     ConstantValueKind.Error -> Primitive.None
                 }
@@ -1874,6 +1901,35 @@ class KotlinTypeMapping(
             }
         }
     }
+}
+
+/**
+ * Top-level functions and properties compile to static members of the file's JVM facade class.
+ */
+@OptIn(SymbolInternals::class)
+internal fun isFileFacadeMember(symbol: FirCallableSymbol<*>): Boolean =
+    (symbol is FirNamedFunctionSymbol && symbol.origin != FirDeclarationOrigin.SamConstructor || symbol is FirPropertySymbol) &&
+            !symbol.isLocal &&
+            symbol.dispatchReceiverType == null &&
+            symbol.containingClassLookupTag() == null &&
+            symbol.fir.isScriptTopLevelDeclaration != true
+
+/**
+ * An init block or a property initializer has no method of its own, so its locals are owned by a nameless `void()`
+ * method of the class, as the Java parsers do for a local of an initializer block. Owning them by the class would make
+ * them indistinguishable from the class's fields.
+ */
+internal fun initializerScope(parent: Any?): FirDeclaration? =
+    parent as? FirAnonymousInitializer ?: parent as? FirProperty
+
+/**
+ * The class declaring an init block or property, or null for a top-level property.
+ */
+@OptIn(SymbolInternals::class)
+internal fun initializerContainer(scope: FirDeclaration): FirClass? = when (scope) {
+    is FirAnonymousInitializer -> (scope.containingDeclarationSymbol as? FirClassSymbol<*>)?.fir
+    is FirProperty -> scope.symbol.getContainingClassSymbol()?.fir as? FirClass
+    else -> null
 }
 
 internal fun FirBasedSymbol<*>.getContainingFile() =

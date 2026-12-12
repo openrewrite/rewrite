@@ -1,0 +1,6 @@
+diff --git a/index.js b/index.js
+new file mode 100644
+--- /dev/null
++++ b/index.js
+@@ -0,0 +1 @@
++module.exports = 1

@@ -34,6 +34,31 @@ public final class WorkspaceRootFinder {
 
     private static final String WORKSPACE_DIR_ENV_VAR = "NPM_CONFIG_WORKSPACE_DIR";
 
+    private static final List<String> WORKSPACE_DIR_ENV_VARS = Arrays.asList("PNPM_CONFIG_WORKSPACE_DIR",
+            "pnpm_config_workspace_dir", "NPM_CONFIG_WORKSPACE_DIR", "npm_config_workspace_dir");
+
+    /**
+     * The directory the environment names the workspace's: from 11.28.1 the first of the PNPM_ and NPM_ variables
+     * that is not empty ({@link PnpmRelease#readsThePnpmWorkspaceDirVariable}); before, NPM_CONFIG_WORKSPACE_DIR where
+     * set, else its lower-case spelling. Null where the environment is unknown or names none.
+     */
+    static @Nullable String workspaceDirFromEnv(@Nullable Map<String, String> env, PnpmRelease release) {
+        if (env == null) {
+            return null;
+        }
+        if (!release.readsThePnpmWorkspaceDirVariable()) {
+            return env.containsKey(WORKSPACE_DIR_ENV_VAR) ? env.get(WORKSPACE_DIR_ENV_VAR) :
+                    env.get(WORKSPACE_DIR_ENV_VAR.toLowerCase(Locale.ROOT));
+        }
+        for (String name : WORKSPACE_DIR_ENV_VARS) {
+            String value = env.get(name);
+            if (value != null && !value.isEmpty()) {
+                return value;
+            }
+        }
+        return null;
+    }
+
     private static final List<String> WORKSPACE_MANIFEST_FILENAMES = Arrays.asList(WORKSPACE_MANIFEST_FILENAME,
             "pnpm-workspaces.yaml", "pnpm-workspaces.yml", "pnpm-workspace.yml", ".pnpm-workspace.yaml",
             ".pnpm-workspace.yml", ".pnpm-workspaces.yaml", ".pnpm-workspaces.yml");
@@ -52,7 +77,8 @@ public final class WorkspaceRootFinder {
     private static @Nullable String findWorkspaceManifest(Predicate<String> holds, String cwd, PnpmRelease release) {
         for (String dir = cwd; ; dir = RootRelativePath.dirname(dir)) {
             for (String name : WORKSPACE_MANIFEST_FILENAMES) {
-                if (name.startsWith(".") && !release.detectsDotPrefixedWorkspaceManifests()) {
+                if (name.startsWith(".") && !release.detectsDotPrefixedWorkspaceManifests() ||
+                    name.contains("workspaces") && !release.detectsMisspelledWorkspaceManifests()) {
                     continue;
                 }
                 String path = dir.isEmpty() ? name : dir + "/" + name;
@@ -67,8 +93,9 @@ public final class WorkspaceRootFinder {
     }
 
     /**
-     * {@code findWorkspaceDir}: the directory NPM_CONFIG_WORKSPACE_DIR names from cwd, whether or not it holds a
-     * workspace manifest, else that of the one found from cwd, or null; an unknown environment (null) sets no variable.
+     * {@code findWorkspaceDir}: the directory the environment names ({@link #workspaceDirFromEnv}) from cwd, whether
+     * or not it holds a workspace manifest, else that of the one found from cwd, or null; an unknown environment (null)
+     * sets no variable.
      */
     static @Nullable String findWorkspaceDir(Predicate<String> holds, String cwd, @Nullable Map<String, String> env) {
         return findWorkspaceDir(holds, cwd, env, PnpmRelease.PORTED);
@@ -76,8 +103,7 @@ public final class WorkspaceRootFinder {
 
     static @Nullable String findWorkspaceDir(Predicate<String> holds, String cwd, @Nullable Map<String, String> env,
                                               PnpmRelease release) {
-        String workspaceManifestDirEnvVar = env == null ? null : env.containsKey(WORKSPACE_DIR_ENV_VAR) ?
-                env.get(WORKSPACE_DIR_ENV_VAR) : env.get(WORKSPACE_DIR_ENV_VAR.toLowerCase(Locale.ROOT));
+        String workspaceManifestDirEnvVar = workspaceDirFromEnv(env, release);
         String workspaceManifestLocation;
         if (workspaceManifestDirEnvVar != null && !workspaceManifestDirEnvVar.isEmpty()) {
             String dir = RootRelativePath.join(cwd, workspaceManifestDirEnvVar);

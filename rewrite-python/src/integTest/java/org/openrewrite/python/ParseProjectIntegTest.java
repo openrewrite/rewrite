@@ -34,17 +34,21 @@ import org.openrewrite.python.rpc.ParseProjectOptions;
 import org.openrewrite.python.rpc.PythonRewriteRpc;
 import org.openrewrite.text.PlainText;
 import org.openrewrite.toml.tree.Toml;
+import org.openrewrite.tree.ParseError;
 
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import static java.util.stream.Collectors.toList;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
@@ -159,6 +163,59 @@ class ParseProjectIntegTest {
                 .collect(toList());
 
         assertThat(sources).isEmpty();
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void parsesEachFileWhenTheCallerTakesIt() throws Exception {
+        Path projectDir = tempDir.resolve("lazy");
+        Files.createDirectories(projectDir);
+        Files.writeString(projectDir.resolve("a.py"), "x = 1\n");
+        Files.writeString(projectDir.resolve("b.py"), "x = 1\n");
+
+        Iterator<SourceFile> sources = client().parseProject(projectDir, new InMemoryExecutionContext()).iterator();
+        String first = sources.next().getSourcePath().toString();
+        // Only a parse that waits for the caller reads what the file holds once the first has arrived
+        Files.writeString(projectDir.resolve("a.py".equals(first) ? "b.py" : "a.py"), "y = 2\n");
+
+        assertThat(sources.next().printAll()).isEqualTo("y = 2\n");
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void receivesAFileThatFailsToParseAsAParseError() throws Exception {
+        Path projectDir = tempDir.resolve("broken");
+        Files.createDirectories(projectDir);
+        Files.writeString(projectDir.resolve("good.py"), "x = 1\n");
+        Files.writeString(projectDir.resolve("bad.py"), "def (:\n");
+
+        // The server lists every file as a compilation unit before it knows whether its parse fails
+        assertThat(client().parseProject(projectDir, new InMemoryExecutionContext()))
+                .filteredOn(ParseError.class::isInstance)
+                .extracting(sf -> sf.getSourcePath().toString(), SourceFile::printAll)
+                .containsExactly(tuple("bad.py", "def (:\n"));
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void keepsNoTreeTheCallerHasTaken() throws Exception {
+        Path projectDir = tempDir.resolve("released");
+        Files.createDirectories(projectDir);
+        for (int i = 0; i < 3; i++) {
+            Files.writeString(projectDir.resolve("mod" + i + ".py"), "x = " + i + "\n");
+        }
+
+        Iterator<SourceFile> sources = client().parseProject(projectDir, new InMemoryExecutionContext()).iterator();
+        WeakReference<SourceFile> first = new WeakReference<>(sources.next());
+        while (sources.hasNext()) {
+            sources.next();
+        }
+        for (int i = 0; i < 20 && first.get() != null; i++) {
+            System.gc();
+            Thread.sleep(50);
+        }
+
+        assertThat(first.get()).isNull();
     }
 
     @Test
@@ -580,7 +637,7 @@ class ParseProjectIntegTest {
                 .findFirst()
                 .orElseThrow();
 
-        List<J.Literal> literals = new java.util.ArrayList<>();
+        List<J.Literal> literals = new ArrayList<>();
         new JavaIsoVisitor<Integer>() {
             @Override
             public J.Literal visitLiteral(J.Literal literal, Integer p) {

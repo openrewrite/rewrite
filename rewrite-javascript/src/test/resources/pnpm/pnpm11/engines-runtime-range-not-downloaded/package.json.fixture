@@ -1,0 +1,1 @@
+{"name":"p","version":"1.0.0","devEngines":{"runtime":{"name":"node","version":">=18","onFail":"warn"}},"dependencies":{"z":"1.0.0","needs20":"1.0.0"}}

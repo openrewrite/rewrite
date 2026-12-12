@@ -100,8 +100,16 @@ final class EnvLockfile {
          * its BOM stripped and its CRLF read as LF ({@link PnpmRelease#leavesAnUnchangedLockAsItIs}), asked only there.
          */
         String writeWantedLockfile(LockfileObject wantedLockfile, PnpmRelease release) {
+            return writeWantedLockfile(wantedLockfile, release, false);
+        }
+
+        /**
+         * {@link #writeWantedLockfile(LockfileObject, PnpmRelease)} under {@code forceSharedFormat}
+         * ({@link LockfileWriter#writeWantedLockfile(LockfileObject, String, PnpmRelease, boolean)}).
+         */
+        String writeWantedLockfile(LockfileObject wantedLockfile, PnpmRelease release, boolean forceSharedFormat) {
             String existing = text();
-            String content = LockfileWriter.writeWantedLockfile(wantedLockfile, existing);
+            String content = LockfileWriter.writeWantedLockfile(wantedLockfile, existing, release, forceSharedFormat);
             if (existing != null && !existing.equals(content) &&
                 StripBom.stripBom(existing).replace("\r\n", "\n").equals(content) &&
                 release.leavesAnUnchangedLockAsItIs()) {

@@ -15,10 +15,12 @@
  */
 package org.openrewrite.java.isolated;
 
+import com.sun.tools.javac.code.Flags;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.code.Type;
 import com.sun.tools.javac.code.TypeTag;
 import com.sun.tools.javac.tree.JCTree;
+import com.sun.tools.javac.util.Name;
 import com.sun.tools.javac.util.Position;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.java.JavaTypeSignatureBuilder;
@@ -27,15 +29,20 @@ import org.openrewrite.java.tree.JavaType;
 import javax.lang.model.type.NullType;
 import javax.lang.model.type.TypeMirror;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.StringJoiner;
 
+import static java.util.Collections.newSetFromMap;
 import static org.openrewrite.java.isolated.ReloadableJava21TypeMapping.isUnknownType;
 
 class ReloadableJava21TypeSignatureBuilder implements JavaTypeSignatureBuilder {
     @Nullable
     private Set<String> typeVariableNameStack;
+
+    @Nullable
+    private Set<Type.CapturedType> capturedTypeStack;
 
     @Override
     public String signature(@Nullable Object t) {
@@ -131,13 +138,18 @@ class ReloadableJava21TypeSignatureBuilder implements JavaTypeSignatureBuilder {
         if (generic instanceof Type.CapturedType && !((Type.CapturedType) generic).lower.hasTag(TypeTag.BOT)) {
             return "Generic{? super " + signature(((Type.CapturedType) generic).lower) + "}";
         }
-        String name = generic instanceof Type.CapturedType ? "?" : generic.tsym.name.toString();
+        String name = generic instanceof Type.CapturedType ? "?" : generic.tsym.name + shadowedOwnerSuffix(generic.tsym);
 
         if (typeVariableNameStack == null) {
             typeVariableNameStack = new HashSet<>();
         }
+        if (capturedTypeStack == null) {
+            capturedTypeStack = newSetFromMap(new IdentityHashMap<>());
+        }
 
-        if (!typeVariableNameStack.add(name)) {
+        if (generic instanceof Type.CapturedType ?
+                !capturedTypeStack.add((Type.CapturedType) generic) :
+                !typeVariableNameStack.add(name)) {
             return "Generic{" + name + "}";
         }
 
@@ -167,9 +179,49 @@ class ReloadableJava21TypeSignatureBuilder implements JavaTypeSignatureBuilder {
             s.append(" extends ").append(boundSigStr);
         }
 
-        typeVariableNameStack.remove(name);
+        if (generic instanceof Type.CapturedType) {
+            capturedTypeStack.remove(generic);
+        } else {
+            typeVariableNameStack.remove(name);
+        }
 
         return s.append("}").toString();
+    }
+
+    /**
+     * Type variables are cached by signature, so a type variable that shadows a same-named one from an enclosing
+     * declaration names its owner to avoid becoming the same {@link JavaType.GenericTypeVariable}.
+     */
+    private static String shadowedOwnerSuffix(Symbol typeVariable) {
+        Symbol owner = typeVariable.owner;
+        for (Symbol scope = owner; scope != null && (scope.flags_field & Flags.STATIC) == 0; scope = scope.owner) {
+            Symbol enclosing = scope.owner;
+            if (!(enclosing instanceof Symbol.ClassSymbol || enclosing instanceof Symbol.MethodSymbol ||
+                  enclosing instanceof Symbol.VarSymbol)) {
+                break;
+            }
+            if (declaresTypeVariable(enclosing, typeVariable.name)) {
+                return "@" + (owner instanceof Symbol.MethodSymbol ?
+                        owner.enclClass().flatName() + "#" + owner.name :
+                        owner.enclClass().flatName());
+            }
+        }
+        return "";
+    }
+
+    private static boolean declaresTypeVariable(Symbol symbol, Name name) {
+        if (symbol instanceof Symbol.VarSymbol || symbol.type == null) {
+            return false;
+        }
+        try {
+            for (Type typeParameter : symbol.type.getTypeArguments()) {
+                if (typeParameter.tsym != null && name.equals(typeParameter.tsym.name)) {
+                    return true;
+                }
+            }
+        } catch (Symbol.CompletionFailure ignored) {
+        }
+        return false;
     }
 
     private String intersectionSignature(Object type) {

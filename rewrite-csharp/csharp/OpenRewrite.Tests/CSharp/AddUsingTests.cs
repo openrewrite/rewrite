@@ -72,6 +72,58 @@ public class AddUsingTests : RewriteTest
     }
 
     [Fact]
+    public void GenericTypeNamedWithItsArity()
+    {
+        var after = ApplyAddUsing(
+            """
+            using System;
+
+            public class C
+            {
+                private List<int> field;
+            }
+            """,
+            "System.Collections.Generic.List`1");
+
+        Assert.Equal(
+            """
+            using System;
+            using System.Collections.Generic;
+
+            public class C
+            {
+                private List<int> field;
+            }
+            """, after);
+    }
+
+    [Fact]
+    public void NamesakeOfAnotherArityDoesNotHideAType()
+    {
+        var cu = Parse(
+            """
+            using Other;
+
+            namespace Other
+            {
+                public class Box { }
+                public class Pair<T> { }
+            }
+
+            public class C
+            {
+                private Box plain;
+                private Pair<int> generic;
+            }
+            """);
+
+        Assert.False(AddUsing.IsShadowedInFile(cu, "Box", "N.Box`1"));
+        Assert.True(AddUsing.IsShadowedInFile(cu, "Box", "N.Box"));
+        Assert.False(AddUsing.IsShadowedInFile(cu, "Pair", "N.Pair"));
+        Assert.True(AddUsing.IsShadowedInFile(cu, "Pair", "N.Pair`1"));
+    }
+
+    [Fact]
     public void SortedFileStaysSorted()
     {
         var after = ApplyAddUsing(
@@ -119,6 +171,98 @@ public class AddUsingTests : RewriteTest
             using System.Xml;
             using System;
             using System.Threading.Tasks;
+
+            public class C
+            {
+                private Task field;
+            }
+            """, after);
+    }
+
+    [Fact]
+    public void UnsortedFileAppendsBeforeAliasAndStaticUsings()
+    {
+        var after = ApplyAddUsing(
+            """
+            using System.Xml;
+            using System;
+            using static System.Math;
+            using Text = System.Text.StringBuilder;
+
+            public class C
+            {
+                private Task field;
+            }
+            """,
+            "System.Threading.Tasks.Task");
+
+        Assert.Equal(
+            """
+            using System.Xml;
+            using System;
+            using System.Threading.Tasks;
+            using static System.Math;
+            using Text = System.Text.StringBuilder;
+
+            public class C
+            {
+                private Task field;
+            }
+            """, after);
+    }
+
+    [Fact]
+    public void SortedFileInsertsBeforeTrailingAliases()
+    {
+        var after = ApplyAddUsing(
+            """
+            using System;
+            using App.Models;
+            using Address = App.Models.Address;
+
+            public class C
+            {
+                private RandomNumberGenerator field;
+            }
+            """,
+            "System.Security.Cryptography.RandomNumberGenerator");
+
+        Assert.Equal(
+            """
+            using System;
+            using System.Security.Cryptography;
+            using App.Models;
+            using Address = App.Models.Address;
+
+            public class C
+            {
+                private RandomNumberGenerator field;
+            }
+            """, after);
+    }
+
+    [Fact]
+    public void NamespaceUsingGoesAboveAFileOfOnlyAliases()
+    {
+        var after = ApplyAddUsing(
+            """
+            // header
+
+            using Text = System.Text.StringBuilder;
+
+            public class C
+            {
+                private Task field;
+            }
+            """,
+            "System.Threading.Tasks.Task");
+
+        Assert.Equal(
+            """
+            // header
+
+            using System.Threading.Tasks;
+            using Text = System.Text.StringBuilder;
 
             public class C
             {

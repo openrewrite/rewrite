@@ -18,11 +18,13 @@ package org.openrewrite.maven;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.java.JavaParser;
+import org.openrewrite.marker.BuildTool;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.maven.Assertions.pomXml;
 
 class UpdateMavenModelTest implements RewriteTest {
@@ -76,6 +78,138 @@ class UpdateMavenModelTest implements RewriteTest {
                 assertThat(results.getUserProperties().get("revision")).isEqualTo("1.0.0");
                 assertThat(results.getPom().getProperties().get("revision")).isEqualTo("1.0.0");
             })
+          )
+        );
+    }
+
+    @Test
+    void managedVersionsFollowTheChangeWhenADependencyCanNoLongerBeResolved() {
+        rewriteRun(
+          spec -> spec
+            .recipes(
+              // Spring Boot 3 manages Groovy as org.apache.groovy, so groovy-jsr223 is left without a version
+              new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "3.0.x", null, null, null),
+              // Spring Boot 2.7 manages jaxb-api, Spring Boot 3 doesn't
+              new AddDependency("javax.xml.bind", "jaxb-api", "2.3.x", null, "runtime", true, null, null, null, false, null, null)
+            )
+            .cycles(1)
+            .expectedCyclesThatMakeChanges(1),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.springframework.boot</groupId>
+                              <artifactId>spring-boot-dependencies</artifactId>
+                              <version>2.7.7</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.codehaus.groovy</groupId>
+                          <artifactId>groovy-jsr223</artifactId>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            spec -> spec
+              .after(actual -> {
+                  assertThat(actual).containsPattern(
+                    "<artifactId>jaxb-api</artifactId>\\s*<version>2\\.3\\.1</version>");
+                  return actual;
+              })
+              .afterRecipe(p -> {
+                  var result = p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+                  assertThat(result.getPom().getManagedVersion("org.springframework.boot", "spring-boot", null, null))
+                    .startsWith("3.0.");
+              })
+          )
+        );
+    }
+
+    @Test
+    void buildToolChoosesTheSuperPom() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePropertyValue("guava.version", "30.0-jre", null, null)),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <properties>
+                      <guava.version>29.0-jre</guava.version>
+                  </properties>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <properties>
+                      <guava.version>30.0-jre</guava.version>
+                  </properties>
+              </project>
+              """,
+            spec -> spec
+              .markers(new BuildTool(randomId(), BuildTool.Type.Maven, "3.10.2"))
+              .beforeRecipe(p -> assertThat(p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+                .getPom().getProperties()).doesNotContainKey("project.build.sourceEncoding"))
+              .afterRecipe(p -> {
+                  // Maven 3.10's super POM defaults the encoding
+                  var result = p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+                  assertThat(result.getPom().getMavenVersion()).isEqualTo("3.10.2");
+                  assertThat(result.getPom().getProperties()).containsEntry("project.build.sourceEncoding", "UTF-8");
+              })
+          )
+        );
+    }
+
+    @Test
+    void aggregatorKeepsItsModulesWhenReResolved() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePropertyValue("app.version", "2", null, null)),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>aggregator</artifactId>
+                  <version>1</version>
+                  <packaging>pom</packaging>
+                  <properties>
+                      <app.version>1</app.version>
+                  </properties>
+                  <modules>
+                      <module>a</module>
+                      <module>b</module>
+                  </modules>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>aggregator</artifactId>
+                  <version>1</version>
+                  <packaging>pom</packaging>
+                  <properties>
+                      <app.version>2</app.version>
+                  </properties>
+                  <modules>
+                      <module>a</module>
+                      <module>b</module>
+                  </modules>
+              </project>
+              """,
+            spec -> spec.afterRecipe(p -> assertThat(p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+              .getPom().getSubprojects()).containsExactly("a", "b"))
           )
         );
     }

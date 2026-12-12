@@ -119,7 +119,7 @@ public class XmlReceiver : XmlVisitor<RpcReceiveQueue>
     {
         return pi
             .WithName(q.Receive(pi.Name)!)
-            .WithProcessingInstructions(q.Receive(pi.ProcessingInstructions, c => (CharData)VisitNonNull(c, q))!)
+            .WithProcessingInstructions(q.Receive(pi.ProcessingInstructions, c => (CharData)VisitNonNull(c, q)))
             .WithBeforeTagDelimiterPrefix(q.Receive(pi.BeforeTagDelimiterPrefix)!);
     }
 

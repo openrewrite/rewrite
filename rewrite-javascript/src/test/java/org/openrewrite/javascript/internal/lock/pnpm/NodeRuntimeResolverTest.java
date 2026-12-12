@@ -99,6 +99,21 @@ class NodeRuntimeResolverTest {
       "darwin, arm64, 16.17.0, arm64"
     })
     void getNormalizedArch(String platform, String arch, String nodeVersion, String normalizedArch) {
-        assertThat(NodeRuntimeResolver.getNormalizedArch(platform, arch, nodeVersion)).isEqualTo(normalizedArch);
+        assertThat(NodeRuntimeResolver.getNormalizedArch(platform, arch, nodeVersion, PnpmRelease.PORTED))
+          .isEqualTo(normalizedArch);
+    }
+
+    /**
+     * normalizeArch.test.ts (11.28.0).
+     */
+    @ParameterizedTest
+    @CsvSource({
+      "win32, arm64, 18.20.0, x64",
+      "win32, arm64, 20.7.0, arm64",
+      "win32, arm64, '', arm64"
+    })
+    void getNormalizedArchOfWindowsArm64(String platform, String arch, String nodeVersion, String normalizedArch) {
+        assertThat(NodeRuntimeResolver.getNormalizedArch(platform, arch, nodeVersion,
+          PnpmRelease.of("11.28.0"))).isEqualTo(normalizedArch);
     }
 }

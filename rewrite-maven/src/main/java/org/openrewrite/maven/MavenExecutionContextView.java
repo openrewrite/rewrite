@@ -45,6 +45,7 @@ import static org.openrewrite.maven.tree.MavenRepository.MAVEN_LOCAL_DEFAULT;
 public class MavenExecutionContextView extends DelegatingExecutionContext {
     private static final String MAVEN_SETTINGS = "org.openrewrite.maven.settings";
     private static final String MAVEN_ACTIVE_PROFILES = "org.openrewrite.maven.activeProfiles";
+    private static final String MAVEN_ACTIVATION_SYSTEM_PROPERTIES = "org.openrewrite.maven.activationSystemProperties";
     private static final String MAVEN_MIRRORS = "org.openrewrite.maven.mirrors";
     private static final String MAVEN_CREDENTIALS = "org.openrewrite.maven.auth";
     private static final String MAVEN_LOCAL_REPOSITORY = "org.openrewrite.maven.localRepo";
@@ -82,8 +83,9 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
     }
 
     /**
-     * Connection endpoints, each a {@code host:port}, that have proven unreachable (a connection-level
-     * failure, as opposed to an HTTP error response) during this execution. Repositories on these
+     * Connection endpoints, each a {@code host:port}, that have proven unreachable during this execution:
+     * either a connection-level failure, as opposed to an HTTP error response, or a proxy's 502 or 504
+     * whose {@code Proxy-Status} reports it could not connect to that endpoint. Repositories on these
      * endpoints are skipped for the remainder of the run rather than re-probed for every declaration,
      * so a single dead repository costs one connection timeout instead of one per artifact. The key is
      * {@code host:port} rather than the full repository URI because a connection failure occurs before
@@ -317,6 +319,20 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
 
     public List<String> getActiveProfiles() {
         return getMessage(MAVEN_ACTIVE_PROFILES, emptyList());
+    }
+
+    /**
+     * Sets the system properties that decide whether a profile's {@code <os>}, {@code <jdk>} or {@code <property>}
+     * activation applies. When unset, the host's {@link System#getProperties()} are used, as Maven does. A fixed map
+     * makes profile activation the same on every machine.
+     */
+    public MavenExecutionContextView setActivationSystemProperties(@Nullable Map<String, String> activationSystemProperties) {
+        putMessage(MAVEN_ACTIVATION_SYSTEM_PROPERTIES, activationSystemProperties);
+        return this;
+    }
+
+    public @Nullable Map<String, String> getActivationSystemProperties() {
+        return getMessage(MAVEN_ACTIVATION_SYSTEM_PROPERTIES, null);
     }
 
     /**

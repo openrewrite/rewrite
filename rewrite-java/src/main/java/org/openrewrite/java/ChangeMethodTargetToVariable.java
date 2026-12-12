@@ -41,7 +41,7 @@ public class ChangeMethodTargetToVariable extends Recipe {
      * See {@link  MethodMatcher} for details on the expression's syntax.
      */
     @Option(displayName = "Method pattern",
-            description = MethodMatcher.METHOD_PATTERN_DESCRIPTION,
+            description = MethodMatcher.METHOD_PATTERN_INVOCATIONS_DESCRIPTION,
             example = "org.mycorp.A method(..)")
     String methodPattern;
 

@@ -1,0 +1,8 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 15ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[ERR_PNPM_UNSUPPORTED_PROTOCOL] Unsupported protocol "patch:" in the dependency specifier "patch:got@npm%3A11.8.2#~/.yarn/patches/got.patch"
+
+This error happened while installing the dependencies of foo@1.0.0
+
+If a published package declares this dependency, replace its specifier with the "overrides" setting.

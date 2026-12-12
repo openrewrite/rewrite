@@ -584,4 +584,9 @@ class AddPropertyTest implements RewriteTest {
         assertThat(recipe.validate().isValid()).isTrue();
     }
 
+    @Test
+    void instanceName() {
+        assertThat(AddProperty.builder().property("server.port").value("8080").build().getInstanceName())
+          .isEqualTo("Add a new property `server.port=8080`");
+    }
 }
