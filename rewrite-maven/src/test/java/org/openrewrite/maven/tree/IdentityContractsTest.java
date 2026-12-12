@@ -105,7 +105,11 @@ class IdentityContractsTest {
         assertThat(requested).hasSize(1);
         assertThat(requested.getFirst().getArtifactId()).isEqualTo("oldg");
 
-        assertThat(mrr.getResolvedDependency(requested.getFirst())).isNull();
+        // The declaration resolves to the coordinates it is relocated to
+        assertThat(mrr.getResolvedDependency(requested.getFirst()))
+          .isNotNull()
+          .extracting(ResolvedDependency::getArtifactId)
+          .isEqualTo("newg");
         assertThat(mrr.findDependencies("org.example", "newg", Scope.Compile))
           .singleElement()
           .satisfies(d -> assertThat(d.getVersion()).isEqualTo("1.0"));
