@@ -125,6 +125,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     @Value
     public static class DependencyVersionState {
         Map<String, Map<GroupArtifact, Set<String>>> variableNames = new HashMap<>();
+        Map<String, Set<VersionNeighbour>> suffixedNeighbours = new HashMap<>();
         Map<String, Map<GroupArtifact, Set<String>>> versionPropNameToGA = new HashMap<>();
 
         /**
@@ -195,6 +196,13 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         List<ProjectsBlockDependency> projectsBlockDependencies = new ArrayList<>();
 
         AtomicBoolean projectsBlockDependenciesResolved = new AtomicBoolean();
+    }
+
+    @Value
+    static class VersionNeighbour {
+        GroupArtifact ga;
+        @Nullable String configuration;
+        String suffix;
     }
 
     @Value
@@ -353,6 +361,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             private void trackVariableUsage(GradleDependency gradleDependency) {
                 String versionVariableName = gradleDependency.getVersionVariable();
                 if (versionVariableName == null) {
+                    trackSuffixedVariable(gradleDependency);
                     return;
                 }
                 String depGroupId = gradleDependency.getGroupId();
@@ -367,6 +376,36 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 String configName = gradleDependency.getConfigurationName();
                 if (configName != null) {
                     configs.add(configName);
+                }
+            }
+
+            // A reference like "g:a:${v}-alpha" constrains v, but must never supply its value.
+            private void trackSuffixedVariable(GradleDependency dependency) {
+                GradleDependency platform = dependency.getPlatformDependency();
+                Expression arg = (platform == null ? dependency : platform).getTree().getArguments().get(0);
+                List<J> parts = arg instanceof G.GString ? ((G.GString) arg).getStrings() :
+                        arg instanceof K.StringTemplate ? ((K.StringTemplate) arg).getStrings() : emptyList();
+                if (parts.size() != 3 || !(parts.get(0) instanceof J.Literal) || !(parts.get(2) instanceof J.Literal)) {
+                    return;
+                }
+                String prefix = dependency.getGroupId() + ":" + dependency.getArtifactId() + ":";
+                Object tail = ((J.Literal) parts.get(2)).getValue();
+                if (!prefix.equals(((J.Literal) parts.get(0)).getValue()) || !(tail instanceof String)) {
+                    return;
+                }
+                J value = parts.get(1);
+                if (value instanceof G.GString.Value) {
+                    value = ((G.GString.Value) value).getTree();
+                } else if (value instanceof K.StringTemplate.Expression) {
+                    value = ((K.StringTemplate.Expression) value).getTree();
+                }
+                if (value instanceof J.Identifier) {
+                    // A classifier or extension is not part of the published version.
+                    String suffix = ((String) tail).split("[:@]", 2)[0];
+                    GroupArtifact ga = new GroupArtifact(dependency.getGroupId(), dependency.getArtifactId());
+                    String variable = ((J.Identifier) value).getSimpleName();
+                    acc.suffixedNeighbours.computeIfAbsent(variable, k -> new HashSet<>())
+                            .add(new VersionNeighbour(ga, dependency.getConfigurationName(), suffix));
                 }
             }
 
@@ -876,11 +915,13 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         }
         DependencyVersionSelector selector = null;
         String agreedVersion = null;
-        List<Map.Entry<GroupArtifact, Set<String>>> untargetedNeighbours = new ArrayList<>();
+        List<VersionNeighbour> neighbours = new ArrayList<>(acc.suffixedNeighbours.getOrDefault(varName, emptySet()));
         for (Map.Entry<GroupArtifact, Set<String>> entry : usages.entrySet()) {
             GroupArtifact ga = entry.getKey();
+            Set<String> configs = entry.getValue();
+            String configName = configs == null ? null : configs.stream().findFirst().orElse(null);
             if (!dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId())) {
-                untargetedNeighbours.add(entry);
+                neighbours.add(new VersionNeighbour(ga, configName, ""));
                 continue;
             }
             Object cached = acc.gaToNewVersion.get(ga);
@@ -893,8 +934,6 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             } else {
                 // Not cached: happens for GAs the matcher targets but which were not encountered
                 // in a regular dependencies {} block (only via a shared variable). Resolve now.
-                Set<String> configs = entry.getValue();
-                String configName = configs == null ? null : configs.stream().findFirst().orElse(null);
                 if (selector == null) {
                     selector = new DependencyVersionSelector(metadataFailures, gradleProject, null);
                 }
@@ -919,7 +958,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         if (agreedVersion == null) {
             return null;
         }
-        if (untargetedNeighbours.isEmpty()) {
+        if (neighbours.isEmpty()) {
             return agreedVersion;
         }
         if (gradleProject == null) {
@@ -930,32 +969,30 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
             return null;
         }
-        boolean publishedForAllNeighbours = isVersionPublishedForAll(agreedVersion, untargetedNeighbours, gradleProject, ctx);
+        boolean publishedForAllNeighbours = isVersionPublishedForAll(agreedVersion, neighbours, gradleProject, ctx);
         acc.safeVariableVerdict.put(varName, publishedForAllNeighbours ? agreedVersion : null);
         return publishedForAllNeighbours ? agreedVersion : null;
     }
 
     /**
-     * Returns {@code true} only when {@code agreedVersion} is listed in the Maven metadata of every
-     * untargeted neighbour. Any unresolvable metadata or missing version disqualifies the bump and
+     * Each neighbour must publish the version it would request, including any literal suffix.
+     * Any unresolvable metadata or missing version disqualifies the bump and
      * causes the caller to fall back to the detach-to-literal path.
      */
     private boolean isVersionPublishedForAll(
             String agreedVersion,
-            List<Map.Entry<GroupArtifact, Set<String>>> untargetedNeighbours,
+            List<VersionNeighbour> neighbours,
             GradleProject gradleProject,
             ExecutionContext ctx) {
         MavenPomDownloader downloader = new MavenPomDownloader(ctx);
-        for (Map.Entry<GroupArtifact, Set<String>> entry : untargetedNeighbours) {
-            GroupArtifact ga = entry.getKey();
-            Set<String> configs = entry.getValue();
-            String configName = configs == null ? null : configs.stream().findFirst().orElse(null);
-            List<MavenRepository> repos = "classpath".equals(configName) ?
+        for (VersionNeighbour neighbour : neighbours) {
+            GroupArtifact ga = neighbour.getGa();
+            List<MavenRepository> repos = "classpath".equals(neighbour.getConfiguration()) ?
                     gradleProject.getBuildscript().getMavenRepositories() :
                     gradleProject.getMavenRepositories();
             try {
                 MavenMetadata metadata = metadataFailures.insertRows(ctx, () -> downloader.downloadMetadata(ga, null, repos));
-                if (!metadata.getVersioning().getVersions().contains(agreedVersion)) {
+                if (!metadata.getVersioning().getVersions().contains(agreedVersion + neighbour.getSuffix())) {
                     return false;
                 }
             } catch (MavenDownloadingException e) {

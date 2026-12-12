@@ -429,6 +429,80 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @Issue("https://github.com/openrewrite/rewrite/issues/10282")
+    @Test
+    void keepsSharedVariableWhenSuffixedVersionIsMissing() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.opentelemetry", "opentelemetry-api", "1.40.0", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              def otelVersion = '1.32.0'
+              dependencies {
+                  implementation "io.opentelemetry:opentelemetry-api:${otelVersion}"
+                  implementation "io.opentelemetry:opentelemetry-extension-incubator:${otelVersion}-alpha"
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              def otelVersion = '1.32.0'
+              dependencies {
+                  implementation "io.opentelemetry:opentelemetry-api:1.40.0"
+                  implementation "io.opentelemetry:opentelemetry-extension-incubator:${otelVersion}-alpha"
+              }
+              """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10282")
+    @Test
+    void keepsSharedKotlinVariableWhenSuffixedVersionIsMissing() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.opentelemetry", "opentelemetry-api", "1.40.0", null)),
+          buildGradleKts(
+            """
+              plugins { java }
+              repositories { mavenCentral() }
+              val otelVersion = "1.32.0"
+              dependencies {
+                  implementation("io.opentelemetry:opentelemetry-api:$otelVersion")
+                  implementation("io.opentelemetry:opentelemetry-extension-incubator:$otelVersion-alpha")
+              }
+              """,
+            """
+              plugins { java }
+              repositories { mavenCentral() }
+              val otelVersion = "1.32.0"
+              dependencies {
+                  implementation("io.opentelemetry:opentelemetry-api:1.40.0")
+                  implementation("io.opentelemetry:opentelemetry-extension-incubator:$otelVersion-alpha")
+              }
+              """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10282")
+    @Test
+    void updatesSharedVariableWhenSuffixedVersionIsPublished() {
+        String build = """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          def otelVersion = '%s'
+          dependencies {
+              implementation "io.opentelemetry:opentelemetry-api:${otelVersion}"
+              implementation "io.opentelemetry:opentelemetry-exporter-prometheus:${otelVersion}-alpha"
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.opentelemetry", "opentelemetry-api", "1.40.0", null)),
+          buildGradle(build.formatted("1.32.0"), build.formatted("1.40.0"))
+        );
+    }
+
     @Test
     void updateVersionInVariableToRelease() {
         rewriteRun(
