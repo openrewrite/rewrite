@@ -264,6 +264,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 // Check if we should attempt a BOM upgrade before processing individual dependencies
                 if (Boolean.TRUE.equals(overrideManagedVersion)) {
                     MavenResolutionResult mrr = getResolutionResult();
+                    // Per BOM: the version each matching dependency should end up with
+                    Map<ResolvedGroupArtifactVersion, Map<GroupArtifact, String>> wantedByBom = new LinkedHashMap<>();
+                    Set<ResolvedGroupArtifactVersion> bomsWithNewerVersion = new HashSet<>();
                     for (ResolvedDependency dep : mrr.findDependencies(groupId, artifactId, null)) {
                         ResolvedManagedDependency managedDep = getResolutionResult().getPom().getManagedDependency(dep.getGroupId(), dep.getArtifactId(), dep.getType(), dep.getClassifier());
                         // If the dependency's version is managed by a BOM, first attempt to upgrade the BOM to maintain its alignment
@@ -271,11 +274,21 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                             try {
                                 String targetVersion = findNewerVersion(dep.getGroupId(), dep.getArtifactId(), dep.getVersion(), ctx);
                                 if (targetVersion != null) {
-                                    Xml.Document result = attemptBomUpgrade(document, managedDep, targetVersion, ctx);
-                                    if (result != document) {
-                                        return result;
-                                    }
+                                    bomsWithNewerVersion.add(managedDep.getBomGav());
                                 }
+                                wantedByBom.computeIfAbsent(managedDep.getBomGav(), k -> new LinkedHashMap<>())
+                                        .put(new GroupArtifact(dep.getGroupId(), dep.getArtifactId()),
+                                                targetVersion == null ? dep.getVersion() : targetVersion);
+                            } catch (MavenDownloadingException e) {
+                                document = e.warn(document);
+                            }
+                        }
+                    }
+                    // Only move a BOM when all matching dependencies get exactly their wanted version from it
+                    for (Map.Entry<ResolvedGroupArtifactVersion, Map<GroupArtifact, String>> entry : wantedByBom.entrySet()) {
+                        if (bomsWithNewerVersion.contains(entry.getKey())) {
+                            try {
+                                document = attemptBomUpgrade(document, entry.getKey(), entry.getValue(), ctx);
                             } catch (MavenDownloadingException e) {
                                 document = e.warn(document);
                             }
@@ -591,23 +604,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         versionComparator, ctx);
             }
 
-            private Xml.Document attemptBomUpgrade(Xml.Document document, ResolvedManagedDependency managedDep,
-                                                   String targetVersion, ExecutionContext ctx) throws MavenDownloadingException {
-                ResolvedGroupArtifactVersion bomGav = managedDep.getBomGav();
-                if (bomGav == null) {
-                    return document;
-                }
-
-                String newerBomVersion = findNewerBomVersionWithDependency(
-                        bomGav.getGroupId(),
-                        bomGav.getArtifactId(),
-                        bomGav.getVersion(),
-                        managedDep.getGroupId(),
-                        managedDep.getArtifactId(),
-                        targetVersion,
-                        ctx
-                );
-
+            private Xml.Document attemptBomUpgrade(Xml.Document document, ResolvedGroupArtifactVersion bomGav,
+                                                   Map<GroupArtifact, String> wantedVersions, ExecutionContext ctx) throws MavenDownloadingException {
+                String newerBomVersion = findNewerBomVersionManagingAll(bomGav, wantedVersions, ctx);
                 if (newerBomVersion == null) {
                     return document;
                 }
@@ -618,30 +617,19 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             /**
-             * Finds a newer version of a BOM that manages a specific dependency at a target version.
+             * Finds the first higher version of a BOM that manages every given dependency at exactly its wanted version.
              */
-            private @Nullable String findNewerBomVersionWithDependency(
-                    String bomGroupId,
-                    String bomArtifactId,
-                    String currentBomVersion,
-                    String dependencyGroupId,
-                    String dependencyArtifactId,
-                    String targetDependencyVersion,
+            private @Nullable String findNewerBomVersionManagingAll(
+                    ResolvedGroupArtifactVersion bomGav,
+                    Map<GroupArtifact, String> wantedVersions,
                     ExecutionContext ctx) throws MavenDownloadingException {
-
-                List<String> bomVersions = getAvailableBomVersions(bomGroupId, bomArtifactId, currentBomVersion, ctx);
-
-                for (String bomVersion : bomVersions) {
-                    String managedVersion = getDependencyVersionFromBom(
-                            bomGroupId, bomArtifactId, bomVersion,
-                            dependencyGroupId, dependencyArtifactId, ctx
-                    );
-
-                    if (targetDependencyVersion.equals(managedVersion)) {
+                for (String bomVersion : getAvailableBomVersions(bomGav.getGroupId(), bomGav.getArtifactId(), bomGav.getVersion(), ctx)) {
+                    Map<GroupArtifact, String> managed = getManagedVersionsFromBom(
+                            bomGav.getGroupId(), bomGav.getArtifactId(), bomVersion, ctx);
+                    if (wantedVersions.entrySet().stream().allMatch(w -> w.getValue().equals(managed.get(w.getKey())))) {
                         return bomVersion;
                     }
                 }
-
                 return null;
             }
 
@@ -670,12 +658,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         .collect(toList());
             }
 
-            private @Nullable String getDependencyVersionFromBom(
+            private Map<GroupArtifact, String> getManagedVersionsFromBom(
                     String bomGroupId,
                     String bomArtifactId,
                     String bomVersion,
-                    String dependencyGroupId,
-                    String dependencyArtifactId,
                     ExecutionContext ctx) throws MavenDownloadingException {
                 MavenExecutionContextView mctx = MavenExecutionContextView.view(ctx);
                 MavenSettings settings = mctx.effectiveSettings(getResolutionResult());
@@ -692,14 +678,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         null, null, getResolutionResult().getPom().getRepositories()
                 );
                 ResolvedPom resolvedBom = bom.resolve(mctx.getActiveProfiles(), downloader, mctx);
+                Map<GroupArtifact, String> managed = new HashMap<>();
                 for (ResolvedManagedDependency md : resolvedBom.getDependencyManagement()) {
-                    if (dependencyGroupId.equals(md.getGroupId()) &&
-                        dependencyArtifactId.equals(md.getArtifactId())) {
-                        return md.getVersion();
-                    }
+                    managed.putIfAbsent(new GroupArtifact(md.getGroupId(), md.getArtifactId()), md.getVersion());
                 }
-
-                return null;
+                return managed;
             }
         };
     }
