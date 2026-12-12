@@ -93,6 +93,29 @@ func TestPatternMatchIdentifier(t *testing.T) {
 	assert.NotNil(t, result, "pattern should match identifier 'x'")
 }
 
+func TestPatternMatchesNilInUnattributedCandidate(t *testing.T) {
+	p := parser.NewGoParser()
+	p.ParseOnly = true
+	const src = "package main\nfunc f(err error) bool { return err != nil }\n"
+	cu, err := p.Parse("test.go", src)
+	require.NoError(t, err)
+	assert.Equal(t, src, printer.Print(cu))
+
+	var found java.J
+	v := visitor.Init(&binaryFinder{found: &found})
+	v.Visit(cu, nil)
+	require.NotNil(t, found)
+	bin, ok := found.(*java.Binary)
+	require.True(t, ok)
+	nilIdent, ok := bin.Right.(*java.Identifier)
+	require.True(t, ok)
+	require.Nil(t, nilIdent.Type)
+	require.Empty(t, nilIdent.Markers)
+
+	pat := Expression("err != nil").Context("var err error").Build()
+	assert.NotNil(t, pat.Match(found, nil))
+}
+
 func TestPatternNoMatch(t *testing.T) {
 	p := parser.NewGoParser()
 	cu, err := p.Parse("test.go", "package main\n\nvar z = y\n")

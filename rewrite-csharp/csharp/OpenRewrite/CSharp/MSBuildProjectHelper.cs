@@ -151,10 +151,10 @@ public static class MSBuildProjectHelper
     }
 
     private static readonly string[] VersionProperties = ["Version", "VersionPrefix", "VersionSuffix", "PackageVersion"];
-    private static readonly string[] IdentityProperties = ["PackageId", "AssemblyName"];
+    private static readonly string[] IdentityProperties = ["PackageId", "AssemblyName", "IsPackable"];
 
     /// <summary>
-    ///     The project's identity and version properties, as MSBuild evaluates them. A property counts only when a
+    ///     The project's identity, packability and version properties, as MSBuild evaluates them. A property counts only when a
     ///     file under <paramref name="rootDir"/> sets it, so SDK defaults (the implicit <c>1.0.0</c>) are left out.
     ///     <c>Version</c> and <c>PackageVersion</c> derive from <c>VersionPrefix</c>/<c>VersionSuffix</c> and from
     ///     each other in the SDK, so once the repository sets any version property their evaluated values are

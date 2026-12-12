@@ -212,4 +212,28 @@ class NpmResolutionVerifierTest {
         assertThat(verifyWithAttestation(attestationResponse("1778583836")).getReason())
           .isEqualTo(violation("2026-05-12T11:03:56.000Z"));
     }
+
+    @Test
+    void verifiesEachVariantOfAVariationsResolutionFrom11285() {
+        Map<String, @Nullable Object> resolution = obj("{'type':'variations','variants':[{'resolution':{'tarball':" +
+          "'https://registry.npmjs.org/demo/-/demo-1.0.0.tgz'},'targets':[{'os':'linux','cpu':'x64'}]}]}");
+        NpmResolutionVerifier verifier = NpmResolutionVerifier.createNpmResolutionVerifier(
+          makeVerifierOpts(new MockRegistry()).trustPolicy("no-downgrade").release(PnpmRelease.of("11.28.5"))
+            .build());
+        assertThat(verifier).isNotNull();
+        ResolutionVerifier.Result result = verifier.verify(resolution, "demo", "1.0.0");
+        assertThat(result.isOk()).isFalse();
+        assertThat(result.getCode()).isEqualTo("MISSING_TARBALL_INTEGRITY");
+    }
+
+    @Test
+    void verifiesNoVariantOfAVariationsResolutionBefore11285() {
+        Map<String, @Nullable Object> resolution = obj("{'type':'variations','variants':[{'resolution':{'tarball':" +
+          "'https://registry.npmjs.org/demo/-/demo-1.0.0.tgz'},'targets':[{'os':'linux','cpu':'x64'}]}]}");
+        NpmResolutionVerifier verifier = NpmResolutionVerifier.createNpmResolutionVerifier(
+          makeVerifierOpts(new MockRegistry()).trustPolicy("no-downgrade").release(PnpmRelease.of("11.28.4"))
+            .build());
+        assertThat(verifier).isNotNull();
+        assertThat(verifier.verify(resolution, "demo", "1.0.0").isOk()).isTrue();
+    }
 }

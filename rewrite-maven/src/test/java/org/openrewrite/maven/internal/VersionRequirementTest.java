@@ -32,46 +32,19 @@ class VersionRequirementTest {
 
     @Test
     void rangeSet() throws Exception {
-        assertThat(VersionRequirement.fromVersion("[1,11)", 0).resolve(this::available))
+        assertThat(VersionRequirement.fromVersion("[1,11)").resolve(this::available))
           .isEqualTo("10");
-    }
-
-    @Test
-    void multipleSoftRequirements() throws Exception {
-        assertThat(VersionRequirement.fromVersion("1", 1).addRequirement("2").resolve(this::available))
-          .isEqualTo("1");
-    }
-
-    @Test
-    void softRequirementThenHardRequirement() throws Exception {
-        assertThat(VersionRequirement.fromVersion("1", 1).addRequirement("[1,11]")
-          .resolve(this::available))
-          .isEqualTo("10");
-    }
-
-    @Test
-    void hardRequirementThenSoftRequirement() throws Exception {
-        assertThat(VersionRequirement.fromVersion("[1,11]", 1).addRequirement("1")
-          .resolve(this::available))
-          .isEqualTo("10");
-    }
-
-    @Test
-    void nearestRangeWins() throws Exception {
-        assertThat(VersionRequirement.fromVersion("[1,2]", 1).addRequirement("[9,10]")
-          .resolve(this::available))
-          .isEqualTo("2");
     }
 
     @Test
     void emptyUnboundedRange() throws Exception {
-        assertThat(VersionRequirement.fromVersion("(,)", 0).resolve(this::available))
+        assertThat(VersionRequirement.fromVersion("(,)").resolve(this::available))
                 .isEqualTo("10");
     }
 
     @Test
     void malformedVersionsAreSkipped() throws Exception {
-        assertThat(VersionRequirement.fromVersion("[1,4)", 0).resolve(this::availableWithMalformed))
+        assertThat(VersionRequirement.fromVersion("[1,4)").resolve(this::availableWithMalformed))
                 .isEqualTo("3");
     }
 }

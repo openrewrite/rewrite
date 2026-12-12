@@ -19,9 +19,11 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.java.JavaParser;
 import org.openrewrite.java.style.IntelliJ;
+import org.openrewrite.style.StyleHelper;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static java.util.Collections.singletonList;
 import static org.openrewrite.java.Assertions.java;
 import static org.openrewrite.test.RewriteTest.toRecipe;
 
@@ -31,7 +33,7 @@ class SpacesVisitorTest implements RewriteTest {
     public void defaults(RecipeSpec spec) {
         spec
           .parser(JavaParser.fromJavaVersion())
-          .recipe(toRecipe(() -> new SpacesVisitor<>(IntelliJ.spaces(), null, null, IntelliJ.wrappingAndBraces().withKeepWhenFormatting(IntelliJ.wrappingAndBraces().getKeepWhenFormatting().withLineBreaks(false)), null)));
+          .recipe(toRecipe(() -> new SpacesVisitor<>(singletonList(StyleHelper.fromStyles(IntelliJ.wrappingAndBraces().withKeepWhenFormatting(IntelliJ.wrappingAndBraces().getKeepWhenFormatting().withLineBreaks(false)))), null)));
     }
 
     @DocumentExample
@@ -373,7 +375,7 @@ class SpacesVisitorTest implements RewriteTest {
             """,
             """
             class Test {
-                void method(String first, int... values) {}
+                void method(String first, int ... values) {}
             }
             """
           )

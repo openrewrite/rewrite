@@ -222,7 +222,9 @@ public class KotlinPrinter<P> extends KotlinVisitor<PrintOutputCapture<P>> {
     @Override
     public J visitDestructuringPattern(K.DestructuringPattern destructuringPattern, PrintOutputCapture<P> p) {
         beforeSyntax(destructuringPattern, KSpace.Location.DESTRUCTURING_PATTERN_PREFIX, p);
-        visitContainer("(", destructuringPattern.getPadding().getVariables(), KContainer.Location.DESTRUCTURING_PATTERN_NAMES, ")", p);
+        boolean squareBrackets = destructuringPattern.getMarkers().findFirst(SquareBrackets.class).isPresent();
+        visitContainer(squareBrackets ? "[" : "(", destructuringPattern.getPadding().getVariables(),
+                KContainer.Location.DESTRUCTURING_PATTERN_NAMES, squareBrackets ? "]" : ")", p);
         afterSyntax(destructuringPattern, p);
         return destructuringPattern;
     }
@@ -921,7 +923,7 @@ public class KotlinPrinter<P> extends KotlinVisitor<PrintOutputCapture<P>> {
         public J visitInstanceOf(J.InstanceOf instanceOf, PrintOutputCapture<P> p) {
             beforeSyntax(instanceOf, Space.Location.INSTANCEOF_PREFIX, p);
             String suffix = instanceOf.getMarkers().findFirst(NotIs.class).isPresent() ? "!is" : "is";
-            visitRightPadded(instanceOf.getPadding().getExpr(), JRightPadded.Location.INSTANCEOF, suffix, p);
+            visitRightPadded(instanceOf.getPadding().getExpression(), JRightPadded.Location.INSTANCEOF, suffix, p);
             visit(instanceOf.getClazz(), p);
             visit(instanceOf.getPattern(), p);
             afterSyntax(instanceOf, p);

@@ -173,12 +173,10 @@ public class FindTypes extends Recipe {
             Object parent = getCursor().getParentOrThrow().getValue();
             // The identifier can be the sole matching node, e.g. in Python `items: List[str]` only the
             // `List` identifier is attributed `typing.List`; the parameterized type is builtin `list`
-            boolean matchingParameterizedTypeParent = parent instanceof J.ParameterizedType &&
-                    parameterizedTypeMatches((J.ParameterizedType) parent);
             if (ident.getType() != null &&
                     getCursor().firstEnclosing(J.Import.class) == null &&
                     getCursor().firstEnclosing(J.FieldAccess.class) == null &&
-                    !matchingParameterizedTypeParent &&
+                    !isClazzOfMatchingParameterizedType() &&
                     !(parent instanceof J.ArrayType)) {
                 JavaType.FullyQualified type = TypeUtils.asFullyQualified(ident.getType());
                 if (typeMatches(Boolean.TRUE.equals(checkAssignability), fullyQualifiedType, type) &&
@@ -200,6 +198,12 @@ public class FindTypes extends Recipe {
             return pt;
         }
 
+        private boolean isClazzOfMatchingParameterizedType() {
+            Cursor parent = getCursor().getParent();
+            return parent != null && parent.getValue() instanceof J.ParameterizedType &&
+                    parameterizedTypeMatches(parent.getValue());
+        }
+
         private boolean parameterizedTypeMatches(J.ParameterizedType type) {
             return typeMatches(Boolean.TRUE.equals(checkAssignability), fullyQualifiedType,
                     TypeUtils.asFullyQualified(type.getType()));
@@ -210,7 +214,10 @@ public class FindTypes extends Recipe {
             N n = super.visitTypeName(name, ctx);
             JavaType.FullyQualified type = TypeUtils.asFullyQualified(n.getType());
             if (typeMatches(Boolean.TRUE.equals(checkAssignability), fullyQualifiedType, type) &&
-                    getCursor().firstEnclosing(J.Import.class) == null) {
+                    getCursor().firstEnclosing(J.Import.class) == null &&
+                    !(getCursor().getValue() instanceof J &&
+                            ((J) getCursor().getValue()).getId().equals(name.getId()) &&
+                            isClazzOfMatchingParameterizedType())) {
                 return found(n, ctx);
             }
             return n;

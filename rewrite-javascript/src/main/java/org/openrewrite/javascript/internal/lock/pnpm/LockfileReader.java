@@ -17,6 +17,7 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.internal.lock.JsYaml;
 import org.openrewrite.javascript.internal.lock.StripBom;
 import org.openrewrite.javascript.semver.NodeSemver;
@@ -27,13 +28,17 @@ import java.util.List;
 
 /**
  * Port of @pnpm/lockfile.fs src/read.ts, src/yamlDocuments.ts and src/gitMergeFile.ts (pnpm 11.2.2): the text of
- * pnpm-lock.yaml to a {@link LockfileObject}.
+ * pnpm-lock.yaml to a {@link LockfileObject}; for pnpm 8, of @pnpm/lockfile-file src/read.ts (pnpm 8.15.9), whose
+ * wanted versions are 5.4 and the lockfile v6 ({@link PnpmRelease#readsALockfileV9}).
  */
 public final class LockfileReader {
 
     static final String WANTED_LOCKFILE = "pnpm-lock.yaml";
     static final String YAML_DOCUMENT_SEPARATOR = "\n---\n";
     static final String YAML_DOCUMENT_START = "---\n";
+
+    // pnpm 8's LOCKFILE_VERSION, the other version it wants
+    private static final String LOCKFILE_VERSION_V5 = "5.4";
 
     private static final String MERGE_CONFLICT_PARENT = "|||||||";
     private static final String MERGE_CONFLICT_END = ">>>>>>>";
@@ -73,7 +78,8 @@ public final class LockfileReader {
      * {@link #read(String)} as {@code release} reads the lock.
      */
     static ReadResult read(String text, PnpmRelease release) {
-        String lockfileRawContent = extractMainDocument(StripBom.stripBom(text), release);
+        String lockfileRawContent = release.readsALockfileV9() ?
+                extractMainDocument(StripBom.stripBom(text), release) : StripBom.stripBom(text);
         if (Js.trim(lockfileRawContent).isEmpty()) {
             return new ReadResult(null, false);
         }
@@ -89,13 +95,28 @@ public final class LockfileReader {
                     throw new IgnoredLockfile("The lockfile at \"" + WANTED_LOCKFILE + "\" is broken: " +
                                               e.getMessage());
                 }
+                if (!release.readsALockfileV9()) {
+                    throw new CannotKnow("what pnpm " + release + " merges of a lock with merge conflicts, " +
+                                         "whose sides it reads in its own lockfile v5 form");
+                }
                 hadConflicts = true;
                 lockfile = autofixMergeConflicts(lockfileRawContent, release);
             }
             Object version = lockfile.getLockfileVersion();
             String lockfileSemver = comverToSemver(Js.string(version == null || version == Js.UNDEFINED ?
                     0.0 : version));
-            if (semverMajor(lockfileSemver) != semverMajor(comverToSemver(LockfileObject.LOCKFILE_VERSION))) {
+            long major = semverMajor(lockfileSemver);
+            if (!release.readsALockfileV9()) {
+                if (major == semverMajor(comverToSemver(LOCKFILE_VERSION_V5))) {
+                    throw new CannotKnow("what pnpm " + release + " makes of a lockfile v5 (lockfileVersion " +
+                                         Js.string(version) + "), which it reads in its own form");
+                }
+                if (major != semverMajor(comverToSemver(LockfileObject.lockfileVersion(release)))) {
+                    throw new IgnoredLockfile("Lockfile " + WANTED_LOCKFILE + " not compatible with current pnpm");
+                }
+                return new ReadResult(lockfile, hadConflicts);
+            }
+            if (major != semverMajor(comverToSemver(LockfileObject.LOCKFILE_VERSION))) {
                 throw new IgnoredLockfile("Lockfile " + WANTED_LOCKFILE + " not compatible with current pnpm");
             }
             return new ReadResult(lockfile, hadConflicts);
@@ -212,7 +233,8 @@ public final class LockfileReader {
         }
         return LockfileMerger.mergeLockfileChanges(
                 LockfileFormatConverters.convertToLockfileObject(JsYaml.load(String.join("\n", ours)), release),
-                LockfileFormatConverters.convertToLockfileObject(JsYaml.load(String.join("\n", theirs)), release));
+                LockfileFormatConverters.convertToLockfileObject(JsYaml.load(String.join("\n", theirs)), release),
+                release);
     }
 
     // fileContent.split(/[\n\r]+/)

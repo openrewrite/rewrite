@@ -16,6 +16,7 @@
 package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.internal.lock.JsYaml;
 
 import java.util.Arrays;
@@ -64,6 +65,12 @@ final class WorkspaceManifest {
     @SuppressWarnings("unchecked")
     static @Nullable Map<String, @Nullable Object> validateWorkspaceManifest(@Nullable Object manifest,
                                                                             PnpmRelease release) {
+        if (!release.validatesTheWorkspaceManifest()) {
+            return packagesManifest(manifest, release);
+        }
+        if (manifest == null && !release.acceptsANullWorkspaceManifest()) {
+            throw invalid("Expected object but found - null");
+        }
         if (manifest == null || manifest == Js.UNDEFINED) {
             return null;
         }
@@ -80,12 +87,38 @@ final class WorkspaceManifest {
         if (!Js.truthy(map.get("packages")) && !release.readsSettingsFromWorkspaceManifest()) {
             throw invalid("packages field missing or empty");
         }
-        assertValidWorkspaceManifestPackages(map);
+        assertValidWorkspaceManifestPackages(map, release);
         assertValidWorkspaceManifestCatalog(map);
         assertValidWorkspaceManifestCatalogs(map);
         PnpmError invalidVersioning = versioningError(map);
         if (invalidVersioning != null && release.validatesTheVersioningSettings()) {
             throw invalidVersioning;
+        }
+        return map;
+    }
+
+    // find-packages' requirePackagesManifest before 8.10.3: packagesManifest?.packages, findPackages' own patterns for
+    // none; normalizePatterns maps a string's characters and throws on a number
+    @SuppressWarnings("unchecked")
+    private static @Nullable Map<String, @Nullable Object> packagesManifest(@Nullable Object manifest,
+                                                                           PnpmRelease release) {
+        if (!(manifest instanceof Map)) {
+            return null;
+        }
+        Map<String, @Nullable Object> map = (Map<String, @Nullable Object>) manifest;
+        Object packages = map.get("packages");
+        if (packages == null || packages == Js.UNDEFINED) {
+            return map;
+        }
+        if (!(packages instanceof List)) {
+            throw new CannotKnow("the workspace projects pnpm " + release + " finds for a pnpm-workspace.yaml " +
+                                 "packages that is no array");
+        }
+        for (Object pkg : (List<?>) packages) {
+            if (!(pkg instanceof String) || ((String) pkg).isEmpty()) {
+                throw new CannotKnow("the workspace projects pnpm " + release + " finds for a pnpm-workspace.yaml " +
+                                     "packages entry that is no pattern");
+            }
         }
         return map;
     }
@@ -205,10 +238,17 @@ final class WorkspaceManifest {
         return value instanceof Map ? (Map<String, @Nullable Object>) value : new LinkedHashMap<>();
     }
 
-    private static void assertValidWorkspaceManifestPackages(Map<String, @Nullable Object> manifest) {
+    // a falsy packages that is set is checked from 11.28.1 (PnpmRelease#rejectsAFalsyPackagesThatIsNoArray); before,
+    // the projects reader fails on it as whatever it is
+    private static void assertValidWorkspaceManifestPackages(Map<String, @Nullable Object> manifest,
+                                                             PnpmRelease release) {
         Object packages = manifest.get("packages");
-        if (!Js.truthy(packages)) {
+        if (packages == null || packages == Js.UNDEFINED) {
             return;
+        }
+        if (!Js.truthy(packages) && !release.rejectsAFalsyPackagesThatIsNoArray()) {
+            throw new CannotKnow("the workspace projects pnpm " + release + " finds for packages: " +
+                                 Js.jsonStringify(packages));
         }
         if (!(packages instanceof List)) {
             throw invalid("packages field is not an array");

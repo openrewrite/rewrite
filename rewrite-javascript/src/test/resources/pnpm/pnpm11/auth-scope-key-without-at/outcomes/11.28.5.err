@@ -1,0 +1,2 @@
+[ERROR] pnpm_config__auth[entry 1 (http://localhost:5336)]["future"]: scope must be "@" or a package scope like "@org"
+For help, run: pnpm help install

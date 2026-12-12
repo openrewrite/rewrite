@@ -363,6 +363,49 @@ class AutodetectTest implements RewriteTest {
     }
 
     @Test
+    void spaceIndentedFileDoesNotSetTabSizeOfTabIndentedRepository() {
+        var cus = jp().parse(
+          """
+            class Orders {
+            \tprivate final List<Order> orders = new ArrayList<>();
+
+            \tvoid add(Order order) {
+            \t\tif (order.isValid()
+            \t\t\t\t&& !orders.contains(order)) {
+            \t\t\torders.add(order);
+            \t\t\tlog(order);
+            \t\t}
+            \t}
+
+            \tint count() {
+            \t\tint count = 0;
+            \t\tfor (Order order : orders) {
+            \t\t\tif (order.isValid()) {
+            \t\t\t\tcount++;
+            \t\t\t}
+            \t\t}
+            \t\treturn count;
+            \t}
+            }
+            """,
+          """
+            class Generated {
+              int value;
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var tabsAndIndents = detector.build().getStyle(TabsAndIndentsStyle.class);
+
+        assertThat(tabsAndIndents.getUseTabCharacter()).isTrue();
+        assertThat(tabsAndIndents.getTabSize()).isEqualTo(4);
+        assertThat(tabsAndIndents.getIndentSize()).isEqualTo(4);
+        assertThat(tabsAndIndents.getContinuationIndent()).isEqualTo(8);
+    }
+
+    @Test
     void mixedTabAndWhiteSpacesIndentsWithTabSize4() {
         var cus = jp().parse(
           """
@@ -392,9 +435,8 @@ class AutodetectTest implements RewriteTest {
         assertThat(tabsAndIndents.getIndentSize()).isEqualTo(4);
     }
 
-    // TabSize 3 is atypical but not unheard of
     @Test
-    void mixedTabAndWhiteSpacesIndentsWithTabSize3() {
+    void spacesAfterTabsDoNotSetTabSize() {
         var cus = jp().parse(
           """
             /**
@@ -419,8 +461,8 @@ class AutodetectTest implements RewriteTest {
         cus.forEach(detector::sample);
         var tabsAndIndents = detector.build().getStyle(TabsAndIndentsStyle.class);
         assertThat(tabsAndIndents.getUseTabCharacter()).isTrue();
-        assertThat(tabsAndIndents.getTabSize()).isEqualTo(3);
-        assertThat(tabsAndIndents.getIndentSize()).isEqualTo(3);
+        assertThat(tabsAndIndents.getTabSize()).isEqualTo(4);
+        assertThat(tabsAndIndents.getIndentSize()).isEqualTo(4);
     }
 
     @Test
@@ -559,6 +601,279 @@ class AutodetectTest implements RewriteTest {
         assertThat(importLayout.getLayout().get(7))
           .isInstanceOf(ImportLayoutStyle.Block.AllOthers.class)
           .matches(b -> ((ImportLayoutStyle.Block.ImportPackage) b).isStatic());
+    }
+
+    @Test
+    void oneBlankLineBetweenImportBlocks() {
+        var cus = jp().parse(
+          """
+            import java.util.List;
+            import javax.inject.Named;
+
+            import org.apache.maven.Foo;
+
+            class A {
+            }
+            """,
+          """
+            import javax.inject.Named;
+
+            import org.apache.maven.Foo;
+            import org.codehaus.Bar;
+
+            class B {
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
+
+        assertThat(importLayout.getLayout()).extracting(Object::toString).containsExactly(
+          "import java\\..+",
+          "import javax\\..+",
+          "<blank line>",
+          "import all other imports",
+          "<blank line>",
+          "import static all other imports"
+        );
+    }
+
+    @Test
+    void importLayoutFollowedByMostFilesWinsOverLongestSequence() {
+        var cus = jp().parse(
+          """
+            import org.openrewrite.internal.StringUtils;
+
+            import java.util.List;
+
+            class A {
+            }
+            """,
+          """
+            import org.openrewrite.internal.StringUtils;
+
+            import java.util.Map;
+
+            class B {
+            }
+            """,
+          """
+            import org.openrewrite.internal.StringUtils;
+
+            import java.util.Set;
+
+            class C {
+            }
+            """,
+          """
+            import java.util.List;
+            import org.junit.jupiter.api.Test;
+            import org.openrewrite.internal.StringUtils;
+
+            import static java.util.Collections.emptyList;
+
+            class D {
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
+
+        assertThat(importLayout.getLayout()).extracting(Object::toString).containsExactly(
+          "import all other imports",
+          "<blank line>",
+          "import javax\\..+",
+          "import java\\..+",
+          "<blank line>",
+          "import static all other imports"
+        );
+    }
+
+    @Test
+    void filesUnsortedWithinABlockDoNotFollowIt() {
+        var cus = jp().parse(
+          """
+            import org.openrewrite.internal.StringUtils;
+            import java.util.List;
+
+            class A {
+            }
+            """,
+          """
+            import org.openrewrite.internal.StringUtils;
+            import java.util.Map;
+
+            class B {
+            }
+            """,
+          """
+            import org.openrewrite.internal.StringUtils;
+            import java.util.Set;
+
+            class C {
+            }
+            """,
+          """
+            import org.openrewrite.internal.ListUtils;
+
+            import java.util.List;
+
+            class D {
+            }
+            """,
+          """
+            import org.openrewrite.internal.ListUtils;
+
+            import java.util.Map;
+
+            class E {
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
+
+        assertThat(importLayout.getLayout()).extracting(Object::toString).containsExactly(
+          "import all other imports",
+          "<blank line>",
+          "import javax\\..+",
+          "import java\\..+",
+          "<blank line>",
+          "import static all other imports"
+        );
+    }
+
+    @Test
+    void javaxThenJavaAsLastBlocks() {
+        var cus = jp().parse(
+          """
+            import com.fasterxml.jackson.annotation.JsonCreator;
+            import org.openrewrite.internal.StringUtils;
+
+            import javax.inject.Named;
+            import java.util.List;
+
+            class A {
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
+
+        assertThat(importLayout.getLayout()).extracting(Object::toString).containsExactly(
+          "import all other imports",
+          "<blank line>",
+          "import javax\\..+",
+          "import java\\..+",
+          "<blank line>",
+          "import static all other imports"
+        );
+    }
+
+    @Test
+    void filesWithoutImports() {
+        var cus = jp().parse(
+          """
+            class A {
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
+
+        assertThat(importLayout.getLayout()).extracting(Object::toString).containsExactly(
+          "import all other imports",
+          "<blank line>",
+          "import javax\\..+",
+          "import java\\..+",
+          "<blank line>",
+          "import static all other imports"
+        );
+    }
+
+    @Test
+    void javaBeforeJavaxCountsWhereJavaFirstAppears() {
+        var cus = jp().parse(
+          """
+            import com.fasterxml.jackson.annotation.JsonCreator;
+
+            import lombok.Value;
+
+            import org.openrewrite.internal.StringUtils;
+
+            import java.util.List;
+
+            class A {
+            }
+            """,
+          """
+            import java.util.List;
+
+            import javax.inject.Named;
+
+            import java.io.File;
+
+            class B {
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
+
+        assertThat(importLayout.getLayout()).extracting(Object::toString)
+          .containsSubsequence("import java\\..+", "import javax\\..+");
+    }
+
+    @Test
+    void blankLineBetweenJavaAndJavax() {
+        var cus = jp().parse(
+          """
+            import java.util.List;
+
+            import javax.inject.Named;
+
+            import org.openrewrite.internal.StringUtils;
+
+            class A {
+            }
+            """,
+          """
+            import java.util.Map;
+
+            import javax.inject.Inject;
+
+            import org.openrewrite.internal.ListUtils;
+
+            class B {
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var importLayout = detector.build().getStyle(ImportLayoutStyle.class);
+
+        assertThat(importLayout.getLayout()).extracting(Object::toString).containsExactly(
+          "import java\\..+",
+          "<blank line>",
+          "import javax\\..+",
+          "<blank line>",
+          "import all other imports",
+          "<blank line>",
+          "import static all other imports"
+        );
     }
 
     @Test
@@ -804,6 +1119,360 @@ class AutodetectTest implements RewriteTest {
         var spacesStyle = detector.build().getStyle(SpacesStyle.class);
 
         assertThat(spacesStyle.getOther().getAfterTypeCast()).isTrue();
+    }
+
+    @SuppressWarnings("StatementWithEmptyBody")
+    @Test
+    void detectSpaceAfterForSemicolon() {
+        var cus = jp().parse(
+          """
+            class T {
+                void m(int x) {
+                    for (int i = 0; i < x; i++) {}
+                    for (int j = 0; j < x; j++) {}
+                    for (int k = 0;k < x;k++) {}
+                }
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var spacesStyle = detector.build().getStyle(SpacesStyle.class);
+
+        assertThat(spacesStyle.getOther().getAfterForSemicolon()).isTrue();
+    }
+
+    @SuppressWarnings("StatementWithEmptyBody")
+    @Test
+    void detectNoSpaceAfterForSemicolon() {
+        var cus = jp().parse(
+          """
+            class T {
+                void m(int x) {
+                    for (int i = 0;i < x;i++) {}
+                    for (int j = 0;j < x;j++) {}
+                    for (int k = 0; k < x; k++) {}
+                }
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var spacesStyle = detector.build().getStyle(SpacesStyle.class);
+
+        assertThat(spacesStyle.getOther().getAfterForSemicolon()).isFalse();
+    }
+
+    @SuppressWarnings("StatementWithEmptyBody")
+    @Test
+    void detectSpaceBeforeForSemicolon() {
+        var cus = jp().parse(
+          """
+            class T {
+                void m(int x) {
+                    for (int i = 0 ; i < x ; i++) {}
+                    for (int j = 0 ; j < x ; j++) {}
+                    for (int k = 0; k < x; k++) {}
+                }
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var spacesStyle = detector.build().getStyle(SpacesStyle.class);
+
+        assertThat(spacesStyle.getOther().getBeforeForSemicolon()).isTrue();
+    }
+
+    @SuppressWarnings("StatementWithEmptyBody")
+    @Test
+    void emptyForLoopPartsDoNotVoteOnSemicolonSpacing() {
+        var cus = jp().parse(
+          """
+            class T {
+                void m(int x) {
+                    for (int i = 0 ; i < x ; i++) {}
+                    for (;;) { break; }
+                    for (;;) { break; }
+                    for (;;) { break; }
+                }
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var spacesStyle = detector.build().getStyle(SpacesStyle.class);
+
+        assertThat(spacesStyle.getOther().getBeforeForSemicolon()).isTrue();
+        assertThat(spacesStyle.getOther().getAfterForSemicolon()).isTrue();
+    }
+
+    @SuppressWarnings({"StatementWithEmptyBody", "ForLoopReplaceableByWhile"})
+    @Test
+    void forLoopWithoutConditionVotesOnSpaceAfterSemicolon() {
+        var cus = jp().parse(
+          """
+            class T {
+                void m(int x) {
+                    for (int i = 0;;i++) {
+                        if (i > x) break;
+                    }
+                }
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var spacesStyle = detector.build().getStyle(SpacesStyle.class);
+
+        assertThat(spacesStyle.getOther().getAfterForSemicolon()).isFalse();
+    }
+
+    @Test
+    void detectSpaceBeforeArrayInitializerBrace() {
+        var cus = jp().parse(
+          """
+            class T {
+                int[] a = new int[] {1, 2};
+                int[] b = new int[] {3, 4};
+                int[] c = new int[]{5, 6};
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var spacesStyle = detector.build().getStyle(SpacesStyle.class);
+
+        assertThat(spacesStyle.getBeforeLeftBrace().getArrayInitializerLeftBrace()).isTrue();
+    }
+
+    @Test
+    void detectNoSpaceBeforeArrayInitializerBrace() {
+        var cus = jp().parse(
+          """
+            class T {
+                int[] a = new int[]{1, 2};
+                int[] b = new int[]{3, 4};
+                int[] c = new int[] {5, 6};
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var spacesStyle = detector.build().getStyle(SpacesStyle.class);
+
+        assertThat(spacesStyle.getBeforeLeftBrace().getArrayInitializerLeftBrace()).isFalse();
+    }
+
+    @Test
+    void initializersWithoutTypeDoNotVoteOnSpaceBeforeArrayInitializerBrace() {
+        var cus = jp().parse(
+          """
+            class T {
+                int[] a = new int[] {1, 2};
+                int[] b = {3, 4};
+                @SuppressWarnings({"a", "b"})
+                int[] c = {5, 6};
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var spacesStyle = detector.build().getStyle(SpacesStyle.class);
+
+        assertThat(spacesStyle.getBeforeLeftBrace().getArrayInitializerLeftBrace()).isTrue();
+    }
+
+    @Test
+    void detectSpacesWithinArrayInitializerBraces() {
+        var cus = jp().parse(
+          """
+            class T {
+                int[] a = { 1, 2 };
+                int[] b = new int[]{ 3, 4 };
+                int[] c = {5, 6};
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var spacesStyle = detector.build().getStyle(SpacesStyle.class);
+
+        assertThat(spacesStyle.getWithin().getArrayInitializerBraces()).isTrue();
+    }
+
+    @Test
+    void detectNoSpacesWithinArrayInitializerBraces() {
+        var cus = jp().parse(
+          """
+            class T {
+                int[] a = {1, 2};
+                int[] b = new int[]{3, 4};
+                int[] c = { 5, 6 };
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var spacesStyle = detector.build().getStyle(SpacesStyle.class);
+
+        assertThat(spacesStyle.getWithin().getArrayInitializerBraces()).isFalse();
+    }
+
+    @Test
+    void multiLineArrayInitializersDoNotVoteOnSpacesWithinBraces() {
+        var cus = jp().parse(
+          """
+            class T {
+                int[] a = {1, 2};
+                int[] b = {
+                    3,
+                    4
+                };
+                int[] c = {
+                    5,
+                    6
+                };
+                int[] d = {
+                    7,
+                    8
+                };
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var spacesStyle = detector.build().getStyle(SpacesStyle.class);
+
+        assertThat(spacesStyle.getWithin().getArrayInitializerBraces()).isFalse();
+    }
+
+    @Test
+    void closingBraceOnTheSameLineAsElementsVotesOnSpacesWithinBraces() {
+        var cus = jp().parse(
+          """
+            class T {
+                int[] a = {1, 2};
+                int[] b = {
+                    3, 4 };
+                int[] c = {
+                    5, 6 };
+                int[] d = {
+                    7, 8 };
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var spacesStyle = detector.build().getStyle(SpacesStyle.class);
+
+        assertThat(spacesStyle.getWithin().getArrayInitializerBraces()).isTrue();
+    }
+
+    @Test
+    void openingBraceOnTheSameLineAsElementsVotesOnSpacesWithinBraces() {
+        var cus = jp().parse(
+          """
+            class T {
+                int[] a = {1, 2};
+                int[] b = { 3,
+                    4
+                };
+                int[] c = { 5,
+                    6
+                };
+                int[] d = { 7,
+                    8
+                };
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var spacesStyle = detector.build().getStyle(SpacesStyle.class);
+
+        assertThat(spacesStyle.getWithin().getArrayInitializerBraces()).isTrue();
+    }
+
+    @Test
+    void emptyArrayInitializersDoNotVoteOnSpacesWithinBraces() {
+        var cus = jp().parse(
+          """
+            class T {
+                int[] a = { 1, 2 };
+                int[] b = {};
+                int[] c = {};
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var spacesStyle = detector.build().getStyle(SpacesStyle.class);
+
+        assertThat(spacesStyle.getWithin().getArrayInitializerBraces()).isTrue();
+    }
+
+    @Test
+    void trailingCommaVotesOnSpaceBeforeClosingBrace() {
+        var cus = jp().parse(
+          """
+            class T {
+                int[] a = { 1, 2, };
+                int[] b = { 3, 4, };
+                int[] c = { 5, 6, };
+                int[] d = {7, 8};
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var spacesStyle = detector.build().getStyle(SpacesStyle.class);
+
+        assertThat(spacesStyle.getWithin().getArrayInitializerBraces()).isTrue();
+    }
+
+    @Test
+    void multiLineArrayInitializersWithTrailingCommaDoNotVoteOnSpacesWithinBraces() {
+        var cus = jp().parse(
+          """
+            class T {
+                int[] a = { 1, 2 };
+                int[] b = {
+                    3,
+                    4,
+                };
+                int[] c = {
+                    5,
+                    6,
+                };
+                int[] d = {
+                    7,
+                    8,
+                };
+            }
+            """
+        );
+
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        var spacesStyle = detector.build().getStyle(SpacesStyle.class);
+
+        assertThat(spacesStyle.getWithin().getArrayInitializerBraces()).isTrue();
     }
 
     @SuppressWarnings("StatementWithEmptyBody")
@@ -1165,6 +1834,181 @@ class AutodetectTest implements RewriteTest {
         assertThat(tabsAndIndents.getTabSize()).isEqualTo(4);
         assertThat(tabsAndIndents.getIndentSize()).isEqualTo(4);
         assertThat(tabsAndIndents.getContinuationIndent()).isEqualTo(12);
+    }
+
+    private WrappingAndBracesStyle.KeepWhenFormatting detectKeepWhenFormatting(String source) {
+        var cus = jp().parse(source);
+        var detector = Autodetect.detector();
+        cus.forEach(detector::sample);
+        return detector.build().getStyle(WrappingAndBracesStyle.class).getKeepWhenFormatting();
+    }
+
+    @Test
+    void detectEmptyMethodsOnOneLine() {
+        var keep = detectKeepWhenFormatting(
+          """
+            class T {
+                T() {}
+                void a() {}
+                void b() { }
+                void c() {
+                }
+            }
+            """
+        );
+        assertThat(keep.getSimpleMethodsInOneLine()).isTrue();
+    }
+
+    @Test
+    void detectEmptyMethodsOnSeparateLines() {
+        var keep = detectKeepWhenFormatting(
+          """
+            class T {
+                void a() {
+                }
+                void b() {
+                }
+                void c() {}
+            }
+            """
+        );
+        assertThat(keep.getSimpleMethodsInOneLine()).isFalse();
+    }
+
+    @Test
+    void detectEmptyClassesOnOneLine() {
+        var keep = detectKeepWhenFormatting(
+          """
+            class T {
+                static class A {}
+                static class B {}
+                static class C {
+                }
+            }
+            """
+        );
+        assertThat(keep.getSimpleClassesInOneLine()).isTrue();
+        assertThat(keep.getSimpleMethodsInOneLine()).isFalse();
+    }
+
+    @Test
+    void detectEmptyLambdasAndBlocksOnOneLine() {
+        var keep = detectKeepWhenFormatting(
+          """
+            class T {
+                Runnable a = () -> {};
+                Runnable b = () -> {};
+                static {}
+                void m(boolean x) {
+                    if (x) {}
+                    try {} finally {}
+                }
+            }
+            """
+        );
+        assertThat(keep.getSimpleLambdasInOneLine()).isTrue();
+        assertThat(keep.getSimpleBlocksInOneLine()).isTrue();
+    }
+
+    @Test
+    void tiedEmptyBodiesKeepDefaults() {
+        var keep = detectKeepWhenFormatting(
+          """
+            class T {
+                void a() {}
+                void b() {
+                }
+            }
+            """
+        );
+        assertThat(keep.getSimpleMethodsInOneLine()).isFalse();
+    }
+
+    @Test
+    void emptyBodiesWithCommentsAndNoEvidenceKeepDefaults() {
+        var keep = detectKeepWhenFormatting(
+          """
+            class T {
+                void a() { /* nothing */ }
+                void b() {
+                    // nothing
+                }
+                int c() { return 1; }
+            }
+            """
+        );
+        assertThat(keep.getSimpleMethodsInOneLine()).isFalse();
+        assertThat(keep.getSimpleClassesInOneLine()).isFalse();
+        assertThat(keep.getSimpleLambdasInOneLine()).isFalse();
+        assertThat(keep.getSimpleBlocksInOneLine()).isFalse();
+    }
+
+    @Test
+    void anonymousClassAndEnumConstantBodiesVoteAsBlocks() {
+        var keep = detectKeepWhenFormatting(
+          """
+            class T {
+                Object a = new Object() {};
+                Object b = new Object() {};
+                enum E {
+                    A {},
+                    B {}
+                }
+                static class C {
+                }
+            }
+            """
+        );
+        assertThat(keep.getSimpleBlocksInOneLine()).isTrue();
+        assertThat(keep.getSimpleClassesInOneLine()).isFalse();
+    }
+
+    @Test
+    void recordInterfaceAndEnumDeclarationsVoteAsClasses() {
+        var keep = detectKeepWhenFormatting(
+          """
+            class T {
+                record R(int x) {}
+                interface I {}
+                enum E {}
+                void m() {
+                }
+            }
+            """
+        );
+        assertThat(keep.getSimpleClassesInOneLine()).isTrue();
+        assertThat(keep.getSimpleMethodsInOneLine()).isFalse();
+    }
+
+    @Test
+    void detectEmptyClassesLambdasAndBlocksOnSeparateLines() {
+        var keep = detectKeepWhenFormatting(
+          """
+            class T {
+                static class A {
+                }
+                static class B {
+                }
+                static class C {}
+                Runnable r = () -> {
+                };
+                Runnable s = () -> {
+                };
+                Runnable t = () -> {};
+                void m(boolean x) {
+                    if (x) {
+                    }
+                    try {
+                    } finally {
+                    }
+                    while (x) {}
+                }
+            }
+            """
+        );
+        assertThat(keep.getSimpleClassesInOneLine()).isFalse();
+        assertThat(keep.getSimpleLambdasInOneLine()).isFalse();
+        assertThat(keep.getSimpleBlocksInOneLine()).isFalse();
     }
 
     @Nested
@@ -1781,6 +2625,81 @@ class AutodetectTest implements RewriteTest {
                 var first = mapper.readValue(mapper.writeValueAsBytes(detector(sources.subList(0, 3))), Autodetect.Detector.class);
                 var second = mapper.readValue(mapper.writeValueAsBytes(detector(sources.subList(3, 5))), Autodetect.Detector.class);
                 assertSameStyles(first.merge(second), all);
+            }
+        }
+
+        @Test
+        void starImportThresholdsDoNotDependOnMergeOrderOrSerialization() throws Exception {
+            // Above the 5 and 3 floors and IntelliJ's defaults, so only the merged minimum gives 6 and 4
+            var starImports = jp().parse(
+              // folds 8 classes and 5 static members
+              """
+                import java.util.*;
+
+                import static java.util.Collections.*;
+
+                class X {
+                    List<Integer> l = emptyList();
+                    Set<Integer> s = emptySet();
+                    Map<Integer, Integer> m = emptyMap();
+                    Collection<Integer> c = unmodifiableList(l);
+                    LinkedHashMap<Integer, Integer> lhm;
+                    HashSet<Integer> hs;
+                    ArrayList<Integer> al;
+                    HashMap<Integer, Integer> hm = new HashMap<>(singletonMap(1, 1));
+                }
+                """,
+              // folds 8 classes and 5 static members
+              """
+                import java.util.*;
+
+                import static java.util.Collections.*;
+
+                class Y {
+                    List<Integer> l = emptyList();
+                    Set<Integer> s = emptySet();
+                    Map<Integer, Integer> m = emptyMap();
+                    Collection<Integer> c = unmodifiableList(l);
+                    LinkedHashMap<Integer, Integer> lhm;
+                    HashSet<Integer> hs;
+                    ArrayList<Integer> al;
+                    HashMap<Integer, Integer> hm = new HashMap<>(singletonMap(1, 1));
+                }
+                """,
+              // folds 6 classes and 4 static members
+              """
+                import java.util.*;
+
+                import static java.util.Collections.*;
+
+                class Z {
+                    List<Integer> l = emptyList();
+                    Set<Integer> s = emptySet();
+                    Map<Integer, Integer> m = emptyMap();
+                    Collection<Integer> c = unmodifiableList(l);
+                    LinkedHashMap<Integer, Integer> lhm;
+                    HashSet<Integer> hs;
+                }
+                """
+            ).toList();
+            for (ObjectMapper mapper : List.of(new ObjectMapper().findAndRegisterModules(), ObjectMappers.propertyBasedMapper(null))) {
+                var x = mapper.writeValueAsBytes(detector(starImports.subList(0, 1)));
+                var y = mapper.writeValueAsBytes(detector(starImports.subList(1, 2)));
+                var z = mapper.writeValueAsBytes(detector(starImports.subList(2, 3)));
+
+                var zFirst = mapper.readValue(z, Autodetect.Detector.class)
+                  .merge(mapper.readValue(x, Autodetect.Detector.class))
+                  .merge(mapper.readValue(y, Autodetect.Detector.class));
+                var zLast = mapper.readValue(x, Autodetect.Detector.class)
+                  .merge(mapper.readValue(y, Autodetect.Detector.class))
+                  .merge(mapper.readValue(z, Autodetect.Detector.class));
+
+                for (var merged : List.of(zFirst, zLast)) {
+                    var importLayout = merged.build().getStyle(ImportLayoutStyle.class);
+                    assertThat(importLayout.getClassCountToUseStarImport()).isEqualTo(6);
+                    assertThat(importLayout.getNameCountToUseStarImport()).isEqualTo(4);
+                    assertSameStyles(merged, detector(starImports));
+                }
             }
         }
 

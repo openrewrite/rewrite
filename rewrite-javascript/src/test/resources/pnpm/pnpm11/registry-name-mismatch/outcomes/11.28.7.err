@@ -1,0 +1,6 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 14ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[ERR_PNPM_REGISTRY_NAME_MISMATCH] The registry returned metadata for "b" when "a" was requested
+
+This error happened while installing a direct dependency of /project

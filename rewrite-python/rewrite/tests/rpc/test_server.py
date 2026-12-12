@@ -1,3 +1,6 @@
+import pytest
+
+
 def test_require_tree_rejects_dict_fallback():
     """A top-level SourceFile must be a Tree. The receiver returns a generic
     ``{'kind': value_type, ...}`` dict for value_types it has no codec for —
@@ -812,3 +815,122 @@ def test_source_path_is_not_relativized_against_an_inferred_project_root(tmp_pat
     # then
     assert server.local_objects[ids[0]].source_path == Path(source_path)
     assert observed["ty_root"] == str(tmp_path)
+
+
+def test_generate_names_a_python_file_by_its_java_type(monkeypatch):
+    """The host builds each generated file from the type the response names, so a Python source
+    file has to be named as the Java `Py$CompilationUnit` it is registered as. Named by its
+    Python class, the host read it as some other object and failed with `Expected
+    END_OF_OBJECT`, so no file a Python scanning recipe generated ever reached the run."""
+    import ast
+    from pathlib import Path
+
+    import rewrite.rpc.server as server
+    from rewrite import CategoryDescriptor, ScanningRecipe
+    from rewrite.marketplace import RecipeMarketplace
+    from rewrite.python._parser_visitor import ParserVisitor
+
+    class _WritesAModule(ScanningRecipe):
+        @property
+        def name(self): return "org.example.WritesAModule"
+        @property
+        def display_name(self): return "Writes a module"
+        @property
+        def description(self): return "Generates one Python source file."
+
+        def initial_value(self, ctx): return None
+
+        def scanner(self, acc):
+            from rewrite.visitor import TreeVisitor
+            return TreeVisitor.noop()
+
+        def generate(self, acc, ctx):
+            source = "x = 1\n"
+            cu = ParserVisitor(source, None, None).visit_Module(ast.parse(source))
+            return [cu.replace(_source_path=Path("pkg/generated.py"))]
+
+    marketplace = RecipeMarketplace()
+    marketplace.install(_WritesAModule, [CategoryDescriptor(display_name="Test")])
+    monkeypatch.setattr(server, "_marketplace", marketplace)
+
+    prepared = server.handle_prepare_recipe({"id": "org.example.WritesAModule"})
+    response = server.handle_generate({"id": prepared["id"]})
+
+    assert response["sourceFileTypes"] == ["org.openrewrite.python.tree.Py$CompilationUnit"]
+
+
+def _recipe_class(recipe_name):
+    from rewrite import Recipe
+
+    class _R(Recipe):
+        @property
+        def name(self): return recipe_name
+        @property
+        def display_name(self): return recipe_name
+        @property
+        def description(self): return "r"
+    return _R
+
+
+def test_a_failed_built_in_activation_leaves_no_marketplace_behind(monkeypatch):
+    import rewrite
+    import rewrite.discovery as discovery
+    import rewrite.rpc.server as server
+    from rewrite import CategoryDescriptor
+    from rewrite.discovery import RecipeAttribution
+
+    # given
+    def activate(marketplace):
+        marketplace.install(_recipe_class("org.openrewrite.python.Partial"), [CategoryDescriptor(display_name="Python")])
+        raise RuntimeError("built-in recipe failed to load")
+
+    monkeypatch.setattr(server, "_marketplace", None)
+    monkeypatch.setattr(server, "_attribution", RecipeAttribution())
+    monkeypatch.setattr(server, "_child_bundle", None)
+    monkeypatch.setattr(server, "_recipe_install_dir", None)
+    monkeypatch.setattr(discovery, "entry_points", lambda group: [])
+    monkeypatch.setattr(rewrite, "activate", activate)
+
+    # when
+    with pytest.raises(RuntimeError, match="built-in recipe failed to load"):
+        server._get_marketplace()
+
+    # then
+    assert server._marketplace is None
+
+
+def test_install_of_a_package_whose_entry_point_fails_partway_registers_nothing(monkeypatch):
+    import importlib.metadata
+
+    import rewrite.rpc.server as server
+    from rewrite import CategoryDescriptor
+    from rewrite.discovery import RecipeAttribution
+    from rewrite.marketplace import RecipeMarketplace
+
+    # given
+    def activate(marketplace):
+        marketplace.install(_recipe_class("org.example.Partial"), [CategoryDescriptor(display_name="Test")])
+        raise RuntimeError("second recipe failed to load")
+
+    class _EP:
+        name = "partial-recipes"
+        value = "partial_recipes:activate"
+        dist = type("Dist", (), {"name": "partial-recipes"})()
+
+        def load(self):
+            return activate
+
+    marketplace = RecipeMarketplace()
+    attribution = RecipeAttribution()
+    monkeypatch.setattr(server, "_marketplace", marketplace)
+    monkeypatch.setattr(server, "_attribution", attribution)
+    monkeypatch.setattr(server, "_recipe_install_dir", None)
+    monkeypatch.setattr(importlib.metadata, "entry_points", lambda group: [_EP()])
+
+    # when
+    with pytest.raises(RuntimeError, match="second recipe failed to load"):
+        server.handle_install_recipes({"recipes": {"packageName": "partial-recipes"}})
+
+    # then
+    assert marketplace.all_recipes() == []
+    assert attribution.recipes_for("partial-recipes") == set()

@@ -35,8 +35,8 @@ import threading
 
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Any, Iterator, Optional, List, Callable, Set
-from uuid import uuid4
+from typing import Dict, Any, Iterator, Optional, List, Callable, Sequence, Set
+from uuid import UUID, uuid4
 
 try:
     import resource
@@ -797,7 +797,9 @@ def _walk_python_files(project_path: str, exclusions: List[str]) -> Iterator[str
 
 
 def handle_parse_project(params: dict) -> List[dict]:
-    """Handle a ParseProject RPC request."""
+    """Handle a ParseProject RPC request: list the project's files, each parsed only when it is
+    first fetched, so a caller gets its first tree without waiting on the rest and a peer that
+    evicts each tree it receives holds about one at a time."""
     project_path = params.get('projectPath', '.')
     exclusions = DEFAULT_PARSE_EXCLUSIONS + [
         excl for excl in (params.get('exclusions') or []) if excl not in DEFAULT_PARSE_EXCLUSIONS
@@ -818,8 +820,6 @@ def handle_parse_project(params: dict) -> List[dict]:
     project_language_level = detect_from_project(project_path)
     ty_version = ty_python_version(language_level, project_language_level)
 
-    results = []
-
     ty_client = None
     try:
         from rewrite.python.ty_client import TyTypesClient
@@ -831,30 +831,99 @@ def handle_parse_project(params: dict) -> List[dict]:
     except (ImportError, RuntimeError):
         pass
 
+    project = _ProjectParse(relative_to, ty_client, language_level, project_language_level, check_print)
+    results = []
     try:
         for path in _walk_python_files(project_path, exclusions):
             try:
                 oversize = os.path.getsize(path) > MAX_PARSEABLE_SIZE_BYTES
             except OSError:
-                oversize = False  # let the normal path surface the read error
+                oversize = False  # let the parse surface the read error
             if oversize:
                 results.append(_create_quark(path, relative_to))
                 continue
-            try:
-                result = parse_python_file(path, relative_to, ty_client,
-                                           language_level=language_level,
-                                           project_language_level=project_language_level,
-                                           check_print=check_print)
-                results.append(result)
-            except Exception as e:
-                logger.exception(f"Error parsing {path}: {e}")
-                # Every file the walk finds is accounted for in the response.
-                results.append(_create_parse_error(str(_source_path(path, relative_to)), str(e)))
-    finally:
-        if ty_client is not None:
-            ty_client.shutdown()
-
+            obj_id = str(uuid4())
+            local_objects[obj_id] = _PendingParse(project, path)
+            project.pending += 1
+            results.append({
+                'id': obj_id,
+                # The parse may yet fail, but the receiver decodes the tree by the type it carries.
+                'sourceFileType': 'org.openrewrite.python.tree.Py$CompilationUnit',
+                'sourcePath': str(_source_path(path, relative_to)),
+            })
+    except BaseException:
+        # The caller never learns these ids, so nothing would fetch them and end the ty session.
+        for result in results:
+            local_objects.pop(result['id'], None)
+        project.close()
+        raise
+    project.close_if_done()
     return results
+
+
+class _ProjectParse:
+    """The settings and ty session that one ParseProject's files are parsed with."""
+
+    def __init__(self, relative_to, ty_client, language_level, project_language_level, check_print):
+        self.relative_to = relative_to
+        self.ty_client = ty_client
+        self.language_level = language_level
+        self.project_language_level = project_language_level
+        self.check_print = check_print
+        self.pending = 0
+        if ty_client is not None:
+            _open_project_parses.add(self)
+
+    def parse(self, path: str, obj_id: str):
+        try:
+            result = parse_python_file(path, self.relative_to, self.ty_client,
+                                       language_level=self.language_level,
+                                       project_language_level=self.project_language_level,
+                                       check_print=self.check_print)
+        except Exception as e:
+            logger.exception(f"Error parsing {path}: {e}")
+            result = _create_parse_error(str(_source_path(path, self.relative_to)), str(e))
+        finally:
+            self.pending -= 1
+            self.close_if_done()
+        return local_objects.pop(result['id']).replace(id=UUID(obj_id))
+
+    def close_if_done(self) -> None:
+        if self.pending == 0:
+            self.close()
+
+    def forget(self) -> None:
+        """Account for a listed file that was evicted before anything fetched it."""
+        self.pending -= 1
+        self.close_if_done()
+
+    def close(self) -> None:
+        _open_project_parses.discard(self)
+        if self.ty_client is not None:
+            self.ty_client.shutdown()
+            self.ty_client = None
+
+
+class _PendingParse:
+    """A file ParseProject listed, parsed when its tree is first fetched."""
+
+    __slots__ = ('project', 'path')
+
+    def __init__(self, project: _ProjectParse, path: str):
+        self.project = project
+        self.path = path
+
+
+# Reset closes the ty sessions of callers that stopped taking files.
+_open_project_parses: Set[_ProjectParse] = set()
+
+
+def resolve_local_object(obj_id: str) -> Any:
+    """The object this side holds under ``obj_id``, parsing it first when ParseProject listed it."""
+    obj = local_objects.get(obj_id)
+    if isinstance(obj, _PendingParse):
+        obj = local_objects[obj_id] = obj.project.parse(obj.path, obj_id)
+    return obj
 
 
 def _richness(cls) -> int:
@@ -927,10 +996,8 @@ def _enumerate_artifact(artifact: str, root: str, client, by_fqn: Dict[str, Any]
     plus a synthetic per-module class carrying its module-level functions and
     constants (see ``PythonTypeMapping.module_type``).
 
-    ty has no module enumeration, so walk the package's own .py/.pyi, run the
-    per-file type extraction, and keep the classLiteral descriptors whose module
-    is the package's own — mapping each via the classLiteral branch of
-    PythonTypeMapping, which builds a full class (supertypes, methods, members).
+    Per-file attribution includes referenced classes in its registry. Filter
+    by defining module so the listed definitions reflect the selected sources.
 
     ``processed_ids`` holds ty's session-stable type ids already enumerated. ty
     deduplicates descriptors across a session and back-fills them into later
@@ -1039,6 +1106,20 @@ def _write_stdlib_ty_config(stdlib: Path, python_version: Optional[str]) -> str:
     return ty_config_dir
 
 
+def _write_site_packages_ty_config(site_packages: str, search_paths: Sequence[str] = ()) -> str:
+    """Throwaway ty.toml dir making ``site_packages`` ty's first-party root. Rooted at the dir
+    itself, ty takes a ``pyproject.toml`` or ``ty.toml`` above it (``proj/.venv/lib/...``) as
+    the project and types none of the distribution's classes. ``search_paths`` become ty's
+    ``extra-paths``, which it searches ahead of the first-party root."""
+    ty_config_dir = tempfile.mkdtemp(prefix='ty-site-packages-')
+    # TOML forbids the surrogate-pair escapes ensure_ascii writes for characters outside the BMP.
+    with open(os.path.join(ty_config_dir, 'ty.toml'), 'w', encoding='utf-8') as f:
+        f.write('[environment]\nroot = [%s]\n' % json.dumps(site_packages, ensure_ascii=False))
+        if search_paths:
+            f.write('extra-paths = %s\n' % json.dumps(list(search_paths), ensure_ascii=False))
+    return ty_config_dir
+
+
 def _dist_info_dir(site_packages: Path, name: str, version: str) -> Path:
     """The coordinate's dist-info dir: the exact ``<name>-<version>.dist-info``, else
     any whose dist name part normalizes to the requested name."""
@@ -1053,11 +1134,23 @@ def _dist_info_dir(site_packages: Path, name: str, version: str) -> Path:
     raise ValueError(f"{name}=={version} is not installed in the dependency environment")
 
 
+def _strip_data_scheme(record_path: str) -> str:
+    """Some installers leave RECORD entries as ``<dist>.data/purelib/<path>`` (or ``platlib``)
+    while installing the files at ``<path>`` in site-packages (libclang, tritonclient)."""
+    head, sep, rest = record_path.partition('/')
+    if sep and head.endswith('.data'):
+        scheme, sep, tail = rest.partition('/')
+        if sep and scheme in ('purelib', 'platlib'):
+            return tail
+    return record_path
+
+
 def _resolve_dist_artifacts(name: str, version: str, site_packages: Path) -> List[str]:
-    """The dist's own .py/.pyi files from its RECORD (entries outside site-packages
-    dropped); a RECORD-less dist falls back to its import package dir(s)."""
+    """The dist's own .py/.pyi files from its RECORD. A RECORD-less dist falls back to its
+    import package dir(s). An entry is kept when its path lies under site-packages, whatever a
+    symlink there points to, since a Bazel sandbox links every file in from outside."""
     dist_info = _dist_info_dir(site_packages, name, version)
-    sp = site_packages.resolve()
+    sp = Path(os.path.normpath(site_packages))
     record = dist_info / 'RECORD'
     if record.is_file():
         try:
@@ -1066,12 +1159,15 @@ def _resolve_dist_artifacts(name: str, version: str, site_packages: Path) -> Lis
                 for row in csv.reader(fh):
                     if not row or not row[0].endswith(('.py', '.pyi')):
                         continue
-                    p = (site_packages / row[0]).resolve()
-                    if p.is_file() and p.is_relative_to(sp):
-                        own.append(p)
+                    for candidate in (_strip_data_scheme(row[0]), row[0]):
+                        p = Path(os.path.normpath(sp / candidate))
+                        if p.is_file() and p.is_relative_to(sp):
+                            own.append(p)
+                            break
                 # Stubs ahead of runtime siblings, matching _artifact_files ordering.
                 own.sort(key=lambda f: (str(f.with_suffix('')), f.suffix != '.pyi'))
-                return [str(f) for f in own]
+                if own:
+                    return [str(f) for f in own]
         except OSError:
             pass
     try:
@@ -1088,13 +1184,60 @@ def _resolve_dist_artifacts(name: str, version: str, site_packages: Path) -> Lis
     return own
 
 
+def _enumerate_library_api(artifacts: List[str], root: str, client) -> Dict[str, Any]:
+    from rewrite.java import JavaType
+    from rewrite.python.type_mapping import PythonTypeMapping
+
+    # Keep RECORD files as individual roots so a shared namespace stays scoped to the wheel.
+    files = []
+    for artifact in artifacts:
+        path = Path(artifact)
+        files.extend(_artifact_files(path) if path.is_dir() else [artifact])
+    roots = []
+    sources = {}
+    for fp in files:
+        if not os.path.isfile(fp) or (fp.endswith('.py') and os.path.isfile(fp + 'i')):
+            continue
+        module = _module_name(fp, root)
+        if 'tests' in module.split('.'):
+            continue
+        roots.append(fp)
+        package, sep, rest = module.partition('.')
+        sources[package.removesuffix('-stubs') + sep + rest] = Path(fp)
+    if not roots:
+        return {}
+
+    api = client.get_library_api(roots)
+    if api is None:
+        raise RuntimeError("ty-types did not return the dependency's library API")
+    mapping = PythonTypeMapping.from_type_registry(api['types'])
+    by_fqn: Dict[str, Any] = {}
+    for tid, descriptor in mapping._type_registry.items():
+        if descriptor.get('kind') != 'classLiteral':
+            continue
+        java_type = mapping._resolve_type(tid)
+        if not isinstance(java_type, JavaType.Class):
+            continue
+        fqn = java_type.fully_qualified_name
+        existing = by_fqn.get(fqn)
+        if fqn and (existing is None or _richness(java_type) > _richness(existing)):
+            by_fqn[fqn] = java_type
+
+    for module_type in mapping.library_module_types(api['modules'], sources):
+        by_fqn.setdefault(module_type.fully_qualified_name, module_type)
+    return by_fqn
+
+
 def _build_exported_types_data(own_artifacts: List[str], root: str, virtual_env: Optional[str],
                                stdlib: Optional[Path],
-                               python_version: Optional[str] = None) -> List[dict]:
+                               python_version: Optional[str] = None,
+                               search_paths: Sequence[str] = ()) -> List[dict]:
     """Enumerate the public types ``own_artifacts`` define into the full ref-deduplicated
     RpcObjectData list terminated by END_OF_OBJECT (see ``handle_dependency_types``).
     ``root`` anchors module names: the typeshed stdlib dir, or the venv's site-packages
-    so dotted paths resolve fully (e.g. google.cloud.storage for a namespace package)."""
+    so dotted paths resolve fully (e.g. google.cloud.storage for a namespace package).
+    ``python_version`` picks the stdlib surface ty types against. ``search_paths`` resolve
+    imports when there is no environment."""
     import shutil
     from rewrite.python.ty_client import TyTypesClient
     from rewrite.rpc.send_queue import RpcSendQueue, RpcObjectState
@@ -1103,23 +1246,30 @@ def _build_exported_types_data(own_artifacts: List[str], root: str, virtual_env:
     ty_config_dir = None
     if stdlib is not None:
         ty_config_dir = _write_stdlib_ty_config(stdlib, python_version)
-        ty_project_root = ty_config_dir
-    else:
-        ty_project_root = root
+    elif virtual_env is None:
+        # With no environment, root is a search path only as ty's first-party root.
+        ty_config_dir = _write_site_packages_ty_config(root, search_paths)
+    ty_project_root = ty_config_dir or root
 
     by_fqn: Dict[str, Any] = {}
     if root and os.path.isdir(root):
         client = None
         try:
             try:
-                client = TyTypesClient(virtual_env=virtual_env)
+                # The stdlib ty.toml already pins the version, and a project config outranks the
+                # client's user-level one, so passing it there only adds a retry that cannot help.
+                client = TyTypesClient(virtual_env=virtual_env,
+                                       python_version=python_version if stdlib is None else None)
                 client.initialize(ty_project_root)
             except (ImportError, RuntimeError):
                 client = None
             if client is not None and client.is_available:
-                processed_ids: Set[int] = set()  # ty type ids are per-session
-                for artifact in own_artifacts:
-                    _enumerate_artifact(artifact, root, client, by_fqn, processed_ids)
+                if stdlib is None:
+                    by_fqn = _enumerate_library_api(own_artifacts, root, client)
+                else:
+                    processed_ids: Set[int] = set()
+                    for artifact in own_artifacts:
+                        _enumerate_artifact(artifact, root, client, by_fqn, processed_ids)
         finally:
             if client is not None:
                 client.shutdown()
@@ -1143,19 +1293,28 @@ def handle_dependency_types(params: dict) -> List[dict]:
     """Handle a DependencyTypes request: enumerate the public types of one dependency, named by
     its pip coordinate (a null version names a standard-library module), streamed back terminated
     by END_OF_OBJECT. Built once, returned in ``_DEPENDENCY_TYPES_BATCH_SIZE`` slices across the
-    client's repeated pulls. An optional ``pythonVersion`` ("3.12") picks the stdlib stub surface.
-    An optional ``path`` is a site-packages-shaped directory holding the distribution, used in
-    place of the last parse's dependency environment.
+    client's repeated pulls. An optional ``pythonVersion`` ("3.12") picks the stdlib stub surface
+    for a stdlib module or a ``path`` request. An optional ``path`` is a site-packages-shaped
+    directory holding the distribution. Its optional ``searchPaths`` are the directories its
+    imports resolve in, such as the site-packages of its own dependencies. Without ``path``, the
+    last parse's dependency environment supplies the distribution, its imports and, through its
+    interpreter, the version.
     """
     name = params.get('name')
     version = params.get('version')
     path = params.get('path')
+    search_paths = tuple(str(Path(p).resolve()) for p in params.get('searchPaths') or ())
+    if search_paths and not path:
+        raise ValueError("DependencyTypes takes searchPaths only together with a path")
+    if path:
+        # A symlinked root yields no types, as _typeshed_stdlib_dir notes for its own root.
+        path = str(Path(path).resolve())
     # Stdlib stubs are version-conditioned; a malformed value falls back to the interpreter minor.
     python_version = requested_python_version(params.get('pythonVersion'))
     if not name:
         raise ValueError("DependencyTypes requires a dependency name")
 
-    key = (name, version, python_version, path)
+    key = (name, version, python_version, path, search_paths)
     data = _dependency_types_pending.get(key)
     if data is None:
         if version is None:
@@ -1169,11 +1328,14 @@ def handle_dependency_types(params: dict) -> List[dict]:
                                               python_version=python_version)
         elif path:
             own_artifacts = _resolve_dist_artifacts(name, version, Path(path))
-            data = _build_exported_types_data(own_artifacts, path, None, None)
+            data = _build_exported_types_data(own_artifacts, path, None, None,
+                                              python_version=python_version,
+                                              search_paths=search_paths)
         else:
             dependency_path = _last_dependency_path or os.environ.get('VIRTUAL_ENV')
             if not dependency_path:
                 raise ValueError("no dependency environment: parse with dependencyPath or set VIRTUAL_ENV")
+            dependency_path = str(Path(dependency_path).resolve())
             site_packages = _site_packages(dependency_path)
             if site_packages is None:
                 raise ValueError(f"no site-packages under {dependency_path}")
@@ -1202,7 +1364,7 @@ def handle_get_object(params: dict) -> List[dict]:
     source_file_type = params.get('sourceFileType')
     if obj_id is None:
         return [{'state': 'DELETE'}, {'state': 'END_OF_OBJECT'}]
-    obj = local_objects.get(obj_id)
+    obj = resolve_local_object(obj_id)
     logger.debug(f"handle_get_object: id={obj_id}, type={type(obj).__name__ if obj else 'None'}")
 
     if obj is None:
@@ -1328,6 +1490,8 @@ def handle_print(params: dict) -> str:
 def handle_reset(params: dict) -> bool:
     """Handle a Reset RPC request - clears all cached state."""
     global local_objects, remote_objects, remote_refs
+    for project in list(_open_project_parses):
+        project.close()
     local_objects.clear()
     remote_objects.clear()
     remote_refs.clear()
@@ -1370,7 +1534,8 @@ def handle_evict(params: dict) -> bool:
     obj_id = params.get('id')
     if obj_id is None:
         return True
-    local_objects.pop(obj_id, None)
+    if isinstance(evicted := local_objects.pop(obj_id, None), _PendingParse):
+        evicted.project.forget()
     remote_objects.pop(obj_id, None)
     checkpoint = _ref_checkpoints.pop(obj_id, None)
     if checkpoint is not None:
@@ -1405,11 +1570,11 @@ def _get_marketplace():
     global _marketplace
     if _marketplace is None:
         from rewrite.marketplace import RecipeMarketplace
-        _marketplace = RecipeMarketplace()
+        marketplace = RecipeMarketplace()
 
         if _child_bundle:
             from rewrite.discovery import discover_root_recipes
-            discover_root_recipes(_child_bundle, marketplace=_marketplace, attribution=_attribution,
+            discover_root_recipes(_child_bundle, marketplace=marketplace, attribution=_attribution,
                                   attribution_name=_attribution_name)
         elif not _facade_mode():
             # A facade's is scoped the same way, to the bundles activate_bundle_in_process
@@ -1417,11 +1582,13 @@ def _get_marketplace():
             from rewrite.discovery import discover_recipes, recipe_name_set
             from rewrite import activate
 
-            discover_recipes(marketplace=_marketplace, attribution=_attribution)
+            discover_recipes(marketplace=marketplace, attribution=_attribution)
 
-            before = recipe_name_set(_marketplace)
-            activate(_marketplace)
-            _attribution.record("openrewrite", recipe_name_set(_marketplace) - before)
+            before = recipe_name_set(marketplace)
+            activate(marketplace)
+            _attribution.record("openrewrite", recipe_name_set(marketplace) - before)
+
+        _marketplace = marketplace
 
     return _marketplace
 
@@ -1644,8 +1811,14 @@ def _import_and_activate_package(package_name: str, marketplace, local_path: Opt
     If entry points aren't found (e.g., package not pip-installed) and a
     local_path is provided, the source directory is added to sys.path
     as a fallback so the module can be imported directly.
+
+    Activation goes into a marketplace of its own, merged into ``marketplace`` only once every
+    entry point has succeeded, so a failed install leaves none of its recipes behind.
     """
     from importlib.metadata import entry_points
+    from rewrite.marketplace import RecipeMarketplace
+
+    staged = RecipeMarketplace()
 
     # Normalize package name for comparison
     def normalize(name: str) -> str:
@@ -1658,32 +1831,32 @@ def _import_and_activate_package(package_name: str, marketplace, local_path: Opt
     activated = False
 
     for ep in eps:
-        try:
-            # Try to match this entry point to our package using the dist attribute
-            dist_name = None
-            if hasattr(ep, 'dist') and ep.dist is not None:
-                dist_name = ep.dist.name if hasattr(ep.dist, 'name') else str(ep.dist)
+        # Try to match this entry point to our package using the dist attribute
+        dist_name = None
+        if hasattr(ep, 'dist') and ep.dist is not None:
+            dist_name = ep.dist.name if hasattr(ep.dist, 'name') else str(ep.dist)
 
-            # Check if this entry point belongs to our package
-            matches_package = False
-            if dist_name and normalize(dist_name) == normalized_name:
+        # Check if this entry point belongs to our package
+        matches_package = False
+        if dist_name and normalize(dist_name) == normalized_name:
+            matches_package = True
+        elif ep.name and normalize(ep.name) == normalized_name:
+            matches_package = True
+        elif ':' in ep.value:
+            # Check module name in value (e.g., "sample_recipe:activate")
+            module_name = ep.value.split(':')[0]
+            if normalize(module_name) == normalized_name:
                 matches_package = True
-            elif ep.name and normalize(ep.name) == normalized_name:
-                matches_package = True
-            elif ':' in ep.value:
-                # Check module name in value (e.g., "sample_recipe:activate")
-                module_name = ep.value.split(':')[0]
-                if normalize(module_name) == normalized_name:
-                    matches_package = True
 
-            if matches_package:
-                logger.info(f"Loading entry point: {ep.name} -> {ep.value} (dist: {dist_name})")
+        if matches_package:
+            logger.info(f"Loading entry point: {ep.name} -> {ep.value} (dist: {dist_name})")
+            try:
                 activate_fn = ep.load()
-                activate_fn(marketplace)
-                activated = True
-                logger.info(f"Successfully activated {ep.name}")
-        except Exception as e:
-            logger.warning(f"Failed to process entry point {ep.name}: {e}")
+                activate_fn(staged)
+            except Exception as e:
+                raise RuntimeError(f"Failed to activate recipes from entry point {ep.name}: {e}") from e
+            activated = True
+            logger.info(f"Successfully activated {ep.name}")
 
     if not activated:
         # Fallback: try direct module import (for packages without entry points)
@@ -1702,11 +1875,13 @@ def _import_and_activate_package(package_name: str, marketplace, local_path: Opt
             module = sys.modules.get(module_name)
             if module and hasattr(module, 'activate'):
                 logger.info(f"Calling activate() on {module_name}")
-                module.activate(marketplace)
+                module.activate(staged)
             else:
                 logger.warning(f"Package {package_name} does not have an activate() function")
         except ImportError as e:
             logger.warning(f"Could not import {module_name}: {e}")
+
+    marketplace.merge(staged)
 
 
 def handle_get_marketplace(params: dict) -> List[dict]:
@@ -2610,6 +2785,7 @@ def handle_generate(params: dict) -> dict:
 
     # Only scanning recipes can generate files
     from rewrite.recipe import ScanningRecipe
+    from rewrite.rpc.receive_queue import get_java_type_name
     if isinstance(recipe, ScanningRecipe):
         # Use the persisted accumulator from the scan phase, or create new one if not available
         if recipe_id in _recipe_accumulators:
@@ -2626,7 +2802,10 @@ def handle_generate(params: dict) -> dict:
             sf_id = str(sf.id)
             local_objects[sf_id] = sf
             ids.append(sf_id)
-            source_file_types.append(sf.__class__.__module__ + '.' + sf.__class__.__name__)
+            # The host builds each file from this name, so it is the Java type the file is
+            # registered as, `org.openrewrite.python.tree.Py$CompilationUnit` for Python source.
+            source_file_types.append(get_java_type_name(type(sf))
+                                     or sf.__class__.__module__ + '.' + sf.__class__.__name__)
 
         return {'ids': ids, 'sourceFileTypes': source_file_types}
 
@@ -2657,9 +2836,6 @@ def _hub_acquire(obj_id: str, source_file_type: Optional[str], refresh: bool = F
     copy is authoritative, as a child's pulled edit puts it ahead of Java."""
     if obj_id is None:
         return None
-    # The facade routes Visit and BatchVisit past handle_visit, so this is the only place
-    # it sees a file early enough to checkpoint the facade<->Java tables.
-    _checkpoint_refs(obj_id)
     tree = None if refresh else _hub_tree.get(obj_id)
     if tree is None:
         tree = get_object_from_java(obj_id, source_file_type)
@@ -2674,17 +2850,20 @@ def _hub_serve_child(bundle: str, obj_id: str, source_file_type: Optional[str]) 
     whatever that child was last served, or a full object the first time."""
     from rewrite.rpc.send_queue import RpcSendQueue
 
+    refs = _hub_send_refs.setdefault(bundle, ReferenceMap())
     # Serve only from what the facade already holds. Fetching from Java here would deadlock: we are
     # inside a child's callback, the child is blocked on us, and Java is blocked on the request that
     # got us here. handle_request acquires the tree at the top level before dispatching instead.
     tree = _hub_tree.get(obj_id)
+    # Remember where this child's ref numbering stood before this file, so Evict can roll it back
+    # in lockstep with the child's own rollback (see _hub_release). Recorded for a visited tree the
+    # facade does not hold too, as the child checkpointed its own refs and only its Evict drops that.
+    # No Evict names any other id, such as a cursor's.
+    if tree is not None or obj_id in _ref_checkpoints:
+        _hub_send_checkpoint.setdefault((bundle, obj_id), refs.snapshot())
     if tree is None:
         return [{'state': 'DELETE'}, {'state': 'END_OF_OBJECT'}]
 
-    refs = _hub_send_refs.setdefault(bundle, ReferenceMap())
-    # Remember where this child's ref numbering stood before this file, so Evict can roll it back
-    # in lockstep with the child's own rollback (see _hub_release).
-    _hub_send_checkpoint.setdefault((bundle, obj_id), refs.snapshot())
     _hub_last_served[bundle] = (obj_id, refs.snapshot())
     data = RpcSendQueue(source_file_type, refs).generate(tree, _hub_served.get((bundle, obj_id)))
     _hub_served[(bundle, obj_id)] = tree
@@ -2709,16 +2888,21 @@ def _hub_abort_child(bundle: str, obj_id: Optional[str]) -> bool:
 
 
 def _hub_pull_child_edit(children, bundle: str, obj_id: str, source_file_type: Optional[str],
-                         may_delete: bool = False) -> None:
+                         may_delete: bool = False, checkpoint: bool = True) -> None:
     """Pull a child's edit back as a diff against what it was served and apply it to the facade's
-    tree, so the next bundle starts from this bundle's result."""
+    tree, so the next bundle starts from this bundle's result.
+
+    ``checkpoint=False`` pulls a file the child generated. The child checkpoints a file's refs only
+    when it is visited, so the refs that carried the generated file survive its Evict there, and
+    must here too."""
     from rewrite.rpc.receive_queue import RpcReceiveQueue
 
     served = _hub_served.get((bundle, obj_id))
     # The child's send map spans its connection, so a bundle pulled twice — a BatchVisit whose
     # owners alternate, or a later file — cites on the second pull a ref it ADDed on the first.
     refs = _hub_recv_refs.setdefault(bundle, {})
-    _hub_recv_checkpoint.setdefault((bundle, obj_id), max(refs, default=-1))
+    if checkpoint:
+        _hub_recv_checkpoint.setdefault((bundle, obj_id), max(refs, default=-1))
     remaining = [children.request(bundle, 'GetObject',
                                   {'id': obj_id, 'sourceFileType': source_file_type})]
 
@@ -2910,8 +3094,11 @@ def handle_request(method: str, params: dict) -> Any:
         if method == 'SetDataTableStore':
             facade.set_data_table_store(params)
         elif method == 'Evict':
-            facade.evict(params)
-            _hub_release(params.get('id'))
+            obj_id = params.get('id')
+            # A child holds a file only once it has been served it or generated it, so only those
+            # children have anything to evict. The facade adds the one that generated it.
+            facade.evict({bundle for bundle, served in _hub_send_checkpoint if served == obj_id}, params)
+            _hub_release(obj_id)
         elif method == 'Reset':
             facade.reset(params)
         elif facade.routes_to_children():
@@ -2928,18 +3115,28 @@ def handle_request(method: str, params: dict) -> Any:
                 # Refreshed on every request, as a Java recipe may have edited the file since the last
                 # one and Java evicts a file only after the cycle has run every recipe on it.
                 if method in ('Visit', 'BatchVisit'):
-                    _hub_acquire(params.get('treeId'), params.get('sourceFileType'), refresh=True)
+                    tree_id = params.get('treeId')
+                    if tree_id is not None:
+                        # The facade routes these past handle_visit, which checkpoints a plain server's refs.
+                        _checkpoint_refs(tree_id)
+                    _hub_acquire(tree_id, params.get('sourceFileType'), refresh=True)
                 return facade_handler(params)
             if method in ('Print', 'GetObject'):
                 obj_id = params.get('treeId') or params.get('id')
                 source_file_type = params.get('sourceFileType')
+                if method == 'GetObject' and obj_id is not None and obj_id not in _hub_tree \
+                        and obj_id not in _hub_deleted:
+                    facade.pull_generated(obj_id, source_file_type)
                 # Java fetches non-tree objects by id as well (the execution context, cursors).
                 # `GetObject.sourceFileType` is nullable and only set for trees, so it is what tells
                 # the two apart. Acquiring a non-tree would hand its property messages to a receiver
                 # that has no codec for them, desynchronizing the queue for every later object.
                 # Acquiring a deleted file would hand Java back its own copy and undo the deletion.
+                # A tree Java fetches that this side holds and the hub does not is one this side
+                # produced, such as a parse result. Java has no copy of it to hand over first.
                 if (obj_id is not None and source_file_type and obj_id not in _hub_tree
-                        and obj_id not in _hub_deleted):
+                        and obj_id not in _hub_deleted
+                        and not (method == 'GetObject' and obj_id in local_objects)):
                     _hub_acquire(obj_id, source_file_type)
 
     handlers = {

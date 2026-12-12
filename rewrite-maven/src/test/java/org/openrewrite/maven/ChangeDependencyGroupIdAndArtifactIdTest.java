@@ -1509,6 +1509,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                     <properties>
                         <dep.version>3.1.1</dep.version>
                     </properties>
+                    <packaging>pom</packaging>
                     <modules>
                         <module>child</module>
                     </modules>
@@ -1531,6 +1532,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                     <properties>
                         <dep.version>1.0.12</dep.version>
                     </properties>
+                    <packaging>pom</packaging>
                     <modules>
                         <module>child</module>
                     </modules>
@@ -2153,6 +2155,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   <groupId>com.mycompany.app</groupId>
                   <artifactId>parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -2171,6 +2174,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                         <groupId>com.mycompany.app</groupId>
                         <artifactId>child</artifactId>
                         <version>1</version>
+                        <packaging>pom</packaging>
                         <modules>
                             <module>subchild</module>
                         </modules>
@@ -2243,6 +2247,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   <groupId>com.mycompany.app</groupId>
                   <artifactId>parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <modules>
                       <module>child</module>
                   </modules>
@@ -2357,6 +2362,8 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
 
     @Test
     void changeGroupIdOnWildcardArtifacts() {
+        // org.apache.commons:commons-io:1.3.2 relocates to commons-io:commons-io. The tag still declares the old
+        // coordinates, so the recipe changes them.
         rewriteRun(
           spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
             "org.apache.commons",
@@ -2393,6 +2400,63 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                           <groupId>commons-io</groupId>
                           <artifactId>commons-io</artifactId>
                           <version>2.11.0</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void changeManagedRelocatedDependency() {
+        // mysql:mysql-connector-java relocates to com.mysql:mysql-connector-j, which Spring Boot also manages
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+            "mysql",
+            "mysql-connector-java",
+            "com.mysql",
+            "mysql-connector-j",
+            "8.0.x",
+            null
+          )),
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter-parent</artifactId>
+                      <version>2.7.7</version>
+                  </parent>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencies>
+                      <dependency>
+                          <groupId>mysql</groupId>
+                          <artifactId>mysql-connector-java</artifactId>
+                          <scope>runtime</scope>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter-parent</artifactId>
+                      <version>2.7.7</version>
+                  </parent>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.mysql</groupId>
+                          <artifactId>mysql-connector-j</artifactId>
+                          <scope>runtime</scope>
                       </dependency>
                   </dependencies>
               </project>
@@ -3020,6 +3084,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   <properties>
                     <version.swagger>1.5.16</version.swagger>
                   </properties>
+                  <packaging>pom</packaging>
                   <modules>
                     <module>sub-project</module>
                   </modules>
@@ -3091,6 +3156,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   <properties>
                     <version.swagger>1.5.16</version.swagger>
                   </properties>
+                  <packaging>pom</packaging>
                   <modules>
                     <module>sub-project</module>
                   </modules>
@@ -3163,6 +3229,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   <properties>
                     <version.swagger>1.5.16</version.swagger>
                   </properties>
+                  <packaging>pom</packaging>
                   <modules>
                     <module>child-a</module>
                     <module>child-b</module>
@@ -3259,6 +3326,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   <properties>
                     <version.swagger>1.5.16</version.swagger>
                   </properties>
+                  <packaging>pom</packaging>
                   <modules>
                     <module>sub-project</module>
                   </modules>
@@ -4187,6 +4255,87 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
         );
     }
 
+    @Issue("https://github.com/openrewrite/rewrite/issues/10140")
+    @Test
+    void noSiblingExclusionWhenOldDependencyIsNotDeclared() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+            "org.bouncycastle",
+            "bcutil-jdk15on",
+            null,
+            "bcutil-jdk18on",
+            null,
+            null
+          )),
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.example</groupId>
+                  <artifactId>example</artifactId>
+                  <version>1.0</version>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.bouncycastle</groupId>
+                          <artifactId>bcpkix-jdk18on</artifactId>
+                          <version>1.78.1</version>
+                          <exclusions>
+                              <exclusion>
+                                  <groupId>org.bouncycastle</groupId>
+                                  <artifactId>bcutil-jdk15on</artifactId>
+                              </exclusion>
+                          </exclusions>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10140")
+    @Test
+    void noSiblingExclusionOnStarterWhenOldDependencyIsNotDeclared() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+            "javax.annotation",
+            "javax.annotation-api",
+            "jakarta.annotation",
+            "jakarta.annotation-api",
+            "1.3.x",
+            null
+          )),
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter-parent</artifactId>
+                      <version>3.2.12</version>
+                      <relativePath/>
+                  </parent>
+                  <groupId>com.example</groupId>
+                  <artifactId>example</artifactId>
+                  <version>1.0</version>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.springframework.boot</groupId>
+                          <artifactId>spring-boot-starter</artifactId>
+                          <exclusions>
+                              <exclusion>
+                                  <groupId>javax.annotation</groupId>
+                                  <artifactId>javax.annotation-api</artifactId>
+                              </exclusion>
+                          </exclusions>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """
+          )
+        );
+    }
+
     @Test
     void shouldNotChangeDependencyWithImplicitlyDefinedVersionProperty() {
         rewriteRun(
@@ -4200,6 +4349,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   <groupId>com.mycompany</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>5.7.2</version>
+                  <packaging>pom</packaging>
               </project>
               """,
             SourceSpec::skip
@@ -4494,6 +4644,7 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                   <groupId>com.mycompany.app</groupId>
                   <artifactId>parent-project</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <properties>
                     <search.version>5.11.12.Final</search.version>
                   </properties>

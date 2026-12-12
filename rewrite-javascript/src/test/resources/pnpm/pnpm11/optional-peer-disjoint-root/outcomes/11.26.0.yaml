@@ -1,0 +1,51 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      date-fns:
+        specifier: 2.30.0
+        version: 2.30.0
+
+  w:
+    dependencies:
+      ui:
+        specifier: 1.0.0
+        version: 1.0.0(date-fns@4.4.0)
+
+  x:
+    dependencies:
+      date-fns:
+        specifier: ^4.0.0
+        version: 4.4.0
+
+packages:
+
+  date-fns@2.30.0:
+    resolution: {integrity: sha512-7p825gHZHfa+IpOCikbxImv6UdS64Xkb9EwArz/qTFVov/mGAW7vCuWScgMAOt4v+igtxZiKOsYzu+7wkOiuTw==}
+
+  date-fns@4.4.0:
+    resolution: {integrity: sha512-jSmpY+2nY2MFdfcroSxypii60VFKDx/BzvZqImJnW6UJxRRtskKrYZ+QdLWbcwNeH6zosHwBTdYgne2CEzyOwQ==}
+
+  ui@1.0.0:
+    resolution: {integrity: sha512-y87f1fI2eS3tMp798tSL9HvmbX3WsD16qhiLyOMlOtLe/bjxs9UxZ+vQ1MxgmY6EJy75KFvjSLBqS0sRtagNBw==}
+    peerDependencies:
+      date-fns: ^4.0.0
+    peerDependenciesMeta:
+      date-fns:
+        optional: true
+
+snapshots:
+
+  date-fns@2.30.0: {}
+
+  date-fns@4.4.0: {}
+
+  ui@1.0.0(date-fns@4.4.0):
+    optionalDependencies:
+      date-fns: 4.4.0

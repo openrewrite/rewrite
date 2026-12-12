@@ -294,6 +294,7 @@ JavaLetter
 fragment
 JavaLetterOrDigit
     :   [a-zA-Z0-9$_*] // these are the "java letters or digits" below 0x7F
+    |   '`' [0-9]+ // the arity that ends a .NET generic type's name, as in List`1
     |   // covers all characters above 0x7F which are not a surrogate
         ~[\u0000-\u007F\uD800-\uDBFF]
         {Character.isJavaIdentifierPart(_input.LA(-1))}?

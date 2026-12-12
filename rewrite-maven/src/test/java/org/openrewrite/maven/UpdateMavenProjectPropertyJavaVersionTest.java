@@ -19,9 +19,11 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.Issue;
+import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.openrewrite.java.Assertions.mavenProject;
 import static org.openrewrite.maven.Assertions.pomXml;
 import static org.openrewrite.maven.Assertions.withLocalRepository;
@@ -136,6 +138,7 @@ class UpdateMavenProjectPropertyJavaVersionTest implements RewriteTest {
                       <groupId>com.example</groupId>
                       <artifactId>example-parent</artifactId>
                       <version>1.0.0</version>
+                      <packaging>pom</packaging>
                       <modelVersion>4.0</modelVersion>
                       <properties>
                           <java.version>11</java.version>
@@ -154,6 +157,7 @@ class UpdateMavenProjectPropertyJavaVersionTest implements RewriteTest {
                     <groupId>com.example</groupId>
                     <artifactId>example-parent</artifactId>
                     <version>1.0.0</version>
+                    <packaging>pom</packaging>
                     <modelVersion>4.0</modelVersion>
                     <properties>
                         <java.version>17</java.version>
@@ -200,6 +204,7 @@ class UpdateMavenProjectPropertyJavaVersionTest implements RewriteTest {
                   <groupId>com.example</groupId>
                   <artifactId>example-parent</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
                   <modelVersion>4.0</modelVersion>
                   <build>
                       <plugins>
@@ -361,6 +366,7 @@ class UpdateMavenProjectPropertyJavaVersionTest implements RewriteTest {
                   <groupId>com.example</groupId>
                   <artifactId>example-parent</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
                   <modelVersion>4.0</modelVersion>
                   <build>
                       <plugins>
@@ -384,6 +390,7 @@ class UpdateMavenProjectPropertyJavaVersionTest implements RewriteTest {
                   <groupId>com.example</groupId>
                   <artifactId>example-parent</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
                   <modelVersion>4.0</modelVersion>
                   <build>
                       <plugins>
@@ -686,6 +693,7 @@ class UpdateMavenProjectPropertyJavaVersionTest implements RewriteTest {
                   <groupId>com.example</groupId>
                   <artifactId>example-parent</artifactId>
                   <version>1.0.0</version>
+                  <packaging>pom</packaging>
                   <modelVersion>4.0</modelVersion>
                   <build>
                       <plugins>
@@ -2194,7 +2202,8 @@ class UpdateMavenProjectPropertyJavaVersionTest implements RewriteTest {
 
         @Test
         void doNotLoopOnCyclicPropertyReferences() {
-            rewriteRun(
+            // Maven's interpolator fails fast on a recursive expression cycle, before the recipe runs
+            assertThatExceptionOfType(MavenParsingException.class).isThrownBy(() -> rewriteRun(
               //language=xml
               pomXml(
                 """
@@ -2211,7 +2220,7 @@ class UpdateMavenProjectPropertyJavaVersionTest implements RewriteTest {
                   </project>
                   """
               )
-            );
+            ));
         }
     }
 }

@@ -229,26 +229,31 @@ func IsLocal(importPath, modulePath string) bool {
 // it. Build one per compilation unit with UsesOf and ask it about as many
 // imports as needed; the file is walked once.
 type ImportUses struct {
-	// refs holds the import paths the parser's Type attribution names.
+	// refs holds packages named by explicit references, including dot-imported names.
 	refs map[string]bool
 	// quals holds the identifiers used lexically as package qualifiers — the
 	// attribution-free signal goimports relies on.
 	quals map[string]bool
-	// resolvedQuals holds the qualifiers an import refs names already binds.
-	// Valid Go cannot bind one qualifier twice, so a non-empty entry means
-	// either a tree mid-rewrite — how a major-version move reads — or input
-	// that arrived invalid, where the qualifier binds arbitrarily and no
-	// answer is better than another.
+	// A resolved qualifier takes precedence over spelling during package migrations.
 	resolvedQuals map[string]bool
+	qualified     map[string]map[string]bool // qualifier to attributed import paths
+	aliases       map[string]map[string]bool // explicit aliases already declared in the file
 }
 
 // UsesOf walks cu once and gathers the signals its imports are judged by.
 func UsesOf(cu *golang.CompilationUnit) ImportUses {
-	refs, quals := referencedImports(cu)
-	u := ImportUses{refs: refs, quals: quals, resolvedQuals: map[string]bool{}}
+	v := referencedImports(cu)
+	u := ImportUses{refs: v.refs, quals: v.quals, qualified: v.qualified,
+		resolvedQuals: map[string]bool{}, aliases: map[string]map[string]bool{}}
+	for name := range v.qualified {
+		u.resolvedQuals[name] = true
+	}
 	for _, imp := range ImportsOf(cu) {
-		if name := PackageName(imp); name != "" && refs[ImportPath(imp)] {
-			u.resolvedQuals[name] = true
+		if alias := AliasName(imp); alias != "" && alias != "." && alias != "_" {
+			if u.aliases[alias] == nil {
+				u.aliases[alias] = map[string]bool{}
+			}
+			u.aliases[alias][ImportPath(imp)] = true
 		}
 	}
 	return u
@@ -256,14 +261,24 @@ func UsesOf(cu *golang.CompilationUnit) ImportUses {
 
 // Referenced reports whether the file still uses imp.
 func (u ImportUses) Referenced(imp *java.Import) bool {
-	if u.refs[ImportPath(imp)] {
-		return true
-	}
 	// Blank and dot imports bind no qualifier; whether they survive is a
 	// policy their callers hold.
 	name := PackageName(imp)
 	if name == "" {
-		return false
+		return u.refs[ImportPath(imp)]
+	}
+	for qualifier, paths := range u.qualified {
+		if !paths[ImportPath(imp)] {
+			continue
+		}
+		if AliasName(imp) != "" {
+			if qualifier == name {
+				return true
+			}
+		} else if !u.aliases[qualifier][ImportPath(imp)] {
+			// An attributed package name need not match its import path's last segment.
+			return true
+		}
 	}
 	if u.quals[name] && !u.resolvedQuals[name] {
 		return true
@@ -287,28 +302,28 @@ func ImportsOf(cu *golang.CompilationUnit) []*java.Import {
 	return imps
 }
 
-// ReferencedPackages returns the import paths the parser's Type attribution
-// names in the body of cu.
+// ReferencedPackages returns the import paths explicitly referenced in cu.
 func ReferencedPackages(cu *golang.CompilationUnit) map[string]bool {
-	refs, _ := referencedImports(cu)
-	return refs
+	return referencedImports(cu).refs
 }
 
-func referencedImports(cu *golang.CompilationUnit) (refs, quals map[string]bool) {
-	refs = map[string]bool{}
-	quals = map[string]bool{}
-	if cu == nil {
-		return refs, quals
+func referencedImports(cu *golang.CompilationUnit) *referencedPackagesVisitor {
+	v := &referencedPackagesVisitor{refs: map[string]bool{}, quals: map[string]bool{}, qualified: map[string]map[string]bool{}, imports: map[string]bool{}}
+	for _, imp := range ImportsOf(cu) {
+		v.imports[ImportPath(imp)] = true
 	}
-	v := visitor.Init(&referencedPackagesVisitor{refs: refs, quals: quals})
-	v.Visit(cu, nil)
-	return refs, quals
+	if cu != nil {
+		visitor.Init(v).Visit(cu, nil)
+	}
+	return v
 }
 
 type referencedPackagesVisitor struct {
 	visitor.GoVisitor
-	refs  map[string]bool
-	quals map[string]bool
+	refs      map[string]bool
+	quals     map[string]bool
+	qualified map[string]map[string]bool
+	imports   map[string]bool
 }
 
 // The alias in `import s "strings"` carries the imported package as its
@@ -319,9 +334,10 @@ func (v *referencedPackagesVisitor) VisitImport(imp *java.Import, p any) java.J 
 }
 
 func (v *referencedPackagesVisitor) VisitIdentifier(ident *java.Identifier, p any) java.J {
-	if ident.Type != nil {
+	if ident.FieldType == nil && ident.Type != nil {
 		if fq, ok := ident.Type.(java.FullyQualified); ok {
-			if path := pkgPathOf(fq.GetFullyQualifiedName()); path != "" {
+			fqn := fq.GetFullyQualifiedName()
+			if path := pkgPathOf(fqn); path != "" && fqn == path+"."+ident.Name {
 				v.refs[path] = true
 			}
 		}
@@ -330,14 +346,18 @@ func (v *referencedPackagesVisitor) VisitIdentifier(ident *java.Identifier, p an
 }
 
 func (v *referencedPackagesVisitor) VisitMethodInvocation(mi *java.MethodInvocation, p any) java.J {
-	if mi.MethodType != nil && mi.MethodType.DeclaringType != nil {
+	if mi.Select == nil && mi.Name != nil && mi.Name.FieldType == nil && mi.MethodType != nil && mi.MethodType.DeclaringType != nil {
 		if path := pkgPathOf(mi.MethodType.DeclaringType.GetFullyQualifiedName()); path != "" {
 			v.refs[path] = true
 		}
 	}
 	if mi.Select != nil {
 		if id, ok := mi.Select.Element.(*java.Identifier); ok {
-			v.quals[id.Name] = true
+			var owner string
+			if mi.MethodType != nil && mi.MethodType.DeclaringType != nil {
+				owner = mi.MethodType.DeclaringType.GetFullyQualifiedName()
+			}
+			v.qualifier(id, owner)
 		}
 	}
 	return v.GoVisitor.VisitMethodInvocation(mi, p)
@@ -345,9 +365,70 @@ func (v *referencedPackagesVisitor) VisitMethodInvocation(mi *java.MethodInvocat
 
 func (v *referencedPackagesVisitor) VisitFieldAccess(fa *java.FieldAccess, p any) java.J {
 	if id, ok := fa.Target.(*java.Identifier); ok {
-		v.quals[id.Name] = true
+		var owner string
+		if fa.Name.Element != nil {
+			member := fa.Name.Element
+			if member.FieldType != nil && !v.embeddedType() {
+				if fq, ok := member.FieldType.Owner.(java.FullyQualified); ok {
+					owner = fq.GetFullyQualifiedName()
+				}
+			} else if mt, ok := member.Type.(*java.JavaTypeMethod); ok && mt.DeclaringType != nil {
+				owner = mt.DeclaringType.GetFullyQualifiedName()
+			} else if fq, ok := member.Type.(java.FullyQualified); ok {
+				fqn := fq.GetFullyQualifiedName()
+				if strings.HasSuffix(fqn, "."+member.Name) {
+					owner = strings.TrimSuffix(fqn, "."+member.Name)
+				}
+			}
+		}
+		v.qualifier(id, owner)
 	}
 	return v.GoVisitor.VisitFieldAccess(fa, p)
+}
+
+// An embedded field's name carries its enclosing struct as FieldType.Owner,
+// while its Type names the imported type written in the source.
+func (v *referencedPackagesVisitor) embeddedType() bool {
+	for cursor := v.Cursor(); cursor != nil && cursor.Parent() != nil; cursor = cursor.Parent() {
+		switch parent := cursor.Parent().Value().(type) {
+		case *java.VariableDeclarations:
+			return parent.TypeExpr == cursor.Value() && len(parent.Variables) == 1 &&
+				parent.Variables[0].Element.Name != nil && parent.Variables[0].Element.Name.Name == ""
+		case *golang.PointerType, *java.ParameterizedType:
+			continue
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+func (v *referencedPackagesVisitor) qualifier(id *java.Identifier, owner string) {
+	if id.FieldType != nil {
+		return
+	}
+	var path string
+	fq, attributed := id.Type.(java.FullyQualified)
+	if attributed {
+		path = fq.GetFullyQualifiedName()
+	}
+	if id.Type == nil || java.IsUnknown(id.Type) || attributed && path == "" {
+		v.quals[id.Name] = true
+		// A template may retain the member's attribution without the qualifier's.
+		path = ""
+		if owner != "<unknown>" && (v.imports[owner] || pkgPathOf(owner) == owner) {
+			path = owner
+		}
+	}
+	if path == "" {
+		return
+	}
+	if v.qualified[id.Name] == nil {
+		v.qualified[id.Name] = map[string]bool{}
+	}
+	v.qualified[id.Name][path] = true
+	v.refs[path] = true
+	v.quals[id.Name] = true
 }
 
 // pkgPathOf returns the package import path implied by an FQN. The
@@ -430,6 +511,13 @@ func AddToBlock(cu *golang.CompilationUnit, imp *java.Import, modulePath string)
 	// its first import. imp joins the last declaration holding its group.
 	elements := append([]java.RightPadded[*java.Import](nil), imps.Elements...)
 	start, end := targetDeclaration(elements, GroupOf(ImportPath(imp), modulePath), modulePath)
+	if start < 0 {
+		imp = copyImportForDeclaration(imp)
+		imp.Markers = withImportBlock(imp.Markers, &golang.ImportBlock{Ident: uuid.New(), ClosePrevious: isGroupedDeclaration(imps, elements[len(elements)-1]), Before: java.MakeSpace(nil, "\n\n")})
+		imps.Elements = append(elements, java.RightPadded[*java.Import]{Element: imp})
+		c.Imports = &imps
+		return &c
+	}
 
 	// Adding a second import to an ungrouped declaration promotes it to
 	// the grouped `import (...)` form — that's the only legal Go syntax
@@ -466,15 +554,40 @@ func targetDeclaration(elements []java.RightPadded[*java.Import], group ImportGr
 		}
 		return len(elements)
 	}
+	fallback := -1
 	for d := len(starts) - 1; d >= 0; d-- {
+		hasC := false
 		for i := starts[d]; i < endOf(d); i++ {
-			if elements[i].Element != nil && GroupOf(ImportPath(elements[i].Element), modulePath) == group {
+			if ImportPath(elements[i].Element) == "C" {
+				hasC = true
+			}
+		}
+		if hasC {
+			continue
+		}
+		if fallback < 0 {
+			fallback = d
+		}
+		for i := starts[d]; i < endOf(d); i++ {
+			if GroupOf(ImportPath(elements[i].Element), modulePath) == group {
 				return starts[d], endOf(d)
 			}
 		}
 	}
-	last := len(starts) - 1
-	return starts[last], endOf(last)
+	if fallback < 0 {
+		return -1, -1
+	}
+	return starts[fallback], endOf(fallback)
+}
+
+func copyImportForDeclaration(imp *java.Import) *java.Import {
+	c := *imp
+	if c.Alias != nil {
+		c.Prefix = java.SingleSpace
+	} else {
+		c.Qualid = withPrefix(c.Qualid, java.SingleSpace)
+	}
+	return &c
 }
 
 func isGroupedDeclaration(imps java.Container[*java.Import], first java.RightPadded[*java.Import]) bool {
@@ -516,7 +629,7 @@ func promoteToGrouped(imps *java.Container[*java.Import], elements []java.RightP
 		})
 	}
 	rp.Element = &imp
-	rp.After = java.MakeSpace(nil, "\n") // newline before `)`
+	rp.After = withClosingWhitespace(rp.After, java.MakeSpace(nil, "\n"))
 
 	if end < len(elements) && elements[end].Element != nil {
 		next := *elements[end].Element
@@ -575,38 +688,106 @@ func RemoveFromBlock(cu *golang.CompilationUnit, imp *java.Import) *golang.Compi
 	}
 	c := *cu
 	imps := *c.Imports
-	removedLastAfter := java.EmptySpace
-	removedWasLast := false
-	removedWasFirst := false
-	out := make([]java.RightPadded[*java.Import], 0, len(imps.Elements))
-	for i, rp := range imps.Elements {
-		if rp.Element != nil && rp.Element.ID == imp.ID {
-			if i == 0 {
-				removedWasFirst = true
-			}
-			if i == len(imps.Elements)-1 {
-				removedLastAfter = rp.After
-				removedWasLast = true
-			}
-			continue
+	elements := append([]java.RightPadded[*java.Import](nil), imps.Elements...)
+	index := -1
+	for i, rp := range elements {
+		if rp.Element.ID == imp.ID {
+			index = i
+			break
 		}
-		out = append(out, rp)
 	}
-	if removedWasLast && len(out) > 0 {
-		// Donate the closing-paren-on-own-line whitespace to the new
-		// last element so the block keeps its tidy shape.
-		out[len(out)-1].After = removedLastAfter
+	if index < 0 {
+		return cu
 	}
-	if removedWasFirst && len(out) > 0 {
-		out[0].Element = withoutLeadingBlankLines(out[0].Element)
+	start, end := index, index+1
+	for start > 0 && java.FindMarker[golang.ImportBlock](elements[start].Element.Markers) == nil {
+		start--
 	}
-	imps.Elements = out
-	if len(out) == 0 {
+	for end < len(elements) && java.FindMarker[golang.ImportBlock](elements[end].Element.Markers) == nil {
+		end++
+	}
+	block := java.FindMarker[golang.ImportBlock](elements[start].Element.Markers)
+	if end-start > 1 {
+		if index == start {
+			head := *elements[index+1].Element
+			head.Markers = withImportBlock(head.Markers, block)
+			elements[index+1].Element = withoutLeadingBlankLines(&head)
+		}
+		if index == end-1 {
+			elements[index-1].After = withClosingWhitespace(elements[index-1].After, elements[index].After)
+		}
+	} else if start == 0 && end < len(elements) {
+		head := *elements[end].Element
+		next := java.FindMarker[golang.ImportBlock](head.Markers)
+		imps.Before = java.MakeSpace(next.Before.Comments(), imps.Before.Whitespace())
+		imps.Markers = withoutGroupedImport(imps.Markers)
+		if next.Grouped {
+			imps.Markers = java.AddMarker(imps.Markers, golang.GroupedImport{Ident: uuid.New(), Before: next.GroupedBefore})
+		}
+		head.Markers = withImportBlock(head.Markers, nil)
+		elements[end].Element = &head
+	} else if end < len(elements) {
+		head := *elements[end].Element
+		next := java.FindMarker[golang.ImportBlock](head.Markers)
+		next.ClosePrevious = block.ClosePrevious
+		head.Markers = withImportBlock(head.Markers, next)
+		elements[end].Element = &head
+	}
+	imps.Elements = append(elements[:index], elements[index+1:]...)
+	if len(imps.Elements) == 0 {
 		c.Imports = nil
 	} else {
 		c.Imports = &imps
 	}
+
 	return &c
+}
+
+func withoutGroupedImport(markers java.Markers) java.Markers {
+	entries := make([]java.Marker, 0, len(markers.Entries()))
+	for _, m := range markers.Entries() {
+		if _, ok := m.(golang.GroupedImport); !ok {
+			entries = append(entries, m)
+		}
+	}
+	return java.MakeMarkers(markers.GetID(), entries)
+}
+
+func splitImportAfter(space java.Space) (java.Space, java.Space) {
+	if strings.ContainsAny(space.Whitespace(), "\r\n") {
+		return java.EmptySpace, space
+	}
+	comments := space.Comments()
+	for i, comment := range comments {
+		if strings.ContainsAny(comment.Suffix, "\r\n") {
+			trailing := append([]java.Comment(nil), comments[:i+1]...)
+			trailing[i].Suffix = ""
+			return java.MakeSpace(trailing, space.Whitespace()), java.MakeSpace(comments[i+1:], comment.Suffix)
+		}
+	}
+	return space, java.EmptySpace
+}
+
+func trailingComments(space java.Space) java.Space {
+	trailing, _ := splitImportAfter(space)
+	return trailing
+}
+
+func closingSpace(space java.Space) java.Space {
+	_, closing := splitImportAfter(space)
+	return closing
+}
+
+func withClosingWhitespace(space, closing java.Space) java.Space {
+	trailing := trailingComments(space)
+	closing = closingSpace(closing)
+	comments := append([]java.Comment(nil), trailing.Comments()...)
+	if len(comments) == 0 {
+		return closing
+	}
+	comments[len(comments)-1].Suffix = closing.Whitespace()
+	comments = append(comments, closing.Comments()...)
+	return java.MakeSpace(comments, trailing.Whitespace())
 }
 
 // withGroupSeparator prefixes imp with the blank line gofmt puts in front of
@@ -701,8 +882,8 @@ func insertGrouped(elements []java.RightPadded[*java.Import], imp *java.Import, 
 	if insertAt == len(elements) && len(out) >= 2 {
 		prev := &out[len(out)-2]
 		newTail := &out[len(out)-1]
-		newTail.After = prev.After
-		prev.After = java.EmptySpace
+		newTail.After = closingSpace(prev.After)
+		prev.After = trailingComments(prev.After)
 	}
 	return out
 }
@@ -758,7 +939,6 @@ func SortByGroup(elements []java.RightPadded[*java.Import], modulePath string) [
 	if len(elements) <= 1 {
 		return elements
 	}
-	betweenAfter := elements[0].After
 	closingAfter := elements[len(elements)-1].After
 
 	indentPrefix := canonicalIndent(elements)
@@ -803,9 +983,9 @@ func SortByGroup(elements []java.RightPadded[*java.Import], modulePath string) [
 	}
 	for i := range out {
 		if i == len(out)-1 {
-			out[i].After = closingAfter
+			out[i].After = withClosingWhitespace(out[i].After, closingAfter)
 		} else {
-			out[i].After = betweenAfter
+			out[i].After = trailingComments(out[i].After)
 		}
 	}
 	return out

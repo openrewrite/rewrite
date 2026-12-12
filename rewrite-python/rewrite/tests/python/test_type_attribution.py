@@ -427,6 +427,28 @@ class TestModuleFunctionDeclaringType:
         finally:
             _cleanup_mapping(mapping, tmpdir, client)
 
+    def test_a_rebound_name_is_owned_by_the_binding_that_reaches_the_call(self):
+        # An untyped local `f` leaves only ty's binding to name the second call
+        source = '''
+            from nowhere import untyped
+            from lib import f
+
+            f()
+
+            @untyped
+            def f():
+                pass
+
+            f()
+        '''
+        mapping, tree, tmpdir, client = _make_mapping(source, {'lib.py': 'def f():\n    return 1\n'})
+        try:
+            assert [getattr(mapping.method_invocation_type(tree.body[i].value)._declaring_type,
+                            'fully_qualified_name', None)
+                    for i in (2, 4)] == ['lib', _SOURCE_MODULE]
+        finally:
+            _cleanup_mapping(mapping, tmpdir, client)
+
     def test_a_function_is_owned_by_its_module_and_a_construction_by_its_class(self):
         source = '''
             import collections
@@ -2646,13 +2668,19 @@ class TestFqnDedupSupertypes:
         # Simulate what ty-types produces for:
         #   class Pair(collections.namedtuple('Pair', 'name value')): ...
         # Two classLiteral descriptors with the same FQN but different type_ids.
-        # type_id 1: the namedtuple-generated Pair (no supertypes of its own here)
+        # type_id 1: the namedtuple-generated Pair, a tuple
         # type_id 2: the class Pair, whose supertype is type_id 1
+        mapping._type_registry[3] = {
+            'kind': 'classLiteral',
+            'className': 'tuple',
+            'moduleName': 'builtins',
+            'supertypes': [],
+        }
         mapping._type_registry[1] = {
             'kind': 'classLiteral',
             'className': 'Pair',
             'moduleName': 'mymodule',
-            'supertypes': [],
+            'supertypes': [3],
         }
         mapping._type_registry[2] = {
             'kind': 'classLiteral',
@@ -2667,10 +2695,65 @@ class TestFqnDedupSupertypes:
         assert isinstance(type_pair, JavaType.FullyQualified)
         assert type_pair.fully_qualified_name == 'mymodule.Pair'
 
-        # The supertype must NOT be itself
+        # Types are keyed by FQN once they leave the parser, so a namesake supertype
+        # would become the class itself there
         supertype = getattr(type_pair, '_supertype', None)
-        assert supertype is not type_pair, \
-            "Pair has itself as its own supertype — would cause StackOverflowError in Java"
+        assert isinstance(supertype, JavaType.FullyQualified)
+        assert supertype.fully_qualified_name != 'mymodule.Pair'
+        assert supertype is mapping._resolve_type(3)
+
+    @staticmethod
+    def _namesake_registry(mapping):
+        # class Pair(namedtuple('Pair', ...)) overriding __str__, with the generated Pair
+        # declaring _replace, __str__ and a `name` field
+        mapping._type_registry[3] = {'kind': 'classLiteral', 'className': 'tuple', 'moduleName': 'builtins',
+                                     'supertypes': []}
+        mapping._type_registry[10] = {'kind': 'function', 'name': '_replace', 'parameters': []}
+        mapping._type_registry[11] = {'kind': 'function', 'name': '__str__', 'parameters': []}
+        mapping._type_registry[12] = {'kind': 'function', 'name': '__str__', 'parameters': []}
+        mapping._type_registry[13] = {'kind': 'instance', 'className': 'str'}
+        mapping._type_registry[1] = {'kind': 'classLiteral', 'className': 'Pair', 'moduleName': 'mymodule',
+                                     'supertypes': [3],
+                                     'members': [{'name': '_replace', 'typeId': 10},
+                                                 {'name': '__str__', 'typeId': 11},
+                                                 {'name': 'name', 'typeId': 13, 'instanceAttribute': True}]}
+        mapping._type_registry[2] = {'kind': 'classLiteral', 'className': 'Pair', 'moduleName': 'mymodule',
+                                     'supertypes': [1], 'members': [{'name': '__str__', 'typeId': 12}]}
+
+    def test_namesake_members_fold_into_the_class(self):
+        """The class keeps what it inherited from the namesake it no longer extends,
+        and its own declarations override the namesake's."""
+        mapping = PythonTypeMapping('x = 1')
+        self._namesake_registry(mapping)
+
+        pair = mapping._resolve_type(2)
+        namesake = mapping._resolve_type(1)
+
+        methods = {m._name: m for m in pair._methods}
+        assert sorted(methods) == ['__str__', '_replace']
+        assert all(m._declaring_type is pair for m in pair._methods)
+        assert [v._name for v in pair._members] == ['name']
+        assert pair._members[0]._owner is pair
+        # the class's own __str__, not a copy of the namesake's
+        assert methods['__str__'] not in namesake._methods
+        # the namesake is left as it was
+        assert all(m._declaring_type is namesake for m in namesake._methods)
+        assert namesake._members[0]._owner is namesake
+
+    def test_class_sharing_the_namesake_does_not_see_the_class_methods(self):
+        """Another class extending the same generated namedtuple keeps it as its
+        supertype, which does not gain the folding class's overrides."""
+        mapping = PythonTypeMapping('x = 1')
+        self._namesake_registry(mapping)
+        mapping._type_registry[4] = {'kind': 'classLiteral', 'className': 'Other', 'moduleName': 'mymodule',
+                                     'supertypes': [1]}
+
+        mapping._resolve_type(2)
+        other = mapping._resolve_type(4)
+
+        assert other._supertype is mapping._resolve_type(1)
+        assert [m._name for m in other._supertype._methods] == ['_replace', '__str__']
+        assert all(m._declaring_type is other._supertype for m in other._supertype._methods)
 
 
 def _parse_with_types(files: dict, main_filename: str = 'm.py'):
@@ -2730,6 +2813,37 @@ def test_a_call_after_a_form_feed_is_attributed():
     try:
         [call] = _collect_method_invocations(cu)
         assert call.method_type.declaring_type.fully_qualified_name == 'm'
+    finally:
+        _cleanup_parse(tmpdir, client)
+
+
+@requires_ty_types_cli
+def test_a_star_parameters_declaration_shares_the_variable_of_its_uses():
+    cu, tmpdir, client = _parse_with_types({'m.py': '''
+        def g(*args: int, **  # a line break may part the stars from the name
+              kwargs: str):
+            return args, kwargs
+    '''})
+    try:
+        declared: dict = {}
+        used: dict = {}
+
+        class _Collector(PythonVisitor):
+            def visit_variable_declarations(self, vd, p):
+                for nv in vd.variables:
+                    declared[nv.name.simple_name] = nv
+                return vd
+
+            def visit_identifier(self, ident, p):
+                used[ident.simple_name] = ident
+                return ident
+
+        _Collector().visit(cu, None)
+        for name in ('args', 'kwargs'):
+            use_type = used[name].type
+            assert use_type is not None
+            assert declared[name].name.type == use_type
+            assert declared[name].variable_type is used[name].field_type
     finally:
         _cleanup_parse(tmpdir, client)
 
@@ -3640,6 +3754,24 @@ class TestSubprocessEnvVirtualEnv:
         )
         assert env['VIRTUAL_ENV'] == '/dev/.venv'
 
+    def test_engine_pythonpath_is_not_inherited_on_any_path(self, tmp_path):
+        # ty reads PYTHONPATH as extra search paths, so the engine's own directory would shadow a
+        # wheel that shares a top-level name with one of the engine's dependencies.
+        (tmp_path / '.venv').mkdir()
+        (tmp_path / '.venv' / 'pyvenv.cfg').write_text('home = /usr/bin\n')
+        inherited = {'PATH': '/usr/bin', 'PYTHONPATH': '/engine' + os.pathsep + '/recipes'}
+
+        for kwargs in (
+            {'virtual_env': '/tmp/ws/.venv'},
+            {'project_root': str(tmp_path)},
+            {'prefix': '/dev/.venv', 'base_prefix': '/usr'},
+            {},
+        ):
+            env = TyTypesClient._subprocess_env(base_env=inherited, **kwargs)
+            assert 'PYTHONPATH' not in env, kwargs
+            assert env['PATH'].endswith('/usr/bin')
+        assert inherited['PYTHONPATH'], 'the caller\'s environment is left alone'
+
 
 class TestDependencyPathForwarding:
     """The parse RPC handlers forward the caller-supplied dependency path to
@@ -3933,7 +4065,7 @@ class TestProjectParseSupertypeAcrossFiles:
 
         by_name = {}
         for it in items:
-            obj = server.local_objects[it["id"]]
+            obj = server.resolve_local_object(it["id"])
             sp = getattr(obj, "source_path", None)
             if sp:
                 by_name[os.path.basename(str(sp))] = obj
@@ -4414,10 +4546,6 @@ class TestSymbolTheStubsDoNotDeclare:
     ], ids=['as-attribute', 'through-from-import', 'under-an-alias'])
     def test_an_undeclared_symbol_has_one_identity(self, source):
         assert self._call_names(source) == ('lib', 'gone')
-
-    def test_a_rebound_name_is_not_attributed_from_its_import(self):
-        owner, _ = self._call_names('from lib import gone\ngone = None\ngone()\n', 2)
-        assert owner is None, 'a name the file rebinds no longer names what it imported'
 
     def _call_owners(self, source):
         cu, tmpdir, client = _parse_with_types({'lib.py': self.LIB, 'm.py': source})
@@ -5078,3 +5206,103 @@ class TestSessionTypeFallback:
         # Iterating and membership see only the file's own descriptors.
         assert list(registry) == [2]
         assert 1 not in registry
+
+
+@requires_ty_types_cli
+class TestCallsOnProjectInstances:
+    """A call on an instance of a class the project defines is owned by that class,
+    named after the module defining it, however the instance was reached."""
+
+    PACKAGE = {
+        'acme/__init__.py': 'from acme._client import Client\n',
+        'acme/_client.py': '''
+            class Transport:
+                def send(self, data: bytes) -> int:
+                    return len(data)
+
+
+            class Client:
+                def __init__(self) -> None:
+                    self.transport = Transport()
+
+                def get(self, url: str) -> str:
+                    return url
+
+                def fetch(self, data: bytes) -> int:
+                    return self.transport.send(data)
+            ''',
+    }
+
+    def _method_types(self, main_filename='m.py', src=None):
+        files = {**self.PACKAGE, 'm.py': src} if src is not None else self.PACKAGE
+        cu, tmpdir, client = _parse_with_types(files, main_filename)
+        try:
+            return [(mi.name.simple_name, mi.method_type) for mi in _collect_method_invocations(cu)]
+        finally:
+            _cleanup_parse(tmpdir, client)
+
+    @staticmethod
+    def _owner(method_types, name):
+        [method_type] = [t for n, t in method_types if n == name]
+        return method_type.declaring_type.fully_qualified_name
+
+    def test_a_call_on_a_locally_constructed_instance(self):
+        method_types = self._method_types(src='''
+            from acme._client import Client
+
+
+            def run():
+                client = Client()
+                return client.get("/")
+            ''')
+        [get] = [t for n, t in method_types if n == 'get']
+        assert get.declaring_type.fully_qualified_name == 'acme._client.Client'
+        assert get.return_type == JavaType.Primitive.String
+
+    def test_a_call_on_an_attribute_of_self(self):
+        assert self._owner(self._method_types('acme/_client.py'), 'send') == 'acme._client.Transport'
+
+    @pytest.mark.parametrize('src', [
+        'from acme import Client\n\nClient().get("/")\n',
+        'import acme\n\nacme.Client().get("/")\n',
+        'from acme import Client\n\nc = Client()\nc.get("/")\n',
+    ], ids=['from-import', 'module-attribute', 'assigned'])
+    def test_a_call_through_a_reexported_import_names_the_defining_module(self, src):
+        assert self._owner(self._method_types(src=src), 'get') == 'acme._client.Client'
+
+    def test_a_receiver_ty_only_partly_knows_is_owned_by_the_member_it_knows(self):
+        method_types = self._method_types(src='''
+            from acme import Client
+
+
+            def run(payload):
+                (payload or Client()).get("/")
+                (payload or "x").upper()
+            ''')
+        assert self._owner(method_types, 'get') == 'acme._client.Client'
+        assert self._owner(method_types, 'upper') == 'str'
+
+    def test_a_member_none_of_a_partly_known_receivers_types_declare_stays_unknown(self):
+        method_types = self._method_types(src='''
+            def run(payload):
+                (payload or "x").decode()
+                (payload or {}).nosuch()
+            ''')
+        assert [n for n, _ in method_types] == ['decode', 'nosuch']
+        assert all(isinstance(t.declaring_type, JavaType.Unknown) for _, t in method_types)
+
+    def test_a_class_ty_only_partly_knows_owns_a_call_through_it(self):
+        method_types = self._method_types(src='''
+            from acme import Client
+
+
+            def run(fallback, flag):
+                owner = fallback if flag else Client
+                owner.get(Client(), "/")
+            ''')
+        assert self._owner(method_types, 'get') == 'acme._client.Client'
+
+    def test_an_unknown_receiver_is_not_named_after_its_spelling(self):
+        method_types = self._method_types(src='def run(obj):\n    obj.options.get("x")\n')
+        [(_, get)] = method_types
+        assert isinstance(get.declaring_type, JavaType.Unknown)
