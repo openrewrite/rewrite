@@ -20,13 +20,16 @@ import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
+import org.openrewrite.gradle.attributes.Category;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
+import org.openrewrite.gradle.marker.SpringDependencyManagementPlugin;
 import org.openrewrite.gradle.search.FindGradleProject;
 import org.openrewrite.gradle.trait.ExtraProperty;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
+import org.openrewrite.gradle.trait.SpringDependencyManagementPluginEntry;
 import org.openrewrite.gradle.trait.VersionCatalog;
 import org.openrewrite.groovy.tree.G;
 import org.openrewrite.internal.StringUtils;
@@ -104,9 +107,9 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
     String versionPattern;
 
     @Option(displayName = "Override managed version",
-            description = "If the old dependency has a managed version, this flag can be used to explicitly set the version on the new dependency. " +
-                    "WARNING: No check is done on the NEW dependency to verify if it is managed, it relies on whether the OLD dependency had a managed version. " +
-                    "The default for this flag is `false`.",
+            description = "Set an explicit version on a versionless dependency even when its new coordinates are managed. " +
+                    "The default is `false`. When the Spring dependency management model shows that a relocation loses version management, " +
+                    "the new dependency needs an explicit version regardless of this flag.",
             required = false)
     @Nullable
     Boolean overrideManagedVersion;
@@ -196,6 +199,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
         Map<String, Object> versionVariableUpdates = new HashMap<>();
         Map<String, Set<GroupArtifact>> versionVariableUsages = new HashMap<>();
         Set<GroupArtifact> failedResolutions = new HashSet<>();
+        Map<UUID, Set<GroupArtifact>> relocatedManagementEntries = new HashMap<>();
 
         /**
          * Version variables of an existing new-coordinate dependency that survives deduplication, in whichever
@@ -257,6 +261,8 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
             public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
                 J.MethodInvocation m = (J.MethodInvocation) super.visitMethodInvocation(method, ctx);
 
+                recordRelocatedManagementEntries(m);
+
                 GradleMultiDependency.matcher().get(getCursor()).ifPresent(multi -> multi.forEach(dep -> {
                     String varName = dep.getVersionVariable();
                     if (varName == null) {
@@ -290,6 +296,24 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 }));
 
                 return m;
+            }
+
+            private void recordRelocatedManagementEntries(J.MethodInvocation m) {
+                if (gradleProject == null || Boolean.FALSE.equals(changeManagedDependency) ||
+                        gradleProject.getSpringDependencyManagementPlugin() == null || "mavenBom".equals(m.getSimpleName())) {
+                    return;
+                }
+                SpringDependencyManagementPluginEntry entry = new SpringDependencyManagementPluginEntry.Matcher()
+                        .groupId(oldGroupId).artifactId(oldArtifactId).get(getCursor()).orElse(null);
+                if (entry == null || entry.getVersionVariable() != null) {
+                    return;
+                }
+                Set<GroupArtifact> relocated = acc.relocatedManagementEntries.computeIfAbsent(gradleProject.getId(), id -> new HashSet<>());
+                for (String artifact : entry.getArtifacts()) {
+                    if (depMatcher.matches(entry.getGroup(), artifact)) {
+                        relocated.add(new GroupArtifact(entry.getGroup(), artifact));
+                    }
+                }
             }
 
             private void resolveAndRecordVersion(String varName, J.MethodInvocation m, GradleDependency dep, ExecutionContext ctx) {
@@ -327,6 +351,9 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
 
             final Set<String> configurationsWithSurvivorUpgrade = new HashSet<>();
 
+            // For each declaration, remember the version written to the script, or empty if the rename was declined.
+            final Map<String, Map<GroupArtifact, Optional<String>>> versionlessRelocations = new HashMap<>();
+
             @Override
             public boolean isAcceptable(SourceFile sourceFile, ExecutionContext ctx) {
                 return sourceFile instanceof G.CompilationUnit || sourceFile instanceof K.CompilationUnit;
@@ -336,6 +363,7 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
             public @Nullable J visit(@Nullable Tree tree, ExecutionContext ctx) {
                 if (tree instanceof JavaSourceFile) {
                     JavaSourceFile sourceFile = (JavaSourceFile) tree;
+                    versionlessRelocations.clear();
                     sourceFile = maybeRemoveDuplicateTargetDependency(sourceFile, ctx);
                     Optional<GradleProject> maybeGp = sourceFile.getMarkers().findFirst(GradleProject.class);
                     if (!maybeGp.isPresent()) {
@@ -535,14 +563,17 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                     }
                 } else if (varName == null) {
                     String declaredVersion = dep.getDeclaredVersion();
+                    GroupArtifact target = new GroupArtifact(
+                            StringUtils.isBlank(newGroupId) ? dep.getGroupId() : newGroupId,
+                            StringUtils.isBlank(newArtifactId) ? dep.getArtifactId() : newArtifactId);
+                    if (StringUtils.isBlank(declaredVersion) && losesSpringManagement(dep, target)) {
+                        return relocateWithExplicitVersion(m, dep, updated, target, ctx);
+                    }
                     if (!StringUtils.isBlank(newVersion) && (!StringUtils.isBlank(declaredVersion) || Boolean.TRUE.equals(overrideManagedVersion))) {
                         String resolvedVersion;
                         try {
                             resolvedVersion = versionSelector(dep.getCursor())
-                                    .select(new GroupArtifact(
-                                                    !StringUtils.isBlank(newGroupId) ? newGroupId : dep.getGroupId(),
-                                                    !StringUtils.isBlank(newArtifactId) ? newArtifactId : dep.getArtifactId()),
-                                            dep.getConfigurationName(), newVersion, versionPattern, ctx);
+                                    .select(target, dep.getConfigurationName(), newVersion, versionPattern, ctx);
                         } catch (MavenDownloadingException e) {
                             return e.warn(m);
                         }
@@ -553,6 +584,82 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                 }
 
                 return updated.getTree();
+            }
+
+            private boolean losesSpringManagement(GradleDependency dep, GroupArtifact target) {
+                SpringDependencyManagementPlugin management = gradleProject.getSpringDependencyManagementPlugin();
+                if (management == null || dep.isPlatform() || enclosingProjectsBlock(dep.getCursor()) != null) {
+                    return false;
+                }
+                GroupArtifact original = new GroupArtifact(dep.getGroupId(), dep.getArtifactId());
+                if (!management.getManagedVersions().containsKey(original.getGroupId() + ":" + original.getArtifactId()) ||
+                        management.getManagedVersions().containsKey(target.getGroupId() + ":" + target.getArtifactId()) ||
+                        acc.relocatedManagementEntries.getOrDefault(gradleProject.getId(), Collections.emptySet()).contains(original)) {
+                    return false;
+                }
+                GradleDependencyConfiguration configuration = gradleProject.getConfiguration(dep.getConfigurationName());
+                if (configuration == null || mayManageNatively(configuration, target)) {
+                    return false;
+                }
+                // A consuming classpath can also inherit a platform or constraint from a sibling configuration.
+                return gradleProject.configurationsExtendingFrom(configuration, true).stream()
+                        .noneMatch(child -> mayManageNatively(child, target));
+            }
+
+            private boolean mayManageNatively(GradleDependencyConfiguration configuration, GroupArtifact target) {
+                // Requested dependencies already include inherited declarations. A native platform may supply
+                // the version even if the Spring dependency management model has no entry for the target.
+                if (configuration.getRequested().stream().anyMatch(d -> d.findAttribute(Category.class).filter(Category::isBom).isPresent())) {
+                    return true;
+                }
+                return hasVersionConstraint(configuration, target) || configuration.allExtendsFrom().stream()
+                        .anyMatch(parent -> hasVersionConstraint(parent, target));
+            }
+
+            private boolean hasVersionConstraint(GradleDependencyConfiguration configuration, GroupArtifact target) {
+                return configuration.getConstraints().stream().anyMatch(c -> target.getGroupId().equals(c.getGroupId()) &&
+                        target.getArtifactId().equals(c.getArtifactId()) &&
+                        (!StringUtils.isBlank(c.getRequiredVersion()) || !StringUtils.isBlank(c.getStrictVersion()) ||
+                                !StringUtils.isBlank(c.getPreferredVersion())));
+            }
+
+            private J.MethodInvocation relocateWithExplicitVersion(J.MethodInvocation m, GradleDependency original,
+                                                                   GradleDependency updated, GroupArtifact target,
+                                                                   ExecutionContext ctx) {
+                String configuration = original.getConfigurationName();
+                GroupArtifact source = new GroupArtifact(original.getGroupId(), original.getArtifactId());
+                Map<GroupArtifact, Optional<String>> relocations = versionlessRelocations.computeIfAbsent(configuration, name -> new HashMap<>());
+                relocations.put(source, Optional.empty());
+                if (StringUtils.isBlank(newVersion)) {
+                    return m;
+                }
+                try {
+                    String version = versionSelector(original.getCursor()).select(target, configuration, newVersion, versionPattern, ctx);
+                    if (version != null) {
+                        GradleDependency pinned = updated.withDeclaredVersion(version);
+                        if (version.equals(pinned.getDeclaredVersion())) {
+                            relocations.put(source, Optional.of(version));
+                            return pinned.getTree();
+                        }
+                    }
+                } catch (MavenDownloadingException e) {
+                    return e.warn(m);
+                }
+                return m;
+            }
+
+            private @Nullable Optional<String> explicitRelocation(GradleDependencyConfiguration configuration, GroupArtifact source) {
+                Optional<String> direct = versionlessRelocations.getOrDefault(configuration.getName(), Collections.emptyMap()).get(source);
+                if (direct != null) {
+                    return direct;
+                }
+                for (GradleDependencyConfiguration parent : configuration.allExtendsFrom()) {
+                    Optional<String> inherited = versionlessRelocations.getOrDefault(parent.getName(), Collections.emptyMap()).get(source);
+                    if (inherited != null) {
+                        return inherited;
+                    }
+                }
+                return null;
             }
 
             private GradleProject updateGradleModel(GradleProject gp, ExecutionContext ctx) {
@@ -573,6 +680,11 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                         }
 
                         GroupArtifactVersion gav = requested.getGav();
+                        Optional<String> explicitVersion = matchesOld && StringUtils.isBlank(gav.getVersion()) ?
+                                explicitRelocation(configuration, gav.asGroupArtifact()) : null;
+                        if (explicitVersion != null && !explicitVersion.isPresent()) {
+                            return requested;
+                        }
                         if (matchesOld) {
                             if (newGroupId != null) {
                                 gav = gav.withGroupId(newGroupId);
@@ -581,7 +693,9 @@ public class ChangeDependency extends ScanningRecipe<ChangeDependency.Accumulato
                                 gav = gav.withArtifactId(newArtifactId);
                             }
                         }
-                        if (!StringUtils.isBlank(newVersion) &&
+                        if (explicitVersion != null) {
+                            gav = gav.withVersion(explicitVersion.get());
+                        } else if (!StringUtils.isBlank(newVersion) &&
                                 (!StringUtils.isBlank(gav.getVersion()) || Boolean.TRUE.equals(overrideManagedVersion))) {
                             try {
                                 String resolvedVersion = new DependencyVersionSelector(metadataFailures, gradleProject, null)
