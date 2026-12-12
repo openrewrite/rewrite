@@ -182,7 +182,7 @@ public interface J extends Tree {
                 return ((J.FieldAccess) annotationType).getSimpleName();
             } else {
                 // allow for extending languages like Kotlin to supply a different representation
-                return annotationType.printTrimmed();
+                return annotationType.printTrimmed(new JavaPrinter<>());
             }
         }
 
