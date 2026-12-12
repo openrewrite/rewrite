@@ -324,4 +324,262 @@ class CommentOutPropertyTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void commentsOutAConditionalKeyWithoutItsBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.backend", "no longer supported", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+              # no longer supported
+                # backend:
+                #   serviceName: {{ .Values.svc }}
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentsOutAKeyAfterAConditionalBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.extra", "no longer supported", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+                extra: 1
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+              # no longer supported
+                # extra: 1
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void addsTheCommentOutsideTheConditionalBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.backend", "deprecated", false)),
+          yaml(
+            """
+              spec:
+                rules: []
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                # deprecated
+                {{- if .Values.defaultBackend }}
+                backend:
+                  serviceName: {{ .Values.svc }}
+                {{- end }}
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentsOutAKeyWithAConditionalBlockAfterABlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.backend", "no longer supported", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                backend:
+                  script: |
+                    echo hi
+                  {{- if .Values.x }}
+                  name: x
+                  {{- end }}
+                  port: 80
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+              # no longer supported
+                # backend:
+                #   script: |
+                #     echo hi
+                #   name: x
+                #   port: 80
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentsOutAKeyWhoseBlockOpensAfterABlockScalarAndEndsOutsideIt() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.backend", "no longer supported", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                backend:
+                  script: |
+                    echo hi
+                  {{- if .Values.x }}
+                  name: x
+                extra: 1
+                {{- end }}
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                  {{- if .Values.x }}
+                # no longer supported
+                # backend:
+                #   script: |
+                #     echo hi
+                #   name: x
+                extra: 1
+                {{- end }}
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentsOutAConditionalKeyAfterABlockScalar() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.backend", "no longer supported", null)),
+          yaml(
+            """
+              spec:
+                script: |
+                  echo hi
+                {{- if .Values.x }}
+                backend: 1
+                {{- end }}
+              status: ok
+              """,
+            """
+              spec:
+                script: |
+                  echo hi
+              # no longer supported
+                #  backend: 1
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentsOutAKeyWhoseLineEndsWithABlockClosedInsideIt() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.backend", "no longer supported", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                backend: {{- if .Values.x }}
+                  name: x
+                  {{- end }}
+                extra: 1
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                # no longer supported
+                # backend:
+                #   name: x
+                extra: 1
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentsOutAKeyWhoseLineOpensABlockEndingOutsideIt() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.backend", "no longer supported", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                backend: {{- if .Values.x }}
+                  name: x
+                extra: 1
+                {{- end }}
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                {{- if .Values.x }}
+                # no longer supported
+                # backend:
+                #   name: x
+                extra: 1
+                {{- end }}
+              status: ok
+              """
+          )
+        );
+    }
+
+    @Test
+    void commentsOutAKeyWhoseLineEndsWithAnInclude() {
+        rewriteRun(
+          spec -> spec.recipe(new CommentOutProperty("spec.backend", "no longer supported", null)),
+          yaml(
+            """
+              spec:
+                rules: []
+                backend: {{- include "labels" . | nindent 4 }}
+                  name: x
+                extra: 1
+              status: ok
+              """,
+            """
+              spec:
+                rules: []
+                # no longer supported
+                # backend:
+                #   name: x
+                extra: 1
+              status: ok
+              """
+          )
+        );
+    }
 }
