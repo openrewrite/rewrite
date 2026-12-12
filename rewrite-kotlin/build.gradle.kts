@@ -1,16 +1,22 @@
+import org.gradle.api.publish.maven.tasks.GenerateMavenPom
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import org.openrewrite.codegen.dsl.GenerateLanguageScopesTask
 import org.openrewrite.codegen.dsl.LanguageDescriptor
+import java.lang.module.ModuleDescriptor.Version
+import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.xpath.XPathFactory
 
 plugins {
     id("org.openrewrite.build.language-library")
     kotlin("jvm") version "2.5.0"
 }
 
-// When bumping this version, also update the kotlin-bom platform version
-// in rewrite-gradle/build.gradle.kts and rewrite-maven/build.gradle.kts so
-// the kotlin-stdlib alignment stays in lockstep across modules.
-val kotlinVersion = "2.5.0"
+// Also update the Kotlin BOM in rewrite-gradle and rewrite-maven when upgrading the compiler.
+val kotlinCompilerVersion = "2.5.0"
+
+// Gradle 9.2.1 supplies these libraries to plugins that call KotlinParser in-process.
+val kotlinLibrariesVersion = "2.2.20"
 
 recipeDependencies {
     parserClasspath("jakarta.persistence:jakarta.persistence-api:3.1.0")
@@ -47,11 +53,14 @@ dependencies {
 
     // Align kotlin-stdlib-jdk7/-jdk8/-common with kotlin-stdlib (clikt 3.5.0
     // would otherwise drag the jdk7/jdk8/common artifacts back to 1.6.20).
-    testImplementation(platform("org.jetbrains.kotlin:kotlin-bom:$kotlinVersion"))
+    testImplementation(platform("org.jetbrains.kotlin:kotlin-bom:$kotlinLibrariesVersion"))
 
-    implementation(kotlin("compiler-embeddable", kotlinVersion))
-    implementation(kotlin("reflect", kotlinVersion))
-    implementation(kotlin("stdlib", kotlinVersion))
+    implementation("org.jetbrains.kotlin:kotlin-compiler-embeddable:$kotlinCompilerVersion") {
+        // Otherwise the compiler's stdlib version ends up in the published POM.
+        exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
+    }
+    implementation(kotlin("reflect", kotlinLibrariesVersion))
+    implementation(kotlin("stdlib", kotlinLibrariesVersion))
 
     testImplementation("org.junit-pioneer:junit-pioneer:latest.release")
     testImplementation(project(":rewrite-test"))
@@ -66,6 +75,33 @@ dependencies {
 
     // For driving kotlinc with the rewrite-kotlin compiler plugin loaded in tests.
     testImplementation("dev.zacsweers.kctfork:core:0.14.0")
+    constraints {
+        testImplementation("org.jetbrains.kotlin:kotlin-stdlib") {
+            version { strictly(kotlinLibrariesVersion) }
+            because("Run tests with Gradle's stdlib even when kctfork requests a newer version")
+        }
+    }
+}
+
+val generatePoms = tasks.withType<GenerateMavenPom>()
+generatePoms.configureEach {
+    val maximum = kotlinLibrariesVersion
+    inputs.property("kotlinLibrariesVersion", maximum)
+    doLast {
+        val pom = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(destination)
+        val xpath = XPathFactory.newInstance().newXPath()
+        for (artifact in listOf("kotlin-stdlib", "kotlin-reflect")) {
+            val dependency = "/project/dependencies/dependency[groupId='org.jetbrains.kotlin' and artifactId='$artifact']"
+            val version = xpath.evaluate("$dependency/version", pom)
+            check(version.isNotEmpty() && Version.parse(version) <= Version.parse(maximum)) {
+                "Expected $artifact <= $maximum in $destination, found ${version.ifEmpty { "no version" }}"
+            }
+        }
+    }
+}
+
+tasks.named("check") {
+    dependsOn(generatePoms)
 }
 
 java {
@@ -75,8 +111,17 @@ java {
 }
 
 kotlin {
+    coreLibrariesVersion = kotlinLibrariesVersion
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_1_8)
+    }
+}
+
+tasks.named<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>("compileKotlin") {
+    compilerOptions {
+        languageVersion.set(KotlinVersion.KOTLIN_2_2)
+        apiVersion.set(KotlinVersion.KOTLIN_2_2)
+        freeCompilerArgs.add("-Xcontext-parameters")
     }
 }
 
@@ -142,7 +187,7 @@ val generatedCompilerVersionDir = layout.buildDirectory.dir("generated/source/co
 
 val generateCompilerVersion = tasks.register("generateCompilerVersion") {
     val outputDir = generatedCompilerVersionDir
-    val version = kotlinVersion
+    val version = kotlinCompilerVersion
     inputs.property("kotlinVersion", version)
     outputs.dir(outputDir)
     doLast {
