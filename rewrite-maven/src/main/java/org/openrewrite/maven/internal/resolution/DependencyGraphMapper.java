@@ -199,7 +199,9 @@ public class DependencyGraphMapper {
     private Node buildNode(Frame frame, int depth, Index index) {
         Artifact artifact = frame.aether.getArtifact();
         GroupArtifactVersion gav = new GroupArtifactVersion(artifact.getGroupId(), artifact.getArtifactId(), artifact.getBaseVersion());
-        MavenRepository repository = index.repoFor(gav);
+        // LATEST and a timestamped version read their pom at the timestamp, which the base version does not name.
+        GroupArtifactVersion servedGav = new GroupArtifactVersion(artifact.getGroupId(), artifact.getArtifactId(), artifact.getVersion());
+        MavenRepository repository = index.repoFor(servedGav);
         String repositoryUri = repository == null ? null : repository.getUri();
         // A dependency served by a repository gets a dated version, which for a snapshot is its timestamped build.
         // A reactor project gets none.
@@ -217,7 +219,7 @@ public class DependencyGraphMapper {
         node.classifier = frame.requested.getClassifier();
         node.optional = Boolean.valueOf(frame.requested.getOptional());
         node.depth = depth;
-        node.licenses = index.licensesFor(gav);
+        node.licenses = index.licensesFor(servedGav);
         // All exclusions, including those from dependency management, decide what is removed. Only the ones declared
         // on the dependency itself decide which ancestor an exclusion is reported on.
         node.ownExclusions = toGroupArtifacts(frame.aether.getDependency() == null ? null :

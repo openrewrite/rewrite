@@ -15,13 +15,21 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.openrewrite.maven.cache.CompositeMavenPomCache;
+import org.openrewrite.maven.cache.InMemoryMavenPomCache;
+import org.openrewrite.maven.cache.MavenPomCache;
+import org.openrewrite.maven.tree.GroupArtifactVersion;
+import org.openrewrite.maven.tree.MavenMetadata;
 import org.openrewrite.maven.tree.MavenRepository;
 import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 import org.openrewrite.maven.tree.Scope;
 
+import java.net.URI;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.maven.internal.resolution.MockMavenRepo.pomPath;
@@ -182,5 +190,75 @@ class SnapshotResolutionTest {
             assertThat(enabled.requests()).contains("GET " + METADATA_PATH);
             assertThat(single(resolution).getGav().getVersion()).isEqualTo("1.0-SNAPSHOT");
         }
+    }
+
+    @Test
+    void latestThatIsASnapshotKeepsItsRepositoryAndTimestamp() {
+        try (MockMavenRepo repo = new MockMavenRepo()) {
+            repo.serve("/org/example/snap/maven-metadata.xml", """
+              <metadata>
+                  <groupId>org.example</groupId>
+                  <artifactId>snap</artifactId>
+                  <versioning>
+                      <latest>1.0-SNAPSHOT</latest>
+                      <release>0.9</release>
+                      <versions>
+                          <version>0.9</version>
+                          <version>1.0-SNAPSHOT</version>
+                      </versions>
+                      <lastUpdated>20260101010101</lastUpdated>
+                  </versioning>
+              </metadata>
+              """);
+            repo.serve(METADATA_PATH, METADATA_WITH_SNAPSHOT_VERSIONS);
+            repo.serve(pomPath(G, "snap", "1.0-SNAPSHOT", "1.0-20260101.010101-3"), pomXml(G, "snap", "1.0-SNAPSHOT"));
+
+            assertServedBy(repo, single(SyntheticHarness.resolve(
+              rootPom(dependencies(G + ":snap:LATEST")),
+              ctx -> ctx.setRepositories(List.of(repo.repo("snapshots"))))));
+        }
+    }
+
+    @Test
+    void timestampedVersionKeepsItsRepository() {
+        try (MockMavenRepo repo = new MockMavenRepo()) {
+            repo.serve(pomPath(G, "snap", "1.0-SNAPSHOT", "1.0-20260101.010101-3"), pomXml(G, "snap", "1.0-SNAPSHOT"));
+
+            assertServedBy(repo, single(SyntheticHarness.resolve(
+              rootPom(dependencies(G + ":snap:1.0-20260101.010101-3")),
+              ctx -> ctx.setRepositories(List.of(repo.repo("snapshots"))))));
+        }
+    }
+
+    @Test
+    void snapshotKeepsItsTimestampWhenOnlyItsPomIsCached() {
+        try (MockMavenRepo repo = new MockMavenRepo()) {
+            repo.serve(METADATA_PATH, METADATA_WITH_SNAPSHOT_VERSIONS);
+            repo.serve(pomPath(G, "snap", "1.0-SNAPSHOT", "1.0-20260101.010101-3"), pomXml(G, "snap", "1.0-SNAPSHOT"));
+
+            // Like a cache on disk, which outlives the process but never keeps metadata
+            MavenPomCache persisted = new InMemoryMavenPomCache() {
+                @Override
+                public @Nullable Optional<MavenMetadata> getMavenMetadata(URI repository, GroupArtifactVersion gav) {
+                    return null;
+                }
+            };
+            for (int process = 0; process < 2; process++) {
+                assertServedBy(repo, single(SyntheticHarness.resolve(
+                  rootPom(dependencies(G + ":snap:1.0-SNAPSHOT")),
+                  ctx -> {
+                      ctx.setRepositories(List.of(repo.repo("snapshots")));
+                      ctx.setPomCache(new CompositeMavenPomCache(new InMemoryMavenPomCache(), persisted));
+                  })));
+            }
+        }
+    }
+
+    private static void assertServedBy(MockMavenRepo repo, ResolvedDependency dependency) {
+        assertThat(dependency.getRepository()).isNotNull();
+        assertThat(dependency.getRepository().getUri()).isEqualTo(repo.repo("snapshots").getUri());
+        assertThat(dependency.getGav().getRepository()).isEqualTo(repo.repo("snapshots").getUri());
+        assertThat(dependency.getGav().getVersion()).isEqualTo("1.0-SNAPSHOT");
+        assertThat(dependency.getGav().getDatedSnapshotVersion()).isEqualTo("1.0-20260101.010101-3");
     }
 }
