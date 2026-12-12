@@ -125,8 +125,8 @@ public class RepositoryPomReader {
                 responses.put(repo, snapshot ? "snapshots disabled" : "releases disabled");
                 continue;
             }
-            ResolvedGroupArtifactVersion key =
-                    new ResolvedGroupArtifactVersion(repo.getUri(), groupId, artifactId, version, null);
+            ResolvedGroupArtifactVersion key = new ResolvedGroupArtifactVersion(repo.getUri(), groupId, artifactId,
+                    version, timestampedBuild(repo, groupId, artifactId, version));
 
             Optional<byte[]> cached = readBytes(key);
             if (cached != null) {
@@ -177,6 +177,23 @@ public class RepositoryPomReader {
         throw new UnresolvableModelException(
                 "Could not resolve " + groupId + ":" + artifactId + ":" + version + " " + responses,
                 groupId, artifactId, version);
+    }
+
+    // A snapshot's pom is cached under its timestamped build, so a newer build never gets an older build's pom. A pom
+    // cache may keep poms but not metadata, so this reads the metadata even when the pom is cached. A snapshot without
+    // metadata, like one in ~/.m2, has no timestamped build.
+    private @Nullable String timestampedBuild(MavenRepository repo, String groupId, String artifactId, String version) {
+        if (!version.endsWith("-SNAPSHOT")) {
+            return null;
+        }
+        try {
+            String build = system.resolveVersion(session, new VersionRequest(
+                    new DefaultArtifact(groupId, artifactId, "", "pom", version),
+                    Collections.singletonList(toRemote(repo)), "")).getVersion();
+            return version.equals(build) ? null : build;
+        } catch (VersionResolutionException e) {
+            return null;
+        }
     }
 
     private ResolutionEventListener listener() {
