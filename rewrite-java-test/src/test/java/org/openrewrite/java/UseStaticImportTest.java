@@ -331,6 +331,37 @@ class UseStaticImportTest implements RewriteTest {
     }
 
     @Test
+    void keepFullyQualifiedCallWhereMethodShadowsStaticImport() {
+        rewriteRun(
+          spec -> spec.recipe(new UseStaticImport("java.lang.Math *(..)")),
+          java(
+            """
+              class A {
+                  int n = java.lang.Math.abs(-1);
+              }
+
+              class B {
+                  static int abs(int n) { return n; }
+                  int n = java.lang.Math.abs(-1);
+              }
+              """,
+            """
+              import static java.lang.Math.abs;
+
+              class A {
+                  int n = abs(-1);
+              }
+
+              class B {
+                  static int abs(int n) { return n; }
+                  int n = java.lang.Math.abs(-1);
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void noStaticImportOfMethodMatchingInstanceMethod() {
         // Cannot do a static import of Arrays.toString() because it is ambiguous with Object.toString()
         rewriteRun(
