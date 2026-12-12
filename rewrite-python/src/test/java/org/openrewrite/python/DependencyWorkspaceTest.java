@@ -17,6 +17,8 @@ package org.openrewrite.python;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.python.internal.InstalledEnvParser;
 import org.openrewrite.python.internal.PackageManagerExecutor;
@@ -123,6 +125,39 @@ class DependencyWorkspaceTest {
         write("app/requirements.txt", "idna\n");
         assertThat(installed(DependencyWorkspace.provision(dir.resolve("app"), options)))
           .singleElement().asString().startsWith("idna==");
+    }
+
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "The stub uv is a POSIX script.")
+    void requirementsThatDoNotInstallOnTheEnvPythonInstallOnAnOlderOne() throws IOException {
+        // Like a pin written for Python 3.11 that has no 3.12 wheel and does not build on 3.12
+        Path uv = dir.resolve("uv");
+        Files.writeString(uv, """
+          #!/bin/sh
+          case "$1" in
+              venv)
+                  while [ "$1" != "--python" ]; do shift; done
+                  mkdir -p ".venv/lib/python$2/site-packages"
+                  printf 'version_info = %s.0\\n' "$2" > .venv/pyvenv.cfg ;;
+              pip)
+                  grep -q 'version_info = 3.11' .venv/pyvenv.cfg || { echo 'Failed to build `pinned==1.0`' >&2; exit 1; } ;;
+          esac
+          """);
+        assertThat(uv.toFile().setExecutable(true)).isTrue();
+        write("app/requirements.txt", "pinned==1.0\n");
+        Path log = dir.resolve("uv.log");
+        DependencyWorkspace.Options options = options().withUv(uv).withLog(log);
+
+        DependencyWorkspace.Result result = DependencyWorkspace.provision(dir.resolve("app"), options);
+
+        assertThat(result.getFailure()).isNull();
+        assertThat(result.getPythonVersion()).isEqualTo("3.11");
+        assertThat(Files.readString(log)).contains("do not install on Python 3.12, so they are tried on Python 3.11");
+
+        // The rebuild reuses the env on 3.11 and runs no uv command
+        long logged = Files.size(log);
+        assertThat(DependencyWorkspace.provision(dir.resolve("app"), options).getPythonVersion()).isEqualTo("3.11");
+        assertThat(Files.size(log)).isEqualTo(logged);
     }
 
     @Test

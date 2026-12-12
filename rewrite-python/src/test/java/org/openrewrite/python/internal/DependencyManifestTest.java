@@ -21,6 +21,7 @@ import org.openrewrite.python.internal.DependencyManifest.Requirements;
 import org.openrewrite.python.internal.DependencyManifest.SetupPyReader;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -231,6 +232,21 @@ class DependencyManifestTest {
     }
 
     @Test
+    void requirementsFilesAreReadInTheEncodingTheirByteOrderMarkNames() throws IOException {
+        // As PowerShell's `pip freeze > requirements.txt` writes it
+        byte[] text = "six==1.16.0\r\n-r more.txt\r\n".getBytes(StandardCharsets.UTF_16LE);
+        byte[] utf16 = new byte[text.length + 2];
+        utf16[0] = (byte) 0xFF;
+        utf16[1] = (byte) 0xFE;
+        System.arraycopy(text, 0, utf16, 2, text.length);
+        Files.write(dir.resolve("requirements.txt"), utf16);
+        write("more.txt", "﻿idna==3.6\n");
+
+        assertThat(RequirementsFiles.read(dir, null, emptyMap(), NO_SETUP_PY).getRoots())
+          .containsExactlyInAnyOrder("six==1.16.0", "idna==3.6");
+    }
+
+    @Test
     void setupCfgWithoutSetupPyIsReadWithoutRunningIt() throws IOException {
         write("setup.cfg", """
           [metadata]
@@ -259,6 +275,15 @@ class DependencyManifestTest {
         assertThat(pythonVersion(singletonList("==3.11.*"))).isEqualTo("3.11");
         assertThat(pythonVersion(singletonList("<3.9"))).isEqualTo("3.8");
         assertThat(pythonVersion(singletonList("<3.8"))).isNull();
+    }
+
+    @Test
+    void olderPythonsTheProjectAllowsFollowTheEnvPython() {
+        assertThat(pythonVersions(emptyList())).containsExactly("3.12", "3.11", "3.10", "3.9", "3.8");
+        assertThat(pythonVersions(singletonList(">=3.10"))).containsExactly("3.12", "3.11", "3.10");
+        assertThat(pythonVersions(singletonList("<3.11"))).containsExactly("3.10", "3.9", "3.8");
+        assertThat(pythonVersions(asList(">=3.9", ">=3.13"))).containsExactly("3.13");
+        assertThat(pythonVersions(singletonList("<3.8"))).isEmpty();
     }
 
     @Test
