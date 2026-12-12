@@ -21,6 +21,7 @@ import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.gradle.internal.AddDependencyVisitor;
+import org.openrewrite.gradle.internal.ChangeStringLiteral;
 import org.openrewrite.gradle.internal.ProjectRepositories;
 import org.openrewrite.gradle.internal.SpringBomProperty;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
@@ -1185,6 +1186,78 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                 return prop.withValue(selectedVersion).getTree();
                             })
                             .visitNonNull(cu, ctx);
+
+                    // Versions held in Groovy map literals, like `ext.versions = [springRetry: '1.3.1']`
+                    // referenced as `${versions.springRetry}`: the ExtraProperty trait only matches
+                    // properties whose value is a string literal, so entries of a map literal assigned
+                    // to an ext map are never reached and the version stays behind. Update the matching
+                    // entries through the same safe-update verdict as other shared variables.
+                    cu = (JavaSourceFile) new JavaIsoVisitor<ExecutionContext>() {
+                        @Override
+                        public J.Assignment visitAssignment(J.Assignment assignment, ExecutionContext execCtx) {
+                            J.Assignment a = super.visitAssignment(assignment, execCtx);
+                            if (!(a.getAssignment() instanceof G.MapLiteral)) {
+                                return a;
+                            }
+                            String mapName;
+                            if (a.getVariable() instanceof J.FieldAccess) {
+                                Expression target = ((J.FieldAccess) a.getVariable()).getTarget();
+                                mapName = target instanceof J.Identifier && "ext".equals(((J.Identifier) target).getSimpleName()) ?
+                                        ((J.FieldAccess) a.getVariable()).getSimpleName() : null;
+                            } else if (a.getVariable() instanceof J.Identifier) {
+                                J.MethodInvocation enclosing = getCursor().firstEnclosing(J.MethodInvocation.class);
+                                mapName = enclosing != null && "ext".equals(enclosing.getSimpleName()) ?
+                                        ((J.Identifier) a.getVariable()).getSimpleName() : null;
+                            } else {
+                                mapName = null;
+                            }
+                            if (mapName == null) {
+                                return a;
+                            }
+                            G.MapLiteral literal = (G.MapLiteral) a.getAssignment();
+                            return a.withAssignment(literal.withElements(ListUtils.map(literal.getElements(), entry -> {
+                                String key;
+                                Expression keyExpr = entry.getKey();
+                                if (keyExpr instanceof J.Identifier) {
+                                    key = ((J.Identifier) keyExpr).getSimpleName();
+                                } else if (keyExpr instanceof J.Literal && ((J.Literal) keyExpr).getValue() instanceof String) {
+                                    key = (String) ((J.Literal) keyExpr).getValue();
+                                } else {
+                                    return entry;
+                                }
+                                String variableName = null;
+                                for (String recorded : acc.variableNames.keySet()) {
+                                    if (recorded.equals(mapName + "." + key) || recorded.endsWith("." + mapName + "." + key)) {
+                                        variableName = recorded;
+                                        break;
+                                    }
+                                }
+                                if (variableName == null || !scope.includesVersionVariable(variableName)) {
+                                    return entry;
+                                }
+                                Expression valueExpr = entry.getValue();
+                                if (!(valueExpr instanceof J.Literal) || !(((J.Literal) valueExpr).getValue() instanceof String)) {
+                                    return entry;
+                                }
+                                J.Literal value = (J.Literal) valueExpr;
+                                String currentVersion = (String) value.getValue();
+                                String selectedVersion = safeUpdatedVersion(variableName, dependencyMatcher, acc, gradleProject, currentVersion, execCtx);
+                                if (selectedVersion == null) {
+                                    return entry;
+                                }
+                                VersionComparator versionComparator = getVersionComparator();
+                                if (versionComparator != null) {
+                                    selectedVersion = versionComparator
+                                            .upgrade(currentVersion, singletonList(selectedVersion))
+                                            .orElse(null);
+                                }
+                                if (selectedVersion == null) {
+                                    return entry;
+                                }
+                                return entry.withValue(ChangeStringLiteral.withStringValue(value, selectedVersion));
+                            })));
+                        }
+                    }.visitNonNull(cu, ctx);
                 }
                 return cu;
             }

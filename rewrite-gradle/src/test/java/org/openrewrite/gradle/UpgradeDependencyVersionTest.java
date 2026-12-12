@@ -381,6 +381,51 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @Test
+    void upgradeVersionInGroovyMapEntry() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.retry", "spring-retry", "1.3.4", null)),
+          buildGradle(
+            """
+              plugins {
+                id 'java-library'
+              }
+              repositories {
+                mavenCentral()
+              }
+
+              ext.versions = [
+                jackson    : '2.15.0',
+                springRetry: '1.3.1'
+              ]
+
+              dependencies {
+                implementation "com.fasterxml.jackson.core:jackson-databind:${versions.jackson}"
+                implementation "org.springframework.retry:spring-retry:${versions.springRetry}"
+              }
+              """,
+            """
+              plugins {
+                id 'java-library'
+              }
+              repositories {
+                mavenCentral()
+              }
+
+              ext.versions = [
+                jackson    : '2.15.0',
+                springRetry: '1.3.4'
+              ]
+
+              dependencies {
+                implementation "com.fasterxml.jackson.core:jackson-databind:${versions.jackson}"
+                implementation "org.springframework.retry:spring-retry:${versions.springRetry}"
+              }
+              """
+          )
+        );
+    }
+
     /**
      * The shared {@code guavaVersion} variable is used by the targeted artifact ({@code guava}) and
      * by a neighbor ({@code guava-testlib}) that the recipe matcher does not match.
