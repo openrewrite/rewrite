@@ -42,6 +42,8 @@ import org.openrewrite.text.PlainTextParser;
 
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -500,6 +502,76 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.opentelemetry", "opentelemetry-api", "1.40.0", null)),
           buildGradle(build.formatted("1.32.0"), build.formatted("1.40.0"))
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10282")
+    @ParameterizedTest
+    @ValueSource(strings = {"build.gradle", "sub/build.gradle"})
+    void updatesPropertyReadBeforeBuildScript(String buildPath) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.opentelemetry", "opentelemetry-api", "1.40.0", null))
+            .beforeRecipe(files -> orderGradleProperties(files, true)),
+          properties("otelVersion=1.32.0", "otelVersion=1.40.0", spec -> spec.path("gradle.properties")),
+          settingsGradle(buildPath.startsWith("sub/") ? "include 'sub'" : "rootProject.name = 'sample'"),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation "io.opentelemetry:opentelemetry-api:${otelVersion}"
+                  implementation "io.opentelemetry:opentelemetry-exporter-prometheus:${otelVersion}-alpha"
+              }
+              """,
+            spec -> spec.path(buildPath)
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10282")
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void updatesPropertySharedByPlainAndSuffixedNeighbours(boolean propertiesFirst) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.opentelemetry", "opentelemetry-api", "1.40.0", null))
+            .beforeRecipe(files -> orderGradleProperties(files, propertiesFirst)),
+          properties("otelVersion=1.32.0", "otelVersion=1.40.0", spec -> spec.path("gradle.properties")),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation "io.opentelemetry:opentelemetry-api:${otelVersion}"
+                  implementation "io.opentelemetry:opentelemetry-sdk:${otelVersion}"
+                  implementation "io.opentelemetry:opentelemetry-exporter-prometheus:${otelVersion}-alpha"
+              }
+              """
+          )
+        );
+    }
+
+    private static void orderGradleProperties(List<SourceFile> files, boolean propertiesFirst) {
+        // RewriteTest groups inputs by parser, so argument order alone does not determine visit order.
+        Comparator<SourceFile> propertiesLast = Comparator.comparing(file -> file.getSourcePath().endsWith("gradle.properties"));
+        files.sort(propertiesFirst ? propertiesLast.reversed() : propertiesLast);
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/10282")
+    @Test
+    void keepsGradlePropertyWhenSuffixedVersionIsMissing() {
+        String build = """
+          plugins { id 'java' }
+          repositories { mavenCentral() }
+          dependencies {
+              implementation "io.opentelemetry:opentelemetry-api:%s"
+              implementation "io.opentelemetry:opentelemetry-extension-incubator:${otelVersion}-alpha"
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.opentelemetry", "opentelemetry-api", "1.40.0", null))
+            .beforeRecipe(files -> orderGradleProperties(files, true)),
+          properties("otelVersion=1.32.0", spec -> spec.path("gradle.properties")),
+          buildGradle(build.formatted("${otelVersion}"), build.formatted("1.40.0"))
         );
     }
 

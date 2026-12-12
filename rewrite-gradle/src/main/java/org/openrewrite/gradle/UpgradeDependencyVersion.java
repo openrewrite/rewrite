@@ -125,7 +125,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     @Value
     public static class DependencyVersionState {
         Map<String, Map<GroupArtifact, Set<String>>> variableNames = new HashMap<>();
-        Map<String, Set<VersionNeighbour>> suffixedNeighbours = new HashMap<>();
+        Map<String, Set<VersionNeighbour>> versionNeighbours = new HashMap<>();
         Map<String, Map<GroupArtifact, Set<String>>> versionPropNameToGA = new HashMap<>();
 
         /**
@@ -137,10 +137,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         Map<String, Map<GroupArtifact, Set<String>>> configurationPerGAPerModule = new HashMap<>();
 
         /**
-         * Cache of {@code safeUpdatedVersion} verdicts keyed by variable name. Populated when a
-         * {@code GradleProject} is available (build.gradle visit phase) and consumed by paths that
-         * do not have repository context (e.g. {@code gradle.properties}). A {@code null} value
-         * means the variable cannot be safely bumped; absence means the verdict is not yet known.
+         * Verdicts from build scripts, reused when visiting {@code gradle.properties} afterwards.
+         * A {@code null} value means the variable cannot be safely bumped. An absent key means
+         * the verdict has not yet been computed by a build script.
          */
         Map<String, @Nullable String> safeVariableVerdict = new HashMap<>();
 
@@ -201,8 +200,18 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     @Value
     static class VersionNeighbour {
         GroupArtifact ga;
-        @Nullable String configuration;
         String suffix;
+        @Nullable List<MavenRepository> repositories;
+
+        static VersionNeighbour of(GroupArtifact ga, @Nullable String configuration, String suffix,
+                                   @Nullable GradleProject project) {
+            List<MavenRepository> repositories = null;
+            if (project != null) {
+                repositories = "classpath".equals(configuration) ?
+                        project.getBuildscript().getMavenRepositories() : project.getMavenRepositories();
+            }
+            return new VersionNeighbour(ga, suffix, repositories);
+        }
     }
 
     @Value
@@ -325,8 +334,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         .ifPresent(multiDependency -> {
                             DependencyMatcher matcher = new DependencyMatcher(groupId, artifactId, getVersionComparator());
                             multiDependency.forEach(dep -> {
-                                trackVariableUsage(dep);
-                                if (matcher.matches(dep.getGroupId(), dep.getArtifactId())) {
+                                boolean targeted = matcher.matches(dep.getGroupId(), dep.getArtifactId());
+                                trackVariableUsage(dep, targeted);
+                                if (targeted) {
                                     scanDependency(dep, ctx);
                                 }
                             });
@@ -358,7 +368,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 });
             }
 
-            private void trackVariableUsage(GradleDependency gradleDependency) {
+            private void trackVariableUsage(GradleDependency gradleDependency, boolean targeted) {
                 String versionVariableName = gradleDependency.getVersionVariable();
                 if (versionVariableName == null) {
                     trackSuffixedVariable(gradleDependency);
@@ -376,6 +386,10 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 String configName = gradleDependency.getConfigurationName();
                 if (configName != null) {
                     configs.add(configName);
+                }
+                if (!targeted) {
+                    acc.versionNeighbours.computeIfAbsent(versionVariableName, k -> new HashSet<>())
+                            .add(VersionNeighbour.of(ga, configName, "", gradleProject));
                 }
             }
 
@@ -404,8 +418,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     String suffix = ((String) tail).split("[:@]", 2)[0];
                     GroupArtifact ga = new GroupArtifact(dependency.getGroupId(), dependency.getArtifactId());
                     String variable = ((J.Identifier) value).getSimpleName();
-                    acc.suffixedNeighbours.computeIfAbsent(variable, k -> new HashSet<>())
-                            .add(new VersionNeighbour(ga, dependency.getConfigurationName(), suffix));
+                    acc.versionNeighbours.computeIfAbsent(variable, k -> new HashSet<>())
+                            .add(VersionNeighbour.of(ga, dependency.getConfigurationName(), suffix, gradleProject));
                 }
             }
 
@@ -889,15 +903,14 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
      * <ol>
      *   <li>Agreement among targeted users: every dependency matched by the recipe must resolve
      *       to the same concrete version.</li>
-     *   <li>Resolution for untargeted neighbours: the agreed version must be published for every
-     *       dependency that shares the variable but is not matched by the recipe. This protects
+     *   <li>Every other dependency sharing the variable must publish the version it would
+     *       request, including any literal suffix, even if it also matches the recipe. This protects
      *       the original concern of PR #7491 (don't bump a shared variable to a version that does
      *       not exist for one of its sharers) while restoring pre-#7491 GString preservation
      *       whenever the bump is safe.</li>
      * </ol>
-     * When the verdict cannot be computed because no {@code GradleProject} is available (e.g.
-     * the {@code gradle.properties} visitor path), the previously-cached verdict from the
-     * build.gradle visit is consulted instead.
+     * If {@code gradle.properties} is visited first, use the repositories recorded when scanning
+     * dependency declarations. Otherwise the properties visitor can reuse the build script's verdict.
      * <p>
      * {@code currentVersion} is the version the variable holds now, so that a selector relative to
      * it such as {@code latest.patch} resolves against the real version rather than a stand-in.
@@ -915,13 +928,18 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         }
         DependencyVersionSelector selector = null;
         String agreedVersion = null;
-        List<VersionNeighbour> neighbours = new ArrayList<>(acc.suffixedNeighbours.getOrDefault(varName, emptySet()));
+        List<VersionNeighbour> neighbours = new ArrayList<>(acc.versionNeighbours.getOrDefault(varName, emptySet()));
+        Set<GroupArtifact> recorded = neighbours.stream().filter(n -> n.getSuffix().isEmpty())
+                .map(VersionNeighbour::getGa).collect(toSet());
         for (Map.Entry<GroupArtifact, Set<String>> entry : usages.entrySet()) {
             GroupArtifact ga = entry.getKey();
             Set<String> configs = entry.getValue();
             String configName = configs == null ? null : configs.stream().findFirst().orElse(null);
             if (!dependencyMatcher.matches(ga.getGroupId(), ga.getArtifactId())) {
-                neighbours.add(new VersionNeighbour(ga, configName, ""));
+                // Catalog and BOM entries may have no corresponding dependency declaration.
+                if (!recorded.contains(ga)) {
+                    neighbours.add(VersionNeighbour.of(ga, configName, "", gradleProject));
+                }
                 continue;
             }
             Object cached = acc.gaToNewVersion.get(ga);
@@ -961,16 +979,13 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
         if (neighbours.isEmpty()) {
             return agreedVersion;
         }
-        if (gradleProject == null) {
-            // No repos available; defer to the cached verdict produced by the build.gradle visit.
-            if (acc.safeVariableVerdict.containsKey(varName)) {
-                String verdict = acc.safeVariableVerdict.get(varName);
-                return agreedVersion.equals(verdict) ? agreedVersion : null;
-            }
-            return null;
+        if (gradleProject == null && acc.safeVariableVerdict.containsKey(varName)) {
+            return agreedVersion.equals(acc.safeVariableVerdict.get(varName)) ? agreedVersion : null;
         }
-        boolean publishedForAllNeighbours = isVersionPublishedForAll(agreedVersion, neighbours, gradleProject, ctx);
-        acc.safeVariableVerdict.put(varName, publishedForAllNeighbours ? agreedVersion : null);
+        boolean publishedForAllNeighbours = isVersionPublishedForAll(agreedVersion, neighbours, ctx);
+        if (gradleProject != null) {
+            acc.safeVariableVerdict.put(varName, publishedForAllNeighbours ? agreedVersion : null);
+        }
         return publishedForAllNeighbours ? agreedVersion : null;
     }
 
@@ -982,14 +997,14 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     private boolean isVersionPublishedForAll(
             String agreedVersion,
             List<VersionNeighbour> neighbours,
-            GradleProject gradleProject,
             ExecutionContext ctx) {
         MavenPomDownloader downloader = new MavenPomDownloader(ctx);
         for (VersionNeighbour neighbour : neighbours) {
             GroupArtifact ga = neighbour.getGa();
-            List<MavenRepository> repos = "classpath".equals(neighbour.getConfiguration()) ?
-                    gradleProject.getBuildscript().getMavenRepositories() :
-                    gradleProject.getMavenRepositories();
+            List<MavenRepository> repos = neighbour.getRepositories();
+            if (repos == null) {
+                return false;
+            }
             try {
                 MavenMetadata metadata = metadataFailures.insertRows(ctx, () -> downloader.downloadMetadata(ga, null, repos));
                 if (!metadata.getVersioning().getVersions().contains(agreedVersion + neighbour.getSuffix())) {
