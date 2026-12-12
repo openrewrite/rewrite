@@ -385,7 +385,7 @@ public class EffectivePomMapper {
     }
 
     // The raw id that an InputLocation names, built the way Maven's ModelProblemUtils.toId(Model) builds it.
-    private static String rawId(Model model) {
+    static String rawId(Model model) {
         String groupId = model.getGroupId();
         if (groupId == null && model.getParent() != null) {
             groupId = model.getParent().getGroupId();

@@ -46,6 +46,7 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.stream.Stream;
 
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.groupingBy;
 import static org.assertj.core.api.Assertions.*;
 import static org.openrewrite.java.Assertions.mavenProject;
@@ -247,6 +248,65 @@ class MavenParserTest implements RewriteTest {
               """
           )
         )).hasMessageContaining("Aggregator projects require 'pom' as packaging");
+    }
+
+    @Test
+    void inheritedManagedDependencyKeepsTheLocalParentsDeclaration() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-parent</artifactId>
+                  <version>1</version>
+                  <packaging>pom</packaging>
+                  <modules>
+                      <module>child</module>
+                  </modules>
+                  <properties>
+                      <slf4j.version>1.7.36</slf4j.version>
+                  </properties>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.slf4j</groupId>
+                              <artifactId>slf4j-api</artifactId>
+                              <version>${slf4j.version}</version>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+              </project>
+              """
+          ),
+          mavenProject("child",
+            pomXml(
+              """
+                <project>
+                    <parent>
+                        <groupId>com.mycompany.app</groupId>
+                        <artifactId>my-parent</artifactId>
+                        <version>1</version>
+                    </parent>
+                    <artifactId>child</artifactId>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.slf4j</groupId>
+                            <artifactId>slf4j-api</artifactId>
+                        </dependency>
+                    </dependencies>
+                </project>
+                """,
+              spec -> spec.afterRecipe(p -> {
+                  MavenResolutionResult mrr = p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+                  ResolvedManagedDependency managed = mrr.getPom().getManagedDependency("org.slf4j", "slf4j-api", null, null);
+                  assertThat(managed).isNotNull();
+                  assertThat(managed.getVersion()).isEqualTo("1.7.36");
+                  assertThat(managed.getRequested())
+                    .isSameAs(requireNonNull(mrr.getParent()).getPom().getRequested().getDependencyManagement().getFirst());
+              })
+            )
+          )
+        );
     }
 
     // Moxy also declares persistence.core as a test-jar in a profile, a different coordinate. mvn dependency:tree on
