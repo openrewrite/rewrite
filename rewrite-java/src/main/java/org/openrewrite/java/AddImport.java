@@ -619,7 +619,11 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
             JavaType.FullyQualified targetType = m.getDeclaringType();
 
             if (isFullyQualifiedClassReference(mi.getSelect(), targetType.getFullyQualifiedName()) && mi.getSimpleName().equals(m.getName())) {
-                return methodInvocation.withSelect(null);
+                // A declared or inherited method shadows the static import at this call site.
+                Scope.Binding binding = Scope.at(getCursor()).lookup(m.getName(), Scope.Namespace.METHOD).orElse(null);
+                if (binding == null || binding.getKind() == Scope.Kind.IMPORTED) {
+                    return methodInvocation.withSelect(null);
+                }
             }
             return mi;
         }
