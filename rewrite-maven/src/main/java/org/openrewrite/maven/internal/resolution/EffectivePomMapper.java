@@ -97,7 +97,23 @@ public class EffectivePomMapper {
                 .pluginManagement(pluginManagement)
                 .subprojects(requested.getSubprojects())
                 .build();
-        return withInterpolatedGav(resolved);
+        resolved = withInterpolatedGav(resolved);
+        return resolved.withScm(ScmInheritance.effectiveScm(
+                declaringPoms(lineage, rootModelId, requested, servedBy), resolved::getValue));
+    }
+
+    // The pom and its parent poms, nearest first. The super POM, and a parent whose parsed pom cannot be found, are
+    // left out.
+    private List<Pom> declaringPoms(List<String> lineage, String rootModelId, Pom requested,
+                                    Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy) {
+        List<Pom> poms = new ArrayList<>(lineage.size());
+        for (String id : lineage) {
+            Pom pom = declaringPom(id, rootModelId, requested, servedBy);
+            if (pom != null) {
+                poms.add(pom);
+            }
+        }
+        return poms;
     }
 
     // Fills in placeholders like ${revision} in the requested pom's coordinates, now that the properties are merged.

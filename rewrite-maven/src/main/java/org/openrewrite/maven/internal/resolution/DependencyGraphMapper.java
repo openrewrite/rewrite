@@ -188,6 +188,7 @@ public class DependencyGraphMapper {
                 .optional(node.optional)
                 .depth(node.depth)
                 .effectiveExclusions(node.effectiveExclusions.isEmpty() ? null : node.effectiveExclusions)
+                .scm(node.scm)
                 .build();
         resolved.put(node, rd);
         for (Node child : node.children) {
@@ -220,6 +221,7 @@ public class DependencyGraphMapper {
         node.optional = Boolean.valueOf(frame.requested.getOptional());
         node.depth = depth;
         node.licenses = index.licensesFor(servedGav);
+        node.scm = index.scmFor(servedGav);
         // All exclusions, including those from dependency management, decide what is removed. Only the ones declared
         // on the dependency itself decide which ancestor an exclusion is reported on.
         node.ownExclusions = toGroupArtifacts(frame.aether.getDependency() == null ? null :
@@ -535,6 +537,7 @@ public class DependencyGraphMapper {
         Boolean optional;
         int depth;
         List<License> licenses = emptyList();
+        @Nullable Scm scm;
         List<GroupArtifact> ownExclusions = emptyList();      // declared and managed, decide what is removed
         List<GroupArtifact> requestedExclusions = emptyList(); // declared only, decide where it is reported
         final List<Node> children = new ArrayList<>();
@@ -570,6 +573,8 @@ public class DependencyGraphMapper {
         private final Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies;
         private final MavenPomCache pomCache;
         private final Collection<ResolvedGroupArtifactVersion> pinnedSnapshotVersions;
+        // A dependency is built into a node once for each scope it is in
+        private final Map<GroupArtifactVersion, Optional<Scm>> scmByGav = new HashMap<>();
 
         Index(Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
               Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies, MavenPomCache pomCache,
@@ -708,6 +713,14 @@ public class DependencyGraphMapper {
             }
             String resolved = interpolate(lineage, value);
             return resolved == null || resolved.contains("${") ? null : resolved;
+        }
+
+        // The effective <scm> of the pom, from it and its parent poms
+        @Nullable Scm scmFor(GroupArtifactVersion gav) {
+            return scmByGav.computeIfAbsent(gav, g -> {
+                List<Pom> lineage = lineageFor(g);
+                return Optional.ofNullable(ScmInheritance.effectiveScm(lineage, value -> interpolate(lineage, value)));
+            }).orElse(null);
         }
 
         List<License> licensesFor(GroupArtifactVersion gav) {
