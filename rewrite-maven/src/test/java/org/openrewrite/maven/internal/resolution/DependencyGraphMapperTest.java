@@ -235,29 +235,43 @@ class DependencyGraphMapperTest {
     @Test
     void transitiveRequestedKeepsDeclaredScopeAndExclusions(@TempDir Path tmp) throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
-            server.pom(G, "a", "1", project("a", "jar", "<dependencies>" +
-                                                    "<dependency><groupId>" + G + "</groupId><artifactId>b</artifactId>" +
-                                                    "<version>1</version><exclusions><exclusion><groupId>" + G +
-                                                    "</groupId><artifactId>x</artifactId></exclusion></exclusions>" +
-                                                    "</dependency>" +
-                                                    "<dependency><groupId>" + G + "</groupId><artifactId>r</artifactId>" +
-                                                    "<version>1</version><scope>runtime</scope></dependency>" +
-                                                    "</dependencies>"))
-                    .pom(G, "b", "1", project("b", "jar", "<dependencies>" + dep("c", "1") + "</dependencies>"))
-                    .pom(G, "c", "1", project("c", "jar", ""))
-                    .pom(G, "r", "1", project("r", "jar", ""));
-            String rootXml = project("root", "jar", "<dependencies><dependency><groupId>" + G + "</groupId>" +
-                                                    "<artifactId>a</artifactId><version>1</version><exclusions><exclusion>" +
-                                                    "<groupId>" + G + "</groupId><artifactId>y</artifactId>" +
-                                                    "</exclusion></exclusions></dependency></dependencies>");
+            server.pom(G, "direct", "1", project("direct", "jar", """
+                    <dependencies>
+                      <dependency>
+                        <groupId>%1$s</groupId>
+                        <artifactId>transitive</artifactId>
+                        <version>1</version>
+                        <exclusions>
+                          <exclusion><groupId>%1$s</groupId><artifactId>excluded-by-direct</artifactId></exclusion>
+                        </exclusions>
+                      </dependency>
+                      %2$s
+                    </dependencies>
+                    """.formatted(G, scoped("runtime-transitive", "1", "runtime"))))
+                    .pom(G, "transitive", "1", project("transitive", "jar",
+                            "<dependencies>" + dep("nested-transitive", "1") + "</dependencies>"))
+                    .pom(G, "nested-transitive", "1", project("nested-transitive", "jar", ""))
+                    .pom(G, "runtime-transitive", "1", project("runtime-transitive", "jar", ""));
+            String rootXml = project("root", "jar", """
+                    <dependencies>
+                      <dependency>
+                        <groupId>%1$s</groupId>
+                        <artifactId>direct</artifactId>
+                        <version>1</version>
+                        <exclusions>
+                          <exclusion><groupId>%1$s</groupId><artifactId>excluded-by-root</artifactId></exclusion>
+                        </exclusions>
+                      </dependency>
+                    </dependencies>
+                    """.formatted(G));
 
             List<ResolvedDependency> runtime = map(server, tmp, ctx(), rootXml).get(Scope.Runtime);
 
-            assertThat(byArtifact(runtime, "r").getRequested().getScope()).isEqualTo("runtime");
-            assertThat(byArtifact(runtime, "b").getRequested().getExclusions())
-              .containsExactly(new GroupArtifact(G, "x"), new GroupArtifact(G, "y"));
-            assertThat(byArtifact(runtime, "c").getRequested().getExclusions())
-              .containsExactly(new GroupArtifact(G, "x"), new GroupArtifact(G, "y"));
+            assertThat(byArtifact(runtime, "runtime-transitive").getRequested().getScope()).isEqualTo("runtime");
+            assertThat(byArtifact(runtime, "transitive").getRequested().getExclusions())
+              .containsExactly(new GroupArtifact(G, "excluded-by-direct"), new GroupArtifact(G, "excluded-by-root"));
+            assertThat(byArtifact(runtime, "nested-transitive").getRequested().getExclusions())
+              .containsExactly(new GroupArtifact(G, "excluded-by-direct"), new GroupArtifact(G, "excluded-by-root"));
         }
     }
 
