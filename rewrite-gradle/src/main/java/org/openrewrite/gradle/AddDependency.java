@@ -22,6 +22,7 @@ import org.openrewrite.*;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.gradle.search.FindJVMTestSuites;
+import org.openrewrite.gradle.trait.ExtraProperty;
 import org.openrewrite.gradle.trait.GradleDependency;
 import org.openrewrite.gradle.trait.GradleMultiDependency;
 import org.openrewrite.gradle.trait.JvmTestSuite;
@@ -385,8 +386,9 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
         boolean catalog = false;
         for (Declaration declaration : acc.declarations) {
             if (inScope(declaration.getProjectPath(), declaration.getConfiguration(), declaration.isInProjectsBlock(), acc, cache)) {
-                if (declaration.getVersionVariable() != null) {
-                    variables.add(declaration.getVersionVariable());
+                String variable = ExtraProperty.Matcher.referenceName(declaration.getVersionVariable());
+                if (variable != null) {
+                    variables.add(variable);
                 }
                 catalog |= declaration.isVersionless();
             }

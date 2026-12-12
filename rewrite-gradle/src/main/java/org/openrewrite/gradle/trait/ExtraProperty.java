@@ -86,7 +86,11 @@ public class ExtraProperty implements Trait<J> {
         /**
          * Kotlin delegated property: {@code val foo by extra("bar")}
          */
-        EXTRA_DELEGATE
+        EXTRA_DELEGATE,
+        /**
+         * Entry of a map literal assigned to a property: {@code ext.versions = [foo: "bar"]}
+         */
+        MAP_ENTRY
     }
 
     public String getName() {
@@ -163,6 +167,13 @@ public class ExtraProperty implements Trait<J> {
                     }
                 }
                 break;
+
+            case MAP_ENTRY:
+                G.MapEntry entry = (G.MapEntry) tree;
+                if (entry.getValue() instanceof J.Literal) {
+                    return entry.withValue(ChangeStringLiteral.withStringValue((J.Literal) entry.getValue(), newValue));
+                }
+                break;
         }
 
         return tree;
@@ -173,6 +184,8 @@ public class ExtraProperty implements Trait<J> {
         private String propertyName;
 
         private boolean matchVariableDeclarations = true;
+
+        private boolean qualifiedNames;
 
         /**
          * Match only properties with the specified name.
@@ -188,6 +201,16 @@ public class ExtraProperty implements Trait<J> {
          */
         public Matcher matchVariableDeclarations(boolean matchVariableDeclarations) {
             this.matchVariableDeclarations = matchVariableDeclarations;
+            return this;
+        }
+
+        /**
+         * Name a field of a class declared in the build script after its classes ({@code Versions.foo}), and also
+         * match the entries of a map literal assigned to a property, named after the map ({@code versions.foo}).
+         * Default is false.
+         */
+        public Matcher qualifiedNames(boolean qualifiedNames) {
+            this.qualifiedNames = qualifiedNames;
             return this;
         }
 
@@ -218,6 +241,9 @@ public class ExtraProperty implements Trait<J> {
                 } else if (matchVariableDeclarations) {
                     value = var.getInitializer();
                     syntax = PropertySyntax.VARIABLE_DECLARATION;
+                    if (qualifiedNames && stringLiteral(value) != null) {
+                        name = qualifiedVariableName(cursor, name);
+                    }
                 } else {
                     return null;
                 }
@@ -231,6 +257,10 @@ public class ExtraProperty implements Trait<J> {
                 syntax = setSyntax(method, cursor);
                 name = syntax == null ? null : stringLiteral(method.getArguments().get(0));
                 value = syntax == null ? null : method.getArguments().get(1);
+            } else if (node instanceof G.MapEntry && qualifiedNames && stringLiteral(((G.MapEntry) node).getValue()) != null) {
+                syntax = PropertySyntax.MAP_ENTRY;
+                name = mapEntryName(cursor);
+                value = ((G.MapEntry) node).getValue();
             } else {
                 return null;
             }
@@ -279,6 +309,60 @@ public class ExtraProperty implements Trait<J> {
                 default:
                     return false;
             }
+        }
+
+        /**
+         * The name of the property a dotted reference reads, as {@link #qualifiedNames(boolean)} names its
+         * declaration: without a leading {@code project}, {@code rootProject} and {@code ext}, so
+         * {@code rootProject.ext.versions.foo} becomes {@code versions.foo}. A reference that would become
+         * {@code version}, such as {@code project.version}, is kept, as it reads the project's own version.
+         */
+        public static @Nullable String referenceName(@Nullable String reference) {
+            if (reference == null) {
+                return null;
+            }
+            String name = reference;
+            if (name.startsWith("project.")) {
+                name = name.substring("project.".length());
+            } else if (name.startsWith("rootProject.")) {
+                name = name.substring("rootProject.".length());
+            }
+            if (name.startsWith("ext.")) {
+                name = name.substring("ext.".length());
+            }
+            return !name.equals(reference) && "version".equals(name) ? reference : name;
+        }
+
+        // A Kotlin companion object adds no name, as `Deps.foo` refers to its field
+        private static String qualifiedVariableName(Cursor cursor, String name) {
+            String qualified = name;
+            for (Cursor c = cursor.getParent(); c != null; c = c.getParent()) {
+                Object value = c.getValue();
+                if (value instanceof J.MethodDeclaration) {
+                    return name;
+                }
+                if (value instanceof J.ClassDeclaration &&
+                    ((J.ClassDeclaration) value).getModifiers().stream().noneMatch(modifier -> "companion".equals(modifier.getKeyword()))) {
+                    qualified = ((J.ClassDeclaration) value).getSimpleName() + "." + qualified;
+                }
+            }
+            return qualified;
+        }
+
+        private static @Nullable String mapEntryName(Cursor cursor) {
+            Expression keyTree = ((G.MapEntry) cursor.getValue()).getKey();
+            String key = keyTree instanceof J.Identifier ? ((J.Identifier) keyTree).getSimpleName() : stringLiteral(keyTree);
+            Cursor map = cursor.getParentTreeCursor();
+            if (key == null || !(map.getValue() instanceof G.MapLiteral)) {
+                return null;
+            }
+            Cursor owner = map.getParentTreeCursor();
+            Object ownerValue = owner.getValue();
+            String mapName = ownerValue instanceof G.MapEntry ? mapEntryName(owner) :
+                    ownerValue instanceof J.VariableDeclarations.NamedVariable ?
+                            qualifiedVariableName(owner, ((J.VariableDeclarations.NamedVariable) ownerValue).getSimpleName()) :
+                            assignedProperty(owner);
+            return mapName == null ? null : mapName + "." + key;
         }
 
         private static boolean isDelegatedToExtra(Cursor cursor, J.VariableDeclarations.NamedVariable variable) {
