@@ -16,14 +16,17 @@
 package org.openrewrite.xml.service;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.trait.Comments;
 import org.openrewrite.xml.XmlIsoVisitor;
+import org.openrewrite.xml.tree.Misc;
 import org.openrewrite.xml.tree.Xml;
 
 import static org.openrewrite.test.RewriteTest.toRecipe;
 import static org.openrewrite.trait.Comments.Placement.FIRST_CHILD;
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 
 class XmlCommentServiceTest implements RewriteTest {
@@ -75,6 +78,40 @@ class XmlCommentServiceTest implements RewriteTest {
                       </profile>
                   </profiles>
               </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void beforePlacementCoversCommentsAmongElementsBeforeTheRoot() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new XmlIsoVisitor<>() {
+              @Override
+              public Xml.Prolog visitProlog(Xml.Prolog prolog, ExecutionContext ctx) {
+                  Xml.Prolog p = super.visitProlog(prolog, ctx);
+                  for (Misc misc : p.getMisc()) {
+                      if (misc instanceof Xml.Tag && "b".equals(((Xml.Tag) misc).getAttributes().get(0).getValueAsString())) {
+                          Comments comments = Comments.of(new Cursor(new Cursor(getCursor().getParentOrThrow(), p), misc));
+                          return comments.hasComment(" bean b ") ?
+                            comments.replaceComment(" bean b ", " the second bean ") :
+                            comments.comment(" bean b ");
+                      }
+                  }
+                  return p;
+              }
+          })).cycles(2).expectedCyclesThatMakeChanges(2),
+          jsp(
+            """
+              <jsp:useBean id="a" class="x.A"/>
+              <jsp:useBean id="b" class="x.B"/>
+              <html></html>
+              """,
+            """
+              <jsp:useBean id="a" class="x.A"/>
+              <!-- the second bean -->
+              <jsp:useBean id="b" class="x.B"/>
+              <html></html>
               """
           )
         );

@@ -50,6 +50,9 @@ public class LineBreaksVisitor<P> extends XmlIsoVisitor<P> {
             return false;
         }
         Object parent = getCursor().getParentTreeCursor().getValue();
+        if (parent instanceof Xml.Prolog) {
+            return ((Xml.Prolog) parent).getMisc().get(0) != comment;
+        }
         if (!(parent instanceof Xml.Tag)) {
             return false;
         }
@@ -77,10 +80,11 @@ public class LineBreaksVisitor<P> extends XmlIsoVisitor<P> {
     @Override
     public Xml.Tag visitTag(Xml.Tag tag, P p) {
         Xml.Document doc = getCursor().firstEnclosingOrThrow(Xml.Document.class);
+        boolean first = doc.getRoot().isScope(tag) ?
+                doc.getProlog().getXmlDecl() == null && doc.getProlog().getMisc().isEmpty() :
+                isFirstMisc(doc, tag);
         Xml.Tag t = keepMaximumLines(minimumLines(super.visitTag(tag, p),
-                doc.getRoot().isScope(tag) &&
-                        doc.getProlog().getXmlDecl() == null &&
-                        doc.getProlog().getMisc().isEmpty() ? 0 : 1), 2);
+                first || touchesPreviousTopLevelNode(tag) ? 0 : 1), 2);
         if (t.getClosing() != null && !t.getChildren().isEmpty() &&
             !WhitespaceSensitiveContent.isWhitespaceSensitive(t, getCursor())) {
             t = t.withClosing(keepMaximumLines(minimumLines(t.getClosing(), 1), 2));
@@ -88,8 +92,19 @@ public class LineBreaksVisitor<P> extends XmlIsoVisitor<P> {
         return t;
     }
 
+    /// In HTML a line break between two top-level nodes that touch, such as `<span>a</span><span>b</span>`,
+    /// would render as a space.
+    private boolean touchesPreviousTopLevelNode(Xml.Tag tag) {
+        Object parent = getCursor().getParentTreeCursor().getValue();
+        return tag.getPrefix().isEmpty() && (parent instanceof Xml.Prolog || parent instanceof Xml.Document) &&
+               WhitespaceSensitiveContent.isHtml(getCursor());
+    }
+
     private boolean isFirstMisc(Misc misc) {
-        Xml.Document doc = getCursor().firstEnclosingOrThrow(Xml.Document.class);
+        return isFirstMisc(getCursor().firstEnclosingOrThrow(Xml.Document.class), misc);
+    }
+
+    private static boolean isFirstMisc(Xml.Document doc, Misc misc) {
         if (doc.getProlog().getXmlDecl() == null) {
             return !doc.getProlog().getMisc().isEmpty() &&
                     doc.getProlog().getMisc().get(0) == misc;

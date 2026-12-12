@@ -64,10 +64,6 @@ public class XmlPrinter<P> extends XmlVisitor<PrintOutputCapture<P>> {
     public Xml visitTag(Xml.Tag tag, PrintOutputCapture<P> p) {
         beforeSyntax(tag, p);
         p.append('<');
-        boolean isJspDirective = getCursor().getParentOrThrow().getValue() instanceof Xml.Prolog;
-        if (isJspDirective) {
-            p.append("%@");
-        }
         p.append(tag.getName());
         visit(tag.getAttributes(), p);
         p.append(tag.getBeforeTagDelimiterPrefix());

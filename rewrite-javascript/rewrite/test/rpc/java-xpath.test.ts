@@ -275,6 +275,25 @@ async function foundByTypeScript(document: Xml.Document, xpath: string): Promise
     return found;
 }
 
+const page = `<jsp:useBean id="a" class="x.A"/>
+<jsp:useBean id="b" class="x.B"/>
+<html>
+  <head><title>Home</title></head>
+  <body></body>
+</html>
+`;
+
+const pageExpressions = [
+    "/jsp:useBean",
+    "/jsp:useBean[1]",
+    "/jsp:useBean[2]",
+    "/jsp:useBean[last()]",
+    "/jsp:useBean[position()=2]",
+    "(/jsp:useBean)[last()]",
+    "/jsp:useBean[/html/head/title='Home']",
+    "/html/body[count(/jsp:useBean)=2]"
+];
+
 describeJavaRpc("XPathMatcher against the Java XPathMatcher", () => {
     testJavaRpc("both find the same tags", async ({javaRpc}) => {
         // given
@@ -297,4 +316,33 @@ describeJavaRpc("XPathMatcher against the Java XPathMatcher", () => {
         expect(typeScript).toEqual(java);
         expect(java.filter(f => !f.endsWith(": 0 ")).length).toBeGreaterThan(expressions.length / 2);
     }, 300_000);
+
+    testJavaRpc("both find the same tags among the elements of a page", async ({javaRpc}) => {
+        // given
+        const [parsed] = await javaRpc.rpc.parse([{text: page, sourcePath: "index.jsp"}], Xml.Kind.Document);
+        const document = parsed as Xml.Document;
+
+        // when
+        const java: string[] = [];
+        const typeScript: string[] = [];
+        for (const xpath of pageExpressions) {
+            const fromJava = await foundByJava(document, xpath, (id, options) => javaRpc.rpc.prepareRecipe(id, options));
+            const fromTypeScript = await foundByTypeScript(document, xpath);
+            java.push(`${xpath}: ${fromJava.length} ${fromJava.join(",")}`);
+            typeScript.push(`${xpath}: ${fromTypeScript.length} ${fromTypeScript.join(",")}`);
+        }
+
+        // then
+        expect(typeScript).toEqual(java);
+        expect(java.map(f => f.substring(0, f.lastIndexOf(" ")))).toEqual([
+            "/jsp:useBean: 2",
+            "/jsp:useBean[1]: 1",
+            "/jsp:useBean[2]: 1",
+            "/jsp:useBean[last()]: 1",
+            "/jsp:useBean[position()=2]: 1",
+            "(/jsp:useBean)[last()]: 1",
+            "/jsp:useBean[/html/head/title='Home']: 2",
+            "/html/body[count(/jsp:useBean)=2]: 1"
+        ]);
+    }, 120_000);
 });

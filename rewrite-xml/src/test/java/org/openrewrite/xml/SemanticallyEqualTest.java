@@ -23,6 +23,7 @@ import org.openrewrite.xml.tree.Xml;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.openrewrite.xml.Assertions.html;
 import static org.openrewrite.xml.Assertions.xml;
 
 @SuppressWarnings("CheckTagEmptyBody")
@@ -173,6 +174,24 @@ class SemanticallyEqualTest implements RewriteTest {
     @Test
     void nullIsEqualToNull() {
         assertThat(SemanticallyEqual.areEqual(null, null)).isTrue();
+    }
+
+    @Test
+    void elementsBeforeTheRootOfAPageAreConsidered() {
+        rewriteRun(
+          semanticallyEqual(false),
+          html("<b>A</b><i>B</i>"),
+          html("<b>C</b><i>B</i>")
+        );
+    }
+
+    @Test
+    void commentsBeforeTheRootOfAPageAreIgnored() {
+        rewriteRun(
+          semanticallyEqual(true),
+          html("<b>A</b><!-- one --><i>B</i>"),
+          html("<b>A</b><i>B</i>")
+        );
     }
 
     private static Consumer<RecipeSpec> semanticallyEqual(boolean isEqual) {

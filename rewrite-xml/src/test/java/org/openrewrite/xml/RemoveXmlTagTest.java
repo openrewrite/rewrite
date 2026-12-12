@@ -21,6 +21,8 @@ import org.openrewrite.Issue;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import static org.openrewrite.xml.Assertions.html;
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 
  class RemoveXmlTagTest implements RewriteTest {
@@ -198,6 +200,71 @@ import static org.openrewrite.xml.Assertions.xml;
                       </plugins>
                   </build>
               </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeTheRootOfAPageMakesTheElementBeforeItTheRoot() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveXmlTag("/span", null)),
+          html(
+            """
+              <div/> <!-- the div -->
+              <!-- the span -->
+              <span/>
+              """,
+            """
+              <div/> <!-- the div -->
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeTheFirstElementOfAPage() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveXmlTag("/div", null)),
+          html(
+            """
+              <div/>
+              <span/>
+              """,
+            """
+              <span/>
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepTheRootWhenTextFollowsTheElementBeforeIt() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveXmlTag("/span", null)),
+          html(
+            """
+              <div/>
+              text
+              <span/>
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeElementBeforeTheRootOfAPage() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveXmlTag("//jsp:useBean", null)),
+          jsp(
+            """
+              <%@ page contentType="text/html" %>
+              <jsp:useBean id="a" class="x.A"/>
+              <html></html>
+              """,
+            """
+              <%@ page contentType="text/html" %>
+              <html></html>
               """
           )
         );

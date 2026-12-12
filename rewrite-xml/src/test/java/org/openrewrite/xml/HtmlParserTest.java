@@ -35,6 +35,7 @@ import org.openrewrite.xml.marker.HtmlVoidElement;
 import org.openrewrite.xml.tree.Xml;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -534,15 +535,62 @@ class HtmlParserTest implements RewriteTest {
     }
 
     @Test
-    void fragmentWithSeveralTopLevelElementsIsPlainText() {
-        assertThat(parse("a.html", "<ul><li>one</ul>\n<p>hidden"))
+    void fragmentOfSeveralElementsHasTheLastAsRoot() {
+        rewriteRun(
+          html(
+            "<ul><li>one</ul>\n<p>two",
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).singleElement()
+                  .isInstanceOfSatisfying(Xml.Tag.class, ul -> assertThat(ul.getName()).isEqualTo("ul"));
+                assertThat(doc.getRoot().getName()).isEqualTo("p");
+            })
+          )
+        );
+    }
+
+    @Test
+    void textBetweenElementsIsInTheProlog() {
+        rewriteRun(
+          html(
+            "Hello <b>dear</b> <i>world</i>",
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).hasExactlyElementsOfTypes(Xml.CharData.class, Xml.Tag.class);
+                assertThat(doc.getRoot().getName()).isEqualTo("i");
+            })
+          )
+        );
+    }
+
+    @Test
+    void textAfterTheLastElementIsPlainText() {
+        assertThat(parse("a.html", "<p>one</p>\n<p>two</p>\ntrailing"))
           .isInstanceOfSatisfying(PlainText.class, text -> {
-              assertThat(text.getText()).isEqualTo("<ul><li>one</ul>\n<p>hidden");
+              assertThat(text.getText()).isEqualTo("<p>one</p>\n<p>two</p>\ntrailing");
               assertThat(text.getMarkers().findFirst(ParseExceptionResult.class)).hasValueSatisfying(e -> {
                   assertThat(e.getParserType()).isEqualTo("XmlParser");
-                  assertThat(e.getMessage()).contains("Content after the root element in a.html at line 2, column 1");
+                  assertThat(e.getMessage())
+                    .contains("a.html has content after its last element, at line 3, column 1");
               });
           });
+    }
+
+    @Test
+    void strayEndTagFallsBackToTextWithoutReportingSyntaxErrors() {
+        List<Throwable> errors = new ArrayList<>();
+        SourceFile parsed = XmlParser.builder().build()
+          .parseInputs(List.of(Input.fromString(Path.of("index.html"), "<p>one</p></div><p>two</p>")), null,
+            new InMemoryExecutionContext(errors::add))
+          .findFirst().orElseThrow();
+        assertThat(parsed).isInstanceOf(PlainText.class);
+        assertThat(errors).isEmpty();
+    }
+
+    @Test
+    void strayEndTagBetweenTopLevelElementsIsPlainText() {
+        assertThat(parse("a.html", "<p>one</p>\n</div>\n<p>two</p>"))
+          .isInstanceOfSatisfying(PlainText.class, text -> assertThat(text.getMarkers().findFirst(ParseExceptionResult.class))
+            .hasValueSatisfying(e -> assertThat(e.getMessage())
+              .contains("a.html has content after its last element, at line 2, column 1")));
     }
 
     @Test
@@ -596,7 +644,7 @@ class HtmlParserTest implements RewriteTest {
         assertThat(tag.getClosing()).isNull();
     }
 
-    private static SourceFile parse(String path, String source) {
+    static SourceFile parse(String path, String source) {
         return XmlParser.builder().build()
           .parseInputs(List.of(Input.fromString(Path.of(path), source)), null, new InMemoryExecutionContext(t -> {
           }))

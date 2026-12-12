@@ -40,6 +40,12 @@ document
     :   UTF_ENCODING_BOM? prolog element?
     ;
 
+// An HTML or JSP page, which unlike an XML document may hold several top-level elements and text between them.
+// XmlParserVisitor makes the last element the root, and what precedes it the prolog.
+htmlDocument
+    :   UTF_ENCODING_BOM? xmldecl? (content | doctypedecl)*
+    ;
+
 prolog
     :   xmldecl? misc*
     ;

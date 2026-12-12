@@ -42,6 +42,7 @@ import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.trait.Reference;
 import org.openrewrite.tree.ParseError;
+import org.openrewrite.xml.internal.HtmlXmlLexer;
 import org.openrewrite.xml.internal.grammar.XMLLexer;
 import org.openrewrite.xml.internal.grammar.XMLParser;
 import org.openrewrite.xml.tree.Xml;
@@ -50,6 +51,7 @@ import java.nio.file.Path;
 import java.util.BitSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -167,6 +169,18 @@ class XmlParserTest implements RewriteTest {
         XMLParser parser = new XMLParser(new CommonTokenStream(new XMLLexer(CharStreams.fromString(
           "<html><body><p>a<br>b</p><img src=\"logo.png\"><input name=\"q\"></body></html>"))));
         parser.htmlMode = true;
+        assertNeedsNoFullContextPrediction(parser, XMLParser::document);
+    }
+
+    @Test
+    void severalTopLevelElementsNeedNoFullContextPrediction() {
+        XMLParser parser = new XMLParser(new CommonTokenStream(new HtmlXmlLexer(CharStreams.fromString(
+          "<%@ page %>\n<jsp:useBean id=\"a\"/>\ntext <!-- c --><br><p>one<p>two\n<html><body><br></body></html>\n<% } %>"))));
+        parser.htmlMode = true;
+        assertNeedsNoFullContextPrediction(parser, XMLParser::htmlDocument);
+    }
+
+    private static void assertNeedsNoFullContextPrediction(XMLParser parser, Consumer<XMLParser> startRule) {
         AtomicInteger fullContextPredictions = new AtomicInteger();
         AtomicInteger syntaxErrors = new AtomicInteger();
         parser.addErrorListener(new BaseErrorListener() {
@@ -182,7 +196,7 @@ class XmlParserTest implements RewriteTest {
                 syntaxErrors.incrementAndGet();
             }
         });
-        parser.document();
+        startRule.accept(parser);
         assertThat(fullContextPredictions.get()).isZero();
         assertThat(syntaxErrors.get()).isZero();
     }
@@ -283,7 +297,7 @@ class XmlParserTest implements RewriteTest {
             }))
           .findFirst().orElseThrow();
         assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class))
-          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Content after the root element in a.xml at line 2, column 1"));
+          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("a.xml has content after its root element, at line 2, column 1"));
     }
 
     @Test
@@ -294,7 +308,7 @@ class XmlParserTest implements RewriteTest {
             }))
           .findFirst().orElseThrow();
         assertThat(parsed.getMarkers().findFirst(ParseExceptionResult.class))
-          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("Expected the root element in pom.xml at line 1, column 1"));
+          .hasValueSatisfying(e -> assertThat(e.getMessage()).contains("pom.xml has text where its root element should start, at line 1, column 1"));
     }
 
     @Test

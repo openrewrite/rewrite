@@ -104,6 +104,25 @@ class JspReferenceTest implements RewriteTest {
     }
 
     @Test
+    void jspSyntaxTagFileDirectives() {
+        rewriteRun(jsp(
+          """
+            <%@ tag body-content="scriptless" import="com.acme.model.*" %>
+            <%@ attribute name="owner" required="true" type="com.acme.model.Owner" %>
+            <%@ variable name-given="current" variable-class="com.acme.model.Pet" %>
+            <span>${owner.lastName}</span>
+            <jsp:doBody/>
+            """,
+          spec -> spec.path("WEB-INF/tags/owner.tag").beforeRecipe(doc -> assertThat(doc.getReferences().getReferences())
+            .extracting(Reference::getKind, Reference::getValue)
+            .containsExactlyInAnyOrder(
+              tuple(Reference.Kind.PACKAGE, "com.acme.model"),
+              tuple(Reference.Kind.TYPE, "com.acme.model.Owner"),
+              tuple(Reference.Kind.TYPE, "com.acme.model.Pet")))
+        ));
+    }
+
+    @Test
     void jspDocumentDirectives() {
         rewriteRun(xml(
           """

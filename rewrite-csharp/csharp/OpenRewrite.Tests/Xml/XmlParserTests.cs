@@ -193,6 +193,32 @@ public class XmlParserTests
     }
 
     [Fact]
+    public void JspDirectivesKeepTheirPlaceAmongOtherPrologMarkup()
+    {
+        const string source = """
+            <%@ page contentType="text/html" %>
+            <%-- layout --%>
+            <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
+            <% String title = "Home"; %>
+            <html></html>
+            """;
+        var document = _parser.Parse(source, "index.jsp");
+
+        Assert.Equal(
+            [typeof(JspDirective), typeof(JspComment), typeof(JspDirective), typeof(JspScriptlet)],
+            document.Prolog!.MiscList.Select(m => m.GetType()));
+        Assert.Empty(document.Prolog.JspDirectives);
+        Assert.Equal(source, XmlParser.Print(document));
+    }
+
+    [Fact]
+    public void AttributeWithoutValueIsRejected()
+    {
+        var e = Assert.Throws<XmlParsingException>(() => _parser.Parse("<Project><Item Include></Item></Project>"));
+        Assert.Contains("Malformed attribute", e.Message);
+    }
+
+    [Fact]
     public void MixedJspElements()
     {
         AssertRoundTrip(

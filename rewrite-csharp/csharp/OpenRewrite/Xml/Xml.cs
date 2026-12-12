@@ -30,7 +30,7 @@ public interface Xml : Tree
 /// <summary>Marker interface for nodes that can appear as tag content.</summary>
 public interface Content : Xml;
 
-/// <summary>Marker interface for nodes that can appear in the document prolog.</summary>
+/// <summary>Marker interface for nodes that can appear in the document prolog, which in HTML includes the elements and text before the last top-level element, the root.</summary>
 public interface Misc : Xml;
 
 /// <summary>
@@ -162,7 +162,7 @@ public sealed class ProcessingInstruction : Xml, Content, Misc
     public ProcessingInstruction WithBeforeTagDelimiterPrefix(string beforeTagDelimiterPrefix) => beforeTagDelimiterPrefix == BeforeTagDelimiterPrefix ? this : new ProcessingInstruction(Id, Prefix, Markers, Name, ProcessingInstructions, beforeTagDelimiterPrefix);
 }
 
-public sealed class Tag : Xml, Content
+public sealed class Tag : Xml, Content, Misc
 {
     public Guid Id { get; }
     public string Prefix { get; }
@@ -275,7 +275,7 @@ public sealed class Attribute : Xml
     }
 }
 
-public sealed class CharData : Xml, Content
+public sealed class CharData : Xml, Content, Misc
 {
     public Guid Id { get; }
     public string Prefix { get; }
