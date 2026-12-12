@@ -452,22 +452,31 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 return t;
             }
 
+            // A direct dependency goes by the coordinates the pom declares. A relocation resolves it to others.
             private List<ResolvedDependency> directDependencies(String groupId, String artifactId) {
                 List<ResolvedDependency> direct = new ArrayList<>();
-                for (ResolvedDependency rd : findDependencies(groupId, artifactId)) {
-                    if (rd.isDirect()) {
-                        direct.add(rd);
-                    }
+                for (ResolvedDependency rd : findDependencies(rd -> rd.isDirect() &&
+                        matchesGlob(declaredGroupId(rd), groupId) && matchesGlob(declaredArtifactId(rd), artifactId))) {
+                    direct.add(rd);
                 }
                 return direct;
+            }
+
+            private @Nullable String declaredGroupId(ResolvedDependency rd) {
+                String groupId = getResolutionResult().getPom().getValue(rd.getRequested().getGroupId());
+                return groupId == null ? rd.getGroupId() : groupId;
+            }
+
+            private @Nullable String declaredArtifactId(ResolvedDependency rd) {
+                return getResolutionResult().getPom().getValue(rd.getRequested().getArtifactId());
             }
 
             private boolean renamedOldTagWouldDuplicate(Xml.Tag oldTag) {
                 String groupId = renamedGroupId(oldTag.getChildValue("groupId").orElse(null));
                 String artifactId = renamedArtifactId(oldTag.getChildValue("artifactId").orElse(null));
                 for (ResolvedDependency rd : existingNewDirectDependencies) {
-                    if (Objects.equals(groupId, rd.getGroupId()) &&
-                            Objects.equals(artifactId, rd.getArtifactId()) &&
+                    if (Objects.equals(groupId, declaredGroupId(rd)) &&
+                            Objects.equals(artifactId, declaredArtifactId(rd)) &&
                             sameClassifierAndType(oldTag, rd) &&
                             widestScope(scopeOf(oldTag), scopeOf(rd)) != null) {
                         return true;
@@ -483,8 +492,8 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                 String newTagArtifactId = newTag.getChildValue("artifactId").orElse(null);
                 Scope survivingScope = null;
                 for (ResolvedDependency rd : existingOldDirectDependencies) {
-                    if (Objects.equals(newTagGroupId, renamedGroupId(rd.getGroupId())) &&
-                            Objects.equals(newTagArtifactId, renamedArtifactId(rd.getArtifactId())) &&
+                    if (Objects.equals(newTagGroupId, renamedGroupId(declaredGroupId(rd))) &&
+                            Objects.equals(newTagArtifactId, renamedArtifactId(declaredArtifactId(rd))) &&
                             sameClassifierAndType(newTag, rd)) {
                         Scope widest = widestScope(survivingScope == null ? scopeOf(newTag) : survivingScope, scopeOf(rd));
                         if (widest != null) {
