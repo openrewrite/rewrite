@@ -126,6 +126,158 @@ public class ChangeMethodTargetToStatic extends Recipe {
         }
 
         /**
+         * Returns true when dropping the receiver cannot change program behavior. Expressions that can have side
+         * effects or throw return false.
+         */
+        private boolean isSafeToDiscard(@Nullable Expression expression) {
+            Expression unwrapped = Expression.unwrap(expression);
+            if (unwrapped == null || unwrapped instanceof J.Empty || unwrapped instanceof J.Literal) {
+                return true;
+            }
+            if (unwrapped instanceof J.Identifier) {
+                JavaType.Variable fieldType = ((J.Identifier) unwrapped).getFieldType();
+                return fieldType == null || isSafeToDiscard(fieldType);
+            }
+            if (unwrapped instanceof J.FieldAccess) {
+                J.FieldAccess fieldAccess = (J.FieldAccess) unwrapped;
+                if (isTypeReference(fieldAccess)) {
+                    return true;
+                }
+                JavaType.Variable fieldType = fieldAccess.getName().getFieldType();
+                return isTypeReference(fieldAccess.getTarget()) &&
+                       (fieldType == null || isSafeToDiscard(fieldType));
+            }
+            if (unwrapped instanceof J.NewClass) {
+                // `new A().staticMethod()` is the shape this recipe exists to rewrite, so the instantiation is
+                // dropped even though a constructor can throw. Its arguments still have to stand on their own.
+                J.NewClass newClass = (J.NewClass) unwrapped;
+                if (newClass.getBody() != null || newClass.getEnclosing() != null) {
+                    return false;
+                }
+                for (Expression argument : newClass.getArguments()) {
+                    if (!isSafeToDiscard(argument)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
+
+        private boolean isSafeToDiscard(JavaType.Variable field) {
+            return !field.hasFlags(Flag.Volatile) &&
+                   (!field.hasFlags(Flag.Static) || isInitializedWhereCalled(TypeUtils.asFullyQualified(field.getOwner())));
+        }
+
+        /**
+         * Reading a static field initializes its declaring class (JLS 12.4.1), unless that already happened. Code
+         * running in a class has initialized it and its superclasses, and code in a local, anonymous or inner class
+         * runs only once its enclosing class has been initialized too.
+         */
+        private boolean isInitializedWhereCalled(JavaType.@Nullable FullyQualified owner) {
+            if (owner == null) {
+                return false;
+            }
+            for (Cursor c = getCursor(); c != null; c = c.getParent()) {
+                Object value = c.getValue();
+                JavaType.FullyQualified type;
+                if (value instanceof J.ClassDeclaration) {
+                    type = ((J.ClassDeclaration) value).getType();
+                } else if (value instanceof J.NewClass && ((J.NewClass) value).getBody() != null) {
+                    type = TypeUtils.asFullyQualified(((J.NewClass) value).getType());
+                    if (type != null && type.getKind() == JavaType.FullyQualified.Kind.Interface) {
+                        type = null;
+                    }
+                } else {
+                    continue;
+                }
+                for (JavaType.FullyQualified t = type; t != null; t = t.getSupertype()) {
+                    if (TypeUtils.fullyQualifiedNamesAreEqual(t.getFullyQualifiedName(), owner.getFullyQualifiedName())) {
+                        return true;
+                    }
+                }
+                if (value instanceof J.ClassDeclaration && isStaticMemberClass(c)) {
+                    return false;
+                }
+            }
+            return false;
+        }
+
+        private boolean isStaticMemberClass(Cursor classCursor) {
+            J.ClassDeclaration classDecl = classCursor.getValue();
+            Object enclosing = classCursor.getParentTreeCursor().getParentTreeCursor().getValue();
+            if (enclosing instanceof J.ClassDeclaration) {
+                return classDecl.hasModifier(J.Modifier.Type.Static) ||
+                       classDecl.getKind() != J.ClassDeclaration.Kind.Type.Class ||
+                       ((J.ClassDeclaration) enclosing).getKind() == J.ClassDeclaration.Kind.Type.Interface;
+            }
+            return false;
+        }
+
+        /**
+         * Returns true when every receiver and argument in a matched call chain is safe to drop.
+         */
+        private boolean collapsesOntoTargetType(@Nullable Expression expression) {
+            Expression unwrapped = Expression.unwrap(expression);
+            if (!(unwrapped instanceof J.MethodInvocation)) {
+                return false;
+            }
+            J.MethodInvocation qualifier = (J.MethodInvocation) unwrapped;
+            if (isAlreadyStaticCallOnTargetType(qualifier.getSelect(), qualifier) ||
+                !methodMatcher.matches(qualifier, matchUnknownTypes) ||
+                !(isSafeToDiscard(qualifier.getSelect()) || collapsesOntoTargetType(qualifier.getSelect()))) {
+                return false;
+            }
+            for (Expression argument : qualifier.getArguments()) {
+                if (!isSafeToDiscard(argument)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /**
+         * Returns true when this expression is the receiver of another matched call. The outer call then decides
+         * whether the whole chain is safe to rewrite.
+         */
+        private boolean isQualifierOfMatchedCall(Expression expression) {
+            Cursor parent = getCursor().getParentTreeCursor();
+            while (parent.getValue() instanceof J.Parentheses) {
+                parent = parent.getParentTreeCursor();
+            }
+            Object value = parent.getValue();
+            if (value instanceof J.MethodInvocation) {
+                J.MethodInvocation outer = (J.MethodInvocation) value;
+                return Expression.unwrap(outer.getSelect()) == expression &&
+                       !isAlreadyStaticCallOnTargetType(outer.getSelect(), outer) &&
+                       methodMatcher.matches(outer, matchUnknownTypes);
+            }
+            if (value instanceof J.MemberReference) {
+                J.MemberReference outer = (J.MemberReference) value;
+                return Expression.unwrap(outer.getContaining()) == expression &&
+                       !isAlreadyStaticCallOnTargetType(outer.getContaining(), outer) &&
+                       methodMatcher.matches(outer);
+            }
+            return false;
+        }
+
+        /**
+         * Returns true for a type name, {@code this}, or {@code Outer.this}.
+         */
+        private boolean isTypeReference(@Nullable Expression expression) {
+            if (expression instanceof J.Identifier) {
+                J.Identifier identifier = (J.Identifier) expression;
+                return identifier.getFieldType() == null || "this".equals(identifier.getSimpleName());
+            }
+            if (expression instanceof J.FieldAccess) {
+                J.Identifier name = ((J.FieldAccess) expression).getName();
+                return (name.getFieldType() == null || "this".equals(name.getSimpleName())) &&
+                       name.getType() instanceof JavaType.FullyQualified;
+            }
+            return false;
+        }
+
+        /**
          * Transform the method type to reflect the new declaring type and static flag.
          */
         private JavaType.Method transformMethodType(JavaType.Method methodType) {
@@ -150,7 +302,9 @@ public class ChangeMethodTargetToStatic extends Recipe {
             J.MethodInvocation m = (J.MethodInvocation) super.visitMethodInvocation(method, ctx);
             Expression select = method.getSelect();
             if (!isAlreadyStaticCallOnTargetType(select, method) &&
-                methodMatcher.matches(method, matchUnknownTypes)) {
+                methodMatcher.matches(method, matchUnknownTypes) &&
+                !isQualifierOfMatchedCall(method) &&
+                (isSafeToDiscard(select) || collapsesOntoTargetType(select))) {
                 JavaType.Method transformedType = null;
                 if (method.getMethodType() != null) {
                     maybeRemoveImport(method.getMethodType().getDeclaringType());
@@ -194,14 +348,15 @@ public class ChangeMethodTargetToStatic extends Recipe {
             J.MemberReference m = (J.MemberReference) super.visitMemberReference(memberRef, ctx);
             Expression containing = memberRef.getContaining();
             if (!isAlreadyStaticCallOnTargetType(containing, memberRef) &&
-                methodMatcher.matches(memberRef)) {
+                methodMatcher.matches(memberRef) &&
+                (isTypeReference(containing) || collapsesOntoTargetType(containing))) {
                 JavaType.Method transformedType = null;
                 if (memberRef.getMethodType() != null) {
                     maybeRemoveImport(memberRef.getMethodType().getDeclaringType());
                     transformedType = transformMethodType(memberRef.getMethodType());
                 }
                 maybeAddImport(fullyQualifiedTargetTypeName, !matchUnknownTypes);
-                m = memberRef.withContaining(
+                m = m.withContaining(
                         new J.Identifier(randomId(),
                                 containing.getPrefix(),
                                 Markers.EMPTY,
