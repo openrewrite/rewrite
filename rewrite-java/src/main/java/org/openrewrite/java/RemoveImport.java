@@ -142,7 +142,8 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
             Set<String> namesInSource = typeImportMayStay || !force && memberImportOfType ||
                     starImportOfOwner && !otherTypesInPackageUsed.isEmpty() ?
                     namesInSource(cu) : Collections.emptySet();
-            boolean typeUsed = typeImportMayStay && namesInSource.contains(simpleName);
+            // A name the source only writes qualified, as in `Map.Entry`, does not need the import
+            boolean typeUsed = typeImportMayStay && namesInSource.contains(simpleName) && usesUnqualifiedName(cu, simpleName);
             otherTypesInPackageUsed.retainAll(namesInSource);
 
             JavaSourceFile c = cu;
@@ -269,7 +270,7 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
         }.reduce(cu, new HashSet<>());
     }
 
-    /// A name qualified like `Outer.Inner` does not rely on an import of `Inner`.
+    /// A name qualified by an outer class like `Outer.Inner` does not rely on an import of `Inner`.
     private static boolean usesUnqualifiedName(JavaSourceFile cu, String name) {
         return new JavaIsoVisitor<AtomicBoolean>() {
             @Override
@@ -280,6 +281,18 @@ public class RemoveImport<P> extends JavaIsoVisitor<P> {
             @Override
             public J.FieldAccess visitFieldAccess(J.FieldAccess fieldAccess, AtomicBoolean found) {
                 visit(fieldAccess.getTarget(), found);
+                // A type-use annotation as in `Map.@Ann Entry` is written unqualified
+                for (J.Annotation annotation : fieldAccess.getName().getAnnotations()) {
+                    visit(annotation, found);
+                }
+                // A name qualified by a package, as in `java.util.List`, may still be removed and added back by a later recipe
+                JavaType.FullyQualified accessed = TypeUtils.asFullyQualified(fieldAccess.getType());
+                boolean qualifiedByPackage = accessed != null ?
+                        accessed.getOwningClass() == null :
+                        !(fieldAccess.getTarget().getType() instanceof JavaType.FullyQualified);
+                if (qualifiedByPackage && fieldAccess.getName().getSimpleName().equals(name)) {
+                    found.set(true);
+                }
                 return fieldAccess;
             }
 

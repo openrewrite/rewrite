@@ -74,6 +74,32 @@ class RemoveImportTest implements RewriteTest {
     }
 
     @Test
+    void leaveImportOfTypeUseAnnotationOnQualifiedType() {
+        rewriteRun(
+          spec -> spec.recipe(removeImport("a.Ann")),
+          java(
+            """
+              package a;
+              import java.lang.annotation.ElementType;
+              import java.lang.annotation.Target;
+              @Target(ElementType.TYPE_USE)
+              public @interface Ann {}
+              """
+          ),
+          java(
+            """
+              import a.Ann;
+              import java.util.Map;
+              class A {
+                  Map.@Ann Entry<String, String> e;
+                  java.util.@Ann List<String> l;
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void removeImportOfTypeTheSourceNeverNames() {
         rewriteRun(
           spec -> spec.recipe(removeImport("java.util.List")),
