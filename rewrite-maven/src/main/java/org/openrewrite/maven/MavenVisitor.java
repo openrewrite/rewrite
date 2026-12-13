@@ -63,9 +63,6 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
     private transient Xml.@Nullable Document document;
 
     @Nullable
-    private transient ExecutionContext executionContext;
-
-    @Nullable
     private transient MavenResolutionResult resolutionResult;
 
     @Override
@@ -75,17 +72,21 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
 
     @Override
     public boolean isAcceptable(SourceFile sourceFile, P p) {
-        if (executionContext == null && p instanceof ExecutionContext) {
-            executionContext = (ExecutionContext) p;
-        }
         return super.isAcceptable(sourceFile, p) &&
                 sourceFile.getMarkers().findFirst(MavenResolutionResult.class).isPresent();
     }
 
     @Override
     public @Nullable Xml preVisit(Xml tree, P p) {
-        if (executionContext == null && p instanceof ExecutionContext) {
-            executionContext = (ExecutionContext) p;
+        if (resolutionResult == null && p instanceof ExecutionContext) {
+            Xml.Document doc = tree instanceof Xml.Document ?
+                    (Xml.Document) tree :
+                    getCursor().firstEnclosing(Xml.Document.class);
+            if (doc != null) {
+                doc.getMarkers().findFirst(MavenResolutionResult.class).ifPresent(marker ->
+                        resolutionResult = MavenExecutionContextView.view((ExecutionContext) p)
+                                .getResolutionResult(marker));
+            }
         }
         return super.preVisit(tree, p);
     }
@@ -103,12 +104,10 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
             document = newDocument;
         }
         if (resolutionResult == null) {
-            MavenResolutionResult marker = Optional.ofNullable(document)
+            resolutionResult = Optional.ofNullable(document)
                     .map(Xml.Document::getMarkers)
                     .flatMap(markers -> markers.findFirst(MavenResolutionResult.class))
                     .orElseThrow(() -> new IllegalStateException("Maven visitors should not be visiting XML documents without a Maven marker"));
-            resolutionResult = executionContext != null ?
-                    MavenExecutionContextView.view(executionContext).getResolutionResult(marker) : marker;
         }
         return resolutionResult;
     }
