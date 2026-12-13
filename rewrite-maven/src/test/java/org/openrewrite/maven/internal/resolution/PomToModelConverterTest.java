@@ -25,6 +25,7 @@ import org.openrewrite.maven.cache.InMemoryMavenPomCache;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.Model;
 import org.eclipse.aether.RepositorySystemSession.CloseableSession;
+import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.openrewrite.maven.internal.RawPom;
 import org.openrewrite.maven.tree.*;
 
@@ -119,6 +120,38 @@ class PomToModelConverterTest {
             assertEquals("1.2.3", effective.getDependencyManagement().getDependencies().stream()
                     .filter(d -> "synthlib".equals(d.getArtifactId())).findFirst().orElseThrow(AssertionError::new)
                     .getVersion());
+        }
+    }
+
+    @Test
+    void textBesideChildElementsInPluginConfigurationPrintsAsXmlMavenCanRead(@TempDir Path tmp) throws Exception {
+        // javax.xml.ws:jaxws-api:2.3.1 has a stray "a" after </apiPackage> in its plugin configuration.
+        String xml = "<project xmlns='http://maven.apache.org/POM/4.0.0'>" +
+                "<modelVersion>4.0.0</modelVersion>" +
+                "<groupId>com.example</groupId><artifactId>app</artifactId><version>1</version>" +
+                "<build><plugins><plugin>" +
+                "<groupId>org.glassfish.build</groupId><artifactId>spec-version-maven-plugin</artifactId><version>1.2</version>" +
+                "<configuration><spec><jarType>api</jarType><apiPackage>javax.xml.ws</apiPackage>a</spec></configuration>" +
+                "</plugin></plugins></build></project>";
+        Pom pom = RawPom.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)), null)
+                .toPom(Paths.get("pom.xml"), null);
+
+        byte[] printed = new PomToModelConverter().toXml(pom);
+
+        ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
+        MavenExecutionContextView.view(ctx).setPomCache(new InMemoryMavenPomCache());
+        EffectiveSettings settings = new EffectiveSettings(emptyList(), emptyList(), Map.of(), null);
+        try (RepositorySystemSessionFactory factory = new RepositorySystemSessionFactory();
+             CloseableSession session = factory.newSession(tmp.resolve("lrm"),
+                     TestResolverSettings.of(new HttpUrlConnectionSender(Duration.ofSeconds(10), Duration.ofSeconds(10))))) {
+            ModelBuildingOutcome outcome = new EffectiveModelBuilder(factory.getRepositorySystem(), session, emptyList(), null, true)
+                    .build(printed, pom, settings, new ReactorWorkspace(Map.of(), p -> null), ctx);
+
+            assertTrue(outcome.isSuccess(), () -> "expected success, got " + outcome.getFailure());
+            Xpp3Dom spec = ((Xpp3Dom) outcome.getResult().getEffectiveModel().getBuild().getPlugins().get(0).getConfiguration())
+                    .getChild("spec");
+            assertEquals("javax.xml.ws", spec.getChild("apiPackage").getValue());
+            assertEquals(2, spec.getChildCount());
         }
     }
 
