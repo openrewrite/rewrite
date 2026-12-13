@@ -249,28 +249,41 @@ class ReResolutionTest {
     }
 
     @Test
-    void memoTellsApartResolutionsAgainstDifferentParentPoms() throws Exception {
+    void projectPomsHoldingTheParentBeforeItsEditResolveAgainstTheEdit() throws Exception {
         ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
         MavenResolutionResult child = parseChild(ctx, DROPWIZARD_PARENT_POM);
-        String dropwizard = jacksonCore(child.getPom());
-        assertThat(dropwizard).endsWith(" from dropwizard-dependencies");
+        assertThat(jacksonCore(child.getPom())).endsWith(" from dropwizard-dependencies");
 
         // What UpdateMavenModel does for the edited parent.
         Pom changedParent = parsePom(PARENT_PATH, SPRING_BOOT_PARENT_POM);
-        PomXmlRegistry.put(ctx, changedParent, SPRING_BOOT_PARENT_POM.getBytes(StandardCharsets.UTF_8));
+        PomXmlRegistry.replace(ctx, child.getProjectPoms().get(PARENT_PATH), changedParent,
+                SPRING_BOOT_PARENT_POM.getBytes(StandardCharsets.UTF_8));
         PomXmlRegistry.bumpEpoch(ctx);
 
-        // Project poms that still hold the parent from before its edit resolve the child against that parent.
-        MavenPomDownloader stale = new MavenPomDownloader(new HashMap<>(child.getProjectPoms()), ctx);
-        assertThat(jacksonCore(child.getPom().getRequested().resolve(child.getActiveProfiles(), stale, ctx)))
-                .isEqualTo(dropwizard);
+        // As recipes other than UpdateMavenModel build it, from the child's own marker.
+        MavenPomDownloader downloader = new MavenPomDownloader(child.getProjectPoms(), ctx);
+        String fromChild = jacksonCore(child.getPom().getRequested().resolve(child.getActiveProfiles(), downloader, ctx));
+        assertThat(fromChild).endsWith(" from spring-boot-dependencies");
+        assertThat(fromChild).isEqualTo(jacksonCore(changedParent.resolve(child.getActiveProfiles(), downloader, ctx)));
+    }
 
-        // At the same epoch, project poms that hold the edited parent resolve the child against the edited parent.
-        Map<Path, Pom> projectPoms = new HashMap<>(child.getProjectPoms());
-        projectPoms.put(PARENT_PATH, changedParent);
-        MavenPomDownloader current = new MavenPomDownloader(projectPoms, ctx);
-        assertThat(jacksonCore(child.getPom().getRequested().resolve(child.getActiveProfiles(), current, ctx)))
-                .endsWith(" from spring-boot-dependencies");
+    @Test
+    void editOfAnotherProjectsPomAtTheSamePathIsNotTaken() throws Exception {
+        ExecutionContext base = new InMemoryExecutionContext(Throwable::printStackTrace);
+        MavenExecutionContextView ctx = MavenExecutionContextView.view(base);
+        ctx.setAddCentralRepository(false);
+        ctx.setAddLocalRepository(false);
+        MavenResolutionResult child = parseChild(ctx, parentPom("1.0"));
+
+        // Another checkout of the same project, parsed with the same context, whose parent a recipe edits.
+        byte[] otherEditXml = parentPom("2.0").getBytes(StandardCharsets.UTF_8);
+        PomXmlRegistry.replace(ctx, parsePom(PARENT_PATH, parentPom("1.5")), parsePom(PARENT_PATH, parentPom("2.0")),
+                otherEditXml);
+        PomXmlRegistry.bumpEpoch(ctx);
+
+        MavenPomDownloader downloader = new MavenPomDownloader(child.getProjectPoms(), ctx);
+        assertThat(managedVersion(child.getPom().getRequested().resolve(child.getActiveProfiles(), downloader, ctx)))
+                .isEqualTo("1.0");
     }
 
     // MavenParser resolves through the MavenResolverClassLoader, whose copy of the class keeps its own memo

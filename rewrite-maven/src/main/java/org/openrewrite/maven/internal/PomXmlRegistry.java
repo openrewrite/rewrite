@@ -24,10 +24,14 @@ import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static java.util.Collections.emptyList;
 import static java.util.Collections.emptyMap;
 
 /**
@@ -40,6 +44,7 @@ import static java.util.Collections.emptyMap;
 public final class PomXmlRegistry {
 
     private static final String BYTES_KEY = "org.openrewrite.maven.internal.resolution.pomXmlBytes";
+    private static final String EDITS_KEY = "org.openrewrite.maven.internal.resolution.pomEdits";
     private static final String EPOCH_KEY = "org.openrewrite.maven.internal.resolution.reactorEpoch";
     private static final String INJECTED_PROPERTIES_KEY = "org.openrewrite.maven.internal.resolution.injectedProperties";
     private static final String PROJECT_ROOT_KEY = "org.openrewrite.maven.internal.resolution.projectRoot";
@@ -48,11 +53,29 @@ public final class PomXmlRegistry {
     private static final class Entry {
         final byte[] xml;
         final Pom source;
+
+        /** The earlier states of this pom that edits replaced. */
+        final List<Pom> replaced;
+
+        boolean replaced(Pom pom) {
+            for (Pom earlier : replaced) {
+                if (earlier == pom || earlier.equals(pom)) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     @SuppressWarnings("unchecked")
     private static Map<String, Entry> entries(ExecutionContext ctx) {
         return ctx.computeMessageIfAbsent(BYTES_KEY, k -> new ConcurrentHashMap<String, Entry>());
+    }
+
+    /** The latest edit of each project pom a recipe changed, by its source path. */
+    @SuppressWarnings("unchecked")
+    private static Map<Path, Entry> edits(ExecutionContext ctx) {
+        return ctx.computeMessageIfAbsent(EDITS_KEY, k -> new ConcurrentHashMap<Path, Entry>());
     }
 
     private static String pathKey(Path sourcePath) {
@@ -65,8 +88,32 @@ public final class PomXmlRegistry {
 
     /** Stores a project pom's printed XML under both its source path and its GAV. */
     public static void put(ExecutionContext ctx, Pom source, byte[] xml) {
+        store(ctx, new Entry(xml, source, emptyList()));
+    }
+
+    /**
+     * Stores the printed XML of {@code source}, a recipe's edit of the project pom {@code replaced}. {@link #current}
+     * then swaps in {@code source} wherever project poms still hold {@code replaced} or an earlier state of it.
+     */
+    public static void replace(ExecutionContext ctx, Pom replaced, Pom source, byte[] xml) {
+        List<Pom> earlier = new ArrayList<>();
+        Entry previous = source.getSourcePath() == null ? null : edits(ctx).get(source.getSourcePath());
+        if (previous != null &&
+            (previous.source == replaced || previous.source.equals(replaced) || previous.replaced(replaced))) {
+            earlier.addAll(previous.replaced);
+            earlier.add(previous.source);
+        }
+        earlier.add(replaced);
+        Entry entry = new Entry(xml, source, earlier);
+        store(ctx, entry);
+        if (source.getSourcePath() != null) {
+            edits(ctx).put(source.getSourcePath(), entry);
+        }
+    }
+
+    private static void store(ExecutionContext ctx, Entry entry) {
+        Pom source = entry.source;
         Map<String, Entry> entries = entries(ctx);
-        Entry entry = new Entry(xml, source);
         if (source.getSourcePath() != null) {
             entries.put(pathKey(source.getSourcePath()), entry);
         }
@@ -89,12 +136,22 @@ public final class PomXmlRegistry {
     }
 
     /**
-     * The pom last stored under this source path, or {@code null} when none is. {@code UpdateMavenModel} stores each
-     * pom it re-resolves, so this is the pom as a recipe last changed it.
+     * {@code projectPoms} with each pom that {@link #replace} recorded as replaced swapped for its latest edit. A pom of
+     * another project parsed with the same context was never replaced, so it is kept even where it shares a path.
      */
-    public static @Nullable Pom pom(ExecutionContext ctx, Path sourcePath) {
-        Entry entry = entries(ctx).get(pathKey(sourcePath));
-        return entry == null ? null : entry.source;
+    public static Map<Path, Pom> current(ExecutionContext ctx, Map<Path, Pom> projectPoms) {
+        Map<Path, Pom> current = projectPoms;
+        for (Map.Entry<Path, Entry> edit : edits(ctx).entrySet()) {
+            Pom pom = projectPoms.get(edit.getKey());
+            Entry latest = edit.getValue();
+            if (pom != null && pom != latest.source && latest.replaced(pom)) {
+                if (current == projectPoms) {
+                    current = new LinkedHashMap<>(projectPoms);
+                }
+                current.put(edit.getKey(), latest.source);
+            }
+        }
+        return current;
     }
 
     private static AtomicInteger epochCounter(ExecutionContext ctx) {

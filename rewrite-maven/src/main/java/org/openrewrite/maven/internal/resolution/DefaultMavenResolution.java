@@ -92,11 +92,12 @@ public final class DefaultMavenResolution implements MavenResolution {
         EffectiveModel memoized = memo.getIfPresent(memoKey);
         // The key leaves out the project poms, which can differ between two downloaders at the same epoch. So a hit
         // also needs every reactor pom the cached build read to be the one this downloader holds.
-        if (memoized != null && memoized.reactor.servedSamePoms(downloader.getProjectPoms())) {
+        Map<Path, Pom> projectPoms = PomXmlRegistry.current(ctx, downloader.getProjectPoms());
+        if (memoized != null && memoized.reactor.servedSamePoms(projectPoms)) {
             return memoized;
         }
 
-        ReactorWorkspace reactor = new ReactorWorkspace(downloader.getProjectPoms(),
+        ReactorWorkspace reactor = new ReactorWorkspace(projectPoms,
                 pom -> PomXmlRegistry.get(ctx, pom), PomXmlRegistry.epoch(ctx));
 
         MavenSettings settings = downloader.getMavenSettings() != null ? downloader.getMavenSettings() : mctx.getSettings();
