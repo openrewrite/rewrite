@@ -129,7 +129,7 @@ public class UseStaticImport extends Recipe {
      * Whether an unqualified call of the name at the cursor would reach a method of an enclosing class, anonymous
      * ones included, declared or inherited.
      */
-    private static boolean hasConflictingMethod(String methodName, Cursor cursor) {
+    static boolean hasConflictingMethod(String methodName, Cursor cursor) {
         return Scope.at(cursor).lookup(methodName, Scope.Namespace.METHOD)
                 .filter(binding -> binding.getKind() != Scope.Kind.IMPORTED)
                 .isPresent();

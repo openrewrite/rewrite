@@ -618,12 +618,10 @@ public class AddImport<P> extends JavaIsoVisitor<P> {
             JavaType.Method m = (JavaType.Method) memberToShorten;
             JavaType.FullyQualified targetType = m.getDeclaringType();
 
-            if (isFullyQualifiedClassReference(mi.getSelect(), targetType.getFullyQualifiedName()) && mi.getSimpleName().equals(m.getName())) {
-                // A declared or inherited method shadows the static import at this call site.
-                Scope.Binding binding = Scope.at(getCursor()).lookup(m.getName(), Scope.Namespace.METHOD).orElse(null);
-                if (binding == null || binding.getKind() == Scope.Kind.IMPORTED) {
-                    return methodInvocation.withSelect(null);
-                }
+            if (isFullyQualifiedClassReference(mi.getSelect(), targetType.getFullyQualifiedName()) &&
+                    mi.getSimpleName().equals(m.getName()) &&
+                    !UseStaticImport.hasConflictingMethod(m.getName(), getCursor())) {
+                return methodInvocation.withSelect(null);
             }
             return mi;
         }
