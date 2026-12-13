@@ -20,6 +20,7 @@ import org.openrewrite.DocumentExample;
 import org.openrewrite.java.JavaParser;
 import org.openrewrite.marker.BuildTool;
 import org.openrewrite.maven.tree.MavenResolutionResult;
+import org.openrewrite.maven.tree.ResolvedManagedDependency;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
@@ -266,6 +267,100 @@ class UpdateMavenModelTest implements RewriteTest {
             spec -> spec.afterRecipe(p -> assertThat(p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
               .getPom().getProperties())
               .doesNotContainKeys("maven.compiler.source", "maven.compiler.target"))
+          )
+        );
+    }
+
+    @Test
+    void childEditedAfterItsParentSwapsBomSeesTheNewBom() {
+        rewriteRun(
+          spec -> spec.recipes(
+            new ChangeManagedDependencyGroupIdAndArtifactId("io.dropwizard", "dropwizard-dependencies",
+              "org.springframework.boot", "spring-boot-dependencies", "3.5.16"),
+            new AddProperty("touched", "true", null, false)),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1</version>
+                  <packaging>pom</packaging>
+                  <modules>
+                      <module>child</module>
+                  </modules>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>io.dropwizard</groupId>
+                              <artifactId>dropwizard-dependencies</artifactId>
+                              <version>4.0.10</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1</version>
+                  <packaging>pom</packaging>
+                  <modules>
+                      <module>child</module>
+                  </modules>
+                  <properties>
+                      <touched>true</touched>
+                  </properties>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.springframework.boot</groupId>
+                              <artifactId>spring-boot-dependencies</artifactId>
+                              <version>3.5.16</version>
+                              <type>pom</type>
+                              <scope>import</scope>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+              </project>
+              """
+          ),
+          pomXml(
+            """
+              <project>
+                  <parent>
+                      <groupId>com.mycompany.app</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1</version>
+                  </parent>
+                  <artifactId>child</artifactId>
+              </project>
+              """,
+            """
+              <project>
+                  <parent>
+                      <groupId>com.mycompany.app</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1</version>
+                  </parent>
+                  <artifactId>child</artifactId>
+                  <properties>
+                      <touched>true</touched>
+                  </properties>
+              </project>
+              """,
+            spec -> spec.path("child/pom.xml").afterRecipe(p -> {
+                ResolvedManagedDependency jacksonCore = p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+                  .getPom().getDependencyManagement().stream()
+                  .filter(dm -> "jackson-core".equals(dm.getArtifactId()))
+                  .findFirst().orElseThrow();
+                assertThat(jacksonCore.getBomGav()).isNotNull();
+                assertThat(jacksonCore.getBomGav().getArtifactId()).isEqualTo("spring-boot-dependencies");
+                assertThat(jacksonCore.getRequestedBom()).isNotNull();
+                assertThat(jacksonCore.getRequestedBom().getArtifactId()).isEqualTo("spring-boot-dependencies");
+            })
           )
         );
     }

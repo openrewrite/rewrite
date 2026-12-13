@@ -167,6 +167,12 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         }
 
         Map<Path, Pom> projectPoms = resolutionResult.getProjectPoms();
+        // The marker holds the other project poms as they were when this pom was last resolved. A recipe may have
+        // changed one since, such as this pom's parent.
+        projectPoms.replaceAll((path, pom) -> {
+            Pom current = PomXmlRegistry.pom(ctx, path);
+            return current == null ? pom : current;
+        });
         Path sourcePath = requested.getSourcePath();
         if (sourcePath != null) {
             projectPoms.put(sourcePath, requested);

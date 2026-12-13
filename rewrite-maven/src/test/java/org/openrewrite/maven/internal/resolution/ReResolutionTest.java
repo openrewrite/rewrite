@@ -180,6 +180,99 @@ class ReResolutionTest {
         throw new AssertionError("no managed 'lib' entry in " + pom.getGav());
     }
 
+    private static String bomParentPom(String bomGroupId, String bomArtifactId, String bomVersion) {
+        return "<project>\n" +
+               "  <modelVersion>4.0.0</modelVersion>\n" +
+               "  <groupId>org.example</groupId>\n" +
+               "  <artifactId>reactor-parent</artifactId>\n" +
+               "  <version>1</version>\n" +
+               "  <packaging>pom</packaging>\n" +
+               "  <dependencyManagement>\n" +
+               "    <dependencies>\n" +
+               "      <dependency>\n" +
+               "        <groupId>" + bomGroupId + "</groupId>\n" +
+               "        <artifactId>" + bomArtifactId + "</artifactId>\n" +
+               "        <version>" + bomVersion + "</version>\n" +
+               "        <type>pom</type>\n" +
+               "        <scope>import</scope>\n" +
+               "      </dependency>\n" +
+               "    </dependencies>\n" +
+               "  </dependencyManagement>\n" +
+               "</project>\n";
+    }
+
+    private static final String DROPWIZARD_PARENT_POM = bomParentPom("io.dropwizard", "dropwizard-dependencies", "4.0.10");
+    private static final String SPRING_BOOT_PARENT_POM = bomParentPom("org.springframework.boot", "spring-boot-dependencies", "3.5.16");
+
+    private static MavenResolutionResult parseChild(ExecutionContext ctx, String parentPom) {
+        for (SourceFile parsed : MavenParser.builder().build().parseInputs(asList(
+                Parser.Input.fromString(PARENT_PATH, parentPom),
+                Parser.Input.fromString(CHILD_PATH, CHILD_POM)), null, ctx).toArray(SourceFile[]::new)) {
+            MavenResolutionResult mrr = parsed.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow(AssertionError::new);
+            if ("reactor-child".equals(mrr.getPom().getArtifactId())) {
+                return mrr;
+            }
+        }
+        throw new AssertionError("no child parsed");
+    }
+
+    private static Pom parsePom(Path path, String xml) {
+        return RawPom.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)), null).toPom(path, null);
+    }
+
+    // The managed jackson-core version and the BOM it is attributed to, which come from the same import when the
+    // model builder and the attribution read the same parent.
+    private static String jacksonCore(ResolvedPom pom) {
+        for (ResolvedManagedDependency dm : pom.getDependencyManagement()) {
+            if ("jackson-core".equals(dm.getArtifactId())) {
+                return dm.getVersion() + " from " + (dm.getBomGav() == null ? null : dm.getBomGav().getArtifactId());
+            }
+        }
+        throw new AssertionError("no managed jackson-core entry in " + pom.getGav());
+    }
+
+    @Test
+    void reResolvedChildFollowsAParentChangedOnlyInProjectPoms() throws Exception {
+        ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
+        MavenResolutionResult child = parseChild(ctx, DROPWIZARD_PARENT_POM);
+
+        // The registry still holds the parent's XML from parsing.
+        Pom changedParent = parsePom(PARENT_PATH, SPRING_BOOT_PARENT_POM);
+        Map<Path, Pom> projectPoms = new HashMap<>(child.getProjectPoms());
+        projectPoms.put(PARENT_PATH, changedParent);
+        MavenPomDownloader downloader = new MavenPomDownloader(projectPoms, ctx);
+
+        String fromParent = jacksonCore(changedParent.resolve(child.getActiveProfiles(), downloader, ctx));
+        assertThat(fromParent).endsWith(" from spring-boot-dependencies");
+        assertThat(jacksonCore(child.getPom().getRequested().resolve(child.getActiveProfiles(), downloader, ctx)))
+                .isEqualTo(fromParent);
+    }
+
+    @Test
+    void memoTellsApartResolutionsAgainstDifferentParentPoms() throws Exception {
+        ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
+        MavenResolutionResult child = parseChild(ctx, DROPWIZARD_PARENT_POM);
+        String dropwizard = jacksonCore(child.getPom());
+        assertThat(dropwizard).endsWith(" from dropwizard-dependencies");
+
+        // What UpdateMavenModel does for the edited parent.
+        Pom changedParent = parsePom(PARENT_PATH, SPRING_BOOT_PARENT_POM);
+        PomXmlRegistry.put(ctx, changedParent, SPRING_BOOT_PARENT_POM.getBytes(StandardCharsets.UTF_8));
+        PomXmlRegistry.bumpEpoch(ctx);
+
+        // Project poms that still hold the parent from before its edit resolve the child against that parent.
+        MavenPomDownloader stale = new MavenPomDownloader(new HashMap<>(child.getProjectPoms()), ctx);
+        assertThat(jacksonCore(child.getPom().getRequested().resolve(child.getActiveProfiles(), stale, ctx)))
+                .isEqualTo(dropwizard);
+
+        // At the same epoch, project poms that hold the edited parent resolve the child against the edited parent.
+        Map<Path, Pom> projectPoms = new HashMap<>(child.getProjectPoms());
+        projectPoms.put(PARENT_PATH, changedParent);
+        MavenPomDownloader current = new MavenPomDownloader(projectPoms, ctx);
+        assertThat(jacksonCore(child.getPom().getRequested().resolve(child.getActiveProfiles(), current, ctx)))
+                .endsWith(" from spring-boot-dependencies");
+    }
+
     // MavenParser resolves through the MavenResolverClassLoader, whose copy of the class keeps its own memo
     private static CacheStats memoStats(ExecutionContext ctx) throws ReflectiveOperationException {
         Method stats = MavenResolution.get().getClass().getDeclaredMethod("effectiveMemoStats", ExecutionContext.class);

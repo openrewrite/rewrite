@@ -27,14 +27,13 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Function;
 
 import static java.util.Collections.emptyMap;
 
 /**
  * Holds the printed XML of each project pom for Maven resolution, on the {@link ExecutionContext}. {@code MavenParser}
  * fills it, and {@code UpdateMavenModel} refreshes it after a recipe changes a pom. An entry is served only while the
- * requested {@link Pom} still equals the pom it was printed from. Otherwise resolution prints the pom again with
+ * {@link Pom} asked about still equals the pom it was printed from. Otherwise resolution prints the pom again with
  * {@code PomToModelConverter}.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -89,16 +88,13 @@ public final class PomXmlRegistry {
         return entry != null && entry.source.equals(requested) ? entry.xml : null;
     }
 
-    /** Looks up printed XML by source path, for {@code ReactorWorkspace}. */
-    public static Function<Path, byte @Nullable []> pathSource(ExecutionContext ctx) {
-        Map<String, Entry> entries = entries(ctx);
-        return path -> {
-            if (path == null) {
-                return null;
-            }
-            Entry entry = entries.get(pathKey(path));
-            return entry == null ? null : entry.xml;
-        };
+    /**
+     * The pom last stored under this source path, or {@code null} when none is. {@code UpdateMavenModel} stores each
+     * pom it re-resolves, so this is the pom as a recipe last changed it.
+     */
+    public static @Nullable Pom pom(ExecutionContext ctx, Path sourcePath) {
+        Entry entry = entries(ctx).get(pathKey(sourcePath));
+        return entry == null ? null : entry.source;
     }
 
     private static AtomicInteger epochCounter(ExecutionContext ctx) {
