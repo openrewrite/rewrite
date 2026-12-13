@@ -153,6 +153,16 @@ public interface XMLParserListener extends ParseTreeListener {
 	 */
 	void exitVoidClose(XMLParser.VoidCloseContext ctx);
 	/**
+	 * Enter a parse tree produced by {@link XMLParser#jsp}.
+	 * @param ctx the parse tree
+	 */
+	void enterJsp(XMLParser.JspContext ctx);
+	/**
+	 * Exit a parse tree produced by {@link XMLParser#jsp}.
+	 * @param ctx the parse tree
+	 */
+	void exitJsp(XMLParser.JspContext ctx);
+	/**
 	 * Enter a parse tree produced by {@link XMLParser#jspdirective}.
 	 * @param ctx the parse tree
 	 */

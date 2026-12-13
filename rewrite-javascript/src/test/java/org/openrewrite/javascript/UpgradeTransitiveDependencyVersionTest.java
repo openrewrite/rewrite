@@ -43,6 +43,7 @@ import org.openrewrite.javascript.internal.LockFileRegeneration;
 import org.openrewrite.javascript.marker.NodeResolutionResult;
 import org.openrewrite.javascript.marker.NodeResolutionResult.Dependency;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
+import org.openrewrite.javascript.marker.NodeResolutionResult.ResolvedDependency;
 import org.openrewrite.javascript.table.NodeDependencyEditsDeclined;
 import org.openrewrite.javascript.table.NodeLockRegenerationFailures;
 import org.openrewrite.json.AddKeyValue;
@@ -244,6 +245,10 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
     void pnpmAfterAnEarlierRecipeChangedTheReleaseInEveryVisitOrder() {
         Scenario s = new Scenario("pnpm/override-recipe-release-changed-earlier");
         s.release = "9.15.9";
+        // where the lock is visited before the root, the decision is the pinned release's: one the engine does not
+        // reproduce, so that nothing is written before the root's edit overturns it
+        Scenario unreproduced = new Scenario("pnpm/override-recipe-release-changed-earlier");
+        unreproduced.release = "9.13.1";
         Recipe recipe = new CompositeRecipe(Arrays.asList(new ChangeValue("$.packageManager", "\"pnpm@11.2.2\""),
           new UpgradeTransitiveDependencyVersion("is-number", "7.0.0", null)));
         for (List<Source> order : orders(s.workspaceSources(PackageManager.Pnpm))) {
@@ -252,7 +257,10 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
             if (root < paths.indexOf("pnpm-workspace.yaml") && root < paths.indexOf("pnpm-lock.yaml")) {
                 inOrder(s, recipe, order);
             } else {
-                overturned(s, recipe, order, "it is now pnpm-workspace.yaml for pnpm 11");
+                overturned(unreproduced, recipe, order.stream().map(source -> "package.json".equals(source.path) ?
+                  new Source(source.path, requireNonNull(source.before).replace("pnpm@9.15.9", "pnpm@9.13.1"),
+                    source.after, source.marker) : source).collect(toList()),
+                  "it is now pnpm-workspace.yaml for pnpm 11");
             }
         }
     }
@@ -398,12 +406,12 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
 
     @Test
     void pnpm10NullPnpmFieldBesideResolutionsWritesResolutions() {
-        otherPnpmRelease("pnpm/override-pnpm10-recipe-null-pnpm-resolutions", null, "10.34.6");
+        recordedPnpmRelease("pnpm/override-pnpm10-recipe-null-pnpm-resolutions", null, "10.34.6");
     }
 
     @Test
     void pnpm9NullPnpmFieldBesideResolutionsWritesResolutions() {
-        otherPnpmRelease("pnpm/override-pnpm9-recipe-null-pnpm-resolutions", null, "9.15.9");
+        recordedPnpmRelease("pnpm/override-pnpm9-recipe-null-pnpm-resolutions", null, "9.15.9");
     }
 
     /**
@@ -565,27 +573,27 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
 
     @Test
     void pnpm10WritesTheWorkspaceManifestAndTheLockIsCannotKnow() {
-        otherPnpmRelease("pnpm/override-pnpm10-recipe-workspace", "is-odd", "10.34.6");
+        recordedPnpmRelease("pnpm/override-pnpm10-recipe-workspace", "is-odd", "10.34.6");
     }
 
     @Test
     void pnpm10WithAPnpmFieldWritesPnpmOverrides() {
-        otherPnpmRelease("pnpm/override-pnpm10-recipe-pnpm-field", null, "10.34.6");
+        recordedPnpmRelease("pnpm/override-pnpm10-recipe-pnpm-field", null, "10.34.6");
     }
 
     @Test
     void pnpm10BesideResolutionsWritesPnpmOverrides() {
-        otherPnpmRelease("pnpm/override-pnpm10-recipe-beside-resolutions", null, "10.34.6");
+        recordedPnpmRelease("pnpm/override-pnpm10-recipe-beside-resolutions", null, "10.34.6");
     }
 
     @Test
     void pnpm10WithAPnpmFieldBesideWorkspaceOverridesWritesTheWorkspaceManifest() {
-        otherPnpmRelease("pnpm/override-pnpm10-recipe-pnpm-field-workspace-overrides", null, "10.34.6");
+        recordedPnpmRelease("pnpm/override-pnpm10-recipe-pnpm-field-workspace-overrides", null, "10.34.6");
     }
 
     @Test
     void pnpm9WritesPnpmOverrides() {
-        otherPnpmRelease("pnpm/override-pnpm9-reads-pnpm-field", null, "9.15.9");
+        recordedPnpmRelease("pnpm/override-pnpm9-reads-pnpm-field", null, "9.15.9");
     }
 
     @Test
@@ -661,13 +669,13 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
     }
 
     @Test
-    void npmRejectingTheOverrideKeepsTheEditAndWarns() {
+    void npmRejectingTheOverrideLeavesTheManifestAndWarns() {
         Scenario s = new Scenario("npm/override-recipe-conflicts-direct");
         rewriteRun(
           spec -> s.spec(spec, "7.0.0", null)
             .dataTable(NodeLockRegenerationFailures.Row.class, rows -> assertThat(rows).singleElement()
               .satisfies(row -> assertThat(row.getDetail()).contains("EOVERRIDE"))),
-          s.root(PackageManager.Npm, s.file("pkg"), true),
+          s.root(PackageManager.Npm, s.file("pkg-before"), true),
           packageLock(s.file("before"), null, spec -> spec.noTrim().after(actual -> {
               assertThat(actual).contains("EOVERRIDE").endsWith(requireNonNull(s.file("before")));
               return actual;
@@ -746,6 +754,43 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
     void pnpmNamesAnOverrideScopedToAParentThatStillApplies() {
         golden("pnpm/override-recipe-parent-selector-present", PackageManager.Pnpm, "7.0.0", null,
           "pnpm applies is-odd>is-number before a global override of is-number");
+    }
+
+    @Test
+    void npmPackageNotInTheResolvedTreeGetsNoOverride() {
+        Scenario s = new Scenario("npm/override-recipe-global");
+        String before = requireNonNull(s.file("pkg-before"));
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion("left-pad", "1.3.0", null))
+            .executionContext(s.ctx())
+            .afterRecipe(run -> assertThat(run.getDataTableRows(NodeDependencyEditsDeclined.class)).isEmpty()),
+          packageJson(before, null, resolved(nodeResolutionResult(PackageManager.Npm, dependencies(before)),
+            "is-odd@3.0.1", "is-number@6.0.0"), spec -> spec.noTrim()),
+          s.lock(PackageManager.Npm, null)
+        );
+    }
+
+    @Test
+    void npmPackageInTheResolvedTreeIsOverridden() {
+        Scenario s = new Scenario("npm/override-recipe-global");
+        String before = requireNonNull(s.file("pkg-before"));
+        rewriteRun(
+          spec -> s.spec(spec, "^7.0.0", null),
+          packageJson(before, s.file("pkg"), resolved(nodeResolutionResult(PackageManager.Npm,
+            dependencies(before)), "is-odd@3.0.1", "is-number@6.0.0"), spec -> spec.noTrim()
+            .afterRecipe(UpgradeTransitiveDependencyVersionTest::noWarning)),
+          s.lock(PackageManager.Npm, s.file("after"))
+        );
+    }
+
+    private static NodeResolutionResult resolved(NodeResolutionResult marker, String... packages) {
+        List<ResolvedDependency> resolved = new ArrayList<>();
+        for (String pkg : packages) {
+            int at = pkg.lastIndexOf('@');
+            resolved.add(new ResolvedDependency(pkg.substring(0, at), pkg.substring(at + 1), null, null, null, null,
+              null, null));
+        }
+        return marker.withResolvedDependencies(resolved);
     }
 
     private void golden(String scenario, PackageManager pm, String version, @Nullable String path) {
@@ -911,24 +956,17 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
         return orders;
     }
 
-    // the edit is kept and the lock warned: pnpm 11.2.2 hands the install to the release the project names
-    private void otherPnpmRelease(String scenario, @Nullable String path, String release) {
+    // the edit as the recording's release made it, the release the project names and the one that built the LST
+    private void recordedPnpmRelease(String scenario, @Nullable String path, String release) {
         Scenario s = new Scenario(scenario);
         s.release = release;
         List<SourceSpecs> sources = new ArrayList<>();
-        sources.add(s.root(PackageManager.Pnpm, s.file("pkg"), true));
-        if (s.file("workspace") != null) {
+        sources.add(s.root(PackageManager.Pnpm, s.file("pkg")));
+        if (s.file("workspace-before") != null) {
             sources.add(s.workspace());
         }
-        sources.add(pnpmLock(s.file("before"), null, spec -> spec.noTrim().afterRecipe(lock ->
-          assertThat(lock.getMarkers().findFirst(Markup.Warn.class)).hasValueSatisfying(warn ->
-            assertThat(warn.getMessage()).contains("the lock pnpm " + release + " writes")))));
-        rewriteRun(
-          spec -> s.spec(spec, "7.0.0", path)
-            .dataTable(NodeLockRegenerationFailures.Row.class, rows -> assertThat(rows).singleElement()
-              .satisfies(row -> assertThat(row.getDetail()).contains("the lock pnpm " + release + " writes"))),
-          sources.toArray(new SourceSpecs[0])
-        );
+        sources.add(s.lock(PackageManager.Pnpm, s.file("after")));
+        rewriteRun(spec -> s.spec(spec, "7.0.0", path), sources.toArray(new SourceSpecs[0]));
     }
 
     private static void noWarning(SourceFile file) {
@@ -1028,7 +1066,7 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
             String before = requireNonNull(file("pkg-before"));
             List<String> members = file("tree-before/" + MEMBER) == null ? null : singletonList(MEMBER);
             NodeResolutionResult marker = nodeResolutionResult(pm, members, dependencies(before));
-            if (warned && !before.equals(after)) {
+            if (warned) {
                 return packageJson(before, null, marker, spec -> spec.noTrim().after(actual -> {
                     assertThat(actual).contains("lock regeneration failed").endsWith(requireNonNull(after));
                     return actual;

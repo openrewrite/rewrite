@@ -4,7 +4,7 @@ This file provides guidance to Claude Code when working with the OpenRewrite Typ
 
 ## Module Overview
 
-TypeScript implementation of OpenRewrite for JavaScript/TypeScript source code transformations, plus JSON and YAML support. Includes parsers, AST models, visitors, printers, and an RPC bridge for Java communication.
+TypeScript implementation of OpenRewrite for JavaScript/TypeScript source code transformations, plus JSON, YAML and XML support. Includes parsers, AST models, visitors, printers, and an RPC bridge for Java communication.
 
 Self-contained Node.js project, separate from the Java monorepo build system.
 
@@ -40,7 +40,7 @@ npm run typecheck
 npm run testhelper -- test/javascript/recipes/order-imports.test.ts
 ```
 
-Available npm scripts: `prebuild`, `build`, `postbuild`, `typecheck`, `dev`, `test`, `testhelper`, `build:fixtures`, `ci:test`, `start`.
+Available npm scripts: `prebuild`, `build`, `postbuild`, `typecheck`, `dev`, `test`, `testhelper`, `build:fixtures`, `start`.
 
 ### Java RPC Integration Tests
 
@@ -52,6 +52,10 @@ Tests under `test/rpc/` that exercise real Java recipes spawn `org.openrewrite.m
 ```
 
 This writes `rewrite-javascript/rewrite/test-classpath.txt` (gitignored). Alternatively set `REWRITE_JAVASCRIPT_CLASSPATH` to override. Tests in `test/rpc/java-recipe-via-rpc.test.ts` skip cleanly with a one-line warning when neither is configured.
+
+Name such a test `test/rpc/java-*.test.ts`, or add it to `javaTests` in `vitest.config.mts`. That puts it in the `java` vitest project, which Gradle runs as `npmTestJava` and reruns when the Java side changes. Gradle runs the `typescript` project as `npmTestTypeScript`, without the Java classpath.
+
+`./gradlew :rewrite-javascript:npmTest` runs `npmTypecheck`, `npmTestTypeScript` and `npmTestJava` but does no work itself, so `npmTest --rerun` reruns nothing. To force a rerun, pass `--rerun` to `npmTestTypeScript` or `npmTestJava`.
 
 ## Directory Structure
 
@@ -86,6 +90,7 @@ rewrite-javascript/rewrite/
 │   │   └── templating/                  # Template engine
 │   ├── json/                            # JSON support (tree, visitor, print, rpc, recipes)
 │   ├── yaml/                            # YAML support (tree, visitor, print, rpc, recipes)
+│   ├── xml/                             # XML support (tree, visitor, print, parser, rpc, assertions, XPathMatcher)
 │   ├── search/                          # Cross-language search utilities
 │   ├── text/                            # Plain text support
 │   ├── rpc/                             # RPC infrastructure
@@ -104,7 +109,7 @@ rewrite-javascript/rewrite/
 │   │   ├── parser/, format/, cleanup/   # Category tests
 │   │   └── search/, templating/, migrate/
 │   ├── java/                            # Java model tests
-│   ├── json/, yaml/                     # JSON/YAML tests
+│   ├── json/, yaml/, xml/               # JSON/YAML/XML tests
 │   └── rpc/                             # RPC integration tests
 ├── tsconfig.json
 ├── vitest.config.mts
@@ -199,14 +204,23 @@ describe('OrderImports', () => {
 
     test('sorts imports', () =>
         spec.rewriteRun(
+            //language=typescript
             typescript(
-                `import {z} from 'zebra';\nimport {a} from 'alpha';`,
-                `import {a} from 'alpha';\nimport {z} from 'zebra';`
+                `
+                import {z} from 'zebra';
+                import {a} from 'alpha';
+                `,
+                `
+                import {a} from 'alpha';
+                import {z} from 'zebra';
+                `
             )
         )
     );
 });
 ```
+
+Prefer writing test sources over real lines rather than with `\n`.
 
 ### Sharing a `RecipeSpec` across tests
 
@@ -232,6 +246,10 @@ shadows it, `maybeBind` binds the module again under a name that reaches — a s
 second AMD dependency — because a caller mid-rewrite needs a name it can emit. `maybeRebind` answers
 with the name its binding carries after the move, whether or not the cursor reaches it.
 
+A member joins an import, or a moved re-export an `export {…} from`, only where both carry the same
+import attributes (`with {type: "json"}`); `with` and the legacy `assert` count as different. A moved
+binding keeps the attributes of the import it leaves, and a `maybeBind` request carries none.
+
 ### Which name a rebind binds
 
 `to.alias` settles it when given, or refuses the move where that name is taken.
@@ -243,7 +261,7 @@ else, since a rename onto a name already in use would capture its references or 
 Where it is taken the binding keeps the name it has, as an alias, and the move is otherwise the same.
 
 A name the file spells is still not taken when it is a value import of `to`'s named member, and the
-moved binding is a value too. Outside the imports and `export {…}` clauses the file may spell it only
+moved binding is a value too, loaded with the same import attributes. Outside the imports and `export {…}` clauses the file may spell it only
 as a reference, and no queued edit may claim it. Every reference to it then reads the target, so the move binds that name,
 alias or not, and `RebindImport` merges into that import. A `type` import on either side, or a
 default or namespace target, would get a second declaration of the name instead, so the name stays
@@ -264,13 +282,41 @@ A caller that renames references itself defeats this: the name it writes in is t
 wants, so the collision check sees it as taken and the binding keeps an alias instead. Drop such a
 pass rather than run it alongside.
 
+### The member's other spellings
+
+A member is also read through its module rather than an import of it. Those spellings move with it.
+`NS` is a module object: `import * as NS`, `import NS = require`, `const NS = require` or
+`const NS = await import`.
+
+```ts
+// m.Old → m.New
+NS.Old()                     →  NS.New()               // also as a type, `new`, `typeof` or a JSX tag
+NS["Old"]                    →  NS["New"]
+const {Old} = NS             →  const {New: Old} = NS
+import("m").Old              →  import("m").New
+export {Old} from "m"        →  export {New as Old} from "m"
+export {Old as X} from "m"   →  export {New as X} from "m"
+
+// m.Old → m2.New: NS still reads "m", so NS.Old stays
+import("m").Old              →  import("m2").New
+export {Old, X} from "m"     →  export {X} from "m"; export {New as Old} from "m2"
+export {Old} from "m";       →  export {Y, New as Old} from "m2"   // joins a re-export of the same kind
+export {Y} from "m2";
+```
+
+They move even where nothing binds `from`, and `maybeRebind` still returns `undefined`. Where the
+move is refused, none of them move. Left alone: `D.Old` after `import D from "m"`, since the default
+export is the module only with `export =`, and `NS.Old` where the file reassigns a `let` or `var` `NS`.
+
 ### What a rebind's attribution follows
 
 Moving an ES import renames every type in the file that names what moved, following each type's
-signature but not a class's members. An AMD dependency swap rewrites no attribution. Names follow
-the type mapper. A class takes the name of its package (`@acme/common.HttpClient`), and a
-function, constant or constructor is declared on the specifier (`@acme/common/http`). A sibling
-declared beside a moved member keeps the old name.
+signature but not a class's members. So does a move that only renames spellings (`NS.Old` → `NS.New`),
+where it renamed one. An AMD dependency swap rewrites no attribution. Names follow
+the type mapper. A class takes the name of its package (`@acme/common.HttpClient`), and so does
+its constructor, which the class declares. A function or constant is declared on the specifier
+(`@acme/common/http`). A sibling declared beside a moved member keeps the old name. A whole-module
+move to another package carries every class named after the old package, under its own name.
 
 The rewrite renames, it does not re-resolve. A moved member keeps its old declaration's parameter,
 return and member types under the new names, which is wrong where the target's API differs.
@@ -279,6 +325,8 @@ A name another binding in the file shares stays as it is:
 
 - a module object, on a whole-module move, while the file binds that module some other way too
 - a class name, while another subpath of the same package exports a class of that name
+- every class name of the package, on a whole-module move, while the file binds another module of
+  that package, or one whose name starts with the package's and a dot (`chart.js` beside `chart`)
 
 A type that reaches the moved name through another import follows the move too. Where the result
 differs from a fresh parse:
@@ -293,6 +341,25 @@ Each rebind decides between rewriting its statement in place and replacing it wh
 sees what the rebinds before it left: a statement another rebind emptied, or an import of the
 target to merge into. A name a queued rebind binds counts as taken for later ones. Each rebind
 renames only the types naming its own member, so a later rebind still finds its own.
+
+Rebinds queued in one visit out of one import statement keep its layout:
+
+```ts
+import {                        import {Button} from '@acme/ui/button';
+    DialogModule,               import {
+    Button,             →           DialogModule,
+    Dialog,                         Dialog,
+} from '@acme/ui';              } from '@acme/ui/dialog';
+```
+
+- An import they create takes the statement's place: right after it while it stands, in its place
+  once it is dropped. The imports split from it sort by module among themselves.
+- A list made of its members keeps the order written there. A merge into any other import is alphabetical.
+- Several members moved to one module keep a multi-line list's line breaks and trailing comma. A member
+  moved out alone, or the last one rewritten where it stands, goes on one line. A member that stays
+  keeps the list as written.
+
+Rebinds from separate visits each lay out their own import, as a lone move would.
 
 ### A rebind of a `require`
 
@@ -315,7 +382,8 @@ reads `exports` or `module.exports` anywhere, inside a function too. There `mayb
 `require`, since an `import` would make the file an ES module. A function whose own parameters are
 `require`, `exports` or `module`, as an AMD factory's are, does not count.
 
-A new `require` goes among the file's leading requires, the run after a shebang and `'use strict'`
+A new `require` goes among the file's leading requires, the run after a shebang and any directives
+(`'use strict'`, `'use client'`, `/// <reference … />`, ...)
 that every other top-level statement follows, so nothing at top level reads the binding before it
 is initialised. A member joins a `const` destructuring `require` of its module there that has no
 rest element, or else gets `const {m} = require('mod')` at the end of the run. A whole module gets
@@ -337,7 +405,7 @@ rest element, or else gets `const {m} = require('mod')` at the end of the run. A
 
 The four above that still apply, plus these:
 
-- nothing binds `from`
+- nothing binds `from` (spellings like `NS.Old` still move)
 - `from` or `to` names a member on the AMD lane, or `to` names an alias there other than the
   parameter's own name
 - `from` is destructured beside a rest element, which would gain the property the move takes out

@@ -16,6 +16,8 @@
 package org.openrewrite.groovy.tree;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.Issue;
 import org.openrewrite.java.marker.OmitBraces;
 import org.openrewrite.java.tree.J;
@@ -24,6 +26,7 @@ import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.test.RewriteTest;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -348,6 +351,88 @@ class LiteralTest implements RewriteTest {
         );
     }
 
+    @Issue("https://github.com/openrewrite/rewrite/issues/9750")
+    @Test
+    void numericLiteralsWithSignedExponent() {
+        rewriteRun(
+          groovy(
+            """
+              def a = 1.2E+12
+              def b = 1.2e-3
+              def c = 1e+5
+              def d = 1.5E+3d
+              def e = 2.5e-3f
+              def f = 1E-5G
+              def g = -1.2E-3
+              def h = 1E5
+              """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/9750")
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+      "1.76244514319E+12|1.76244514319E+12",
+      "1.2e-3|1.2e-3",
+      "1e5+2|1e5",
+      "0x1e+2|0x1e",
+      "0X1E-2|0X1E"
+    })
+    void signedExponentIsPartOfTheLiteral(String expression, String firstLiteral) {
+        rewriteRun(
+          groovy(
+            "def a = " + expression,
+            spec -> spec.beforeRecipe(cu -> {
+                J initializer = requireNonNull(((J.VariableDeclarations) cu.getStatements().getFirst())
+                  .getVariables().getFirst().getInitializer());
+                J.Literal literal = initializer instanceof J.Binary binary ?
+                  (J.Literal) binary.getLeft() : (J.Literal) initializer;
+                assertThat(literal.getValueSource()).isEqualTo(firstLiteral);
+            })
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/9750")
+    @Test
+    void signedExponentInSpockWhereTable() {
+        rewriteRun(
+          groovy(
+            """
+              class S {
+                def 't'() {
+                  expect:
+                  f(m) == r
+
+                  where:
+                  m || r
+                  [createdAt: 1.76244514319E+12] || Optional.of(1762445143190)
+                  [createdAt: 1.2e-3]            || Optional.empty()
+                }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void bigIntegerLiteral() {
+        rewriteRun(
+          groovy("def a = 1G", spec -> spec.beforeRecipe(cu ->
+            assertValueAndType(cu, 1L, JavaType.Primitive.Long))),
+          groovy("def a = 123456789012345678901234567890", spec -> spec.beforeRecipe(cu ->
+            assertValueAndType(cu, new BigInteger("123456789012345678901234567890"), JavaType.Primitive.None)))
+        );
+    }
+
+    private static void assertValueAndType(G.CompilationUnit cu, Object value, JavaType.Primitive type) {
+        J.Literal initializer = requireNonNull((J.Literal) ((J.VariableDeclarations) cu.getStatements().getFirst())
+          .getVariables().getFirst().getInitializer());
+        assertThat(initializer.getValue()).isEqualTo(value);
+        assertThat(initializer.getType()).isEqualTo(type);
+    }
+
     @Test
     void literalValueAndTypeAgree() {
         rewriteRun(groovy(
@@ -579,6 +664,39 @@ class LiteralTest implements RewriteTest {
           groovy(
             """
               def pattern = ~/$$\\d+\\.\\d+/
+              """
+          )
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/9489")
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+      "'''a'''' | a'",
+      "'''a''''' | a''",
+      "\"\"\"a\"\"\"\" | a\"",
+      "\"\"\"a\"\"\"\"\" | a\"\"",
+      "''''''' | '",
+    })
+    void tripleQuotedStringEndingWithQuotes(String literal, String value) {
+        rewriteRun(
+          groovy("def s = " + literal + " + 'b'", spec -> spec.beforeRecipe(cu -> {
+              J.Binary concat = (J.Binary) requireNonNull(((J.VariableDeclarations) cu.getStatements().getFirst())
+                .getVariables().getFirst().getInitializer());
+              J.Literal left = (J.Literal) concat.getLeft();
+              assertThat(left.getValueSource()).isEqualTo(literal);
+              assertThat(left.getValue()).isEqualTo(value);
+          }))
+        );
+    }
+
+    @Issue("https://github.com/openrewrite/rewrite/issues/9489")
+    @Test
+    void tripleQuotedStringEndingWithQuoteInParentheses() {
+        rewriteRun(
+          groovy(
+            """
+              def s = ('''a'''') + ('b')
               """
           )
         );

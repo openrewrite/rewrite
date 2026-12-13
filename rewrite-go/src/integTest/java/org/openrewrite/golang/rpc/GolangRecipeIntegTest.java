@@ -29,6 +29,7 @@ import org.openrewrite.golang.GolangParser;
 import org.openrewrite.java.ChangeType;
 import org.openrewrite.java.search.FindMethods;
 import org.openrewrite.java.search.FindTypes;
+import org.openrewrite.java.search.MaybeUsesImport;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
@@ -90,7 +91,7 @@ class GolangRecipeIntegTest implements RewriteTest {
                   }
                   return ident;
               }
-          })).expectedCyclesThatMakeChanges(1).cycles(1),
+          })),
           go(
             """
               package main
@@ -135,7 +136,7 @@ class GolangRecipeIntegTest implements RewriteTest {
                   }
                   return super.visitSwitch(switch_, ctx);
               }
-          })).expectedCyclesThatMakeChanges(0).cycles(1),
+          })),
           go(
             """
               package main
@@ -175,7 +176,7 @@ class GolangRecipeIntegTest implements RewriteTest {
                   }
                   return ident;
               }
-          })).expectedCyclesThatMakeChanges(1).cycles(1),
+          })),
           go(
             """
               package main
@@ -208,7 +209,7 @@ class GolangRecipeIntegTest implements RewriteTest {
                   }
                   return ident;
               }
-          })).expectedCyclesThatMakeChanges(1).cycles(1),
+          })),
           go(
             """
               package main
@@ -412,7 +413,7 @@ class GolangRecipeIntegTest implements RewriteTest {
                   }
                   return b;
               }
-          })).expectedCyclesThatMakeChanges(1).cycles(1),
+          })),
           go(
             """
               package main
@@ -447,7 +448,7 @@ class GolangRecipeIntegTest implements RewriteTest {
                   }
                   return ident;
               }
-          })).expectedCyclesThatMakeChanges(1).cycles(1),
+          })),
           go(
             """
               package main
@@ -480,7 +481,7 @@ class GolangRecipeIntegTest implements RewriteTest {
                   }
                   return m;
               }
-          })).expectedCyclesThatMakeChanges(1).cycles(1),
+          })),
           go(
             """
               package main
@@ -557,6 +558,24 @@ class GolangRecipeIntegTest implements RewriteTest {
     }
 
     @Test
+    void maybeUsesImportSkipsEmptyImportGroup() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new MaybeUsesImport<>("lombok.val"))),
+          go(
+            """
+              package etcd
+
+              import (
+              //"fmt"
+              )
+
+              var chanForProxy chan int
+              """
+          )
+        );
+    }
+
+    @Test
     void changeLocalStructType() {
         rewriteRun(
           spec -> spec.recipe(
@@ -594,7 +613,7 @@ class GolangRecipeIntegTest implements RewriteTest {
                   }
                   return ident;
               }
-          })).expectedCyclesThatMakeChanges(1).cycles(1),
+          })),
           go(
             """
               package main

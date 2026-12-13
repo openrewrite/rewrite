@@ -62,7 +62,9 @@ public class RewriteRpcServer
     private readonly ConcurrentDictionary<string, string> _recipeOrigin = new();
 
     private readonly ConcurrentDictionary<string, Recipe> _preparedRecipes = new();
-    private readonly ConcurrentDictionary<string, object?> _recipeAccumulators = new();
+    private readonly ConcurrentDictionary<string, (object Accumulator, bool EditedSinceScan)> _recipeAccumulators = new();
+    // Visitor names (edit:<id>, scan:<id>) whose Check precondition the host evaluates, as hoisted by PrepareRecipe
+    private readonly ConcurrentDictionary<string, bool> _hoistedVisitors = new();
     private readonly ConcurrentDictionary<string, ExecutionContext> _executionContexts = new();
 
     private volatile IDataTableStore? _configuredDataTableStore;
@@ -119,13 +121,13 @@ public class RewriteRpcServer
     internal int DependencyTypesBatchSize = 1000;
 
     /// <summary>
-    /// Connects this server to a remote JSON-RPC peer. Used by test infrastructure
-    /// to wire up an RPC connection to a Java process.
+    /// Connects this server to a remote JSON-RPC peer and starts listening. Pass a
+    /// <see cref="StringErrorDataJsonRpc"/>, which also runs each notification in arrival order.
     /// </summary>
     public void Connect(JsonRpc jsonRpc)
     {
         _jsonRpc = jsonRpc;
-        jsonRpc.SynchronizationContext = null;
+        jsonRpc.SynchronizationContext = new StringErrorDataJsonRpc.ReaderOrPool();
         jsonRpc.AddLocalRpcTarget(this);
         jsonRpc.StartListening();
     }
@@ -173,14 +175,22 @@ public class RewriteRpcServer
             "org.openrewrite.java.marker.NullSafe");
         RpcSendQueue.RegisterJavaTypeName(typeof(PrimaryConstructor),
             "org.openrewrite.csharp.marker.PrimaryConstructor");
+        RpcSendQueue.RegisterJavaTypeName(typeof(CalledMethod),
+            "org.openrewrite.csharp.marker.CalledMethod");
         RpcSendQueue.RegisterJavaTypeName(typeof(Implicit),
             "org.openrewrite.csharp.marker.Implicit");
         RpcSendQueue.RegisterJavaTypeName(typeof(Struct),
             "org.openrewrite.csharp.marker.Struct");
+        RpcSendQueue.RegisterJavaTypeName(typeof(Union),
+            "org.openrewrite.csharp.marker.Union");
         RpcSendQueue.RegisterJavaTypeName(typeof(RecordClass),
             "org.openrewrite.csharp.marker.RecordClass");
         RpcSendQueue.RegisterJavaTypeName(typeof(ExpressionBodied),
             "org.openrewrite.csharp.marker.ExpressionBodied");
+        RpcSendQueue.RegisterJavaTypeName(typeof(SemicolonPrefix),
+            "org.openrewrite.csharp.marker.SemicolonPrefix");
+        RpcSendQueue.RegisterJavaTypeName(typeof(ConstraintParentheses),
+            "org.openrewrite.csharp.marker.ConstraintParentheses");
         RpcSendQueue.RegisterJavaTypeName(typeof(OmitParentheses),
             "org.openrewrite.java.marker.OmitParentheses");
         RpcSendQueue.RegisterJavaTypeName(typeof(AnonymousMethod),
@@ -211,6 +221,13 @@ public class RewriteRpcServer
         // Marker type overrides for markers that live in Cs.java but map to marker package
         RpcSendQueue.RegisterJavaTypeName(typeof(ImplicitTypeParameters),
             "org.openrewrite.csharp.marker.ImplicitTypeParameters");
+
+        RpcSendQueue.RegisterJavaTypeName(typeof(CSharpLanguageVersion.TargetFrameworkVersion),
+            "org.openrewrite.csharp.marker.CSharpLanguageVersion$TargetFrameworkVersion");
+        RpcSendQueue.RegisterJavaTypeName(typeof(CSharpLanguageVersion),
+            "org.openrewrite.csharp.marker.CSharpLanguageVersion");
+        RpcSendQueue.RegisterJavaTypeName(typeof(GeneratedCodeOption),
+            "org.openrewrite.csharp.marker.GeneratedCodeOption");
 
         // DotNetProject marker
         RpcSendQueue.RegisterJavaTypeName(typeof(DotNetProject),
@@ -267,186 +284,350 @@ public class RewriteRpcServer
     [JsonRpcMethod("ParseSolution", UseSingleObjectParameterDeserialization = true)]
     public async Task<ParseSolutionResponse> ParseSolution(ParseSolutionRequest request)
     {
-        Log.Debug("RPC ParseSolution: received request path={Path} rootDir={RootDir}", request.Path, request.RootDir);
-        var solutionParser = new SolutionParser();
-        var path = ResolvePath(request.Path);
-        var rootDir = ResolvePath(request.RootDir);
-
-        // Remove any global.json SDK pin before running dotnet restore / loading the workspace,
-        // so the latest installed SDK is used regardless of the version the repo pins. The
-        // file(s) are restored verbatim when the guard is disposed at the end of this method
-        // (after all projects are parsed), and any global.json a prior crashed run left deleted
-        // is recovered from git at that point too.
-        using var globalJsonGuard = GlobalJsonGuard.Neutralize(rootDir);
-
-        var requirePrintEqualsInput = true;
-        if (request.Options?.TryGetValue("org.openrewrite.requirePrintEqualsInput", out var val) == true)
+        Log.Debug("RPC ParseSolution: received request path={Path} rootDir={RootDir} stream={Stream}",
+            request.Path, request.RootDir, request.Stream);
+        var parse = await Task.Run(() => SolutionParse.StartAsync(this, request));
+        if (!request.Stream)
         {
-            // SystemTextJsonFormatter delivers object-typed option values as JsonElement.
-            requirePrintEqualsInput = val switch
+            using (parse)
             {
-                JsonElement { ValueKind: JsonValueKind.True } => true,
-                JsonElement { ValueKind: JsonValueKind.False } => false,
-                JsonElement { ValueKind: JsonValueKind.String } je => bool.Parse(je.GetString()!),
-                JsonElement je => Convert.ToBoolean(je.ToString()),
-                _ => Convert.ToBoolean(val),
+                var response = new ParseSolutionResponse { RestoreTimeMs = parse.RestoreTimeMs };
+                await OnDeepStack(() =>
+                {
+                    foreach (var item in parse.ProjectFiles().Concat(parse.SourceFiles()))
+                        response.Items.Add(Hand(item));
+                    return response;
+                });
+                Log.Debug("RPC ParseSolution: completed, {ItemCount} source files", response.Items.Count);
+                return response;
+            }
+        }
+
+        var id = Guid.NewGuid().ToString();
+        var first = new ParseSolutionResponse { RestoreTimeMs = parse.RestoreTimeMs, Next = id };
+        try
+        {
+            foreach (var item in parse.ProjectFiles())
+                first.Items.Add(Hand(item));
+        }
+        catch
+        {
+            parse.Dispose();
+            throw;
+        }
+        // Counted once nothing can fail before the client counts it too. No ref is issued for its files until the
+        // client takes them.
+        if (Interlocked.Increment(ref _streamedParses) == 1)
+            _streamedParsesRefHighWater = _localRefs.HighWater;
+        _parses[id] = parse;
+        parse.ConvertNext();
+        return first;
+    }
+
+    /// <summary>
+    /// The next source file of the parse a <see cref="ParseSolution"/> asked to stream, converted while the client
+    /// took the one before. The response that names no next parse is empty and ends it.
+    /// </summary>
+    [JsonRpcMethod("ParseSolutionNext", UseSingleObjectParameterDeserialization = true)]
+    public async Task<ParseSolutionResponse> ParseSolutionNext(ParseSolutionNextRequest request)
+    {
+        if (!_parses.TryGetValue(request.Id, out var parse))
+            throw new InvalidOperationException($"No parse {request.Id} is under way");
+        object? item;
+        try
+        {
+            item = await parse.TakeNext();
+        }
+        catch
+        {
+            EndParse(request.Id, completed: false);
+            throw;
+        }
+        if (item == null)
+        {
+            EndParse(request.Id, completed: true);
+            Log.Debug("RPC ParseSolutionNext: completed {Id}", request.Id);
+            return new ParseSolutionResponse();
+        }
+        var response = new ParseSolutionResponse { Next = request.Id };
+        response.Items.Add(Hand(item));
+        parse.ConvertNext();
+        return response;
+    }
+
+    /// <summary>
+    /// Runs work on a thread of its own, with a stack deep enough for the visitors that parse and send a deeply nested
+    /// expression, which overflow the stack of a thread pool thread.
+    /// </summary>
+    private static void OnDeepStack(Action work) =>
+        new Thread(() =>
+        {
+            try
+            {
+                work();
+            }
+            catch (Exception e)
+            {
+                // as a task on the thread pool would leave it, rather than ending the process
+                Log.Warning("Unobserved exception: {Exception}", e.ToString());
+            }
+        }, 256 * 1024 * 1024) { IsBackground = true }.Start();
+
+    private static Task<T> OnDeepStack<T>(Func<T> work)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        OnDeepStack(() =>
+        {
+            try
+            {
+                done.SetResult(work());
+            }
+            catch (Exception e)
+            {
+                done.SetException(e);
+            }
+        });
+        return done.Task;
+    }
+
+    /// <summary>The parses a client streams, by the id it continues each with.</summary>
+    private readonly ConcurrentDictionary<string, SolutionParse> _parses = new();
+
+    /// <summary>
+    /// How many streamed parses are under way, and the high water of the refs issued before the first of them
+    /// started. The refs issued while they ran are forgotten once the last ends, as the client forgets them, so
+    /// that the types of every parse a long-lived server ran are not held for as long as it runs.
+    /// </summary>
+    private int _streamedParses;
+
+    private int _streamedParsesRefHighWater;
+
+    private void EndParse(string id, bool completed)
+    {
+        if (!_parses.TryRemove(id, out var parse))
+            return;
+        parse.Dispose();
+        // One that failed leaves refs the client may still hold, so they are kept for good
+        if (completed && Interlocked.Decrement(ref _streamedParses) == 0)
+            _localRefs.RollbackTo(_streamedParsesRefHighWater);
+    }
+
+    /// <summary>
+    /// Makes a parsed file available to the client: a source file to fetch with GetObject, or a file too large
+    /// to parse, which the client builds as a Quark from its path alone.
+    /// </summary>
+    private ParseSolutionResponseItem Hand(object item)
+    {
+        if (item is SolutionParse.Oversize oversize)
+        {
+            return new ParseSolutionResponseItem
+            {
+                Id = Tree.RandomId().ToString(),
+                SourceFileType = "org.openrewrite.quark.Quark",
+                SourcePath = oversize.SourcePath
             };
         }
-
-        var restoreMsBefore = SolutionRestore.TotalRestoreMs;
-        var solution = await solutionParser.LoadAsync(path, CancellationToken.None);
-
-        var response = new ParseSolutionResponse
+        var sourceFile = (SourceFile)item;
+        var id = sourceFile.Id.ToString();
+        _localObjects[id] = sourceFile;
+        return new ParseSolutionResponseItem
         {
-            RestoreTimeMs = SolutionRestore.TotalRestoreMs - restoreMsBefore,
+            Id = id,
+            SourceFileType = sourceFile switch
+            {
+                ParseError => "org.openrewrite.tree.ParseError",
+                OpenRewrite.Xml.Document => "org.openrewrite.xml.tree.Xml$Document",
+                _ => "org.openrewrite.csharp.tree.Cs$CompilationUnit"
+            },
+            SourcePath = sourceFile.SourcePath
         };
-        var seenProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var projectList = solution.Projects.Where(p => p.FilePath != null).ToList();
-        Log.Debug("RPC ParseSolution: {ProjectCount} projects to parse", projectList.Count);
+    }
 
-        // Repository-relative paths already emitted, so a project recovered from disk after an
-        // MSBuild evaluation failure does not re-emit a file another project already contributed.
-        var emittedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var emittedProjectFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var projectsWithSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// One parse of a solution or project: the solution as loaded, which files it emits in which order, and the
+    /// <c>global.json</c> files it neutralized while it runs.
+    /// </summary>
+    private sealed class SolutionParse : IDisposable
+    {
+        /// <summary>A source file too large to parse, which is emitted as a Quark.</summary>
+        public sealed record Oversize(string SourcePath);
 
-        void EmitSourceFiles(List<SourceFile> sourceFiles)
+        private readonly RewriteRpcServer _server;
+        private readonly SolutionParser _solutionParser;
+        private readonly Microsoft.CodeAnalysis.Solution _solution;
+        private readonly SolutionParser.SolutionPlan _plan;
+        private readonly string _rootDir;
+        private readonly bool _requirePrintEqualsInput;
+        private readonly GlobalJsonGuard _globalJsonGuard;
+        private IEnumerator<object>? _sourceFiles;
+        private Task<object?>? _next;
+
+        public long RestoreTimeMs { get; }
+
+        private SolutionParse(RewriteRpcServer server, SolutionParser solutionParser, Microsoft.CodeAnalysis.Solution solution,
+            SolutionParser.SolutionPlan plan, string rootDir, bool requirePrintEqualsInput,
+            GlobalJsonGuard globalJsonGuard, long restoreTimeMs)
         {
-            foreach (var sourceFile in sourceFiles)
-            {
-                var id = sourceFile.Id.ToString();
-                var sourceFileType = sourceFile is ParseError
-                    ? "org.openrewrite.tree.ParseError"
-                    : "org.openrewrite.csharp.tree.Cs$CompilationUnit";
-
-                emittedPaths.Add(sourceFile.SourcePath);
-                _localObjects[id] = sourceFile;
-                response.Items.Add(new ParseSolutionResponseItem
-                {
-                    Id = id,
-                    SourceFileType = sourceFileType,
-                    SourcePath = sourceFile.SourcePath
-                });
-            }
-
-            // Oversize source files skipped during parsing are emitted as Quarks; the Java
-            // side builds each Quark from SourcePath locally, so they carry no content and
-            // are deliberately not registered in _localObjects (no GetObject round-trip).
-            foreach (var relPath in solutionParser.LastOversizePaths)
-            {
-                emittedPaths.Add(relPath);
-                response.Items.Add(new ParseSolutionResponseItem
-                {
-                    Id = Tree.RandomId().ToString(),
-                    SourceFileType = "org.openrewrite.quark.Quark",
-                    SourcePath = relPath
-                });
-            }
+            _server = server;
+            _solutionParser = solutionParser;
+            _solution = solution;
+            _plan = plan;
+            _rootDir = rootDir;
+            _requirePrintEqualsInput = requirePrintEqualsInput;
+            _globalJsonGuard = globalJsonGuard;
+            RestoreTimeMs = restoreTimeMs;
         }
 
-        // Parse the .csproj file itself as an Xml.Document LST with MSBuildProject marker.
-        // The in-process restore during solution loading produced the in-memory LockFile
-        // for each project; fall back to a fresh in-process resolve when absent.
-        void EmitProjectFile(string projectPath)
+        public static async Task<SolutionParse> StartAsync(RewriteRpcServer server, ParseSolutionRequest request)
         {
-            if (!emittedProjectFiles.Add(Path.GetFullPath(projectPath)))
-                return;
+            var solutionParser = new SolutionParser();
+            var path = ResolvePath(request.Path);
+            var rootDir = ResolvePath(request.RootDir);
+
+            // Remove any global.json SDK pin before running dotnet restore / loading the workspace,
+            // so the latest installed SDK is used regardless of the version the repo pins. The
+            // file(s) are restored verbatim when the parse is disposed (after all projects are
+            // parsed), and any global.json a prior crashed run left changed is recovered from git
+            // at that point too.
+            var globalJsonGuard = GlobalJsonGuard.Neutralize(rootDir);
             try
             {
-                var content = ReadFilePreservingBom(projectPath);
-                var relativePath = Path.GetRelativePath(rootDir, projectPath);
-                var xmlParser = new OpenRewrite.Xml.XmlParser();
-                var csprojDoc = xmlParser.Parse(content, relativePath);
-                var projectFullPath = Path.GetFullPath(projectPath);
-                var marker = solutionParser.RestoredLockFiles.TryGetValue(projectFullPath, out var lockFile)
-                    ? MSBuildProjectHelper.CreateMarker(csprojDoc, lockFile, Path.GetDirectoryName(projectFullPath)!)
-                    : MSBuildProjectHelper.CreateMarker(csprojDoc, rootDir);
-                if (marker != null)
-                    csprojDoc = csprojDoc.WithMarkers(csprojDoc.Markers.Add(marker));
-                _localObjects[csprojDoc.Id.ToString()] = csprojDoc;
-                response.Items.Add(new ParseSolutionResponseItem
+                var requirePrintEqualsInput = true;
+                if (request.Options?.TryGetValue("org.openrewrite.requirePrintEqualsInput", out var val) == true)
                 {
-                    Id = csprojDoc.Id.ToString(),
-                    SourceFileType = "org.openrewrite.xml.tree.Xml$Document",
-                    SourcePath = csprojDoc.SourcePath
-                });
-            }
-            catch (Exception ex)
-            {
-                Log.Debug("RPC ParseSolution: failed to parse csproj for {ProjectPath}: {ExType}: {ExMessage}",
-                    projectPath, ex.GetType().Name, ex.Message);
-            }
-        }
+                    // SystemTextJsonFormatter delivers object-typed option values as JsonElement.
+                    requirePrintEqualsInput = val switch
+                    {
+                        JsonElement { ValueKind: JsonValueKind.True } => true,
+                        JsonElement { ValueKind: JsonValueKind.False } => false,
+                        JsonElement { ValueKind: JsonValueKind.String } je => bool.Parse(je.GetString()!),
+                        JsonElement je => Convert.ToBoolean(je.ToString()),
+                        _ => Convert.ToBoolean(val),
+                    };
+                }
 
-        var projectIndex = 0;
-        foreach (var project in projectList)
-        {
-            if (!seenProjects.Add(project.FilePath!))
-                continue;
-
-            if (solutionParser.ProjectsNotParsed.Contains(Path.GetFullPath(project.FilePath!)))
-            {
-                EmitProjectFile(project.FilePath!);
-                continue;
+                var restoreMsBefore = SolutionRestore.TotalRestoreMs;
+                var solution = await solutionParser.LoadAsync(path, CancellationToken.None);
+                var plan = solutionParser.Plan(solution, rootDir);
+                Log.Debug("RPC ParseSolution: {ProjectCount} projects to parse", plan.Projects.Count);
+                return new SolutionParse(server, solutionParser, solution, plan, rootDir, requirePrintEqualsInput,
+                    globalJsonGuard, SolutionRestore.TotalRestoreMs - restoreMsBefore);
             }
-
-            projectIndex++;
-            Log.Debug("RPC ParseSolution: parsing project [{ProjectIndex}/{ProjectCount}] {ProjectName}",
-                projectIndex, projectList.Count, Path.GetFileNameWithoutExtension(project.FilePath));
-
-            List<SourceFile> sourceFiles;
-            try
+            catch
             {
-                sourceFiles = solutionParser.ParseProject(solution, project.FilePath!, rootDir,
-                    requirePrintEqualsInput);
-            }
-            catch (Exception ex)
-            {
-                Log.Debug("RPC ParseSolution: EXCEPTION parsing project {ProjectPath}: {ExType}: {ExMessage}",
-                    project.FilePath, ex.GetType().Name, ex.Message);
+                globalJsonGuard.Dispose();
                 throw;
             }
-
-            if (sourceFiles.Count > 0 || solutionParser.LastOversizePaths.Count > 0)
-                projectsWithSources.Add(Path.GetFullPath(project.FilePath!));
-            EmitSourceFiles(sourceFiles);
-            EmitProjectFile(project.FilePath!);
         }
 
-        // Projects MSBuild could not evaluate come back with no documents, which would silently
-        // drop every source file they own — a build-only task (a source-control/PDB <UsingTask>,
-        // say) must not make source code disappear from an analysis build. Recover their sources
-        // straight off disk instead: syntax-only LSTs, no type attestation, but present.
-        foreach (var (projectPath, reason) in solutionParser.UnevaluatedProjects)
+        /// <summary>
+        /// Each project file as an Xml.Document carrying an MSBuildProject marker. The in-process restore during
+        /// solution loading produced the in-memory LockFile for each project; a fresh in-process resolve stands in
+        /// where it is absent.
+        /// </summary>
+        public IEnumerable<object> ProjectFiles()
         {
-            // A diagnostic can name a project that nonetheless evaluated far enough to yield its
-            // documents (an unresolvable ProjectReference, say). Recovering from disk there would
-            // resurrect files the project deliberately excludes, so leave those projects alone.
-            if (projectsWithSources.Contains(Path.GetFullPath(projectPath)) ||
-                solutionParser.ProjectsNotParsed.Contains(Path.GetFullPath(projectPath)))
-                continue;
-
-            var recovered = solutionParser.ParseProjectWithoutMSBuild(projectPath, rootDir,
-                requirePrintEqualsInput, emittedPaths);
-            var oversize = solutionParser.LastOversizePaths.Count;
-            if (recovered.Count == 0 && oversize == 0)
-                continue;
-
-            Log.Warning("MSBuild could not evaluate {ProjectPath}, so it contributed no source files: {Reason}. " +
-                        "Recovered {FileCount} source file(s) from disk without type attestation; " +
-                        "recipes that match on type will not see them",
-                projectPath, reason, recovered.Count + oversize);
-
-            EmitSourceFiles(recovered);
-            EmitProjectFile(projectPath);
+            foreach (var projectPath in _plan.ProjectFiles)
+            {
+                OpenRewrite.Xml.Document csprojDoc;
+                try
+                {
+                    var content = ReadFilePreservingBom(projectPath);
+                    var relativePath = Path.GetRelativePath(_rootDir, projectPath);
+                    csprojDoc = new OpenRewrite.Xml.XmlParser().Parse(content, relativePath);
+                    var projectFullPath = Path.GetFullPath(projectPath);
+                    var marker = _solutionParser.RestoredLockFiles.TryGetValue(projectFullPath, out var lockFile)
+                        ? MSBuildProjectHelper.CreateMarker(csprojDoc, lockFile, Path.GetDirectoryName(projectFullPath)!)
+                        : MSBuildProjectHelper.CreateMarker(csprojDoc, _rootDir);
+                    if (marker != null)
+                        csprojDoc = csprojDoc.WithMarkers(csprojDoc.Markers.Add(marker));
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug("RPC ParseSolution: failed to parse csproj for {ProjectPath}: {ExType}: {ExMessage}",
+                        projectPath, ex.GetType().Name, ex.Message);
+                    continue;
+                }
+                yield return csprojDoc;
+            }
         }
 
-        // Capture build context files from disk for reattestation
-        _buildContext = new DotNetBuildContext();
-        _buildContext.CaptureFromDisk(rootDir);
+        /// <summary>
+        /// The source files of each project, parsed as they are asked for, each project's followed by those too
+        /// large to parse.
+        /// </summary>
+        public IEnumerable<object> SourceFiles()
+        {
+            var projectIndex = 0;
+            foreach (var planned in _plan.Projects)
+            {
+                if (planned.Variant != null)
+                {
+                    projectIndex++;
+                    Log.Debug("RPC ParseSolution: parsing project [{ProjectIndex}/{ProjectCount}] {ProjectName}",
+                        projectIndex, _plan.Projects.Count, Path.GetFileNameWithoutExtension(planned.ProjectPath));
+                }
+                var oversizePaths = new List<string>();
+                using (var sourceFiles = _solutionParser.Parse(_solution, planned, _rootDir, _requirePrintEqualsInput,
+                           oversizePaths).GetEnumerator())
+                {
+                    while (true)
+                    {
+                        try
+                        {
+                            if (!sourceFiles.MoveNext())
+                                break;
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Debug("RPC ParseSolution: EXCEPTION parsing project {ProjectPath}: {ExType}: {ExMessage}",
+                                planned.ProjectPath, ex.GetType().Name, ex.Message);
+                            throw;
+                        }
+                        yield return sourceFiles.Current;
+                    }
+                }
+                // Oversize source files skipped during parsing carry no content, and are built by the client from
+                // their path alone.
+                foreach (var relativePath in oversizePaths)
+                    yield return new Oversize(relativePath);
+            }
 
-        Log.Debug("RPC ParseSolution: completed, {ItemCount} source files", response.Items.Count);
-        return response;
+            // Capture build context files from disk for reattestation
+            _server._buildContext = new DotNetBuildContext();
+            _server._buildContext.CaptureFromDisk(_rootDir);
+        }
+
+        /// <summary>Starts converting the next source file, for the client's next request.</summary>
+        public void ConvertNext()
+        {
+            _sourceFiles ??= SourceFiles().GetEnumerator();
+            var sourceFiles = _sourceFiles;
+            _next = OnDeepStack(() => sourceFiles.MoveNext() ? sourceFiles.Current : null);
+        }
+
+        /// <summary>The source file converted for this request, or null when there are no more.</summary>
+        public Task<object?> TakeNext()
+        {
+            var next = _next ?? throw new InvalidOperationException("No source file is being converted");
+            _next = null;
+            return next;
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                // a conversion under way finishes before the solution it reads is let go
+                _next?.Wait();
+            }
+            catch (Exception)
+            {
+                // the client heard of it, or gave up on the parse
+            }
+            _sourceFiles?.Dispose();
+            _globalJsonGuard.Dispose();
+        }
     }
 
     /// <summary>
@@ -543,11 +724,23 @@ public class RewriteRpcServer
     /// <summary>
     /// Resolves a coordinate to assembly paths: a null version names a BCL assembly in this
     /// runtime's shared framework directory; otherwise the NuGet package's compile assemblies
-    /// for the target framework (<see cref="PackageCompileAssets"/>). References are always the
-    /// shared framework.
+    /// for the target framework (<see cref="PackageCompileAssets"/>), with this runtime's shared
+    /// framework as references. A null version with an assembly's path names an assembly of
+    /// another framework, such as a targeting pack's, which resolves against the assemblies beside it.
     /// </summary>
     private static (List<string> Own, List<string> References) ResolveDependency(DependencyRequest request)
     {
+        if (request.Version == null && Path.IsPathRooted(request.Id))
+        {
+            // This runtime's assemblies would hide the framework's of the same identity, such as
+            // a net10.0 System.Runtime or a .NET Framework mscorlib.
+            if (!File.Exists(request.Id))
+            {
+                throw new FileNotFoundException($"Assembly '{request.Id}' not found", request.Id);
+            }
+            return ([request.Id], Directory.GetFiles(Path.GetDirectoryName(request.Id)!, "*.dll").ToList());
+        }
+
         var bclDir = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         var bcl = Directory.GetFiles(bclDir, "*.dll").ToList();
         if (request.Version == null)
@@ -670,9 +863,10 @@ public class RewriteRpcServer
         var refHighWater = _localRefs.HighWater;
         _lastTransfer = new Transfer(id, refHighWater);
 
-        // On the thread pool because the drain blocks whenever the channel is full, and the
-        // thread that has to drain it is the one serving the next GetObject.
-        _ = Task.Run(() =>
+        // On a thread of its own because the drain blocks whenever the channel is full, and the
+        // thread that has to drain it is the one serving the next GetObject. Its deep stack is the
+        // one a deeply nested expression takes to send.
+        OnDeepStack(() =>
         {
             var sendQueue = new RpcSendQueue(
                 BatchSize,
@@ -944,6 +1138,7 @@ public class RewriteRpcServer
         string? version = null;          // requested version, as supplied by the caller (never mutated)
         string? resolvedVersion = null;  // concrete version NuGet resolved it to (null for a loose assembly)
         string? publishDir = null;       // the bundle's publish output (null for a loose assembly)
+        var unchanged = false;           // whether a NuGet install kept an earlier publish output
 
         // SystemTextJsonFormatter deserializes the object-typed Recipes payload to a JsonElement:
         // a JSON string is a local path; a JSON object describes a NuGet package.
@@ -979,7 +1174,7 @@ public class RewriteRpcServer
             var absolutePath = Path.GetFullPath(packageName);
             var context = new PluginLoadContext(absolutePath);
             var assembly = context.LoadFromAssemblyPath(absolutePath);
-            CheckVersionCompatibility(assembly);
+            CheckHostApiCompatibility(assembly, $"Recipe assembly {absolutePath}");
             ActivateAssembly(assembly, packageName);
         }
         else if (Directory.Exists(packageName))
@@ -1000,7 +1195,7 @@ public class RewriteRpcServer
             // floating/unspecified spec — restore resolves either uniformly.
             var (stagingCsproj, resolved) = RestoreBundle(packageName, version);
             resolvedVersion = resolved;
-            publishDir = PublishBundle(stagingCsproj, resolved);
+            (publishDir, unchanged) = PublishBundle(stagingCsproj, resolved);
             ActivateBundle(publishDir, packageName);
         }
 
@@ -1008,7 +1203,8 @@ public class RewriteRpcServer
         {
             RecipesInstalled = _marketplace.AllRecipes().Count - beforeCount,
             Version = resolvedVersion ?? version,
-            PublishDir = publishDir
+            PublishDir = publishDir,
+            Unchanged = unchanged
         });
     }
 
@@ -1064,15 +1260,12 @@ public class RewriteRpcServer
         var root = _recipeInstallDir
             ?? Path.Combine(Path.GetTempPath(), "rewrite-recipes");
         // Mirror NuGet's global-packages layout: <root>/<id>/<version>/, versions as
-        // immutable siblings. Never deleted — old versions accumulate (no cleanup),
-        // matching ~/.nuget and existing Moderne/OpenRewrite practice.
+        // siblings. Old versions accumulate, as in ~/.nuget.
         var bundleDir = Path.Combine(root, Sanitize(packageName), Sanitize(version ?? "unversioned"));
         var csprojPath = Path.Combine(bundleDir, "Recipes.csproj");
         _recipesProjectDir = bundleDir;
 
-        // Reuse an already-published version dir (idempotent, like NuGet reusing an
-        // already-extracted package). Snapshots carry timestamps in their version string,
-        // so each publish lands in a fresh dir.
+        // Every install restores the staging project again, so an existing one is reused.
         if (File.Exists(csprojPath))
         {
             return csprojPath;
@@ -1155,10 +1348,11 @@ public class RewriteRpcServer
         return declaration + Environment.NewLine + doc.Root!.ToString();
     }
 
-    private static void RunDotnet(string arguments)
+    private static void RunDotnet(string workingDirectory, string arguments)
     {
         var psi = new ProcessStartInfo("dotnet", arguments)
         {
+            WorkingDirectory = workingDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -1191,7 +1385,7 @@ public class RewriteRpcServer
         var addArgs = $"add \"{stagingCsproj}\" package {packageName}";
         if (!string.IsNullOrWhiteSpace(requestedVersion))
             addArgs += $" --version {requestedVersion}";
-        RunDotnet(addArgs);
+        RunDotnet(Path.GetDirectoryName(stagingCsproj)!, addArgs);
 
         // dotnet add package preserves the requested constraint verbatim in the csproj;
         // the resolved concrete version lives in obj/project.assets.json.
@@ -1202,20 +1396,64 @@ public class RewriteRpcServer
 
     /// <summary>
     /// Publish stage: publish a restored staging project into its permanent, resolved-version-keyed
-    /// sibling dir (<c>&lt;root&gt;/&lt;id&gt;/&lt;resolvedVersion&gt;</c>), reusing it if already
-    /// present. Returns the publish output directory.
+    /// sibling dir (<c>&lt;root&gt;/&lt;id&gt;/&lt;resolvedVersion&gt;</c>), keeping an existing one
+    /// that was published from the package contents the restore resolved. Returns the publish
+    /// output directory and whether it was kept.
     /// </summary>
-    private static string PublishBundle(string stagingCsproj, string resolvedVersion)
+    private static (string PublishDir, bool Unchanged) PublishBundle(string stagingCsproj, string resolvedVersion)
     {
-        var bundleRoot = Directory.GetParent(Path.GetDirectoryName(stagingCsproj)!)!.FullName; // <root>/<id>
+        var stagingDir = Path.GetDirectoryName(stagingCsproj)!;
+        var bundleRoot = Directory.GetParent(stagingDir)!.FullName; // <root>/<id>
         var publishDir = Path.Combine(bundleRoot, Sanitize(resolvedVersion));
-        // The publish output is an immutable sibling: publish only when this resolved version
-        // isn't there yet. --no-restore reuses the staging project's restore.
-        if (!File.Exists(Path.Combine(publishDir, "Recipes.dll")))
+        // A package rebuilt under the same version has a different content hash.
+        if (File.Exists(Path.Combine(publishDir, "Recipes.dll")) &&
+            PublishedBundle.Read(publishDir).PackageHashes.IsSubsetOf(RestoredPackageHashes(stagingDir)))
         {
-            RunDotnet($"publish \"{stagingCsproj}\" --no-restore -c Release -o \"{publishDir}\"");
+            return (publishDir, true);
         }
-        return publishDir;
+
+        // Publish beside the old output and swap it in. A publish over it skips each file whose new copy
+        // has the old one's size and timestamp, and a failed one leaves it half-written.
+        // --no-restore reuses the staging project's restore.
+        var fresh = Path.Combine(bundleRoot, $".publish-{Guid.NewGuid():N}");
+        try
+        {
+            RunDotnet(stagingDir, $"publish \"{stagingCsproj}\" --no-restore -c Release -o \"{fresh}\"");
+            if (Directory.Exists(publishDir))
+            {
+                var stale = Path.Combine(bundleRoot, $".stale-{Guid.NewGuid():N}");
+                Directory.Move(publishDir, stale);
+                try
+                {
+                    Directory.Move(fresh, publishDir);
+                }
+                catch
+                {
+                    Directory.Move(stale, publishDir);
+                    throw;
+                }
+                Directory.Delete(stale, true);
+            }
+            else
+            {
+                Directory.Move(fresh, publishDir);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(fresh))
+            {
+                Directory.Delete(fresh, true);
+            }
+        }
+        return (publishDir, false);
+    }
+
+    /// <summary>The content hash of each package in the staging project's restore, which publish reads.</summary>
+    private static HashSet<string> RestoredPackageHashes(string stagingDir)
+    {
+        using var assets = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(stagingDir, "obj", "project.assets.json")));
+        return PublishedBundle.PackageHashesIn(assets.RootElement.GetProperty("libraries"));
     }
 
     /// <summary>
@@ -1235,7 +1473,7 @@ public class RewriteRpcServer
         }
         foreach (var assembly in LoadPlugin(publishDir))
         {
-            CheckVersionCompatibility(assembly);
+            CheckHostApiCompatibility(assembly, $"Recipe package {bundle.PackageName} {bundle.Version}");
             if (bundle.OwnAssemblyNames.Contains(assembly.GetName().Name!))
             {
                 ActivateAssembly(assembly, origin);
@@ -1308,33 +1546,36 @@ public class RewriteRpcServer
                assemblyName.StartsWith("coverlet", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Verify that the plugin's OpenRewrite.CSharp dependency version is compatible with the host.
-    /// Logs a warning if the plugin was compiled against a newer version than the host.
-    /// </summary>
-    private static void CheckVersionCompatibility(Assembly pluginAssembly)
+    private static readonly Lazy<HostApiSurface?> HostApi = new(() =>
     {
-        var hostAssembly = typeof(RewriteRpcServer).Assembly;
-        var hostName = hostAssembly.GetName();
-        var hostVersion = hostName.Version;
+        var hostPath = typeof(RewriteRpcServer).Assembly.Location;
+        return string.IsNullOrEmpty(hostPath) ? null : HostApiSurface.Read(hostPath);
+    });
 
-        // Match on the host's assembly name (OpenRewrite), not the NuGet package id (OpenRewrite.CSharp).
-        var openRewriteRef = pluginAssembly.GetReferencedAssemblies()
-            .FirstOrDefault(a => string.Equals(a.Name, hostName.Name,
-                StringComparison.OrdinalIgnoreCase));
-
-        if (openRewriteRef?.Version == null || hostVersion == null)
+    private static void CheckHostApiCompatibility(Assembly pluginAssembly, string origin)
+    {
+        if (string.IsNullOrEmpty(pluginAssembly.Location) || HostApi.Value is not { } hostApi)
             return;
 
-        var pluginRefVersion = openRewriteRef.Version;
-        if (pluginRefVersion.Major != hostVersion.Major ||
-            pluginRefVersion.Minor > hostVersion.Minor)
+        var missing = hostApi.FindMissing(pluginAssembly.Location);
+        if (missing.Count > 0)
         {
-            Log.Warning(
-                "Plugin {Plugin} references OpenRewrite.CSharp {PluginVersion} " +
-                "but host is {HostVersion}. This may cause runtime errors",
-                pluginAssembly.GetName().Name, pluginRefVersion, hostVersion);
+            throw new InvalidOperationException(
+                DescribeIncompatibility(origin, pluginAssembly.GetName().Name!, missing));
         }
+    }
+
+    private static string DescribeIncompatibility(string origin, string assemblyName, IReadOnlyList<string> missing)
+    {
+        const int shown = 5;
+        var listed = string.Join("; ", missing.Take(shown));
+        if (missing.Count > shown)
+        {
+            listed += $"; and {missing.Count - shown} more";
+        }
+        return $"{origin} cannot run on this Moderne CLI: {assemblyName} was compiled against a different " +
+               $"version of OpenRewrite.CSharp than the one this CLI bundles, and uses APIs it does not have " +
+               $"({listed}). Upgrade the Moderne CLI, or install a version of the recipe package that matches it.";
     }
 
     private static readonly string[] Languages = [
@@ -1361,7 +1602,7 @@ public class RewriteRpcServer
         if (recipe is IScanningRecipe scanning)
         {
             var ctx = GetOrCreateExecutionContext(request.P);
-            var acc = GetOrCreateAccumulator(request.Id, scanning, ctx);
+            var acc = GetOrCreateAccumulator(request.Id, scanning, ctx, CyclePhase.Generate);
 
             var generated = scanning.Generate(acc, ctx);
 
@@ -1502,57 +1743,51 @@ public class RewriteRpcServer
     }
 
     /// <summary>
-    /// Inspects a recipe's visitor to extract preconditions that Java can evaluate
-    /// before sending files via RPC. Also adds a FindTreesOfType precondition based
-    /// on the visitor type so Java only sends compatible files.
+    /// Hands the host each precondition that has a Java implementation, so it skips the files that
+    /// precondition rejects, and the language gate of a C# visitor. A scanning recipe's editor depends
+    /// on its accumulator, so only its scanner is hoisted.
     /// </summary>
     private void OptimizePreconditions(Recipe recipe, PrepareRecipeResponse response)
     {
         try
         {
-            var visitor = recipe.GetVisitor();
-
-            var innerVisitor = visitor;
-            if (visitor is Check check)
+            if (recipe is IScanningRecipe scanning)
             {
-                // Try to emit the precondition's wire identity so the Java
-                // host can evaluate it locally and skip the visit RPC for
-                // non-matching files. RecipeCheck is the only shape we can
-                // serialize today (recipe identity); Check wrapping a bare
-                // visitor or a composite has no recipe-name to point Java
-                // at, so we fall through and let the gate run C#-side.
-                if (check is RecipeCheck recipeCheck && _preparedRecipes.Values.Contains(recipeCheck.Recipe))
-                {
-                    var entry = ConditionWireEntry(recipeCheck.Precondition);
-                    if (entry != null)
-                    {
-                        response.EditPreconditions.Add(entry);
-                    }
-                }
-                else
-                {
-                    var entry = ConditionWireEntry(check.Precondition);
-                    if (entry != null)
-                    {
-                        response.EditPreconditions.Add(entry);
-                    }
-                }
-                innerVisitor = check.Visitor;
+                var scanner = scanning.Scanner(scanning.InitialValue(new ExecutionContext()));
+                HoistPreconditions(scanner, response.ScanVisitor!, response.ScanPreconditions);
             }
-
-            // Add tree type precondition so Java only sends files this visitor can handle
-            if (innerVisitor is CSharpVisitor<ExecutionContext>)
+            else
             {
-                response.EditPreconditions.Add(new Precondition
-                {
-                    VisitorName = "org.openrewrite.rpc.internal.FindTreesOfType",
-                    VisitorOptions = new() { ["type"] = "org.openrewrite.csharp.tree.Cs" }
-                });
+                HoistPreconditions(recipe.GetVisitor(), response.EditVisitor, response.EditPreconditions);
             }
         }
         catch
         {
-            // Some recipes may fail during GetVisitor() — skip precondition detection
+            // Some recipes fail to build a visitor outside a run — skip precondition detection
+        }
+    }
+
+    private void HoistPreconditions(ITreeVisitor<ExecutionContext> visitor, string visitorName,
+        List<Precondition> preconditions)
+    {
+        if (visitor is Check check)
+        {
+            var entry = ConditionWireEntry(check.Precondition);
+            if (entry != null)
+            {
+                preconditions.Add(entry);
+                _hoistedVisitors[visitorName] = true;
+            }
+            visitor = check.Visitor;
+        }
+
+        if (visitor is CSharpVisitor<ExecutionContext>)
+        {
+            preconditions.Add(new Precondition
+            {
+                VisitorName = "org.openrewrite.rpc.internal.FindTreesOfType",
+                VisitorOptions = new() { ["type"] = "org.openrewrite.csharp.tree.Cs" }
+            });
         }
     }
 
@@ -1740,45 +1975,15 @@ public class RewriteRpcServer
             return new VisitResponse { Modified = false };
         }
 
-        // Parse visitor name: "edit:<recipeId>" or "scan:<recipeId>"
-        var parts = request.VisitorName.Split(':', 2);
-        if (parts.Length != 2)
-        {
-            throw new ArgumentException($"Invalid visitor name format: {request.VisitorName}");
-        }
-
-        var phase = parts[0]; // "edit" or "scan"
-        var recipeId = parts[1];
-
-        if (!_preparedRecipes.TryGetValue(recipeId, out var recipe))
-        {
-            throw new InvalidOperationException($"Prepared recipe not found: {recipeId}");
-        }
+        var ctx = GetOrCreateExecutionContext(request.PId);
+        var visitor = VisitorFor(request.VisitorName, ctx);
 
         // Fetch tree from the remote (Java) process
         CaptureRefCheckpoint(request.TreeId);
         var tree = await GetObjectFromRemoteAsync(request.TreeId, request.SourceFileType);
         var cursor = await GetCursorFromRemoteAsync(request.CursorIds, request.SourceFileType);
 
-        if (phase != "scan" && phase != "edit")
-        {
-            throw new ArgumentException($"Unknown visitor phase: {phase}");
-        }
-
-        var ctx = GetOrCreateExecutionContext(request.PId);
-        ITreeVisitor<ExecutionContext> visitor;
-
-        if (recipe is IScanningRecipe scanning)
-        {
-            var acc = GetOrCreateAccumulator(recipeId, scanning, ctx);
-            visitor = phase == "scan" ? scanning.Scanner(acc) : scanning.Editor(acc);
-        }
-        else
-        {
-            visitor = recipe.GetVisitor();
-        }
-
-        var result = visitor.Visit(tree, ctx, cursor);
+        var result = LineEndings.Preserve(tree, visitor.Visit(tree, ctx, cursor));
 
         var modified = !ReferenceEquals(tree, result);
         if (result == null)
@@ -1791,6 +1996,48 @@ public class RewriteRpcServer
         }
 
         return new VisitResponse { Modified = modified };
+    }
+
+    /// <summary>
+    /// The visitor that <see cref="Visit"/> and <see cref="BatchVisit"/> run for a prepared recipe's
+    /// <c>edit:&lt;id&gt;</c> or <c>scan:&lt;id&gt;</c>, without the precondition the host evaluates.
+    /// </summary>
+    internal ITreeVisitor<ExecutionContext> VisitorFor(string visitorName, ExecutionContext ctx)
+    {
+        var parts = visitorName.Split(':', 2);
+        if (parts.Length != 2)
+        {
+            throw new ArgumentException($"Invalid visitor name format: {visitorName}");
+        }
+
+        var phase = parts[0];
+        var recipeId = parts[1];
+        if (phase != "scan" && phase != "edit")
+        {
+            throw new ArgumentException($"Unknown visitor phase: {phase}");
+        }
+
+        if (!_preparedRecipes.TryGetValue(recipeId, out var recipe))
+        {
+            throw new InvalidOperationException($"Prepared recipe not found: {recipeId}");
+        }
+
+        ITreeVisitor<ExecutionContext> visitor;
+        if (recipe is IScanningRecipe scanning)
+        {
+            visitor = phase == "scan"
+                ? scanning.Scanner(GetOrCreateAccumulator(recipeId, scanning, ctx, CyclePhase.Scan))
+                : scanning.Editor(GetOrCreateAccumulator(recipeId, scanning, ctx, CyclePhase.Edit));
+        }
+        else
+        {
+            visitor = recipe.GetVisitor();
+        }
+        if (visitor is Check check && _hoistedVisitors.ContainsKey(visitorName))
+        {
+            visitor = check.Visitor;
+        }
+        return phase == "edit" ? GeneratedCode.Gate(recipe, visitor) : visitor;
     }
 
     [JsonRpcMethod("BatchVisit", UseSingleObjectParameterDeserialization = true)]
@@ -1827,30 +2074,10 @@ public class RewriteRpcServer
 
         foreach (var item in request.Visitors)
         {
-            // Parse visitor name and instantiate
-            var parts = item.Visitor.Split(':', 2);
-            if (parts.Length != 2)
-                throw new ArgumentException($"Invalid visitor name format: {item.Visitor}");
-
-            var phase = parts[0];
-            var recipeId = parts[1];
-
-            if (!_preparedRecipes.TryGetValue(recipeId, out var recipe))
-                throw new InvalidOperationException($"Prepared recipe not found: {recipeId}");
-
-            ITreeVisitor<ExecutionContext> visitor;
-            if (recipe is IScanningRecipe scanning)
-            {
-                var acc = GetOrCreateAccumulator(recipeId, scanning, ctx);
-                visitor = phase == "scan" ? scanning.Scanner(acc) : scanning.Editor(acc);
-            }
-            else
-            {
-                visitor = recipe.GetVisitor();
-            }
+            var visitor = VisitorFor(item.Visitor, ctx);
 
             var visitStart = sw.ElapsedMilliseconds;
-            var result = visitor.Visit(tree, ctx, cursor);
+            var result = LineEndings.Preserve(tree, visitor.Visit(tree, ctx, cursor));
             visitMs += sw.ElapsedMilliseconds - visitStart;
 
             var modified = !ReferenceEquals(tree, result);
@@ -1945,6 +2172,23 @@ public class RewriteRpcServer
         string? metricsCsv = null,
         CancellationToken cancellationToken = default)
     {
+        using var inputStream = Console.OpenStandardInput();
+        using var outputStream = Console.OpenStandardOutput();
+        await RunAsync(inputStream, outputStream, marketplace, recipeInstallDir, metricsCsv, cancellationToken);
+    }
+
+    /// <summary>
+    /// Serves JSON-RPC requests read from <paramref name="inputStream"/>, writing the messages to
+    /// <paramref name="outputStream"/>, which is stdout when the server runs as its own process.
+    /// </summary>
+    internal static async Task RunAsync(Stream inputStream, Stream outputStream, RecipeMarketplace? marketplace,
+        string? recipeInstallDir, string? metricsCsv, CancellationToken cancellationToken)
+    {
+        // Only the JSON-RPC messages may go to stdout. Code that runs in this process and writes to Console.Out,
+        // such as a project's source generator while its compilation runs, would put stray lines between them,
+        // and the peer closes the connection at the first one.
+        Console.SetOut(new ConsoleOutputLog());
+
         marketplace ??= new RecipeMarketplace();
 
         // Scan current assembly for IRecipeActivator implementations
@@ -1956,9 +2200,6 @@ public class RewriteRpcServer
                 activator.Activate(marketplace);
             }
         }
-
-        using var inputStream = Console.OpenStandardInput();
-        using var outputStream = Console.OpenStandardOutput();
 
         // Stream the JSON-RPC envelope with System.Text.Json (Utf8JsonWriter/Utf8JsonReader)
         // instead of Newtonsoft's JToken-DOM formatter. The wire format stays JSON and matches
@@ -1985,14 +2226,10 @@ public class RewriteRpcServer
         }
 
         using var jsonRpc = new StringErrorDataJsonRpc(handler);
-        server._jsonRpc = jsonRpc;
+        jsonRpc.Disconnected += (_, e) =>
+            Log.Information(e.Exception, "JSON-RPC disconnected: {Reason} {Description}", e.Reason, e.Description);
         _current = server;
-        // Allow concurrent request dispatch so reentrant callbacks don't deadlock.
-        // Without this, the default NonConcurrentSynchronizationContext serializes
-        // dispatch, blocking incoming GetObject requests while BatchVisit is in progress.
-        jsonRpc.SynchronizationContext = null;
-        jsonRpc.AddLocalRpcTarget(server);
-        jsonRpc.StartListening();
+        server.Connect(jsonRpc);
 
         try
         {
@@ -2112,6 +2349,12 @@ public class RewriteRpcServer
 
     private void ClearLocalState()
     {
+        foreach (var id in _parses.Keys)
+        {
+            if (_parses.TryRemove(id, out var parse))
+                parse.Dispose();
+        }
+        _streamedParses = 0;
         _localObjects.Clear();
         _remoteObjects.Clear();
         _localRefs.Clear();
@@ -2119,6 +2362,7 @@ public class RewriteRpcServer
         _refCheckpoints.Clear();
         _preparedRecipes.Clear();
         _recipeAccumulators.Clear();
+        _hoistedVisitors.Clear();
         _executionContexts.Clear();
     }
 
@@ -2207,18 +2451,22 @@ public class RewriteRpcServer
         }
     }
 
+    private enum CyclePhase { Scan, Generate, Edit }
+
     /// <summary>
-    /// Gets or creates the accumulator for a scanning recipe, storing it for reuse across scan/generate/edit phases.
+    /// A recipe's first scan after it edited starts a new cycle with a fresh accumulator, because the host scans
+    /// before it edits in every cycle. A cycle whose scan never reaches this server keeps the previous accumulator.
     /// </summary>
-    private object? GetOrCreateAccumulator(string recipeId, IScanningRecipe recipe, ExecutionContext ctx)
-    {
-        if (_recipeAccumulators.TryGetValue(recipeId, out var acc))
-            return acc;
-        
-        acc = recipe.InitialValue(ctx);
-        _recipeAccumulators[recipeId] = acc;
-        return acc;
-    }
+    private object GetOrCreateAccumulator(string recipeId, IScanningRecipe recipe, ExecutionContext ctx,
+        CyclePhase phase) =>
+        _recipeAccumulators.AddOrUpdate(recipeId,
+            _ => (recipe.InitialValue(ctx), phase == CyclePhase.Edit),
+            (_, latest) => phase switch
+            {
+                CyclePhase.Scan when latest.EditedSinceScan => (recipe.InitialValue(ctx), false),
+                CyclePhase.Edit => (latest.Accumulator, true),
+                _ => latest
+            }).Accumulator;
 
     private class TreeCodec : IRpcCodec
     {
@@ -2372,14 +2620,58 @@ internal sealed class MetricsMessageHandler : IJsonRpcMessageHandler, IJsonRpcMe
 }
 
 /// <summary>
-/// A JsonRpc subclass that ensures error.data is always a string,
+/// The connection to the Java peer. It ensures error.data is always a string,
 /// for compatibility with the Java io.moderne:jsonrpc library which
 /// expects error.detail.data to be a string, not a structured object.
+/// It also dispatches messages the way <see cref="DispatchRequestAsync"/> describes.
 /// </summary>
 internal class StringErrorDataJsonRpc : StreamJsonRpc.JsonRpc
 {
     public StringErrorDataJsonRpc(StreamJsonRpc.IJsonRpcMessageHandler handler) : base(handler)
     {
+    }
+
+    /// <summary>
+    /// Called on the thread that reads messages, in the order they arrive. A request runs on the
+    /// thread pool, so one that calls back into Java does not block reading the response. A
+    /// notification runs here, before the next message is read, because Java does not wait for it.
+    /// Java rolls back its own refs as it sends Evict and goes straight on to the next request.
+    /// A notification handler therefore must be synchronous and must not wait on Java.
+    /// </summary>
+    protected override ValueTask<JsonRpcMessage> DispatchRequestAsync(JsonRpcRequest request,
+        TargetMethod targetMethod, CancellationToken cancellationToken)
+    {
+        ReaderOrPool.OnReader = !request.IsResponseExpected;
+        try
+        {
+            return base.DispatchRequestAsync(request, targetMethod, cancellationToken);
+        }
+        finally
+        {
+            ReaderOrPool.OnReader = false;
+        }
+    }
+
+    /// <summary>
+    /// The context <see cref="RewriteRpcServer.Connect"/> installs. It runs a handler on the thread
+    /// pool, except for the one <see cref="DispatchRequestAsync"/> marks to run in place.
+    /// </summary>
+    internal sealed class ReaderOrPool : SynchronizationContext
+    {
+        [ThreadStatic] internal static bool OnReader;
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            if (OnReader)
+            {
+                OnReader = false;
+                d(state);
+            }
+            else
+            {
+                base.Post(d, state);
+            }
+        }
     }
 
     protected override StreamJsonRpc.Protocol.JsonRpcError.ErrorDetail CreateErrorDetails(
@@ -2401,11 +2693,27 @@ public class ParseSolutionRequest
     public string Path { get; set; } = "";
     public string RootDir { get; set; } = "";
     public Dictionary<string, object>? Options { get; set; }
+
+    /// <summary>
+    /// Whether the response holds the project files alone, and each source file follows from
+    /// <see cref="RewriteRpcServer.ParseSolutionNext"/>, parsed as it is asked for. A server that predates it
+    /// answers with every file, as it does when this is false.
+    /// </summary>
+    public bool Stream { get; set; }
+}
+
+public class ParseSolutionNextRequest
+{
+    /// <summary>The parse to continue, as <see cref="ParseSolutionResponse.Next"/> names it.</summary>
+    public string Id { get; set; } = "";
 }
 
 public class DependencyRequest
 {
-    /// <summary>NuGet package id, or a BCL assembly name when <see cref="Version"/> is null.</summary>
+    /// <summary>
+    /// NuGet package id, or a BCL assembly name when <see cref="Version"/> is null. With a null
+    /// version it may instead be an assembly's path, which is enumerated against the assemblies beside it.
+    /// </summary>
     public string Id { get; set; } = "";
 
     /// <summary>Package version; null names a BCL assembly in the runtime's shared framework.</summary>
@@ -2421,6 +2729,12 @@ public class ParseSolutionResponse
 
     /// <summary>Milliseconds spent restoring NuGet dependencies for this entry path.</summary>
     public long RestoreTimeMs { get; set; }
+
+    /// <summary>
+    /// The parse to ask <see cref="RewriteRpcServer.ParseSolutionNext"/> for more files of, or null when this
+    /// response ends it. Null is left out of the response, so a client that predates it reads the same response.
+    /// </summary>
+    public string? Next { get; set; }
 }
 
 public class ParseSolutionResponseItem
@@ -2628,6 +2942,12 @@ public class InstallRecipesResponse
     /// bundle again without a registry. Null for a loose assembly.
     /// </summary>
     public string? PublishDir { get; set; }
+
+    /// <summary>
+    /// True when a NuGet install kept the publish output an earlier install built from the same
+    /// package contents.
+    /// </summary>
+    public bool Unchanged { get; set; }
 }
 
 public class PrepareRecipeRequest

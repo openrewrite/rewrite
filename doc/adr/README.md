@@ -13,3 +13,7 @@
 * [11. Native Node.js lock file regeneration](0011-native-node-lock-regeneration.md) (superseded by 13)
 * [12. Ruby parsing via Prism](0012-ruby-parsing-via-prism.md)
 * [13. Lock regeneration follows each package manager's own resolver](0013-lock-regeneration-follows-each-package-manager.md)
+* [14. Native Python delta resolution for closure-changing edits: per-manager feasibility and scope](0014-native-python-delta-resolution-per-manager.md)
+* [15. ColdFusion parsing with an ANTLR grammar](0015-coldfusion-parsing-with-an-antlr-grammar.md)
+* [16. Name resolution as a `Scope` trait over a per-language service](0016-scope-trait-and-per-language-scope-service.md) (deprecated)
+* [17. Maven dependency resolution on real Maven APIs](0017-maven-dependency-resolution-on-maven-apis.md)

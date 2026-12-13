@@ -73,6 +73,7 @@ class AddPropertyTest implements RewriteTest {
                 <groupId>com.mycompany.app</groupId>
                 <artifactId>my-parent</artifactId>
                 <version>1</version>
+                <packaging>pom</packaging>
                 <properties>
                   <key>value</key>
                 </properties>
@@ -106,6 +107,7 @@ class AddPropertyTest implements RewriteTest {
                 <groupId>com.mycompany.app</groupId>
                 <artifactId>my-parent</artifactId>
                 <version>1</version>
+                <packaging>pom</packaging>
                 <modules>
                   <module>my-child</module>
                 </modules>
@@ -116,6 +118,7 @@ class AddPropertyTest implements RewriteTest {
                 <groupId>com.mycompany.app</groupId>
                 <artifactId>my-parent</artifactId>
                 <version>1</version>
+                <packaging>pom</packaging>
                 <modules>
                   <module>my-child</module>
                 </modules>
@@ -137,20 +140,6 @@ class AddPropertyTest implements RewriteTest {
                   </parent>
                   <artifactId>my-child</artifactId>
                 </project>
-                """,
-              """
-                <project>
-                  <parent>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>my-parent</artifactId>
-                    <version>1</version>
-                    <relativePath>../pom.xml</relativePath>
-                  </parent>
-                  <artifactId>my-child</artifactId>
-                  <properties>
-                    <key>value</key>
-                  </properties>
-                </project>
                 """
             )
           )
@@ -166,6 +155,7 @@ class AddPropertyTest implements RewriteTest {
                 <groupId>com.mycompany.app</groupId>
                 <artifactId>my-parent</artifactId>
                 <version>1</version>
+                <packaging>pom</packaging>
                 <modules>
                   <module>my-child</module>
                 </modules>
@@ -179,6 +169,7 @@ class AddPropertyTest implements RewriteTest {
                 <groupId>com.mycompany.app</groupId>
                 <artifactId>my-parent</artifactId>
                 <version>1</version>
+                <packaging>pom</packaging>
                 <modules>
                   <module>my-child</module>
                 </modules>
@@ -229,6 +220,7 @@ class AddPropertyTest implements RewriteTest {
                 <groupId>com.mycompany.app</groupId>
                 <artifactId>my-parent</artifactId>
                 <version>1</version>
+                <packaging>pom</packaging>
                 <modules>
                   <module>my-child</module>
                 </modules>
@@ -239,6 +231,7 @@ class AddPropertyTest implements RewriteTest {
                 <groupId>com.mycompany.app</groupId>
                 <artifactId>my-parent</artifactId>
                 <version>1</version>
+                <packaging>pom</packaging>
                 <modules>
                   <module>my-child</module>
                 </modules>
@@ -259,19 +252,6 @@ class AddPropertyTest implements RewriteTest {
                   </parent>
                   <artifactId>my-child</artifactId>
                 </project>
-                """,
-              """
-                <project>
-                  <parent>
-                    <groupId>com.mycompany.app</groupId>
-                    <artifactId>my-parent</artifactId>
-                    <version>1</version>
-                  </parent>
-                  <artifactId>my-child</artifactId>
-                  <properties>
-                    <key>value</key>
-                  </properties>
-                </project>
                 """
             )
           )
@@ -288,6 +268,7 @@ class AddPropertyTest implements RewriteTest {
                 <groupId>com.mycompany.app</groupId>
                 <artifactId>my-parent</artifactId>
                 <version>1</version>
+                <packaging>pom</packaging>
                 <modules>
                   <module>my-app</module>
                 </modules>
@@ -298,6 +279,7 @@ class AddPropertyTest implements RewriteTest {
                 <groupId>com.mycompany.app</groupId>
                 <artifactId>my-parent</artifactId>
                 <version>1</version>
+                <packaging>pom</packaging>
                 <modules>
                   <module>my-app</module>
                 </modules>
@@ -351,6 +333,7 @@ class AddPropertyTest implements RewriteTest {
                 <groupId>com.mycompany.app</groupId>
                 <artifactId>my-parent</artifactId>
                 <version>1</version>
+                <packaging>pom</packaging>
                 <properties>
                   <key>v</key>
                 </properties>
@@ -622,6 +605,7 @@ class AddPropertyTest implements RewriteTest {
           spec -> spec.recipes(
             new AddProperty("key", "value", null, false),
             new AddProperty("key", "v", null, false)
+            // the two steps set the property to different values in every cycle
           ).cycles(1).expectedCyclesThatMakeChanges(1),
           pomXml(
             """

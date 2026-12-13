@@ -32,7 +32,7 @@ import {
     sourceFileCache,
     walk
 } from "../../src/javascript";
-import {J, NameTree} from "../../src/java";
+import {J} from "../../src/java";
 import {Cursor} from "../../src/tree";
 import {randomId} from "../../src/uuid";
 
@@ -43,7 +43,7 @@ async function parse(source: string, sourcePath = 'test.ts'): Promise<JS.Compila
 }
 
 /** The position where the source calls `anchor()`. */
-async function cursorAtAnchor(source: string, sourcePath?: string): Promise<Cursor> {
+async function cursorAtAnchor(source: string | JS.CompilationUnit, sourcePath?: string): Promise<Cursor> {
     const found: Cursor[] = [];
     await new class extends JavaScriptVisitor<undefined> {
         override async visitMethodInvocation(method: J.MethodInvocation, p: undefined): Promise<J | undefined> {
@@ -52,7 +52,7 @@ async function cursorAtAnchor(source: string, sourcePath?: string): Promise<Curs
             }
             return super.visitMethodInvocation(method, p);
         }
-    }().visit(await parse(source, sourcePath), undefined);
+    }().visit(typeof source === 'string' ? await parse(source, sourcePath) : source, undefined);
     expect(found).toHaveLength(1);
     return found[0];
 }
@@ -73,6 +73,158 @@ async function namesAtAnchor(source: string, sourcePath?: string): Promise<strin
 }
 
 describe('scopeOf', () => {
+    describe('dynamic resolution', () => {
+        test.each([
+            ['with (obj) { anchor(); }', true],
+            ['with (anchor()) {}', false],
+            ['with (obj) anchor();', true],
+            ['with (obj) { function inner() { anchor(); } }', true],
+            ['with (obj) { const inner = () => anchor(); }', true],
+            ['with (obj) {} anchor();', false],
+            ['with (obj) { with (anchor()) {} }', true],
+            ['with (obj) { const Boolean = local; anchor(); }', true]
+        ])('distinguishes with bodies and heads: %s', async (source, dynamic) => {
+            const scope = await scopeAtAnchor(source, 'test.js');
+            expect(scope.isDynamic()).toBe(dynamic);
+            expect(scope.refersToGlobal('Object')).toBe(!dynamic);
+            expect(scope.declares('Object', 'value')).toBe(false);
+        });
+
+        test.each([
+            ['eval("var Object = local"); anchor();', true],
+            ['function f() { anchor(); eval("x = 2"); }', true],
+            ['function f() { { eval("x = 2"); } { anchor(); } }', true],
+            ['function f() { eval("x"); function g() { anchor(); } }', true],
+            ['eval("x"); const f = () => anchor();', true],
+            ['function f() { "use strict"; eval("x"); anchor(); }', true],
+            ['export {}; eval("x"); anchor();', true],
+            ['function f() { eval("x"); } anchor();', false],
+            ['function f() { eval("x"); } function g() { anchor(); }', false],
+            ['const f = () => eval("x"); anchor();', false],
+            ['const o = { m() { eval("x"); } }; anchor();', false],
+            ['const o = { m() { eval("x"); anchor(); } };', true],
+            ['class C { [key]() { eval("x"); anchor(); } }', true],
+            ['class C { [eval("key")]() {} } anchor();', true],
+            ['class C { [eval("key")](eval) {} } anchor();', true],
+            ['function f(x = eval("x")) { var eval; anchor(); }', true],
+            ['const f = (x = eval("x")) => { var eval; anchor(); };', true],
+            ['const f = function eval(x = eval("x")) { anchor(); };', false],
+            ['function f(eval, x = eval("x")) { anchor(); }', false],
+            ['class C { static { eval("x"); anchor(); } }', true],
+            ['class C { static { eval("x"); } } anchor();', false],
+            ['namespace N { eval("x"); anchor(); }', true],
+            ['namespace N { eval("x"); } anchor();', false],
+            ['function f(x = eval("x")) { anchor(); }', true],
+            ['const f = (x = eval("x")) => anchor();', true],
+            ['obj.eval("x"); anchor();', false],
+            ['obj["eval"]("x"); anchor();', false],
+            ['globalThis.eval("x"); anchor();', false],
+            ['(0, eval)("x"); anchor();', false],
+            ['const indirect = eval; indirect("x"); anchor();', false],
+            ['eval?.("x"); anchor();', false],
+            ['(eval)?.("x"); anchor();', false],
+            ['new eval("x"); anchor();', false],
+            ['(eval)("x"); anchor();', true],
+            ['((eval))("x"); anchor();', true],
+            ['eval!("x"); anchor();', true],
+            ['(eval as Function)("x"); anchor();', true],
+            ['(eval satisfies Function)("x"); anchor();', true],
+            ['function f(eval) { eval("x"); anchor(); }', false],
+            ['function f() { eval("x"); var eval; anchor(); }', false],
+            ['const eval = local; eval("x"); anchor();', false],
+            ['{ let eval = local; eval("x"); } anchor();', false],
+            ['{ let eval = local; } eval("x"); anchor();', true],
+            ['function f(eval) { function g() { eval("x"); anchor(); } }', false],
+            ['try {} catch (eval) { eval("x"); anchor(); }', false],
+            ['import {eval} from "local"; eval("x"); anchor();', false],
+            ['type eval = string; eval("x"); anchor();', true],
+            ['(<Function>eval)("x"); anchor();', true],
+            ['(eval!)("x"); anchor();', true],
+            ['function f(eval) { with (obj) { eval("x"); } anchor(); }', true],
+            ['function f(eval) { with (eval("x")) {} anchor(); }', false],
+            ['with (obj) { let eval = local; eval("x"); } anchor();', false],
+            ['const o = { eval() {} }; eval("x"); anchor();', true],
+            ['function f() { eval("x"); } eval("x"); anchor();', true],
+            ['declare function eval(x: string): any; eval("x"); anchor();', true],
+            ['declare var eval: any; eval("x"); anchor();', true],
+            ['declare global { var eval: any } eval("x"); anchor();', true],
+            ['class C { x = eval("x"); } anchor();', false],
+            ['class C { static x = eval("x"); } anchor();', false],
+            ['class C { [eval("key")] = 1; } anchor();', true],
+            ['class C { x = (eval("x"), anchor()); }', true],
+            ['function f() { eval("x"); class C { x = anchor(); } }', true]
+        ])('recognizes direct eval and its execution scope: %s', async (source, dynamic) => {
+            const scope = await scopeAtAnchor(source);
+            expect(scope.isDynamic()).toBe(dynamic);
+            expect(scope.refersToGlobal('Object')).toBe(!dynamic);
+        });
+
+        test('only value bindings shadow globals', async () => {
+            const scope = await scopeAtAnchor(`
+                interface Object {}
+                type Boolean = string;
+                const Array = local;
+                function f(Number) { anchor(); }
+            `);
+            expect(scope.isDynamic()).toBe(false);
+            expect(scope.refersToGlobal('Object')).toBe(true);
+            expect(scope.refersToGlobal('Boolean')).toBe(true);
+            expect(scope.refersToGlobal('Array')).toBe(false);
+            expect(scope.refersToGlobal('Number')).toBe(false);
+        });
+
+        test('rechecks direct eval after shared subtrees are reparented', async () => {
+            const cu = await parse('function f(eval) { eval("x"); anchor(); }');
+            const fn = cu.statements[0].element as J.MethodDeclaration;
+            const unbound = (await parse('function f() {}')).statements[0].element as J.MethodDeclaration;
+            const moved = {...cu, statements: [{...cu.statements[0], element: {...fn, parameters: unbound.parameters}}]};
+
+            expect(scopeOf(await cursorAtAnchor(cu)).isDynamic()).toBe(false);
+            expect(scopeOf(await cursorAtAnchor(moved)).isDynamic()).toBe(true);
+            expect(scopeOf(await cursorAtAnchor(cu)).isDynamic()).toBe(false);
+        });
+
+        test('matches a rebuilt cursor node to its original by id', async () => {
+            const cu = await parse('function f() { eval("x"); anchor(); }');
+            const found: Cursor[] = [];
+            await new class extends JavaScriptVisitor<undefined> {
+                override async visitMethodDeclaration(method: J.MethodDeclaration, p: undefined): Promise<J | undefined> {
+                    found.push(this.cursor);
+                    return super.visitMethodDeclaration(method, p);
+                }
+            }().visit(cu, undefined);
+            const rebuilt = new Cursor({...found[0].value}, found[0].parent);
+
+            expect(scopeOf(found[0]).isDynamic()).toBe(true);
+            expect(scopeOf(rebuilt).isDynamic()).toBe(true);
+        });
+
+        test('rechecks direct eval after a tree replacement', async () => {
+            const cu = await parse('eval("x"); anchor();');
+            const replaced = {...cu, statements: cu.statements.slice(1)};
+
+            expect(scopeOf(await cursorAtAnchor(cu)).isDynamic()).toBe(true);
+            expect(scopeOf(await cursorAtAnchor(replaced)).isDynamic()).toBe(false);
+        });
+
+        test('walk retains the original position for its first scope', async () => {
+            const scope = await scopeAtAnchor('with (obj) anchor();', 'test.js');
+            scope.walk(current => {
+                expect(current.isDynamic()).toBe(true);
+                expect(current.refersToGlobal('Object')).toBe(false);
+                return false;
+            });
+        });
+
+        test('with preserves lexical binding queries', async () => {
+            const scope = await scopeAtAnchor('let value; with (obj) anchor();', 'test.js');
+            expect(scope.isDynamic()).toBe(true);
+            expect(scope.declares('value', 'value')).toBe(true);
+            expect(scope.declaringScope('value', 'value')?.kind).toBe(JS.Kind.CompilationUnit);
+            expect(scope.declares('unknown', 'value')).toBe(false);
+        });
+    });
+
     test('a module binds every form of import', async () => {
         expect(await namesAtAnchor(`
             import def from 'a';
@@ -644,9 +796,6 @@ async function answersAt<T>(
             }
             return identifier;
         }
-        protected override async visitTypeName<N extends NameTree>(nameTree: N, p: undefined): Promise<N> {
-            return await this.visit(nameTree, p) as N;
-        }
     }().visit(await parse(source, sourcePath), undefined);
     expect(answers.length).toBeGreaterThan(0);
     return answers;
@@ -706,7 +855,7 @@ describe('isWrite', () => {
         expect(await answersAt(`
             let target = 1; target; f(target); target.p = 1; target[0] = 1; o.target = 1; -target;
             for (const target of xs) {} ({[target]: v} = o); ({k: v = target} = o); [v = target] = arr;
-            v = target; { const {target} = o; } ({target: v} = o);
+            v = target; { const {target} = o; } ({target: v} = o); target ** 2; v = target ** 2;
         `, 'target', isWrite)).not.toContain(true);
     });
 });
@@ -803,5 +952,38 @@ describe('referencesOf', () => {
         const call = references[1].cursor.parent!.value as J.MethodInvocation;
         expect(call.kind).toBe(J.Kind.MethodInvocation);
         expect(call.name).toBe(references[1].identifier);
+    });
+});
+
+describe('isWrite on a `**` parsed before it was a `JS.Binary`', () => {
+    test('the base of the old `JS.AssignmentOperation` shape is read, not written', async () => {
+        // given
+        const cu = await new class extends JavaScriptVisitor<undefined> {
+            override async visitBinaryExtensions(binary: JS.Binary, p: undefined): Promise<J | undefined> {
+                return {
+                    kind: JS.Kind.AssignmentOperation,
+                    id: binary.id,
+                    prefix: binary.prefix,
+                    markers: binary.markers,
+                    variable: binary.left,
+                    operator: {...binary.operator, element: JS.AssignmentOperation.Type.Power},
+                    assignment: binary.right
+                } as JS.AssignmentOperation;
+            }
+        }().visit(await parse('target ** 2;'), undefined) as JS.CompilationUnit;
+
+        // when
+        const writes: boolean[] = [];
+        await new class extends JavaScriptVisitor<undefined> {
+            override async visitIdentifier(identifier: J.Identifier, p: undefined): Promise<J | undefined> {
+                if (identifier.simpleName === 'target') {
+                    writes.push(isWrite(this.cursor, identifier));
+                }
+                return identifier;
+            }
+        }().visit(cu, undefined);
+
+        // then
+        expect(writes).toEqual([false]);
     });
 });

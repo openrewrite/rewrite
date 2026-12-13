@@ -174,6 +174,10 @@ public final class PnpmLockRegenerator {
         }
         String written;
         try {
+            Inputs rooted = Main.rootedWherePnpmRuns(inputs);
+            if (rooted != inputs) {
+                return new PnpmLockRegenerator(rooted, registry).regenerate();
+            }
             String dir = inputs.getDir();
             if (dir != null && !dir.equals(inputs.getLockDir())) {
                 String into = Main.installsInto(inputs, dir);
@@ -209,7 +213,7 @@ public final class PnpmLockRegenerator {
     String writeLock() {
         Install.Result install = install();
         String written = install.getResolution() == null ? install.getWritten() : lockInstall.installInContext(install);
-        lockInstall.throwFailureAfterWrite();
+        lockInstall.throwFailureAfterWrite(written);
         return written;
     }
 
@@ -217,6 +221,9 @@ public final class PnpmLockRegenerator {
      * main.ts up to the command, then the install command up to the resolution of the lock.
      */
     Install.Result install() {
+        if (inputs.getRelease() != null) {
+            Pnpm10Profile.requireSupported(inputs, inputs.getRelease());
+        }
         Main main = new Main(inputs, envInstaller, stores, lockFile);
         PnpmOptions config = main.config();
         boolean workspace = config.getWorkspacePackagePatterns() != null;
@@ -226,6 +233,7 @@ public final class PnpmLockRegenerator {
         // the release pnpm hands the install to reads the same files into its own config
         PnpmOptions options = (release.equals(main.running()) ? config : main.config(release))
                 .withPackageManagerVersion(installs).withRelease(release);
+        Pnpm10Profile.requireSupported(inputs, release);
         Main.FilterResults filterResults;
         try {
             main.checkRuntimes(options);
@@ -255,9 +263,13 @@ public final class PnpmLockRegenerator {
             return Rejected.discardsLock(String.valueOf(e.getMessage()));
         }
         if (e instanceof ReportPeerDependencyIssues.PeerDependencyIssuesError) {
-            return Rejected.rejects(Reason.PEER_CONFLICT,
-                    ((ReportPeerDependencyIssues.PeerDependencyIssuesError) e).firstPeerName(),
-                    "[ERR_PNPM_PEER_DEP_ISSUES] " + e.getMessage());
+            ReportPeerDependencyIssues.PeerDependencyIssuesError peerIssues =
+                    (ReportPeerDependencyIssues.PeerDependencyIssuesError) e;
+            return peerIssues.isPrinted() ?
+                    Rejected.rejects(Reason.PEER_CONFLICT, peerIssues.firstPeerName(),
+                            "[ERR_PNPM_PEER_DEP_ISSUES] " + e.getMessage()) :
+                    Rejected.crashes(Reason.PEER_CONFLICT, peerIssues.firstPeerName(),
+                            "pnpm fails printing no error: " + e.getMessage());
         }
         if (e instanceof PnpmError) {
             String code = ((PnpmError) e).getCode();

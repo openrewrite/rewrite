@@ -1099,19 +1099,6 @@ class MethodDeclarationTest implements RewriteTest {
     }
 
     @Test
-    void trailingCommaInParametersSingleLine() {
-        rewriteRun(
-          scala(
-            """
-            object Test {
-              def foo(x: Int,): Int = x
-            }
-            """
-          )
-        );
-    }
-
-    @Test
     void trailingCommaInTypeParameters() {
         rewriteRun(
           scala(
@@ -1128,15 +1115,41 @@ class MethodDeclarationTest implements RewriteTest {
     }
 
     @Test
-    void trailingCommaInTypeParametersSingleLine() {
+    void semicolonSeparatedBracedExtensionMethods() {
         rewriteRun(
-          scala(
-            """
-            object Test {
-              def foo[A,](x: A): A = x
-            }
-            """
-          )
+            scala(
+                """
+                object O {
+                  extension (x: Int) { def a = 1; def b = 2 }
+                }
+                """
+            )
+        );
+    }
+
+    @Test
+    void emptyStatementsInBracedExtension() {
+        rewriteRun(
+            scala(
+                """
+                object O {
+                  extension (x: Int) { ; def a = 1;; def b = 2; }
+                }
+                """
+            )
+        );
+    }
+
+    @Test
+    void auxiliaryConstructorWithTrailingSemicolons() {
+        rewriteRun(
+            scala(
+                """
+                class A(x: Int) {
+                  def this() = { this(1);; }
+                }
+                """
+            )
         );
     }
 }

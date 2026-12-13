@@ -561,6 +561,8 @@ public sealed class LstOutline
     {
         MethodInvocation mi => mi.MethodType,
         MethodDeclaration md => md.MethodType,
+        OperatorDeclaration od => od.MethodType,
+        ConversionOperatorDeclaration cod => cod.MethodType,
         NewClass nc => nc.ConstructorType,
         Expression e => e.Type,
         ClassDeclaration cd => cd.Type,
@@ -607,6 +609,9 @@ public sealed class LstOutline
                     continue;
                 case string text:
                     parts.Add($"{property.Name}={text}");
+                    continue;
+                case JavaType type:
+                    parts.Add($"{property.Name}={DescribeType(type)}");
                     continue;
                 case IEnumerable items:
                     var elements = string.Join(", ", items.Cast<object?>());

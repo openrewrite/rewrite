@@ -1,0 +1,2 @@
+[ERROR] The "tasks['build'].dependson" setting is not a known task setting.
+A task declares "concurrency", "dependsOn".

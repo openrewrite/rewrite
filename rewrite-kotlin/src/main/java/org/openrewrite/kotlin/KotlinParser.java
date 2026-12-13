@@ -37,11 +37,16 @@ import org.jetbrains.kotlin.com.intellij.openapi.util.text.StringUtilRt;
 import org.jetbrains.kotlin.com.intellij.openapi.vfs.StandardFileSystems;
 import org.jetbrains.kotlin.com.intellij.openapi.vfs.VirtualFile;
 import org.jetbrains.kotlin.com.intellij.openapi.vfs.VirtualFileManager;
+import org.jetbrains.kotlin.com.intellij.openapi.vfs.VirtualFileSystem;
 import org.jetbrains.kotlin.com.intellij.psi.FileViewProvider;
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement;
 import org.jetbrains.kotlin.com.intellij.psi.PsiManager;
 import org.jetbrains.kotlin.com.intellij.psi.SingleRootFileViewProvider;
+import org.jetbrains.kotlin.com.intellij.psi.search.DelegatingGlobalSearchScope;
+import org.jetbrains.kotlin.com.intellij.psi.search.GlobalSearchScope;
+import org.jetbrains.kotlin.com.intellij.psi.search.ProjectScope;
 import org.jetbrains.kotlin.com.intellij.testFramework.LightVirtualFile;
+import org.jetbrains.kotlin.com.intellij.util.io.URLUtil;
 import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar;
 import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar.ExtensionStorage;
 import org.jetbrains.kotlin.config.*;
@@ -52,7 +57,7 @@ import org.jetbrains.kotlin.fir.declarations.FirFile;
 import org.jetbrains.kotlin.fir.pipeline.AnalyseKt;
 import org.jetbrains.kotlin.fir.pipeline.FirUtilsKt;
 import org.jetbrains.kotlin.fir.resolve.ScopeSession;
-import org.jetbrains.kotlin.fir.session.environment.AbstractProjectFileSearchScope;
+import org.jetbrains.kotlin.jvm.environment.JvmClasspath;
 import org.jetbrains.kotlin.idea.KotlinFileType;
 import org.jetbrains.kotlin.idea.KotlinLanguage;
 import org.jetbrains.kotlin.name.Name;
@@ -63,9 +68,9 @@ import org.openrewrite.*;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaParser;
 import org.openrewrite.java.internal.DefaultJavaTypeFactory;
+import org.openrewrite.java.internal.HashMapJavaTypeCache;
 import org.openrewrite.java.internal.JavaTypeCache;
 import org.openrewrite.java.internal.JavaTypeFactory;
-import org.openrewrite.java.marker.JavaSourceSet;
 import org.openrewrite.kotlin.internal.*;
 import org.openrewrite.kotlin.tree.K;
 import org.openrewrite.style.NamedStyles;
@@ -95,18 +100,11 @@ import static org.jetbrains.kotlin.cli.jvm.JvmArgumentsKt.*;
 import static org.jetbrains.kotlin.cli.jvm.config.JvmContentRootsKt.*;
 import static org.jetbrains.kotlin.compiler.plugin.ExtensionRegistrationUtilsKt.registerInProject;
 import static org.jetbrains.kotlin.config.CommonConfigurationKeys.*;
-import static org.jetbrains.kotlin.config.JVMConfigurationKeys.DO_NOT_CLEAR_BINDING_CONTEXT;
-import static org.jetbrains.kotlin.config.JVMConfigurationKeys.LINK_VIA_SIGNATURES;
 import static org.openrewrite.kotlin.KotlinParser.SourcePathFromSourceTextResolver.determinePath;
 
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public class KotlinParser implements Parser {
     public static final String SKIP_SOURCE_SET_TYPE_GENERATION = "org.openrewrite.kotlin.skipSourceSetTypeGeneration";
-
-    private String sourceSet = "main";
-
-    @Nullable
-    private transient JavaSourceSet sourceSetProvenance;
 
     @Nullable
     private final Collection<Path> classpath;
@@ -123,6 +121,7 @@ public class KotlinParser implements Parser {
     private final boolean isKotlinScript;
     private final List<String> scriptImplicitReceivers;
     private final List<String> scriptDefaultImports;
+    private final List<String> samWithReceiverAnnotations;
 
     @Override
     public Stream<SourceFile> parse(@Language("kotlin") String... sources) {
@@ -194,6 +193,11 @@ public class KotlinParser implements Parser {
             CompiledSource compilerCus = parse(acceptedInputs, disposable, pctx);
             FirSession firSession = compilerCus.getFirSession();
             parsed = new ArrayList<>(compilerCus.getSources().size());
+            // The input each file the compiler read came from, so that a class it declares carries the input's path
+            Map<KtFile, Path> sourcePaths = new IdentityHashMap<>();
+            for (KotlinSource kotlinSource : compilerCus.getSources()) {
+                sourcePaths.put(kotlinSource.getKtFile(), kotlinSource.getInput().getPath());
+            }
             for (KotlinSource kotlinSource : compilerCus.getSources()) {
                 try {
                     assert kotlinSource.getFirFile() != null;
@@ -208,7 +212,8 @@ public class KotlinParser implements Parser {
                         continue;
                     }
 
-                    KotlinTypeMapping typeMapping = new KotlinTypeMapping(firSession, kotlinSource.getFirFile(), typeFactory);
+                    KotlinTypeMapping typeMapping = new KotlinTypeMapping(firSession, kotlinSource.getFirFile(), typeFactory,
+                            sourcePaths);
                     PsiElementAssociations associations = new PsiElementAssociations(typeMapping, kotlinSource.getFirFile());
                     associations.initialize();
                     KotlinTreeParserVisitor psiParser = new KotlinTreeParserVisitor(kotlinSource, associations, styles, relativeTo, ctx);
@@ -245,24 +250,6 @@ public class KotlinParser implements Parser {
         return this;
     }
 
-    @Deprecated//(since = "0.4.0", forRemoval = true)
-    public void setSourceSet(String sourceSet) {
-        this.sourceSetProvenance = null;
-        this.sourceSet = sourceSet;
-    }
-
-    @Deprecated//(since = "0.4.0", forRemoval = true)
-    public JavaSourceSet getSourceSet(ExecutionContext ctx) {
-        if (sourceSetProvenance == null) {
-            if (ctx.getMessage(SKIP_SOURCE_SET_TYPE_GENERATION, false)) {
-                sourceSetProvenance = new JavaSourceSet(Tree.randomId(), sourceSet, emptyList(), emptyMap());
-            } else {
-                sourceSetProvenance = JavaSourceSet.build(sourceSet, classpath == null ? emptyList() : classpath);
-            }
-        }
-        return sourceSetProvenance;
-    }
-
     @Override
     public Path sourcePathFromSourceText(Path prefix, String sourceCode) {
         return prefix.resolve(isKotlinScript ? "openRewriteFile.kts" : "openRewriteFile.kt");
@@ -286,17 +273,19 @@ public class KotlinParser implements Parser {
 
         private List<Input> dependsOn = emptyList();
         private JavaTypeCache typeCache = new JavaTypeCache();
+        private boolean typeCacheConfigured;
 
         @Nullable
         private JavaTypeFactory typeFactory;
 
         private boolean logCompilationWarningsAndErrors;
-        private final List<NamedStyles> styles = new ArrayList<>();
+        private List<NamedStyles> styles = new ArrayList<>();
         private String moduleName = "main";
         private KotlinLanguageLevel languageLevel = KotlinLanguageLevel.KOTLIN_2_2;
         private boolean isKotlinScript = false;
         private List<String> scriptImplicitReceivers = emptyList();
         private List<String> scriptDefaultImports = emptyList();
+        private List<String> samWithReceiverAnnotations = emptyList();
 
         public Builder() {
             super(K.CompilationUnit.class);
@@ -308,6 +297,7 @@ public class KotlinParser implements Parser {
             this.classpath = base.classpath;
             this.dependsOn = base.dependsOn;
             this.typeCache = base.typeCache;
+            this.typeCacheConfigured = base.typeCacheConfigured;
             this.typeFactory = base.typeFactory;
             this.logCompilationWarningsAndErrors = base.logCompilationWarningsAndErrors;
             this.styles.addAll(base.styles);
@@ -316,6 +306,7 @@ public class KotlinParser implements Parser {
             this.isKotlinScript = base.isKotlinScript;
             this.scriptImplicitReceivers = base.scriptImplicitReceivers;
             this.scriptDefaultImports = base.scriptDefaultImports;
+            this.samWithReceiverAnnotations = base.samWithReceiverAnnotations;
         }
 
         public Builder logCompilationWarningsAndErrors(boolean logCompilationWarningsAndErrors) {
@@ -335,6 +326,15 @@ public class KotlinParser implements Parser {
 
         public Builder scriptDefaultImports(String... packages) {
             this.scriptDefaultImports = Arrays.asList(packages);
+            return this;
+        }
+
+        /**
+         * Annotations, by fully qualified name, of the Java SAM interfaces that take a lambda with the SAM's first
+         * parameter as its receiver instead of as {@code it}, as the Kotlin compiler's sam-with-receiver plugin does.
+         */
+        public Builder samWithReceiverAnnotations(String... fqns) {
+            this.samWithReceiverAnnotations = Arrays.asList(fqns);
             return this;
         }
 
@@ -387,6 +387,7 @@ public class KotlinParser implements Parser {
         @Deprecated
         public Builder typeCache(JavaTypeCache typeCache) {
             this.typeCache = typeCache;
+            this.typeCacheConfigured = true;
             return this;
         }
 
@@ -424,11 +425,12 @@ public class KotlinParser implements Parser {
         @Override
         public KotlinParser build() {
             Collection<Path> cp = resolvedClasspath();
+            typeCache = HashMapJavaTypeCache.forParser(typeCache, typeCacheConfigured || typeFactory != null);
             JavaTypeFactory factory = typeFactory;
             if (factory == null) {
                 factory = new DefaultJavaTypeFactory(typeCache);
             }
-            return new KotlinParser(cp, dependsOn, styles, logCompilationWarningsAndErrors, typeCache, factory, moduleName, languageLevel, isKotlinScript, scriptImplicitReceivers, scriptDefaultImports);
+            return new KotlinParser(cp, dependsOn, styles, logCompilationWarningsAndErrors, typeCache, factory, moduleName, languageLevel, isKotlinScript, scriptImplicitReceivers, scriptDefaultImports, samWithReceiverAnnotations);
         }
 
         @Override
@@ -440,6 +442,7 @@ public class KotlinParser implements Parser {
         public KotlinParser.Builder clone() {
             KotlinParser.Builder clone = (KotlinParser.Builder) super.clone();
             clone.typeCache = this.typeCache.clone();
+            clone.styles = new ArrayList<>(this.styles);
             return clone;
         }
     }
@@ -478,12 +481,16 @@ public class KotlinParser implements Parser {
             kotlinSources.add(new KotlinSource(source, file, cRLFLocations));
         }
 
+        // As VfsBasedProjectEnvironment.psiSearchScope(JvmClasspath.ProjectLibraries) builds it, but kept to recognize below
+        GlobalSearchScope librariesScope = ProjectScope.getLibrariesScope(environment.getProject());
+        GlobalSearchScope classpathRootsFirst = new ClasspathRootsFirstScope(librariesScope,
+                classpathRoots(environment, compilerConfiguration));
         VfsBasedProjectEnvironment projectEnvironment = new VfsBasedProjectEnvironment(
                 environment.getProject(),
                 VirtualFileManager.getInstance().getFileSystem(StandardFileSystems.FILE_PROTOCOL),
-                environment::createPackagePartProvider);
+                scope -> environment.createPackagePartProvider(scope == librariesScope ? classpathRootsFirst : scope));
 
-        AbstractProjectFileSearchScope libraryScope = projectEnvironment.getSearchScopeForProjectLibraries();
+        JvmClasspath libraryScope = new JvmClasspath.ProjectLibraries();
 
         Name name = Name.identifier(moduleName);
         DependencyListForCliModule libraryList = JvmFrontendPipelinePhase.INSTANCE.createLibraryListForJvm(
@@ -544,9 +551,47 @@ public class KotlinParser implements Parser {
         configureJdkHome(compilerConfiguration, arguments);
         configureJavaModulesContentRoots(compilerConfiguration, arguments);
         configureAdvancedJvmOptions(compilerConfiguration, arguments);
-        configureKlibPaths(compilerConfiguration, arguments);
         configureContentRootsFromClassPath(compilerConfiguration, arguments);
         configureJdkClasspathRoots(compilerConfiguration);
+    }
+
+    /**
+     * The jar roots of the classpath, as the environment resolved them: its jar file system hands out one
+     * {@link VirtualFile} per jar.
+     */
+    private static Set<VirtualFile> classpathRoots(KotlinCoreEnvironment environment, CompilerConfiguration configuration) {
+        VirtualFileSystem jars = environment.getProjectEnvironment().getJarFileSystem();
+        Set<VirtualFile> roots = new HashSet<>();
+        for (File file : getJvmClasspathRoots(configuration)) {
+            if (file.isFile()) {
+                VirtualFile root = jars.findFileByPath(file + URLUtil.JAR_SEPARATOR);
+                if (root != null) {
+                    roots.add(root);
+                }
+            }
+        }
+        return roots;
+    }
+
+    /**
+     * The libraries scope, answering for a classpath root without asking it. Building a package part provider asks
+     * whether each classpath root is in the libraries scope, which compares it with every library root in turn, so
+     * the classpath is compared with itself on every parse. On a large classpath that is most of the time it takes
+     * to parse a small source set. A classpath root is a library root, so it is looked up in a set instead, and
+     * anything else is left to the libraries scope.
+     */
+    private static class ClasspathRootsFirstScope extends DelegatingGlobalSearchScope {
+        private final Set<VirtualFile> classpathRoots;
+
+        ClasspathRootsFirstScope(GlobalSearchScope librariesScope, Set<VirtualFile> classpathRoots) {
+            super(librariesScope);
+            this.classpathRoots = classpathRoots;
+        }
+
+        @Override
+        public boolean contains(VirtualFile file) {
+            return classpathRoots.contains(file) || super.contains(file);
+        }
     }
 
     private static class KotlinSyntaxException extends RuntimeException {
@@ -558,13 +603,14 @@ public class KotlinParser implements Parser {
     }
 
     private static String buildFilename(Input source, int index) {
-        String pathName = source.getPath().toString();
-        if ("openRewriteFile.kt".equals(pathName)) {
-            return "openRewriteFile" + index + ".kt";
-        } else if ("openRewriteFile.kts".equals(pathName)) {
-            return "openRewriteFile" + index + ".kts";
+        Path path = source.getPath();
+        String fileName = String.valueOf(path.getFileName());
+        if ("openRewriteFile.kt".equals(fileName)) {
+            return path.resolveSibling("openRewriteFile" + index + ".kt").toString();
+        } else if ("openRewriteFile.kts".equals(fileName)) {
+            return path.resolveSibling("openRewriteFile" + index + ".kts").toString();
         } else {
-            return pathName;
+            return path.toString();
         }
     }
 
@@ -583,7 +629,8 @@ public class KotlinParser implements Parser {
         KOTLIN_2_1,
         KOTLIN_2_2,
         KOTLIN_2_3,
-        KOTLIN_2_4
+        KOTLIN_2_4,
+        KOTLIN_2_5
     }
 
     private MessageCollector compilationMessageCollector() {
@@ -598,19 +645,25 @@ public class KotlinParser implements Parser {
         compilerConfiguration.put(CommonConfigurationKeys.MODULE_NAME, moduleName);
         compilerConfiguration.put(MESSAGE_COLLECTOR_KEY, compilationMessageCollector());
 
-        compilerConfiguration.put(LANGUAGE_VERSION_SETTINGS, new LanguageVersionSettingsImpl(getLanguageVersion(languageLevel), getApiVersion(languageLevel)));
+        compilerConfiguration.put(LANGUAGE_VERSION_SETTINGS, new LanguageVersionSettingsImpl(
+                getLanguageVersion(languageLevel),
+                getApiVersion(languageLevel),
+                emptyMap(),
+                experimentalFeatures(languageLevel)));
 
         compilerConfiguration.put(USE_FIR, true);
-        compilerConfiguration.put(DO_NOT_CLEAR_BINDING_CONTEXT, true);
         compilerConfiguration.put(ALLOW_ANY_SCRIPTS_IN_SOURCE_ROOTS, true);
         compilerConfiguration.put(INCREMENTAL_COMPILATION, true);
-        compilerConfiguration.put(LINK_VIA_SIGNATURES, true);
 
+        List<CompilerPluginRegistrar> registrars = new ArrayList<>(2);
         if (!scriptImplicitReceivers.isEmpty() || !scriptDefaultImports.isEmpty()) {
-            compilerConfiguration.put(
-                    CompilerPluginRegistrar.Companion.getCOMPILER_PLUGIN_REGISTRARS(),
-                    singletonList(new ScriptCompilerPlugin(scriptImplicitReceivers, scriptDefaultImports))
-            );
+            registrars.add(new ScriptCompilerPlugin(scriptImplicitReceivers, scriptDefaultImports));
+        }
+        if (!samWithReceiverAnnotations.isEmpty()) {
+            registrars.add(new SamWithReceiverCompilerPlugin(samWithReceiverAnnotations));
+        }
+        if (!registrars.isEmpty()) {
+            compilerConfiguration.put(CompilerPluginRegistrar.Companion.getCOMPILER_PLUGIN_REGISTRARS(), registrars);
         }
 
         addJvmSdkRoots(compilerConfiguration, PathUtil.getJdkClassesRootsFromCurrentJre());
@@ -618,6 +671,19 @@ public class KotlinParser implements Parser {
         addExtensionStorage(compilerConfiguration);
 
         return compilerConfiguration;
+    }
+
+    /// Opt-in features that only add syntax, so enabling them types code that would otherwise not compile and
+    /// cannot change the meaning of code that already does. `EnableNameBasedDestructuringShortForm` stays off
+    /// because it makes `val (a, b) = p` bind by name instead of by position.
+    private static Map<LanguageFeature, LanguageFeature.State> experimentalFeatures(KotlinLanguageLevel languageLevel) {
+        if (languageLevel.compareTo(KotlinLanguageLevel.KOTLIN_2_5) < 0) {
+            return emptyMap();
+        }
+        Map<LanguageFeature, LanguageFeature.State> features = new EnumMap<>(LanguageFeature.class);
+        features.put(LanguageFeature.CompanionExtensions, LanguageFeature.State.ENABLED);
+        features.put(LanguageFeature.FullValueClasses, LanguageFeature.State.ENABLED);
+        return features;
     }
 
     private static void addExtensionStorage(CompilerConfiguration compilerConfiguration) {
@@ -662,6 +728,8 @@ public class KotlinParser implements Parser {
                 return LanguageVersion.KOTLIN_2_3;
             case KOTLIN_2_4:
                 return LanguageVersion.KOTLIN_2_4;
+            case KOTLIN_2_5:
+                return LanguageVersion.KOTLIN_2_5;
             default:
                 throw new IllegalArgumentException("Unknown language level: " + languageLevel);
         }
@@ -699,6 +767,8 @@ public class KotlinParser implements Parser {
                 return ApiVersion.KOTLIN_2_3;
             case KOTLIN_2_4:
                 return ApiVersion.KOTLIN_2_4;
+            case KOTLIN_2_5:
+                return ApiVersion.KOTLIN_2_5;
             default:
                 throw new IllegalArgumentException("Unknown language level: " + languageLevel);
         }

@@ -93,10 +93,17 @@ final class CreateNewStoreController {
     /**
      * The store controller installDeps creates for the install command: before 11.13.0 install.ts passes
      * getFetchFullMetadata's {@code supportedArchitectures.libc && true} over the config's fetchFullMetadata, from
-     * 11.13.0 nothing ({@link PnpmRelease#fetchesFullMetadataForLibcAndNoDowngrade}).
+     * 11.13.0 nothing ({@link PnpmRelease#fetchesFullMetadataForLibcAndNoDowngrade}), and before 9.12.0 nothing
+     * either ({@link PnpmRelease#fetchesFullMetadataForTheRootManifestsLibc}).
      */
     NpmResolver createInstallStoreController(PnpmOptions options) {
-        return createNewStoreController(options, options.getFetchFullMetadata(), options.get("fetchFullMetadata"));
+        Object rootLibc = options.getRootManifestLibc();
+        PnpmRelease release = options.getRelease();
+        return createNewStoreController(options,
+                release.fetchesFullMetadataForConfiguredLibc() ? options.getFetchFullMetadata() :
+                        !release.fetchesFullMetadataForTheRootManifestsLibc() ? null :
+                                Js.truthy(rootLibc) ? Boolean.TRUE : rootLibc,
+                options.get("fetchFullMetadata"));
     }
 
     /**
@@ -130,12 +137,16 @@ final class CreateNewStoreController {
             openFrozenStore();
         }
         boolean timeBased = "time-based".equals(options.get("resolutionMode"));
-        boolean noDowngrade = "no-downgrade".equals(options.get("trustPolicy"));
+        boolean noDowngrade = "no-downgrade".equals(options.get("trustPolicy")) &&
+                              options.getRelease().readsTrustPolicy();
         boolean noTimeField = !options.isTrue("registrySupportsTimeField");
+        Double releaseAge = options.getNumber("minimumReleaseAge");
+        boolean underAReleaseAge = releaseAge != null && releaseAge != 0 && !releaseAge.isNaN() &&
+                                   options.getRelease().fetchesFullMetadataUnderAReleaseAge();
         Map<String, @Nullable Object> supportedArchitectures = options.getSupportedArchitectures();
         Object libc = supportedArchitectures == null ? null : supportedArchitectures.get("libc");
         boolean before = fetchFullMetadata != null && fetchFullMetadata != Js.UNDEFINED ?
-                Js.truthy(fetchFullMetadata) : (timeBased || noDowngrade) && noTimeField;
+                Js.truthy(fetchFullMetadata) : (timeBased || underAReleaseAge || noDowngrade) && noTimeField;
         boolean after = fetchFullMetadataFrom11130 != null && fetchFullMetadataFrom11130 != Js.UNDEFINED ?
                 Js.truthy(fetchFullMetadataFrom11130) :
                 libc != null && libc != Js.UNDEFINED || noDowngrade || timeBased && noTimeField;
@@ -143,9 +154,10 @@ final class CreateNewStoreController {
                 before : after;
         PnpmRelease release = options.getRelease();
         Double minimumReleaseAge = options.getNumber("minimumReleaseAge");
-        return new NpmResolver(registry, options.getRegistries(), namedRegistries(options),
+        return new NpmResolver(registry.withOptions(options), options.getRegistries(), namedRegistries(options),
                 options.get("saveWorkspaceProtocol"),
-                !Boolean.FALSE.equals(options.get("minimumReleaseAgeIgnoreMissingTime")), fullMetadata, now, release,
+                !Boolean.FALSE.equals(options.get("minimumReleaseAgeIgnoreMissingTime")) &&
+                release.readsMinimumReleaseAgeIgnoreMissingTime(), fullMetadata, now, release,
                 minimumReleaseAge != null && minimumReleaseAge != 0 && !minimumReleaseAge.isNaN() &&
                 Boolean.TRUE.equals(options.get("minimumReleaseAgeStrict")));
     }
@@ -153,7 +165,8 @@ final class CreateNewStoreController {
     // the named registries the npm resolver reads, each checked, from 11.1.0
     static Map<String, String> namedRegistries(PnpmOptions options) {
         return options.getRelease().readsNamedRegistries() ?
-                NpmResolver.mergeNamedRegistries(options.getNamedRegistries()) : Collections.emptyMap();
+                NpmResolver.mergeNamedRegistries(options.getNamedRegistries(), options.getRelease()) :
+                Collections.emptyMap();
     }
 
     /**
@@ -163,16 +176,16 @@ final class CreateNewStoreController {
         NpmResolutionVerifier npmVerifier = NpmResolutionVerifier.createNpmResolutionVerifier(
                 NpmResolutionVerifier.Options.builder()
                         .minimumReleaseAge(options.getNumber("minimumReleaseAge"))
-                        .minimumReleaseAgeExclude(options.getStrings("minimumReleaseAgeExclude"))
+                        .minimumReleaseAgeExclude(options.getVersionPolicyPatterns("minimumReleaseAgeExclude"))
                         .ignoreMissingTimeField(
                                 Boolean.TRUE.equals(options.get("minimumReleaseAgeIgnoreMissingTime")))
                         .trustPolicy(options.get("trustPolicy") == null ? null :
                                 Js.string(options.get("trustPolicy")))
-                        .trustPolicyExclude(options.getStrings("trustPolicyExclude"))
+                        .trustPolicyExclude(options.getVersionPolicyPatterns("trustPolicyExclude"))
                         .trustPolicyIgnoreAfter(options.getNumber("trustPolicyIgnoreAfter"))
                         .registries(options.getRegistries())
                         .namedRegistries(options.getNamedRegistries())
-                        .fetch(registry)
+                        .fetch(registry.withOptions(options))
                         .now(now)
                         .release(options.getRelease())
                         .build());

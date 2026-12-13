@@ -31,11 +31,13 @@ import org.openrewrite.javascript.marker.NodeRuntime;
 import org.openrewrite.javascript.table.NodeLockRegenerationFailures;
 
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 import static java.util.Arrays.asList;
 import static java.util.Collections.emptyMap;
@@ -132,18 +134,26 @@ public final class LockFileRegeneration {
         Map<Path, String> packageManagerFiles;
         @Nullable Set<Path> projectPaths;
 
+        /**
+         * Whether the package manager runs in the lock's directory rather than the edited manifest's: a workspace
+         * member that the install at the root installs, though run in the member's directory it installs it alone.
+         */
+        boolean runAtLockRoot;
+
         // editedFiles: the files the edit changes or creates beside the manifest, which the other fields then hold
         @Builder
         private Request(String packageJson, @Nullable String lock, @Nullable NodeResolutionResult marker,
                         @Nullable NodeRuntime runtime, @Nullable Path packageJsonPath,
                         @Singular("manifest") Map<Path, String> manifests,
                         @Singular("packageManagerFile") Map<Path, String> packageManagerFiles,
-                        @Singular("editedFile") Map<Path, String> editedFiles, @Nullable Set<Path> projectPaths) {
+                        @Singular("editedFile") Map<Path, String> editedFiles, @Nullable Set<Path> projectPaths,
+                        boolean runAtLockRoot) {
             this.packageJson = packageJson;
             this.lock = lock;
             this.marker = marker;
             this.runtime = runtime;
             this.packageJsonPath = packageJsonPath;
+            this.runAtLockRoot = runAtLockRoot;
             if (editedFiles.isEmpty()) {
                 this.manifests = manifests;
                 this.packageManagerFiles = packageManagerFiles;
@@ -178,8 +188,8 @@ public final class LockFileRegeneration {
      */
     @Value
     public static class InstallRoot {
-        public static final InstallRoot HERE = new InstallRoot(0, null);
-        public static final InstallRoot STOPS_HERE = new InstallRoot(0, Stop.WALK_FAILS);
+        public static final InstallRoot HERE = new InstallRoot(0, null, false);
+        public static final InstallRoot STOPS_HERE = new InstallRoot(0, Stop.WALK_FAILS, false);
 
         int depth;
 
@@ -188,12 +198,22 @@ public final class LockFileRegeneration {
          */
         @Nullable Stop stop;
 
+        /**
+         * Whether it installs the edited manifest {@code depth} directories above only when run there: run in the
+         * manifest's directory, it installs that alone.
+         */
+        boolean onlyWhenRunThere;
+
         public static InstallRoot at(int depth) {
-            return new InstallRoot(depth, null);
+            return new InstallRoot(depth, null, false);
+        }
+
+        public static InstallRoot whenRunAt(int depth) {
+            return new InstallRoot(depth, null, true);
         }
 
         public static InstallRoot stops(int depth, Stop why) {
-            return new InstallRoot(depth, why);
+            return new InstallRoot(depth, why, false);
         }
 
         public boolean isStopped() {
@@ -335,6 +355,43 @@ public final class LockFileRegeneration {
      */
     public boolean writesBesideLock(String fileName) {
         return port.writesBesideLock(fileName);
+    }
+
+    /**
+     * Regenerate a lock for a recipe, including npm's normalization on subsequent installs. Each candidate must
+     * still pass the port's unchanged-install check. Rejections, missing inputs, cycles and a bounded failure to
+     * converge retain their original diagnostics.
+     */
+    public Result regenerateStable(Request request, ExecutionContext ctx) {
+        return regenerateStable(request, ctx, false);
+    }
+
+    /** Only opted-in coordinated updates may recover a peer conflict caused by a stale npm lock. */
+    public Result regenerateStable(Request request, ExecutionContext ctx, boolean reconcileNpmPeerDependencies) {
+        return pm == PackageManager.Npm ? stabilize(request,
+                r -> NativeLockEngine.regenerate(port, r, ctx, reconcileNpmPeerDependencies)) : regenerate(request, ctx);
+    }
+
+    static Result stabilize(Request request, Function<Request, Result> regenerate) {
+        Set<String> seen = new HashSet<>();
+        if (request.lock != null) {
+            seen.add(request.lock);
+        }
+        Result result = regenerate.apply(request);
+        for (int attempt = 0; attempt < 3; attempt++) {
+            Failure failure = result.failure;
+            if (failure == null || failure.kind != Kind.SECOND_INSTALL ||
+                failure.reason != Reason.RESOLUTION_REQUIRED || failure.written == null ||
+                !seen.add(failure.written)) {
+                return result;
+            }
+            request = Request.builder().packageJson(request.packageJson).lock(failure.written)
+                    .marker(request.marker).runtime(request.runtime).packageJsonPath(request.packageJsonPath)
+                    .manifests(request.manifests).packageManagerFiles(request.packageManagerFiles)
+                    .projectPaths(request.projectPaths).runAtLockRoot(request.runAtLockRoot).build();
+            result = regenerate.apply(request);
+        }
+        return result;
     }
 
     /**

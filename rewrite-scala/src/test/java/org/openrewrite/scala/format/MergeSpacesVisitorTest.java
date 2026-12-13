@@ -20,6 +20,7 @@ import org.openrewrite.Tree;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.scala.ScalaIsoVisitor;
 import org.openrewrite.scala.ScalaParser;
+import org.openrewrite.scala.ScalaPrinter;
 import org.openrewrite.scala.tree.S;
 
 import java.util.concurrent.atomic.AtomicReference;
@@ -49,7 +50,7 @@ class MergeSpacesVisitorTest {
 
         S.ExpressionStatement merged = (S.ExpressionStatement) new MergeSpacesVisitor(emptyList()).visit(original, formatted);
 
-        assertThat(merged.printTrimmed()).isEqualTo("(true && false)");
+        assertThat(merged.printTrimmed(new ScalaPrinter<>())).isEqualTo("(true && false)");
     }
 
     private static J.Parentheses<?> parentheses(String expression) {
@@ -65,16 +66,13 @@ class MergeSpacesVisitorTest {
           .findFirst()
           .orElseThrow();
 
-        AtomicReference<J.Parentheses<?>> parentheses = new AtomicReference<>();
-        new ScalaIsoVisitor<AtomicReference<J.Parentheses<?>>>() {
+        return new ScalaIsoVisitor<AtomicReference<J.Parentheses<?>>>() {
             @Override
             public <T extends J> J.Parentheses<T> visitParentheses(J.Parentheses<T> parens,
                                                                     AtomicReference<J.Parentheses<?>> found) {
                 found.set(parens);
                 return super.visitParentheses(parens, found);
             }
-        }.visit(cu, parentheses);
-
-        return parentheses.get();
+        }.reduce(cu, new AtomicReference<>()).get();
     }
 }

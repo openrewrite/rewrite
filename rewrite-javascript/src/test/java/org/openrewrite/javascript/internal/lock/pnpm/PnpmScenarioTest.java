@@ -62,6 +62,8 @@ class PnpmScenarioTest extends LockScenarioTest {
 
     private static final Pattern NODE_VERSION = Pattern.compile("node (v\\S+?),");
     private static final Pattern PLATFORM = Pattern.compile("platform os=(\\S*) cpu=(\\S*) libc=(\\S*)");
+    private static final Pattern HOST_KEYED_PACKAGE =
+            Pattern.compile("(?m)^  '?[a-z0-9][a-z0-9.-]*(?:\\+\\d+)?/\\S+@\\S+:$");
     private static final Pattern RECORDED_WITH = Pattern.compile("^pnpm (\\d+\\.\\d+\\.\\d+),");
     private static final Pattern RECORDED_ERROR = Pattern.compile("(?m)^\\[(?:ERROR|ERR_PNPM_[A-Z0-9_]+)] (.+)$");
 
@@ -144,7 +146,29 @@ class PnpmScenarioTest extends LockScenarioTest {
      */
     static @Nullable String expected(PnpmScenarios.Scenario scenario) {
         String release = recordedRelease(scenario);
-        return PnpmReleases.isProven(release) ? scenario.expect() : "cannot-know the lock pnpm " + release + " writes";
+        if (!PnpmReleases.isProven(release)) {
+            return "cannot-know the lock pnpm " + release + " writes";
+        }
+        return profileExpectation(scenario, scenario.file("before"), release, scenario.expect());
+    }
+
+    // A native outcome outside the bounded 10.x profile is still retained, but held to an explicit refusal.
+    // This verifies the guard is enforced rather than accepting a lock written by a different upstream path.
+    private static @Nullable String profileExpectation(PnpmScenarios.Scenario scenario, String lock, String release,
+                                                        @Nullable String recorded) {
+        String unsupported = Pnpm10Profile.unsupported(inputs(scenario, lock), PnpmRelease.of(release));
+        return unsupported == null ? recorded : "cannot-know " + unsupported;
+    }
+
+    // before 8.11.0 a package whose tarball is on another host than its registry is keyed by that host
+    // (PnpmRelease#keysAPackageByItsRegistry), which the engine refuses to write
+    private static @Nullable String keyedByATarballHost(Edit edit, @Nullable String expectation) {
+        if (edit.getAfter() == null || PnpmRelease.of(edit.getRelease()).keysAPackageByItsRegistry() ||
+            expectation != null && (expectation.startsWith("cannot-know") || expectation.startsWith("malformed")) ||
+            !HOST_KEYED_PACKAGE.matcher(edit.getAfter()).find()) {
+            return expectation;
+        }
+        return "cannot-know the package id pnpm gives a package whose tarball is on another host";
     }
 
     // the scenario's own edit as another release, or another outcome: the edit over the lock that release wrote first,
@@ -305,7 +329,8 @@ class PnpmScenarioTest extends LockScenarioTest {
     @MethodSource("releaseEdits")
     void regeneratesWhatEachReleaseWrote(String name, Edit edit) {
         PnpmScenarios.Scenario scenario = edit.getScenario();
-        Expect expect = Expect.of(edit.getExpect());
+        Expect expect = Expect.of(keyedByATarballHost(edit, profileExpectation(scenario, edit.getStart(),
+                edit.getRelease(), edit.getExpect())));
         skipUnlessReplayed(name, scenario, expect);
         ScenarioRegistry http = new ScenarioRegistry(recording(scenario), "after");
         Result result;

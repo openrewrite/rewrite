@@ -18,7 +18,9 @@
 import {Cursor, JavaScript, Recipe, RecipeMarketplace, rootCursor} from "../../src";
 import {RewriteRpc} from "../../src/rpc/rewrite-rpc";
 import {PlainText, text} from "../../src/text";
-import {json, Json} from "../../src/json";
+import {emptySpace, json, Json, rightPadded, space} from "../../src/json";
+import {emptyMarkers, randomId} from "../../src";
+import {xml, Xml} from "../../src/xml";
 import {RecipeSpec} from "../../src/test";
 import {PassThrough} from "node:stream";
 import * as rpc from "vscode-jsonrpc/node";
@@ -142,6 +144,18 @@ describe("Rewrite RPC", () => {
         expect(sourceFile.kind).toEqual(JS.Kind.CompilationUnit);
         expect(sourceFile.sourcePath).toEqual("hello.js");
         return sourceFile;
+    });
+
+    test("parse XML", async () => {
+        // when
+        const sourceFile = (await client.parse([{
+            text: "<root a='b'/>",
+            sourcePath: "webapp/view/App.view.xml"
+        }], Xml.Kind.Document))[0];
+
+        // then
+        expect(sourceFile.kind).toEqual(Xml.Kind.Document);
+        expect(await client.print(sourceFile)).toEqual("<root a='b'/>");
     });
 
     test("parse an input that names a file without giving its text", async () => {
@@ -291,6 +305,74 @@ describe("Rewrite RPC", () => {
             }
         );
     });
+
+    test("print JSON Lines sent over RPC", async () => {
+        const record = (prefix: string, source: string): Json.Literal => ({
+            kind: Json.Kind.Literal, id: randomId(), prefix: space(prefix), markers: emptyMarkers, source, value: source
+        });
+        const doc: Json.Document = {
+            kind: Json.Kind.Document, id: randomId(), prefix: emptySpace, markers: emptyMarkers,
+            sourcePath: "events.jsonl", eof: space("\n"),
+            value: {
+                kind: Json.Kind.Lines, id: randomId(), prefix: emptySpace, markers: emptyMarkers,
+                records: [
+                    rightPadded(record("", '"a"'), space("\r\n")),
+                    rightPadded(record("\n", '"b"'), emptySpace)
+                ]
+            }
+        };
+        expect(await client.print(doc)).toEqual('"a"\r\n\n"b"\n');
+    });
+
+    test("languages include XML", async () => {
+        expect(await client.languages()).toContainEqual(Xml.Kind.Document);
+    });
+
+    test("run an XML recipe", async () => {
+        spec.recipe = await client.prepareRecipe("org.openrewrite.example.xml.change-attribute",
+            {key: "controllerName", value: "my.app.controller.Home"});
+        await spec.rewriteRun(
+            {
+                //language=xml
+                ...xml(
+                    `
+                      <?xml version="1.0" encoding="UTF-8"?>
+                      <!DOCTYPE View [<!ENTITY app "my.app">]>
+                      <mvc:View controllerName="my.app.controller.Main" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m">
+                          <!-- page -->
+                          <Page title='&app;'><content><![CDATA[x]]>text<?pi data?></content></Page>
+                      </mvc:View>
+                    `,
+                    `
+                      <?xml version="1.0" encoding="UTF-8"?>
+                      <!DOCTYPE View [<!ENTITY app "my.app">]>
+                      <mvc:View controllerName="my.app.controller.Home" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m">
+                          <!-- page -->
+                          <Page title='&app;'><content><![CDATA[x]]>text<?pi data?></content></Page>
+                      </mvc:View>
+                    `
+                ),
+                path: "webapp/view/Main.view.xml"
+            }
+        );
+    });
+
+    test("print XML", () => spec.rewriteRun(
+        {
+            //language=xml
+            ...xml(
+                `
+                  <root a = 'b'>
+                      <child/>  text &amp; <b></b>
+                  </root>
+                `
+            ),
+            beforeRecipe: async (document: Xml.Document) => {
+                expect(await client.print(document)).toEqual("<root a = 'b'>\n    <child/>  text &amp; <b></b>\n</root>\n");
+                return document;
+            }
+        }
+    ));
 
     test("runScanningRecipeThatGenerates", async () => {
         spec.recipe = await client.prepareRecipe("org.openrewrite.example.text.create-text", {

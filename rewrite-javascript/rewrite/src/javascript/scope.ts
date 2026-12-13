@@ -88,6 +88,12 @@ export interface Scope {
      */
     declares(name: string, meaning?: Meaning): boolean;
 
+    /** A value name is global only where lexical bindings, `with` and direct `eval` cannot shadow it. */
+    refersToGlobal(name: string): boolean;
+
+    /** Whether a `with` body encloses the position or its function or an enclosing one uses direct `eval`. */
+    isDynamic(): boolean;
+
     /**
      * The node owning the innermost scope that binds `name`, or undefined. A caller holding a
      * declaration compares this to the node it came from, since anything nearer shadows it.
@@ -101,22 +107,181 @@ export interface Scope {
  * counts it rather than miss it, so a name reported here may not truly reach the cursor.
  */
 export function scopeOf(cursor: Cursor): Scope {
-    return scopeAt(enclosingScopeCursor(cursor) ?? cursor);
+    return scopeAt(enclosingScopeCursor(cursor) ?? cursor, cursor);
 }
 
-function scopeAt(cursor: Cursor): Scope {
+function scopeAt(cursor: Cursor, position: Cursor = cursor): Scope {
     return {
         names: () => new Set(bindingsAt(cursor).keys()),
         walk: visit => {
             for (let c: Cursor | undefined = cursor; c; c = enclosingScopeCursor(c.parent)) {
-                if (!visit(scopeAt(c))) {
+                if (!visit(scopeAt(c, c === cursor ? position : c))) {
                     return;
                 }
             }
         },
         declares: (name, meaning) => declaringScopeOf(cursor, name, meaning) !== undefined,
+        refersToGlobal: name => declaringScopeOf(cursor, name, 'value') === undefined && !dynamicAt(position),
+        isDynamic: () => dynamicAt(position),
         declaringScope: (name, meaning) => declaringScopeOf(cursor, name, meaning)
     };
+}
+
+const functionKinds = new Set<string>([
+    J.Kind.MethodDeclaration, JS.Kind.ComputedPropertyMethodDeclaration, J.Kind.Lambda, JS.Kind.ArrowFunction
+]);
+interface EvalSites {
+    paths: readonly Tree[][];
+    ambient: ReadonlySet<J.Identifier>;
+}
+
+const evalSites = new WeakMap<Tree, EvalSites>();
+
+function executionScopes(path: readonly Tree[]): Tree[] {
+    return path.filter((node, i) => {
+        if (i === 0) {
+            return true;
+        }
+        if (node.kind === J.Kind.Lambda && path[i - 1].kind === JS.Kind.ArrowFunction) {
+            return false;
+        }
+        if (node.kind === J.Kind.Block && (node as J.Block).static.element) {
+            return true;
+        }
+        if (node.kind === J.Kind.NamedVariable) {
+            return path[i - 1]?.kind === J.Kind.VariableDeclarations && path[i - 2]?.kind === J.Kind.Block &&
+                path[i - 3]?.kind === J.Kind.ClassDeclaration && path[i + 1] !== undefined &&
+                slotOf(node, path[i + 1]) === 'initializer';
+        }
+        if (!functionKinds.has(node.kind) && node.kind !== JS.Kind.NamespaceDeclaration) {
+            return false;
+        }
+        return i === path.length - 1 || ['body', 'parameters', 'lambda'].includes(slotOf(node, path[i + 1])!);
+    });
+}
+
+function directEvalName(node: Tree): J.Identifier | undefined {
+    let callee: Tree | undefined;
+    if (node.kind === J.Kind.MethodInvocation) {
+        const method = node as J.MethodInvocation;
+        callee = method.select ? undefined : method.name;
+    } else if (node.kind === JS.Kind.FunctionCall) {
+        callee = (node as JS.FunctionCall).function?.element;
+    }
+    while (callee) {
+        if (callee.markers.markers.some(marker => marker.kind === JS.Markers.Optional)) {
+            return undefined;
+        }
+        switch (callee.kind) {
+            case J.Kind.Parentheses:
+                callee = (callee as J.Parentheses<J>).tree.element;
+                break;
+            case JS.Kind.As:
+                callee = (callee as JS.As).left.element;
+                break;
+            case J.Kind.TypeCast:
+                callee = (callee as J.TypeCast).expression;
+                break;
+            case JS.Kind.SatisfiesExpression:
+                callee = (callee as JS.SatisfiesExpression).expression;
+                break;
+            default:
+                return callee.kind === J.Kind.Identifier && (callee as J.Identifier).simpleName === 'eval'
+                    ? callee as J.Identifier : undefined;
+        }
+    }
+    return undefined;
+}
+
+function isAmbient(node: Tree): boolean {
+    if (node.kind === J.Kind.MethodDeclaration && !(node as J.MethodDeclaration).body) {
+        return true;
+    }
+    const modifiers = (node as { modifiers?: unknown }).modifiers;
+    return Array.isArray(modifiers) && modifiers.some(modifier => (modifier as J.Modifier)?.keyword === 'declare');
+}
+
+function evalSitesIn(root: Tree): EvalSites {
+    let sites = evalSites.get(root);
+    if (!sites) {
+        const paths: Tree[][] = [];
+        const ambient = new Set<J.Identifier>();
+        const path: Tree[] = [];
+        const collect = (node: Tree, inAmbient: boolean): void => {
+            path.push(node);
+            const ambientHere = inAmbient || isAmbient(node);
+            if (directEvalName(node)) {
+                paths.push([...path]);
+            }
+            if (ambientHere && node.kind === J.Kind.Identifier && (node as J.Identifier).simpleName === 'eval') {
+                ambient.add(node as J.Identifier);
+            }
+            for (const [key, value] of Object.entries(node)) {
+                if (key !== 'markers') {
+                    treesIn(value).forEach(child => collect(child, ambientHere));
+                }
+            }
+            path.pop();
+        };
+        collect(root, false);
+        evalSites.set(root, sites = {paths, ambient});
+    }
+    return sites;
+}
+
+function shadowsEval(bindings: Bindings, ambient: ReadonlySet<J.Identifier>): boolean {
+    return bindings.get('eval')?.declarations
+        .some(declaration => declaration.meanings.includes('value') && !ambient.has(declaration.identifier)) ?? false;
+}
+
+function evalCanBeDirect(path: readonly Tree[], regions: readonly Tree[], ambient: ReadonlySet<J.Identifier>): boolean {
+    for (let i = path.length - 1; i >= 0; i--) {
+        const node = path[i];
+        const key = path[i + 1] ? slotOf(node, path[i + 1]) : undefined;
+        if (node.kind === JS.Kind.WithStatement && key === 'body') {
+            return true;
+        }
+        if (functionKinds.has(node.kind)) {
+            if (!regions.includes(node)) {
+                continue;
+            }
+            if (key === 'parameters' || node.kind === JS.Kind.ArrowFunction &&
+                path[i + 2] && slotOf(path[i + 1], path[i + 2]) === 'parameters') {
+                const parameters = node.kind === J.Kind.Lambda
+                    ? (node as J.Lambda).parameters.parameters
+                    : node.kind === JS.Kind.ArrowFunction
+                        ? (node as JS.ArrowFunction).lambda.parameters.parameters
+                        : (node as J.MethodDeclaration | JS.ComputedPropertyMethodDeclaration).parameters.elements;
+                const self = node.kind === J.Kind.MethodDeclaration && path[i - 1]?.kind === JS.Kind.StatementExpression
+                    ? declarationNames(node) : [];
+                if (shadowsEval(toBindings([...declaredNames(parameters), ...self]), ambient)) {
+                    return false;
+                }
+                continue;
+            }
+        }
+        if (shadowsEval(frameBindings(node, path[i - 1]), ambient)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function dynamicAt(cursor: Cursor): boolean {
+    const path = treePath(cursor);
+    if (path.some((node, i) => node.kind === JS.Kind.WithStatement && path[i + 1] &&
+        slotOf(node, path[i + 1]) === 'body')) {
+        return true;
+    }
+    if (path.length === 0) {
+        return false;
+    }
+    const scopes = new Set(executionScopes(path).map(node => node.id));
+    const {paths, ambient} = evalSitesIn(path[0]);
+    return paths.some(trail => {
+        const regions = executionScopes(trail);
+        return scopes.has(regions[regions.length - 1].id) && evalCanBeDirect(trail, regions, ambient);
+    });
 }
 
 function enclosingScopeCursor(from: Cursor | undefined): Cursor | undefined {
@@ -231,6 +396,29 @@ export function namesReferencedWithin(node: unknown, cacheKey: object = node as 
     }));
     referenced.set(cacheKey, names);
     return names;
+}
+
+/**
+ * As {@link namesReferencedWithin}, less the names read only as values. An export clause reads
+ * with any meaning, so its names are kept.
+ */
+export function namesReferencedAsTypesWithin(node: unknown): ReadonlySet<string> {
+    const names = new Set<string>();
+    treesIn(node).forEach(tree => readReferences(tree, undefined, undefined, 'value', (identifier, reading, scopes) => {
+        if (reading !== undefined && reading !== 'value' && reading !== 'write' &&
+            !bindingFrame(scopes, identifier.simpleName, reading)) {
+            names.add(identifier.simpleName);
+        }
+    }));
+    return names;
+}
+
+/** The values a file's own top-level declarations bind, leaving out what its imports bind. */
+export function valuesDeclaredAtTopLevel(cu: JS.CompilationUnit): ReadonlySet<string> {
+    const statements = cu.statements.filter(s => s.element?.kind !== JS.Kind.Import);
+    return new Set([...declaredNames(statements), ...hoistedNames(statements)]
+        .filter(declaration => declaration.meanings.includes('value'))
+        .map(declaration => declaration.identifier.simpleName));
 }
 
 /** The scopes enclosing a node, innermost first, each paired with what {@link frameBindings} reads. */
@@ -388,8 +576,11 @@ function writes(node: Tree, key: string): boolean {
     switch (node.kind) {
         case J.Kind.Assignment:
         case J.Kind.AssignmentOperation:
-        case JS.Kind.AssignmentOperation:
             return key === 'variable';
+        case JS.Kind.AssignmentOperation:
+            // `a ** b` as parsed before it was a JS.Binary assigns nothing
+            return key === 'variable' &&
+                (node as JS.AssignmentOperation).operator.element !== JS.AssignmentOperation.Type.Power;
         case J.Kind.Unary:
             return key === 'expression' && incrementing.has((node as J.Unary).operator.element);
         case J.Kind.ForEachLoopControl:
@@ -760,8 +951,8 @@ function enumMemberNames(body: J.Block): Bound[] {
     });
 }
 
-/** The identifier a dotted name `A.B.C` declares, which is `A`: the rest are members of it. */
-function rootName(name: J | undefined): J | undefined {
+/** The root of a dotted name: `A` in `A.B.C`. */
+export function rootName(name: J | undefined): J | undefined {
     return name?.kind === J.Kind.FieldAccess ? rootName((name as J.FieldAccess).target) : name;
 }
 
@@ -1076,6 +1267,15 @@ export function resolve(cursor: Cursor, identifier: J.Identifier): J | undefined
 }
 
 /**
+ * Whether the identifier reads a name nothing in the file binds where it stands, a global or nothing
+ * at all. An identifier that names rather than reads is not free. The cursor is as {@link resolve} takes it.
+ */
+export function isFree(cursor: Cursor, identifier: J.Identifier): boolean {
+    const [scopes, reading] = position(pathTo(cursor, identifier), identifier);
+    return reading !== undefined && bindingFrame(scopes, identifier.simpleName, reading) === undefined;
+}
+
+/**
  * Whether the identifier is assigned to where it stands. An assignment's target, plain or compound,
  * is, and so are the operand of `++` or `--`, the head of a for-in or for-of declaring nothing, and
  * a name in such a target's destructuring pattern. A write resolves as a value read, since
@@ -1083,6 +1283,19 @@ export function resolve(cursor: Cursor, identifier: J.Identifier): J | undefined
  */
 export function isWrite(cursor: Cursor, identifier: J.Identifier): boolean {
     return position(pathTo(cursor, identifier), identifier)[1] === 'write';
+}
+
+/**
+ * Whether the node at the cursor is assigned to, in the positions {@link isWrite} names, for any node
+ * rather than only an identifier: `x.y` in `x.y = 1`, or a whole destructuring target and each part
+ * of it, as `[a = 1]` and `a = 1` are in `[a = 1] = list` and `for ([a = 1] of lists)`. A `J.Assignment`
+ * that is one is a destructuring default, ESTree's `AssignmentPattern`. A declaration's pattern, as in
+ * `const [a = 1] = list`, names rather than assigns, and so does not count.
+ */
+export function isAssignmentTarget(cursor: Cursor): boolean {
+    const path = treePath(cursor);
+    const node = path.pop();
+    return node !== undefined && node === cursor.value && path.length > 0 && position(path, node)[1] === 'write';
 }
 
 /** One identifier referring to a binding, from {@link referencesOf}. */

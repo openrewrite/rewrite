@@ -27,6 +27,7 @@ import org.openrewrite.groovy.tree.GRightPadded;
 import org.openrewrite.groovy.tree.GSpace;
 import org.openrewrite.java.JavaPrinter;
 import org.openrewrite.java.marker.CompactConstructor;
+import org.openrewrite.java.marker.OmitBraces;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Marker;
 import org.openrewrite.marker.Markers;
@@ -162,7 +163,7 @@ public class GroovyPrinter<P> extends GroovyVisitor<PrintOutputCapture<P>> {
                 keyword = "==~";
                 break;
             case Access:
-                keyword = "[";
+                keyword = binary.getMarkers().findFirst(NullSafe.class).isPresent() ? "?[" : "[";
                 break;
             case In:
                 keyword = "in";
@@ -395,7 +396,8 @@ public class GroovyPrinter<P> extends GroovyVisitor<PrintOutputCapture<P>> {
             LambdaStyle ls = lambda.getMarkers().findFirst(LambdaStyle.class)
                     .orElse(new LambdaStyle(null, false, !lambda.getParameters().getParameters().isEmpty()));
             boolean parenthesized = lambda.getParameters().isParenthesized();
-            if (!ls.isJavaStyle()) {
+            boolean omitBraces = lambda.getMarkers().findFirst(OmitBraces.class).isPresent();
+            if (!ls.isJavaStyle() && !omitBraces) {
                 p.append('{');
             }
             visitMarkers(lambda.getParameters().getMarkers(), p);
@@ -418,7 +420,7 @@ public class GroovyPrinter<P> extends GroovyVisitor<PrintOutputCapture<P>> {
             } else {
                 visit(lambda.getBody(), p);
             }
-            if (!ls.isJavaStyle()) {
+            if (!ls.isJavaStyle() && !omitBraces) {
                 p.append('}');
             }
             afterSyntax(lambda, p);
@@ -451,9 +453,21 @@ public class GroovyPrinter<P> extends GroovyVisitor<PrintOutputCapture<P>> {
                 prefix = "?.";
             } else if (nameMarkers.findFirst(StarDot.class).isPresent()) {
                 prefix = "*.";
+            } else if (nameMarkers.findFirst(ImplicitDot.class).isPresent()) {
+                prefix = ""; // a command chain's property, `call(x) name`: no dot in the source
             }
 
-            visitLeftPadded(prefix, fieldAccess.getPadding().getName(), JLeftPadded.Location.FIELD_ACCESS_NAME, p);
+            Optional<DirectFieldAccess> directFieldAccess = nameMarkers.findFirst(DirectFieldAccess.class);
+            if (directFieldAccess.isPresent()) {
+                JLeftPadded<J.Identifier> name = fieldAccess.getPadding().getName();
+                visitSpace(name.getBefore(), Space.Location.FIELD_ACCESS_NAME, p);
+                p.append(prefix);
+                visitSpace(directFieldAccess.get().getBeforeAt(), Space.Location.LANGUAGE_EXTENSION, p);
+                p.append('@');
+                visit(name.getElement(), p);
+            } else {
+                visitLeftPadded(prefix, fieldAccess.getPadding().getName(), JLeftPadded.Location.FIELD_ACCESS_NAME, p);
+            }
             afterSyntax(fieldAccess, p);
             return fieldAccess;
         }
@@ -568,8 +582,7 @@ public class GroovyPrinter<P> extends GroovyVisitor<PrintOutputCapture<P>> {
         public J visitReturn(J.Return return_, PrintOutputCapture<P> p) {
             if (return_.getMarkers().findFirst(ImplicitReturn.class).isPresent() ||
                 return_.getMarkers().findFirst(org.openrewrite.java.marker.ImplicitReturn.class).isPresent()) {
-                visitSpace(return_.getPrefix(), Space.Location.RETURN_PREFIX, p);
-                visitMarkers(return_.getMarkers(), p);
+                beforeSyntax(return_, Space.Location.RETURN_PREFIX, p);
                 visit(return_.getExpression(), p);
                 afterSyntax(return_, p);
                 return return_;

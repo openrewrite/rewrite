@@ -48,6 +48,20 @@ public class GradlePlugin implements Trait<J> {
 
     boolean applied;
 
+    /**
+     * A plugin Gradle itself ships, which can be named in a `plugins` block with no version and needs nothing on the
+     * `buildscript` classpath. That distinction decides whether an `apply plugin:` statement can be rewritten into a
+     * `plugins` block without also resolving a version for it.
+     */
+    public static boolean isCorePlugin(String pluginId) {
+        for (String pluginName : Matcher.CORE_PLUGIN_NAMES) {
+            if (pluginName.equals(pluginId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static class Matcher extends GradleTraitMatcher<GradlePlugin> {
         private static final MethodMatcher ALIAS_DSL_MATCHER = new MethodMatcher("* alias(..)", false);
         private static final MethodMatcher APPLY_DSL_MATCHER = new MethodMatcher("* apply(..)", false);
@@ -145,16 +159,25 @@ public class GradlePlugin implements Trait<J> {
                         if (!(applyArg instanceof J.Literal) || !(m.getSelect() instanceof J.MethodInvocation)) {
                             return null;
                         }
+                        boolean applied = Boolean.TRUE.equals(((J.Literal) applyArg).getValue());
 
-                        J.MethodInvocation versionSelect = (J.MethodInvocation) m.getSelect();
-                        Expression versionArg = versionSelect.getArguments().get(0).unwrap();
-                        if (!PLUGIN_VERSION_DSL_MATCHER.matches(versionSelect, true) ||
-                                !(versionArg instanceof J.Literal) ||
-                                !(versionSelect.getSelect() instanceof J.MethodInvocation)) {
-                            return null;
+                        J.MethodInvocation idSelect = (J.MethodInvocation) m.getSelect();
+                        if (ALIAS_DSL_MATCHER.matches(idSelect, true)) {
+                            return idSelect.getArguments().get(0) instanceof J.FieldAccess ?
+                                    maybeGradlePlugin(cursor, null, null, null, applied) :
+                                    null;
                         }
 
-                        J.MethodInvocation idSelect = (J.MethodInvocation) versionSelect.getSelect();
+                        String version = null;
+                        if (PLUGIN_VERSION_DSL_MATCHER.matches(idSelect, true)) {
+                            Expression versionArg = idSelect.getArguments().get(0).unwrap();
+                            if (!(versionArg instanceof J.Literal) || !(idSelect.getSelect() instanceof J.MethodInvocation)) {
+                                return null;
+                            }
+                            version = (String) ((J.Literal) versionArg).getValue();
+                            idSelect = (J.MethodInvocation) idSelect.getSelect();
+                        }
+
                         Expression idArg = idSelect.getArguments().get(0).unwrap();
                         if (!(PLUGIN_ID_DSL_MATCHER.matches(idSelect, true) || KOTLIN_PLUGIN_DSL_MATCHER.matches(idSelect, true)) ||
                                 !(idArg instanceof J.Literal)) {
@@ -162,11 +185,7 @@ public class GradlePlugin implements Trait<J> {
                         }
 
                         J.Literal idLiteral = (J.Literal) idArg;
-                        J.Literal versionLiteral = (J.Literal) versionArg;
-                        J.Literal applyLiteral = (J.Literal) applyArg;
                         String pluginId = "kotlin".equals(idSelect.getSimpleName()) ? "org.jetbrains.kotlin." + idLiteral.getValue() : (String) idLiteral.getValue();
-                        String version = (String) versionLiteral.getValue();
-                        boolean applied = Boolean.TRUE.equals(applyLiteral.getValue());
                         return maybeGradlePlugin(cursor, pluginId, null, version, applied);
                     } else if (PLUGIN_VERSION_DSL_MATCHER.matches(m, true)) {
                         String version = null;
@@ -274,12 +293,7 @@ public class GradlePlugin implements Trait<J> {
         }
 
         private boolean isCorePlugin(String pluginId) {
-            for (String pluginName : CORE_PLUGIN_NAMES) {
-                if (pluginName.equals(pluginId)) {
-                    return true;
-                }
-            }
-            return false;
+            return GradlePlugin.isCorePlugin(pluginId);
         }
 
         private @Nullable GradlePlugin maybeGradlePlugin(Cursor cursor, @Nullable String pluginId, @Nullable String pluginClass, @Nullable String version, boolean applied) {

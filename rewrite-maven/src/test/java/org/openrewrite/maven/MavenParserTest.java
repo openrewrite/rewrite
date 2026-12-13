@@ -46,6 +46,7 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.stream.Stream;
 
+import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.groupingBy;
 import static org.assertj.core.api.Assertions.*;
 import static org.openrewrite.java.Assertions.mavenProject;
@@ -53,6 +54,20 @@ import static org.openrewrite.maven.Assertions.pomXml;
 import static org.openrewrite.test.SourceSpecs.dir;
 
 class MavenParserTest implements RewriteTest {
+
+    // Callers outside rewrite construct the parser directly, as moderneinc/rewrite-spring does
+    @Test
+    void constructorWithoutMavenVersion() {
+        MavenParser parser = new MavenParser(List.of("default"), Map.of(), false);
+        assertThat(parser.parse(new InMemoryExecutionContext(), """
+          <project>
+            <groupId>com.mycompany.app</groupId>
+            <artifactId>my-app</artifactId>
+            <version>1</version>
+          </project>
+          """).findFirst()).hasValueSatisfying(sf ->
+          assertThat(sf.getMarkers().findFirst(MavenResolutionResult.class)).isPresent());
+    }
 
     @Test
     void rangeVersion() {
@@ -150,6 +165,187 @@ class MavenParserTest implements RewriteTest {
         );
     }
 
+    // spring-boot-starter-test's slf4j-api wins nearest, under a test parent, and spring-boot-starter's compile path
+    // loses as a duplicate. mvn dependency:list on Maven 3.9.16 and 3.10.2 keeps it on the compile classpath
+    @Test
+    void conflictWinnerTakesTheWidestScopeInItsGroup() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                <parent>
+                  <groupId>org.springframework.boot</groupId>
+                  <artifactId>spring-boot-starter-parent</artifactId>
+                  <version>2.3.6.RELEASE</version>
+                </parent>
+                <groupId>com.example</groupId>
+                <artifactId>demo</artifactId>
+                <version>0.0.1-SNAPSHOT</version>
+                <dependencies>
+                  <dependency>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter</artifactId>
+                  </dependency>
+                  <dependency>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-test</artifactId>
+                    <scope>test</scope>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            spec -> spec.afterRecipe(p ->
+              assertThat(p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+                .getDependencies().get(Scope.Compile))
+                .extracting(d -> d.getGroupId() + ":" + d.getArtifactId() + ":" + d.getVersion())
+                .contains("org.slf4j:slf4j-api:1.7.30"))
+          )
+        );
+    }
+
+    @Test
+    void parentWithoutPomPackagingIsRejected() {
+        assertThatThrownBy(() -> rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-parent</artifactId>
+                  <version>1</version>
+              </project>
+              """
+          ),
+          mavenProject("child",
+            pomXml(
+              """
+                <project>
+                    <parent>
+                        <groupId>com.mycompany.app</groupId>
+                        <artifactId>my-parent</artifactId>
+                        <version>1</version>
+                    </parent>
+                    <artifactId>child</artifactId>
+                </project>
+                """
+            )
+          )
+        )).hasMessageContaining("Invalid packaging for parent POM");
+    }
+
+    @Test
+    void aggregatorWithoutPomPackagingIsRejected() {
+        assertThatThrownBy(() -> rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-aggregator</artifactId>
+                  <version>1</version>
+                  <modules>
+                      <module>child</module>
+                  </modules>
+              </project>
+              """
+          )
+        )).hasMessageContaining("Aggregator projects require 'pom' as packaging");
+    }
+
+    @Test
+    void inheritedManagedDependencyKeepsTheLocalParentsDeclaration() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-parent</artifactId>
+                  <version>1</version>
+                  <packaging>pom</packaging>
+                  <modules>
+                      <module>child</module>
+                  </modules>
+                  <properties>
+                      <slf4j.version>1.7.36</slf4j.version>
+                  </properties>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>org.slf4j</groupId>
+                              <artifactId>slf4j-api</artifactId>
+                              <version>${slf4j.version}</version>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+              </project>
+              """
+          ),
+          mavenProject("child",
+            pomXml(
+              """
+                <project>
+                    <parent>
+                        <groupId>com.mycompany.app</groupId>
+                        <artifactId>my-parent</artifactId>
+                        <version>1</version>
+                    </parent>
+                    <artifactId>child</artifactId>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.slf4j</groupId>
+                            <artifactId>slf4j-api</artifactId>
+                        </dependency>
+                    </dependencies>
+                </project>
+                """,
+              spec -> spec.afterRecipe(p -> {
+                  MavenResolutionResult mrr = p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+                  ResolvedManagedDependency managed = mrr.getPom().getManagedDependency("org.slf4j", "slf4j-api", null, null);
+                  assertThat(managed).isNotNull();
+                  assertThat(managed.getVersion()).isEqualTo("1.7.36");
+                  assertThat(managed.getRequested())
+                    .isSameAs(requireNonNull(mrr.getParent()).getPom().getRequested().getDependencyManagement().getFirst());
+              })
+            )
+          )
+        );
+    }
+
+    // Moxy also declares persistence.core as a test-jar in a profile, a different coordinate. mvn dependency:tree on
+    // Maven 3.9.16 and 3.10.2 keeps the jar on the compile classpath
+    @Test
+    void dependencyAlsoDeclaredAsTestJar() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencies>
+                      <dependency>
+                          <groupId>org.eclipse.persistence</groupId>
+                          <artifactId>org.eclipse.persistence.moxy</artifactId>
+                          <version>4.0.0</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            spec -> spec.afterRecipe(p ->
+              assertThat(p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+                .getDependencies().get(Scope.Compile))
+                .extracting(d -> d.getGroupId() + ":" + d.getArtifactId() + ":" + d.getVersion())
+                .containsExactlyInAnyOrder(
+                  "org.eclipse.persistence:org.eclipse.persistence.moxy:4.0.0",
+                  "jakarta.xml.bind:jakarta.xml.bind-api:4.0.0",
+                  "org.eclipse.persistence:org.eclipse.persistence.asm:9.4.0",
+                  "org.eclipse.persistence:org.eclipse.persistence.core:4.0.0",
+                  "org.eclipse.angus:angus-activation:1.0.0",
+                  "jakarta.activation:jakarta.activation-api:2.1.0",
+                  "org.eclipse.angus:angus-mail:1.0.0",
+                  "jakarta.mail:jakarta.mail-api:2.1.0"))
+          )
+        );
+    }
+
     @Test
     void repositoryWithPropertyPlaceholders() {
         rewriteRun(
@@ -189,6 +385,7 @@ class MavenParserTest implements RewriteTest {
                   <groupId>com.mycompany.app</groupId>
                   <artifactId>my-parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <properties>
                         <my.artifact.repo.url>https://my.artifact.repo.com</my.artifact.repo.url>
                   </properties>
@@ -226,29 +423,31 @@ class MavenParserTest implements RewriteTest {
 
     @Test
     void invalidRange() {
-        assertThatExceptionOfType(MavenParsingException.class).isThrownBy(() ->
-          rewriteRun(
-            // Counter to what Maven does most of the time, the last range "wins" when the same dependency
-            // is defined twice with a range.
-            pomXml(
-              """
-                <project>
-                  <groupId>com.mycompany.app</groupId>
-                  <artifactId>my-app</artifactId>
-                  <version>1</version>
+        // The unsatisfiable range surfaces as a ParseExceptionResult marker instead of aborting the parse
+        rewriteRun(
+          spec -> spec.executionContext(new InMemoryExecutionContext())
+            .typeValidationOptions(TypeValidation.builder().dependencyModel(false).build()),
+          pomXml(
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
 
-                  <dependencies>
-                    <dependency>
-                      <groupId>junit</groupId>
-                      <artifactId>junit</artifactId>
-                      <version>[88.7,90.9)</version>
-                    </dependency>
-                  </dependencies>
-                </project>
-                """
-            )
+                <dependencies>
+                  <dependency>
+                    <groupId>junit</groupId>
+                    <artifactId>junit</artifactId>
+                    <version>[88.7,90.9)</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            spec -> spec.afterRecipe(pom ->
+              assertThat(pom.getMarkers().findFirst(ParseExceptionResult.class))
+                .hasValueSatisfying(per -> assertThat(per.getMessage()).contains("junit:junit").contains("[88.7,90.9)")))
           )
-        ).withMessage("Could not resolve version for [GroupArtifact(groupId=junit, artifactId=junit)] matching version requirements RangeSet={[88.7,90.9)}");
+        );
     }
 
     @Test
@@ -321,6 +520,7 @@ class MavenParserTest implements RewriteTest {
                       <groupId>com.mycompany.app</groupId>
                       <artifactId>my-parent</artifactId>
                       <version>1</version>
+                      <packaging>pom</packaging>
                       <dependencies>
                         <dependency>
                           <groupId>junit</groupId>
@@ -780,7 +980,8 @@ class MavenParserTest implements RewriteTest {
     @Issue("https://github.com/openrewrite/rewrite/issues/135")
     @Test
     void selfRecursiveParent() {
-        rewriteRun(
+        // Maven rejects a parent whose groupId:artifactId equals the project's
+        assertThatExceptionOfType(MavenParsingException.class).isThrownBy(() -> rewriteRun(
           pomXml(
             """
               <project>
@@ -798,7 +999,7 @@ class MavenParserTest implements RewriteTest {
               </project>
               """
           )
-        );
+        )).withMessageContaining("'parent.artifactId' must be changed, the parent element cannot have the same groupId:artifactId as the project");
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/135")
@@ -841,6 +1042,7 @@ class MavenParserTest implements RewriteTest {
                   <groupId>com.foo</groupId>
                   <artifactId>parent</artifactId>
                   <version>1</version>
+                  <packaging>pom</packaging>
                   <dependencyManagement>
                       <dependencies>
                           <dependency>
@@ -1194,6 +1396,7 @@ class MavenParserTest implements RewriteTest {
                         <groupId>org.openrewrite.maven</groupId>
                         <artifactId>parent</artifactId>
                         <version>0.1.0-SNAPSHOT</version>
+                        <packaging>pom</packaging>
                     </project>
                 """,
               spec -> spec.path("parent/pom.xml")
@@ -1506,6 +1709,7 @@ class MavenParserTest implements RewriteTest {
                 """
             ), mavenCtx);
             mavenCtx.setMavenSettings(settings);
+            MavenCentralMirrorExtension.withMavenCentralMirror(mavenCtx);
 
             rewriteRun(
               recipeSpec -> recipeSpec.executionContext(mavenCtx),
@@ -2812,7 +3016,7 @@ class MavenParserTest implements RewriteTest {
     }
 
     @Test
-    void notInheritedPluginFromParent() {
+    void notInheritedPluginsApplyOnlyToTheDeclaringPom() {
         rewriteRun(
           mavenProject("a",
             pomXml(
@@ -2827,10 +3031,11 @@ class MavenParserTest implements RewriteTest {
                       <artifactId>a</artifactId>
                   </project>
                 """,
-              spec -> spec.afterRecipe(pomXml ->
-                assertThat(pomXml.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getPom().getPlugins())
-                  .isEmpty()
-              )
+              spec -> spec.afterRecipe(pomXml -> {
+                  ResolvedPom pom = pomXml.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getPom();
+                  assertThat(pom.getPlugins()).isEmpty();
+                  assertThat(pom.getPluginManagement()).isEmpty();
+              })
             )
           ),
           mavenProject("b",
@@ -2844,6 +3049,15 @@ class MavenParserTest implements RewriteTest {
                         <packaging>pom</packaging>
 
                         <build>
+                          <pluginManagement>
+                              <plugins>
+                                  <plugin>
+                                      <inherited>false</inherited>
+                                      <artifactId>maven-surefire-plugin</artifactId>
+                                      <version>3.2.5</version>
+                                  </plugin>
+                              </plugins>
+                          </pluginManagement>
                           <plugins>
                               <plugin>
                                   <inherited>false</inherited>
@@ -2856,7 +3070,12 @@ class MavenParserTest implements RewriteTest {
                           </plugins>
                         </build>
                     </project>
-                """
+                """,
+              spec -> spec.afterRecipe(pomXml -> {
+                  ResolvedPom pom = pomXml.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getPom();
+                  assertThat(pom.getPlugins()).extracting(Plugin::getArtifactId).containsExactly("maven-compiler-plugin");
+                  assertThat(pom.getPluginManagement()).extracting(Plugin::getArtifactId).containsExactly("maven-surefire-plugin");
+              })
             )
           )
         );
@@ -3292,9 +3511,75 @@ class MavenParserTest implements RewriteTest {
         );
     }
 
+    @Test
+    void runtimeScopedDirectDependencyIsNotOnProvidedClasspath() {
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+
+                <dependencies>
+                  <dependency>
+                    <groupId>com.fasterxml.jackson.core</groupId>
+                    <artifactId>jackson-core</artifactId>
+                    <version>2.15.0</version>
+                    <scope>runtime</scope>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            spec -> spec.afterRecipe(pomXml -> {
+                MavenResolutionResult resolution = pomXml.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+                assertThat(resolution.findDependencies("com.fasterxml.jackson.core", "jackson-core", Scope.Runtime)).isNotEmpty();
+                assertThat(resolution.findDependencies("com.fasterxml.jackson.core", "jackson-core", Scope.Test)).isNotEmpty();
+                assertThat(resolution.findDependencies("com.fasterxml.jackson.core", "jackson-core", Scope.Compile)).isEmpty();
+                assertThat(resolution.findDependencies("com.fasterxml.jackson.core", "jackson-core", Scope.Provided)).isEmpty();
+            })
+          )
+        );
+    }
+
+    @Test
+    void transitiveRuntimeScopedDependencyIsNotOnProvidedClasspath() {
+        // org.openrewrite:rewrite-maven declares com.github.ben-manes.caffeine:caffeine with
+        // <scope>runtime</scope> in its own pom; it should not leak onto the compile-time
+        // "provided" classpath of a project that merely compile-depends on rewrite-maven.
+        rewriteRun(
+          pomXml(
+            """
+              <project>
+                <groupId>com.mycompany.app</groupId>
+                <artifactId>my-app</artifactId>
+                <version>1</version>
+
+                <dependencies>
+                  <dependency>
+                    <groupId>org.openrewrite</groupId>
+                    <artifactId>rewrite-maven</artifactId>
+                    <version>8.81.0</version>
+                  </dependency>
+                </dependencies>
+              </project>
+              """,
+            spec -> spec.afterRecipe(pomXml -> {
+                MavenResolutionResult resolution = pomXml.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+                assertThat(resolution.findDependencies("com.github.ben-manes.caffeine", "caffeine", Scope.Runtime)).isNotEmpty();
+                assertThat(resolution.findDependencies("com.github.ben-manes.caffeine", "caffeine", Scope.Provided)).isEmpty();
+            })
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/4093")
     @Test
     void circularImportDependency() {
+        // scope=import without <type>pom</type> is not a BOM import to Maven: 3.9 keeps the entry in
+        // dependencyManagement unexpanded and only warns ("must be 'pom' to import the managed dependencies").
+        // With <type>pom</type> this reactor shape would instead fail the build with "The dependencies of
+        // type=pom and with scope=import form a cycle". The child still sees junit through parent inheritance.
         rewriteRun(
           mavenProject("root",
             pomXml(
@@ -3303,6 +3588,7 @@ class MavenParserTest implements RewriteTest {
                   <groupId>com.example</groupId>
                   <artifactId>circular-example-parent</artifactId>
                   <version>0.0.1-SNAPSHOT</version>
+                  <packaging>pom</packaging>
                   <modules>
                     <module>circular-example-child</module>
                   </modules>
@@ -3321,9 +3607,9 @@ class MavenParserTest implements RewriteTest {
               spec -> spec.afterRecipe(pomXml -> {
                   MavenResolutionResult resolution = pomXml.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
                   GroupArtifactVersion gav = resolution.getPom().getDependencyManagement().getFirst().getGav();
-                  assertThat(gav.getGroupId()).isEqualTo("junit");
-                  assertThat(gav.getArtifactId()).isEqualTo("junit");
-                  assertThat(gav.getVersion()).isEqualTo("4.13.2");
+                  assertThat(gav.getGroupId()).isEqualTo("com.example");
+                  assertThat(gav.getArtifactId()).isEqualTo("circular-example-child");
+                  assertThat(gav.getVersion()).isEqualTo("0.0.1-SNAPSHOT");
               })
             ),
             mavenProject("circular-example-child",
@@ -3350,10 +3636,7 @@ class MavenParserTest implements RewriteTest {
                   """,
                 spec -> spec.afterRecipe(pomXml -> {
                     MavenResolutionResult resolution = pomXml.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
-                    GroupArtifactVersion gav = resolution.getPom().getDependencyManagement().getFirst().getGav();
-                    assertThat(gav.getGroupId()).isEqualTo("junit");
-                    assertThat(gav.getArtifactId()).isEqualTo("junit");
-                    assertThat(gav.getVersion()).isEqualTo("4.13.2");
+                    assertThat(resolution.getPom().getManagedVersion("junit", "junit", null, null)).isEqualTo("4.13.2");
                 })
               )
             )
@@ -3412,7 +3695,8 @@ class MavenParserTest implements RewriteTest {
 
     @Test
     void selfReferencingPropertyDoesNotStackOverflow() {
-        rewriteRun(
+        // Maven's interpolator fails fast on a recursive expression cycle
+        assertThatExceptionOfType(MavenParsingException.class).isThrownBy(() -> rewriteRun(
           pomXml(
             """
               <project>
@@ -3426,12 +3710,13 @@ class MavenParserTest implements RewriteTest {
               </project>
               """
           )
-        );
+        )).withMessageContaining("Detected the following recursive expression cycle in 'revision'");
     }
 
     @Test
     void cyclicPropertyReferenceDoesNotStackOverflow() {
-        rewriteRun(
+        // Maven's interpolator fails fast on a recursive expression cycle
+        assertThatExceptionOfType(MavenParsingException.class).isThrownBy(() -> rewriteRun(
           mavenProject("root",
             pomXml(
               """
@@ -3472,7 +3757,7 @@ class MavenParserTest implements RewriteTest {
               )
             )
           )
-        );
+        )).withMessageContaining("recursive expression cycle");
     }
 
     @Test
@@ -3655,6 +3940,7 @@ class MavenParserTest implements RewriteTest {
                     <groupId>com.mycompany.app</groupId>
                     <artifactId>parent</artifactId>
                     <version>1</version>
+                    <packaging>pom</packaging>
                     <modules>
                         <module>child</module>
                     </modules>
@@ -3709,7 +3995,7 @@ class MavenParserTest implements RewriteTest {
           // Suppress test framework's usual error handler because we expect an error resolving coherence
           spec -> spec.executionContext(new InMemoryExecutionContext(throwable -> {
             }))
-            .typeValidationOptions(TypeValidation.none()),
+            .typeValidationOptions(TypeValidation.all().dependencyModel(false)),
           mavenProject("a",
             pomXml("""
                 <project>
@@ -3769,7 +4055,7 @@ class MavenParserTest implements RewriteTest {
           // Suppress test framework's usual error handler because we expect an error resolving coherence
           spec -> spec.executionContext(new InMemoryExecutionContext(throwable -> {
             }))
-            .typeValidationOptions(TypeValidation.none()),
+            .typeValidationOptions(TypeValidation.all().dependencyModel(false)),
           mavenProject("x",
             pomXml("""
                 <project>
@@ -3841,30 +4127,65 @@ class MavenParserTest implements RewriteTest {
     }
 
     @Test
-    void systemPropertyTakesPrecedence() {
-        System.setProperty("hatversion", "2.3.0");
+    void pomPropertyTakesPrecedenceOverSystemProperty() {
+        // Maven interpolates from user properties, then pom properties, then system properties — a plain JVM
+        // system property never overrides a pom-declared value; only injected (user) properties do.
+        System.setProperty("hatversion", "9.9.9-nonexistent");
+        try {
+            rewriteRun(
+              pomXml(
+                """
+                  <project>
+                    <groupId>com.mycompany.app</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1.0-SNAPSHOT</version>
+                    <packaging>pom</packaging>
+                    <name>parent</name>
+                    <url>https://www.example.com</url>
+                    <properties>
+                      <hatversion>2.3.0</hatversion>
+                    </properties>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.springframework.hateoas</groupId>
+                            <artifactId>spring-hateoas</artifactId>
+                            <version>${hatversion}</version>
+                        </dependency>
+                    </dependencies>
+                  </project>
+                  """,
+                spec -> spec.afterRecipe(p -> {
+                    var result = p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+                    assertThat(result.findDependencies("org.springframework.hateoas", "spring-hateoas", null))
+                      .anySatisfy(d -> assertThat(d.getVersion()).isEqualTo("2.3.0"));
+                })
+              )
+            );
+        } finally {
+            System.clearProperty("hatversion");
+        }
+    }
+
+    @Test
+    void projectPropertyTakesPrecedenceOverJvmDefinedProperty() {
         rewriteRun(
           pomXml(
             """
               <project>
                 <groupId>com.mycompany.app</groupId>
-                <artifactId>parent</artifactId>
+                <artifactId>app</artifactId>
                 <version>1.0-SNAPSHOT</version>
-                <packaging>pom</packaging>
-                <name>parent</name>
-                <url>https://www.example.com</url>
                 <properties>
-                  <hatversion>SYSTEM_PROPERTY_SHOULD_OVERRIDE_THIS</hatversion>
+                  <java.version>11</java.version>
                 </properties>
-                <dependencies>
-                    <dependency>
-                        <groupId>org.springframework.hateoas</groupId>
-                        <artifactId>spring-hateoas</artifactId>
-                        <version>${hatversion}</version>
-                    </dependency>
-                </dependencies>
               </project>
-              """
+              """,
+            spec -> spec.afterRecipe(p -> {
+                  var pom = p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow().getPom();
+                  assertThat(pom.getValue("${java.version}")).isEqualTo("11");
+                  assertThat(pom.getValue("${java.home}")).isEqualTo(System.getProperty("java.home"));
+              }
+            )
           )
         );
     }
@@ -3901,6 +4222,7 @@ class MavenParserTest implements RewriteTest {
                 <groupId>com.mycompany.app</groupId>
                 <artifactId>parent</artifactId>
                 <version>${revision}</version>
+                <packaging>pom</packaging>
               </project>
               """
           ),
@@ -4006,6 +4328,8 @@ class MavenParserTest implements RewriteTest {
 
     @Test
     void invalidDirect() {
+        // Maven's model validator rejects the missing version at model build,
+        // instead of deferring to a download failure.
         assertThatThrownBy(() -> rewriteRun(
           pomXml(
             """
@@ -4022,9 +4346,8 @@ class MavenParserTest implements RewriteTest {
               </project>
               """
           )
-        )).isInstanceOf(AssertionError.class)
-          .cause()
-          .isInstanceOf(MavenDownloadingException.class);
+        )).isInstanceOf(MavenParsingException.class)
+          .hasMessageContaining("'dependencies.dependency.version' for org.jvnet.jax-ws-commons:jaxws-json:jar is missing");
     }
 
     @Test
@@ -4260,12 +4583,11 @@ class MavenParserTest implements RewriteTest {
               </project>
               """.formatted(firstVersion, firstScope, secondVersion, secondScope),
             spec -> spec.afterRecipe(pom -> {
+                // Maven collapses duplicate <dependencies> by g:a:classifier:type last-wins before
+                // collection, so only the last declaration (and its scope) exists.
                 MavenResolutionResult resolution = pom.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
                 assertThat(resolution.findDependencies("com.fasterxml.jackson.core", "jackson-core", Scope.fromName(firstScope)))
-                  .hasSize(1)
-                  .extracting(ResolvedDependency::getGav)
-                  .extracting(ResolvedGroupArtifactVersion::getVersion)
-                  .containsExactly(firstVersion);
+                  .isEmpty();
                 assertThat(resolution.findDependencies("com.fasterxml.jackson.core", "jackson-core", Scope.fromName(secondScope)))
                   .hasSize(1)
                   .extracting(ResolvedDependency::getGav)
@@ -4385,7 +4707,11 @@ class MavenParserTest implements RewriteTest {
     @ParameterizedTest
     @ValueSource(strings = {"latest", "release"})
     void latestOrReleaseVersionInDependencyManagement(String version) {
+        // Maven keeps a latest/release metaversion literal in the managed entry,
+        // so the import BOM is non-resolvable.
         rewriteRun(
+          spec -> spec.executionContext(new InMemoryExecutionContext())
+            .typeValidationOptions(TypeValidation.builder().dependencyModel(false).build()),
           pomXml(
             //language=xml
             """
@@ -4412,7 +4738,12 @@ class MavenParserTest implements RewriteTest {
                   </dependency>
                 </dependencies>
               </project>
-              """.formatted(version)
+              """.formatted(version),
+            spec -> spec.afterRecipe(pom ->
+              assertThat(pom.getMarkers().findFirst(ParseExceptionResult.class))
+                .hasValueSatisfying(per -> assertThat(per.getMessage())
+                  .contains("Non-resolvable import POM")
+                  .contains("org.springframework.boot:spring-boot-dependencies:" + version)))
           )
         );
     }
@@ -5275,6 +5606,48 @@ class MavenParserTest implements RewriteTest {
                       .isEqualTo("1.0.0-SNAPSHOT");
                 })
               )
+            )
+          )
+        );
+    }
+
+    @Test
+    void parentVersionRangeSatisfiedByLocalParent() {
+        // Maven's DefaultModelBuilder#readParentLocally accepts a local parent whose version is within the range
+        rewriteRun(
+          mavenProject("parent",
+            pomXml(
+              """
+                <project>
+                    <groupId>com.example</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1.0.0</version>
+                    <packaging>pom</packaging>
+                    <properties>
+                        <from.parent>yes</from.parent>
+                    </properties>
+                </project>
+                """
+            )
+          ),
+          mavenProject("child",
+            pomXml(
+              """
+                <project>
+                    <parent>
+                        <groupId>com.example</groupId>
+                        <artifactId>parent</artifactId>
+                        <version>[1.0,2.0)</version>
+                        <relativePath>../parent</relativePath>
+                    </parent>
+                    <artifactId>child</artifactId>
+                    <version>1.0.0</version>
+                </project>
+                """,
+              spec -> spec.afterRecipe(pomXml -> {
+                  MavenResolutionResult mrr = pomXml.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+                  assertThat(mrr.getPom().getValue("${from.parent}")).isEqualTo("yes");
+              })
             )
           )
         );

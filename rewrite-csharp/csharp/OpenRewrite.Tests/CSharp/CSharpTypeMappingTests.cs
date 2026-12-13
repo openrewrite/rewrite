@@ -42,12 +42,11 @@ public class CSharpTypeMappingTests : RewriteTest
         """,
         path: "__GlobalUsings__.g.cs");
 
-    private static CompilationUnit ParseWithSemanticModel(string code,
+    private static async Task<CompilationUnit> ParseWithSemanticModelAsync(string code,
         ReferenceAssemblies? referenceAssemblies = null)
     {
-        var refs = (referenceAssemblies ?? Assemblies.Net90)
-            .ResolveAsync(LanguageNames.CSharp, CancellationToken.None)
-            .GetAwaiter().GetResult();
+        var refs = await (referenceAssemblies ?? Assemblies.Net90)
+            .ResolveAsync(LanguageNames.CSharp, CancellationToken.None);
         var syntaxTree = CSharpSyntaxTree.ParseText(code, path: "source.cs");
         var compilation = CSharpCompilation.Create("TestCompilation")
             .WithOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
@@ -83,11 +82,196 @@ public class CSharpTypeMappingTests : RewriteTest
     }
 
     [Fact]
-    public void GenericClassField_HasParameterizedTypeWithGenericTypeVariables()
+    public async Task DynamicIsObject()
+    {
+        var cu = await ParseWithSemanticModelAsync("""
+            class Test
+            {
+                void M(dynamic value)
+                {
+                    System.Collections.Generic.List<dynamic> list = null;
+                }
+            }
+            """);
+
+        var value = Assert.IsType<JavaType.Variable>(FindVariableDeclaration(cu, "value")!.Variables[0].Element.Type);
+        Assert.Equal("System.Object", TypeUtils.GetFullyQualifiedName(value.Type));
+        var method = Assert.IsType<JavaType.Method>(value.Owner);
+        Assert.Equal("System.Object", TypeUtils.GetFullyQualifiedName(Assert.Single(method.ParameterTypes)));
+        var list = Assert.IsType<JavaType.Parameterized>(
+            Assert.IsType<JavaType.Variable>(FindVariableDeclaration(cu, "list")!.Variables[0].Element.Type).Type);
+        Assert.Equal("System.Object", TypeUtils.GetFullyQualifiedName(Assert.Single(list.TypeParameters)));
+    }
+
+    [Fact]
+    public async Task AnExplicitImplementationIsNamedWithItsInterfacesArity()
+    {
+        var cu = await ParseWithSemanticModelAsync("""
+            namespace N
+            {
+                interface IBox<T>
+                {
+                    T Value { get; }
+                    void Put(T value);
+                    event System.Action Emptied;
+                }
+
+                class IntBox : IBox<int>
+                {
+                    int IBox<int>.Value => 0;
+                    void IBox<int>.Put(int value) { }
+                    event System.Action IBox<int>.Emptied { add { } remove { } }
+                    public void Plain() { }
+                }
+            }
+            """);
+
+        var finder = new ClassFinder("IntBox");
+        finder.Visit(cu, 0);
+        var box = Assert.IsType<JavaType.Class>(finder.Found);
+        // As the interface is named, where the compiler writes N.IBox<System.Int32>.Put
+        Assert.Contains("N.IBox`1.Put", box.Methods!.Select(m => m.Name));
+        Assert.Contains("Plain", box.Methods!.Select(m => m.Name));
+        Assert.Contains("N.IBox`1.Value", box.Members!.Select(m => m.Name));
+        Assert.Contains("N.IBox`1.Emptied", box.Members!.Select(m => m.Name));
+    }
+
+    private class ClassFinder(string name) : CSharpVisitor<int>
+    {
+        public JavaType? Found { get; private set; }
+
+        public override J VisitClassDeclaration(ClassDeclaration classDeclaration, int p)
+        {
+            if (classDeclaration.Name.SimpleName == name)
+                Found = classDeclaration.Type;
+            return base.VisitClassDeclaration(classDeclaration, p);
+        }
+    }
+
+    [Fact]
+    public async Task GenericTypesAreNamedWithTheirArity()
+    {
+        var cu = await ParseWithSemanticModelAsync("""
+            namespace N
+            {
+                class ResultBase { }
+                class ResultBase<TResult> : ResultBase { }
+                class Outer<T> { public class Inner { } }
+                class Test
+                {
+                    void M()
+                    {
+                        ResultBase<int> generic = null;
+                        Outer<int>.Inner nested = null;
+                    }
+                }
+            }
+            """);
+
+        var generic = Assert.IsType<JavaType.Class>(Assert.IsType<JavaType.Parameterized>(
+            FindVariableDeclaration(cu, "generic")!.TypeExpression?.Type).Type);
+        Assert.Equal("N.ResultBase`1", generic.FullyQualifiedName);
+        Assert.Equal("N.ResultBase", Assert.IsType<JavaType.Class>(generic.Supertype).FullyQualifiedName);
+
+        Assert.Equal("N.Outer`1$Inner",
+            TypeUtils.GetFullyQualifiedName(FindVariableDeclaration(cu, "nested")!.TypeExpression?.Type));
+    }
+
+    [Fact]
+    public async Task NamesMatchGenericTypesOnlyWithTheirArity()
+    {
+        var cu = await ParseWithSemanticModelAsync("""
+            namespace N
+            {
+                class GenAttribute<T> : System.Attribute { }
+                [Gen<int>]
+                class Test
+                {
+                    void M()
+                    {
+                        List<int> list = new List<int>();
+                        list.Add(1);
+                    }
+                }
+            }
+            """);
+        var list = FindVariableDeclaration(cu, "list")!.TypeExpression?.Type;
+        var add = FindFirst<MethodInvocation>(cu)!;
+        var gen = FindFirst<Annotation>(cu)!;
+        bool Uses(string name) =>
+            !ReferenceEquals(cu, new OpenRewrite.Java.Search.UsesType(name).Visit(cu, new OpenRewrite.Core.ExecutionContext()));
+
+        Assert.True(TypeUtils.IsOfClassType(list, "System.Collections.Generic.List`1"));
+        Assert.True(TypeUtils.IsAssignableTo(list, "System.Collections.Generic.IEnumerable`1"));
+        Assert.True(new MethodMatcher("System.Collections.Generic.List`1 Add(..)").Matches(add));
+        Assert.True(new AttributeMatcher("N.Gen`1").Matches(gen));
+        Assert.True(new AttributeMatcher("N.GenAttribute`1").Matches(gen));
+        Assert.True(Uses("System.Collections.Generic.List`1"));
+
+        // A name without arity names only the non-generic type, which this file doesn't use
+        Assert.False(TypeUtils.IsOfClassType(list, "System.Collections.Generic.List"));
+        Assert.False(TypeUtils.IsAssignableTo(list, "System.Collections.Generic.IEnumerable"));
+        Assert.False(new MethodMatcher("System.Collections.Generic.List Add(..)").Matches(add));
+        Assert.False(new AttributeMatcher("N.Gen").Matches(gen));
+        Assert.False(Uses("System.Collections.Generic.List"));
+    }
+
+    [Fact]
+    public async Task ArityKeepsGenericAndNonGenericTypesApart()
+    {
+        var cu = await ParseWithSemanticModelAsync("""
+            namespace N
+            {
+                class Box { }
+                class Box<T> { }
+                class Test
+                {
+                    void M()
+                    {
+                        Box plain = null;
+                        Box<int> generic = null;
+                        List<Box> plains = null;
+                        List<Box<int>> generics = null;
+                    }
+                }
+            }
+            """);
+        JavaType? TypeOf(string name) => FindVariableDeclaration(cu, name)!.TypeExpression?.Type;
+
+        Assert.True(TypeUtils.IsOfClassType(TypeOf("plain"), "N.Box"));
+        Assert.False(TypeUtils.IsOfClassType(TypeOf("plain"), "N.Box`1"));
+        Assert.True(TypeUtils.IsOfClassType(TypeOf("generic"), "N.Box`1"));
+        Assert.False(TypeUtils.IsOfClassType(TypeOf("generic"), "N.Box"));
+        Assert.False(TypeUtils.IsAssignableTo(TypeOf("generic"), TypeOf("plain")));
+        Assert.False(TypeUtils.IsAssignableTo(TypeOf("plain"), TypeOf("generic")));
+        Assert.False(TypeUtils.IsAssignableTo(TypeOf("generics"), TypeOf("plains")));
+    }
+
+    private static T? FindFirst<T>(CompilationUnit cu) where T : class, J
+    {
+        var finder = new FirstFinder<T>();
+        finder.Cursor = new OpenRewrite.Core.Cursor(null, OpenRewrite.Core.Cursor.ROOT_VALUE);
+        finder.Visit(cu, 0);
+        return finder.Found;
+    }
+
+    private class FirstFinder<T> : CSharpVisitor<int> where T : class, J
+    {
+        public T? Found { get; private set; }
+
+        public override J? Visit(OpenRewrite.Core.Tree? tree, int p)
+        {
+            if (Found == null && tree is T t) Found = t;
+            return base.Visit(tree, p);
+        }
+    }
+
+    [Fact]
+    public async Task GenericClassField_HasParameterizedTypeWithGenericTypeVariables()
     {
         // A class with type parameters and a field whose type references them.
         // The field's type should be Parameterized with GenericTypeVariable entries.
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             using System.Collections.Generic;
             class Foo<TKey, TValue>
             {
@@ -117,10 +301,10 @@ public class CSharpTypeMappingTests : RewriteTest
     }
 
     [Fact]
-    public void ConcreteGenericVariable_HasParameterizedTypeWithConcreteArgs()
+    public async Task ConcreteGenericVariable_HasParameterizedTypeWithConcreteArgs()
     {
         // A local variable with a concrete generic type.
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             using System.Collections.Generic;
             class Test
             {
@@ -158,13 +342,13 @@ public class CSharpTypeMappingTests : RewriteTest
     }
 
     [Fact]
-    public void ConcreteGenericVariable_InterfacesHaveUnsubstitutedTypeParams()
+    public async Task ConcreteGenericVariable_InterfacesHaveUnsubstitutedTypeParams()
     {
         // Verify that the underlying Class for Dictionary stores interfaces
         // with unsubstituted type parameters (GenericTypeVariable), not
         // concrete types. This is the expected behavior — TypeUtils must
         // resolve these at comparison time.
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             using System.Collections.Generic;
             class Test
             {
@@ -209,13 +393,13 @@ public class CSharpTypeMappingTests : RewriteTest
     }
 
     [Fact]
-    public void ImplicitUsings_ShortNameResolvesWithoutExplicitUsing()
+    public async Task ImplicitUsings_ShortNameResolvesWithoutExplicitUsing()
     {
         // In .NET 6+, System.Collections.Generic is an implicit using.
         // Test whether Dictionary (short name, no using directive) gets
         // type attribution. This will fail if implicit usings are not
         // configured in the compilation.
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             class Test
             {
                 void M()
@@ -235,11 +419,11 @@ public class CSharpTypeMappingTests : RewriteTest
     }
 
     [Fact]
-    public void DictionaryClass_HasFormalTypeParameters()
+    public async Task DictionaryClass_HasFormalTypeParameters()
     {
         // Verify that the underlying Class for Dictionary has formal type parameters
         // (needed for building substitution maps during type comparison).
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             using System.Collections.Generic;
             class Test
             {
@@ -269,10 +453,10 @@ public class CSharpTypeMappingTests : RewriteTest
     }
 
     [Fact]
-    public void NullableValueType_IsMappedAsParameterizedNullable()
+    public async Task NullableValueType_IsMappedAsParameterizedNullable()
     {
         // int? should be mapped as Parameterized(System.Nullable, [Primitive(Int)])
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             class Test
             {
                 void M()
@@ -288,18 +472,18 @@ public class CSharpTypeMappingTests : RewriteTest
         var declType = varDecl!.TypeExpression?.Type;
         Assert.NotNull(declType);
         var paramType = Assert.IsType<JavaType.Parameterized>(declType);
-        Assert.Equal("System.Nullable", TypeUtils.GetFullyQualifiedName(paramType.Type));
+        Assert.Equal("System.Nullable`1", TypeUtils.GetFullyQualifiedName(paramType.Type));
         Assert.NotNull(paramType.TypeParameters);
         Assert.Single(paramType.TypeParameters!);
         Assert.IsType<JavaType.Primitive>(paramType.TypeParameters[0]);
     }
 
     [Fact]
-    public void NullableReferenceType_String_IsNotWrappedInNullable()
+    public async Task NullableReferenceType_String_IsNotWrappedInNullable()
     {
         // string? is a nullable reference type — Roslyn models it as plain System.String
         // (not Nullable<String>), since nullable reference types are annotation-only
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             #nullable enable
             class Test
             {
@@ -319,10 +503,10 @@ public class CSharpTypeMappingTests : RewriteTest
     }
 
     [Fact]
-    public void NullableReferenceType_Object_IsNotWrappedInNullable()
+    public async Task NullableReferenceType_Object_IsNotWrappedInNullable()
     {
         // object? is a nullable reference type — plain System.Object, not Nullable<Object>
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             #nullable enable
             class Test
             {
@@ -342,10 +526,10 @@ public class CSharpTypeMappingTests : RewriteTest
     }
 
     [Fact]
-    public void NullableUserDefinedClass_IsNotWrappedInNullable()
+    public async Task NullableUserDefinedClass_IsNotWrappedInNullable()
     {
         // Foo? where Foo is a user-defined reference type — plain Class, not Nullable
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             #nullable enable
             class Foo { }
             class Test
@@ -366,10 +550,10 @@ public class CSharpTypeMappingTests : RewriteTest
     }
 
     [Fact]
-    public void NullableUserDefinedStruct_IsMappedAsParameterizedNullable()
+    public async Task NullableUserDefinedStruct_IsMappedAsParameterizedNullable()
     {
         // Bar? where Bar is a user-defined struct — Parameterized(Nullable, [Bar])
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             struct Bar { public int X; }
             class Test
             {
@@ -385,18 +569,18 @@ public class CSharpTypeMappingTests : RewriteTest
 
         var declType = varDecl!.TypeExpression?.Type;
         var paramType = Assert.IsType<JavaType.Parameterized>(declType);
-        Assert.Equal("System.Nullable", TypeUtils.GetFullyQualifiedName(paramType.Type));
+        Assert.Equal("System.Nullable`1", TypeUtils.GetFullyQualifiedName(paramType.Type));
         Assert.NotNull(paramType.TypeParameters);
         var innerType = Assert.IsType<JavaType.Class>(Assert.Single(paramType.TypeParameters!));
         Assert.Equal("Bar", innerType.FullyQualifiedName);
     }
 
     [Fact]
-    public void StringTypeArgument_IsMappedAsClass()
+    public async Task StringTypeArgument_IsMappedAsClass()
     {
         // System.String should be mapped as JavaType.Class (not Primitive) when used
         // as a type argument, so TypeUtils.IsAssignableTo can walk its interface chain.
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             using System.Collections.Generic;
             class Test
             {
@@ -458,9 +642,9 @@ public class CSharpTypeMappingTests : RewriteTest
     }
 
     [Fact]
-    public void SourceClass_DeclaredMembersAndMethodsArePopulated()
+    public async Task SourceClass_DeclaredMembersAndMethodsArePopulated()
     {
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             using System.Collections.Generic;
             class Holder
             {
@@ -495,7 +679,7 @@ public class CSharpTypeMappingTests : RewriteTest
             or "add_Changed" or "remove_Changed");
 
         var items = Assert.Single(holderType.Methods!, m => m.Name == "Items");
-        Assert.Equal("System.Collections.Generic.List",
+        Assert.Equal("System.Collections.Generic.List`1",
             Assert.IsType<JavaType.Class>(Assert.IsType<JavaType.Parameterized>(items.ReturnType).Type)
                 .FullyQualifiedName);
 
@@ -512,9 +696,9 @@ public class CSharpTypeMappingTests : RewriteTest
     }
 
     [Fact]
-    public void MetadataClass_DeclaredMembersAndMethodsArePopulated()
+    public async Task MetadataClass_DeclaredMembersAndMethodsArePopulated()
     {
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             using System.Windows.Controls;
             class Test
             {
@@ -551,9 +735,9 @@ public class CSharpTypeMappingTests : RewriteTest
     /// attribute class' properties and their values carried as constants or type references.
     /// </summary>
     [Fact]
-    public void SourceClass_AnnotationsAreMapped()
+    public async Task SourceClass_AnnotationsAreMapped()
     {
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             using System;
 
             [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
@@ -603,9 +787,9 @@ public class CSharpTypeMappingTests : RewriteTest
     /// matched case-insensitively on name — the universal C# convention.
     /// </summary>
     [Fact]
-    public void PositionalAttributeArguments_ResolveToTheMatchingProperty()
+    public async Task PositionalAttributeArguments_ResolveToTheMatchingProperty()
     {
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             using System;
 
             [Obsolete("use something else", true)]
@@ -642,9 +826,9 @@ public class CSharpTypeMappingTests : RewriteTest
     /// arguments map to an <see cref="JavaType.Annotation.ArrayElementValue"/>.
     /// </summary>
     [Fact]
-    public void EnumAndArrayAttributeArguments_AreMapped()
+    public async Task EnumAndArrayAttributeArguments_AreMapped()
     {
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             using System;
 
             enum Level { Low, High }
@@ -684,9 +868,9 @@ public class CSharpTypeMappingTests : RewriteTest
     /// Attributes on methods and on fields/properties are mapped too.
     /// </summary>
     [Fact]
-    public void MethodAndVariableAnnotationsAreMapped()
+    public async Task MethodAndVariableAnnotationsAreMapped()
     {
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             using System;
 
             class Holder
@@ -719,9 +903,9 @@ public class CSharpTypeMappingTests : RewriteTest
     /// WPF recipe that only sees one of them silently loses <c>PART_Popup</c>.
     /// </summary>
     [Fact]
-    public void MetadataClass_RepeatedAnnotationsAreMappedWithTheirValues()
+    public async Task MetadataClass_RepeatedAnnotationsAreMappedWithTheirValues()
     {
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             using System.Windows.Controls;
             class Test
             {
@@ -761,9 +945,9 @@ public class CSharpTypeMappingTests : RewriteTest
     /// answer as soon as the reference is made from a derived type.
     /// </summary>
     [Fact]
-    public void EventReferencesCarryVariableAttribution()
+    public async Task EventReferencesCarryVariableAttribution()
     {
-        var cu = ParseWithSemanticModel("""
+        var cu = await ParseWithSemanticModelAsync("""
             using System;
             class Base
             {

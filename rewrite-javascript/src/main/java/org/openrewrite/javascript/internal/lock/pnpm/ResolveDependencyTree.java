@@ -23,13 +23,16 @@ import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.NodeId;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.PkgAddress;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.ResolutionContext;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.WantedDependency;
+import org.openrewrite.javascript.semver.NodeSemver;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Port of @pnpm/installing.deps-resolver src/resolveDependencyTree.ts, src/toResolveImporter.ts,
@@ -194,12 +197,18 @@ final class ResolveDependencyTree {
      */
     static void validatePeerDependencies(String rootDir, Map<String, @Nullable Object> manifest,
                                          PnpmRelease release) {
+        if (!release.validatesProjectPeerSpecifiers()) {
+            return;
+        }
         Map<String, @Nullable Object> peerDependencies = ResolveDependencies.asMap(manifest.get("peerDependencies"));
         Object name = manifest.get("name");
         String projectId = name != null ? Js.string(name) : rootDir;
         for (String depName : Js.keys(peerDependencies)) {
             String version = Js.string(peerDependencies.get(depName));
-            if (ReadPackageHook.isValidPeerRange(version, release)) {
+            if (release.acceptsAWorkspaceOrCatalogPeerWithinARange() ?
+                    ReadPackageHook.isValidPeerRange(version, release) :
+                    ResolveDependencies.validRange(version, release) != null ||
+                    version.startsWith("workspace:") || version.startsWith("catalog:")) {
                 continue;
             }
             boolean acceptable = ReadPackageHook.isAcceptablePeerSpec(version, release);
@@ -217,12 +226,235 @@ final class ResolveDependencyTree {
         }
     }
 
+    /**
+     * {@code resolveRootRuntimeNodeVersion} (11.28.0): the Node.js version the root project's {@code node} runtime
+     * dependency resolves to, ahead of the other dependencies, whose engines are checked as each is requested. The
+     * port's install never requests an update of it.
+     */
+    private static @Nullable String resolveRootRuntimeNodeVersion(List<Importer> importers, ResolutionContext ctx) {
+        String[] locked = findLockedRootNodeRuntime(ctx.getWantedLockfile());
+        Importer rootImporter = null;
+        for (Importer importer : importers) {
+            if (".".equals(importer.getId())) {
+                rootImporter = importer;
+                break;
+            }
+        }
+        if (rootImporter == null) {
+            return locked == null ? null : locked[1];
+        }
+        WantedDependency wantedNode = null;
+        for (WantedDependency dep : rootImporter.getWantedDependencies()) {
+            if ("node".equals(dep.getAlias()) && dep.getBareSpecifier().startsWith("runtime:")) {
+                wantedNode = dep;
+                break;
+            }
+        }
+        if (wantedNode == null) {
+            return null;
+        }
+        if (locked != null && wantedNode.getBareSpecifier().equals(locked[0])) {
+            return locked[1];
+        }
+        PackageRequester.RequestPackageOptions request = new PackageRequester.RequestPackageOptions();
+        request.lockfileDir = ctx.getLockfileDir();
+        request.preferredVersions = PreferredVersions.ByName.of(new LinkedHashMap<>());
+        request.projectDir = rootImporter.getRootDir();
+        Map<String, @Nullable Object> manifest = ctx.getStoreController().requestPackage(wantedNode, request)
+                .getManifest();
+        Object version = manifest == null ? null : manifest.get("version");
+        return version instanceof String ? (String) version : null;
+    }
+
+    // prefIsLocalTarball: a file: spec of a .tgz, from 11.28.0 of any local tarball name in any case
+    // (PnpmRelease#readsABzip2TarballAsALocalTarball), asked where the two differ
+    private static boolean prefIsLocalTarball(String bareSpecifier, PnpmRelease release) {
+        boolean before1128 = bareSpecifier.startsWith("file:") && bareSpecifier.endsWith(".tgz");
+        boolean from1128 = bareSpecifier.startsWith("file:") && LOCAL_TARBALL_PATTERN.matcher(bareSpecifier).find();
+        return before1128 == from1128 || !release.readsABzip2TarballAsALocalTarball() ? before1128 : from1128;
+    }
+
+    private static final Pattern LOCAL_TARBALL_PATTERN = Pattern.compile("\\.(?:tgz|tar\\.gz|tar|tar\\.bz2|tbz2|tbz)$",
+            Pattern.CASE_INSENSITIVE);
+
+    // collectDirectDependencySpecs (11.28.0): each package's distinct semver ranges in the importers' dependencies,
+    // devDependencies and optionalDependencies, a catalog: one as its entry
+    @SuppressWarnings("unchecked")
+    private static Map<String, Set<String>> collectDirectDependencySpecs(List<Importer> importers,
+                                                                         ResolutionContext ctx) {
+        Map<String, Set<String>> specsByName = new LinkedHashMap<>();
+        for (Importer importer : importers) {
+            for (String field : new String[]{"dependencies", "devDependencies", "optionalDependencies"}) {
+                Object deps = importer.getManifest().get(field);
+                if (!(deps instanceof Map)) {
+                    continue;
+                }
+                for (String alias : Js.keys((Map<String, @Nullable Object>) deps)) {
+                    String bareSpecifier = Js.string(((Map<String, @Nullable Object>) deps).get(alias));
+                    Catalogs.Resolution catalogLookup = Catalogs.resolveFromCatalog(ctx.getCatalogs(), alias,
+                            bareSpecifier, ctx.getRelease());
+                    String spec = "found".equals(catalogLookup.getType()) && catalogLookup.getSpecifier() != null ?
+                            catalogLookup.getSpecifier() : bareSpecifier;
+                    if (ctx.getRelease().underSemver(semver -> NodeSemver.validRange(spec,
+                            NodeSemver.Options.DEFAULT.release(semver))) == null) {
+                        continue;
+                    }
+                    specsByName.computeIfAbsent(alias, a -> new LinkedHashSet<>()).add(spec);
+                }
+            }
+        }
+        return specsByName;
+    }
+
+    // findStalePeerPins (11.28.0): by alias, the locked versions of the importer's auto-installed peers that no
+    // project's specifier of the package accepts, where one of them meets the peer range; from 11.28.7 that one of
+    // those specifiers rejects (PnpmRelease#releasesAPeerPinAnyOverlappingSpecifierRejects)
+    @SuppressWarnings("unchecked")
+    private static Map<String, String> findStalePeerPins(Map<String, @Nullable String> resolvedDependencies,
+                                                         Map<String, Set<String>> directSpecsByName,
+                                                         Map<String, @Nullable Object> manifest,
+                                                         ResolutionContext ctx) {
+        Map<String, String> stale = new LinkedHashMap<>();
+        Object peerDependencies = manifest.get("peerDependencies");
+        if (!(peerDependencies instanceof Map)) {
+            return stale;
+        }
+        PnpmRelease release = ctx.getRelease();
+        for (String alias : Js.keys((Map<String, @Nullable Object>) peerDependencies)) {
+            String peerRange = Js.string(((Map<String, @Nullable Object>) peerDependencies).get(alias));
+            if (!resolvedDependencies.containsKey(alias) || declares(manifest, "dependencies", alias) ||
+                declares(manifest, "devDependencies", alias) || declares(manifest, "optionalDependencies", alias) ||
+                release.underSemver(semver -> NodeSemver.validRange(peerRange,
+                        NodeSemver.Options.DEFAULT.release(semver))) == null) {
+                continue;
+            }
+            Set<String> directSpecs = directSpecsByName.get(alias);
+            if (directSpecs == null) {
+                continue;
+            }
+            List<String> overlappingSpecs = new ArrayList<>();
+            for (String spec : directSpecs) {
+                if (release.underSemver(semver -> NodeSemver.intersects(spec, peerRange,
+                        NodeSemver.Options.DEFAULT.release(semver)))) {
+                    overlappingSpecs.add(spec);
+                }
+            }
+            if (overlappingSpecs.isEmpty()) {
+                continue;
+            }
+            String reference = resolvedDependencies.get(alias);
+            String[] pinned = reference == null ? null :
+                    ResolveDependencies.getPinnedNameVer(ctx.getWantedLockfile(), reference, alias, release);
+            if (pinned == null) {
+                continue;
+            }
+            boolean accepted = false;
+            boolean rejected = false;
+            for (String spec : overlappingSpecs) {
+                boolean satisfies = release.underSemver(semver -> NodeSemver.satisfies(pinned[1], spec,
+                        NodeSemver.Options.LOOSE.release(semver)));
+                accepted |= satisfies;
+                rejected |= !satisfies;
+            }
+            if (release.releasesAPeerPinAnyOverlappingSpecifierRejects() ? rejected : !accepted) {
+                stale.put(alias, pinned[1]);
+            }
+        }
+        return stale;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static boolean declares(Map<String, @Nullable Object> manifest, String field, String alias) {
+        Object deps = manifest.get(field);
+        Object spec = deps instanceof Map ? ((Map<String, @Nullable Object>) deps).get(alias) : null;
+        return spec != null && spec != Js.UNDEFINED;
+    }
+
+    // releaseStalePeerPins (11.28.0): the peers dropped from the importer's locked dependencies, and the lock's weight
+    // from their locked versions in a copy of the preferred versions; from 11.28.7 from the versions a project's
+    // specifier names exactly too (PnpmRelease#releasesAPeerPinAnyOverlappingSpecifierRejects)
+    static PreferredVersions.ByName releaseStalePeerPins(Map<String, String> stalePeerPins,
+                                                         Map<String, Set<String>> directSpecsByName,
+                                                         PreferredVersions.ByName preferredVersions,
+                                                         Map<String, @Nullable String> resolvedDependencies,
+                                                         PnpmRelease release) {
+        PreferredVersions.ByName released = PreferredVersions.ByName.of(preferredVersions.spreadOwn());
+        for (Map.Entry<String, String> pin : stalePeerPins.entrySet()) {
+            String alias = pin.getKey();
+            resolvedDependencies.remove(alias);
+            Map<String, PreferredVersions.Selector> existing = preferredVersions.get(alias);
+            if (existing == null) {
+                continue;
+            }
+            List<String> versions = new ArrayList<>(Collections.singletonList(pin.getValue()));
+            if (release.releasesAPeerPinAnyOverlappingSpecifierRejects()) {
+                for (String spec : directSpecsByName.getOrDefault(alias, Collections.emptySet())) {
+                    String version = release.underSemver(semver -> NodeSemver.clean(spec,
+                            NodeSemver.Options.DEFAULT.release(semver)));
+                    if (version != null) {
+                        versions.add(version);
+                    }
+                }
+            }
+            Map<String, PreferredVersions.Selector> selectors = new LinkedHashMap<>(existing);
+            for (String version : versions) {
+                removeLockfileWeight(selectors, version, release);
+            }
+            released.put(alias, selectors);
+        }
+        return released;
+    }
+
+    private static void removeLockfileWeight(Map<String, PreferredVersions.Selector> selectors, String version,
+                                             PnpmRelease release) {
+        PreferredVersions.Selector selector = selectors.get(version);
+        if (selector == null || selector.getWeight() == null || !"version".equals(selector.getSelectorType()) ||
+            !PreferredVersions.pinnedByLockfile(selector.getWeight(), release)) {
+            return;
+        }
+        long manifestWeight = selector.getWeight() - PreferredVersions.existingVersionSelectorWeight(release);
+        if (manifestWeight > 0) {
+            selectors.put(version, PreferredVersions.Selector.of("version", manifestWeight));
+        } else {
+            selectors.remove(version);
+        }
+    }
+
+    // findLockedRootNodeRuntime: {specifier, version} of the root importer's node runtime dependency
+    private static String @Nullable [] findLockedRootNodeRuntime(LockfileObject lockfile) {
+        ProjectSnapshot rootImporter = lockfile.getImporters().get(".");
+        if (rootImporter == null) {
+            return null;
+        }
+        for (String depType : ProjectSnapshot.DEPENDENCIES_FIELDS) {
+            Map<String, @Nullable String> deps = rootImporter.field(depType);
+            String ref = deps == null ? null : deps.get("node");
+            if (ref != null && ref.startsWith("runtime:")) {
+                return new String[]{rootImporter.getSpecifiers().get("node"), ref.substring("runtime:".length())};
+            }
+        }
+        return null;
+    }
+
     static Result resolveDependencyTree(List<Importer> importers, ResolutionContext ctx,
                                         PreferredVersions.ByName preferredVersions) {
+        if (ctx.isCheckEnginesAgainstRootRuntime()) {
+            ctx.setNodeVersion(resolveRootRuntimeNodeVersion(importers, ctx));
+        }
         // 11.7.0's context: each importer's place in the install, by which the claims on a package's children are
         // ordered (PnpmRelease#resolvesSharedChildrenInADeterministicContext)
         for (int index = 0; index < importers.size(); index++) {
             ctx.getImporterResolutionOrder().put(importers.get(index).getId(), index);
+        }
+        Map<String, Set<String>> directSpecsByName = null;
+        if (ctx.isAutoInstallPeers() && ctx.getRelease().releasesStaleAutoInstalledPeerPins()) {
+            for (Importer importer : importers) {
+                Object peers = importer.getManifest().get("peerDependencies");
+                if (peers != null && peers != Js.UNDEFINED) {
+                    directSpecsByName = collectDirectDependencySpecs(importers, ctx);
+                    break;
+                }
+            }
         }
         List<ResolveDependencies.ImporterToResolve> resolveArgs = new ArrayList<>();
         for (Importer importer : importers) {
@@ -230,7 +462,7 @@ final class ResolveDependencyTree {
             List<WantedDependency> wantedDependencies = new ArrayList<>();
             for (WantedDependency dep : importer.getWantedDependencies()) {
                 String spec = dep.getBareSpecifier();
-                dep.setUpdateDepth(spec.startsWith("file:") && spec.endsWith(".tgz") ? 0 : -1);
+                dep.setUpdateDepth(prefIsLocalTarball(spec, ctx.getRelease()) ? 0 : -1);
                 wantedDependencies.add(dep);
             }
             ProjectSnapshot projectSnapshot = ctx.getWantedLockfile().getImporters().get(importer.getId());
@@ -257,6 +489,13 @@ final class ResolveDependencyTree {
             if (projectSnapshot.getOptionalDependencies() != null) {
                 resolvedDependencies.putAll(projectSnapshot.getOptionalDependencies());
             }
+            PreferredVersions.ByName importerPreferredVersions = preferredVersions;
+            Map<String, String> stalePeerPins = directSpecsByName == null ? Collections.emptyMap() :
+                    findStalePeerPins(resolvedDependencies, directSpecsByName, importer.getManifest(), ctx);
+            if (!stalePeerPins.isEmpty()) {
+                importerPreferredVersions = releaseStalePeerPins(stalePeerPins, directSpecsByName, preferredVersions,
+                        resolvedDependencies, ctx.getRelease());
+            }
             options.setResolvedDependencies(resolvedDependencies);
             options.setUpdateDepth(-1);
             options.setPrefix(importer.getRootDir());
@@ -266,8 +505,8 @@ final class ResolveDependencyTree {
                     parentPkgAliases.put(dep.getAlias(), Boolean.TRUE);
                 }
             }
-            ResolveDependencies.ImporterToResolve arg = new ResolveDependencies.ImporterToResolve(preferredVersions,
-                    parentPkgAliases, wantedDependencies, options);
+            ResolveDependencies.ImporterToResolve arg = new ResolveDependencies.ImporterToResolve(
+                    importerPreferredVersions, parentPkgAliases, wantedDependencies, options);
             arg.setUpdatePackageManifest(false);
             resolveArgs.add(arg);
         }

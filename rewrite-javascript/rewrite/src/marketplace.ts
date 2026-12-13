@@ -55,6 +55,14 @@ export class RecipeMarketplace {
     public allRecipes(): RecipeDescriptor[] {
         return this.root.allRecipes()
     }
+
+    /**
+     * Copy every recipe of another marketplace into this one, under the same category paths.
+     * A recipe replaces one of the same name already in that category.
+     */
+    public merge(other: RecipeMarketplace): void {
+        this.root.merge(other.root);
+    }
 }
 
 export namespace RecipeMarketplace {
@@ -121,6 +129,20 @@ export namespace RecipeMarketplace {
             const newCategory = new Category(categoryDescriptor);
             this.categories.push(newCategory);
             return newCategory;
+        }
+
+        public merge(other: Category): void {
+            for (const [descriptor, ctor] of other.recipes) {
+                for (const existing of [...this.recipes.keys()]) {
+                    if (existing.name === descriptor.name) {
+                        this.recipes.delete(existing);
+                    }
+                }
+                this.recipes.set(descriptor, ctor);
+            }
+            for (const category of other.categories) {
+                this.findOrCreateCategory(category.descriptor).merge(category);
+            }
         }
 
         public findRecipe(name: string): [RecipeDescriptor, RecipeConstructor | undefined] | undefined {

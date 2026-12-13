@@ -51,23 +51,11 @@ class CSharpRecipeTest implements RewriteTest {
 
     @BeforeAll
     static void setUpFactory() {
-        Path basePath = Paths.get(System.getProperty("user.dir"));
-        Path[] searchPaths = {
-          basePath.resolve("csharp"),
-          basePath.resolve("rewrite-csharp/csharp"),
-        };
-        for (Path searchPath : searchPaths) {
-            Path csproj = searchPath.resolve("OpenRewrite.Tool/OpenRewrite.Tool.csproj");
-            if (csproj.toFile().exists()) {
-                CSharpRewriteRpc.setFactory(
-                  CSharpRewriteRpc.builder()
-                    .csharpServerEntry(csproj.toAbsolutePath().normalize())
-                    .log(Paths.get("/tmp/csharp-rpc.log"))
-                );
-                return;
-            }
-        }
-        throw new IllegalStateException("Could not find C# Rewrite project");
+        CSharpRewriteRpc.setFactory(
+          CSharpRewriteRpc.builder()
+            .csharpServerEntry(CSharpServer.entry())
+            .log(Paths.get("/tmp/csharp-rpc.log"))
+        );
     }
 
     @AfterEach
@@ -362,6 +350,128 @@ class CSharpRecipeTest implements RewriteTest {
     }
 
     @Test
+    void findGenericTypesByNameWithArity() {
+        String project = """
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <TargetFramework>net9.0</TargetFramework>
+            </PropertyGroup>
+          </Project>
+          """;
+        String source = """
+          using System.Collections.Generic;
+          class Foo {
+              void Test(List<int> list) {
+                  list.Add(1);
+              }
+          }
+          """;
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("System.Collections.Generic.List`1", null)),
+          csproj(project),
+          csharp(
+            source,
+            """
+              using System.Collections.Generic;
+              class Foo {
+                  void Test(/*~~>*/List<int> list) {
+                      list.Add(1);
+                  }
+              }
+              """
+          )
+        );
+
+        rewriteRun(
+          spec -> spec.recipe(new FindMethods("System.Collections.Generic.List`1 Add(..)", null)),
+          csproj(project),
+          csharp(
+            source,
+            """
+              using System.Collections.Generic;
+              class Foo {
+                  void Test(List<int> list) {
+                      /*~~>*/list.Add(1);
+                  }
+              }
+              """
+          )
+        );
+
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("*..List`1", null)),
+          csproj(project),
+          csharp(
+            source,
+            """
+              using System.Collections.Generic;
+              class Foo {
+                  void Test(/*~~>*/List<int> list) {
+                      list.Add(1);
+                  }
+              }
+              """
+          )
+        );
+
+        // without arity, the name is that of a non-generic List, which the file doesn't use
+        rewriteRun(
+          spec -> spec.recipe(new FindTypes("System.Collections.Generic.List", null)),
+          csproj(project),
+          csharp(source)
+        );
+        rewriteRun(
+          spec -> spec.recipe(new FindMethods("System.Collections.Generic.List Add(..)", null)),
+          csproj(project),
+          csharp(source)
+        );
+    }
+
+    @Test
+    void findMethodOnTypeNestedInGenericType() {
+        rewriteRun(
+          spec -> spec.recipe(new FindMethods("Outer`1.Inner M(..)", null)),
+          csproj(
+            """
+              <Project Sdk="Microsoft.NET.Sdk">
+                <PropertyGroup>
+                  <TargetFramework>net9.0</TargetFramework>
+                </PropertyGroup>
+              </Project>
+              """
+          ),
+          csharp(
+            """
+              class Outer<T> {
+                  public class Inner {
+                      public static void M() {
+                      }
+                  }
+              }
+              class Foo {
+                  void Test() {
+                      Outer<int>.Inner.M();
+                  }
+              }
+              """,
+            """
+              class Outer<T> {
+                  public class Inner {
+                      public static void /*~~>*/M() {
+                      }
+                  }
+              }
+              class Foo {
+                  void Test() {
+                      /*~~>*/Outer<int>.Inner.M();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void deleteMethodArgument() {
         rewriteRun(
           spec -> spec
@@ -441,6 +551,31 @@ class CSharpRecipeTest implements RewriteTest {
                   void Test() {
                       var json = JsonConvert.SerializeObject(Formatting.Indented, "test");
                   }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void changeTypeOfAUnionsCase() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("Zoo.Cat", "Zoo.Lion", false)),
+          csharp(
+            """
+              namespace Zoo
+              {
+                  class Cat { }
+                  class Dog { }
+                  union Pet(Dog, Cat);
+              }
+              """,
+            """
+              namespace Zoo
+              {
+                  class Lion { }
+                  class Dog { }
+                  union Pet(Dog, Lion);
               }
               """
           )

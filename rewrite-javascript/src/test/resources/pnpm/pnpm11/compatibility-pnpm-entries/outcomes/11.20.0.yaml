@@ -1,0 +1,30 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@angular/build':
+        specifier: 20.0.0
+        version: 20.0.0
+      a:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  '@angular/build@20.0.0':
+    resolution: {integrity: sha512-7FRy3OiWRbZWSEsCwfUJEEY+PJn3ZKS2Hz1uyAh/cI5a6KPvghCOUXhb6OkONcT/ZYudvqFxIxCyUTYEjrPl6g==}
+
+  a@1.0.0:
+    resolution: {integrity: sha512-LLdgMdeWXrkS9bWV5TXFT3qHVckwPDynvl8Sp5sGFqEXYh1i9pvWchedRL80kxU800vE1jeGgi2JsLMAaB/EuQ==}
+
+snapshots:
+
+  '@angular/build@20.0.0': {}
+
+  a@1.0.0: {}

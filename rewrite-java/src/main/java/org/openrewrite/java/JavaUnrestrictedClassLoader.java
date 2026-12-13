@@ -87,6 +87,21 @@ public class JavaUnrestrictedClassLoader extends URLClassLoader {
         );
     }
 
+    /**
+     * A class loader that delegates to this one, such as Lombok's {@code ShadowClassLoader}, calls this rather than
+     * {@link #loadClass(String)}. Were it to load the JDK's own copy of a compiler class this loader defines, a class
+     * of that loader implementing an interface of this one's, such as Lombok's {@code Tokens.Comment}, fails with a
+     * loader constraint violation once this loader has defined a type its methods use.
+     */
+    @Override
+    protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+        Class<?> c = loadClass(name);
+        if (resolve) {
+            resolveClass(c);
+        }
+        return c;
+    }
+
     @Override
     public Class<?> loadClass(String name) throws ClassNotFoundException {
 
@@ -119,7 +134,7 @@ public class JavaUnrestrictedClassLoader extends URLClassLoader {
                                 // app classloader to load jdk.compiler classes before this classloader does.
                                 // Fall back to parent delegation for the already-loaded class.
                                 try {
-                                    Class<?> fallback = super.loadClass(name);
+                                    Class<?> fallback = super.loadClass(name, false);
                                     // The fallback class is in a named module (e.g. jdk.compiler) while
                                     // classes we already defined are in our unnamed module. Add an export
                                     // from the named module to our unnamed module so they can interoperate.
@@ -138,7 +153,7 @@ public class JavaUnrestrictedClassLoader extends URLClassLoader {
             if (name.startsWith("lombok")) {
                 return findClass(name);
             }
-            return super.loadClass(name);
+            return super.loadClass(name, false);
         }
     }
 

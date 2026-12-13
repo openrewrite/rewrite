@@ -54,6 +54,11 @@ public class ChangePropertyKey extends Recipe {
 
     String displayName = "Change property key";
 
+    @Override
+    public String getInstanceNameSuffix() {
+        return String.format("`%s` to `%s`", oldPropertyKey, newPropertyKey);
+    }
+
     String description = "Change a property key leaving the value intact.";
 
     @Override

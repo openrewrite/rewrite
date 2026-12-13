@@ -381,8 +381,12 @@ describe('MethodMatcher', () => {
         //language=typescript
         await spec.rewriteRun(
             typescript(
-                `declare const a: any;\na.baz();`,
-                `declare const a: any;\n/*~~>*/a.baz();`
+                `
+                declare const a: any;
+                a.baz();`,
+                `
+                declare const a: any;
+                /*~~>*/a.baz();`
             )
         );
     });
@@ -467,6 +471,30 @@ describe('MethodMatcher', () => {
                     class C extends D { save(): void {} }
                     interface J extends C {}
                     new C().save();
+                    `
+                )
+            );
+        });
+
+        test('walks past a module declaring a function', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markMatchedMethods('Unrelated *(..)', true);
+            //language=typescript
+            await spec.rewriteRun(
+                {
+                    ...typescript(
+                        `
+                        declare module 'testing' {
+                            export function fakeAsync(fn: () => void): () => void;
+                        }
+                        `
+                    ),
+                    path: 'testing.d.ts'
+                },
+                typescript(
+                    `
+                    import {fakeAsync} from 'testing';
+                    fakeAsync(() => {});
                     `
                 )
             );

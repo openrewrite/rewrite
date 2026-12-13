@@ -22,6 +22,7 @@ import org.openrewrite.javascript.internal.lock.berry.Configuration;
 import org.openrewrite.javascript.internal.lock.berry.YarnBerryLockRegenerator;
 import org.openrewrite.javascript.internal.lock.berry.YarnBerryLockRegenerator.Inputs;
 import org.openrewrite.javascript.internal.registry.NpmRegistryClient;
+import org.openrewrite.javascript.internal.registry.RegistryTransport;
 import org.openrewrite.javascript.marker.NodeResolutionResult.PackageManager;
 
 import java.util.LinkedHashMap;
@@ -73,8 +74,8 @@ final class YarnBerryInputs implements Port {
 
     @Override
     public Result regenerate(LockDirectory dir, HostInputs host, NpmRegistryClient client) {
-        return new YarnBerryLockRegenerator(from(dir, host), new HostRegistrySource(host.transport(), client))
-                .regenerate();
+        return new YarnBerryLockRegenerator(from(dir, host), new HostRegistrySource(host.transport(), client,
+                RegistryTransport::yarnBerry)).regenerate();
     }
 
     /**
@@ -85,6 +86,10 @@ final class YarnBerryInputs implements Port {
     static Inputs from(LockDirectory dir, HostInputs host) {
         return project(dir, host).toBuilder()
                 .env(host.getEnvironment().process())
+                .networkEnvironment(RegistryTransport.environment(host.getSystem(), "yarn_http_proxy",
+                        "yarn_https_proxy", "yarn_https_ca_file_path", "yarn_https_cert_file_path",
+                        "yarn_https_key_file_path", "yarn_enable_network", "yarn_enable_offline_mode",
+                        "yarn_enable_strict_ssl", "yarn_http_timeout"))
                 .homeFile(DEFAULT_RC_FILENAME, host.userYarnrc())
                 .release(host.packageManagerVersion(PackageManager.YarnBerry))
                 .build();

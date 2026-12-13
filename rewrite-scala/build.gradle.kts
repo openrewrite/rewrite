@@ -27,8 +27,13 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter-api")
     testImplementation("org.junit.jupiter:junit-jupiter-params")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine")
-    testRuntimeOnly(project(":rewrite-java-21"))
+    testRuntimeOnly(project(":rewrite-java-25"))
+    testRuntimeOnly("com.google.guava:guava:latest.release")
     testRuntimeOnly("org.antlr:antlr4-runtime:4.13.2")
+    // Pinned for ScalaTypeAttributionTest.compilerCrashAfterTypingKeepsTypes
+    testRuntimeOnly("org.scalatest:scalatest_2.13:3.0.9")
+    // Scala 2 compiled: tests read types from its pickles, and XML literals are typed against it
+    testRuntimeOnly("org.scala-lang.modules:scala-xml_2.13:1.2.0")
 
     // Not latest.release: log4j publishes 3.0.0 betas as releases
     constraints {
@@ -95,4 +100,10 @@ tasks.named<JavaCompile>("compileJava") {
     dependsOn("compileScala")
     // Exclude Java files from Java compilation since Scala already compiled them
     exclude("**/*.java")
+}
+
+// A test JVM doesn't live long enough for C2 to pay for compiling the Scala compiler, which cost more CPU
+// than the tests themselves, and its small heap needs no concurrent collector.
+tasks.named<Test>("test") {
+    jvmArgs("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC")
 }

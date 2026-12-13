@@ -20,6 +20,8 @@ import {javascript, JavaScriptVisitor, JS, npm, packageJson, tsx, typescript} fr
 import {J, Type} from "../../src/java";
 import {ExecutionContext, foundSearchResult, Recipe} from "../../src";
 import {withDir} from "tmp-promise";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import FullyQualified = Type.FullyQualified;
 
 describe('JavaScript type mapping', () => {
@@ -129,7 +131,7 @@ describe('JavaScript type mapping', () => {
         test('should map bigint literal', async () => {
             const spec = new RecipeSpec();
             spec.recipe = markTypes((node, type) => {
-                if (node?.kind === J.Kind.Literal && typeof (node as J.Literal).value === 'string') {
+                if (node?.kind === J.Kind.Literal && typeof (node as J.Literal).value === 'bigint') {
                     return formatPrimitiveType(type);
                 }
                 return null;
@@ -1035,7 +1037,7 @@ describe('JavaScript type mapping', () => {
                         declare function either(): { a: number } | { b: string };
                         const spread = {
                             ...either(),
-                            /*~~(declared by Unknown)~~>*/method(value: string) { return value; }
+                            /*~~(declared by Class)~~>*/method(value: string) { return value; }
                         };
                     `
                 )
@@ -1063,6 +1065,104 @@ describe('JavaScript type mapping', () => {
                 //@formatter:on
             );
             src.path = 'main.ts';
+            await spec.rewriteRun(src);
+        });
+
+        test('a member of a type literal that is a type alias\'s body is declared on the alias, as its calls are', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes((node, type) => {
+                if ((node?.kind === J.Kind.MethodDeclaration || node?.kind === J.Kind.MethodInvocation) && Type.isMethod(type)) {
+                    return FullyQualified.getFullyQualifiedName(type.declaringType);
+                }
+                if (node?.kind === J.Kind.Identifier && (node as J.Identifier).simpleName === 'prop' && node.fieldType) {
+                    return `owner ${FullyQualified.getFullyQualifiedName((node.fieldType as Type.Variable).owner as FullyQualified)}`;
+                }
+                return null;
+            });
+
+            const src = typescript(
+                `
+                    export type Inst = { create(input: string): Inst; prop: (n: number) => string; get size(): number };
+                    export type Api<T> = { get(): T };
+                    declare const i: Inst;
+                    declare const a: Api<string>;
+                    i.create('b');
+                    i.prop(1);
+                    a.get();
+                `,
+                //@formatter:off
+                `
+                    export type Inst = { /*~~(src/main.Inst)~~>*/create(input: string): Inst; /*~~(owner src/main.Inst)~~>*/prop: (n: number) => string; /*~~(src/main.Inst)~~>*/get size(): number };
+                    export type Api<T> = { /*~~(src/main.Api)~~>*/get(): T };
+                    declare const i: Inst;
+                    declare const a: Api<string>;
+                    /*~~(src/main.Inst)~~>*/i.create('b');
+                    /*~~(src/main.Inst)~~>*/i./*~~(owner src/main.Inst)~~>*/prop(1);
+                    /*~~(src/main.Api)~~>*/a.get();
+                `
+                //@formatter:on
+            );
+            src.path = 'src/main.ts';
+            await spec.rewriteRun(src);
+        });
+
+        test('a type literal typing a property of a named type is named after the property, and one elsewhere declares no type for its members', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes((node, type) =>
+                node?.kind === J.Kind.MethodDeclaration && Type.isMethod(type) ?
+                    FullyQualified.getFullyQualifiedName(type.declaringType) : null);
+
+            const src = typescript(
+                `
+                    export type Wrapped = { nested: { deep(): void } };
+                    export type Both = { a(): void } & { b(): void };
+                    function f(o: { inline(): void }) {}
+                `,
+                //@formatter:off
+                `
+                    export type Wrapped = { nested: { /*~~(src/main.Wrapped.nested)~~>*/deep(): void } };
+                    export type Both = { /*~~(<unknown>)~~>*/a(): void } & { /*~~(<unknown>)~~>*/b(): void };
+                    /*~~(src/main)~~>*/function f(o: { /*~~(<unknown>)~~>*/inline(): void }) {}
+                `
+                //@formatter:on
+            );
+            src.path = 'src/main.ts';
+            await spec.rewriteRun(src);
+        });
+
+        test('a call or construct signature has no method type, as a call to the value it types is declared on its module', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes((node, type) => {
+                if (node?.kind === J.Kind.MethodDeclaration) {
+                    return type ? FullyQualified.getFullyQualifiedName((type as Type.Method).declaringType) : 'no method type';
+                }
+                if ((node?.kind === J.Kind.MethodInvocation || node?.kind === JS.Kind.FunctionCall) && Type.isMethod(type)) {
+                    return `${FullyQualified.getFullyQualifiedName(type.declaringType)}{${type.name}}`;
+                }
+                return null;
+            });
+
+            const src = typescript(
+                `
+                    export type Inst = { (input: string): number; new (input: string): Inst };
+                    export interface Callable { (input: string): number }
+                    declare const i: Inst;
+                    declare const c: Callable;
+                    i('a');
+                    c('a');
+                `,
+                //@formatter:off
+                `
+                    export type Inst = { /*~~(no method type)~~>*/(input: string): number; /*~~(no method type)~~>*/new (input: string): Inst };
+                    export interface Callable { /*~~(no method type)~~>*/(input: string): number }
+                    declare const i: Inst;
+                    declare const c: Callable;
+                    /*~~(src/main{i})~~>*/i('a');
+                    /*~~(src/main{c})~~>*/c('a');
+                `
+                //@formatter:on
+            );
+            src.path = 'src/main.ts';
             await spec.rewriteRun(src);
         });
 
@@ -2096,6 +2196,52 @@ describe('JavaScript type mapping', () => {
             }, {unsafeCleanup: true});
         });
 
+        test('should map a variable read through a namespace import with the module as owner', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes((node, _type) => {
+                if (node?.kind === J.Kind.Identifier && (node as J.Identifier).simpleName === 'ajax') {
+                    const owner = (node as J.Identifier).fieldType?.owner;
+                    return `Variable<owner=${Type.isFullyQualified(owner) ? Type.FullyQualified.getFullyQualifiedName(owner) : 'no-owner'}>`;
+                }
+                return null;
+            });
+
+            await withDir(async (repo) => {
+                await spec.rewriteRun(
+                    npm(
+                        repo.path,
+                        typescript(
+                            `
+                                import {ajax} from 'rxjs/ajax';
+                                import * as requests from 'rxjs/ajax';
+
+                                const named = ajax;
+                                const qualified = requests.ajax;
+                            `,
+                            `
+                                import {/*~~(Variable<owner=rxjs/ajax>)~~>*/ajax} from 'rxjs/ajax';
+                                import * as requests from 'rxjs/ajax';
+
+                                const named = /*~~(Variable<owner=rxjs/ajax>)~~>*/ajax;
+                                const qualified = requests./*~~(Variable<owner=rxjs/ajax>)~~>*/ajax;
+                            `
+                        ),
+                        packageJson(
+                            `
+                              {
+                                "name": "test-project",
+                                "version": "1.0.0",
+                                "dependencies": {
+                                  "rxjs": "^7.0.0"
+                                }
+                              }
+                            `
+                        )
+                    )
+                );
+            }, {unsafeCleanup: true});
+        });
+
         test('should map variable used as standalone assignment', async () => {
             const spec = new RecipeSpec();
             spec.recipe = markTypes((node, type) => {
@@ -2333,6 +2479,199 @@ describe('JavaScript type mapping', () => {
         );
         main.path = 'main.ts';
         await withDir(async repo => spec.rewriteRun(npm(repo.path, util, main)), {unsafeCleanup: true});
+    });
+
+    describe('a member call on an object of no class, built in a parsed source', () => {
+        const markMembers = () => markTypes((node, type) =>
+            (node?.kind === J.Kind.MethodDeclaration || node?.kind === J.Kind.MethodInvocation || node?.kind === JS.Kind.ArrowFunction) &&
+            Type.isMethod(type) && type.name !== 'require' ?
+                `${FullyQualified.getFullyQualifiedName(type.declaringType)}#${type.name}` : null);
+
+        test('is declared on the file of the object literal that holds the function', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markMembers();
+            const plain = javascript(
+                `
+                    module.exports = createApplication;
+                    function createApplication() {
+                        return {
+                            use: function (fn) { return this; },
+                            short(x) { return this; },
+                            arrow: (y) => y
+                        };
+                    }
+                `,
+                //@formatter:off
+                `
+                    module.exports = createApplication;
+                    /*~~(lib/plain#createApplication)~~>*/function createApplication() {
+                        return {
+                            use: /*~~(lib/plain#use)~~>*/function (fn) { return this; },
+                            /*~~(lib/plain#short)~~>*/short(x) { return this; },
+                            arrow: /*~~(lib/plain#arrow)~~>*/(y) => y
+                        };
+                    }
+                `
+                //@formatter:on
+            );
+            plain.path = 'lib/plain.js';
+            const test = javascript(
+                `
+                    var plain = require('../lib/plain');
+                    plain().use(1).use(2);
+                    plain().short(3);
+                    plain().arrow(4);
+                `,
+                //@formatter:off
+                `
+                    var plain = require('../lib/plain');
+                    /*~~(lib/plain#use)~~>*//*~~(lib/plain#use)~~>*//*~~(lib/plain#createApplication)~~>*/plain().use(1).use(2);
+                    /*~~(lib/plain#short)~~>*//*~~(lib/plain#createApplication)~~>*/plain().short(3);
+                    /*~~(lib/plain#arrow)~~>*//*~~(lib/plain#createApplication)~~>*/plain().arrow(4);
+                `
+                //@formatter:on
+            );
+            test.path = 'test/app.js';
+            await withDir(async repo => spec.rewriteRun(npm(repo.path, plain, test)), {unsafeCleanup: true});
+        });
+
+        test('is declared on the file that assigns the function to a property of the object', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markMembers();
+            const application = javascript(
+                `
+                    var app = exports = module.exports = {};
+                    app.use = function use(fn) { return this; };
+                    app.listen = function () {};
+                `,
+                //@formatter:off
+                `
+                    var app = exports = module.exports = {};
+                    app.use = /*~~(lib/application#use)~~>*/function use(fn) { return this; };
+                    app.listen = /*~~(lib/application#listen)~~>*/function () {};
+                `
+                //@formatter:on
+            );
+            application.path = 'lib/application.js';
+            const express = javascript(
+                `
+                    var proto = require('./application');
+                    module.exports = createApplication;
+                    function createApplication() {
+                        var app = function (req, res, next) {};
+                        return Object.assign(app, proto);
+                    }
+                `,
+                //@formatter:off
+                `
+                    var proto = require('./application');
+                    module.exports = createApplication;
+                    /*~~(lib/express#createApplication)~~>*/function createApplication() {
+                        var app = /*~~(lib/express#app)~~>*/function (req, res, next) {};
+                        return /*~~(Object#assign)~~>*/Object.assign(app, proto);
+                    }
+                `
+                //@formatter:on
+            );
+            express.path = 'lib/express.js';
+            const test = javascript(
+                `
+                    var express = require('../lib/express');
+                    var app = express();
+                    app.use(1).listen();
+                `,
+                //@formatter:off
+                `
+                    var express = require('../lib/express');
+                    var app = /*~~(lib/express#createApplication)~~>*/express();
+                    /*~~(lib/application#listen)~~>*//*~~(lib/application#use)~~>*/app.use(1).listen();
+                `
+                //@formatter:on
+            );
+            test.path = 'test/app.js';
+            await withDir(async repo => spec.rewriteRun(npm(repo.path, application, express, test)), {unsafeCleanup: true});
+        });
+
+        test('is declared on the function a shorthand or a cast property holds', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markMembers();
+            const plain = javascript(
+                `
+                    module.exports = createApplication;
+                    function createApplication() {
+                        function use(fn) { return this; }
+                        return {
+                            use,
+                            cast: (function (x) { return x; }),
+                            arrow: ((y) => y)
+                        };
+                    }
+                `,
+                //@formatter:off
+                `
+                    module.exports = createApplication;
+                    /*~~(lib/plain#createApplication)~~>*/function createApplication() {
+                        /*~~(lib/plain#use)~~>*/function use(fn) { return this; }
+                        return {
+                            use,
+                            cast: (/*~~(lib/plain#cast)~~>*/function (x) { return x; }),
+                            arrow: (/*~~(lib/plain#arrow)~~>*/(y) => y)
+                        };
+                    }
+                `
+                //@formatter:on
+            );
+            plain.path = 'lib/plain.js';
+            const test = javascript(
+                `
+                    var plain = require('../lib/plain');
+                    plain().use(1);
+                    plain().cast(2);
+                    plain().arrow(3);
+                `,
+                //@formatter:off
+                `
+                    var plain = require('../lib/plain');
+                    /*~~(lib/plain#use)~~>*//*~~(lib/plain#createApplication)~~>*/plain().use(1);
+                    /*~~(lib/plain#cast)~~>*//*~~(lib/plain#createApplication)~~>*/plain().cast(2);
+                    /*~~(lib/plain#arrow)~~>*//*~~(lib/plain#createApplication)~~>*/plain().arrow(3);
+                `
+                //@formatter:on
+            );
+            test.path = 'test/app.js';
+            await withDir(async repo => spec.rewriteRun(npm(repo.path, plain, test)), {unsafeCleanup: true});
+        });
+
+        test('is not taken for a function assigned to a member of a class instance or prototype', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markMembers();
+            const source = javascript(
+                `
+                    function Foo() {}
+                    Foo.prototype.bar = function () {};
+                    class C {
+                        constructor() {
+                            this.h = () => 1;
+                            this.g = function () {};
+                        }
+                    }
+                `,
+                //@formatter:off
+                `
+                    /*~~(lib/a#Foo)~~>*/function Foo() {}
+                    Foo.prototype.bar = /*~~(lib/a#<anonymous>)~~>*/function () {};
+                    class C {
+                        /*~~(C#<constructor>)~~>*/constructor() {
+                            this.h = () => 1;
+                            this.g = /*~~(lib/a#<anonymous>)~~>*/function () {};
+                        }
+                    }
+                `
+                //@formatter:on
+            );
+            source.path = 'lib/a.js';
+            await withDir(async repo => spec.rewriteRun(npm(repo.path, source)), {unsafeCleanup: true});
+        });
     });
 
     test('FindMissingTypes produces no results on a complex class', async () => {
@@ -2710,6 +3049,249 @@ describe('JavaScript type mapping', () => {
             );
         });
 
+        test.each([
+            ['javascript', javascript],
+            ['typescript', typescript]
+        ])('a member bound from a require() attributes like a named import in %s', async (_, source) => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes((node, type) => {
+                if (node?.kind === J.Kind.Identifier && ['delimiter', 'separator'].includes((node as J.Identifier).simpleName)) {
+                    const fieldType = (node as J.Identifier).fieldType;
+                    return fieldType?.owner ?
+                        `${Type.FullyQualified.getFullyQualifiedName(fieldType.owner)}#${fieldType.name}` : null;
+                }
+                return declaringTypeAndName(node, type);
+            });
+
+            await spec.rewriteRun(
+                source(
+                    `
+                        const a = require('node:fs');
+                        const {truncateSync} = require('node:fs');
+                        const {truncateSync: renamed} = require('node:fs');
+                        const viaProp = require('node:fs').truncateSync;
+                        const {delimiter} = require('node:path');
+                        const {sep: separator} = require('path');
+                        const {default: ok} = require('node:assert');
+                        a.truncateSync(1);
+                        truncateSync(1);
+                        renamed(1);
+                        viaProp(1);
+                        delimiter.length;
+                        separator.length;
+                        ok(true);
+                    `,
+                    //@formatter:off
+                    `
+                        const a = require('node:fs');
+                        const {truncateSync} = require('node:fs');
+                        const {truncateSync: renamed} = require('node:fs');
+                        const viaProp = require('node:fs').truncateSync;
+                        const {/*~~(path#delimiter)~~>*/delimiter} = require('node:path');
+                        const {sep: /*~~(path#sep)~~>*/separator} = require('path');
+                        const {default: ok} = require('node:assert');
+                        /*~~(fs#truncateSync)~~>*/a.truncateSync(1);
+                        /*~~(fs#truncateSync)~~>*/truncateSync(1);
+                        /*~~(fs#truncateSync)~~>*/renamed(1);
+                        /*~~(fs#truncateSync)~~>*/viaProp(1);
+                        /*~~(path#delimiter)~~>*/delimiter.length;
+                        /*~~(path#sep)~~>*/separator.length;
+                        /*~~(assert#<default>)~~>*/ok(true);
+                    `
+                    //@formatter:on
+                )
+            );
+        });
+
+        test.each([
+            ['javascript', javascript],
+            ['typescript', typescript]
+        ])('a rest element or a nested pattern bound from a require() binds no export in %s', async (_, source) => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes((node) => {
+                if (node?.kind === J.Kind.Identifier && ['rest', 'sep'].includes((node as J.Identifier).simpleName)) {
+                    const fieldType = (node as J.Identifier).fieldType;
+                    return fieldType?.owner ?
+                        `${Type.FullyQualified.getFullyQualifiedName(fieldType.owner)}#${fieldType.name}` : null;
+                }
+                return null;
+            });
+
+            await spec.rewriteRun(
+                source(
+                    `
+                        const {...rest} = require('node:path');
+                        const {posix: {sep}} = require('node:path');
+                        rest.delimiter;
+                        sep.length;
+                    `
+                )
+            );
+        });
+
+        test.each(
+            ([['javascript', javascript], ['typescript', typescript]] as const).flatMap(([language, source]) =>
+                ['const', 'let', 'var'].map(keyword => [keyword, language, source] as const))
+        )('a whole module and a member bound by a %s require() attribute alike in %s', async (keyword, _, source) => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes((node, type) => {
+                if (node?.kind === J.Kind.Identifier && (node as J.Identifier).simpleName === 'delimiter') {
+                    const fieldType = (node as J.Identifier).fieldType;
+                    return fieldType?.owner ?
+                        `${Type.FullyQualified.getFullyQualifiedName(fieldType.owner)}#${fieldType.name}` : null;
+                }
+                return declaringTypeAndName(node, type);
+            });
+            const declarations = `
+                        ${keyword} fs = require('node:fs');
+                        ${keyword} {truncateSync} = require('node:fs');
+                        ${keyword} {truncateSync: renamed} = require('node:fs');
+                        ${keyword} viaProp = require('node:fs').truncateSync;
+                        ${keyword} viaElement = require('node:fs')['truncateSync'];
+                        ${keyword} {delimiter} = require('node:path');`;
+
+            await spec.rewriteRun(
+                source(
+                    `${declarations}
+                        fs.truncateSync(1);
+                        truncateSync(1);
+                        renamed(1);
+                        viaProp(1);
+                        viaElement(1);
+                        delimiter.length;
+                    `,
+                    //@formatter:off
+                    `${declarations.replace('{delimiter}', '{/*~~(path#delimiter)~~>*/delimiter}')}
+                        /*~~(fs#truncateSync)~~>*/fs.truncateSync(1);
+                        /*~~(fs#truncateSync)~~>*/truncateSync(1);
+                        /*~~(fs#truncateSync)~~>*/renamed(1);
+                        /*~~(fs#truncateSync)~~>*/viaProp(1);
+                        /*~~(fs#truncateSync)~~>*/viaElement(1);
+                        /*~~(path#delimiter)~~>*/delimiter.length;
+                    `
+                    //@formatter:on
+                )
+            );
+        });
+
+        test('a default member of a require() names the default export and a computed member names none', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes((node) => {
+                if (node?.kind === J.Kind.Identifier && ['dflt', 'computed'].includes((node as J.Identifier).simpleName)) {
+                    const fieldType = (node as J.Identifier).fieldType;
+                    return fieldType?.owner ?
+                        `${Type.FullyQualified.getFullyQualifiedName(fieldType.owner)}#${fieldType.name}` : null;
+                }
+                return null;
+            });
+
+            await spec.rewriteRun(
+                //language=typescript
+                typescript(
+                    `
+                        const key = 'delimiter';
+                        const {default: dflt} = require('node:path');
+                        const computed = require('node:path')[key];
+                        dflt.sep;
+                        computed.length;
+                    `,
+                    //@formatter:off
+                    `
+                        const key = 'delimiter';
+                        const {default: /*~~(path#default)~~>*/dflt} = require('node:path');
+                        const computed = require('node:path')[key];
+                        /*~~(path#default)~~>*/dflt.sep;
+                        computed.length;
+                    `
+                    //@formatter:on
+                )
+            );
+        });
+
+        test('an import-equals require() binds the whole module', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes(declaringTypeAndName);
+
+            await spec.rewriteRun(
+                //language=typescript
+                typescript(
+                    `
+                        import assert = require('node:assert');
+                        import fs = require('node:fs');
+                        assert(true);
+                        fs.truncateSync('p');
+                    `,
+                    //@formatter:off
+                    `
+                        import assert = require('node:assert');
+                        import fs = require('node:fs');
+                        /*~~(assert#<default>)~~>*/assert(true);
+                        /*~~(fs#truncateSync)~~>*/fs.truncateSync('p');
+                    `
+                    //@formatter:on
+                )
+            );
+        });
+
+        test.each([
+            ['javascript', javascript],
+            ['typescript', typescript]
+        ])('a whole module and a member bound from an awaited import() attribute like a require() in %s', async (_, source) => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes(declaringTypeAndName);
+
+            await spec.rewriteRun(
+                source(
+                    `
+                        async function f() {
+                            const fs = await import('node:fs');
+                            const {truncateSync} = await import('node:fs');
+                            const exists = (await import('node:fs')).existsSync;
+                            fs.truncateSync('p');
+                            truncateSync('p');
+                            exists('p');
+                        }
+                    `,
+                    //@formatter:off
+                    `
+                        async function f() {
+                            const fs = await import('node:fs');
+                            const {truncateSync} = await import('node:fs');
+                            const exists = (await import('node:fs')).existsSync;
+                            /*~~(fs#truncateSync)~~>*/fs.truncateSync('p');
+                            /*~~(fs#truncateSync)~~>*/truncateSync('p');
+                            /*~~(fs#existsSync)~~>*/exists('p');
+                        }
+                    `
+                    //@formatter:on
+                )
+            );
+        });
+
+        test('a whole module bound from an awaited import.defer() attributes like an awaited import()', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes(declaringTypeAndName);
+
+            await spec.rewriteRun(
+                typescript(
+                    `
+                        async function f() {
+                            const fs = await import.defer('node:fs');
+                            fs.truncateSync('p');
+                        }
+                    `,
+                    //@formatter:off
+                    `
+                        async function f() {
+                            const fs = await import.defer('node:fs');
+                            /*~~(fs#truncateSync)~~>*/fs.truncateSync('p');
+                        }
+                    `
+                    //@formatter:on
+                )
+            );
+        });
+
         test('every spelling of a callable module\'s member attributes to its namespace, as a static', async () => {
             const spec = new RecipeSpec();
             spec.recipe = markTypes((node, type) => {
@@ -2874,6 +3456,126 @@ describe('JavaScript type mapping', () => {
             }, {unsafeCleanup: true});
         });
 
+        test('a call through a namespace import of a subpath attributes to the subpath, like a named import', async () => {
+            // The namespace object's type is named after its declaration file, which was cut to the
+            // package, so \`client.createRoot\` was declared on \`react-dom\` and missed a matcher on the subpath.
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes(declaringTypeAndName);
+
+            await withDir(async (repo) => {
+                await spec.rewriteRun(
+                    npm(
+                        repo.path,
+                        //language=typescript
+                        typescript(
+                            `
+                                import {createRoot} from 'react-dom/client';
+                                import * as client from 'react-dom/client';
+                                import required = require('react-dom/client');
+                                declare const container: Element;
+
+                                createRoot(container);
+                                client.createRoot(container);
+                                required.createRoot(container);
+                            `,
+                            //@formatter:off
+                            `
+                                import {createRoot} from 'react-dom/client';
+                                import * as client from 'react-dom/client';
+                                import required = require('react-dom/client');
+                                declare const container: Element;
+
+                                /*~~(react-dom/client#createRoot)~~>*/createRoot(container);
+                                /*~~(react-dom/client#createRoot)~~>*/client.createRoot(container);
+                                /*~~(react-dom/client#createRoot)~~>*/required.createRoot(container);
+                            `
+                            //@formatter:on
+                        ),
+                        //language=json
+                        packageJson(
+                            `
+                              {
+                                "name": "test-project",
+                                "version": "1.0.0",
+                                "dependencies": {
+                                  "react-dom": "^18.2.0"
+                                },
+                                "devDependencies": {
+                                  "@types/react-dom": "^18.2.0"
+                                }
+                              }
+                            `
+                        )
+                    )
+                );
+            }, {unsafeCleanup: true});
+        });
+
+        test('a namespace call keeps the module the checker types its receiver as, where the binding names another', async () => {
+            // Only an import's specifier is taken, since an import holds the module it names. A reassigned
+            // variable and a local function named \`require\` both read \`beta\` here; the \`brand\` constants
+            // keep the two module types apart, so the union is not reduced to one.
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes(declaringTypeAndName);
+
+            await withDir(async (repo) => {
+                const install = (pkg: string, files: Record<string, string>) => {
+                    for (const [file, text] of Object.entries(files)) {
+                        const target = path.join(repo.path, 'node_modules', pkg, file);
+                        fs.mkdirSync(path.dirname(target), {recursive: true});
+                        fs.writeFileSync(target, text);
+                    }
+                };
+                install('alpha', {
+                    'package.json': '{"name": "alpha", "version": "1.0.0", "types": "index.d.ts"}',
+                    'index.d.ts': 'export {};',
+                    'sub.d.ts': "export declare const brand: 'alpha'; export declare function f(): void;"
+                });
+                install('beta', {
+                    'package.json': '{"name": "beta", "version": "1.0.0", "types": "index.d.ts"}',
+                    'index.d.ts': "export declare const brand: 'beta'; export declare function f(): void;"
+                });
+                await spec.rewriteRun(
+                    npm(
+                        repo.path,
+                        //language=typescript
+                        typescript(
+                            `
+                                import * as beta from 'beta';
+
+                                function local(require: (name: string) => typeof beta) {
+                                    require('alpha/sub').f();
+                                }
+
+                                async function reassigned() {
+                                    let m: typeof import('alpha/sub') | typeof import('beta') = await import('alpha/sub');
+                                    m = await import('beta');
+                                    m.f();
+                                }
+                            `,
+                            //@formatter:off
+                            `
+                                import * as beta from 'beta';
+
+                                function local(require: (name: string) => typeof beta) {
+                                    /*~~(beta#f)~~>*/require('alpha/sub').f();
+                                }
+
+                                async function reassigned() {
+                                    let m: typeof import('alpha/sub') | typeof import('beta') = await import('alpha/sub');
+                                    m = await import('beta');
+                                    /*~~(beta#f)~~>*/m.f();
+                                }
+                            `
+                            //@formatter:on
+                        ),
+                        //language=json
+                        packageJson(`{"name": "test-project", "version": "1.0.0"}`)
+                    )
+                );
+            }, {unsafeCleanup: true});
+        });
+
         test('imports of a package without type declarations attribute to the package', async () => {
             // An untyped package's bindings are \`any\`, so only the import specifier identifies the module.
             const spec = new RecipeSpec();
@@ -2903,6 +3605,94 @@ describe('JavaScript type mapping', () => {
                                 /*~~(fs-extra#readFile)~~>*/fse.readFile('a');
                                 /*~~(fs-extra#remove)~~>*/remove('b');
                                 /*~~(fs-extra#copy)~~>*/ns.copy('a', 'b');
+                            `
+                            //@formatter:on
+                        ),
+                        //language=json
+                        packageJson(
+                            `
+                              {
+                                "name": "test-project",
+                                "version": "1.0.0",
+                                "dependencies": {
+                                  "fs-extra": "^11"
+                                }
+                              }
+                            `
+                        )
+                    )
+                );
+            }, {unsafeCleanup: true});
+        });
+
+        test('a member bound from a require() is attributed to the required module only in its own file', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes((node, type) => {
+                if (node?.kind === J.Kind.Identifier && (node as J.Identifier).simpleName === 'bar') {
+                    const fieldType = (node as J.Identifier).fieldType;
+                    return fieldType?.owner ?
+                        `${Type.FullyQualified.getFullyQualifiedName(fieldType.owner)}#${fieldType.name}` : null;
+                }
+                return null;
+            });
+
+            const local = typescript(
+                `
+                    export const bar = require('node:path').sep;
+                    bar.length;
+                `,
+                //@formatter:off
+                `
+                    export const /*~~(path#sep)~~>*/bar = require('node:path').sep;
+                    /*~~(path#sep)~~>*/bar.length;
+                `
+                //@formatter:on
+            );
+            local.path = 'local.ts';
+            const main = typescript(
+                `
+                    import * as ns from './local';
+                    ns.bar.length;
+                `,
+                //@formatter:off
+                `
+                    import * as ns from './local';
+                    ns./*~~(./local#bar)~~>*/bar.length;
+                `
+                //@formatter:on
+            );
+            main.path = 'main.ts';
+            await withDir(async repo => spec.rewriteRun(npm(repo.path, local, main)), {unsafeCleanup: true});
+        });
+
+        test('members bound from a require() of a package without type declarations attribute to the package', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markTypes(declaringTypeAndName);
+
+            await withDir(async (repo) => {
+                await spec.rewriteRun(
+                    npm(
+                        repo.path,
+                        //language=javascript
+                        javascript(
+                            `
+                                const {remove} = require('fs-extra');
+                                const {copy: cp} = require('fs-extra');
+                                const ensureDir = require('fs-extra').ensureDir;
+
+                                remove('a');
+                                cp('a', 'b');
+                                ensureDir('c');
+                            `,
+                            //@formatter:off
+                            `
+                                const {remove} = require('fs-extra');
+                                const {copy: cp} = require('fs-extra');
+                                const ensureDir = require('fs-extra').ensureDir;
+
+                                /*~~(fs-extra#remove)~~>*/remove('a');
+                                /*~~(fs-extra#copy)~~>*/cp('a', 'b');
+                                /*~~(fs-extra#ensureDir)~~>*/ensureDir('c');
                             `
                             //@formatter:on
                         ),
@@ -2966,6 +3756,114 @@ describe('JavaScript type mapping', () => {
         });
     });
 
+    describe('a constructor call', () => {
+        const markConstructors = () => markTypes((node, type) => {
+            const method = node?.kind === J.Kind.NewClass ? (node as J.NewClass).constructorType :
+                node?.kind === JS.Kind.FunctionCall ? type : undefined;
+            return Type.isMethod(method) ?
+                `${FullyQualified.getFullyQualifiedName(method.declaringType)}#${method.name}(${method.parameterTypes.map(Type.signature).join(', ')})` :
+                null;
+        });
+
+        test('invokes the constructor of the class it constructs, however the class is spelled', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markConstructors();
+            await spec.rewriteRun(
+                //language=typescript
+                typescript(
+                    `
+                        class Foo { constructor(a: string) {} }
+                        class Bar {}
+                        class Box<T> { constructor(public value: T) {} }
+                        const K = class { constructor(n: number) {} };
+                        namespace ns { export class Inner { constructor(b: boolean) {} } }
+                        new Foo("x");
+                        new Bar();
+                        new Bar;
+                        new Box<string>("s");
+                        new K(1);
+                        new ns.Inner(true);
+                        new Date();
+                    `,
+                    //@formatter:off
+                    `
+                        class Foo { constructor(a: string) {} }
+                        class Bar {}
+                        class Box<T> { constructor(public value: T) {} }
+                        const K = class { constructor(n: number) {} };
+                        namespace ns { export class Inner { constructor(b: boolean) {} } }
+                        /*~~(Foo#<constructor>(String))~~>*/new Foo("x");
+                        /*~~(Bar#<constructor>())~~>*/new Bar();
+                        /*~~(Bar#<constructor>())~~>*/new Bar;
+                        /*~~(Box#<constructor>(String))~~>*/new Box<string>("s");
+                        /*~~(K#<constructor>(double))~~>*/new K(1);
+                        /*~~(ns.Inner#<constructor>(boolean))~~>*/new ns.Inner(true);
+                        /*~~(Date#<constructor>())~~>*/new Date();
+                    `
+                    //@formatter:on
+                )
+            );
+        });
+
+        test('through super invokes the constructor of the superclass', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markConstructors();
+            await spec.rewriteRun(
+                //language=typescript
+                typescript(
+                    `
+                        class Foo { constructor(a: string) {} }
+                        class Base<T> { constructor(t: T) {} }
+                        class Sub extends Foo { constructor() { super("x"); } }
+                        class Narrowed extends Base<number> { constructor() { super(1); } }
+                    `,
+                    //@formatter:off
+                    `
+                        class Foo { constructor(a: string) {} }
+                        class Base<T> { constructor(t: T) {} }
+                        class Sub extends Foo { constructor() { /*~~(Foo#<constructor>(String))~~>*/super("x"); } }
+                        class Narrowed extends Base<number> { constructor() { /*~~(Base#<constructor>(double))~~>*/super(1); } }
+                    `
+                    //@formatter:on
+                )
+            );
+        });
+
+        test('of an imported class invokes the constructor that class declares, whatever the import style', async () => {
+            const spec = new RecipeSpec();
+            spec.recipe = markConstructors();
+            const declaring = typescript(
+                `
+                    export class Widget { constructor(n: number) {} }
+                    export default class Dflt { constructor(s: string) {} }
+                `
+            );
+            declaring.path = 'src/a.ts';
+            const using = typescript(
+                `
+                    import Dflt, {Widget} from './a';
+                    import * as A from './a';
+                    new Widget(1);
+                    new A.Widget(2);
+                    new Dflt("d");
+                    class W2 extends Widget { constructor() { super(3); } }
+                `,
+                //@formatter:off
+                `
+                    import Dflt, {Widget} from './a';
+                    import * as A from './a';
+                    /*~~(src/a.Widget#<constructor>(double))~~>*/new Widget(1);
+                    /*~~(src/a.Widget#<constructor>(double))~~>*/new A.Widget(2);
+                    /*~~(src/a.Dflt#<constructor>(String))~~>*/new Dflt("d");
+                    class W2 extends Widget { constructor() { /*~~(src/a.Widget#<constructor>(double))~~>*/super(3); } }
+                `
+                //@formatter:on
+            );
+            using.path = 'src/b.ts';
+            await withDir(async repo => spec.rewriteRun(npm(repo.path, declaring, using)), {unsafeCleanup: true});
+        });
+    });
+
     describe('object types', () => {
         test('an object literal is attributed as an object type whose members carry each field name and type', async () => {
             const literals: J.NewClass[] = [];
@@ -2999,6 +3897,34 @@ describe('JavaScript type mapping', () => {
             expect(nested.members.map(m => [m.name, Type.signature(m.type)])).toEqual([['deep', 'boolean']]);
         });
 
+        test('a member keyed by a lone surrogate is named by its escape', async () => {
+            const spec = new RecipeSpec();
+            await spec.rewriteRun({
+                //language=typescript
+                ...typescript(`class K {'f\\uD800' = 1}\nconst c = {'o\\uD800': 1, 'm\\uDC00'() {}};`),
+                afterRecipe: (cu: JS.CompilationUnit) => {
+                    expect(loneSurrogateStrings(cu)).toEqual([]);
+                    const c = (cu.statements[1].element as J.VariableDeclarations).variables[0].element;
+                    expect((c.variableType!.type as Type.Class).members.map(m => m.name)).toEqual(['o\\uD800']);
+                }
+            });
+        });
+
+        test('a call on a `this` typed as a member keyed by a lone surrogate is named by its escape', async () => {
+            const spec = new RecipeSpec();
+            await spec.rewriteRun({
+                //language=typescript
+                ...typescript(`const p = {'\\uDC00'() {}};\nconst g: (this: typeof p['\\uDC00']) => void = function () { this(); };`),
+                afterRecipe: (cu: JS.CompilationUnit) => {
+                    expect(loneSurrogateStrings(cu)).toEqual([]);
+                    const g = (cu.statements[1].element as J.VariableDeclarations).variables[0].element;
+                    const f = (g.initializer!.element as JS.StatementExpression).statement as J.MethodDeclaration;
+                    const call = (f.body!.statements[0].element as JS.ExpressionStatement).expression as JS.FunctionCall;
+                    expect(call.methodType?.name).toBe('\\uDC00');
+                }
+            });
+        });
+
         test('a reference to a variable bound to an object literal keeps the object type and its owning variable', async () => {
             const references: J.Identifier[] = [];
             const spec = new RecipeSpec();
@@ -3013,8 +3939,12 @@ describe('JavaScript type mapping', () => {
             await spec.rewriteRun(
                 //language=typescript
                 typescript(
-                    'const c = {a: 1};\nconsole.log(c);',
-                    'const /*~~({} a)~~>*/c = {a: 1};\nconsole.log(/*~~({} a)~~>*/c);'
+                    `
+                    const c = {a: 1};
+                    console.log(c);`,
+                    `
+                    const /*~~({} a)~~>*/c = {a: 1};
+                    console.log(/*~~({} a)~~>*/c);`
                 )
             );
 
@@ -3095,6 +4025,15 @@ function markTypes(predicate: (node: any, type: Type | undefined) => string | nu
                     return visited;
                 }
 
+                async visitArrowFunction(arrowFunction: JS.ArrowFunction, p: ExecutionContext): Promise<JS.ArrowFunction> {
+                    const visited = await super.visitArrowFunction(arrowFunction, p) as JS.ArrowFunction;
+                    const description = predicate(visited, visited.methodType);
+                    if (description) {
+                        return foundSearchResult(visited, description);
+                    }
+                    return visited;
+                }
+
                 async visitNewClass(newClass: J.NewClass, p: ExecutionContext): Promise<J.NewClass> {
                     const visited = await super.visitNewClass(newClass, p) as J.NewClass;
                     const description = predicate(visited, visited.constructorType?.returnType);
@@ -3166,4 +4105,21 @@ function objectTypeOf(literals: J.NewClass[], memberName: string): Type.Class {
     });
     expect(match, `no object literal with a '${memberName}' member`).toBeDefined();
     return match!.constructorType!.returnType as Type.Class;
+}
+
+function loneSurrogateStrings(root: unknown): string[] {
+    const found: string[] = [];
+    const seen = new Set<object>();
+    const visit = (value: unknown) => {
+        if (typeof value === 'string') {
+            if (/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(value)) {
+                found.push(value);
+            }
+        } else if (value && typeof value === 'object' && !seen.has(value)) {
+            seen.add(value);
+            Object.values(value).forEach(visit);
+        }
+    };
+    visit(root);
+    return found;
 }

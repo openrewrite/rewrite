@@ -16,10 +16,13 @@
 package org.openrewrite.java;
 
 import org.intellij.lang.annotations.Language;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Issue;
 import org.openrewrite.internal.StringUtils;
+import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.JavaType.Parameterized;
@@ -27,11 +30,18 @@ import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
+import javax.tools.ToolProvider;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static java.util.Collections.singletonList;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
@@ -41,14 +51,19 @@ import static org.openrewrite.test.RewriteTest.toRecipe;
 @SuppressWarnings({"ConstantConditions", "PatternVariableCanBeUsed", "StatementWithEmptyBody"})
 class JavaParserTypeMappingTest implements JavaTypeMappingTest, RewriteTest {
 
-    @Language("java")
-    private final String goat = StringUtils.readFully(JavaParserTypeMappingTest.class.getResourceAsStream("/JavaTypeGoat.java"));
+    // Every test reads the same compilation unit, so none may change its types, as `unsafeSet` would.
+    private static J.@Nullable CompilationUnit goatCu;
 
-    private final J.CompilationUnit goatCu = JavaParser.fromJavaVersion().build()
-      .parse(goat)
-      .findFirst()
-      .map(J.CompilationUnit.class::cast)
-      .orElseThrow(() -> new IllegalArgumentException("Could not parse as Java"));
+    private static J.CompilationUnit goatCu() {
+        if (goatCu == null) {
+            goatCu = JavaParser.fromJavaVersion().build()
+              .parse(StringUtils.readFully(JavaParserTypeMappingTest.class.getResourceAsStream("/JavaTypeGoat.java")))
+              .findFirst()
+              .map(J.CompilationUnit.class::cast)
+              .orElseThrow(() -> new IllegalArgumentException("Could not parse as Java"));
+        }
+        return goatCu;
+    }
 
     @Override
     public JavaType.FullyQualified classType(String fqn) {
@@ -62,8 +77,40 @@ class JavaParserTypeMappingTest implements JavaTypeMappingTest, RewriteTest {
                 }
                 return super.visitClassDeclaration(classDecl, o);
             }
-        }.visit(goatCu, 0);
+        }.visit(goatCu(), 0);
         return type.get();
+    }
+
+    @Test
+    void flagsHoldOnlyWhatTheSourceDeclares() {
+        // javac marks its symbols as it works through them (FROM_SOURCE, ACYCLIC, ...), which says nothing about the code
+        rewriteRun(
+          java(
+            """
+              class Base {
+              }
+              public class Sub extends Base {
+                  private int count;
+                  public void run() {
+                  }
+                  static class Nested extends Sub {
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.Class sub = asClass(cu.getClasses().get(1).getType());
+                assertThat(sub.getFlagsBitMap()).isEqualTo(Flag.Public.getBitMask());
+                assertThat(asClass(sub.getSupertype()).getFlagsBitMap()).isZero();
+                assertThat(asClass(cu.getClasses().get(0).getType()).getFlagsBitMap()).isZero();
+                JavaType.Class nested = asClass(((J.ClassDeclaration) cu.getClasses().get(1).getBody().getStatements().get(2)).getType());
+                assertThat(nested.getFlagsBitMap()).isEqualTo(Flag.Static.getBitMask());
+                assertThat(sub.getMembers()).singleElement()
+                  .satisfies(f -> assertThat(f.getFlagsBitMap()).isEqualTo(Flag.Private.getBitMask()));
+                assertThat(sub.getMethods()).filteredOn(m -> "run".equals(m.getName())).singleElement()
+                  .satisfies(m -> assertThat(m.getFlagsBitMap()).isEqualTo(Flag.Public.getBitMask()));
+            })
+          )
+        );
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/2445")
@@ -184,6 +231,120 @@ class JavaParserTypeMappingTest implements JavaTypeMappingTest, RewriteTest {
         );
     }
 
+    @Test
+    void capturedWildcardKeepsItsBounds() {
+        // javac captures the wildcard of a variable read as an argument or a receiver
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  static class Box<T extends Number> {
+                      T get() {
+                          return null;
+                      }
+                  }
+
+                  static <T> int frequency(Iterable<T> iterable, T value) {
+                      return 0;
+                  }
+
+                  int test(Iterable<? super String> values, String value, Box<?> box) {
+                      box.get();
+                      return frequency(values, value);
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                AtomicReference<JavaType> argumentType = new AtomicReference<>();
+                AtomicReference<JavaType> receiverBoundType = new AtomicReference<>();
+                new JavaIsoVisitor<Integer>() {
+                    @Override
+                    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
+                        if ("frequency".equals(method.getSimpleName())) {
+                            argumentType.set(method.getArguments().get(0).getType());
+                        } else {
+                            receiverBoundType.set(method.getType());
+                        }
+                        return super.visitMethodInvocation(method, p);
+                    }
+                }.visit(cu, 0);
+                assertThat(argumentType.get()).hasToString("java.lang.Iterable<Generic{? super java.lang.String}>");
+
+                assertThat(receiverBoundType.get()).hasToString("Generic{? extends java.lang.Number}");
+            })
+          )
+        );
+    }
+
+    @Test
+    void captureBoundedByCaptureOfCapture() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  static class Box<A extends Number, B extends A, C extends B> {
+                      C c() {
+                          return null;
+                      }
+                  }
+
+                  void test(Box<?, ?, ?> box) {
+                      box.c();
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                AtomicReference<JavaType> type = new AtomicReference<>();
+                new JavaIsoVisitor<Integer>() {
+                    @Override
+                    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
+                        type.set(method.getType());
+                        return super.visitMethodInvocation(method, p);
+                    }
+                }.visit(cu, 0);
+                assertThat(type.get()).hasToString("Generic{? extends Generic{? extends Generic{? extends java.lang.Number}}}");
+            })
+          )
+        );
+    }
+
+    @Test
+    void captureBoundedThroughParameterizedCaptureOfCapture() {
+        rewriteRun(
+          java(
+            """
+              import java.util.List;
+
+              class Test {
+                  static class Box<A, B extends List<A>, C extends List<B>> {
+                      C c() {
+                          return null;
+                      }
+                  }
+
+                  void test(Box<?, ?, ?> box) {
+                      box.c();
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                AtomicReference<JavaType> type = new AtomicReference<>();
+                new JavaIsoVisitor<Integer>() {
+                    @Override
+                    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
+                        type.set(method.getType());
+                        return super.visitMethodInvocation(method, p);
+                    }
+                }.visit(cu, 0);
+                JavaType.GenericTypeVariable captureOfC = (JavaType.GenericTypeVariable) type.get();
+                Parameterized bound = (Parameterized) captureOfC.getBounds().get(0);
+                assertThat(bound.getTypeParameters().get(0)).as("capture of B")
+                  .hasToString("Generic{? extends java.util.List<Generic{?}>}");
+            })
+          )
+        );
+    }
+
     @Issue("https://github.com/openrewrite/rewrite/issues/1762")
     @MinimumJava11
     @Test
@@ -222,7 +383,7 @@ class JavaParserTypeMappingTest implements JavaTypeMappingTest, RewriteTest {
     @Test
     void methodInvocationOnUnknownType() {
         rewriteRun(
-          spec -> spec.typeValidationOptions(TypeValidation.builder().identifiers(false).methodDeclarations(false).constructorInvocations(false).build()),
+          spec -> spec.typeValidationOptions(TypeValidation.all().identifiers(false).methodDeclarations(false)),
           java(
             """
               import java.util.ArrayList;
@@ -251,6 +412,161 @@ class JavaParserTypeMappingTest implements JavaTypeMappingTest, RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void initializerBlockLocalIsOwnedByTheInitializer() {
+        rewriteRun(
+          java(
+            """
+              class C {
+                  { int block = 1; block++; }
+                  static { int sblock = 1; sblock++; }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                List<J.Identifier> locals = new ArrayList<>();
+                new JavaIsoVisitor<List<J.Identifier>>() {
+                    @Override
+                    public J.Identifier visitIdentifier(J.Identifier identifier, List<J.Identifier> found) {
+                        if (identifier.getSimpleName().endsWith("block")) {
+                            found.add(identifier);
+                        }
+                        return identifier;
+                    }
+                }.visit(cu, locals);
+
+                assertThat(locals).hasSize(4).allSatisfy(local ->
+                  assertThat(local.getFieldType().getOwner()).isInstanceOfSatisfying(JavaType.Method.class, owner -> {
+                      assertThat(owner.getDeclaringType().getFullyQualifiedName()).isEqualTo("C");
+                      assertThat(owner.getName()).isEmpty();
+                      assertThat(owner.getReturnType()).isEqualTo(JavaType.Primitive.Void);
+                      assertThat(owner.getParameterTypes()).isEmpty();
+                  }));
+            })
+          )
+        );
+    }
+
+    @Test
+    void typeVariableShadowingEnclosingClassTypeVariableIsItsOwnType() {
+        rewriteRun(
+          java(
+            """
+              import java.util.List;
+              import java.util.function.Supplier;
+
+              class Outer<T, V extends Comparable<V> & List<T>> {
+                  Inner<String> inner;
+                  Supplier<V> supplier = inner;
+
+                  class Inner<T> implements Supplier<V> {
+                      public V get() {
+                          return null;
+                      }
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Map<String, JavaType.FullyQualified> classes = declaredClassTypes(cu);
+                JavaType outerT = classes.get("Outer").getTypeParameters().get(0);
+                JavaType.GenericTypeVariable outerV = (JavaType.GenericTypeVariable) classes.get("Outer").getTypeParameters().get(1);
+                JavaType innerT = classes.get("Inner").getTypeParameters().get(0);
+
+                assertThat(innerT).isNotSameAs(outerT);
+                assertThat(((Parameterized) outerV.getBounds().get(1)).getTypeParameters().get(0)).isSameAs(outerT);
+                assertThat(innerT).hasToString("Generic{T}");
+            })
+          )
+        );
+    }
+
+    @Test
+    void methodTypeVariableShadowingClassTypeVariableIsItsOwnType() {
+        rewriteRun(
+          java(
+            """
+              class Test<T> {
+                  <T> void method(T t) {
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType classT = declaredClassTypes(cu).get("Test").getTypeParameters().get(0);
+                JavaType methodT = ((J.MethodDeclaration) cu.getClasses().get(0).getBody().getStatements().get(0))
+                  .getMethodType().getParameterTypes().get(0);
+
+                assertThat(methodT).isNotSameAs(classT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void localClassTypeVariableShadowingMethodTypeVariableIsItsOwnType() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  <T> void method(T t) {
+                      class Local<T> {
+                      }
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType methodT = ((J.MethodDeclaration) cu.getClasses().get(0).getBody().getStatements().get(0))
+                  .getMethodType().getParameterTypes().get(0);
+                JavaType localT = declaredClassTypes(cu).get("Local").getTypeParameters().get(0);
+
+                assertThat(localT).isNotSameAs(methodT);
+            })
+          )
+        );
+    }
+
+    @Test
+    void anonymousClassMethodTypeVariableShadowingStaticMethodTypeVariableIsItsOwnType() {
+        rewriteRun(
+          java(
+            """
+              class Test {
+                  static <T> void method(T t) {
+                      new Object() {
+                          <T> void inner(T t) {
+                          }
+                      };
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Map<String, JavaType.Method> methods = new HashMap<>();
+                new JavaIsoVisitor<Integer>() {
+                    @Override
+                    public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, Integer p) {
+                        methods.put(method.getSimpleName(), method.getMethodType());
+                        return super.visitMethodDeclaration(method, p);
+                    }
+                }.visit(cu, 0);
+                JavaType methodT = methods.get("method").getParameterTypes().get(0);
+                JavaType innerT = methods.get("inner").getParameterTypes().get(0);
+
+                assertThat(innerT).isNotSameAs(methodT);
+            })
+          )
+        );
+    }
+
+    private static Map<String, JavaType.FullyQualified> declaredClassTypes(J.CompilationUnit cu) {
+        Map<String, JavaType.FullyQualified> classes = new HashMap<>();
+        new JavaIsoVisitor<Integer>() {
+            @Override
+            public J.ClassDeclaration visitClassDeclaration(J.ClassDeclaration classDecl, Integer p) {
+                classes.put(classDecl.getSimpleName(), classDecl.getType());
+                return super.visitClassDeclaration(classDecl, p);
+            }
+        }.visit(cu, 0);
+        return classes;
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/2118")
@@ -445,7 +761,7 @@ class JavaParserTypeMappingTest implements JavaTypeMappingTest, RewriteTest {
     @Test
     void methodInvocationTypeBoundWhenArgumentTypeUnresolvable() {
         rewriteRun(
-          spec -> spec.typeValidationOptions(TypeValidation.builder().identifiers(false).methodInvocations(false).build()),
+          spec -> spec.typeValidationOptions(TypeValidation.all().identifiers(false)),
           java(
             """
               import static java.util.Objects.requireNonNull;
@@ -481,7 +797,7 @@ class JavaParserTypeMappingTest implements JavaTypeMappingTest, RewriteTest {
     @Test
     void methodInvocationTypeResolvedFromRecoveredInvocationTypeWhenArgumentTypeUnresolvable() {
         rewriteRun(
-          spec -> spec.typeValidationOptions(TypeValidation.builder().identifiers(false).methodInvocations(false).build()),
+          spec -> spec.typeValidationOptions(TypeValidation.all().identifiers(false)),
           java(
             """
               import static java.util.Objects.requireNonNull;
@@ -520,7 +836,7 @@ class JavaParserTypeMappingTest implements JavaTypeMappingTest, RewriteTest {
     @Test
     void methodInvocationTypeBoundOnOverloadedCalleeWithUnresolvableArgument() {
         rewriteRun(
-          spec -> spec.typeValidationOptions(TypeValidation.builder().identifiers(false).methodInvocations(false).build()),
+          spec -> spec.typeValidationOptions(TypeValidation.all().identifiers(false)),
           java(
             """
               class MyTest {
@@ -552,5 +868,77 @@ class JavaParserTypeMappingTest implements JavaTypeMappingTest, RewriteTest {
             })
           )
         );
+    }
+
+    @TempDir
+    Path fixtureClasses;
+
+    @Test
+    void kindOfClasspathTypesFollowsTheirClassFileFlags() throws Exception {
+        JavaType.Class holder = parseClasspathHolder("""
+          package fixture;
+          public class Holder {
+              public Ann ann() { return null; }
+              public Iface iface() { return null; }
+              public Enm enm() { return null; }
+              public Cls cls() { return null; }
+              public Outer<String>.Inner inner() { return null; }
+          }
+          @interface Ann {}
+          interface Iface {}
+          enum Enm {}
+          class Cls {}
+          class Outer<T> { class Inner {} }
+          """);
+
+        assertThat(returnTypeOf(holder, "ann").getKind()).isEqualTo(JavaType.FullyQualified.Kind.Annotation);
+        assertThat(returnTypeOf(holder, "iface").getKind()).isEqualTo(JavaType.FullyQualified.Kind.Interface);
+        assertThat(returnTypeOf(holder, "enm").getKind()).isEqualTo(JavaType.FullyQualified.Kind.Enum);
+        assertThat(returnTypeOf(holder, "cls").getKind()).isEqualTo(JavaType.FullyQualified.Kind.Class);
+        assertThat(returnTypeOf(holder, "iface").getFlags()).contains(Flag.Interface, Flag.Abstract);
+
+        JavaType.FullyQualified innerOwner = returnTypeOf(holder, "inner").getOwningClass();
+        assertThat(innerOwner).isInstanceOf(JavaType.Parameterized.class);
+        assertThat(innerOwner.getFullyQualifiedName()).isEqualTo("fixture.Outer");
+    }
+
+    @MinimumJava17
+    @Test
+    void kindOfClasspathRecordFollowsItsClassFileFlags() throws Exception {
+        JavaType.Class holder = parseClasspathHolder("""
+          package fixture;
+          public class Holder {
+              public Rec rec() { return null; }
+          }
+          record Rec() {}
+          """);
+
+        assertThat(returnTypeOf(holder, "rec").getKind()).isEqualTo(JavaType.FullyQualified.Kind.Record);
+    }
+
+    private JavaType.Class parseClasspathHolder(@Language("java") String fixture) throws Exception {
+        Path source = fixtureClasses.resolve("Holder.java");
+        Files.write(source, fixture.getBytes(StandardCharsets.UTF_8));
+        int exit = ToolProvider.getSystemJavaCompiler().run(null, null, null,
+          "-d", fixtureClasses.toString(), source.toString());
+        assertThat(exit).isZero();
+
+        // The source uses only Holder, so the other fixture types are reached through Holder's member signatures.
+        J.CompilationUnit cu = JavaParser.fromJavaVersion().classpath(singletonList(fixtureClasses)).build()
+          .parse("class A { fixture.Holder h; }")
+          .findFirst()
+          .map(J.CompilationUnit.class::cast)
+          .orElseThrow(() -> new IllegalStateException("Could not parse the Holder use"));
+        J.VariableDeclarations field =
+          (J.VariableDeclarations) cu.getClasses().get(0).getBody().getStatements().get(0);
+        return (JavaType.Class) field.getType();
+    }
+
+    private static JavaType.Class returnTypeOf(JavaType.Class type, String methodName) {
+        return (JavaType.Class) type.getMethods().stream()
+          .filter(m -> m.getName().equals(methodName))
+          .findFirst()
+          .orElseThrow(() -> new IllegalStateException("No method " + methodName))
+          .getReturnType();
     }
 }

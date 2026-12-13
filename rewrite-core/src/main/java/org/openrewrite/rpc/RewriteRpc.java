@@ -421,6 +421,28 @@ public class RewriteRpc {
         remoteRefs.keySet().removeIf(ref -> ref > remoteRefsCheckpoint);
     }
 
+    /**
+     * Drop an object the remote handed over, such as a file it parsed, from both peers once it is received. The
+     * refs it introduced stay, since the objects received after it may use them.
+     */
+    public void evict(String id) {
+        // Why a remote went says more than the closed stream a notification to it would meet
+        checkLiveness();
+        jsonRpc.notify(new JsonRpcRequest(null, "Evict", RawJson.of(new Evict(id))));
+        getObject.cancelInProgress(() -> {
+            remoteObjects.remove(id);
+            localObjects.remove(id);
+        });
+    }
+
+    /**
+     * Forget the refs the remote issued after {@code remoteRefsCheckpoint}, a {@link #refCheckpoint()}, once the
+     * remote has forgotten them too.
+     */
+    protected void forgetRemoteRefs(int remoteRefsCheckpoint) {
+        remoteRefs.keySet().removeIf(ref -> ref > remoteRefsCheckpoint);
+    }
+
     public <P> @Nullable Tree visit(SourceFile sourceFile, String visitorName, P p) {
         return visit(sourceFile, visitorName, p, null);
     }
@@ -553,6 +575,10 @@ public class RewriteRpc {
     private @Nullable TreeVisitor<?, ExecutionContext> matchAll(List<PrepareRecipeResponse.Precondition> preconditions) {
         if (preconditions.isEmpty()) {
             return null;
+        }
+        if (preconditions.size() == 1) {
+            // Unwrapped, so that RpcRecipe#editPreconditionReadsContent recognises a lone language gate
+            return buildPreconditionVisitor(preconditions.get(0));
         }
 
         List<TreeVisitor<?, ExecutionContext>> visitors = new ArrayList<>(preconditions.size());
@@ -761,7 +787,7 @@ public class RewriteRpc {
                 () -> {
                     CompletableFuture<JsonRpcSuccess> pending = nextPage.getAndSet(null);
                     awaitingPage.set(true);
-                    GetObjectResponse page = await(pending == null ? request("GetObject", request) : pending,
+                    GetObjectResponse page = await(pending == null ? request("GetObject", request, GetObjectResponse.class) : pending,
                             GetObjectResponse.class);
                     awaitingPage.set(false);
                     // The following page is requested before this one is handed over, so the
@@ -769,7 +795,7 @@ public class RewriteRpc {
                     // in END_OF_OBJECT has no successor, and asking for one would restart the
                     // transfer rather than return nothing.
                     if (!page.isEmpty() && page.get(page.size() - 1).getState() != END_OF_OBJECT) {
-                        nextPage.set(request("GetObject", request));
+                        nextPage.set(request("GetObject", request, GetObjectResponse.class));
                     }
                     return page;
                 },
@@ -828,7 +854,12 @@ public class RewriteRpc {
     }
 
     protected <P> P send(String method, @Nullable RpcRequest body, Class<P> responseType) {
-        return await(request(method, body), responseType);
+        try {
+            return await(request(method, body, responseType), responseType);
+        } catch (RuntimeException e) {
+            IncompatibleRecipeBundleException refusal = IncompatibleRecipeBundleException.from(e);
+            throw refusal != null ? refusal : e;
+        }
     }
 
     /**
@@ -836,9 +867,9 @@ public class RewriteRpc {
      * one in flight while it works through the current response. Requests carry distinct
      * ids and their futures complete independently, so several may be outstanding.
      */
-    private CompletableFuture<JsonRpcSuccess> request(String method, @Nullable RpcRequest body) {
+    private CompletableFuture<JsonRpcSuccess> request(String method, @Nullable RpcRequest body, Class<?> responseType) {
         checkLiveness();
-        return jsonRpc.send(JsonRpcRequest.newRequest(method, body));
+        return jsonRpc.send(JsonRpcRequest.newRequest(method, body), responseType);
     }
 
     private <P> P await(CompletableFuture<JsonRpcSuccess> future, Class<P> responseType) {

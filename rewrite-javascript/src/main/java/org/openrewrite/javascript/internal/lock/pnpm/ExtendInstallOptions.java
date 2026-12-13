@@ -82,11 +82,25 @@ final class ExtendInstallOptions {
 
     static StrictInstallOptions extendOptions(InstallOptions opts, String lockfileDir) {
         PnpmOptions config = opts.getConfig();
-        List<ParseOverrides.VersionOverride> parsedOverrides = ParseOverrides.parseOverrides(opts.getOverrides(),
-                config.getCatalogs(), config.getRelease());
+        List<ParseOverrides.VersionOverride> parsedOverrides;
+        try {
+            parsedOverrides = ParseOverrides.parseOverrides(opts.getOverrides(), config.getCatalogs(),
+                    config.getRelease());
+        } catch (PnpmError e) {
+            // before 9.6.0 createVersionsOverrider's tryParseOverrides
+            // (PnpmRelease#failsAnOverrideSelectorAsParseOverridesDoes)
+            if (config.getRelease().failsAnOverrideSelectorAsParseOverridesDoes()) {
+                throw e;
+            }
+            throw new PnpmError("INVALID_OVERRIDES_SELECTOR", e.getMessage() + " in pnpm.overrides");
+        }
         ReadPackageHook readPackageHook = ReadPackageHook.createReadPackageHook(
                 config.isTrue("ignoreCompatibilityDb"), lockfileDir, parsedOverrides,
                 config.get("ignoredOptionalDependencies"), config.get("packageExtensions"), config.getRelease());
+        if (config.getRelease().patchesPeerDependenciesByTheRules()) {
+            readPackageHook = PeerDependencyPatcher.appendTo(readPackageHook, config.getPeerDependencyRules(),
+                    config.getRelease());
+        }
         if (Js.truthy(config.get("virtualStoreOnly")) && !Js.truthy(config.get("enableModulesDir")) &&
             !Js.truthy(config.get("enableGlobalVirtualStore"))) {
             throw new PnpmError("CONFIG_CONFLICT_VIRTUAL_STORE_ONLY_WITH_NO_MODULES_DIR", "Cannot use " +

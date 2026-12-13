@@ -147,12 +147,24 @@ class DepPathTest {
     @Test
     void createPeerDepGraphHash() {
         assertThat(DepPath.createPeerDepGraphHash(Collections.singletonList(
-          DepPath.PeerId.of("@isaacs/testing-peer-deps-b@2.0.1(@isaacs/testing-peer-deps-c@2.0.0)")), 1000))
+          DepPath.PeerId.of("@isaacs/testing-peer-deps-b@2.0.1(@isaacs/testing-peer-deps-c@2.0.0)")), 1000,
+          PnpmRelease.PORTED))
           .isEqualTo("(@isaacs/testing-peer-deps-b@2.0.1(@isaacs/testing-peer-deps-c@2.0.0))");
         assertThat(DepPath.createPeerDepGraphHash(Arrays.asList(DepPath.PeerId.of("b", "2.0.0"),
-          DepPath.PeerId.of("/a@1.0.0")), 1000)).isEqualTo("(a@1.0.0)(b@2.0.0)");
+          DepPath.PeerId.of("/a@1.0.0")), 1000, PnpmRelease.PORTED)).isEqualTo("(a@1.0.0)(b@2.0.0)");
         assertThat(DepPath.createPeerDepGraphHash(Collections.singletonList(
-          DepPath.PeerId.of("@isaacs/testing-peer-deps-c@2.0.0")), 10))
+          DepPath.PeerId.of("@isaacs/testing-peer-deps-c@2.0.0")), 10, PnpmRelease.PORTED))
           .isEqualTo("(873e29c1c507d11af6a47e60489c9da2)");
+    }
+
+    @Test
+    void parsePeerBindings() {
+        assertThat(DepPath.parsePeerBindings("a@1.0.0")).isNull();
+        DepPath.PeerBindings explicit = DepPath.parsePeerBindings("a@1.0.0(b@2.0.0(c@1.0.0))(c@1.0.0)");
+        assertThat(explicit).isEqualTo(new DepPath.PeerBindings(false, Arrays.asList("b@2.0.0(c@1.0.0)", "c@1.0.0")));
+        assertThat(explicit.boundProviders()).containsExactly("b@2.0.0", "c@1.0.0");
+        DepPath.PeerBindings hashed = DepPath.parsePeerBindings("a@1.0.0(0123456789abcdef0123456789abcdef)");
+        assertThat(hashed).isEqualTo(new DepPath.PeerBindings(true, Collections.emptyList()));
+        assertThat(hashed.boundProviders()).isNull();
     }
 }

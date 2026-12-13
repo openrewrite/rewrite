@@ -17,6 +17,7 @@ package org.openrewrite.ruby.tree;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.Cursor;
+import org.openrewrite.ExecutionContext;
 import org.openrewrite.Tree;
 import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
@@ -31,6 +32,7 @@ import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.ruby.Assertions.ruby;
+import static org.openrewrite.test.RewriteTest.toRecipe;
 
 /**
  * For a comprehensive summary of the history of pattern matching in Ruby, see
@@ -442,5 +444,128 @@ public class PatternMatchingTest implements RewriteTest {
         assertThat(moved.printTrimmed(new Cursor(null, cu)))
                 .contains("=>")
                 .doesNotContain("when");
+    }
+
+    @Test
+    void shorthandPatterns() {
+        rewriteRun(
+          ruby(
+            """
+              case value
+              in "a":
+                a
+              in 'b':
+                b
+              in {x:, nested: {y:}}
+                [x, y]
+              end
+              value => {"café":}
+              value in {"a":}
+              value => {a:}
+              """
+          )
+        );
+    }
+
+    @Test
+    void renamedQuotedPatternTargetExpands() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
+                  Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
+                  return pair.withValue(((J.Identifier) pair.getValue()).withSimpleName("b")
+                    .withPrefix(Space.SINGLE_SPACE));
+              }
+          })),
+          ruby(
+            """
+              value => {"a":}
+              """,
+            """
+              value => {"a": b}
+              """
+          )
+        );
+    }
+
+    @Test
+    void renamedQuotedPatternKeyExpands() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
+                  Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
+                  Rb.Symbol key = (Rb.Symbol) pair.getKey();
+                  return pair.withKey(key.withName(((J.Identifier) key.getName()).withSimpleName("b")))
+                    .withValue(pair.getValue().withPrefix(Space.SINGLE_SPACE));
+              }
+          })),
+          ruby(
+            """
+              value => {"a":}
+              """,
+            """
+              value => {"b": a}
+              """
+          )
+        );
+    }
+
+    @Test
+    void renamedPatternTargetExpands() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
+                  Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
+                  return pair.withValue(((J.Identifier) pair.getValue()).withSimpleName("y")
+                    .withPrefix(Space.SINGLE_SPACE));
+              }
+          })),
+          ruby(
+            """
+              value => {x:}
+              """,
+            """
+              value => {x: y}
+              """
+          )
+        );
+    }
+
+    @Test
+    void changingPatternQuotesKeepsShorthand() {
+        rewriteRun(
+          spec -> spec.recipe(toRecipe(() -> new RubyIsoVisitor<ExecutionContext>() {
+              @Override
+              public Rb.Hash.KeyValue visitKeyValue(Rb.Hash.KeyValue keyValue, ExecutionContext ctx) {
+                  Rb.Hash.KeyValue pair = super.visitKeyValue(keyValue, ctx);
+                  return pair.withKey(((Rb.Symbol) pair.getKey()).withDelimiter("'"));
+              }
+          })),
+          ruby(
+            """
+              value => {"a":}
+              """,
+            """
+              value => {'a':}
+              """
+          )
+        );
+    }
+
+    @Test
+    void nestedArrayPatternsWithoutOuterBrackets() {
+        rewriteRun(
+          ruby(
+            """
+              case x
+              in [1], [2]
+                true
+              end
+              """
+          )
+        );
     }
 }

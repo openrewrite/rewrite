@@ -66,9 +66,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentSkipListSet;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -93,11 +99,30 @@ class CSharpPrinterParityTest {
 
     private static final Pattern FENCE = Pattern.compile("\\{\\{[0-9a-f-]{36}}}");
 
+    /**
+     * Native processes, besides this thread's, that the trees of a large set of sources are compared
+     * on, as a native process receives and prints trees on one thread.
+     */
+    static final int PROCESSES = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
+
+    /**
+     * A thread for each of those processes, kept for the class, as starting a process and warming
+     * it up takes about as long as comparing its share of the trees.
+     */
+    private static final List<ExecutorService> WORKERS = new ArrayList<>();
+
     @BeforeAll
     static void setUpFactory() {
+        setUpFactory("csharp-printer-parity.log");
+    }
+
+    /**
+     * @param log The file in the temporary directory that the native process logs to.
+     */
+    private static void setUpFactory(String log) {
         CSharpRewriteRpc.setFactory(CSharpRewriteRpc.builder()
-          .csharpServerEntry(csharpDir().resolve("OpenRewrite.Tool/OpenRewrite.Tool.csproj"))
-          .log(Paths.get(System.getProperty("java.io.tmpdir"), "csharp-printer-parity.log")));
+          .csharpServerEntry(CSharpServer.entry())
+          .log(Paths.get(System.getProperty("java.io.tmpdir"), log)));
     }
 
     @AfterEach
@@ -106,8 +131,12 @@ class CSharpPrinterParityTest {
     }
 
     @AfterAll
-    static void shutDown() {
-        CSharpRewriteRpc.shutdownCurrent();
+    static void shutDown() throws InterruptedException {
+        try {
+            CSharpRewriteRpc.shutdownCurrent();
+        } finally {
+            stopWorkers();
+        }
     }
 
     /**
@@ -128,7 +157,7 @@ class CSharpPrinterParityTest {
      */
     @Test
     @Timeout(value = 15, unit = TimeUnit.MINUTES)
-    void ownSources() throws IOException {
+    void ownSources() throws Exception {
         Path root = csharpDir();
         Map<Path, String> sources = new LinkedHashMap<>();
         try (Stream<Path> files = Files.walk(root)) {
@@ -138,9 +167,134 @@ class CSharpPrinterParityTest {
         }
         assertThat(sources).hasSizeGreaterThan(200);
 
-        List<String> failures = new ArrayList<>();
-        assertParity(sources).forEach((path, cu) -> compareMarkerPrinters(path, mark(cu), failures));
+        List<String> failures = inParallel(sources, CSharpPrinterParityTest::assertParity,
+          (path, cu, treeFailures) -> compareMarkerPrinters(path, mark(cu), treeFailures));
         assertThat(failures).isEmpty();
+    }
+
+    /**
+     * Compares the two printers on a tree, adding what differs to the failures.
+     */
+    @FunctionalInterface
+    interface Comparison {
+        void compare(Path path, Cs.CompilationUnit cu, List<String> failures);
+    }
+
+    /**
+     * Parses the sources on this thread's process and compares the trees on the workers'
+     * processes, which are each sent the trees they compare whole. How many workers there are
+     * changes only how long that takes.
+     *
+     * @return The failures, in the order of the sources.
+     */
+    static List<String> inParallel(Map<Path, String> sources,
+                                   Function<Map<Path, String>, Map<Path, Cs.CompilationUnit>> parse,
+                                   Comparison comparison) throws Exception {
+        // the workers start their processes while this one parses
+        while (WORKERS.size() < PROCESSES) {
+            ExecutorService worker = Executors.newSingleThreadExecutor(task -> {
+                Thread thread = new Thread(task, "csharp-printer-parity-" + WORKERS.size());
+                thread.setDaemon(true);
+                return thread;
+            });
+            // each process logs to a file of its own, named after its thread
+            worker.submit(() -> {
+                setUpFactory(Thread.currentThread().getName() + ".log");
+                return CSharpRewriteRpc.getOrStart();
+            });
+            WORKERS.add(worker);
+        }
+        Map<Path, Cs.CompilationUnit> trees = parse.apply(sources);
+
+        List<Future<Map<Path, List<String>>>> compared = new ArrayList<>();
+        for (Map<Path, String> share : shares(sources, WORKERS.size())) {
+            compared.add(WORKERS.get(compared.size()).submit(() -> {
+                setUpFactory(Thread.currentThread().getName() + ".log");
+                Map<Path, List<String>> failures = new HashMap<>();
+                for (Path path : share.keySet()) {
+                    List<String> treeFailures = new ArrayList<>();
+                    comparison.compare(path, trees.get(path), treeFailures);
+                    failures.put(path, treeFailures);
+                }
+                CSharpRewriteRpc.resetCurrent();
+                return failures;
+            }));
+        }
+
+        Map<Path, List<String>> failures = new HashMap<>();
+        Throwable thrown = null;
+        try {
+            for (Future<Map<Path, List<String>>> share : compared) {
+                try {
+                    failures.putAll(share.get());
+                } catch (ExecutionException e) {
+                    if (thrown == null) {
+                        thrown = e.getCause();
+                    } else {
+                        thrown.addSuppressed(e.getCause());
+                    }
+                }
+            }
+        } catch (InterruptedException e) {
+            compared.forEach(share -> share.cancel(true));
+            if (thrown != null) {
+                e.addSuppressed(thrown);
+            }
+            thrown = e;
+        }
+        if (thrown != null) {
+            // a process that a comparison failed or was interrupted in is not used again
+            stopWorkers();
+            if (thrown instanceof Exception exception) {
+                throw exception;
+            }
+            throw (Error) thrown;
+        }
+
+        List<String> ordered = new ArrayList<>();
+        for (Path path : sources.keySet()) {
+            ordered.addAll(failures.get(path));
+        }
+        return ordered;
+    }
+
+    private static void stopWorkers() throws InterruptedException {
+        for (ExecutorService worker : WORKERS) {
+            worker.execute(CSharpRewriteRpc::shutdownCurrent);
+            worker.shutdown();
+        }
+        for (ExecutorService worker : WORKERS) {
+            worker.awaitTermination(1, TimeUnit.MINUTES);
+        }
+        WORKERS.clear();
+    }
+
+    /**
+     * Splits the sources into shares of about the same size, each in the order of the sources.
+     */
+    static List<Map<Path, String>> shares(Map<Path, String> sources, int count) {
+        List<Map.Entry<Path, String>> largestFirst = new ArrayList<>(sources.entrySet());
+        largestFirst.sort(Map.Entry.comparingByValue(Comparator.comparingInt(String::length).reversed()));
+        long[] sizes = new long[count];
+        Map<Path, Integer> shareOf = new HashMap<>();
+        for (Map.Entry<Path, String> source : largestFirst) {
+            int smallest = 0;
+            for (int i = 1; i < count; i++) {
+                if (sizes[i] < sizes[smallest]) {
+                    smallest = i;
+                }
+            }
+            sizes[smallest] += source.getValue().length();
+            shareOf.put(source.getKey(), smallest);
+        }
+
+        List<Map<Path, String>> shares = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            shares.add(new LinkedHashMap<>());
+        }
+        sources.forEach((path, source) -> shares.get(shareOf.get(path)).put(path, source));
+        shares.removeIf(Map::isEmpty);
+        return shares;
     }
 
     private static boolean isSource(Path file) {
@@ -338,10 +492,10 @@ class CSharpPrinterParityTest {
 
     @Test
     @Timeout(value = 15, unit = TimeUnit.MINUTES)
-    void subtrees() {
-        List<String> failures = new ArrayList<>();
-        Set<String> ancestorDependent = new TreeSet<>();
-        parse(sources(SYNTAX, DIRECTIVES)).forEach((path, cu) -> compareSubtrees(path, cu, failures, ancestorDependent));
+    void subtrees() throws Exception {
+        Set<String> ancestorDependent = new ConcurrentSkipListSet<>();
+        List<String> failures = inParallel(sources(SYNTAX, DIRECTIVES), CSharpPrinterParityTest::parse,
+          (path, cu, treeFailures) -> compareSubtrees(path, cu, treeFailures, ancestorDependent));
         assertThat(failures).isEmpty();
         assertThat(ancestorDependent).as("subtrees that were also compared without their ancestors").isNotEmpty();
     }
@@ -465,6 +619,13 @@ class CSharpPrinterParityTest {
                 Cursor parent = getCursor().getParentOrThrow();
                 String kind = tree.getClass().getSimpleName() + " in " +
                               getCursor().getParentTreeCursor().getValue().getClass().getSimpleName();
+
+                // The reference a cref names is in a documentation comment, whose nodes are no trees on the
+                // native side, which cannot rebuild a cursor through them: it prints the reference on its own
+                if (getCursor().firstEnclosing(CsDocComment.class) != null) {
+                    compare(tree, sourceFileOnly, kind + " in a documentation comment");
+                    return tree;
+                }
 
                 String java = compare(tree, parent, kind);
                 if (!tree.print(sourceFileOnly).equals(java)) {
@@ -590,6 +751,7 @@ class CSharpPrinterParityTest {
               for (;;) { break; }
               for (x = 0, x++; ; ) break;
               for ( ; x < 3 ; x++ ) continue;
+              for (x = 0 , x++ ; x < 3; ) { }
 
               foreach (var item in xs) { }
               foreach (int item in xs)
@@ -743,6 +905,58 @@ class CSharpPrinterParityTest {
 
         record Plain
         {
+        }
+        """,
+
+      "unions", """
+        using System;
+        using System.Collections.Generic;
+
+        public record Cat(string Name);
+
+        public closed class Shape
+        {
+        }
+
+        public union Pet(Cat, Shape);
+
+        [Serializable]
+        public partial union  Result < T > ( T ,  List<T>, int[] ,(int, string) )  : IDisposable , ICloneable  where T : class
+        {
+            public void Dispose() { }
+            public object Clone() => this;
+        }
+
+        class Collections
+        {
+            List<int> numbers = [ with ( capacity : 4 ) , 1, 2];
+        }
+        """,
+
+      "emptyParentheses", """
+        delegate void Done( /* nothing */ );
+
+        class Base( ) { }
+
+        class Derived( /* nothing */ ) : Base( ) { }
+
+        record Point( );
+
+        class Made<T> where T : class, new /* any */ ( /* nothing */ ) { }
+
+        class Spaced
+        {
+            static Spaced( ) { }
+            public Spaced( ) : base( ) { }
+            public Spaced(int x) : this(
+            ) { }
+            ~Spaced( ) { }
+            void M( )
+            {
+                void Local( ) { }
+                Local( );
+                Done done = ( ) => { };
+            }
         }
         """,
 
@@ -911,6 +1125,17 @@ class CSharpPrinterParityTest {
         }
         """,
 
+      "abstractOperators", """
+        interface IArithmetic<TSelf> where TSelf : IArithmetic<TSelf>
+        {
+            static abstract TSelf operator +(TSelf left, TSelf right);
+            static virtual TSelf operator checked +(TSelf left, TSelf right) => left + right;
+            static abstract TSelf operator -(TSelf value) ;
+            static abstract explicit operator TSelf(int value);
+            static abstract implicit operator long(TSelf value) ;
+        }
+        """,
+
       "methods", """
         abstract class Methods : IMethods
         {
@@ -935,6 +1160,27 @@ class CSharpPrinterParityTest {
                 ref int y = ref Find();
                 const int Limit = 10;
                 Local(1);
+                scoped Span<int> span = stackalloc int[2];
+                scoped ref int z = ref y;
+                using scoped var r = Open();
+                for (scoped ref int i = ref y; i < Limit; i++) { }
+                foreach (scoped ref int item in span) { }
+            }
+        }
+        """,
+
+      "externMembers", """
+        class Handle
+        {
+            [MethodImpl(MethodImplOptions.InternalCall)]
+            public extern Handle(char[]? value);
+            public extern Handle(int length) ;
+            extern ~Handle();
+
+            void M()
+            {
+                [DllImport("native")] static extern int Native(int x);
+                Native(1);
             }
         }
         """,
@@ -1431,6 +1677,43 @@ class CSharpPrinterParityTest {
         }
         """,
 
+      "extensionBlocks", """
+        static class Extensions
+        {
+            extension(string text)
+            {
+                public bool IsBlank => text.Trim().Length == 0;
+
+                public string Twice() => text + text;
+            }
+
+            extension<T>( IEnumerable<T> items ) where T : class
+            {
+                public static T? None => null;
+            }
+
+            extension (int) { }
+
+            extension(long value) { } ;
+        }
+        """,
+
+      "memberAttributes", """
+        class Annotated
+        {
+            [IndexerName("Cell")] public int this[int i] => i;
+
+            [Obsolete] ~Annotated() { }
+
+            [Obsolete] public static implicit operator int(Annotated a) => 0;
+
+            void M()
+            {
+                [Obsolete] static T Echo<T>(T value) where T : class => value;
+            }
+        }
+        """,
+
       "types", """
         unsafe class Types
         {
@@ -1484,6 +1767,89 @@ class CSharpPrinterParityTest {
         // trailing comment at end of file
         """,
 
+      "spaceBeforeSemicolon", """
+        extern alias Legacy ;
+
+        namespace Block
+        {
+            extern alias Nested ;
+        }
+
+        class Terminators
+        {
+            event Action Changed ;
+            int this[int i] => i ;
+            public static implicit operator int(Terminators t) => 1 ;
+
+            IEnumerable<int> Jumps(int x)
+            {
+                do { x++; } while (x < 5) ;
+                while (true)
+                {
+                    if (x > 9) break ;
+                    continue ;
+                }
+                switch (x)
+                {
+                    case 1: goto case 2 ;
+                    case 2: goto default ;
+                    default: goto done ;
+                }
+                done: x++ ;
+                outer: inner: x++ ;
+                yield return x ;
+                try { } catch { throw ; }
+                if (x < 0) throw new Exception() ;
+                yield break ;
+            }
+        }
+        """,
+
+      "accessorSpaceBeforeSemicolon", """
+        class Accessors
+        {
+            int _value;
+            int[] _values = new int[2];
+            Action _handler;
+
+            int Property
+            {
+                get => _value
+                    ;
+                set => _value = value /* set */ ;
+            }
+
+            int InitOnly
+            {
+                get => _value ;
+                init => _value = value
+                    // init
+                    ;
+            }
+
+            int this[int i]
+            {
+                get => _values[i]
+                    ;
+                set => _values[i] = value ;
+            }
+
+            int this[long i]
+            {
+                get => _values[i] /* get */ ;
+                init => _values[i] = value
+                    ;
+            }
+
+            event Action Changed
+            {
+                add => _handler += value
+                    ;
+                remove => _handler -= value /* remove */ ;
+            }
+        }
+        """,
+
       "crlf", STATEMENTS.replace("\n", "\r\n"),
 
       "tabs", STATEMENTS.replace("    ", "\t"),
@@ -1516,6 +1882,9 @@ class CSharpPrinterParityTest {
         #line hidden
                 x = 1;
         #line default
+        #line (1,13)-(1,24) 5 "Component.razor"
+                x = 2;
+        #line default
         #nullable restore
         #warning Fix this later
             }
@@ -1534,6 +1903,20 @@ class CSharpPrinterParityTest {
         class Broken
         {
         #error Not supported
+        }
+        """,
+
+      "erroneous", """
+        #if false
+        ILGenerator Unknown
+        #endif
+        class Incomplete
+        {
+            ILGenerator field
+            void M()
+            {
+                Call(
+            }
         }
         """
     );
@@ -1617,6 +2000,30 @@ class CSharpPrinterParityTest {
         }
         """,
 
+      "beforeAccessorSemicolon", """
+        public class Ambient
+        {
+            private static Ambient? _current;
+            private static Ambient? _fallback;
+
+            public Ambient? Test => _current;
+
+            public static Ambient? Current
+            {
+                get => _current?.Test
+        #if NET
+                    ?? Fallback()
+        #endif
+                    ;
+                internal set => _current = value;
+            }
+
+        #if NET
+            private static Ambient? Fallback() => _fallback;
+        #endif
+        }
+        """,
+
       "withOtherDirectives", """
         #define LOCAL
         #nullable enable
@@ -1652,6 +2059,40 @@ class CSharpPrinterParityTest {
                 Skip();
                   #endif // CHECKED
             }
+        }
+        """,
+
+      "untakenBranches", """
+        static class Untaken
+        {
+        #if NET
+            internal static int TryReadAll(this Stream stream, Span<byte> buffer)
+        #if NET
+                => stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+        #else
+            {
+                return stream.Read(buffer);
+            }
+        #endif
+        #endif
+
+        #if A
+        #if B
+            const int Size = 1;
+        #elif C
+        #if D
+            const int Size = 2;
+        #else
+            const int Size = 3;
+        #endif
+        #elif E
+            const int Size = 4;
+        #elif F
+            const int Size = 5;
+        #elif G
+            const int Size = 6;
+        #endif
+        #endif
         }
         """
     );

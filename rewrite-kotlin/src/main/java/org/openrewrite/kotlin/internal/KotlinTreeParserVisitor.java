@@ -141,8 +141,9 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                         padRight(requireNonNull(expression.getLoopRange()).accept(this, data)
                                 .withPrefix(prefix(expression.getLoopRange().getParent())), suffix(expression.getLoopRange().getParent()))
                 ),
-                padRight(requireNonNull(expression.getBody()).accept(this, data)
-                        .withPrefix(prefix(expression.getBody().getParent())), suffix(expression.getBody()))
+                expression.getBody() == null ? JRightPadded.build(new J.Empty(randomId(), suffix(expression.getRightParenthesis()), Markers.EMPTY)) :
+                        padRight(expression.getBody().accept(this, data)
+                                .withPrefix(prefix(expression.getBody().getParent())), suffix(expression.getBody()))
         );
     }
 
@@ -211,7 +212,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
 
     @Override
     public J visitBackingField(KtBackingField accessor, ExecutionContext data) {
-        throw new UnsupportedOperationException("TODO");
+        throw new UnsupportedOperationException("Use mapBackingField instead");
     }
 
     @Override
@@ -320,13 +321,23 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
             receiver = padRight(receiverExp, prefix(expression.findColonColon()));
         }
 
+        J.Identifier reference = expression.getCallableReference().accept(this, data).withPrefix(Space.EMPTY);
+        // Without a receiver, as in `::Original`, the name is the whole class name. It carries the class type, as
+        // the class name in Java's `Original::new` does, so that searches for uses of the class find it.
+        // In `Outer::Inner` the name is only part of the class name, so it keeps the constructor type.
+        // Typed as the class, ChangeType would rename it to `Outer::Target`.
+        if (expression.getReceiverExpression() == null &&
+                methodReferenceType != null && methodReferenceType.isConstructor()) {
+            reference = reference.withType(methodReferenceType.getDeclaringType());
+        }
+
         return new J.MemberReference(
                 randomId(),
                 deepPrefix(expression),
                 Markers.EMPTY,
                 receiver,
                 null,
-                padLeft(prefix(expression.getLastChild()), expression.getCallableReference().accept(this, data).withPrefix(Space.EMPTY)),
+                padLeft(prefix(expression.getLastChild()), reference),
                 type(expression),
                 methodReferenceType,
                 fieldReferenceType
@@ -354,8 +365,14 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
 
     @Override
     public J visitClassInitializer(KtClassInitializer initializer, ExecutionContext data) {
-        J.Block staticInit = requireNonNull(initializer.getBody()).accept(this, data).withPrefix(deepPrefix(initializer));
-        return staticInit.getPadding().withStatic(padRight(true, prefix(initializer.getBody())));
+        ownerStack.push(initializer);
+        try {
+            J.Block staticInit = requireNonNull(initializer.getBody()).accept(this, data)
+                    .withPrefix(deepPrefix(initializer));
+            return staticInit.getPadding().withStatic(padRight(true, prefix(initializer.getBody())));
+        } finally {
+            ownerStack.pop();
+        }
     }
 
     @Override
@@ -417,12 +434,12 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
 
     @Override
     public J visitConstructorDelegationCall(KtConstructorDelegationCall call, ExecutionContext data) {
-        throw new UnsupportedOperationException("TODO");
+        throw new UnsupportedOperationException("Mapped by visitSecondaryConstructor");
     }
 
     @Override
     public J visitContextReceiverList(KtContextReceiverList contextReceiverList, ExecutionContext data) {
-        throw new UnsupportedOperationException("TODO");
+        throw new UnsupportedOperationException("Use mapContextParameters instead");
     }
 
     @Override
@@ -497,7 +514,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
 
     @Override
     public J visitDynamicType(KtDynamicType type, ExecutionContext data) {
-        throw new UnsupportedOperationException("TODO");
+        return createIdentifier(type, type(type));
     }
 
     @Override
@@ -630,7 +647,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
 
     @Override
     public J visitFileAnnotationList(KtFileAnnotationList fileAnnotationList, ExecutionContext data) {
-        throw new UnsupportedOperationException("TODO");
+        throw new UnsupportedOperationException("Use mapFileAnnotations instead");
     }
 
     @Override
@@ -682,8 +699,8 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                 randomId(),
                 prefix(type, consumedSpaces),
                 Markers.EMPTY,
-                emptyList(), // TODO
-                emptyList(), // TODO
+                emptyList(),
+                emptyList(),
                 mapContextParameters(type, data),
                 type.getReceiver() != null ? padRight((NameTree) requireNonNull(type.getReceiverTypeReference()).accept(this, data), suffix(type.getReceiver())) : null,
                 parameters,
@@ -694,12 +711,12 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
 
     @Override
     public J visitImportAlias(KtImportAlias importAlias, ExecutionContext data) {
-        throw new UnsupportedOperationException("TODO");
+        throw new UnsupportedOperationException("Mapped by visitImportDirective");
     }
 
     @Override
     public J visitImportList(KtImportList importList, ExecutionContext data) {
-        throw new UnsupportedOperationException("TODO");
+        throw new UnsupportedOperationException("Mapped by visitKtFile");
     }
 
     @Override
@@ -739,7 +756,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                 null,
                 args,
                 null,
-                null // TODO
+                null
         );
     }
 
@@ -778,7 +795,8 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                 padRight(element, prefix(expression.getOperationReference())),
                 clazz,
                 null,
-                type(expression)
+                type(expression),
+                null
         );
     }
 
@@ -956,12 +974,11 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                     .withPrefix(prefix(parameter));
         }
 
-        JavaType.Variable vt = variableType(parameter, owner(parameter));
+        JavaType.Variable vt = variableType(parameter, psiElementAssociations.localVariableOwner(parameter));
         J.Identifier name = createIdentifier(requireNonNull(parameter.getNameIdentifier()), vt, consumedSpaces);
 
         if (parameter.getTypeReference() != null) {
             typeExpression = (TypeTree) parameter.getTypeReference().accept(this, data);
-            // TODO: get type from IR of KtProperty.
         }
 
         JLeftPadded<Expression> initializer =
@@ -1576,7 +1593,8 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                 expr,
                 clazz,
                 null,
-                type(condition)
+                type(condition),
+                null
         );
     }
 
@@ -2019,6 +2037,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
             JRightPadded<Statement> build = maybeTrailingSemicolon(statement, stmt);
             statements.add(build);
         }
+        statements = addStraySemicolons(expression, expression.getStatements(), statements);
 
         boolean hasBraces = expression.getLBrace() != null;
         Space end = hasBraces ? deepPrefix(expression.getRBrace()) : Space.EMPTY;
@@ -2160,13 +2179,20 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
 
     @Override
     public J visitConstantExpression(KtConstantExpression expression, ExecutionContext data) {
-        IElementType elementType = expression.getElementType();
+        IElementType elementType = expression.getNode().getElementType();
         JavaType.Primitive type = primitiveType(expression);
         Object value;
         if (elementType == KtNodeTypes.INTEGER_CONSTANT || elementType == KtNodeTypes.FLOAT_CONSTANT) {
             value = ParseUtilsKt.parseNumericLiteral(expression.getText(), elementType);
-            if (type == JavaType.Primitive.Int && value instanceof Long) {
-                value = ((Long) value).intValue();
+            if (value instanceof Long) {
+                long l = (Long) value;
+                if (type == JavaType.Primitive.Byte) {
+                    value = (byte) l;
+                } else if (type == JavaType.Primitive.Short) {
+                    value = (short) l;
+                } else if (type == JavaType.Primitive.Int) {
+                    value = (int) l;
+                }
             }
         } else if (elementType == KtNodeTypes.BOOLEAN_CONSTANT) {
             value = ParseUtilsKt.parseBoolean(expression.getText());
@@ -2334,6 +2360,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
     @Override
     public J visitClassBody(KtClassBody classBody, ExecutionContext data) {
         List<JRightPadded<Statement>> list = new ArrayList<>();
+        List<PsiElement> sources = new ArrayList<>();
 
         Space after = endFixPrefixAndInfix(classBody.getRBrace());
 
@@ -2384,6 +2411,13 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                     Space.EMPTY
             );
             list.add(enumSet);
+            sources.add(classBody.getEnumEntries().get(0));
+        } else if (classBody.getParent() instanceof KtClass && ((KtClass) classBody.getParent()).isEnum()) {
+            PsiElement semicolon = PsiTreeUtil.skipWhitespacesAndCommentsForward(classBody.getLBrace());
+            if (isSemicolon(semicolon)) {
+                list.add(padRight(new J.EnumValueSet(randomId(), prefix(semicolon), Markers.EMPTY, emptyList(), true), Space.EMPTY));
+                sources.add(semicolon);
+            }
         }
 
         for (KtDeclaration d : classBody.getDeclarations()) {
@@ -2397,6 +2431,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                 statement = unknown(d, e);
             }
             list.add(maybeTrailingSemicolon(statement, d));
+            sources.add(d);
         }
 
         return new J.Block(
@@ -2404,21 +2439,28 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                 deepPrefix(classBody),
                 Markers.EMPTY,
                 padRight(false, Space.EMPTY),
-                list,
+                addStraySemicolons(classBody, sources, list),
                 after
         );
     }
 
     @Override
     public J visitDestructuringDeclaration(KtDestructuringDeclaration multiDeclaration, ExecutionContext data) {
-        J.Modifier modifier = new J.Modifier(
-                Tree.randomId(),
-                prefix(multiDeclaration.getValOrVarKeyword(), preConsumedInfix(multiDeclaration)),
-                Markers.EMPTY,
-                multiDeclaration.isVar() ? "var" : null,
-                multiDeclaration.isVar() ? J.Modifier.Type.LanguageExtension : J.Modifier.Type.Final,
-                emptyList()
-        );
+        // Name-based destructuring (Kotlin 2.5) puts `val` / `var` on each entry rather than before the parenthesis
+        boolean nameBased = multiDeclaration.getValOrVarKeyword() == null && isNameBasedDestructuring(multiDeclaration);
+        List<J.Annotation> leadingAnnotations = new ArrayList<>();
+        List<J.Annotation> lastAnnotations = new ArrayList<>();
+        List<J.Modifier> modifiers = mapModifiers(multiDeclaration.getModifierList(), leadingAnnotations, lastAnnotations, data);
+        if (!nameBased) {
+            modifiers.add(new J.Modifier(
+                    Tree.randomId(),
+                    prefix(multiDeclaration.getValOrVarKeyword(), preConsumedInfix(multiDeclaration)),
+                    Markers.EMPTY,
+                    multiDeclaration.isVar() ? "var" : null,
+                    multiDeclaration.isVar() ? J.Modifier.Type.LanguageExtension : J.Modifier.Type.Final,
+                    lastAnnotations
+            ));
+        }
 
         JLeftPadded<Expression> paddedInitializer = null;
         if (multiDeclaration.getInitializer() != null) {
@@ -2427,7 +2469,8 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                             .withPrefix(prefix(multiDeclaration.getInitializer())));
         }
 
-        JavaType.Variable vt = variableType(multiDeclaration, owner(multiDeclaration));
+        JavaType.Variable vt = variableType(multiDeclaration,
+                psiElementAssociations.localVariableOwner(multiDeclaration));
         J.VariableDeclarations.NamedVariable namedVariable = new J.VariableDeclarations.NamedVariable(
                 randomId(),
                 Space.EMPTY,
@@ -2442,12 +2485,17 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                 randomId(),
                 deepPrefix(multiDeclaration),
                 Markers.EMPTY,
-                emptyList(),
-                singletonList(modifier),
+                leadingAnnotations,
+                modifiers,
                 null,
                 null,
                 singletonList(padRight(namedVariable, Space.EMPTY))
         );
+    }
+
+    private static boolean isNameBasedDestructuring(KtDestructuringDeclaration declaration) {
+        List<KtDestructuringDeclarationEntry> entries = declaration.getEntries();
+        return !entries.isEmpty() && entries.get(0).getOwnValOrVarKeyword() != null;
     }
 
     @Override
@@ -2559,13 +2607,19 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
         ASTNode node = importDirective.getNode().findChildByType(KtTokens.IMPORT_KEYWORD);
         LeafPsiElement importPsi = (LeafPsiElement) node;
 
-        PsiElement first = PsiTreeUtil.skipWhitespacesAndCommentsForward(importPsi);
-        PsiElement last = findLastChild(importDirective, psi -> !(psi instanceof KtImportAlias) &&
-                                                                !isSpace(psi.getNode()) &&
-                                                                psi.getNode().getElementType() != KtTokens.SEMICOLON);
-
-        String text = nodeRangeText(getNodeOrNull(first), getNodeOrNull(last));
-        TypeTree reference = TypeTree.build(text, '`');
+        KtExpression importedReference = requireNonNull(importDirective.getImportedReference());
+        TypeTree reference = buildImportReference(importedReference, new StringBuilder());
+        if (importDirective.isAllUnder()) {
+            PsiElement star = requireNonNull(importDirective.getNode().findChildByType(KtTokens.MUL)).getPsi();
+            reference = new J.FieldAccess(
+                    randomId(),
+                    Space.EMPTY,
+                    Markers.EMPTY,
+                    (Expression) reference.withPrefix(Space.EMPTY),
+                    padLeft(suffix(importedReference), createIdentifier(star, null)),
+                    null
+            );
+        }
         reference = reference.withPrefix(suffix(importPsi));
 
         JavaType jt = type(importDirective);
@@ -2595,6 +2649,27 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                 // Aliases contain Kotlin `Name` and do not resolve to a type. The aliases type is the import directive, so we set the type to match the import.
                 alias != null ? padLeft(prefix(alias), createIdentifier(requireNonNull(alias.getNameIdentifier()), jt)) : null
         );
+    }
+
+    private TypeTree buildImportReference(KtExpression expression, StringBuilder fullName) {
+        if (expression instanceof KtDotQualifiedExpression) {
+            KtDotQualifiedExpression qualified = (KtDotQualifiedExpression) expression;
+            TypeTree target = buildImportReference(qualified.getReceiverExpression(), fullName);
+            J.Identifier name = createIdentifier(requireNonNull(qualified.getSelectorExpression()), null);
+            fullName.append('.').append(name.getSimpleName());
+            return new J.FieldAccess(
+                    randomId(),
+                    Space.EMPTY,
+                    Markers.EMPTY,
+                    (Expression) target,
+                    padLeft(suffix(qualified.getReceiverExpression()), name),
+                    Character.isUpperCase(name.getSimpleName().charAt(0)) ?
+                            JavaType.ShallowClass.build(fullName.toString()) : null
+            );
+        }
+        J.Identifier name = createIdentifier(expression, null);
+        fullName.append(name.getSimpleName());
+        return name;
     }
 
     private @Nullable FirResolvedImport getResolvedImport(KtImportDirective importDirective) {
@@ -2943,7 +3018,8 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
         }
 
         Markers rpMarker = Markers.EMPTY;
-        JavaType.Variable vt = variableType(property, owner(property));
+        JavaType.Variable vt = variableType(property,
+                property.isLocal() ? psiElementAssociations.localVariableOwner(property) : owner(property));
         J.VariableDeclarations.NamedVariable namedVariable =
                 new J.VariableDeclarations.NamedVariable(
                         randomId(),
@@ -3420,7 +3496,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
 
     @Override
     public J visitValueArgumentList(KtValueArgumentList list, ExecutionContext data) {
-        throw new UnsupportedOperationException("TODO");
+        throw new UnsupportedOperationException("Use mapValueArguments instead");
     }
 
     /*====================================================================
@@ -3563,16 +3639,29 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
     }
 
     private JRightPadded<Statement> buildIfThenPart(KtIfExpression expression) {
-        // TODO: fix NPE.
-        Statement then = convertToStatement(requireNonNull(expression.getThen()).accept(this, executionContext))
+        if (expression.getThen() == null) {
+            PsiElement thenContainer = requireNonNull(expression.getNode().findChildByType(KtNodeTypes.THEN)).getPsi();
+            return maybeTrailingSemicolonInternal(new J.Empty(randomId(), prefix(thenContainer), Markers.EMPTY), thenContainer);
+        }
+        Statement then = convertToStatement(expression.getThen().accept(this, executionContext))
                 .withPrefix(prefix(expression.getThen().getParent()));
         // A semicolon may terminate the then branch, as in `if (c) return 1; else return 2`
         return maybeTrailingSemicolon(then, expression.getThen());
     }
 
     private J.If.@Nullable Else buildIfElsePart(KtIfExpression expression) {
-        if (expression.getElse() == null) {
+        if (expression.getElseKeyword() == null) {
             return null;
+        }
+
+        if (expression.getElse() == null) {
+            PsiElement elseContainer = requireNonNull(expression.getNode().findChildByType(KtNodeTypes.ELSE)).getPsi();
+            return new J.If.Else(
+                    randomId(),
+                    prefix(expression.getElseKeyword()),
+                    Markers.EMPTY,
+                    padRight(new J.Empty(randomId(), prefix(elseContainer), Markers.EMPTY), Space.EMPTY)
+            );
         }
 
         return new J.If.Else(
@@ -3847,8 +3936,10 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
     }
 
     private J.Block convertToBlock(KtExpression ktExpression, ExecutionContext data) {
-        Expression returnExpr = convertToExpression(ktExpression.accept(this, data)).withPrefix(Space.EMPTY);
-        K.Return return_ = new K.Return(randomId(), new J.Return(randomId(), prefix(ktExpression), Markers.EMPTY.addIfAbsent(new ImplicitReturn(randomId())), returnExpr), null);
+        // Comments before the expression belong to it, so they move along when a recipe takes the expression out
+        Space prefix = prefix(ktExpression);
+        Expression returnExpr = convertToExpression(ktExpression.accept(this, data)).withPrefix(prefix.withWhitespace(""));
+        K.Return return_ = new K.Return(randomId(), new J.Return(randomId(), prefix.withComments(emptyList()), Markers.EMPTY.addIfAbsent(new ImplicitReturn(randomId())), returnExpr), null);
         return new J.Block(
                 randomId(),
                 Space.EMPTY,
@@ -3861,7 +3952,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
     }
 
     // Handle trailing semicolon inside the input `element` only.
-    private <J2 extends J> JRightPadded<J2> maybeTrailingSemicolonInternal(J2 j, KtElement element) {
+    private <J2 extends J> JRightPadded<J2> maybeTrailingSemicolonInternal(J2 j, PsiElement element) {
         PsiElement maybeSemicolon = findLastNotSpaceChild(element);
         if (isSemicolon(maybeSemicolon)) {
             return new JRightPadded<>(j, prefix(maybeSemicolon), Markers.EMPTY.add(new Semicolon(randomId())));
@@ -3884,6 +3975,50 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
         }
 
         return padRight(j, Space.EMPTY);
+    }
+
+    private List<JRightPadded<Statement>> addStraySemicolons(PsiElement container, List<? extends PsiElement> sources,
+                                                             List<JRightPadded<Statement>> statements) {
+        boolean hasSemicolon = false;
+        for (PsiElement child = container.getFirstChild(); child != null && !hasSemicolon; child = child.getNextSibling()) {
+            hasSemicolon = isSemicolon(child);
+        }
+        if (!hasSemicolon) {
+            return statements;
+        }
+
+        Set<PsiElement> consumed = new HashSet<>();
+        for (PsiElement source : sources) {
+            if (isSemicolon(source)) {
+                consumed.add(source);
+            } else if (!isSemicolon(findLastNotSpaceChild(source))) {
+                consumed.add(PsiTreeUtil.skipWhitespacesAndCommentsForward(source));
+            }
+        }
+
+        List<JRightPadded<Statement>> result = null;
+        int sourceIndex = 0;
+        for (PsiElement child = container.getFirstChild(); child != null; child = child.getNextSibling()) {
+            while (sourceIndex < sources.size() &&
+                   sources.get(sourceIndex).getTextRange().getStartOffset() <= child.getTextRange().getStartOffset()) {
+                if (result != null) {
+                    result.add(statements.get(sourceIndex));
+                }
+                sourceIndex++;
+            }
+            if (isSemicolon(child) && !consumed.contains(child)) {
+                if (result == null) {
+                    result = new ArrayList<>(statements.subList(0, sourceIndex));
+                }
+                result.add(new JRightPadded<>(new J.Empty(randomId(), prefix(child), Markers.EMPTY), Space.EMPTY,
+                        Markers.EMPTY.add(new Semicolon(randomId()))));
+            }
+        }
+        if (result == null) {
+            return statements;
+        }
+        result.addAll(statements.subList(sourceIndex, statements.size()));
+        return result;
     }
 
     private boolean isSemicolon(@Nullable PsiElement element) {
@@ -4093,18 +4228,6 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
         return node instanceof PsiErrorElementImpl && "\r".equals(node.getText());
     }
 
-    private String nodeRangeText(@Nullable ASTNode first, @Nullable ASTNode last) {
-        StringBuilder builder = new StringBuilder();
-        while (first != null) {
-            builder.append(first.getText());
-            if (first == last) {
-                break;
-            }
-            first = first.getTreeNext();
-        }
-        return builder.toString();
-    }
-
     // Visits the annotation list's own children rather than the flattened entries, so that a bracketed
     // list like `@file:[JvmName("Foo") JvmMultifileClass]` keeps its use-site target and brackets.
     private List<J.Annotation> mapFileAnnotations(@Nullable KtFileAnnotationList fileAnnotationList, ExecutionContext data) {
@@ -4127,7 +4250,8 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
     }
 
     private J mapDestructuringDeclaration(KtDestructuringDeclaration ktDestructuringDeclaration, ExecutionContext data) {
-        JavaType.Variable vt = variableType(ktDestructuringDeclaration, owner(ktDestructuringDeclaration));
+        JavaType.Variable vt = variableType(ktDestructuringDeclaration,
+                psiElementAssociations.localVariableOwner(ktDestructuringDeclaration));
         J.VariableDeclarations.NamedVariable namedVariable = new J.VariableDeclarations.NamedVariable(
                 randomId(),
                 Space.EMPTY,
@@ -4167,9 +4291,24 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                 }
             }
 
-            JavaType.Variable entryType = variableType(entry, owner(entry));
+            JavaType.Variable entryType = variableType(entry, psiElementAssociations.localVariableOwner(entry));
             J.Identifier name = createIdentifier(requireNonNull(entry.getNameIdentifier()), entryType);
-            name = annotations.isEmpty() ? name.withPrefix(beforeEntry) : name.withAnnotations(annotations);
+            List<J.Modifier> entryModifiers = emptyList();
+            PsiElement ownKeyword = entry.getOwnValOrVarKeyword();
+            if (ownKeyword != null) {
+                boolean isVar = "var".equals(ownKeyword.getText());
+                entryModifiers = singletonList(new J.Modifier(
+                        randomId(),
+                        beforeEntry,
+                        Markers.EMPTY,
+                        isVar ? "var" : null,
+                        isVar ? J.Modifier.Type.LanguageExtension : J.Modifier.Type.Final,
+                        emptyList()
+                ));
+                name = name.withPrefix(prefix(entry.getNameIdentifier()));
+            } else {
+                name = annotations.isEmpty() ? name.withPrefix(beforeEntry) : name.withAnnotations(annotations);
+            }
 
             J.VariableDeclarations.NamedVariable namedVariable = new J.VariableDeclarations.NamedVariable(
                     randomId(),
@@ -4189,7 +4328,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
                     Space.EMPTY,
                     Markers.EMPTY,
                     emptyList(),
-                    emptyList(),
+                    entryModifiers,
                     typeExpression,
                     null,
                     singletonList(padRight(namedVariable, prefix(entry.getColon())))
@@ -4201,7 +4340,7 @@ public class KotlinTreeParserVisitor extends KtVisitor<J, ExecutionContext> {
         return new K.DestructuringPattern(
                 randomId(),
                 Space.EMPTY,
-                Markers.EMPTY,
+                ktDestructuringDeclaration.hasSquareBrackets() ? Markers.build(singletonList(new SquareBrackets(randomId()))) : Markers.EMPTY,
                 JContainer.build(prefix(ktDestructuringDeclaration.getLPar()), variables, Markers.EMPTY),
                 type == null ? null : type.getType()
         );

@@ -102,7 +102,7 @@ class GolangAddImportTest implements RewriteTest {
                     .withName(m.getName().withSimpleName("ToUpper"))
                     .withMethodType(m.getMethodType().withDeclaringType(strings).withName("ToUpper"));
               }
-          })).expectedCyclesThatMakeChanges(1).cycles(1),
+          })),
           go(
             """
               package main
@@ -419,6 +419,57 @@ class GolangAddImportTest implements RewriteTest {
               \tfmt.Println("hi")
               }
               """.formatted(importPath)
+          )
+        );
+    }
+
+    @Test
+    void preservesCgoPreamble() {
+        rewriteRun(
+          spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("fmt", false))),
+          go(
+            """
+              package main
+
+              /*
+              #include <stdlib.h>
+              */
+              import "C"
+              """,
+            """
+              package main
+
+              /*
+              #include <stdlib.h>
+              */
+              import "C"
+
+              import "fmt"
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsTrailingCommentOnExistingImport() {
+        rewriteRun(
+          spec -> spec.recipe(recipeCalling(v -> v.maybeAddImport("strings", false))),
+          go(
+            """
+              package main
+
+              import (
+              \t"fmt" // fmt comment
+              )
+              """,
+            """
+              package main
+
+              import (
+              \t"fmt" // fmt comment
+              \t"strings"
+              )
+              """
           )
         );
     }

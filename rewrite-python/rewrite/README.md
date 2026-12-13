@@ -40,6 +40,19 @@ def test_renames_a_call():
 
 `python(before, after)` asserts a change; `python(before)` asserts no change.
 
+`data_table` asserts on the rows a recipe writes to a data table, given either
+the `DataTable` or its name. The run fails when the recipe writes no rows to it:
+
+```python
+def test_reports_deprecated_usages():
+    def expect_usages(rows):
+        assert rows == [DeprecatedUsage(source_path="a.py", symbol="foo")]
+
+    spec = RecipeSpec(recipe=FindDeprecatedUsages()).data_table(
+        FindDeprecatedUsages.table, expect_usages)
+    spec.rewrite_run(python("foo()", "/*~~>*/foo()", path=Path("a.py")))
+```
+
 ## Writing a recipe
 
 A recipe is a `@dataclass` subclassing `Recipe` that returns a visitor from
@@ -168,6 +181,15 @@ line:col  kind               source            without ty                       
 ```
 
 Rows whose pattern, the part before `->`, changed come first. A change below `return type only` matters only to a recipe that checks return types. An unannotated parameter leaves `arr.tostring()` unresolved even under ty.
+
+With ty, a call on an instance stays `<unknown>` when ty itself has no type for the receiver:
+
+- The receiver is an unannotated parameter or an attribute of one.
+- The call sits in code ty considers unreachable, such as an `if sys.platform == "win32":` branch when parsing on macOS.
+
+A receiver ty only partly knows, such as `payload or {}`, which it types `Unknown | dict`, gets the type it knows. That holds only when ty found the method on it: `(payload or {}).nosuch()` stays `<unknown>`.
+
+The declaring type is never guessed from how the receiver is written, except through an import. After `from nosuchpkg import request`, which ty cannot resolve, `request.get_json()` is owned by `nosuchpkg.request`. `obj.options.get()` on an untyped `obj` is `<unknown>`, not a class named `obj.options`.
 
 From a test or a REPL, `print_types(source_file)` writes the same listing and `build_type_report(source_file)` returns it as data. Both are read-only, and the in-process parse behind the command is for diagnostics only.
 

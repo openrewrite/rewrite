@@ -26,6 +26,7 @@ namespace OpenRewrite.Core;
 public abstract class Recipe
 {
     private RecipeDescriptor? _descriptor;
+    private bool? _visitsGeneratedCode;
 
     /// <summary>
     /// Unique name for this recipe, typically the fully qualified type name.
@@ -46,6 +47,13 @@ public abstract class Recipe
     /// Whether changes made by this recipe should trigger another recipe cycle.
     /// </summary>
     public virtual bool CausesAnotherCycle => false;
+
+    /// <summary>
+    /// Whether this recipe edits generated C# files, and reports what it finds there. Scanners visit them either way.
+    /// Defaults to true, except in an assembly marked with <see cref="SkipGeneratedCodeAttribute"/>.
+    /// </summary>
+    public virtual bool VisitsGeneratedCode =>
+        _visitsGeneratedCode ??= !GetType().Assembly.IsDefined(typeof(SkipGeneratedCodeAttribute), false);
 
     public virtual IReadOnlyList<DataTableDescriptor> DataTables => [];
 
@@ -142,7 +150,9 @@ public interface IScanningRecipe
 /// <summary>
 /// A recipe that first scans source files to accumulate data, then transforms them.
 /// </summary>
-/// <typeparam name="TAccumulator">The type of the accumulator for scanning data.</typeparam>
+/// <typeparam name="TAccumulator">The type of the accumulator for scanning data. It stays in memory until the cycle
+/// ends, so it should hold values such as coordinates, paths and ids, not trees or other <see cref="IHeavyweight"/>
+/// objects.</typeparam>
 public abstract class ScanningRecipe<TAccumulator> : Recipe, IScanningRecipe
 {
     public abstract TAccumulator GetInitialValue(ExecutionContext ctx);

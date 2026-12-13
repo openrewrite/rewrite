@@ -21,7 +21,6 @@ import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.internal.ListUtils;
 import org.openrewrite.internal.StringUtils;
-import org.openrewrite.marker.AlreadyReplaced;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.yaml.tree.Yaml;
 
@@ -33,6 +32,9 @@ import static java.util.Collections.sort;
 import static java.util.stream.Collectors.toList;
 import static org.openrewrite.Tree.randomId;
 
+/// Appends a value to the sequences that `matcher` matches. The comment that ends the last item's line stays on that
+/// line only when the visit starts at the document or above it, as the parser keeps that comment in the prefix of what
+/// follows the sequence; a visit that starts below it leaves the comment to end the appended item's line instead.
 public class AppendToSequenceVisitor extends YamlIsoVisitor<ExecutionContext> {
     private final JsonPathMatcher matcher;
     private final String value;
@@ -49,15 +51,20 @@ public class AppendToSequenceVisitor extends YamlIsoVisitor<ExecutionContext> {
     @Override
     public Yaml.Sequence visitSequence(Yaml.Sequence existingSeq, ExecutionContext ctx) {
         Cursor parent = getCursor().getParent();
-        if (matcher.matches(parent) &&
-                existingSeq.getMarkers()
-                        .findAll(AlreadyReplaced.class).stream()
-                        .map(AlreadyReplaced::getFind)
-                        .noneMatch(value::equals) &&
-                checkExistingSequenceValues(existingSeq, parent)) {
+        if (matcher.matches(parent) && checkExistingSequenceValues(existingSeq, parent)) {
             return appendToSequence(existingSeq, this.value, ctx);
         }
-        return super.visitSequence(existingSeq, ctx);
+        return TrailingComments.visit(getCursor(), () -> super.visitSequence(existingSeq, ctx));
+    }
+
+    @Override
+    public Yaml.Mapping visitMapping(Yaml.Mapping mapping, ExecutionContext ctx) {
+        return TrailingComments.visit(getCursor(), () -> super.visitMapping(mapping, ctx));
+    }
+
+    @Override
+    public Yaml.Document visitDocument(Yaml.Document document, ExecutionContext ctx) {
+        return TrailingComments.visit(getCursor(), () -> super.visitDocument(document, ctx));
     }
 
     protected boolean checkExistingSequenceValues(final Yaml.Sequence seq, final Cursor cursor) {
@@ -94,8 +101,10 @@ public class AppendToSequenceVisitor extends YamlIsoVisitor<ExecutionContext> {
         boolean hasDash = false;
         Yaml.Scalar.Style style = Yaml.Scalar.Style.PLAIN;
         String entryPrefix = "";
+        String entryComment = "";
         String entryTrailingCommaPrefix = null;
         String itemPrefix = "";
+        String lineBreak = "\n";
         if (!entries.isEmpty()) {
             final int lastEntryIndex = entries.size() - 1;
             Yaml.Sequence.Entry existingEntry = entries.get(lastEntryIndex);
@@ -112,53 +121,102 @@ public class AppendToSequenceVisitor extends YamlIsoVisitor<ExecutionContext> {
                 }
             } else if (block instanceof Yaml.Sequence.Scalar) {
                 itemPrefix = block.getPrefix();
-                style = ((Yaml.Sequence.Scalar) block).getStyle();
+                Yaml.Scalar.Style lastStyle = ((Yaml.Sequence.Scalar) block).getStyle();
+                if (lastStyle != Yaml.Scalar.Style.LITERAL && lastStyle != Yaml.Scalar.Style.FOLDED) {
+                    style = lastStyle;
+                }
             }
             if (!existingEntry.isDash()) {
                 entries.set(lastEntryIndex, existingEntry.withTrailingCommaPrefix(""));
+            } else if (TrailingComments.endsWithBlockScalar(existingEntry)) {
+                // The block scalar ending the last item holds the line break before the new item, which now needs
+                // one before what follows it
+                entryPrefix = TrailingComments.stripLeadingLineBreak(
+                        TrailingComments.withoutCommentLines(TrailingComments.withoutInlineComment(entryPrefix)));
+                TrailingComments.breakLineAfter(getCursor());
+            } else {
+                // The comment ending the last item's line stays on that line, which the new item now follows, and
+                // the comments on and above the line before it aren't copied
+                entryPrefix = TrailingComments.withoutCommentLines(TrailingComments.withoutInlineComment(entryPrefix));
+                if (entryPrefix.indexOf('\n') < 0 && lastEntryIndex > 0 &&
+                    TrailingComments.endsWithBlockScalar(entries.get(lastEntryIndex - 1))) {
+                    // The block scalar ending the item before holds the last item's line break
+                    entryPrefix = TrailingComments.lineBreakOf(entries.get(lastEntryIndex - 1)) + entryPrefix;
+                }
+                String comment = TrailingComments.replace(getCursor(), null);
+                if (comment != null) {
+                    entryComment = comment;
+                }
             }
+            lineBreak = entryPrefix.contains("\r\n") ? "\r\n" : TrailingComments.lineBreakOf(existingEntry);
         }
 
-        Yaml.Block newItem = parseYamlValue(value, itemPrefix, entryPrefix, style);
-        Yaml.Sequence.Entry newEntry = new Yaml.Sequence.Entry(randomId(), entryPrefix, Markers.EMPTY, newItem, hasDash, entryTrailingCommaPrefix);
+        Yaml.Block newItem = parseYamlValue(value, itemPrefix, entryPrefix, lineBreak, style);
+        Yaml.Sequence.Entry newEntry = new Yaml.Sequence.Entry(randomId(), entryComment + entryPrefix, Markers.EMPTY, newItem, hasDash, entryTrailingCommaPrefix);
         entries.add(newEntry);
-        return newSequence.withMarkers(existingSequence.getMarkers().addIfAbsent(new AlreadyReplaced(randomId(), value, value)));
+        return newSequence;
     }
 
-    private Yaml.Block parseYamlValue(String value, String itemPrefix, String entryPrefix, Yaml.Scalar.Style style) {
+    private Yaml.Block parseYamlValue(String value, String itemPrefix, String entryPrefix, String lineBreak, Yaml.Scalar.Style style) {
         // Try to parse the value as YAML to detect if it's a complex structure (mapping/sequence)
-        return YamlParser.builder()
-                .build()
-                .parse(value)
-                .findFirst()
-                .filter(Yaml.Documents.class::isInstance)
-                .map(Yaml.Documents.class::cast)
-                .map(docs -> docs.getDocuments().get(0).getBlock())
-                .<Yaml.Block>flatMap(block -> {
-                    if (block instanceof Yaml.Mapping) {
-                        // Calculate the base indentation for the new item
-                        String baseIndent = StringUtils.indent(entryPrefix.replace("\n", ""));
-                        return Optional.of(adjustMappingIndentation((Yaml.Mapping) block, itemPrefix, baseIndent));
-                    }
-                    return Optional.empty();
-                })
-                .orElseGet(() -> new Yaml.Scalar(randomId(), itemPrefix, Markers.EMPTY, style, null, null, value));
+        for (String yaml : new String[]{value, alignLaterLines(value)}) {
+            Optional<Yaml.Block> mapping = YamlParser.builder()
+                    .build()
+                    .parse(yaml)
+                    .findFirst()
+                    .filter(Yaml.Documents.class::isInstance)
+                    .map(Yaml.Documents.class::cast)
+                    .map(docs -> docs.getDocuments().get(0).getBlock())
+                    .flatMap(block -> {
+                        if (block instanceof Yaml.Mapping) {
+                            String baseIndent = StringUtils.indent(entryPrefix.substring(entryPrefix.lastIndexOf('\n') + 1));
+                            return Optional.of(adjustMappingIndentation((Yaml.Mapping) block, itemPrefix, baseIndent, lineBreak));
+                        }
+                        return Optional.empty();
+                    });
+            if (mapping.isPresent()) {
+                return mapping.get();
+            }
+        }
+        return new Yaml.Scalar(randomId(), itemPrefix, Markers.EMPTY, style, null, null, value);
+    }
+
+    /**
+     * The value with its lines after the first moved left until the least indented of them lines up with the first,
+     * as when a mapping written in one string indents its later lines for where it will go.
+     */
+    private static String alignLaterLines(String value) {
+        String[] lines = value.split("\n", -1);
+        int least = Integer.MAX_VALUE;
+        for (int i = 1; i < lines.length; i++) {
+            if (!lines[i].trim().isEmpty()) {
+                least = Math.min(least, StringUtils.indexOfNonWhitespace(lines[i]));
+            }
+        }
+        if (least == Integer.MAX_VALUE || least == 0) {
+            return value;
+        }
+        StringBuilder aligned = new StringBuilder(lines[0]);
+        for (int i = 1; i < lines.length; i++) {
+            aligned.append('\n').append(lines[i].length() >= least ? lines[i].substring(least) : lines[i].trim());
+        }
+        return aligned.toString();
     }
 
     /**
      * Recursively adjust indentation for a mapping and all nested structures.
      */
-    private Yaml.Mapping adjustMappingIndentation(Yaml.Mapping mapping, String firstEntryPrefix, String baseIndent) {
-        String subsequentEntryPrefix = "\n" + baseIndent + "  ";
+    private Yaml.Mapping adjustMappingIndentation(Yaml.Mapping mapping, String firstEntryPrefix, String baseIndent, String lineBreak) {
+        String subsequentEntryPrefix = lineBreak + baseIndent + "  ";
         List<Yaml.Mapping.Entry> adjustedEntries = ListUtils.map(mapping.getEntries(), (index, entry) -> {
             String newPrefix = index == 0 ? firstEntryPrefix : subsequentEntryPrefix;
             Yaml.Mapping.Entry adjusted = entry.withPrefix(newPrefix);
             // Recursively adjust nested mappings in the value
             if (entry.getValue() instanceof Yaml.Mapping) {
                 String nestedBaseIndent = baseIndent + "    "; // Add 4 more spaces for nested level
-                String nestedFirstEntryPrefix = "\n" + nestedBaseIndent; // Nested mapping starts on new line
+                String nestedFirstEntryPrefix = lineBreak + nestedBaseIndent; // Nested mapping starts on new line
                 Yaml.Mapping nestedMapping = adjustMappingIndentation(
-                        (Yaml.Mapping) entry.getValue(), nestedFirstEntryPrefix, nestedBaseIndent);
+                        (Yaml.Mapping) entry.getValue(), nestedFirstEntryPrefix, nestedBaseIndent, lineBreak);
                 return adjusted.withValue(nestedMapping);
             }
             return adjusted;

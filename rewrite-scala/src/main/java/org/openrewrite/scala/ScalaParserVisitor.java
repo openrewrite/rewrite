@@ -73,24 +73,7 @@ public class ScalaParserVisitor {
         CompilationUnitResult result = converter.convertToCompilationUnit(parseResult, source, typeFactory);
 
         J.Package packageDecl = result.getPackageDecl();
-        List<Statement> statements = result.getStatements();
-
-
-        // Filter out any Unknown statements that contain the entire source with package
-        if (packageDecl != null) {
-            final String packageName = packageDecl.getPackageName();
-            statements = statements.stream()
-                .filter(stmt -> {
-                    if (stmt instanceof J.Unknown) {
-                        String text = ((J.Unknown) stmt).getSource().getText().trim();
-                        // Skip if this Unknown contains the same package declaration
-                        boolean shouldFilter = text.startsWith("package " + packageName);
-                        return !shouldFilter;
-                    }
-                    return true;
-                })
-                .collect(java.util.stream.Collectors.toList());
-        }
+        List<JRightPadded<Statement>> statements = result.getStatements();
 
         // Don't include empty package declarations
         if (packageDecl != null && packageDecl.getExpression() instanceof J.Identifier) {
@@ -109,22 +92,7 @@ public class ScalaParserVisitor {
                 // A file of only whitespace and comments has no statements; it is modeled entirely by EOF.
                 eof = whole;
             } else {
-                J.Unknown.Source unknownSource = new J.Unknown.Source(
-                    randomId(),
-                    EMPTY,
-                    Markers.EMPTY,
-                    source
-                );
-
-                J.Unknown unknown = new J.Unknown(
-                    randomId(),
-                    EMPTY,
-                    Markers.EMPTY,
-                    unknownSource
-                );
-
-                statements.add(unknown);
-                eof = EMPTY;
+                throw new UnsupportedOperationException("No Scala statements could be mapped from " + sourcePath);
             }
         }
 
@@ -139,7 +107,7 @@ public class ScalaParserVisitor {
             charsetBomMarked,              // boolean charsetBomMarked
             null,                          // Checksum checksum
             packageDecl == null ? null : JRightPadded.build(packageDecl),
-            JRightPadded.withElements(Collections.emptyList(), statements),
+            statements,
             eof                            // Space eof
         );
     }
