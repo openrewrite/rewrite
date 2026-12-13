@@ -50,21 +50,21 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
 
         MavenResolutionResult resolutionResult = getResolutionResult();
         Pom beforeEdit = resolutionResult.getPom().getRequested();
-        Pom requested = beforeEdit;
-        requested.getProperties().clear();
-
+        // A new map, since the marker's pom is shared by the sources as they were before this run's edits.
+        Map<String, String> editedProperties = new LinkedHashMap<>();
         Optional<Xml.Tag> properties = document.getRoot().getChild("properties");
         if (properties.isPresent()) {
             for (final Xml.Tag propertyTag : properties.get().getChildren()) {
-                requested.getProperties().put(propertyTag.getName(),
+                editedProperties.put(propertyTag.getName(),
                         propertyTag.getValue().orElse(""));
             }
         }
         // for backwards compatibility with ASTs that were serialized before userProperties was added
         //noinspection ConstantValue
         if (resolutionResult.getUserProperties() != null) {
-            requested.getProperties().putAll(resolutionResult.getUserProperties());
+            editedProperties.putAll(resolutionResult.getUserProperties());
         }
+        Pom requested = beforeEdit.withProperties(editedProperties);
 
         Optional<Xml.Tag> parent = document.getRoot().getChild("parent");
         if (parent.isPresent()) {

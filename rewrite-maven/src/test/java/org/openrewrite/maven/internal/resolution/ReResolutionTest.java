@@ -33,6 +33,7 @@ import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedManagedDependency;
 import org.openrewrite.maven.tree.ResolvedPom;
+import org.openrewrite.scheduling.WatchableExecutionContext;
 
 import java.io.ByteArrayInputStream;
 import java.lang.reflect.Method;
@@ -283,6 +284,26 @@ class ReResolutionTest {
 
         MavenPomDownloader downloader = new MavenPomDownloader(child.getProjectPoms(), ctx);
         assertThat(managedVersion(child.getPom().getRequested().resolve(child.getActiveProfiles(), downloader, ctx)))
+                .isEqualTo("1.0");
+    }
+
+    @Test
+    void editMadeInAnotherRecipeRunIsNotTaken() throws Exception {
+        ExecutionContext base = new InMemoryExecutionContext(Throwable::printStackTrace);
+        MavenExecutionContextView ctx = MavenExecutionContextView.view(base);
+        ctx.setAddCentralRepository(false);
+        ctx.setAddLocalRepository(false);
+        MavenResolutionResult child = parseChild(ctx, parentPom("1.0"));
+
+        // Each recipe run hands its visitors a context of its own, on whatever thread they run.
+        ExecutionContext firstRun = new WatchableExecutionContext(ctx);
+        PomXmlRegistry.replace(firstRun, child.getProjectPoms().get(PARENT_PATH), parsePom(PARENT_PATH, parentPom("2.0")),
+                parentPom("2.0").getBytes(StandardCharsets.UTF_8));
+        PomXmlRegistry.bumpEpoch(ctx);
+
+        ExecutionContext secondRun = new WatchableExecutionContext(ctx);
+        MavenPomDownloader downloader = new MavenPomDownloader(child.getProjectPoms(), secondRun);
+        assertThat(managedVersion(child.getPom().getRequested().resolve(child.getActiveProfiles(), downloader, secondRun)))
                 .isEqualTo("1.0");
     }
 

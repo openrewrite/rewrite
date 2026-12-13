@@ -17,6 +17,12 @@ package org.openrewrite.maven;
 
 import org.junit.jupiter.api.Test;
 import org.openrewrite.DocumentExample;
+import org.openrewrite.ExecutionContext;
+import org.openrewrite.InMemoryExecutionContext;
+import org.openrewrite.Parser;
+import org.openrewrite.Result;
+import org.openrewrite.SourceFile;
+import org.openrewrite.internal.InMemoryLargeSourceSet;
 import org.openrewrite.java.JavaParser;
 import org.openrewrite.marker.BuildTool;
 import org.openrewrite.maven.tree.MavenResolutionResult;
@@ -24,6 +30,10 @@ import org.openrewrite.maven.tree.ResolvedManagedDependency;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import java.nio.file.Paths;
+import java.util.List;
+
+import static java.util.stream.Collectors.toList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.Tree.randomId;
 import static org.openrewrite.maven.Assertions.pomXml;
@@ -363,5 +373,58 @@ class UpdateMavenModelTest implements RewriteTest {
             })
           )
         );
+    }
+
+    @Test
+    void parentEditOfAnEarlierRunOverTheSameContextIsNotTaken() {
+        ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
+        MavenExecutionContextView.view(ctx).setAddCentralRepository(false);
+        MavenExecutionContextView.view(ctx).setAddLocalRepository(false);
+        List<SourceFile> poms = MavenParser.builder().build().parseInputs(List.of(
+          Parser.Input.fromString(Paths.get("pom.xml"),
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1</version>
+                  <packaging>pom</packaging>
+                  <properties>
+                      <lib.version>1.0</lib.version>
+                  </properties>
+                  <dependencyManagement>
+                      <dependencies>
+                          <dependency>
+                              <groupId>com.mycompany.app</groupId>
+                              <artifactId>lib</artifactId>
+                              <version>${lib.version}</version>
+                          </dependency>
+                      </dependencies>
+                  </dependencyManagement>
+              </project>
+              """),
+          Parser.Input.fromString(Paths.get("child/pom.xml"),
+            """
+              <project>
+                  <parent>
+                      <groupId>com.mycompany.app</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1</version>
+                  </parent>
+                  <artifactId>child</artifactId>
+                  <properties>
+                      <touched>false</touched>
+                  </properties>
+              </project>
+              """)), null, ctx).collect(toList());
+        new ChangePropertyValue("lib.version", "2.0", null, null).run(new InMemoryLargeSourceSet(poms), ctx);
+
+        // A second run over the sources as parsed, whose parent still manages lib at 1.0
+        List<Result> results = new ChangePropertyValue("touched", "true", null, null)
+          .run(new InMemoryLargeSourceSet(poms), ctx).getChangeset().getAllResults();
+
+        assertThat(results).singleElement().satisfies(result -> assertThat(
+          result.getAfter().getMarkers().findFirst(MavenResolutionResult.class).orElseThrow()
+            .getPom().getDependencyManagement()).singleElement()
+          .extracting(ResolvedManagedDependency::getVersion).isEqualTo("1.0"));
     }
 }
