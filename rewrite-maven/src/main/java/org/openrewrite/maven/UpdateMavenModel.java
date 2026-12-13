@@ -168,10 +168,13 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
 
         Map<Path, Pom> projectPoms = resolutionResult.getProjectPoms();
         // The marker holds the other project poms as they were when this pom was last resolved. A recipe may have
-        // changed one since, such as this pom's parent.
+        // changed one since, such as this pom's parent. The registry is keyed by source path alone, and another
+        // project parsed with the same context can hold a pom at the same path, so it must name the same project.
         projectPoms.replaceAll((path, pom) -> {
             Pom current = PomXmlRegistry.pom(ctx, path);
-            return current == null ? pom : current;
+            return current != null &&
+                   Objects.equals(current.getGroupId(), pom.getGroupId()) &&
+                   Objects.equals(current.getArtifactId(), pom.getArtifactId()) ? current : pom;
         });
         Path sourcePath = requested.getSourcePath();
         if (sourcePath != null) {
