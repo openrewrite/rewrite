@@ -74,7 +74,8 @@ public final class PomXmlRegistry {
 
     private static final class RunEdits {
         final WeakReference<ExecutionContext> run;
-        final Map<Path, Entry> entries = new ConcurrentHashMap<>();
+        final Map<Path, Entry> byPath = new ConcurrentHashMap<>();
+        final Map<ResolvedGroupArtifactVersion, Entry> byGav = new ConcurrentHashMap<>();
 
         RunEdits(ExecutionContext run) {
             this.run = new WeakReference<>(run);
@@ -91,21 +92,25 @@ public final class PomXmlRegistry {
         }
     }
 
-    private static @Nullable WatchableExecutionContext findWatchable(ExecutionContext ctx) {
+    private static @Nullable ExecutionContext findWatchable(ExecutionContext ctx) {
+        if (ctx.getMessage("org.openrewrite.rpc.cycle") != null) {
+            return null;
+        }
         for (ExecutionContext c = ctx; c != null;
              c = c instanceof DelegatingExecutionContext ? ((DelegatingExecutionContext) c).getDelegate() : null) {
             if (c instanceof WatchableExecutionContext) {
-                return (WatchableExecutionContext) c;
+                return c;
             }
         }
         return null;
     }
 
     private static ExecutionContext findRun(ExecutionContext ctx) {
+        boolean rpcMode = ctx.getMessage("org.openrewrite.rpc.cycle") != null;
         ExecutionContext root = ctx;
         for (ExecutionContext c = ctx; c != null;
              c = c instanceof DelegatingExecutionContext ? ((DelegatingExecutionContext) c).getDelegate() : null) {
-            if (c instanceof WatchableExecutionContext) {
+            if (!rpcMode && c instanceof WatchableExecutionContext) {
                 return c;
             }
             root = c;
@@ -120,18 +125,24 @@ public final class PomXmlRegistry {
                 ctx.getMessage(BYTES_KEY);
     }
 
-    private static @Nullable Map<Path, Entry> runEdits(ExecutionContext ctx, boolean create) {
+    private static @Nullable RunEdits runEdits(ExecutionContext ctx, boolean create) {
         ExecutionContext run = findRun(ctx);
         RunEdits current = ctx.getMessage(EDITS_KEY);
         if (current != null && current.run.get() == run) {
-            return current.entries;
+            return current;
         }
         if (!create) {
             return null;
         }
-        RunEdits fresh = new RunEdits(run);
-        ctx.putMessage(EDITS_KEY, fresh);
-        return fresh.entries;
+        synchronized (run) {
+            current = ctx.getMessage(EDITS_KEY);
+            if (current != null && current.run.get() == run) {
+                return current;
+            }
+            RunEdits fresh = new RunEdits(run);
+            ctx.putMessage(EDITS_KEY, fresh);
+            return fresh;
+        }
     }
 
     private static String pathKey(Path sourcePath) {
@@ -158,24 +169,56 @@ public final class PomXmlRegistry {
      * Stores the printed XML of {@code source}, a recipe's edit of the project pom {@code replaced}, scoped to the
      * current recipe run. {@link #current} then swaps in {@code source} wherever project poms still hold
      * {@code replaced} or an earlier state of it.
+     *
+     * @return a rollback callback that restores the previous run entry if resolution fails.
      */
-    public static void replace(ExecutionContext ctx, Pom replaced, Pom source, byte[] xml) {
-        Map<Path, Entry> edits = runEdits(ctx, true);
+    public static Runnable replace(ExecutionContext ctx, Pom replaced, Pom source, byte[] xml) {
+        RunEdits edits = runEdits(ctx, true);
+        if (source.getSourcePath() != null) {
+            Path path = source.getSourcePath();
+            Entry[] prior = new Entry[1];
+            edits.byPath.compute(path, (k, previous) -> {
+                prior[0] = previous;
+                return buildReplacementEntry(previous, replaced, source, xml);
+            });
+            return () -> {
+                if (prior[0] == null) {
+                    edits.byPath.remove(path);
+                } else {
+                    edits.byPath.put(path, prior[0]);
+                }
+            };
+        }
+        if (source.getGav() != null) {
+            ResolvedGroupArtifactVersion gav = source.getGav();
+            Entry[] prior = new Entry[1];
+            edits.byGav.compute(gav, (k, previous) -> {
+                prior[0] = previous;
+                return buildReplacementEntry(previous, replaced, source, xml);
+            });
+            return () -> {
+                if (prior[0] == null) {
+                    edits.byGav.remove(gav);
+                } else {
+                    edits.byGav.put(gav, prior[0]);
+                }
+            };
+        }
+        return () -> {
+        };
+    }
+
+    private static Entry buildReplacementEntry(@Nullable Entry previous, Pom replaced, Pom source, byte[] xml) {
         List<Pom> earlier = new ArrayList<>();
-        Entry previous = source.getSourcePath() == null ? null : edits.get(source.getSourcePath());
         if (previous != null &&
             (previous.source == replaced || previous.source.equals(replaced) || previous.replaced(replaced))) {
             earlier.addAll(previous.replaced);
-            earlier.add(previous.source);
+            if (previous.source != replaced && !previous.source.equals(replaced)) {
+                earlier.add(previous.source);
+            }
         }
         earlier.add(replaced);
-        Entry entry = new Entry(xml, source, earlier);
-        if (source.getSourcePath() != null) {
-            edits.put(source.getSourcePath(), entry);
-        } else {
-            // A pom without a source path cannot be keyed by path; fall back to the base store by GAV.
-            put(ctx, source, xml);
-        }
+        return new Entry(xml, source, earlier);
     }
 
     /**
@@ -183,14 +226,20 @@ public final class PomXmlRegistry {
      * equals {@code requested}, so a changed pom never gets old XML.
      */
     public static byte @Nullable [] get(ExecutionContext ctx, Pom requested) {
-        Map<Path, Entry> edits = runEdits(ctx, false);
+        RunEdits edits = runEdits(ctx, false);
         if (edits != null) {
-            Entry edit = requested.getSourcePath() == null ? null : edits.get(requested.getSourcePath());
+            Entry edit = requested.getSourcePath() == null ? null : edits.byPath.get(requested.getSourcePath());
             if (edit != null && (edit.source == requested || edit.source.equals(requested))) {
                 return edit.xml;
             }
             if (requested.getSourcePath() == null) {
-                for (Entry candidate : edits.values()) {
+                if (requested.getGav() != null) {
+                    Entry byGav = edits.byGav.get(requested.getGav());
+                    if (byGav != null && (byGav.source == requested || byGav.source.equals(requested))) {
+                        return byGav.xml;
+                    }
+                }
+                for (Entry candidate : edits.byPath.values()) {
                     if (candidate.source == requested || candidate.source.equals(requested)) {
                         return candidate.xml;
                     }
@@ -214,12 +263,12 @@ public final class PomXmlRegistry {
      * at the same path is kept unless it equals one an edit of this run replaced.
      */
     public static Map<Path, Pom> current(ExecutionContext ctx, Map<Path, Pom> projectPoms) {
-        Map<Path, Entry> edits = runEdits(ctx, false);
-        if (edits == null || edits.isEmpty()) {
+        RunEdits edits = runEdits(ctx, false);
+        if (edits == null || edits.byPath.isEmpty()) {
             return projectPoms;
         }
         Map<Path, Pom> current = projectPoms;
-        for (Map.Entry<Path, Entry> edit : edits.entrySet()) {
+        for (Map.Entry<Path, Entry> edit : edits.byPath.entrySet()) {
             Pom pom = projectPoms.get(edit.getKey());
             Entry latest = edit.getValue();
             if (pom != null && pom != latest.source && latest.replaced(pom)) {
@@ -245,13 +294,15 @@ public final class PomXmlRegistry {
 
     /** Sets the {@code -D} properties that are added on top of each effective model. */
     public static void setInjectedProperties(ExecutionContext ctx, Map<String, String> injectedProperties) {
-        WatchableExecutionContext run = findWatchable(ctx);
+        ExecutionContext run = findWatchable(ctx);
         if (run != null) {
-            RunInjectedProperties current = ctx.getMessage(RUN_INJECTED_PROPERTIES_KEY);
-            if (current != null && current.run.get() == run) {
-                current.properties = injectedProperties;
-            } else if (!injectedProperties(ctx).equals(injectedProperties)) {
-                ctx.putMessage(RUN_INJECTED_PROPERTIES_KEY, new RunInjectedProperties(run, injectedProperties));
+            synchronized (run) {
+                RunInjectedProperties current = ctx.getMessage(RUN_INJECTED_PROPERTIES_KEY);
+                if (current != null && current.run.get() == run) {
+                    current.properties = injectedProperties;
+                } else if (!injectedProperties(ctx).equals(injectedProperties)) {
+                    ctx.putMessage(RUN_INJECTED_PROPERTIES_KEY, new RunInjectedProperties(run, injectedProperties));
+                }
             }
         } else {
             ctx.putMessage(INJECTED_PROPERTIES_KEY, injectedProperties);
@@ -259,7 +310,7 @@ public final class PomXmlRegistry {
     }
 
     public static Map<String, String> injectedProperties(ExecutionContext ctx) {
-        WatchableExecutionContext run = findWatchable(ctx);
+        ExecutionContext run = findWatchable(ctx);
         if (run != null) {
             RunInjectedProperties current = ctx.getMessage(RUN_INJECTED_PROPERTIES_KEY);
             if (current != null && current.run.get() == run) {

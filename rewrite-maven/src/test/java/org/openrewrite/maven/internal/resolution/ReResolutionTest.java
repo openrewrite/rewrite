@@ -24,6 +24,7 @@ import org.openrewrite.SourceFile;
 import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenParser;
+import org.openrewrite.maven.MavenSettings;
 import org.openrewrite.maven.cache.InMemoryMavenPomCache;
 import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.internal.MavenResolution;
@@ -32,8 +33,10 @@ import org.openrewrite.maven.internal.RawPom;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.Pom;
+import org.openrewrite.maven.tree.ResolvedDependency;
 import org.openrewrite.maven.tree.ResolvedManagedDependency;
 import org.openrewrite.maven.tree.ResolvedPom;
+import org.openrewrite.maven.tree.Scope;
 import org.openrewrite.scheduling.WatchableExecutionContext;
 
 import java.io.ByteArrayInputStream;
@@ -41,10 +44,16 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static java.util.Arrays.asList;
+import static java.util.Collections.emptyList;
+import static java.util.Collections.emptyMap;
+import static java.util.Collections.singletonList;
+import static java.util.Collections.singletonMap;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -385,6 +394,95 @@ class ReResolutionTest {
                 "reactor:workspace", "org.example", "reactor-bom", "1", null))).isNull();
         assertThat(pomCache.getPomBytes(new org.openrewrite.maven.tree.ResolvedGroupArtifactVersion(
                 "reactor:workspace", "org.example", "reactor-bom", "1", null))).isNull();
+    }
+
+    @Test
+    void effectiveMemoDistinguishesDifferentMavenSettingsOnSameContext() throws Exception {
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        String pomXml = "<project>\n" +
+                        "  <modelVersion>4.0.0</modelVersion>\n" +
+                        "  <groupId>org.example</groupId>\n" +
+                        "  <artifactId>app</artifactId>\n" +
+                        "  <version>1.0</version>\n" +
+                        "  <profiles>\n" +
+                        "    <profile>\n" +
+                        "      <id>alpha</id>\n" +
+                        "      <properties><resolved.prop>alpha</resolved.prop></properties>\n" +
+                        "    </profile>\n" +
+                        "    <profile>\n" +
+                        "      <id>beta</id>\n" +
+                        "      <properties><resolved.prop>beta</resolved.prop></properties>\n" +
+                        "    </profile>\n" +
+                        "  </profiles>\n" +
+                        "</project>\n";
+        Pom requested = RawPom.parse(new ByteArrayInputStream(pomXml.getBytes(StandardCharsets.UTF_8)), null)
+                .toPom(Paths.get("pom.xml"), null);
+        PomXmlRegistry.put(ctx, requested, pomXml.getBytes(StandardCharsets.UTF_8));
+
+        MavenSettings settingsA = MavenSettings.parse(Parser.Input.fromString(Paths.get("settings-a.xml"),
+                "<settings>\n" +
+                "  <activeProfiles><activeProfile>alpha</activeProfile></activeProfiles>\n" +
+                "</settings>\n"), ctx);
+        MavenSettings settingsB = MavenSettings.parse(Parser.Input.fromString(Paths.get("settings-b.xml"),
+                "<settings>\n" +
+                "  <activeProfiles><activeProfile>beta</activeProfile></activeProfiles>\n" +
+                "</settings>\n"), ctx);
+
+        MavenExecutionContextView.view(ctx).setMavenSettings(settingsA);
+        ResolvedPom first = MavenResolution.get().effectivePom(
+                requested, emptyList(), null, new MavenPomDownloader(emptyMap(), ctx, settingsA, null), ctx);
+        assertThat(first.getValue("${resolved.prop}")).isEqualTo("alpha");
+
+        MavenExecutionContextView.view(ctx).setMavenSettings(settingsB);
+        ResolvedPom second = MavenResolution.get().effectivePom(
+                requested, emptyList(), null, new MavenPomDownloader(emptyMap(), ctx, settingsB, null), ctx);
+        assertThat(second.getValue("${resolved.prop}")).isEqualTo("beta");
+    }
+
+    @Test
+    void dependencyGraphUsesCallersProjectPomsAfterEmptyEffectiveMemo() throws Exception {
+        ExecutionContext ctx = new InMemoryExecutionContext();
+        String libXml = "<project>\n" +
+                        "  <modelVersion>4.0.0</modelVersion>\n" +
+                        "  <groupId>org.example</groupId>\n" +
+                        "  <artifactId>reactor-lib</artifactId>\n" +
+                        "  <version>1.0</version>\n" +
+                        "</project>\n";
+        String appXml = "<project>\n" +
+                        "  <modelVersion>4.0.0</modelVersion>\n" +
+                        "  <groupId>org.example</groupId>\n" +
+                        "  <artifactId>reactor-app</artifactId>\n" +
+                        "  <version>1.0</version>\n" +
+                        "  <dependencies>\n" +
+                        "    <dependency>\n" +
+                        "      <groupId>org.example</groupId>\n" +
+                        "      <artifactId>reactor-lib</artifactId>\n" +
+                        "      <version>1.0</version>\n" +
+                        "    </dependency>\n" +
+                        "  </dependencies>\n" +
+                        "</project>\n";
+        Path libPath = Paths.get("lib/pom.xml");
+        Path appPath = Paths.get("app/pom.xml");
+        Pom libPom = RawPom.parse(new ByteArrayInputStream(libXml.getBytes(StandardCharsets.UTF_8)), null)
+                .toPom(libPath, null);
+        Pom appPom = RawPom.parse(new ByteArrayInputStream(appXml.getBytes(StandardCharsets.UTF_8)), null)
+                .toPom(appPath, null);
+        PomXmlRegistry.put(ctx, libPom, libXml.getBytes(StandardCharsets.UTF_8));
+        PomXmlRegistry.put(ctx, appPom, appXml.getBytes(StandardCharsets.UTF_8));
+
+        // Populate effectiveMemo with an empty projectPoms downloader (no reactor parent/BOM touched).
+        ResolvedPom effective = MavenResolution.get().effectivePom(
+                appPom, emptyList(), null, new MavenPomDownloader(emptyMap(), ctx), ctx);
+
+        // Now resolve the dependency graph at the SAME epoch with reactor-lib present in projectPoms.
+        Map<Path, Pom> projectPoms = new HashMap<>();
+        projectPoms.put(libPath, libPom);
+        projectPoms.put(appPath, appPom);
+        Map<Scope, List<ResolvedDependency>> deps = MavenResolution.get().dependencyGraph(
+                effective, emptyList(), new MavenPomDownloader(projectPoms, ctx), ctx);
+        assertThat(deps.get(Scope.Compile))
+                .extracting(ResolvedDependency::getArtifactId)
+                .containsExactly("reactor-lib");
     }
 
     // MavenParser resolves through the MavenResolverClassLoader, whose copy of the class keeps its own memo

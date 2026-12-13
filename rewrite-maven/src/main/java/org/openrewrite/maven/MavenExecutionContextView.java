@@ -131,7 +131,9 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
             if (previous != null &&
                 (previous.latest == before || previous.replaced(before))) {
                 earlier.addAll(previous.replaced);
-                earlier.add(previous.latest);
+                if (previous.latest != before) {
+                    earlier.add(previous.latest);
+                }
             }
             earlier.add(before);
             return new ResolutionEntry(after, earlier);
@@ -157,16 +159,23 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
         if (!create) {
             return null;
         }
-        RunResolutionResults fresh = new RunResolutionResults(run);
-        putMessage(MAVEN_UPDATED_RESOLUTION_RESULTS, fresh);
-        return fresh.entries;
+        synchronized (run) {
+            current = getMessage(MAVEN_UPDATED_RESOLUTION_RESULTS);
+            if (current != null && current.run.get() == run) {
+                return current.entries;
+            }
+            RunResolutionResults fresh = new RunResolutionResults(run);
+            putMessage(MAVEN_UPDATED_RESOLUTION_RESULTS, fresh);
+            return fresh.entries;
+        }
     }
 
     private static ExecutionContext findRun(ExecutionContext ctx) {
+        boolean rpcMode = ctx.getMessage("org.openrewrite.rpc.cycle") != null;
         ExecutionContext root = ctx;
         for (ExecutionContext c = ctx; c != null;
              c = c instanceof DelegatingExecutionContext ? ((DelegatingExecutionContext) c).getDelegate() : null) {
-            if (c instanceof WatchableExecutionContext) {
+            if (!rpcMode && c instanceof WatchableExecutionContext) {
                 return c;
             }
             root = c;
@@ -202,15 +211,29 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
         }
 
         private static boolean sameResolutionState(MavenResolutionResult a, MavenResolutionResult b) {
-            if (!Objects.equals(a.getId(), b.getId())) {
-                return false;
+            Set<UUID> visited = new HashSet<>();
+            MavenResolutionResult curA = a;
+            MavenResolutionResult curB = b;
+            while (curA != null || curB != null) {
+                if (curA == curB) {
+                    return true;
+                }
+                if (curA == null || curB == null) {
+                    return false;
+                }
+                if (!Objects.equals(curA.getId(), curB.getId()) ||
+                    !Objects.equals(curA.getPom().getRequested(), curB.getPom().getRequested()) ||
+                    !Objects.equals(curA.getActiveProfiles(), curB.getActiveProfiles()) ||
+                    !Objects.equals(curA.getUserProperties(), curB.getUserProperties())) {
+                    return false;
+                }
+                if (!visited.add(curA.getId())) {
+                    return true;
+                }
+                curA = curA.getParent();
+                curB = curB.getParent();
             }
-            if (!Objects.equals(a.getPom().getRequested(), b.getPom().getRequested())) {
-                return false;
-            }
-            Pom aParent = a.getParent() == null ? null : a.getParent().getPom().getRequested();
-            Pom bParent = b.getParent() == null ? null : b.getParent().getPom().getRequested();
-            return Objects.equals(aParent, bParent);
+            return true;
         }
     }
 

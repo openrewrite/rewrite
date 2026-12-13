@@ -675,4 +675,97 @@ class UpdateMavenModelTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void indirectPropertyIsNotOverwrittenWhenAlreadyUpToDate() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "guava", "31.1-jre", null, null, null)),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1</version>
+                  <packaging>pom</packaging>
+                  <modules>
+                      <module>child</module>
+                  </modules>
+                  <properties>
+                      <base.guava.version>32.1.3-jre</base.guava.version>
+                      <guava.version>${base.guava.version}</guava.version>
+                  </properties>
+              </project>
+              """
+          ),
+          pomXml(
+            """
+              <project>
+                  <parent>
+                      <groupId>com.mycompany.app</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1</version>
+                  </parent>
+                  <artifactId>child</artifactId>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.google.guava</groupId>
+                          <artifactId>guava</artifactId>
+                          <version>${guava.version}</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            spec -> spec.path("child/pom.xml")
+          )
+        );
+    }
+
+    @Test
+    void getResolvedDependencyStillMatchesRequestedByIdentityAfterEdit() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangePropertyValue("unrelated", "after", null, null)),
+          pomXml(
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <properties>
+                      <unrelated>before</unrelated>
+                  </properties>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.google.guava</groupId>
+                          <artifactId>guava</artifactId>
+                          <version>31.1-jre</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <properties>
+                      <unrelated>after</unrelated>
+                  </properties>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.google.guava</groupId>
+                          <artifactId>guava</artifactId>
+                          <version>31.1-jre</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            spec -> spec.afterRecipe(p -> {
+                MavenResolutionResult mrr = p.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow();
+                assertThat(mrr.getPom().getRequestedDependencies())
+                  .isNotEmpty()
+                  .allSatisfy(dep -> assertThat(mrr.getResolvedDependency(dep)).isNotNull());
+            })
+          )
+        );
+    }
 }

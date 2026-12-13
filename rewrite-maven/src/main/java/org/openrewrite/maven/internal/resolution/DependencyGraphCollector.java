@@ -83,6 +83,8 @@ public class DependencyGraphCollector implements Closeable {
     private static class ReactorCacheKey {
         int epoch;
         Map<Path, Pom> projectPoms;
+        EffectiveSettings.CacheKey settings;
+        Set<ResolvedGroupArtifactVersion> pinnedSnapshotVersions;
     }
 
     private static final class ReactorState {
@@ -111,11 +113,16 @@ public class DependencyGraphCollector implements Closeable {
         MavenPomCache pomCache = mctx.getPomCache();
         Path materializeDir = scratch.resolve("materialize");
 
-        ReactorCacheKey cacheKey = new ReactorCacheKey(reactor.getEpoch(), new HashMap<>(reactor.getProjectPoms()));
+        Collection<ResolvedGroupArtifactVersion> pinnedSnapshots = mctx.getPinnedSnapshotVersions();
+        ReactorCacheKey cacheKey = new ReactorCacheKey(
+                reactor.getEpoch(),
+                new HashMap<>(reactor.getProjectPoms()),
+                settings.cacheKey(mctx.getActivationSystemProperties()),
+                pinnedSnapshots.isEmpty() ? Collections.emptySet() : new HashSet<>(pinnedSnapshots));
         ReactorState state = reactorStates.get(cacheKey, k -> new ReactorState());
 
         CollectContext cc = new CollectContext(system, materializeDir, pomCache, reactor, settings, ctx,
-                requestRepositories, mctx.getPinnedSnapshotVersions(), state.servedBy, state.declaredDependencies,
+                requestRepositories, pinnedSnapshots, state.servedBy, state.declaredDependencies,
                 state.reactorPoms);
 
         try (CloseableSession session = newSession(scratch.resolve("lrm"), state.repositoryCache, resolverSettings, cc, directOnly)) {

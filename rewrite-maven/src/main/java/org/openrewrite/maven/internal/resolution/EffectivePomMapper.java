@@ -224,13 +224,16 @@ public class EffectivePomMapper {
                 return declared.get(index);
             }
             if (declaring != null) {
-                for (Profile activeProfile : result.getActivePomProfiles(lineageId)) {
-                    int profileIndex = indexByLocation(activeProfile.getDependencyManagement(), location);
-                    if (profileIndex >= 0) {
-                        for (org.openrewrite.maven.tree.Profile p : declaring.getProfiles()) {
-                            if (Objects.equals(p.getId(), activeProfile.getId()) &&
-                                    profileIndex < p.getDependencyManagement().size()) {
-                                return p.getDependencyManagement().get(profileIndex);
+                List<Profile> activeProfiles = result.getActivePomProfiles(lineageId);
+                if (activeProfiles != null) {
+                    for (Profile activeProfile : activeProfiles) {
+                        int profileIndex = indexByLocation(activeProfile.getDependencyManagement(), location);
+                        if (profileIndex >= 0) {
+                            for (org.openrewrite.maven.tree.Profile p : declaring.getProfiles()) {
+                                if (Objects.equals(p.getId(), activeProfile.getId()) &&
+                                        profileIndex < p.getDependencyManagement().size()) {
+                                    return p.getDependencyManagement().get(profileIndex);
+                                }
                             }
                         }
                     }
@@ -242,9 +245,7 @@ public class EffectivePomMapper {
             for (org.openrewrite.maven.tree.Profile profile : declaring.getProfiles()) {
                 if (activeProfileIds.contains(profile.getId())) {
                     for (ManagedDependency candidate : profile.getDependencyManagement()) {
-                        if (candidate.getGroupId().equals(effective.getGroupId()) &&
-                                candidate.getArtifactId().equals(effective.getArtifactId()) &&
-                                Objects.equals(classifierOf(candidate), effective.getClassifier())) {
+                        if (matchesManagedCandidate(candidate, effective)) {
                             return candidate;
                         }
                     }
@@ -252,9 +253,7 @@ public class EffectivePomMapper {
             }
         }
         for (ManagedDependency candidate : declared) {
-            if (candidate.getGroupId().equals(effective.getGroupId()) &&
-                    candidate.getArtifactId().equals(effective.getArtifactId()) &&
-                    Objects.equals(classifierOf(candidate), effective.getClassifier())) {
+            if (matchesManagedCandidate(candidate, effective)) {
                 return candidate;
             }
         }
@@ -277,6 +276,23 @@ public class EffectivePomMapper {
             }
         }
         return -1;
+    }
+
+    private static boolean matchesManagedCandidate(ManagedDependency candidate, Dependency effective) {
+        String effectiveType = effective.getType() == null ? "jar" : effective.getType();
+        String candidateType = typeOf(candidate);
+        return Objects.equals(candidate.getGroupId(), effective.getGroupId()) &&
+                Objects.equals(candidate.getArtifactId(), effective.getArtifactId()) &&
+                Objects.equals(classifierOf(candidate), effective.getClassifier()) &&
+                Objects.equals(candidateType, effectiveType);
+    }
+
+    private static String typeOf(ManagedDependency md) {
+        if (md instanceof ManagedDependency.Imported) {
+            return "pom";
+        }
+        String type = ((ManagedDependency.Defined) md).getType();
+        return type == null ? "jar" : type;
     }
 
     private static @Nullable String classifierOf(ManagedDependency md) {

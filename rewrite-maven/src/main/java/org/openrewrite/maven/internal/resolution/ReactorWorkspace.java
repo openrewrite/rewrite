@@ -31,6 +31,7 @@ import org.apache.maven.repository.internal.MavenWorkspaceReader;
 import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.repository.WorkspaceRepository;
 import org.openrewrite.maven.internal.MavenPomDownloader;
+import org.openrewrite.maven.tree.GroupArtifact;
 import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.Parent;
 import org.openrewrite.maven.tree.Pom;
@@ -75,6 +76,9 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
 
     /** Coordinates that missed this workspace, so a cache hit is rejected if another workspace has them. */
     private final Set<GroupArtifactVersion> missed = ConcurrentHashMap.newKeySet();
+
+    /** Group/artifact pairs queried via {@link #findVersions(Artifact)}. */
+    private final Set<GroupArtifact> versionLookups = ConcurrentHashMap.newKeySet();
 
     /** A count that goes up each time the poms change. Caches put it in their keys. */
     @Getter
@@ -136,13 +140,21 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
                 return false;
             }
         }
-        if (!missed.isEmpty() && !otherProjectPoms.isEmpty()) {
-            if (otherProjectPoms == this.projectPoms || otherProjectPoms.equals(this.projectPoms)) {
-                return true;
-            }
+        if ((!missed.isEmpty() || !versionLookups.isEmpty()) &&
+                otherProjectPoms != this.projectPoms && !otherProjectPoms.equals(this.projectPoms)) {
             ReactorWorkspace probe = new ReactorWorkspace(otherProjectPoms, p -> null, epoch);
-            for (GroupArtifactVersion gav : missed) {
-                if (probe.findMatch(gav.getGroupId(), gav.getArtifactId(), gav.getVersion()) != null) {
+            if (!otherProjectPoms.isEmpty()) {
+                for (GroupArtifactVersion gav : missed) {
+                    if (probe.findMatch(gav.getGroupId(), gav.getArtifactId(), gav.getVersion()) != null ||
+                            (gav.getGroupId() != null && gav.getArtifactId() != null && gav.getVersion() != null &&
+                                    probe.matchRange(gav.getGroupId(), gav.getArtifactId(), gav.getVersion()) != null)) {
+                        return false;
+                    }
+                }
+            }
+            for (GroupArtifact ga : versionLookups) {
+                if (!versionsFor(ga.getGroupId(), ga.getArtifactId())
+                        .equals(probe.versionsFor(ga.getGroupId(), ga.getArtifactId()))) {
                     return false;
                 }
             }
@@ -171,16 +183,21 @@ public class ReactorWorkspace implements MavenWorkspaceReader, WorkspaceModelRes
 
     @Override
     public List<String> findVersions(Artifact artifact) {
+        versionLookups.add(new GroupArtifact(artifact.getGroupId(), artifact.getArtifactId()));
+        return new ArrayList<>(versionsFor(artifact.getGroupId(), artifact.getArtifactId()));
+    }
+
+    private Set<String> versionsFor(@Nullable String groupId, @Nullable String artifactId) {
         Set<String> versions = new LinkedHashSet<>();
         for (Map.Entry<GroupArtifactVersion, Pom> entry : projectPomsByGav.entrySet()) {
             GroupArtifactVersion gav = entry.getKey();
-            if (Objects.equals(gav.getGroupId(), artifact.getGroupId()) &&
-                Objects.equals(gav.getArtifactId(), artifact.getArtifactId()) &&
+            if (Objects.equals(gav.getGroupId(), groupId) &&
+                Objects.equals(gav.getArtifactId(), artifactId) &&
                 gav.getVersion() != null) {
                 versions.add(gav.getVersion());
             }
         }
-        return new ArrayList<>(versions);
+        return versions;
     }
 
     @Override

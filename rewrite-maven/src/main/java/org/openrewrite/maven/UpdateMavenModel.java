@@ -32,10 +32,12 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 public class UpdateMavenModel<P> extends MavenVisitor<P> {
 
@@ -46,7 +48,8 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         }
         ExecutionContext ctx = (ExecutionContext) p;
 
-        MavenResolutionResult resolutionResult = getResolutionResult();
+        MavenResolutionResult originalResolutionResult = getResolutionResult();
+        MavenResolutionResult resolutionResult = refreshParentChain(ctx, originalResolutionResult, new HashSet<>());
         Pom beforeEdit = resolutionResult.getPom().getRequested();
         byte[] xmlBytes = document.printAll().getBytes(StandardCharsets.UTF_8);
 
@@ -78,7 +81,8 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
         }
         // Resolution reads the edited document's bytes. Bumping the epoch clears the cached models, so they are
         // built again from the new bytes.
-        PomXmlRegistry.replace(ctx, beforeEdit, requested, xmlBytes);
+        Runnable rollbackEdit = PomXmlRegistry.replace(ctx, beforeEdit, requested, xmlBytes);
+        Runnable rollbackResolved = null;
         PomXmlRegistry.setInjectedProperties(ctx, resolutionResult.getUserProperties());
         PomXmlRegistry.bumpEpoch(ctx);
         MavenPomDownloader downloader = downloader(ctx, projectPoms);
@@ -89,13 +93,17 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
             withPom = resolvePom(ctx, resolutionResult.withPom(pom), projectPoms, downloader, fresh);
             Pom resolvedRequested = withPom.getPom().getRequested();
             if (!resolvedRequested.equals(requested)) {
-                PomXmlRegistry.replace(ctx, requested, resolvedRequested, xmlBytes);
+                rollbackResolved = PomXmlRegistry.replace(ctx, requested, resolvedRequested, xmlBytes);
             }
         } catch (MavenDownloadingExceptions e) {
+            rollbackEdit.run();
+            PomXmlRegistry.bumpEpoch(ctx);
             return e.warn(document);
         } catch (MavenParsingException e) {
             // A recipe can leave the pom invalid between two edits, such as renaming a managed version before its
             // dependency. Keep the old model until a later edit makes the pom valid again.
+            rollbackEdit.run();
+            PomXmlRegistry.bumpEpoch(ctx);
             return document;
         }
         MavenResolutionResult updated;
@@ -107,19 +115,37 @@ public class UpdateMavenModel<P> extends MavenVisitor<P> {
             // A direct dependency without a version is often a step between edits, such as before a later edit adds
             // the managed version to a parent. It gets no warning.
             relinkModules(withPom, fresh);
-            MavenExecutionContextView.view(ctx).updateResolutionResult(resolutionResult, withPom);
+            MavenExecutionContextView.view(ctx).updateResolutionResult(originalResolutionResult, withPom);
             Xml.Document warned = onlyMissingVersions(e) ? document : e.warn(document);
             return warned.withMarkers(warned.getMarkers().computeByType(resolutionResult,
                     (original, ignored) -> withPom));
         } catch (MavenParsingException e) {
+            if (rollbackResolved != null) {
+                rollbackResolved.run();
+            }
+            rollbackEdit.run();
+            PomXmlRegistry.bumpEpoch(ctx);
             return document;
         }
         relinkModules(updated, fresh);
-        MavenExecutionContextView.view(ctx).updateResolutionResult(resolutionResult, updated);
+        MavenExecutionContextView.view(ctx).updateResolutionResult(originalResolutionResult, updated);
         markDirtyForAmbiguityRecipes(ctx, document, updated);
         Xml.Document warned = MissingDependencyPoms.warn(ctx, document);
         return warned.withMarkers(warned.getMarkers().computeByType(resolutionResult,
                 (original, ignored) -> updated));
+    }
+
+    private static MavenResolutionResult refreshParentChain(ExecutionContext ctx, MavenResolutionResult current, Set<UUID> visited) {
+        if (!visited.add(current.getId())) {
+            return current;
+        }
+        MavenResolutionResult parent = current.getParent();
+        if (parent == null) {
+            return current;
+        }
+        MavenResolutionResult latestParent = MavenExecutionContextView.view(ctx).getResolutionResult(parent);
+        MavenResolutionResult refreshedParent = refreshParentChain(ctx, latestParent, visited);
+        return refreshedParent == parent ? current : current.withParent(refreshedParent);
     }
 
     private static void relinkModules(MavenResolutionResult parent, Set<MavenResolutionResult> fresh) {

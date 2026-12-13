@@ -184,9 +184,8 @@ public class MavenResolutionResult implements Marker, Heavyweight {
 
     public MavenResolutionResult resolveDependencies(MavenPomDownloader downloader, ExecutionContext ctx) throws MavenDownloadingExceptions {
         try {
-            Map<Scope, List<ResolvedDependency>> resolved =
-                    MavenResolution.get().dependencyGraph(pom, getActiveProfiles(), downloader, ctx);
-            return resolved.equals(this.dependencies) ? this : withDependencies(resolved);
+            return withDependencies(
+                    MavenResolution.get().dependencyGraph(pom, getActiveProfiles(), downloader, ctx));
         } catch (MavenDownloadingExceptions e) {
             // Attach the scopes that resolved to this result, so the partial model keeps its id, parent, modules
             // and settings

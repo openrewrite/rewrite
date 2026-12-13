@@ -35,14 +35,18 @@ import org.openrewrite.maven.internal.MavenResolution;
 import org.openrewrite.maven.internal.MissingDependencyPoms;
 import org.openrewrite.maven.internal.PomXmlRegistry;
 import org.openrewrite.maven.tree.MavenRepository;
+import org.openrewrite.maven.tree.MavenRepositoryCredentials;
+import org.openrewrite.maven.tree.MavenRepositoryMirror;
 import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedDependency;
+import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 import org.openrewrite.maven.tree.ResolvedManagedDependency;
 import org.openrewrite.maven.tree.ResolvedPom;
 import org.openrewrite.maven.tree.Scope;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -98,10 +102,10 @@ public final class DefaultMavenResolution implements MavenResolution {
         // project poms, which can differ between two downloaders at the same epoch, so a hit also requires the
         // cached build's reactor lookups to match what this downloader holds.
         Map<Path, Pom> projectPoms = PomXmlRegistry.current(ctx, downloader.getProjectPoms());
-        Cache<String, EffectiveModel> memo = effectiveMemo(ctx);
-        String memoKey = effectiveMemoKey(PomXmlRegistry.epoch(ctx), EffectiveModelBuilder.isRecipeRunning(ctx),
+        Cache<EffectiveMemoKey, EffectiveModel> memo = effectiveMemo(ctx);
+        EffectiveMemoKey memoKey = effectiveMemoKey(PomXmlRegistry.epoch(ctx), EffectiveModelBuilder.isRecipeRunning(ctx),
                 profiles, mavenVersion, requested, xml, injected, PomXmlRegistry.projectRoot(ctx),
-                requestRepositories, settings, mctx.getActivationSystemProperties());
+                requestRepositories, effectiveSettings, settings, mctx);
         EffectiveModel memoized = memo.getIfPresent(memoKey);
         if (memoized != null && memoized.reactor.servedSamePoms(projectPoms)) {
             return memoized;
@@ -139,9 +143,9 @@ public final class DefaultMavenResolution implements MavenResolution {
     }
 
     @SuppressWarnings("unchecked")
-    private static Cache<String, EffectiveModel> effectiveMemo(ExecutionContext ctx) {
+    private static Cache<EffectiveMemoKey, EffectiveModel> effectiveMemo(ExecutionContext ctx) {
         return ctx.computeMessageIfAbsent(EFFECTIVE_MEMO_KEY,
-                k -> Caffeine.newBuilder().maximumSize(4096).recordStats().<String, EffectiveModel>build());
+                k -> Caffeine.newBuilder().maximumSize(4096).recordStats().<EffectiveMemoKey, EffectiveModel>build());
     }
 
     /** Hit and miss counts of the effective model cache, which {@code ReResolutionTest} checks. */
@@ -149,19 +153,162 @@ public final class DefaultMavenResolution implements MavenResolution {
         return effectiveMemo(ctx).stats();
     }
 
-    // A cache hit must come from the same pom bytes, profiles, Maven version, epoch, injected properties,
-    // source path, project root, repositories and settings. The GAV tells modules apart. The byte length and hash
-    // tell apart poms built in code that share a GAV.
-    private static String effectiveMemoKey(int epoch, boolean lenient, List<String> profiles,
-                                           @Nullable String mavenVersion, Pom requested, byte[] xml,
-                                           Map<String, String> injected, @Nullable Path projectRoot,
-                                           List<MavenRepository> requestRepositories, @Nullable MavenSettings settings,
-                                           @Nullable Map<String, String> activationSystemProperties) {
-        return epoch + "|" + lenient + "|" + String.join(",", profiles) + "|" + mavenVersion + "|" +
-                requested.getGav() + "|" + requested.getSourcePath() + "|" + projectRoot + "|" +
-                xml.length + ":" + Arrays.hashCode(xml) + "|" +
-                injected.hashCode() + "|" + requestRepositories.hashCode() + "|" +
-                Objects.hashCode(settings) + "|" + Objects.hashCode(activationSystemProperties);
+    // A cache hit must come from the exact same pom bytes, profiles, Maven version, epoch, injected properties,
+    // source path, project root, request repositories (including credentials), and settings.
+    private static EffectiveMemoKey effectiveMemoKey(int epoch, boolean lenient, List<String> profiles,
+                                                     @Nullable String mavenVersion, Pom requested, byte[] xml,
+                                                     Map<String, String> injected, @Nullable Path projectRoot,
+                                                     List<MavenRepository> requestRepositories,
+                                                     EffectiveSettings effectiveSettings,
+                                                     @Nullable MavenSettings settings,
+                                                     MavenExecutionContextView mctx) {
+        List<RepoKey> repoKeys = new ArrayList<>(requestRepositories.size());
+        for (MavenRepository repo : requestRepositories) {
+            repoKeys.add(RepoKey.from(repo));
+        }
+        return new EffectiveMemoKey(
+                epoch,
+                lenient,
+                new ArrayList<>(profiles),
+                mavenVersion,
+                requested.getGav(),
+                requested.getSourcePath(),
+                projectRoot,
+                ByteBuffer.wrap(xml.clone()),
+                new LinkedHashMap<>(injected),
+                effectiveSettings.cacheKey(mctx.getActivationSystemProperties()),
+                repoKeys,
+                SettingsKey.from(mctx, settings)
+        );
+    }
+
+    @lombok.Value
+    private static class EffectiveMemoKey {
+        int epoch;
+        boolean lenient;
+        List<String> profiles;
+        @Nullable
+        String mavenVersion;
+        ResolvedGroupArtifactVersion gav;
+        @Nullable
+        Path sourcePath;
+        @Nullable
+        Path projectRoot;
+        ByteBuffer xml;
+        Map<String, String> injected;
+        EffectiveSettings.CacheKey effectiveSettings;
+        List<RepoKey> requestRepositories;
+        SettingsKey settings;
+    }
+
+    @lombok.Value
+    private static class RepoKey {
+        @Nullable
+        String id;
+        String uri;
+        @Nullable
+        String releases;
+        @Nullable
+        String snapshots;
+        boolean knownToExist;
+        @Nullable
+        String username;
+        @Nullable
+        String password;
+
+        static RepoKey from(MavenRepository repo) {
+            return new RepoKey(repo.getId(), repo.getUri(), repo.getReleases(), repo.getSnapshots(),
+                    repo.isKnownToExist(), repo.getUsername(), repo.getPassword());
+        }
+    }
+
+    @lombok.Value
+    private static class SettingsKey {
+        @Nullable
+        String localRepository;
+        RepoKey contextLocalRepository;
+        boolean addLocalRepository;
+        boolean addCentralRepository;
+        List<MavenRepositoryMirror> mirrors;
+        List<MavenRepositoryCredentials> credentials;
+        List<ServerKey> servers;
+        List<ProxyKey> proxies;
+
+        static SettingsKey from(MavenExecutionContextView mctx, @Nullable MavenSettings settings) {
+            List<ServerKey> serverKeys = new ArrayList<>();
+            if (settings != null && settings.getServers() != null) {
+                for (MavenSettings.Server s : settings.getServers().getServers()) {
+                    List<HeaderKey> headers = new ArrayList<>();
+                    Long timeout = null;
+                    if (s.getConfiguration() != null) {
+                        timeout = s.getConfiguration().getTimeout();
+                        if (s.getConfiguration().getHttpHeaders() != null) {
+                            for (MavenSettings.HttpHeader h : s.getConfiguration().getHttpHeaders()) {
+                                headers.add(new HeaderKey(h.getName(), h.getValue()));
+                            }
+                        }
+                    }
+                    serverKeys.add(new ServerKey(s.getId(), s.getUsername(), s.getPassword(), timeout, headers));
+                }
+            }
+            List<ProxyKey> proxyKeys = new ArrayList<>();
+            if (settings != null && settings.getProxies() != null) {
+                for (MavenSettings.Proxy p : settings.getProxies().getProxies()) {
+                    proxyKeys.add(new ProxyKey(p.getId(), p.getActive(), p.getProtocol(), p.getHost(), p.getPort(),
+                            p.getUsername(), p.getPassword(), p.getNonProxyHosts()));
+                }
+            }
+            return new SettingsKey(
+                    settings == null ? null : settings.getLocalRepository(),
+                    RepoKey.from(mctx.getLocalRepository()),
+                    ResolverSettings.addLocalRepository(mctx),
+                    ResolverSettings.addCentralRepository(mctx),
+                    new ArrayList<>(mctx.getMirrors(settings)),
+                    new ArrayList<>(mctx.getCredentials(settings)),
+                    serverKeys,
+                    proxyKeys
+            );
+        }
+    }
+
+    @lombok.Value
+    private static class ServerKey {
+        String id;
+        @Nullable
+        String username;
+        @Nullable
+        String password;
+        @Nullable
+        Long timeout;
+        List<HeaderKey> headers;
+    }
+
+    @lombok.Value
+    private static class HeaderKey {
+        @Nullable
+        String name;
+        @Nullable
+        String value;
+    }
+
+    @lombok.Value
+    private static class ProxyKey {
+        @Nullable
+        String id;
+        @Nullable
+        Boolean active;
+        @Nullable
+        String protocol;
+        @Nullable
+        String host;
+        @Nullable
+        Integer port;
+        @Nullable
+        String username;
+        @Nullable
+        String password;
+        @Nullable
+        String nonProxyHosts;
     }
 
     // The effective model's repositories in declared order, including those inherited from parents. Dependency
@@ -285,8 +432,13 @@ public final class DefaultMavenResolution implements MavenResolution {
         // already holds, so lookups by reference still work.
         ResolvedPom pom = threadingEqual(effective.pom, callerPom) ? callerPom : effective.pom;
         CollectorHandle handle = collectorHandle(ctx);
+        // Build a workspace for the caller's current projectPoms rather than reusing effective.reactor, which may
+        // have come from a memoized effective-model build with a different/empty reactor that didn't touch sibling deps.
+        Map<Path, Pom> projectPoms = PomXmlRegistry.current(ctx, downloader.getProjectPoms());
+        ReactorWorkspace collectReactor = new ReactorWorkspace(
+                projectPoms, pomItem -> PomXmlRegistry.get(ctx, pomItem), PomXmlRegistry.epoch(ctx));
         CollectedGraph outcome = handle.collector.collect(effective.effectiveModel, requested,
-                effective.collectRepositories, effective.effectiveSettings, effective.resolverSettings, effective.reactor,
+                effective.collectRepositories, effective.effectiveSettings, effective.resolverSettings, collectReactor,
                 handle.scratch, ctx, directOnly);
         MissingDependencyPoms.record(ctx, requested.getSourcePath(), outcome.getMissingDirectPoms());
         DependencyGraphMapper mapper = new DependencyGraphMapper(MavenExecutionContextView.view(ctx).getPomCache());

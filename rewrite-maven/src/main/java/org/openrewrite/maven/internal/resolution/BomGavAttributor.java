@@ -15,12 +15,15 @@
  */
 package org.openrewrite.maven.internal.resolution;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.Value;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.maven.MavenDownloadingException;
+import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.cache.MavenPomCache;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.DependencyManagement;
@@ -169,12 +172,12 @@ public class BomGavAttributor {
                 reactor.isReactorMember(bomKey.getGroupId(), bomKey.getArtifactId(), bomKey.getVersion())) {
             return computeEffectiveManagementKeys(bomKey, reactorPomBytes, reactorPoms);
         }
-        Map<String, Optional<Set<GroupArtifactClassifierType>>> cache = ctx.computeMessageIfAbsent(
-                KEYS_CACHE_KEY, k -> new ConcurrentHashMap<String, Optional<Set<GroupArtifactClassifierType>>>());
-        String key = reactor.getEpoch() + ":" + bomKey + "|" +
-                settings.activeProfileIds() + "|" + settings.inactiveProfileIds() + "|" +
-                settings.getUserProperties().hashCode() + "|" + settings.getMavenVersion();
-        Optional<Set<GroupArtifactClassifierType>> cached = cache.get(key);
+        Cache<ManagementKeysCacheKey, Optional<Set<GroupArtifactClassifierType>>> cache = ctx.computeMessageIfAbsent(
+                KEYS_CACHE_KEY,
+                k -> Caffeine.newBuilder().maximumSize(2048).<ManagementKeysCacheKey, Optional<Set<GroupArtifactClassifierType>>>build());
+        ManagementKeysCacheKey key = new ManagementKeysCacheKey(
+                reactor.getEpoch(), bomKey, settings.cacheKey(MavenExecutionContextView.view(ctx).getActivationSystemProperties()));
+        Optional<Set<GroupArtifactClassifierType>> cached = cache.getIfPresent(key);
         //noinspection OptionalAssignedToNull
         if (cached != null) {
             return cached.orElse(null);
@@ -182,6 +185,13 @@ public class BomGavAttributor {
         Set<GroupArtifactClassifierType> computed = computeEffectiveManagementKeys(bomKey, reactorPomBytes, reactorPoms);
         cache.put(key, Optional.ofNullable(computed));
         return computed;
+    }
+
+    @Value
+    private static class ManagementKeysCacheKey {
+        int epoch;
+        ResolvedGroupArtifactVersion bomGav;
+        EffectiveSettings.CacheKey settings;
     }
 
     private @Nullable Set<GroupArtifactClassifierType> computeEffectiveManagementKeys(
