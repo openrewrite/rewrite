@@ -93,7 +93,7 @@ public final class PomXmlRegistry {
     }
 
     private static @Nullable ExecutionContext findWatchable(ExecutionContext ctx) {
-        if (ctx.getMessage("org.openrewrite.rpc.cycle") != null) {
+        if (ctx.getMessage("org.openrewrite.rpc.request.Visit.cycle") != null) {
             return null;
         }
         for (ExecutionContext c = ctx; c != null;
@@ -106,7 +106,7 @@ public final class PomXmlRegistry {
     }
 
     private static ExecutionContext findRun(ExecutionContext ctx) {
-        boolean rpcMode = ctx.getMessage("org.openrewrite.rpc.cycle") != null;
+        boolean rpcMode = ctx.getMessage("org.openrewrite.rpc.request.Visit.cycle") != null;
         ExecutionContext root = ctx;
         for (ExecutionContext c = ctx; c != null;
              c = c instanceof DelegatingExecutionContext ? ((DelegatingExecutionContext) c).getDelegate() : null) {

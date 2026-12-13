@@ -48,6 +48,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static java.util.Arrays.asList;
 import static java.util.Collections.emptyList;
@@ -483,6 +484,39 @@ class ReResolutionTest {
         assertThat(deps.get(Scope.Compile))
                 .extracting(ResolvedDependency::getArtifactId)
                 .containsExactly("reactor-lib");
+    }
+
+    @Test
+    void rpcModePreservesEditsAcrossPerVisitWatchableWrappers() throws Exception {
+        ExecutionContext rootCtx = new InMemoryExecutionContext();
+        rootCtx.putMessage("org.openrewrite.rpc.request.Visit.cycle", new Object());
+
+        String beforeXml = "<project><modelVersion>4.0.0</modelVersion><groupId>org.example</groupId>" +
+                           "<artifactId>parent</artifactId><version>1.0</version><packaging>pom</packaging></project>";
+        String afterXml = "<project><modelVersion>4.0.0</modelVersion><groupId>org.example</groupId>" +
+                          "<artifactId>parent</artifactId><version>1.0</version><packaging>pom</packaging>" +
+                          "<properties><k>v</k></properties></project>";
+        Path path = Paths.get("pom.xml");
+        Pom before = RawPom.parse(new ByteArrayInputStream(beforeXml.getBytes(StandardCharsets.UTF_8)), null)
+                .toPom(path, null);
+        Pom after = RawPom.parse(new ByteArrayInputStream(afterXml.getBytes(StandardCharsets.UTF_8)), null)
+                .toPom(path, null);
+        PomXmlRegistry.put(rootCtx, before, beforeXml.getBytes(StandardCharsets.UTF_8));
+
+        // Simulate RPC Visit 1 wrapping rootCtx in a fresh WatchableExecutionContext
+        WatchableExecutionContext visit1 = new WatchableExecutionContext(rootCtx);
+        PomXmlRegistry.replace(visit1, before, after, afterXml.getBytes(StandardCharsets.UTF_8));
+        MavenResolutionResult mrrBefore = new MavenResolutionResult(
+                UUID.randomUUID(), null, ResolvedPom.builder().requested(before).build(),
+                emptyList(), null, emptyMap(), null, emptyList(), emptyMap());
+        MavenResolutionResult mrrAfter = mrrBefore.withPom(ResolvedPom.builder().requested(after).build());
+        MavenExecutionContextView.view(visit1).updateResolutionResult(mrrBefore, mrrAfter);
+
+        // Simulate RPC Visit 2 wrapping rootCtx in a DIFFERENT WatchableExecutionContext
+        WatchableExecutionContext visit2 = new WatchableExecutionContext(rootCtx);
+        assertThat(PomXmlRegistry.current(visit2, singletonMap(path, before))).containsEntry(path, after);
+        assertThat(PomXmlRegistry.get(visit2, after)).isEqualTo(afterXml.getBytes(StandardCharsets.UTF_8));
+        assertThat(MavenExecutionContextView.view(visit2).getResolutionResult(mrrBefore)).isSameAs(mrrAfter);
     }
 
     // MavenParser resolves through the MavenResolverClassLoader, whose copy of the class keeps its own memo

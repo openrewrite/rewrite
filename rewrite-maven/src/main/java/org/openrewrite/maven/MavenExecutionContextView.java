@@ -129,9 +129,11 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
         updated.compute(after.getId(), (id, previous) -> {
             List<MavenResolutionResult> earlier = new ArrayList<>();
             if (previous != null &&
-                (previous.latest == before || previous.replaced(before))) {
+                (previous.latest == before ||
+                 ResolutionEntry.sameResolutionState(previous.latest, before) ||
+                 previous.replaced(before))) {
                 earlier.addAll(previous.replaced);
-                if (previous.latest != before) {
+                if (previous.latest != before && !ResolutionEntry.sameResolutionState(previous.latest, before)) {
                     earlier.add(previous.latest);
                 }
             }
@@ -171,7 +173,7 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
     }
 
     private static ExecutionContext findRun(ExecutionContext ctx) {
-        boolean rpcMode = ctx.getMessage("org.openrewrite.rpc.cycle") != null;
+        boolean rpcMode = ctx.getMessage("org.openrewrite.rpc.request.Visit.cycle") != null;
         ExecutionContext root = ctx;
         for (ExecutionContext c = ctx; c != null;
              c = c instanceof DelegatingExecutionContext ? ((DelegatingExecutionContext) c).getDelegate() : null) {
