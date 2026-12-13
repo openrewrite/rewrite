@@ -154,8 +154,8 @@ public class MavenPomDownloader {
      */
     private MavenPomDownloader(Map<Path, Pom> projectPoms, HttpSender httpSender, ExecutionContext ctx,
                                @Nullable MavenSettings mavenSettings) {
-        this.projectPoms = projectPoms;
-        this.projectPomsByGav = projectPomsByGav(projectPoms);
+        this.projectPoms = PomXmlRegistry.current(ctx, projectPoms);
+        this.projectPomsByGav = projectPomsByGav(this.projectPoms);
         this.ctx = MavenExecutionContextView.view(ctx);
         this.mavenSettings = mavenSettings;
         this.requests = new MavenRepositoryRequests(httpSender, this.ctx, mavenSettings);

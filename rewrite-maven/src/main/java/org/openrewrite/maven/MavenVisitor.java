@@ -76,6 +76,21 @@ public class MavenVisitor<P> extends XmlVisitor<P> {
                 sourceFile.getMarkers().findFirst(MavenResolutionResult.class).isPresent();
     }
 
+    @Override
+    public @Nullable Xml preVisit(Xml tree, P p) {
+        if (resolutionResult == null && p instanceof ExecutionContext) {
+            Xml.Document doc = tree instanceof Xml.Document ?
+                    (Xml.Document) tree :
+                    getCursor().firstEnclosing(Xml.Document.class);
+            if (doc != null) {
+                doc.getMarkers().findFirst(MavenResolutionResult.class).ifPresent(marker ->
+                        resolutionResult = MavenExecutionContextView.view((ExecutionContext) p)
+                                .getResolutionResult(marker));
+            }
+        }
+        return super.preVisit(tree, p);
+    }
+
     protected MavenResolutionResult getResolutionResult() {
         Iterator<Object> itr = getCursor()
                 .getPath(Xml.Document.class::isInstance);
