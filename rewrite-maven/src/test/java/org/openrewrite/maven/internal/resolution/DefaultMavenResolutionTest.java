@@ -51,8 +51,17 @@ class DefaultMavenResolutionTest {
         assertThat(PomXmlRegistry.get(ctx, source)).isEqualTo(xml);
         assertThat(PomXmlRegistry.get(ctx, Pom.builder().sourcePath(path).gav(gav).build())).isEqualTo(xml);
         // ...but a mutated (non-equal) pom does not, so a re-resolution never reads stale bytes.
-        assertThat(PomXmlRegistry.get(ctx, source.withName("changed"))).isNull();
+        Pom edited = source.withName("changed");
+        assertThat(PomXmlRegistry.get(ctx, edited)).isNull();
         assertThat(PomXmlRegistry.get(ctx, Pom.builder().sourcePath(Paths.get("other/pom.xml")).gav(gav).build())).isNull();
+
+        // Recording a run edit serves the new bytes for the edited pom and swaps it in current(),
+        // while leaving parse-time bytes intact for the original pom.
+        byte[] editedXml = "<project><name>changed</name></project>".getBytes(StandardCharsets.UTF_8);
+        PomXmlRegistry.replace(ctx, source, edited, editedXml);
+        assertThat(PomXmlRegistry.get(ctx, edited)).isEqualTo(editedXml);
+        assertThat(PomXmlRegistry.get(ctx, source)).isEqualTo(xml);
+        assertThat(PomXmlRegistry.current(ctx, singletonMap(path, source))).containsEntry(path, edited);
     }
 
     @Test
