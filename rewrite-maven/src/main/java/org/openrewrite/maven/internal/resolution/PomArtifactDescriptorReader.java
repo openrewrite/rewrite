@@ -94,6 +94,8 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
                     xml, syntheticRequested(g, a, v), cc.getSettings(), cc.getReactor(), cc.getCtx());
             cc.getServedBy().putAll(pomReader.getServedBy());
             cc.getServedBy().putAll(outcome.getServedBy());
+            cc.getReactorPoms().putAll(pomReader.getReactorPoms());
+            cc.getReactorPoms().putAll(outcome.getReactorPoms());
             if (!outcome.isSuccess()) {
                 Throwable failure = requireNonNull(outcome.getFailure());
                 // Maven always fails on a parent or BOM it cannot download. An invalid model, like one with a cycle,
@@ -181,7 +183,7 @@ class PomArtifactDescriptorReader implements ArtifactDescriptorReader {
         for (org.apache.maven.model.Dependency d : model.getDependencies()) {
             declared.add(new GroupArtifact(d.getGroupId() == null ? "" : d.getGroupId(), d.getArtifactId()));
         }
-        cc.getDeclaredDependencies().putIfAbsent(gav, declared);
+        cc.getDeclaredDependencies().put(gav, declared);
     }
 
     // --- helpers ---------------------------------------------------------------------------------------------------

@@ -29,10 +29,12 @@ import org.openrewrite.maven.internal.MavenPomDownloader;
 import org.openrewrite.maven.internal.MavenResolution;
 import org.openrewrite.maven.internal.PomXmlRegistry;
 import org.openrewrite.maven.internal.RawPom;
+import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.MavenResolutionResult;
 import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedManagedDependency;
 import org.openrewrite.maven.tree.ResolvedPom;
+import org.openrewrite.scheduling.WatchableExecutionContext;
 
 import java.io.ByteArrayInputStream;
 import java.lang.reflect.Method;
@@ -178,6 +180,211 @@ class ReResolutionTest {
             }
         }
         throw new AssertionError("no managed 'lib' entry in " + pom.getGav());
+    }
+
+    private static String bomParentPom(String bomGroupId, String bomArtifactId, String bomVersion) {
+        return "<project>\n" +
+               "  <modelVersion>4.0.0</modelVersion>\n" +
+               "  <groupId>org.example</groupId>\n" +
+               "  <artifactId>reactor-parent</artifactId>\n" +
+               "  <version>1</version>\n" +
+               "  <packaging>pom</packaging>\n" +
+               "  <dependencyManagement>\n" +
+               "    <dependencies>\n" +
+               "      <dependency>\n" +
+               "        <groupId>" + bomGroupId + "</groupId>\n" +
+               "        <artifactId>" + bomArtifactId + "</artifactId>\n" +
+               "        <version>" + bomVersion + "</version>\n" +
+               "        <type>pom</type>\n" +
+               "        <scope>import</scope>\n" +
+               "      </dependency>\n" +
+               "    </dependencies>\n" +
+               "  </dependencyManagement>\n" +
+               "</project>\n";
+    }
+
+    private static final String DROPWIZARD_PARENT_POM = bomParentPom("io.dropwizard", "dropwizard-dependencies", "4.0.10");
+    private static final String SPRING_BOOT_PARENT_POM = bomParentPom("org.springframework.boot", "spring-boot-dependencies", "3.5.16");
+
+    private static MavenResolutionResult parseChild(ExecutionContext ctx, String parentPom) {
+        for (SourceFile parsed : MavenParser.builder().build().parseInputs(asList(
+                Parser.Input.fromString(PARENT_PATH, parentPom),
+                Parser.Input.fromString(CHILD_PATH, CHILD_POM)), null, ctx).toArray(SourceFile[]::new)) {
+            MavenResolutionResult mrr = parsed.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow(AssertionError::new);
+            if ("reactor-child".equals(mrr.getPom().getArtifactId())) {
+                return mrr;
+            }
+        }
+        throw new AssertionError("no child parsed");
+    }
+
+    private static Pom parsePom(Path path, String xml) {
+        return RawPom.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)), null).toPom(path, null);
+    }
+
+    private static String jacksonCore(ResolvedPom pom) {
+        for (ResolvedManagedDependency dm : pom.getDependencyManagement()) {
+            if ("jackson-core".equals(dm.getArtifactId())) {
+                return dm.getVersion() + " from " + (dm.getBomGav() == null ? null : dm.getBomGav().getArtifactId());
+            }
+        }
+        throw new AssertionError("no managed jackson-core entry in " + pom.getGav());
+    }
+
+    @Test
+    void reResolvedChildFollowsAParentChangedOnlyInProjectPoms() throws Exception {
+        ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
+        MavenResolutionResult child = parseChild(ctx, DROPWIZARD_PARENT_POM);
+
+        Pom changedParent = parsePom(PARENT_PATH, SPRING_BOOT_PARENT_POM);
+        Map<Path, Pom> projectPoms = new HashMap<>(child.getProjectPoms());
+        projectPoms.put(PARENT_PATH, changedParent);
+        MavenPomDownloader downloader = new MavenPomDownloader(projectPoms, ctx);
+
+        String fromParent = jacksonCore(changedParent.resolve(child.getActiveProfiles(), downloader, ctx));
+        assertThat(fromParent).endsWith(" from spring-boot-dependencies");
+        assertThat(jacksonCore(child.getPom().getRequested().resolve(child.getActiveProfiles(), downloader, ctx)))
+                .isEqualTo(fromParent);
+    }
+
+    @Test
+    void projectPomsHoldingTheParentBeforeItsEditResolveAgainstTheEdit() throws Exception {
+        ExecutionContext ctx = new InMemoryExecutionContext(Throwable::printStackTrace);
+        MavenResolutionResult child = parseChild(ctx, DROPWIZARD_PARENT_POM);
+        assertThat(jacksonCore(child.getPom())).endsWith(" from dropwizard-dependencies");
+
+        Pom changedParent = parsePom(PARENT_PATH, SPRING_BOOT_PARENT_POM);
+        PomXmlRegistry.replace(ctx, child.getProjectPoms().get(PARENT_PATH), changedParent,
+                SPRING_BOOT_PARENT_POM.getBytes(StandardCharsets.UTF_8));
+        PomXmlRegistry.bumpEpoch(ctx);
+
+        MavenPomDownloader downloader = new MavenPomDownloader(child.getProjectPoms(), ctx);
+        String fromChild = jacksonCore(child.getPom().getRequested().resolve(child.getActiveProfiles(), downloader, ctx));
+        assertThat(fromChild).endsWith(" from spring-boot-dependencies");
+        assertThat(fromChild).isEqualTo(jacksonCore(changedParent.resolve(child.getActiveProfiles(), downloader, ctx)));
+    }
+
+    @Test
+    void downloaderDownloadReturnsEditedReactorParent() throws Exception {
+        ExecutionContext base = new InMemoryExecutionContext(Throwable::printStackTrace);
+        MavenExecutionContextView ctx = MavenExecutionContextView.view(base);
+        ctx.setAddCentralRepository(false);
+        ctx.setAddLocalRepository(false);
+        MavenResolutionResult child = parseChild(ctx, parentPom("1.0"));
+
+        ExecutionContext run = new WatchableExecutionContext(ctx);
+        Pom editedParent = parsePom(PARENT_PATH, parentPom("2.0"));
+        PomXmlRegistry.replace(run, child.getProjectPoms().get(PARENT_PATH), editedParent,
+                parentPom("2.0").getBytes(StandardCharsets.UTF_8));
+        PomXmlRegistry.bumpEpoch(run);
+
+        MavenPomDownloader downloader = new MavenPomDownloader(child.getProjectPoms(), run);
+        Pom downloaded = downloader.download(
+                new GroupArtifactVersion("org.example", "reactor-parent", "1"), null, child.getPom(),
+                child.getPom().getRepositories());
+        assertThat(managedVersion(downloaded.resolve(child.getActiveProfiles(), downloader, run)))
+                .isEqualTo("2.0");
+    }
+
+    @Test
+    void editOfAnotherProjectsPomAtTheSamePathIsNotTaken() throws Exception {
+        ExecutionContext base = new InMemoryExecutionContext(Throwable::printStackTrace);
+        MavenExecutionContextView ctx = MavenExecutionContextView.view(base);
+        ctx.setAddCentralRepository(false);
+        ctx.setAddLocalRepository(false);
+        MavenResolutionResult child = parseChild(ctx, parentPom("1.0"));
+
+        byte[] otherEditXml = parentPom("2.0").getBytes(StandardCharsets.UTF_8);
+        PomXmlRegistry.replace(ctx, parsePom(PARENT_PATH, parentPom("1.5")), parsePom(PARENT_PATH, parentPom("2.0")),
+                otherEditXml);
+        PomXmlRegistry.bumpEpoch(ctx);
+
+        MavenPomDownloader downloader = new MavenPomDownloader(child.getProjectPoms(), ctx);
+        assertThat(managedVersion(child.getPom().getRequested().resolve(child.getActiveProfiles(), downloader, ctx)))
+                .isEqualTo("1.0");
+    }
+
+    @Test
+    void editMadeInAnotherRecipeRunIsNotTaken() throws Exception {
+        ExecutionContext base = new InMemoryExecutionContext(Throwable::printStackTrace);
+        MavenExecutionContextView ctx = MavenExecutionContextView.view(base);
+        ctx.setAddCentralRepository(false);
+        ctx.setAddLocalRepository(false);
+        MavenResolutionResult child = parseChild(ctx, parentPom("1.0"));
+
+        ExecutionContext firstRun = new WatchableExecutionContext(ctx);
+        PomXmlRegistry.replace(firstRun, child.getProjectPoms().get(PARENT_PATH), parsePom(PARENT_PATH, parentPom("2.0")),
+                parentPom("2.0").getBytes(StandardCharsets.UTF_8));
+        PomXmlRegistry.bumpEpoch(firstRun);
+
+        ExecutionContext secondRun = new WatchableExecutionContext(ctx);
+        MavenPomDownloader downloader = new MavenPomDownloader(child.getProjectPoms(), secondRun);
+        assertThat(managedVersion(child.getPom().getRequested().resolve(child.getActiveProfiles(), downloader, secondRun)))
+                .isEqualTo("1.0");
+    }
+
+    @Test
+    void reactorPomIsNotWrittenToSharedPomCache() throws Exception {
+        ExecutionContext base = new InMemoryExecutionContext(Throwable::printStackTrace);
+        MavenExecutionContextView ctx = MavenExecutionContextView.view(base);
+        InMemoryMavenPomCache pomCache = new InMemoryMavenPomCache();
+        ctx.setPomCache(pomCache);
+        ctx.setAddCentralRepository(false);
+        ctx.setAddLocalRepository(false);
+
+        Path bomPath = Paths.get("bom/pom.xml");
+        String bomXml = "<project>\n" +
+                        "  <modelVersion>4.0.0</modelVersion>\n" +
+                        "  <groupId>org.example</groupId>\n" +
+                        "  <artifactId>reactor-bom</artifactId>\n" +
+                        "  <version>1</version>\n" +
+                        "  <packaging>pom</packaging>\n" +
+                        "  <dependencyManagement>\n" +
+                        "    <dependencies>\n" +
+                        "      <dependency>\n" +
+                        "        <groupId>org.example</groupId>\n" +
+                        "        <artifactId>lib</artifactId>\n" +
+                        "        <version>1.0</version>\n" +
+                        "      </dependency>\n" +
+                        "    </dependencies>\n" +
+                        "  </dependencyManagement>\n" +
+                        "</project>\n";
+        String consumerXml = "<project>\n" +
+                             "  <modelVersion>4.0.0</modelVersion>\n" +
+                             "  <groupId>org.example</groupId>\n" +
+                             "  <artifactId>consumer</artifactId>\n" +
+                             "  <version>1</version>\n" +
+                             "  <dependencyManagement>\n" +
+                             "    <dependencies>\n" +
+                             "      <dependency>\n" +
+                             "        <groupId>org.example</groupId>\n" +
+                             "        <artifactId>reactor-bom</artifactId>\n" +
+                             "        <version>1</version>\n" +
+                             "        <type>pom</type>\n" +
+                             "        <scope>import</scope>\n" +
+                             "      </dependency>\n" +
+                             "    </dependencies>\n" +
+                             "  </dependencyManagement>\n" +
+                             "</project>\n";
+
+        MavenResolutionResult consumer = null;
+        for (SourceFile parsed : MavenParser.builder().build().parseInputs(asList(
+                Parser.Input.fromString(bomPath, bomXml),
+                Parser.Input.fromString(Paths.get("consumer/pom.xml"), consumerXml)), null, ctx).toArray(SourceFile[]::new)) {
+            MavenResolutionResult mrr = parsed.getMarkers().findFirst(MavenResolutionResult.class).orElseThrow(AssertionError::new);
+            if ("consumer".equals(mrr.getPom().getArtifactId())) {
+                consumer = mrr;
+            }
+        }
+        assertThat(consumer).isNotNull();
+        assertThat(managedVersion(consumer.getPom())).isEqualTo("1.0");
+        assertThat(consumer.getPom().getDependencyManagement().get(0).getBomGav()).isNotNull();
+        assertThat(consumer.getPom().getDependencyManagement().get(0).getBomGav().getArtifactId()).isEqualTo("reactor-bom");
+        // Verify reactor BOM was NOT written to the shared MavenPomCache under reactor:workspace
+        assertThat(pomCache.getPom(new org.openrewrite.maven.tree.ResolvedGroupArtifactVersion(
+                "reactor:workspace", "org.example", "reactor-bom", "1", null))).isNull();
+        assertThat(pomCache.getPomBytes(new org.openrewrite.maven.tree.ResolvedGroupArtifactVersion(
+                "reactor:workspace", "org.example", "reactor-bom", "1", null))).isNull();
     }
 
     // MavenParser resolves through the MavenResolverClassLoader, whose copy of the class keeps its own memo

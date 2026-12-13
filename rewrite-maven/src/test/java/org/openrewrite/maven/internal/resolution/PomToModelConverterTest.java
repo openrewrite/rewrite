@@ -77,6 +77,10 @@ class PomToModelConverterTest {
                 .filter(d -> "bom".equals(d.getArtifactId())).findFirst().orElseThrow(AssertionError::new);
         assertEquals("pom", imported.getType());
         assertEquals("import", imported.getScope());
+
+        Dependency managed = model.getDependencyManagement().getDependencies().stream()
+                .filter(d -> "managed".equals(d.getArtifactId())).findFirst().orElseThrow(AssertionError::new);
+        assertEquals("jar", managed.getType(), "an untyped dependency keeps Maven's default type");
         assertEquals("r", model.getRepositories().get(0).getId());
     }
 

@@ -18,15 +18,18 @@ package org.openrewrite.maven;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.DelegatingExecutionContext;
 import org.openrewrite.ExecutionContext;
+import org.openrewrite.SourceFile;
 import org.openrewrite.maven.cache.InMemoryMavenPomCache;
 import org.openrewrite.maven.cache.LocalMavenArtifactCache;
 import org.openrewrite.maven.cache.MavenArtifactCache;
 import org.openrewrite.maven.cache.MavenPomCache;
 import org.openrewrite.maven.internal.MavenParsingException;
 import org.openrewrite.maven.tree.*;
+import org.openrewrite.scheduling.WatchableExecutionContext;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -60,6 +63,7 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
     private static final String MAVEN_UNREACHABLE_ENDPOINTS = "org.openrewrite.maven.unreachableEndpoints";
     private static final String MAVEN_AUTHENTICATION_REQUIRED_ENDPOINTS = "org.openrewrite.maven.authenticationRequiredEndpoints";
     private static final String MAVEN_THROTTLED_ENDPOINTS = "org.openrewrite.maven.throttledEndpoints";
+    private static final String MAVEN_UPDATED_RESOLUTION_RESULTS = "org.openrewrite.maven.updatedResolutionResults";
 
     public MavenExecutionContextView(ExecutionContext delegate) {
         super(delegate);
@@ -76,6 +80,138 @@ public class MavenExecutionContextView extends DelegatingExecutionContext {
         //noinspection DataFlowIssue
         this.computeMessage(MAVEN_RESOLUTION_TIME, time.toMillis(), () -> 0L, Long::sum);
         return this;
+    }
+
+    /**
+     * Returns the latest {@link MavenResolutionResult} for {@code sourceFile} in the current recipe run,
+     * reflecting any edits made earlier in this run to this pom or its parent/ancestor poms.
+     */
+    public Optional<MavenResolutionResult> getResolutionResult(SourceFile sourceFile) {
+        return sourceFile.getMarkers().findFirst(MavenResolutionResult.class).map(this::getResolutionResult);
+    }
+
+    /**
+     * Returns the latest {@link MavenResolutionResult} that superseded {@code resolutionResult} in the
+     * current recipe run, or {@code resolutionResult} itself if it has not been superseded.
+     */
+    public MavenResolutionResult getResolutionResult(MavenResolutionResult resolutionResult) {
+        Map<UUID, ResolutionEntry> updated = updatedResolutionResults(false);
+        if (updated == null) {
+            return resolutionResult;
+        }
+        ResolutionEntry entry = updated.get(resolutionResult.getId());
+        if (entry != null && (entry.latest == resolutionResult || entry.replaced(resolutionResult))) {
+            return entry.latest;
+        }
+        return resolutionResult;
+    }
+
+    /**
+     * Records that {@code after} supersedes {@code before} (and recursively any re-resolved modules)
+     * for the remainder of this recipe run. The map is tagged with the enclosing {@link WatchableExecutionContext}
+     * so edits never leak into subsequent runs or test reruns that copy execution context messages.
+     */
+    public void updateResolutionResult(MavenResolutionResult before, MavenResolutionResult after) {
+        Map<UUID, ResolutionEntry> updated = updatedResolutionResults(true);
+        if (updated == null) {
+            return;
+        }
+        recordUpdate(updated, before, after, new HashSet<>());
+    }
+
+    private static void recordUpdate(Map<UUID, ResolutionEntry> updated,
+                                     MavenResolutionResult before,
+                                     MavenResolutionResult after,
+                                     Set<UUID> visited) {
+        if (!visited.add(after.getId())) {
+            return;
+        }
+        updated.compute(after.getId(), (id, previous) -> {
+            List<MavenResolutionResult> earlier = new ArrayList<>();
+            if (previous != null &&
+                (previous.latest == before || previous.replaced(before))) {
+                earlier.addAll(previous.replaced);
+                earlier.add(previous.latest);
+            }
+            earlier.add(before);
+            return new ResolutionEntry(after, earlier);
+        });
+        Map<UUID, MavenResolutionResult> beforeModules = new HashMap<>();
+        for (MavenResolutionResult module : before.getModules()) {
+            beforeModules.put(module.getId(), module);
+        }
+        for (MavenResolutionResult afterModule : after.getModules()) {
+            MavenResolutionResult beforeModule = beforeModules.get(afterModule.getId());
+            if (beforeModule != null && beforeModule != afterModule) {
+                recordUpdate(updated, beforeModule, afterModule, visited);
+            }
+        }
+    }
+
+    private @Nullable Map<UUID, ResolutionEntry> updatedResolutionResults(boolean create) {
+        ExecutionContext run = findRun(this);
+        RunResolutionResults current = getMessage(MAVEN_UPDATED_RESOLUTION_RESULTS);
+        if (current != null && current.run.get() == run) {
+            return current.entries;
+        }
+        if (!create) {
+            return null;
+        }
+        RunResolutionResults fresh = new RunResolutionResults(run);
+        putMessage(MAVEN_UPDATED_RESOLUTION_RESULTS, fresh);
+        return fresh.entries;
+    }
+
+    private static ExecutionContext findRun(ExecutionContext ctx) {
+        ExecutionContext root = ctx;
+        for (ExecutionContext c = ctx; c != null;
+             c = c instanceof DelegatingExecutionContext ? ((DelegatingExecutionContext) c).getDelegate() : null) {
+            if (c instanceof WatchableExecutionContext) {
+                return c;
+            }
+            root = c;
+        }
+        return root;
+    }
+
+    private static final class RunResolutionResults {
+        final WeakReference<ExecutionContext> run;
+        final Map<UUID, ResolutionEntry> entries = new ConcurrentHashMap<>();
+
+        RunResolutionResults(ExecutionContext run) {
+            this.run = new WeakReference<>(run);
+        }
+    }
+
+    private static final class ResolutionEntry {
+        final MavenResolutionResult latest;
+        final List<MavenResolutionResult> replaced;
+
+        ResolutionEntry(MavenResolutionResult latest, List<MavenResolutionResult> replaced) {
+            this.latest = latest;
+            this.replaced = replaced;
+        }
+
+        boolean replaced(MavenResolutionResult candidate) {
+            for (MavenResolutionResult earlier : replaced) {
+                if (earlier == candidate || sameResolutionState(earlier, candidate)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean sameResolutionState(MavenResolutionResult a, MavenResolutionResult b) {
+            if (!Objects.equals(a.getId(), b.getId())) {
+                return false;
+            }
+            if (!Objects.equals(a.getPom().getRequested(), b.getPom().getRequested())) {
+                return false;
+            }
+            Pom aParent = a.getParent() == null ? null : a.getParent().getPom().getRequested();
+            Pom bParent = b.getParent() == null ? null : b.getParent().getPom().getRequested();
+            return Objects.equals(aParent, bParent);
+        }
     }
 
     public Duration getResolutionTime() {

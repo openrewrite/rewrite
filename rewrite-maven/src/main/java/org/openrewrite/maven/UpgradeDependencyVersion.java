@@ -184,9 +184,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         // mark the LST, since edits made here are discarded.
                         continue;
                     }
-                    if (newerVersion != null) {
-                        accumulator.upgradeProperty(declaringPom, propertyName, newerVersion);
-                    }
+                    accumulator.upgradeProperty(declaringPom, propertyName,
+                            newerVersion != null ? newerVersion : bom.getVersion());
                 }
             }
 
@@ -205,9 +204,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                                     try {
                                         String newerVersion = MavenDependency.findNewerVersion(d.getGroupId(), d.getArtifactId(), d.getVersion(), getResolutionResult(), metadataFailures,
                                                 versionComparator, ctx);
-                                        if (newerVersion != null) {
-                                            accumulator.upgradeProperty(declaringPom, propertyName, newerVersion);
-                                        }
+                                        accumulator.upgradeProperty(declaringPom, propertyName,
+                                                newerVersion != null ? newerVersion : d.getVersion());
                                     } catch (MavenDownloadingException e) {
                                         return e.warn(tag);
                                     }

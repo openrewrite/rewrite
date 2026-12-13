@@ -524,7 +524,7 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
     private static @Nullable ResolvedPom updatedPom(MavenResolutionResult mrr, Accumulator acc, ExecutionContext ctx) {
         ResolvedGroupArtifactVersion gav = mrr.getPom().getGav();
         Parent newParent = acc.newParentByPom.get(gav);
-        if (newParent == null) {
+        if (newParent == null || newParent.equals(mrr.getPom().getRequested().getParent())) {
             return null;
         }
         SoftReference<ResolvedPom> cached = acc.updatedByPom.get(gav);

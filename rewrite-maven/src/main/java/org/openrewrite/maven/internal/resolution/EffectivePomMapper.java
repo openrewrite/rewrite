@@ -61,6 +61,8 @@ public class EffectivePomMapper {
         List<String> lineage = result.getModelIds();
         String rootModelId = lineage.get(0);
         Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy = outcome.getServedBy();
+        Map<ResolvedGroupArtifactVersion, byte[]> reactorPomBytes = outcome.getReactorPomBytes();
+        Map<ResolvedGroupArtifactVersion, Pom> reactorPoms = outcome.getReactorPoms();
 
         // Ids in the parent chain are interpolated, but an InputLocation names its model by the raw id, which may hold
         // ${...}. This map lets both forms find the same model.
@@ -71,11 +73,11 @@ public class EffectivePomMapper {
         // servedBy.
         Set<String> knownModelIds = knownModelIds(lineageIdBySourceId, servedBy);
 
-        Map<String, String> properties = mergeProperties(result, lineage, rootModelId, requested, servedBy, injectedProperties);
+        Map<String, String> properties = mergeProperties(result, lineage, rootModelId, requested, servedBy, reactorPoms, injectedProperties);
         List<ResolvedManagedDependency> dependencyManagement =
-                dependencyManagement(result, requested, servedBy, lineageIdBySourceId, rootModelId, properties);
+                dependencyManagement(result, lineage, requested, servedBy, reactorPomBytes, reactorPoms, lineageIdBySourceId, rootModelId, properties);
         List<org.openrewrite.maven.tree.Dependency> requestedDependencies =
-                requestedDependencies(result, requested, servedBy, lineage, rootModelId);
+                requestedDependencies(result, requested, servedBy, reactorPoms, lineage, rootModelId);
         Set<String> settingsRepositories = settingsRepositories(result);
         List<MavenRepository> repositories = repositories(effective.getRepositories(), knownModelIds, settingsRepositories);
         List<MavenRepository> pluginRepositories = repositories(effective.getPluginRepositories(), knownModelIds, settingsRepositories);
@@ -116,11 +118,12 @@ public class EffectivePomMapper {
 
     private Map<String, String> mergeProperties(ModelBuildingResult result, List<String> lineage, String rootModelId,
                                                 Pom requested, Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
+                                                Map<ResolvedGroupArtifactVersion, Pom> reactorPoms,
                                                 Map<String, String> injected) {
         Map<String, String> merged = new LinkedHashMap<>();
         for (String id : lineage) {
             // The parsed Pom knows how an empty property was written, and Maven's model does not. See putAllIfAbsent.
-            Pom declaring = declaringPom(id, rootModelId, requested, servedBy);
+            Pom declaring = declaringPom(id, rootModelId, requested, servedBy, reactorPoms);
             for (Profile profile : result.getActivePomProfiles(id)) {
                 putAllIfAbsent(merged, profile.getProperties(), declaring);
             }
@@ -157,13 +160,17 @@ public class EffectivePomMapper {
     // ---- dependency management ----
 
     private List<ResolvedManagedDependency> dependencyManagement(
-            ModelBuildingResult result, Pom requested, Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
+            ModelBuildingResult result, List<String> lineage, Pom requested,
+            Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
+            Map<ResolvedGroupArtifactVersion, byte[]> reactorPomBytes,
+            Map<ResolvedGroupArtifactVersion, Pom> reactorPoms,
             Map<String, String> lineageIdBySourceId, String rootModelId, Map<String, String> mergedProperties) {
         DependencyManagement dm = result.getEffectiveModel().getDependencyManagement();
         if (dm == null || dm.getDependencies().isEmpty()) {
             return new ArrayList<>();
         }
-        BomGavAttributor.Attribution attribution = bomGavAttributor.attribute(requested, servedBy, mergedProperties);
+        BomGavAttributor.Attribution attribution = bomGavAttributor.attribute(
+                result, lineage, rootModelId, requested, servedBy, reactorPomBytes, reactorPoms, mergedProperties);
         List<ResolvedManagedDependency> managed = new ArrayList<>(dm.getDependencies().size());
         // Maven keeps duplicate managed entries. Keep only the first one for each group, artifact, classifier and
         // type, so a lookup by those four finds a single entry.
@@ -180,7 +187,7 @@ public class EffectivePomMapper {
             String lineageId = lineageIdBySourceId.get(sourceId);
 
             ManagedDependency requestedInstance =
-                    joinRequested(result, sourceId, lineageId, location, e, requested, servedBy, rootModelId);
+                    joinRequested(result, sourceId, lineageId, location, e, requested, servedBy, reactorPoms, rootModelId);
             ManagedDependency requestedBom = null;
             ResolvedGroupArtifactVersion bomGav = null;
             if (lineageId == null) {
@@ -205,15 +212,43 @@ public class EffectivePomMapper {
     private ManagedDependency joinRequested(
             ModelBuildingResult result, String sourceId, @Nullable String lineageId, @Nullable InputLocation location,
             Dependency effective, Pom requested, Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
-            String rootModelId) {
+            Map<ResolvedGroupArtifactVersion, Pom> reactorPoms, String rootModelId) {
         String declaringId = lineageId != null ? lineageId : sourceId;
-        Pom declaring = declaringPom(declaringId, rootModelId, requested, servedBy);
+        Pom declaring = declaringPom(declaringId, rootModelId, requested, servedBy, reactorPoms);
         List<ManagedDependency> declared = declaring == null ? Collections.emptyList() : declaring.getDependencyManagement();
 
         if (location != null && lineageId != null) {
-            int index = indexByLocation(result.getRawModel(lineageId), location);
+            Model rawModel = result.getRawModel(lineageId);
+            int index = indexByLocation(rawModel == null ? null : rawModel.getDependencyManagement(), location);
             if (index >= 0 && index < declared.size()) {
                 return declared.get(index);
+            }
+            if (declaring != null) {
+                for (Profile activeProfile : result.getActivePomProfiles(lineageId)) {
+                    int profileIndex = indexByLocation(activeProfile.getDependencyManagement(), location);
+                    if (profileIndex >= 0) {
+                        for (org.openrewrite.maven.tree.Profile p : declaring.getProfiles()) {
+                            if (Objects.equals(p.getId(), activeProfile.getId()) &&
+                                    profileIndex < p.getDependencyManagement().size()) {
+                                return p.getDependencyManagement().get(profileIndex);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (declaring != null && lineageId != null) {
+            Set<String> activeProfileIds = activeProfileIds(result, lineageId);
+            for (org.openrewrite.maven.tree.Profile profile : declaring.getProfiles()) {
+                if (activeProfileIds.contains(profile.getId())) {
+                    for (ManagedDependency candidate : profile.getDependencyManagement()) {
+                        if (candidate.getGroupId().equals(effective.getGroupId()) &&
+                                candidate.getArtifactId().equals(effective.getArtifactId()) &&
+                                Objects.equals(classifierOf(candidate), effective.getClassifier())) {
+                            return candidate;
+                        }
+                    }
+                }
             }
         }
         for (ManagedDependency candidate : declared) {
@@ -229,11 +264,11 @@ public class EffectivePomMapper {
                 effective.getScope(), effective.getType(), effective.getClassifier(), null);
     }
 
-    private static int indexByLocation(@Nullable Model rawModel, InputLocation location) {
-        if (rawModel == null || rawModel.getDependencyManagement() == null) {
+    private static int indexByLocation(@Nullable DependencyManagement dm, InputLocation location) {
+        if (dm == null) {
             return -1;
         }
-        List<Dependency> raw = rawModel.getDependencyManagement().getDependencies();
+        List<Dependency> raw = dm.getDependencies();
         for (int i = 0; i < raw.size(); i++) {
             InputLocation candidate = raw.get(i).getLocation("");
             if (candidate != null && candidate.getLineNumber() == location.getLineNumber() &&
@@ -252,10 +287,11 @@ public class EffectivePomMapper {
 
     private List<org.openrewrite.maven.tree.Dependency> requestedDependencies(
             ModelBuildingResult result, Pom requested,
-            Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy, List<String> lineage, String rootModelId) {
+            Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
+            Map<ResolvedGroupArtifactVersion, Pom> reactorPoms, List<String> lineage, String rootModelId) {
         List<org.openrewrite.maven.tree.Dependency> requestedDependencies = new ArrayList<>();
         for (String id : lineage) {
-            Pom pom = declaringPom(id, rootModelId, requested, servedBy);
+            Pom pom = declaringPom(id, rootModelId, requested, servedBy, reactorPoms);
             if (pom == null) {
                 continue;
             }
@@ -521,7 +557,8 @@ public class EffectivePomMapper {
     // ---- shared helpers ----
 
     private @Nullable Pom declaringPom(String modelId, String rootModelId, Pom requested,
-                                       Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy) {
+                                       Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
+                                       Map<ResolvedGroupArtifactVersion, Pom> reactorPoms) {
         if (modelId.equals(rootModelId)) {
             return requested;
         }
@@ -532,6 +569,10 @@ public class EffectivePomMapper {
         for (ResolvedGroupArtifactVersion key : servedBy.keySet()) {
             if (coordinates[0].equals(key.getGroupId()) && coordinates[1].equals(key.getArtifactId()) &&
                     coordinates[2].equals(key.getVersion())) {
+                Pom reactorPom = reactorPoms.get(key);
+                if (reactorPom != null) {
+                    return reactorPom;
+                }
                 try {
                     Optional<Pom> pom = pomCache.getPom(key);
                     //noinspection OptionalAssignedToNull

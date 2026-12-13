@@ -84,19 +84,6 @@ public final class DefaultMavenResolution implements MavenResolution {
         }
         xml = ensureModelVersion(xml);
 
-        // Remembers each built model, keyed by everything the build reads. The key includes an epoch that each
-        // re-resolution bumps, so a changed parent is never served stale to its modules.
-        Cache<String, EffectiveModel> memo = effectiveMemo(ctx);
-        String memoKey = effectiveMemoKey(PomXmlRegistry.epoch(ctx), EffectiveModelBuilder.isRecipeRunning(ctx),
-                profiles, mavenVersion, requested, xml);
-        EffectiveModel memoized = memo.getIfPresent(memoKey);
-        if (memoized != null) {
-            return memoized;
-        }
-
-        ReactorWorkspace reactor = new ReactorWorkspace(
-                downloader.getProjectPoms(), PomXmlRegistry.pathSource(ctx), PomXmlRegistry.epoch(ctx));
-
         MavenSettings settings = downloader.getMavenSettings() != null ? downloader.getMavenSettings() : mctx.getSettings();
         ResolverSettings resolverSettings = new ResolverSettings(mctx, settings, profiles);
         List<MavenRepository> requestRepositories = resolverSettings.requestRepositories(
@@ -105,6 +92,23 @@ public final class DefaultMavenResolution implements MavenResolution {
                 ResolverSettings.addCentralRepository(mctx),
                 requested.getProperties());
         EffectiveSettings effectiveSettings = resolverSettings.effectiveSettings(injected, mavenVersion);
+
+        // Remembers each built model, keyed by everything the build reads. The key includes an epoch that each
+        // re-resolution bumps, so a changed parent is never served stale to its modules. The key leaves out the
+        // project poms, which can differ between two downloaders at the same epoch, so a hit also requires the
+        // cached build's reactor lookups to match what this downloader holds.
+        Map<Path, Pom> projectPoms = PomXmlRegistry.current(ctx, downloader.getProjectPoms());
+        Cache<String, EffectiveModel> memo = effectiveMemo(ctx);
+        String memoKey = effectiveMemoKey(PomXmlRegistry.epoch(ctx), EffectiveModelBuilder.isRecipeRunning(ctx),
+                profiles, mavenVersion, requested, xml, injected, PomXmlRegistry.projectRoot(ctx),
+                requestRepositories, settings, mctx.getActivationSystemProperties());
+        EffectiveModel memoized = memo.getIfPresent(memoKey);
+        if (memoized != null && memoized.reactor.servedSamePoms(projectPoms)) {
+            return memoized;
+        }
+
+        ReactorWorkspace reactor = new ReactorWorkspace(
+                projectPoms, pom -> PomXmlRegistry.get(ctx, pom), PomXmlRegistry.epoch(ctx));
 
         SessionHandle handle = sessionHandle(ctx);
         ResolvedPom pom;
@@ -145,13 +149,19 @@ public final class DefaultMavenResolution implements MavenResolution {
         return effectiveMemo(ctx).stats();
     }
 
-    // A cache hit must come from the same pom bytes, profiles, Maven version and epoch. The GAV tells modules apart.
-    // The byte length and hash tell apart poms built in code that share a GAV.
+    // A cache hit must come from the same pom bytes, profiles, Maven version, epoch, injected properties,
+    // source path, project root, repositories and settings. The GAV tells modules apart. The byte length and hash
+    // tell apart poms built in code that share a GAV.
     private static String effectiveMemoKey(int epoch, boolean lenient, List<String> profiles,
-                                           @Nullable String mavenVersion, Pom requested, byte[] xml) {
+                                           @Nullable String mavenVersion, Pom requested, byte[] xml,
+                                           Map<String, String> injected, @Nullable Path projectRoot,
+                                           List<MavenRepository> requestRepositories, @Nullable MavenSettings settings,
+                                           @Nullable Map<String, String> activationSystemProperties) {
         return epoch + "|" + lenient + "|" + String.join(",", profiles) + "|" + mavenVersion + "|" +
-                requested.getGav() + "|" +
-                xml.length + ":" + Arrays.hashCode(xml);
+                requested.getGav() + "|" + requested.getSourcePath() + "|" + projectRoot + "|" +
+                xml.length + ":" + Arrays.hashCode(xml) + "|" +
+                injected.hashCode() + "|" + requestRepositories.hashCode() + "|" +
+                Objects.hashCode(settings) + "|" + Objects.hashCode(activationSystemProperties);
     }
 
     // The effective model's repositories in declared order, including those inherited from parents. Dependency

@@ -211,7 +211,7 @@ class DependencyGraphCollectorTest {
         bytesByPath.put(rPath, rXml.getBytes(StandardCharsets.UTF_8));
         Map<Path, Pom> projectPoms = new HashMap<>();
         projectPoms.put(rPath, parse(rXml, rPath));
-        ReactorWorkspace reactor = new ReactorWorkspace(projectPoms, bytesByPath::get);
+        ReactorWorkspace reactor = new ReactorWorkspace(projectPoms, pom -> bytesByPath.get(pom.getSourcePath()));
 
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", deps(dep("r", "1"))))
@@ -448,7 +448,7 @@ class DependencyGraphCollectorTest {
     }
 
     private static ReactorWorkspace emptyReactor() {
-        return new ReactorWorkspace(emptyMap(), (Function<Path, byte[]>) p -> null);
+        return new ReactorWorkspace(emptyMap(), (Function<Pom, byte[]>) p -> null);
     }
 
     private static Pom requested(String rootXml) {

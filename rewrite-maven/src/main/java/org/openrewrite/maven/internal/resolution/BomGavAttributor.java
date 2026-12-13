@@ -25,11 +25,11 @@ import org.openrewrite.maven.cache.MavenPomCache;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.DependencyManagement;
 import org.apache.maven.model.Model;
+import org.apache.maven.model.Profile;
+import org.apache.maven.model.building.ModelBuildingResult;
 import org.openrewrite.maven.tree.GroupArtifactClassifierType;
-import org.openrewrite.maven.tree.GroupArtifactVersion;
 import org.openrewrite.maven.tree.ManagedDependency;
 import org.openrewrite.maven.tree.MavenRepository;
-import org.openrewrite.maven.tree.Parent;
 import org.openrewrite.maven.tree.Pom;
 import org.openrewrite.maven.tree.ResolvedGroupArtifactVersion;
 import org.openrewrite.maven.tree.ResolvedPom;
@@ -42,6 +42,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Finds the imported BOM that each managed dependency came from. Maven's {@link org.apache.maven.model.InputLocation}
@@ -60,16 +61,20 @@ public class BomGavAttributor {
     private final ExecutionContext ctx;
     private final MavenPomCache pomCache;
 
-    public Attribution attribute(Pom requested, Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
+    public Attribution attribute(ModelBuildingResult result, List<String> lineage, String rootModelId, Pom requested,
+                                 Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
+                                 Map<ResolvedGroupArtifactVersion, byte[]> reactorPomBytes,
+                                 Map<ResolvedGroupArtifactVersion, Pom> reactorPoms,
                                  Map<String, String> properties) {
         List<Membership> memberships = new ArrayList<>();
-        // BOM imports from the pom and its parents, child first and in declaration order, since the first import wins.
-        for (ManagedDependency md : inheritedImports(requested, servedBy)) {
+        // BOM imports from the pom and its parents (including active profiles), child first and in declaration order,
+        // since the first import wins.
+        for (ManagedDependency md : inheritedImports(result, lineage, rootModelId, requested, servedBy, reactorPoms)) {
             ResolvedGroupArtifactVersion bomKey = findServedKey(md, servedBy, properties);
             if (bomKey == null) {
                 continue;
             }
-            Set<GroupArtifactClassifierType> members = effectiveManagementKeys(bomKey);
+            Set<GroupArtifactClassifierType> members = effectiveManagementKeys(bomKey, reactorPomBytes, reactorPoms);
             if (members != null) {
                 ResolvedGroupArtifactVersion bomGav = new ResolvedGroupArtifactVersion(
                         bomKey.getRepository(), bomKey.getGroupId(), bomKey.getArtifactId(), bomKey.getVersion(), null);
@@ -79,11 +84,29 @@ public class BomGavAttributor {
         return new Attribution(memberships);
     }
 
-    private List<ManagedDependency> inheritedImports(Pom requested,
-                                                     Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy) {
+    private List<ManagedDependency> inheritedImports(ModelBuildingResult result, List<String> lineage,
+                                                     String rootModelId, Pom requested,
+                                                     Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
+                                                     Map<ResolvedGroupArtifactVersion, Pom> reactorPoms) {
         List<ManagedDependency> imports = new ArrayList<>();
-        Set<GroupArtifactVersion> visited = new HashSet<>();
-        for (Pom pom = requested; pom != null && visited.add(pom.getGav().asGroupArtifactVersion()); pom = parentOf(pom, servedBy)) {
+        for (String id : lineage) {
+            if (id.isEmpty()) {
+                continue;
+            }
+            Pom pom = declaringPom(id, rootModelId, requested, servedBy, reactorPoms);
+            if (pom == null) {
+                continue;
+            }
+            Set<String> activeProfileIds = activeProfileIds(result, id);
+            for (org.openrewrite.maven.tree.Profile profile : pom.getProfiles()) {
+                if (activeProfileIds.contains(profile.getId())) {
+                    for (ManagedDependency md : profile.getDependencyManagement()) {
+                        if (md instanceof ManagedDependency.Imported) {
+                            imports.add(md);
+                        }
+                    }
+                }
+            }
             for (ManagedDependency md : pom.getDependencyManagement()) {
                 if (md instanceof ManagedDependency.Imported) {
                     imports.add(md);
@@ -93,61 +116,92 @@ public class BomGavAttributor {
         return imports;
     }
 
-    private @Nullable Pom parentOf(Pom pom, Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy) {
-        Parent parent = pom.getParent();
-        if (parent == null) {
+    private static Set<String> activeProfileIds(ModelBuildingResult result, String modelId) {
+        Set<String> ids = new HashSet<>();
+        List<Profile> active = result.getActivePomProfiles(modelId);
+        if (active != null) {
+            for (Profile profile : active) {
+                ids.add(profile.getId());
+            }
+        }
+        return ids;
+    }
+
+    private @Nullable Pom declaringPom(String modelId, String rootModelId, Pom requested,
+                                       Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
+                                       Map<ResolvedGroupArtifactVersion, Pom> reactorPoms) {
+        if (modelId.equals(rootModelId)) {
+            return requested;
+        }
+        String[] coordinates = modelId.split(":");
+        if (coordinates.length < 3) {
             return null;
         }
-        String groupId = parent.getGroupId();
-        String artifactId = parent.getArtifactId();
-        String version = parent.getVersion();
-        Pom fromReactor = reactor.findReactorPom(groupId, artifactId, version);
-        if (fromReactor != null) {
-            return fromReactor;
-        }
         for (ResolvedGroupArtifactVersion key : servedBy.keySet()) {
-            if (Objects.equals(groupId, key.getGroupId()) && Objects.equals(artifactId, key.getArtifactId()) &&
-                    (version == null || Objects.equals(version, key.getVersion()))) {
+            if (coordinates[0].equals(key.getGroupId()) && coordinates[1].equals(key.getArtifactId()) &&
+                    coordinates[2].equals(key.getVersion())) {
+                Pom reactorPom = reactorPoms.get(key);
+                if (reactorPom != null) {
+                    return reactorPom;
+                }
                 try {
-                    Optional<Pom> parentPom = pomCache.getPom(key);
+                    Optional<Pom> pom = pomCache.getPom(key);
                     //noinspection OptionalAssignedToNull
-                    if (parentPom != null && parentPom.isPresent()) {
-                        return parentPom.get();
+                    if (pom != null && pom.isPresent()) {
+                        return pom.get();
                     }
                 } catch (Exception ignored) {
                     // Try the next candidate.
                 }
             }
         }
-        return null;
+        return reactor.findReactorPom(coordinates[0], coordinates[1], coordinates[2]);
     }
 
-    // A BOM's managed keys depend only on its gav, so they are cached on the ExecutionContext. Without this, a large
-    // reactor rebuilds every BOM for every module. The key holds the reactor epoch, so a re-resolution never reads a
-    // stale entry for a BOM in the reactor.
-    private @Nullable Set<GroupArtifactClassifierType> effectiveManagementKeys(ResolvedGroupArtifactVersion bomKey) {
+    // An external BOM's managed keys depend on its gav and effective settings, so they are cached on the
+    // ExecutionContext. Without this, a large reactor rebuilds every BOM for every module. Reactor BOMs bypass
+    // the cache because their content can change between resolutions at the same epoch.
+    private @Nullable Set<GroupArtifactClassifierType> effectiveManagementKeys(
+            ResolvedGroupArtifactVersion bomKey,
+            Map<ResolvedGroupArtifactVersion, byte[]> reactorPomBytes,
+            Map<ResolvedGroupArtifactVersion, Pom> reactorPoms) {
+        if (reactorPomBytes.containsKey(bomKey) ||
+                reactor.isReactorMember(bomKey.getGroupId(), bomKey.getArtifactId(), bomKey.getVersion())) {
+            return computeEffectiveManagementKeys(bomKey, reactorPomBytes, reactorPoms);
+        }
         Map<String, Optional<Set<GroupArtifactClassifierType>>> cache = ctx.computeMessageIfAbsent(
-                KEYS_CACHE_KEY, k -> new java.util.concurrent.ConcurrentHashMap<String, Optional<Set<GroupArtifactClassifierType>>>());
-        String key = reactor.getEpoch() + ":" + bomKey;
+                KEYS_CACHE_KEY, k -> new ConcurrentHashMap<String, Optional<Set<GroupArtifactClassifierType>>>());
+        String key = reactor.getEpoch() + ":" + bomKey + "|" +
+                settings.activeProfileIds() + "|" + settings.inactiveProfileIds() + "|" +
+                settings.getUserProperties().hashCode() + "|" + settings.getMavenVersion();
         Optional<Set<GroupArtifactClassifierType>> cached = cache.get(key);
         //noinspection OptionalAssignedToNull
         if (cached != null) {
             return cached.orElse(null);
         }
-        Set<GroupArtifactClassifierType> computed = computeEffectiveManagementKeys(bomKey);
+        Set<GroupArtifactClassifierType> computed = computeEffectiveManagementKeys(bomKey, reactorPomBytes, reactorPoms);
         cache.put(key, Optional.ofNullable(computed));
         return computed;
     }
 
-    private @Nullable Set<GroupArtifactClassifierType> computeEffectiveManagementKeys(ResolvedGroupArtifactVersion bomKey) {
+    private @Nullable Set<GroupArtifactClassifierType> computeEffectiveManagementKeys(
+            ResolvedGroupArtifactVersion bomKey,
+            Map<ResolvedGroupArtifactVersion, byte[]> reactorPomBytes,
+            Map<ResolvedGroupArtifactVersion, Pom> reactorPoms) {
         try {
-            Optional<byte[]> bytes = pomCache.getPomBytes(bomKey);
-            Optional<Pom> bomPom = pomCache.getPom(bomKey);
-            //noinspection OptionalAssignedToNull
-            if (bytes == null || !bytes.isPresent() || bomPom == null || !bomPom.isPresent()) {
-                return null;
+            byte[] bytes = reactorPomBytes.get(bomKey);
+            Pom bomPom = reactorPoms.get(bomKey);
+            if (bytes == null || bomPom == null) {
+                Optional<byte[]> cachedBytes = pomCache.getPomBytes(bomKey);
+                Optional<Pom> cachedPom = pomCache.getPom(bomKey);
+                //noinspection OptionalAssignedToNull
+                if (cachedBytes == null || !cachedBytes.isPresent() || cachedPom == null || !cachedPom.isPresent()) {
+                    return null;
+                }
+                bytes = cachedBytes.get();
+                bomPom = cachedPom.get();
             }
-            ModelBuildingOutcome outcome = modelBuilder.build(bytes.get(), bomPom.get(), settings, reactor, ctx);
+            ModelBuildingOutcome outcome = modelBuilder.build(bytes, bomPom, settings, reactor, ctx);
             if (!outcome.isSuccess()) {
                 return null;
             }

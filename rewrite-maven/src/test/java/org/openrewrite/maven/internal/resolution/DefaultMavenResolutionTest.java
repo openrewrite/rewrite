@@ -53,7 +53,6 @@ class DefaultMavenResolutionTest {
         // ...but a mutated (non-equal) pom does not, so a re-resolution never reads stale bytes.
         assertThat(PomXmlRegistry.get(ctx, source.withName("changed"))).isNull();
         assertThat(PomXmlRegistry.get(ctx, Pom.builder().sourcePath(Paths.get("other/pom.xml")).gav(gav).build())).isNull();
-        assertThat(PomXmlRegistry.pathSource(ctx).apply(path)).isEqualTo(xml);
     }
 
     @Test

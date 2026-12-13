@@ -51,8 +51,8 @@ public class DependencyGraphMapper {
 
     public Map<Scope, List<ResolvedDependency>> map(CollectedGraph outcome, ResolvedPom resolvedPom,
                                                     Pom requested, ExecutionContext ctx) throws MavenDownloadingExceptions {
-        Index index = new Index(outcome.getServedBy(), outcome.getDeclaredDependencies(), pomCache,
-                MavenExecutionContextView.view(ctx).getPinnedSnapshotVersions());
+        Index index = new Index(outcome.getServedBy(), outcome.getDeclaredDependencies(), outcome.getReactorPoms(),
+                pomCache, MavenExecutionContextView.view(ctx).getPinnedSnapshotVersions());
         List<Dependency> requestedDependencies = resolvedPom.getRequestedDependencies();
 
         Map<Scope, List<ResolvedDependency>> result = new LinkedHashMap<>();
@@ -566,13 +566,17 @@ public class DependencyGraphMapper {
         private final Map<GroupArtifactVersion, MavenRepository> repositoryByGav = new HashMap<>();
         private final Map<GroupArtifactVersion, ResolvedGroupArtifactVersion> keyByGav = new HashMap<>();
         private final Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies;
+        private final Map<ResolvedGroupArtifactVersion, Pom> reactorPoms;
         private final MavenPomCache pomCache;
         private final Collection<ResolvedGroupArtifactVersion> pinnedSnapshotVersions;
 
         Index(Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
-              Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies, MavenPomCache pomCache,
+              Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies,
+              Map<ResolvedGroupArtifactVersion, Pom> reactorPoms,
+              MavenPomCache pomCache,
               Collection<ResolvedGroupArtifactVersion> pinnedSnapshotVersions) {
             this.declaredDependencies = declaredDependencies;
+            this.reactorPoms = reactorPoms;
             this.pomCache = pomCache;
             this.pinnedSnapshotVersions = pinnedSnapshotVersions;
             for (Map.Entry<ResolvedGroupArtifactVersion, MavenRepository> entry : servedBy.entrySet()) {
@@ -661,6 +665,10 @@ public class DependencyGraphMapper {
             ResolvedGroupArtifactVersion key = keyByGav.get(gav);
             if (key == null) {
                 return null;
+            }
+            Pom reactorPom = reactorPoms.get(key);
+            if (reactorPom != null) {
+                return reactorPom;
             }
             try {
                 Optional<Pom> pom = pomCache.getPom(key);
