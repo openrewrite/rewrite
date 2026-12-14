@@ -597,8 +597,11 @@ class JspParserTest implements RewriteTest {
             spec -> spec.afterRecipe(doc -> {
                 assertThat(doc.getProlog().getMisc()).hasExactlyElementsOfTypes(Xml.JspDirective.class,
                   Xml.JspScriptlet.class);
-                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(Xml.CharData.class, Xml.JspScriptlet.class,
-                  Xml.DocTypeDecl.class, Xml.Tag.class);
+                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.CharData.class,
+                  Xml.JspScriptlet.class,
+                  Xml.DocTypeDecl.class,
+                  Xml.Tag.class);
                 assertThat(((Xml.CharData) doc.getRoots().get(0)).getText()).isEqualTo("f_error");
                 assertThat(doc.getRoot().getName()).isEqualTo("html");
                 assertThat(doc.getEof()).isEqualTo("\n<% } %>");

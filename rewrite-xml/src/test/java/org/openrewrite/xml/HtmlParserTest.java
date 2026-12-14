@@ -553,8 +553,11 @@ class HtmlParserTest implements RewriteTest {
           html(
             "Hello <b>dear</b> <i>world</i>!\n",
             spec -> spec.afterRecipe(doc -> {
-                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(Xml.CharData.class, Xml.Tag.class,
-                  Xml.Tag.class, Xml.CharData.class);
+                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(
+                  Xml.CharData.class,
+                  Xml.Tag.class,
+                  Xml.Tag.class,
+                  Xml.CharData.class);
                 assertThat(doc.getRoot().getName()).isEqualTo("b");
             })
           )
