@@ -491,6 +491,7 @@ public class TypeUtils {
         }
         JavaType.FullyQualified owner = (JavaType.FullyQualified) variable.getOwner();
         return isOfClassType(owner, fqn) ||
+               variable.hasFlags(Flag.Static) &&
                findDeclaredField(owner, variable.getName())
                        .filter(field -> isOfClassType(field.getOwner(), fqn))
                        .isPresent();
