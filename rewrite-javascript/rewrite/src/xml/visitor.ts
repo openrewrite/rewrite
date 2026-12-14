@@ -31,7 +31,7 @@ export class XmlVisitor<P> extends TreeVisitor<Xml, P> {
         return updateIfChanged(document, {
             markers: await this.visitMarkers(document.markers, p),
             prolog: await this.visitDefined<Xml.Prolog>(document.prolog, p),
-            root: document.root && await this.visitDefined<Xml.Tag>(document.root, p)
+            roots: await mapAsync(document.roots, r => this.visit<Xml.Content>(r, p))
         });
     }
 

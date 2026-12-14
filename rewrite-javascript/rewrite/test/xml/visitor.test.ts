@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 import {ExecutionContext, Recipe, TreeVisitor} from "../../src";
+import {TreePrinters} from "../../src/print";
 import {fromVisitor, RecipeSpec} from "../../src/test";
 import {json} from "../../src/json";
-import {getAttributeValue, withValue, xml, Xml, XmlParser, XmlVisitor} from "../../src/xml";
+import {getAttributeValue, getRoot, withName, withValue, xml, Xml, XmlParser, XmlVisitor} from "../../src/xml";
 
 /**
  * Points a UI5 view at a renamed controller.
@@ -118,6 +119,31 @@ describe("XmlVisitor", () => {
         );
     });
 
+    test("visits and prints every top-level element of a page with several", async () => {
+        // given
+        const wrapped = await new XmlParser().parseOne({
+            text: `<page><%@ page x="1" %><div id="a"/>\n<p>b</p>\ntext<!-- c --><div id="b"><x/></div></page>`,
+            sourcePath: "page.jsp"
+        }) as Xml.Document;
+        const document: Xml.Document = {...wrapped, roots: getRoot(wrapped)!.content!, eof: "\n"};
+        const visitor = new class extends XmlVisitor<ExecutionContext> {
+            protected async visitTag(tag: Xml.Tag, ctx: ExecutionContext): Promise<Xml | undefined> {
+                const t = await super.visitTag(tag, ctx) as Xml.Tag;
+                return t.name === "div" ? withName(t, "section") : t;
+            }
+        };
+
+        // when
+        const after = await visitor.visit<Xml.Document>(document, new ExecutionContext());
+
+        // then
+        expect(await TreePrinters.print(document))
+            .toEqual(`<%@ page x="1" %><div id="a"/>\n<p>b</p>\ntext<!-- c --><div id="b"><x/></div>\n`);
+        expect(await TreePrinters.print(after!))
+            .toEqual(`<%@ page x="1" %><section id="a"/>\n<p>b</p>\ntext<!-- c --><section id="b"><x/></section>\n`);
+        expect(getRoot(after!)!.name).toEqual("section");
+    });
+
     test("adds a child tag", async () => {
         spec.recipe = fromVisitor(new class extends XmlVisitor<ExecutionContext> {
             protected async visitTag(tag: Xml.Tag, ctx: ExecutionContext): Promise<Xml | undefined> {
@@ -125,7 +151,7 @@ describe("XmlVisitor", () => {
                 if (t.name !== "root" || t.content?.some(c => c.kind === Xml.Kind.Tag)) {
                     return t;
                 }
-                const child = ((await new XmlParser().parseOne({text: "<child/>", sourcePath: "child.xml"})) as Xml.Document).root!;
+                const child = getRoot((await new XmlParser().parseOne({text: "<child/>", sourcePath: "child.xml"})) as Xml.Document)!;
                 const withChild: Xml.Tag = {
                     ...t,
                     content: [{...child, prefix: "\n    "}],

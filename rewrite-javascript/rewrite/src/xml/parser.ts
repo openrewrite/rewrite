@@ -163,7 +163,7 @@ class XmlParserReader {
             prefix,
             markers: emptyMarkers,
             prolog,
-            root,
+            roots: root ? [root] : [],
             eof: this.source.substring(this.cursor)
         };
     }

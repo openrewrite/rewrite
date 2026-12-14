@@ -96,7 +96,6 @@ public interface Xml extends Tree {
     @Getter
     @FieldDefaults(makeFinal = true, level = AccessLevel.PRIVATE)
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
-    @RequiredArgsConstructor
     @AllArgsConstructor(access = AccessLevel.PRIVATE)
     class Document implements Xml, SourceFileWithReferences {
         @With
@@ -151,16 +150,80 @@ public interface Xml extends Tree {
         @With
         Prolog prolog;
 
-        @With
+        /// Always `null`. The root is the first [Tag] in [#roots], and a root in an LST serialized before that is
+        /// folded into [#roots] on construction.
+        @Getter(AccessLevel.NONE)
+        @Deprecated
+        @ToBeRemoved(after = "2027-06-14", reason = "The root is kept in `roots`; LST serialization formats must " +
+                                                    "retire the field's id when it goes")
+        @Nullable
         Tag root;
 
+        /// The top-level content after the prolog, in source order. An XML document has its single root element
+        /// here. An HTML or JSP page may have several top-level elements, and the text and JSP elements between
+        /// them, from its first element or text through its last.
+        @With
+        List<Content> roots;
+
         String eof;
+
+        @JsonCreator
+        public Document(UUID id, Path sourcePath, String prefixUnsafe, Markers markers, @Nullable String charsetName,
+                        boolean charsetBomMarked, @Nullable Checksum checksum, @Nullable FileAttributes fileAttributes,
+                        Prolog prolog, @Nullable Tag root, @Nullable List<Content> roots, String eof) {
+            this.id = id;
+            this.sourcePath = sourcePath;
+            this.prefixUnsafe = prefixUnsafe;
+            this.markers = markers;
+            this.charsetName = charsetName;
+            this.charsetBomMarked = charsetBomMarked;
+            this.checksum = checksum;
+            this.fileAttributes = fileAttributes;
+            this.prolog = prolog;
+            this.root = null;
+            this.roots = roots != null && !roots.isEmpty() ? roots :
+                    root == null ? emptyList() : singletonList(root);
+            this.eof = eof;
+        }
+
+        public Document(UUID id, Path sourcePath, String prefixUnsafe, Markers markers, @Nullable String charsetName,
+                        boolean charsetBomMarked, @Nullable Checksum checksum, @Nullable FileAttributes fileAttributes,
+                        Prolog prolog, @Nullable Tag root, String eof) {
+            this(id, sourcePath, prefixUnsafe, markers, charsetName, charsetBomMarked, checksum, fileAttributes,
+                    prolog, null, root == null ? emptyList() : singletonList(root), eof);
+        }
+
+        /// The first top-level element, which in an XML document is its only one.
+        @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+        public Tag getRoot() {
+            for (Content content : roots) {
+                if (content instanceof Tag) {
+                    return (Tag) content;
+                }
+            }
+            //noinspection DataFlowIssue
+            return null;
+        }
+
+        /// Replaces the first top-level element, or removes it when `root` is `null`. A document without any
+        /// top-level element gets `root` as its last.
+        public Document withRoot(@Nullable Tag root) {
+            Tag current = getRoot();
+            if (current == root) {
+                return this;
+            }
+            if (current == null) {
+                return withRoots(ListUtils.concat(roots, root));
+            }
+            return withRoots(ListUtils.map(roots, content -> content == current ? root : content));
+        }
 
         public Document withEof(String eof) {
             if (this.eof.equals(eof)) {
                 return this;
             }
-            return new Document(id, sourcePath, prefixUnsafe, markers, charsetName, charsetBomMarked, checksum, fileAttributes, prolog, root, eof);
+            return new Document(id, sourcePath, prefixUnsafe, markers, charsetName, charsetBomMarked, checksum,
+                    fileAttributes, prolog, null, roots, eof);
         }
 
         @Override
@@ -807,7 +870,7 @@ public interface Xml extends Tree {
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
     @AllArgsConstructor(onConstructor_ = {@JsonCreator})
     @With
-    class DocTypeDecl implements Xml, Misc {
+    class DocTypeDecl implements Xml, Content, Misc {
         @EqualsAndHashCode.Include
         UUID id;
 

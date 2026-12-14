@@ -38,6 +38,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
@@ -86,6 +87,51 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
 
     @Override
     public Xml.Document visitDocument(XMLParser.DocumentContext ctx) {
+        return document(ctx, () -> visitProlog(ctx.prolog()), () -> {
+            Xml.Tag root = visitElement(ctx.element());
+            return root == null ? emptyList() : singletonList(root);
+        });
+    }
+
+    /// An HTML page may declare beans before its `<html>`, or be a fragment of several elements, so everything from
+    /// its first element or text through its last is a root. What comes before that is the prolog, and what comes
+    /// after it is left to `eof`, as in an XML document.
+    @Override
+    public Xml.Document visitHtmlDocument(XMLParser.HtmlDocumentContext ctx) {
+        List<ParserRuleContext> nodes = new ArrayList<>();
+        for (int i = 0; i < ctx.getChildCount(); i++) {
+            ParseTree child = ctx.getChild(i);
+            if (isRecoveredFrom(child)) {
+                break;
+            }
+            if (child instanceof XMLParser.ContentContext || child instanceof XMLParser.DoctypedeclContext) {
+                nodes.add((ParserRuleContext) child);
+            }
+        }
+        int rootsStart = 0;
+        while (rootsStart < nodes.size() && isMisc(nodes.get(rootsStart))) {
+            rootsStart++;
+        }
+        int rootsEnd = nodes.size();
+        while (rootsEnd > rootsStart && isMisc(nodes.get(rootsEnd - 1))) {
+            rootsEnd--;
+        }
+        List<ParserRuleContext> prologNodes = nodes.subList(0, rootsStart);
+        List<ParserRuleContext> rootNodes = nodes.subList(rootsStart, rootsEnd);
+        return document(ctx, () -> prolog("", ctx.xmldecl(), prologNodes), () -> {
+            List<Content> roots = new ArrayList<>(rootNodes.size());
+            for (ParserRuleContext rootNode : rootNodes) {
+                roots.add((Content) visit(rootNode));
+            }
+            if (!rootNodes.isEmpty()) {
+                // Text consumes the first character of whatever follows it, which here is left to `eof`
+                resetCursor(rootNodes.get(rootNodes.size() - 1).getStop().getStopIndex() + 1);
+            }
+            return roots;
+        });
+    }
+
+    private Xml.Document document(ParserRuleContext ctx, Supplier<Xml.Prolog> prolog, Supplier<List<Content>> roots) {
         Xml.Document document = convert(ctx, (c, prefix) -> new Xml.Document(
                 randomId(),
                 path,
@@ -95,15 +141,31 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                 charsetBomMarked,
                 null,
                 fileAttributes,
-                visitProlog(ctx.prolog()),
-                visitElement(ctx.element()),
+                prolog.get(),
+                null,
+                roots.get(),
                 source.substring(cursor))
         );
         if (unbalancedTag != null && (unclosedElement || !htmlMode)) {
             throw unbalancedTag;
         }
-        requireNothingAfterRoot(document.getEof(), document.getRoot() != null);
+        requireNothingAfterRoot(document.getEof(), !document.getRoots().isEmpty());
         return document;
+    }
+
+    /// Markup the grammar could not read, such as a stray end tag, which with everything after it is left to `eof`
+    /// to be reported there.
+    private static boolean isRecoveredFrom(ParseTree child) {
+        return child instanceof ErrorNode ||
+               child instanceof ParserRuleContext && ((ParserRuleContext) child).exception != null;
+    }
+
+    private static boolean isMisc(ParserRuleContext node) {
+        if (node instanceof XMLParser.DoctypedeclContext) {
+            return true;
+        }
+        XMLParser.ContentContext content = (XMLParser.ContentContext) node;
+        return content.COMMENT() != null || content.processinginstruction() != null || content.jsp() != null;
     }
 
     // Ctrl-Z, which old Windows editors leave at the end of a file
@@ -134,10 +196,15 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
                 String before = source.substring(0, offset);
                 int line = (int) before.chars().filter(c -> c == '\n').count() + 1;
                 int column = offset - before.lastIndexOf('\n');
+                if (htmlMode) {
+                    throw new ContentOutsideRootException(String.format(
+                            "Markup that closes no open element in %s at line %d, column %d, such as an end tag " +
+                            "without a matching start tag.", path, line, column));
+                }
                 throw new ContentOutsideRootException(hasRoot ? String.format(
                         "Content after the root element in %s at line %d, column %d. A document has a single " +
                         "root element; this is likely an end tag that closes no open element, or a second " +
-                        "top-level element as in an HTML fragment or a page that leaves out <html>.",
+                        "top-level element.",
                         path, line, column) : String.format(
                         "Expected the root element in %s at line %d, column %d, where there is text instead, " +
                         "such as a template directive or stray characters before the markup.",
@@ -147,8 +214,8 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
         }
     }
 
-    /// Markup outside a document's single root element, which [org.openrewrite.xml.XmlParser] reads as plain text
-    /// in HTML, where fragments with several top-level elements are common.
+    /// Markup outside a document's single root element, or in HTML that closes no open element, which
+    /// [org.openrewrite.xml.XmlParser] reads as plain text in HTML.
     public static class ContentOutsideRootException extends IllegalStateException {
         ContentOutsideRootException(String message) {
             super(message);
@@ -162,14 +229,18 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
 
     @Override
     public Xml.Prolog visitProlog(XMLParser.PrologContext ctx) {
-        return convert(ctx, (c, prefix) -> new Xml.Prolog(
+        return convert(ctx, (c, prefix) -> prolog(prefix, ctx.xmldecl(), ctx.misc()));
+    }
+
+    private Xml.Prolog prolog(String prefix, XMLParser.@Nullable XmldeclContext xmldecl,
+                              List<? extends ParserRuleContext> misc) {
+        return new Xml.Prolog(
                 randomId(),
                 prefix,
                 Markers.EMPTY,
-                visitXmldecl(ctx.xmldecl()),
-                ctx.misc().stream().map(this::visit).map(Misc.class::cast).collect(toList()),
-                emptyList())
-        );
+                visitXmldecl(xmldecl),
+                misc.stream().map(this::visit).map(Misc.class::cast).collect(toList()),
+                emptyList());
     }
 
     @Override
@@ -683,6 +754,13 @@ public class XmlParserVisitor extends XMLParserBaseVisitor<Xml> {
      *  Clamps to the end of source if a synthesized token (from ANTLR error recovery
      *  on malformed input) would advance past the end of the source string.
      */
+    private void resetCursor(int codePointIndex) {
+        if (codePointIndex < codePointCursor) {
+            cursor = source.offsetByCodePoints(cursor, codePointIndex - codePointCursor);
+            codePointCursor = codePointIndex;
+        }
+    }
+
     @SuppressWarnings("UnusedReturnValue")
     private int advanceCursor(int newCodePointIndex) {
         if (newCodePointIndex <= codePointCursor) {

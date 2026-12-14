@@ -541,4 +541,243 @@ class JspParserTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void beanDeclaredBeforeThePage() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ page contentType="text/html" %>
+              <jsp:useBean id="branch" class="x.Branch" scope="request"/>
+              <html>
+                <body>x</body>
+              </html>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).hasExactlyElementsOfTypes(Xml.JspDirective.class);
+                assertThat(doc.getRoots()).extracting(r -> ((Xml.Tag) r).getName())
+                  .containsExactly("jsp:useBean", "html");
+            })
+          )
+        );
+    }
+
+    @Test
+    void customTagBeforeThePage() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ taglib uri="webtag" prefix="web" %>
+              <web:useBean id="branch" className="x.Branch" />
+              <web:html>
+                <web:body/>
+              </web:html>
+              """,
+            spec -> spec.afterRecipe(doc -> assertThat(doc.getRoots()).extracting(r -> ((Xml.Tag) r).getName())
+              .containsExactly("web:useBean", "web:html"))
+          )
+        );
+    }
+
+    @Test
+    void textBetweenScriptletsBeforeThePage() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ page isErrorPage="true" %>
+              <% if ("Y".equals(request.getParameter("ajax"))) { %>
+              f_error
+              <% } else { %>
+              <!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/REC-html40/strict.dtd">
+              <html>
+                <body>An error occurred</body>
+              </html>
+              <% } %>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getMisc()).hasExactlyElementsOfTypes(Xml.JspDirective.class,
+                  Xml.JspScriptlet.class);
+                assertThat(doc.getRoots()).hasExactlyElementsOfTypes(Xml.CharData.class, Xml.JspScriptlet.class,
+                  Xml.DocTypeDecl.class, Xml.Tag.class);
+                assertThat(((Xml.CharData) doc.getRoots().get(0)).getText()).isEqualTo("f_error");
+                assertThat(doc.getRoot().getName()).isEqualTo("html");
+                assertThat(doc.getEof()).isEqualTo("\n<% } %>");
+            })
+          )
+        );
+    }
+
+    @Test
+    void fragmentOfSeveralElementsKeepsItsDirectives() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ page contentType="text/html" %>
+              <%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
+              <div>a</div>
+              <div>b</div>
+              """,
+            spec -> spec.afterRecipe(doc -> {
+                assertThat(doc.getProlog().getJspDirectives()).hasSize(2);
+                assertThat(doc.getRoots()).hasSize(2);
+            })
+          )
+        );
+    }
+
+    @Test
+    void topLevelElementsMatchAbsoluteXPath() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagAttribute("/jsp:useBean", "scope", "session", null, null)),
+          jsp(
+            """
+              <jsp:useBean id="branch" class="x.Branch" scope="request"/>
+              <html>
+                <body><jsp:useBean id="inner" class="x.Inner" scope="request"/></body>
+              </html>
+              """,
+            """
+              <jsp:useBean id="branch" class="x.Branch" scope="session"/>
+              <html>
+                <body><jsp:useBean id="inner" class="x.Inner" scope="request"/></body>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void laterTopLevelElementMatchesAbsoluteXPath() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagAttribute("/html/body", "class", "home", null, null)),
+          jsp(
+            """
+              <jsp:useBean id="branch" class="x.Branch"/>
+              <html>
+                <body class="main"></body>
+              </html>
+              """,
+            """
+              <jsp:useBean id="branch" class="x.Branch"/>
+              <html>
+                <body class="home"></body>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void absolutePredicatesSeeOtherTopLevelElements() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagAttribute("/jsp:useBean[/html/head/title='Home']", "scope", "session", null, null)),
+          jsp(
+            """
+              <jsp:useBean id="branch" class="x.Branch" scope="request"/>
+              <html>
+                <head><title>Home</title></head>
+              </html>
+              """,
+            """
+              <jsp:useBean id="branch" class="x.Branch" scope="session"/>
+              <html>
+                <head><title>Home</title></head>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void countSeesEveryTopLevelElement() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagAttribute("/html/body[count(/jsp:useBean)=2]", "class", "home", null, null)),
+          jsp(
+            """
+              <jsp:useBean id="a" class="x.A"/>
+              <jsp:useBean id="b" class="x.B"/>
+              <html>
+                <body class="main"></body>
+              </html>
+              """,
+            """
+              <jsp:useBean id="a" class="x.A"/>
+              <jsp:useBean id="b" class="x.B"/>
+              <html>
+                <body class="home"></body>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void positionAmongTopLevelElements() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagAttribute("/jsp:useBean[2]", "scope", "session", null, null)),
+          jsp(
+            """
+              <jsp:useBean id="a" class="x.A" scope="request"/>
+              <jsp:useBean id="b" class="x.B" scope="request"/>
+              <html></html>
+              """,
+            """
+              <jsp:useBean id="a" class="x.A" scope="request"/>
+              <jsp:useBean id="b" class="x.B" scope="session"/>
+              <html></html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void filterExpressionSelectsAmongTopLevelElements() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeTagAttribute("(/jsp:useBean)[last()]", "scope", "session", null, null)),
+          jsp(
+            """
+              <jsp:useBean id="a" class="x.A" scope="request"/>
+              <jsp:useBean id="b" class="x.B" scope="request"/>
+              <html></html>
+              """,
+            """
+              <jsp:useBean id="a" class="x.A" scope="request"/>
+              <jsp:useBean id="b" class="x.B" scope="session"/>
+              <html></html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void removeTopLevelElement() {
+        rewriteRun(
+          spec -> spec.recipe(new RemoveXmlTag("/jsp:useBean", null)),
+          jsp(
+            """
+              <%@ page contentType="text/html" %>
+              <jsp:useBean id="branch" class="x.Branch"/>
+              <html></html>
+              """,
+            """
+              <%@ page contentType="text/html" %>
+              <html></html>
+              """
+          )
+        );
+    }
+
+    @Test
+    void textWithoutAnyElement() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ page contentType="application/json" %>
+              {"name": "<%= name %>"}
+              """,
+            spec -> spec.afterRecipe(doc -> assertThat(doc.getRoots())
+              .hasExactlyElementsOfTypes(Xml.CharData.class, Xml.JspExpression.class, Xml.CharData.class))
+          )
+        );
+    }
 }
