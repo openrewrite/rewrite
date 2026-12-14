@@ -1199,31 +1199,64 @@ public class TypeUtils {
         Set<JavaType.Method> found = Collections.newSetFromMap(new IdentityHashMap<>());
         Set<JavaType.FullyQualified> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         seen.add(dt);
-        Deque<JavaType.FullyQualified> queue = new ArrayDeque<>();
-        addSupertypes(dt, queue);
+        // Each supertype is queued with what the type variables of the types below it are bound to
+        Deque<Map.Entry<JavaType.FullyQualified, Map<JavaType, JavaType>>> queue = new ArrayDeque<>();
+        addSupertypes(dt, Collections.emptyMap(), queue);
         while (!queue.isEmpty()) {
-            JavaType.FullyQualified clazz = queue.poll();
+            Map.Entry<JavaType.FullyQualified, Map<JavaType, JavaType>> next = queue.poll();
+            JavaType.FullyQualified clazz = next.getKey();
             if (!seen.add(clazz)) {
                 continue;
             }
             for (JavaType.Method m : clazz.getMethods()) {
-                if (methodHasSignature(clazz, m, method.getName(), argTypes)) {
+                if (methodHasSignature(clazz, m, method.getName(), argTypes, next.getValue())) {
                     if (isOverridableFrom(m, dt) && found.add(m)) {
                         overridden.add(m);
                     }
                     break;
                 }
             }
-            addSupertypes(clazz, queue);
+            addSupertypes(clazz, next.getValue(), queue);
         }
         return overridden;
     }
 
-    private static void addSupertypes(JavaType.FullyQualified type, Deque<JavaType.FullyQualified> queue) {
+    private static void addSupertypes(JavaType.FullyQualified type, Map<JavaType, JavaType> bindings,
+                                      Deque<Map.Entry<JavaType.FullyQualified, Map<JavaType, JavaType>>> queue) {
+        Map<JavaType, JavaType> bound = bindTypeParameters(type, bindings);
         if (type.getSupertype() != null) {
-            queue.add(type.getSupertype());
+            queue.add(new AbstractMap.SimpleImmutableEntry<>(type.getSupertype(), bound));
         }
-        queue.addAll(type.getInterfaces());
+        for (JavaType.FullyQualified i : type.getInterfaces()) {
+            queue.add(new AbstractMap.SimpleImmutableEntry<>(i, bound));
+        }
+    }
+
+    /**
+     * What the type variables of {@code type}'s generic declaration are bound to, as its supertypes see them. For
+     * {@code B<String>}, whose declaration is {@code class B<U> extends A<U>}, that is {@code U -> String}, so that
+     * {@code A<U>}'s {@code T} resolves through {@code U} to {@code String}. Each argument is resolved through the
+     * bindings of the types below, which is what carries a binding up more than one level.
+     */
+    private static Map<JavaType, JavaType> bindTypeParameters(JavaType.FullyQualified type, Map<JavaType, JavaType> bindings) {
+        if (!(type instanceof JavaType.Parameterized)) {
+            return Collections.emptyMap();
+        }
+        List<JavaType> variables = ((JavaType.Parameterized) type).getType().getTypeParameters();
+        List<JavaType> arguments = type.getTypeParameters();
+        if (variables.size() != arguments.size()) {
+            return Collections.emptyMap();
+        }
+        Map<JavaType, JavaType> bound = new IdentityHashMap<>();
+        for (int i = 0; i < variables.size(); i++) {
+            bound.put(variables.get(i), resolve(arguments.get(i), bindings));
+        }
+        return bound;
+    }
+
+    private static JavaType resolve(JavaType type, Map<JavaType, JavaType> bindings) {
+        JavaType bound = bindings.get(type);
+        return bound == null ? type : bound;
     }
 
     private static boolean isOverridableFrom(JavaType.Method m, JavaType.FullyQualified dt) {
@@ -1243,29 +1276,31 @@ public class TypeUtils {
     }
 
     public static Optional<JavaType.Method> findDeclaredMethod(JavaType.@Nullable FullyQualified clazz, String name, List<JavaType> argumentTypes) {
-        return findDeclaredMethod(clazz, name, argumentTypes, Collections.newSetFromMap(new IdentityHashMap<>()));
+        return findDeclaredMethod(clazz, name, argumentTypes, Collections.newSetFromMap(new IdentityHashMap<>()), Collections.emptyMap());
     }
 
     private static Optional<JavaType.Method> findDeclaredMethod(JavaType.@Nullable FullyQualified clazz, String name,
-                                                                List<JavaType> argumentTypes, Set<JavaType.FullyQualified> seen) {
+                                                                List<JavaType> argumentTypes, Set<JavaType.FullyQualified> seen,
+                                                                Map<JavaType, JavaType> bindings) {
         // A type graph can reach the same type by many paths, and an incompletely attributed one can even be cyclic.
         // Without this, the search is exponential in the depth of the hierarchy and does not terminate on a cycle.
         if (clazz == null || !seen.add(clazz)) {
             return Optional.empty();
         }
         for (JavaType.Method method : clazz.getMethods()) {
-            if (methodHasSignature(clazz, method, name, argumentTypes)) {
+            if (methodHasSignature(clazz, method, name, argumentTypes, bindings)) {
                 return Optional.of(method);
             }
         }
 
-        Optional<JavaType.Method> methodResult = findDeclaredMethod(clazz.getSupertype(), name, argumentTypes, seen);
+        Map<JavaType, JavaType> bound = bindTypeParameters(clazz, bindings);
+        Optional<JavaType.Method> methodResult = findDeclaredMethod(clazz.getSupertype(), name, argumentTypes, seen, bound);
         if (methodResult.isPresent()) {
             return methodResult;
         }
 
         for (JavaType.FullyQualified i : clazz.getInterfaces()) {
-            methodResult = findDeclaredMethod(i, name, argumentTypes, seen);
+            methodResult = findDeclaredMethod(i, name, argumentTypes, seen, bound);
             if (methodResult.isPresent()) {
                 return methodResult;
             }
@@ -1273,7 +1308,12 @@ public class TypeUtils {
         return Optional.empty();
     }
 
-    private static boolean methodHasSignature(JavaType.FullyQualified clazz, JavaType.Method m, String name, List<JavaType> argTypes) {
+    /**
+     * @param bindings What the type variables of the types below {@code clazz} are bound to, so that a type argument
+     *                 of {@code clazz} that is one of them resolves to what it is bound to.
+     */
+    private static boolean methodHasSignature(JavaType.FullyQualified clazz, JavaType.Method m, String name, List<JavaType> argTypes,
+                                              Map<JavaType, JavaType> bindings) {
         if (!name.equals(m.getName())) {
             return false;
         }
@@ -1293,7 +1333,7 @@ public class TypeUtils {
         for (int j = 0; j < typeParameters.size(); j++) {
             JavaType typeAttributed = typeParameters.get(j);
             JavaType generic = declaringTypeParams.get(j);
-            parameterMap.put(generic, typeAttributed);
+            parameterMap.put(generic, resolve(typeAttributed, bindings));
         }
 
         for (int i = 0; i < mArgs.size(); i++) {
