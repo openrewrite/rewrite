@@ -18,8 +18,10 @@ package org.openrewrite.java.internal;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.Issue;
 import org.openrewrite.java.MethodMatcher;
+import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
+import org.openrewrite.marker.SearchResult;
 import org.openrewrite.test.RewriteTest;
 
 import java.util.LinkedHashSet;
@@ -32,6 +34,26 @@ import static org.openrewrite.java.Assertions.java;
 
 @SuppressWarnings("ConstantConditions")
 class TypesInUseTest implements RewriteTest {
+
+    @Test
+    void changingMarkersKeepsTypesInUse() {
+        rewriteRun(
+          java(
+            "class A { java.util.List<String> l; }",
+            spec -> spec.afterRecipe(cu -> {
+                TypesInUse before = cu.getTypesInUse();
+                J.CompilationUnit marked = SearchResult.found(cu);
+
+                TypesInUse after = marked.getTypesInUse();
+                assertThat(after).isNotSameAs(before);
+                assertThat(after.getCu()).isSameAs(marked);
+                assertThat(after.getTypesInUse()).isSameAs(before.getTypesInUse());
+                assertThat(after.hasType("java.util.List", false)).isTrue();
+                assertThat(marked.withMarkers(marked.getMarkers())).isSameAs(marked);
+            })
+          )
+        );
+    }
 
     @Test
     void methodIndexIgnoresUnknownDeclaringTypes() {
