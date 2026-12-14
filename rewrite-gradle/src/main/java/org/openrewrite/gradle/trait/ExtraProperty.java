@@ -169,8 +169,8 @@ public class ExtraProperty implements Trait<J> {
                 break;
 
             case MAP_ENTRY:
-                G.MapEntry entry = (G.MapEntry) tree;
-                if (entry.getValue() instanceof J.Literal) {
+                if (tree instanceof G.MapEntry && ((G.MapEntry) tree).getValue() instanceof J.Literal) {
+                    G.MapEntry entry = (G.MapEntry) tree;
                     return entry.withValue(ChangeStringLiteral.withStringValue((J.Literal) entry.getValue(), newValue));
                 }
                 break;
