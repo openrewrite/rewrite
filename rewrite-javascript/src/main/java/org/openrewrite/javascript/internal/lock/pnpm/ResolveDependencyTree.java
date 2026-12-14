@@ -109,6 +109,11 @@ final class ResolveDependencyTree {
          * From 11.11.0: the nodes of the direct dependencies that are peer providers attached for reuse.
          */
         Set<NodeId> hoistedPeerProviderNodeIds;
+
+        /**
+         * From 11.28.12: the optional peers left unbound because their candidate was rejected.
+         */
+        Set<String> rejectedOptionalPeers;
     }
 
     @Value
@@ -576,7 +581,8 @@ final class ResolveDependencyTree {
                 }
             }
             resolvedImporters.put(importer.getId(), new ResolvedImporter(directDependencies, directNodeIdsByAlias,
-                    linkedDependencies, hoistedPeerProviderNodeIds));
+                    linkedDependencies, hoistedPeerProviderNodeIds,
+                    root.getRejectedOptionalPeersByImporters().get(i)));
         }
         return new Result(ctx.getDependenciesTree(), resolvedImporters, root.getTime(), ctx.getAllPeerDepNames(),
                 ctx.getResolutionPolicyViolations());

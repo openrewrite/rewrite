@@ -2030,4 +2030,104 @@ class Pnpm11Test {
     void aRequestSettingTakesNothingFromTheEnvironment(String recording, String version) {
         PnpmRecording.assertRecorded("pnpm11/" + recording, version);
     }
+
+    /**
+     * Projects whose copies of a package differ only in the optional peers below them: from 11.28.11 the variants of
+     * the children settle before the parents are compared, and those of a cycle together (pnpm/pnpm#17669).
+     */
+    @ParameterizedTest
+    @CsvSource({"dedupe-peers-through-a-shared-child, 11.28.10", "dedupe-peers-through-a-shared-child, 11.28.11",
+      "dedupe-peers-through-nested-children, 11.28.10", "dedupe-peers-through-nested-children, 11.28.11",
+      "dedupe-peers-in-a-cycle, 11.28.10", "dedupe-peers-in-a-cycle, 11.28.11"})
+    void peerDedupeSettlesChildVariantsFirstFrom112811(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code dedupePeerDependents: false}, an optional peer that only another project of the workspace has: from
+     * 11.28.12 it stays unbound, unless the project's own graph has it; the pin of a lock written otherwise goes too
+     * (pnpm/pnpm#17726).
+     */
+    @ParameterizedTest
+    @CsvSource({"optional-peer-of-another-project, 11.28.11", "optional-peer-of-another-project, 11.28.12",
+      "locked-optional-peer-of-another-project, 11.28.11", "locked-optional-peer-of-another-project, 11.28.12",
+      "optional-peer-in-the-projects-own-graph, 11.28.12"})
+    void withoutPeerDedupeAnOptionalPeerComesFromTheProjectsOwnGraphFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * An optional peer another project has, whose own required peers would have to be hoisted with it: from 11.28.12
+     * it is taken only where each of them, and theirs, is satisfied in this project, before only where its own peers
+     * accept what the project provides (pnpm/pnpm#17770, pnpm/pnpm#17788).
+     */
+    @ParameterizedTest
+    @CsvSource({"optional-peer-with-an-unsatisfied-required-peer, 11.28.11",
+      "optional-peer-with-an-unsatisfied-required-peer, 11.28.12",
+      "optional-peer-with-a-satisfied-required-peer, 11.28.12",
+      "optional-peer-with-conflicting-required-peers, 11.28.11",
+      "optional-peer-with-conflicting-required-peers, 11.28.12",
+      "optional-peer-with-compatible-required-peers, 11.28.12",
+      "optional-peer-with-an-unsatisfied-fetched-peer, 11.28.11",
+      "optional-peer-with-an-unsatisfied-fetched-peer, 11.28.12",
+      "optional-peer-with-a-satisfied-fetched-peer, 11.28.12", "optional-peer-with-an-unresolvable-peer, 11.28.11",
+      "optional-peer-with-an-unresolvable-peer, 11.28.12"})
+    void anOptionalPeerIsTakenWithItsRequiredPeersFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * An optional peer left unbound because its candidate was rejected, beside another project that binds it: from
+     * 11.28.12 peer dedupe does not bind it again, nor does the dedupe of an injected project (pnpm/pnpm#17787).
+     */
+    @ParameterizedTest
+    @CsvSource({"rejected-optional-peer-beside-a-bound-one, 11.28.11",
+      "rejected-optional-peer-beside-a-bound-one, 11.28.12",
+      "rejected-optional-peer-of-an-injected-project, 11.28.11",
+      "rejected-optional-peer-of-an-injected-project, 11.28.12"})
+    void peerDedupeKeepsARejectedOptionalPeerUnboundFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Two packages that ask for a peer from a directory, an alias or a tag: from 11.28.12 the peer is installed from
+     * what they ask for, and not joined with {@code ||} where that differs (pnpm/pnpm#17753).
+     */
+    @ParameterizedTest
+    @CsvSource({"directory-peer-range, 11.28.11", "directory-peer-range, 11.28.12",
+      "directory-peer-range-from-highest-match, 11.28.12", "conflicting-directory-peer-ranges, 11.28.12",
+      "alias-peer-range, 11.28.11", "alias-peer-range, 11.28.12", "tag-peer-range, 11.28.11",
+      "tag-peer-range, 11.28.12"})
+    void aPeerIsInstalledFromItsSourceFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Packages whose peers ask for {@code catalog:} and {@code catalog:default}: from 11.28.12 each is the range of
+     * the catalog (pnpm/pnpm#17753).
+     */
+    @ParameterizedTest
+    @CsvSource({"catalog-peer-range, 11.28.11", "catalog-peer-range, 11.28.12",
+      "catalog-peer-range-from-highest-match, 11.28.11", "catalog-peer-range-from-highest-match, 11.28.12"})
+    void aPeerOfACatalogHasItsRangeFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * An optional peer whose package is in the project only because it was hoisted for another one, at a version out
+     * of its range: from 11.28.13 it stays unbound there, while a project that declares that version still binds it
+     * (pnpm/pnpm#18163).
+     */
+    @ParameterizedTest
+    @CsvSource({"hoisted-provider-outside-an-optional-peer-range, 11.28.12",
+      "hoisted-provider-outside-an-optional-peer-range, 11.28.13",
+      "hoisted-provider-in-an-optional-peer-range, 11.28.13",
+      "hoisted-provider-outside-a-nested-optional-peer-range, 11.28.12",
+      "hoisted-provider-outside-a-nested-optional-peer-range, 11.28.13",
+      "hoisted-provider-before-a-declared-one, 11.28.12", "hoisted-provider-before-a-declared-one, 11.28.13",
+      "declared-provider-before-a-hoisted-one, 11.28.12", "declared-provider-before-a-hoisted-one, 11.28.13",
+      "hoisted-provider-without-peer-dedupe, 11.28.12", "hoisted-provider-without-peer-dedupe, 11.28.13"})
+    void anOptionalPeerIsNotBoundToAHoistedProviderOutOfItsRangeFrom112813(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
 }

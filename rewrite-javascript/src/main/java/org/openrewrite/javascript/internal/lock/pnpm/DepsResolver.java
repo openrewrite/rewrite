@@ -116,7 +116,8 @@ final class DepsResolver {
             }
             projectsToLink.add(new ResolvePeers.ProjectToResolve(project.getId(), project.getRootDir(),
                     resolvedImporter.getDirectNodeIdsByAlias(), topParents, declaredDirectDependencies,
-                    explicitlyRequestedDirectDependencies, resolvedImporter.getHoistedPeerProviderNodeIds()));
+                    explicitlyRequestedDirectDependencies, resolvedImporter.getHoistedPeerProviderNodeIds(),
+                    resolvedImporter.getRejectedOptionalPeers()));
         }
 
         Set<String> workspaceProjectIds = new LinkedHashSet<>();
