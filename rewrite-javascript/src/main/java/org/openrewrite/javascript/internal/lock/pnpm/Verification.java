@@ -307,13 +307,14 @@ final class Verification {
                                           PnpmRelease release) {
         return allProjectsAreUpToDate(projects, catalogs, autoInstallPeers, excludeLinksFromLockfile,
                 linkWorkspacePackages, wantedLockfile, workspacePackages, files, lockfileDir,
-                ignoredOptionalDependencies, null, release);
+                ignoredOptionalDependencies, null, RegistryKeys.defaults(release));
     }
 
     /**
      * {@link #allProjectsAreUpToDate(List, Map, boolean, boolean, boolean, LockfileObject, Map, Map, String, List,
      * PnpmRelease)} with the read-package hook the lock was resolved with, which from 11.28.7 a local directory
-     * dependency's manifest goes through ({@link PnpmRelease#judgesALocalDirectoryByTheResolversRules}).
+     * dependency's manifest goes through ({@link PnpmRelease#judgesALocalDirectoryByTheResolversRules}), and the
+     * registries a locked child of one must share with its specifier.
      */
     static boolean allProjectsAreUpToDate(List<Project> projects,
                                           Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
@@ -322,7 +323,8 @@ final class Verification {
                                           @Nullable Map<String, Map<String, Project>> workspacePackages,
                                           Map<String, String> files, String lockfileDir,
                                           @Nullable List<@Nullable Object> ignoredOptionalDependencies,
-                                          @Nullable ReadPackageHook readPackageHook, PnpmRelease release) {
+                                          @Nullable ReadPackageHook readPackageHook, RegistryKeys registryKeys) {
+        PnpmRelease release = registryKeys.getRelease();
         if (!allCatalogsAreUpToDate(catalogs, wantedLockfile.getCatalogs(), release)) {
             return false;
         }
@@ -353,7 +355,8 @@ final class Verification {
                         new LinkedPackagesCheck(linkWorkspacePackages, manifestsByDir, workspacePackages,
                                 wantedLockfile.getPackages(), files, lockfileDir,
                                 Js.truthy(asMap(wantedLockfile.getSettings()).get("injectWorkspacePackages")),
-                                catalogs, autoInstallPeers, readPackageHook, release).areUpToDate(project, importer) :
+                                catalogs, autoInstallPeers, readPackageHook, registryKeys, release)
+                                .areUpToDate(project, importer) :
                         linkedPackagesAreUpToDate(linkWorkspacePackages, manifestsByDir, workspacePackages,
                                 wantedLockfile.getPackages(), project, importer, files, lockfileDir, release))) {
                 return false;
@@ -554,10 +557,13 @@ final class Verification {
                             NodeSemver.Options.DEFAULT.release(semver))) == null) {
                     continue;
                 }
-                String version = DepPath.removeSuffix(importerDeps.get(depName));
+                String lockedVersion = DepPath.removeSuffix(importerDeps.get(depName));
+                DepPath.RegistryQualifiedVersion qualified = DepPath.parseRegistryQualifiedVersion(lockedVersion);
+                String version = qualified == null ? lockedVersion : qualified.getVersion();
                 if (NodeSemver.valid(version, NodeSemver.Options.DEFAULT) != null &&
                     !release.underSemver(semver -> NodeSemver.satisfies(version, specifier,
-                            NodeSemver.Options.DEFAULT.release(semver)))) {
+                            NodeSemver.Options.DEFAULT.release(semver))) &&
+                    (qualified == null || release.checksTheRegistryQualifiedVersionOfAnImporter())) {
                     return new Satisfies(false, "The importer resolution is broken at dependency \"" + depName +
                                                 "\": version \"" + version + "\" doesn't satisfy range \"" +
                                                 specifier + "\"");
@@ -826,6 +832,7 @@ final class Verification {
         private final Map<String, @Nullable Map<String, @Nullable Object>> catalogs;
         private final boolean autoInstallPeers;
         private final @Nullable ReadPackageHook readPackageHook;
+        private final RegistryKeys registryKeys;
         private final PnpmRelease release;
         private final Map<String, @Nullable Map<String, @Nullable Object>> hookedManifests = new LinkedHashMap<>();
         private @Nullable List<String> recordedPeers;
@@ -1228,7 +1235,7 @@ final class Verification {
             }
             String[] nameVer = ResolveDependencies.nameVerFromPkgSnapshot(depPath, locked, release);
             return Boolean.TRUE.equals(ResolveDependencies.lockedVersionSatisfies(child.getAlias(), currentSpec,
-                    Js.string(nameVer[0]), nameVer[1], nameVer[3], release));
+                    Js.string(nameVer[0]), nameVer[1], nameVer[3], registryKeys));
         }
 
         // the spec with a catalog: reference replaced by the catalog's entry; null where the catalog has none

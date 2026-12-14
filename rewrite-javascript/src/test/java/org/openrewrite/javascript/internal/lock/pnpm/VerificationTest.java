@@ -299,7 +299,8 @@ class VerificationTest {
           lockfile("{'importers':{'bar':{'dependencies':{'local':'file:./local-dir'}," +
                    "'specifiers':{'local':'file:./local-dir'}},'foo':{'specifiers':{}}},'packages':{" + packages + "}" +
                    lockfileCatalogs + ",'lockfileVersion':'9.0'}"),
-          WORKSPACE_PACKAGES, files, "", null, readPackageHook, PnpmRelease.of(release));
+          WORKSPACE_PACKAGES, files, "", null, readPackageHook,
+          RegistryKeys.defaults(PnpmRelease.of(release)));
     }
 
     @Test

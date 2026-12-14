@@ -404,11 +404,13 @@ final class Install {
             reason = "an empty lock";
         } else if (!LockfileObject.isUpToDateLockfileVersion(wantedLockfile.getLockfileVersion(), release)) {
             reason = "lockfileVersion " + Js.string(wantedLockfile.getLockfileVersion());
+        } else if (RegistryKeys.of(options).findOutdatedRegistryKey(wantedLockfile) != null) {
+            reason = "a key that does not name the registry of its package";
         } else if (!Verification.allProjectsAreUpToDate(projects, options.getCatalogs(),
                 options.isTrue("autoInstallPeers"), options.isTrue("excludeLinksFromLockfile"),
                 options.getLinkWorkspacePackagesDepth() >= 0, wantedLockfile, workspacePackages, filesWithManifests(),
                 lockDir, options.getIgnoredOptionalDependencies(), opts.getReadPackageHook(),
-                options.getRelease())) {
+                RegistryKeys.of(options))) {
             reason = "projects not up to date with the lock";
         }
         Map<String, String> patches = patchHashes(patchedDependencies);
@@ -530,7 +532,8 @@ final class Install {
                 Verification.allProjectsAreUpToDate(projects, options.getCatalogs(),
                         options.isTrue("autoInstallPeers"), options.isTrue("excludeLinksFromLockfile"),
                         options.getLinkWorkspacePackagesDepth() >= 0, lockfile, workspacePackages, filesWithManifests(),
-                        lockDir, options.getIgnoredOptionalDependencies(), opts.getReadPackageHook(), release);
+                        lockDir, options.getIgnoredOptionalDependencies(), opts.getReadPackageHook(),
+                        RegistryKeys.of(options));
         TryFastUpdateOverrides.Options rewriteOptions = hasAsyncDrift ? new TryFastUpdateOverrides.Options(
                 options.isTrue("lockfileIncludeTarballUrl"), lockfileSettings.getOverrides(),
                 opts.getParsedOverrides(), isLockfileUpToDate, opts.getReadPackageHook(),
@@ -632,7 +635,8 @@ final class Install {
                 Verification.allProjectsAreUpToDate(projects, options.getCatalogs(),
                         options.isTrue("autoInstallPeers"), options.isTrue("excludeLinksFromLockfile"),
                         options.getLinkWorkspacePackagesDepth() >= 0, lockfile, workspacePackages, filesWithManifests(),
-                        lockDir, options.getIgnoredOptionalDependencies(), opts.getReadPackageHook(), release);
+                        lockDir, options.getIgnoredOptionalDependencies(), opts.getReadPackageHook(),
+                        RegistryKeys.of(options));
         TryFastUpdateOverrides.Options rewriteOptions = new TryFastUpdateOverrides.Options(
                 options.isTrue("lockfileIncludeTarballUrl"), lockfileSettings.getOverrides(),
                 opts.getParsedOverrides(), isLockfileUpToDate, opts.getReadPackageHook(),
@@ -858,6 +862,7 @@ final class Install {
                                               (options.getNodeVersion() == null ||
                                                options.isNodeVersionFromEnginesRuntime()));
         ctx.setRegistries(registries);
+        ctx.setRegistryKeys(RegistryKeys.of(options));
         ctx.setNamedRegistryPrefixes(options.getNamedRegistryPrefixes());
         ctx.setNamedRegistries(NpmResolver.normalizeNamedRegistries(options.getNamedRegistries()));
         Object resolutionMode = options.get("resolutionMode");

@@ -89,7 +89,7 @@ class PnpmReleaseTest {
       10.5.0               | 10 | false | false
       10.31.0              | 10 | false | false
       11.0.2               | 11 | false | false
-      11.28.8              | 11 | false | false
+      11.28.9              | 11 | false | false
       12.0.0               | 12 | false | false
       """)
     void aReleaseIsWrittenForWhenEveryOneItCanBeIsRecorded(String version, int major, boolean recorded,
