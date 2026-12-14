@@ -2348,6 +2348,11 @@ final class ResolveDependencies {
                     proceedThis = true;
                     reference = preferred;
                 } else if (Js.truthy(lockedDependencies.get(alias)) &&
+                           lockedDependencies.get(alias).startsWith("runtime:") &&
+                           referenceSatisfiesWantedSpec(wantedLockfile, wantedDependency, lockedDependencies.get(alias),
+                                   registryKeys) && release.keepsALockedRuntimeInItsRange()) {
+                    reference = lockedDependencies.get(alias);
+                } else if (Js.truthy(lockedDependencies.get(alias)) &&
                            referenceSatisfiesWantedSpec(wantedLockfile, wantedDependency, lockedDependencies.get(alias),
                                    registryKeys)) {
                     String[] pinned = getPinnedNameVer(wantedLockfile, lockedDependencies.get(alias), alias, release);
@@ -2543,14 +2548,38 @@ final class ResolveDependencies {
         if (bareSpecifier == null) {
             return false;
         }
-        if (validRange(bareSpecifier, release) == null && release.keepsALockedReferenceOfANonRangeSpecifier()) {
-            for (ProjectSnapshot importer : lockfile.getImporters().values()) {
-                if (wantedDep.getBareSpecifier().equals(importer.getSpecifiers().get(wantedDep.getAlias()))) {
-                    return true;
-                }
+        boolean satisfies = validRange(bareSpecifier, release) == null &&
+                            release.keepsALockedReferenceOfANonRangeSpecifier() &&
+                            isSpecifierOfAnImporter(lockfile, wantedDep) ||
+                            satisfiesLoose(version, bareSpecifier, release);
+        // from 11.28.12 a locked runtime is checked against the range of its selector
+        // (PnpmRelease#keepsALockedRuntimeInItsRange), asked where that answers otherwise
+        String runtimeRange = preferredRef.startsWith("runtime:") ? rangeOfRuntimeSelector(bareSpecifier, release) :
+                null;
+        if (runtimeRange != null) {
+            boolean inRange = release.underSemver(semver -> NodeSemver.satisfies(version, runtimeRange,
+                    NodeSemver.Options.INCLUDE_PRERELEASE.release(semver)));
+            return inRange == satisfies || !release.keepsALockedRuntimeInItsRange() ? satisfies : inRange;
+        }
+        return satisfies;
+    }
+
+    private static boolean isSpecifierOfAnImporter(LockfileObject lockfile, WantedDependency wantedDep) {
+        for (ProjectSnapshot importer : lockfile.getImporters().values()) {
+            if (wantedDep.getBareSpecifier().equals(importer.getSpecifiers().get(wantedDep.getAlias()))) {
+                return true;
             }
         }
-        return satisfiesLoose(version, bareSpecifier, release);
+        return false;
+    }
+
+    private static @Nullable String rangeOfRuntimeSelector(String bareSpecifier, PnpmRelease release) {
+        if (!bareSpecifier.startsWith("runtime:")) {
+            return null;
+        }
+        String selector = bareSpecifier.substring("runtime:".length());
+        String range = selector.substring(selector.indexOf('/') + 1);
+        return validRange(range, release) == null ? null : range;
     }
 
     /**

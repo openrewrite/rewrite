@@ -1935,4 +1935,99 @@ class Pnpm11Test {
     void aProjectsDirectoryKeepsItsManifestFrom112812(String recording, String version) {
         PnpmRecording.assertRecorded("pnpm11/" + recording, version);
     }
+
+    /**
+     * A project of another operating system whose engines do not match either: from 11.28.12 that is
+     * {@code ERR_PNPM_UNSUPPORTED_ENGINE}, before only the platform is warned about (pnpm/pnpm#17789).
+     */
+    @ParameterizedTest
+    @CsvSource({"project-engines-behind-platform, 11.28.11", "project-engines-behind-platform, 11.28.12",
+      "workspace-engines-behind-platform, 11.28.11", "workspace-engines-behind-platform, 11.28.12"})
+    void aPlatformMismatchHidesNoEnginesFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Under {@code engineStrict}, a project whose {@code engines.node} only the runtime it downloads for itself
+     * satisfies: from 11.28.12 it is checked against that one, unless {@code nodeVersion} is set (pnpm/pnpm#17849).
+     */
+    @ParameterizedTest
+    @CsvSource({"workspace-project-own-runtime, 11.28.11", "workspace-project-own-runtime, 11.28.12",
+      "workspace-project-runtime-of-its-own-and-the-root, 11.28.11",
+      "workspace-project-runtime-of-its-own-and-the-root, 11.28.12",
+      "workspace-project-runtime-under-node-version, 11.28.11",
+      "workspace-project-runtime-under-node-version, 11.28.12"})
+    void aProjectsEnginesAreCheckedAgainstItsOwnRuntimeFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Under {@code engineStrict}, a project whose {@code engines.node} only the locked version of its runtime range, or
+     * of the root's, satisfies: from 11.28.13 it is checked against that one, before against the lower bound
+     * (pnpm/pnpm#18141).
+     */
+    @ParameterizedTest
+    @CsvSource({"workspace-project-locked-runtime, 11.28.12", "workspace-project-locked-runtime, 11.28.13",
+      "workspace-root-locked-runtime, 11.28.12", "workspace-root-locked-runtime, 11.28.13",
+      "workspace-project-locked-runtime-own-lock, 11.28.12", "workspace-project-locked-runtime-own-lock, 11.28.13"})
+    void aProjectsEnginesAreCheckedAgainstTheLockedRuntimeFrom112813(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * An exact {@code engines.runtime} beside {@code devEngines.runtime}, neither of them downloaded: from 11.28.13
+     * {@code nodeVersion} is the one of {@code engines}, before {@code devEngines} decides, even where its range names no
+     * version (pnpm/pnpm#18141).
+     */
+    @ParameterizedTest
+    @CsvSource({"engines-runtime-before-dev-engines, 11.28.12", "engines-runtime-before-dev-engines, 11.28.13",
+      "exact-runtime-beside-a-range, 11.28.12", "exact-runtime-beside-a-range, 11.28.13"})
+    void theRuntimeOfEnginesComesFirstFrom112813(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A package that asks for the Node.js runtime {@code ^24.0.0}, in a lock that has 24.5.0 for it: from 11.28.12 that
+     * one is kept, before the newest of the range is resolved, which takes the index of the day (pnpm/pnpm#17986).
+     */
+    @ParameterizedTest
+    @CsvSource({"locked-runtime-of-a-directory-package, 11.28.12", "locked-runtime-of-a-package, 11.28.12"})
+    void aPackagesLockedRuntimeIsKeptInItsRangeFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A registry URL of the project that holds an environment variable: from 11.28.12
+     * {@code ERR_PNPM_REGISTRY_ENV_NOT_EXPANDED}, before the registry is left out (pnpm/pnpm#17764).
+     */
+    @ParameterizedTest
+    @CsvSource({"registry-from-environment, 11.28.11", "registry-from-environment, 11.28.12",
+      "scoped-registry-from-environment, 11.28.11", "scoped-registry-from-environment, 11.28.12",
+      "named-registry-from-environment, 11.28.11", "named-registry-from-environment, 11.28.12",
+      "npmrc-registry-from-environment, 11.28.11", "npmrc-registry-from-environment, 11.28.12"})
+    void aRegistryUrlTakesNothingFromTheEnvironmentFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code devEngines.packageManager} with {@code onFail: error}, a range the running pnpm satisfies: from 11.28.10 the
+     * env document records the range, before the running release (pnpm/pnpm#17427).
+     */
+    @ParameterizedTest
+    @CsvSource({"package-manager-pin-recorded-without-switch, 11.28.9",
+      "package-manager-pin-recorded-without-switch, 11.28.10"})
+    void aPinPnpmDoesNotSwitchToIsRecordedAsWrittenFrom112810(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A setting of pnpm-workspace.yaml that names an unset environment variable: {@code httpProxy} is left out from
+     * 11.11.0 and {@code userAgent} from 11.28.0, before the install fails on it.
+     */
+    @ParameterizedTest
+    @CsvSource({"proxy-from-environment, 11.10.0", "proxy-from-environment, 11.11.0",
+      "user-agent-from-environment, 11.27.0", "user-agent-from-environment, 11.28.0"})
+    void aRequestSettingTakesNothingFromTheEnvironment(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
 }

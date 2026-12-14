@@ -1365,6 +1365,23 @@ public final class PnpmRelease {
     }
 
     /**
+     * A proxy setting of pnpm-workspace.yaml that names an environment variable is left out with a warning, from
+     * 11.11.0 and in pnpm 10 from 10.34.5; before, it is expanded as any other ({@code Failed to replace env in
+     * config} where the variable is unset).
+     */
+    boolean ignoresTheEnvironmentInAProxySetting() {
+        return !atLeast(11, 0, 0) ? atLeast(10, 34, 5) : atLeast(11, 11, 0);
+    }
+
+    /**
+     * A {@code userAgent} of pnpm-workspace.yaml that names an environment variable is left out with a warning, from
+     * 11.28.0; before, it is expanded as any other.
+     */
+    boolean ignoresTheEnvironmentInTheUserAgent() {
+        return atLeast(11, 28, 0);
+    }
+
+    /**
      * pnpm resolves and fetches itself (the package manager check and the switch) from {@code
      * packageManagerRegistries}, those of its built-in config, the user's .npmrc and the environment alone, from
      * 11.5.3 (getPackageManagerBootstrapConfig); before, from the install's registries, the project's among them.
@@ -2869,6 +2886,111 @@ public final class PnpmRelease {
      */
     boolean keepsTheProjectPinsOfAnInjectedPackage() {
         return atLeast(11, 28, 12);
+    }
+
+    /**
+     * The latest Node.js release of a mirror's index is its first that is no prerelease (pnpm/pnpm#17492), from
+     * 11.28.10; before, its first.
+     */
+    boolean takesTheFirstStableNodeReleaseAsTheLatest() {
+        return atLeast(11, 28, 10);
+    }
+
+    /**
+     * A range of Node.js releases takes its highest that is no prerelease, where the index has one
+     * (pnpm/pnpm#17518), from 11.28.11; before, its highest of any.
+     */
+    boolean prefersAStableNodeReleaseInARange() {
+        return atLeast(11, 28, 11);
+    }
+
+    /**
+     * A Node.js version is read without its leading {@code v} before its release channel is picked
+     * (pnpm/pnpm#18127), from 11.28.13; before, {@code v24.0.0-rc.1} is looked up among the stable releases.
+     */
+    boolean stripsTheLeadingVOfANodeVersion() {
+        return atLeast(11, 28, 13);
+    }
+
+    /**
+     * A package's locked Node.js runtime is kept where its version is in the range the package now asks for, and
+     * reused only for the release channel it was locked from (pnpm/pnpm#17986), from 11.28.12; before, a runtime
+     * whose range changed is resolved again, and a locked one is reused for any channel.
+     */
+    boolean keepsALockedRuntimeInItsRange() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * An optional package that declares no platform takes one from its name only where the name holds an operating
+     * system and a cpu or a libc (pnpm/pnpm#17776), from 11.28.12; before, an operating system is enough.
+     */
+    boolean infersAPlatformOnlyFromTheNameOfABinary() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A project's engines are checked apart from its platform (pnpm/pnpm#17789), from 11.28.12; before, a platform
+     * that does not match, which only warns, hides engines that do not either.
+     */
+    boolean checksAProjectsEnginesApartFromItsPlatform() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * The engines of a workspace project are checked against the Node.js version it downloads for itself, where no
+     * setting names one (pnpm/pnpm#17849), from 11.28.12; before, against the one of the whole install.
+     */
+    boolean checksAProjectAgainstItsOwnRuntime() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * The engines of a workspace project are checked against the Node.js version the lock records for it, else for
+     * the workspace's root (pnpm/pnpm#18141), from 11.28.13; before, against the lower bound of its own range.
+     */
+    boolean checksAProjectAgainstItsLockedRuntime() {
+        return atLeast(11, 28, 13);
+    }
+
+    /**
+     * {@code nodeVersion} is that of the Node.js pnpm downloads, {@code engines.runtime}'s ahead of
+     * {@code devEngines.runtime}'s, else an exact version of either (pnpm/pnpm#18141), from 11.28.13; before, the first
+     * usable of {@code devEngines.runtime} and {@code engines.runtime} decides, even where it names no version.
+     */
+    boolean prefersTheNodeRuntimeOfEnginesOverDevEngines() {
+        return atLeast(11, 28, 13);
+    }
+
+    /**
+     * A package manager pin pnpm does not switch to is recorded in the env document as it is written and resolved from
+     * there (pnpm/pnpm#17427), from 11.28.10; before, the running release is recorded as its own specifier.
+     */
+    boolean recordsThePinOfAPnpmItDoesNotSwitchTo() {
+        return atLeast(11, 28, 10);
+    }
+
+    /**
+     * An environment variable in a registry URL of the project's own files is an error (pnpm/pnpm#17764), from
+     * 11.28.12; before, such a registry is left out.
+     */
+    boolean rejectsTheEnvironmentInARepositoryRegistryUrl() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * An env document of lockfile format 13 is read (pnpm/pnpm#17886), from 11.28.12; before, it is as good as none.
+     */
+    boolean readsAnEnvDocumentOfTheNextFormat() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * An invalid dependency name is reported with the project that declares it (pnpm/pnpm#17488), from 11.28.10;
+     * before, with "The current package".
+     */
+    boolean namesTheProjectOfAnInvalidDependencyName() {
+        return atLeast(11, 28, 10);
     }
 
     /**
