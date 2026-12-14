@@ -328,7 +328,7 @@ public class ExtraProperty implements Trait<J> {
             if (name.startsWith("ext.")) {
                 name = name.substring("ext.".length());
             }
-            return !name.equals(reference) && "version".equals(name) ? reference : name;
+            return "version".equals(name) ? reference : name;
         }
 
         // A Kotlin companion object adds no name, as `Deps.foo` refers to its field
