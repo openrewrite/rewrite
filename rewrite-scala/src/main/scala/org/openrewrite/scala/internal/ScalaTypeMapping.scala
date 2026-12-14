@@ -170,6 +170,25 @@ class ScalaTypeMapping(typeFactory: JavaTypeFactory, typedTree: tpd.Tree,
   def typeOf(tree: untpd.Tree): Option[JavaType] =
     typedNodes.get(tree).flatMap(node => Option(expressionType(resolved(node))))
 
+  def companionTypeOf(tree: untpd.Tree): Option[JavaType] =
+    typedNodes.get(tree).flatMap { node =>
+      try {
+        val reference = resolved(node)
+        val cls = reference.tpe.widen.typeSymbol
+        if (cls.exists && cls.is(Flags.ModuleClass) && cls.companionClass.exists) {
+          val sym = reference.symbol
+          val companion = cls.companionClass
+          val namesCompanion = sym.isTerm && (sym.is(Flags.Module) || {
+            val alias = sym.owner.info.member(sym.name.toTypeName).symbol
+            alias.exists && TypeUtils.isOfClassType(mapType(alias.typeRef), signatureBuilder.classFqn(companion))
+          })
+          if (namesCompanion) Option(mapType(companion.typeRef)) else None
+        } else None
+      } catch {
+        case NonFatal(_) => None
+      }
+    }
+
   /**
    * The node typed on its own, with the alternative of an overloaded method it refers to
    * resolved. The typer picks the alternative while adapting the reference to its context.
