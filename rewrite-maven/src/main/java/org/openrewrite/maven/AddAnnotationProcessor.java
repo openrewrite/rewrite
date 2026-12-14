@@ -257,7 +257,9 @@ public class AddAnnotationProcessor extends ScanningRecipe<AddAnnotationProcesso
                     return null;
                 }
 
-                MavenResolutionResult mrr = tree.getMarkers().findFirst(MavenResolutionResult.class).orElse(null);
+                MavenResolutionResult mrr = tree.getMarkers().findFirst(MavenResolutionResult.class)
+                        .map(r -> MavenExecutionContextView.view(ctx).getResolutionResult(r))
+                        .orElse(null);
                 if (mrr == null) {
                     return tree;
                 }

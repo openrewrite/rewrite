@@ -61,6 +61,21 @@ class PnpmReleaseTest {
       11.3.0               | 11 | true  | true
       11.0.5               | 11 | true  | true
       11.16.0              | 11 | true  | true
+      11.17.0              | 11 | true  | true
+      11.18.0              | 11 | true  | true
+      11.19.0              | 11 | true  | true
+      11.20.0              | 11 | true  | true
+      11.21.0              | 11 | true  | true
+      11.22.0              | 11 | true  | true
+      11.23.0              | 11 | true  | true
+      11.24.0              | 11 | true  | true
+      11.25.0              | 11 | true  | true
+      11.26.0              | 11 | true  | true
+      11.27.0              | 11 | true  | true
+      11.27.1              | 11 | true  | true
+      11.28.0              | 11 | true  | true
+      11.28.1              | 11 | true  | true
+      11.28.6              | 11 | true  | true
       >=10.32.1 <=10.34.6  | 10 | true  | true
       10.13.0 - 10.14.0    | 10 | true  | true
       11.0.6 - 11.2.2      | 11 | true  | true
@@ -73,7 +88,7 @@ class PnpmReleaseTest {
       10.5.0               | 10 | false | false
       10.31.0              | 10 | false | false
       11.0.2               | 11 | false | false
-      11.28.5              | 11 | false | false
+      11.28.7              | 11 | false | false
       12.0.0               | 12 | false | false
       """)
     void aReleaseIsWrittenForWhenEveryOneItCanBeIsRecorded(String version, int major, boolean recorded,

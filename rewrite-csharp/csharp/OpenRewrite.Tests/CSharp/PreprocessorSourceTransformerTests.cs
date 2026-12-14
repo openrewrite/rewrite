@@ -74,6 +74,27 @@ public class PreprocessorSourceTransformerTests
     }
 
     [Fact]
+    public void GenerateUniquePermutations_TakesABranchNoSymbolsSelect()
+    {
+        var source = """
+            #if NET
+            #if NET
+            int modern;
+            #else
+            int unreachable;
+            #endif
+            #endif
+            """;
+        var symbols = PreprocessorSourceTransformer.ExtractSymbols(source);
+        var permutations = PreprocessorSourceTransformer.GenerateUniquePermutations(source, symbols);
+
+        // NET is defined to enter the outer branch, and the inner condition is inverted to leave it
+        var unreachable = Assert.Single(permutations, p => p.CleanSource.Contains("int unreachable;"));
+        Assert.Equal(new[] { "NET" }, unreachable.DefinedSymbols);
+        Assert.Contains(permutations, p => p.CleanSource.Contains("int modern;"));
+    }
+
+    [Fact]
     public void Transform_IgnoreFileDefines_DoesNotProcessLocalDefine()
     {
         var source = """

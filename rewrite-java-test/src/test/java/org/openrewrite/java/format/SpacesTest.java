@@ -26,6 +26,7 @@ import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.style.SpacesStyle;
 import org.openrewrite.style.LineWrapSetting;
 import org.openrewrite.style.NamedStyles;
+import org.openrewrite.style.StyleHelper;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
@@ -1971,6 +1972,43 @@ class SpacesTest implements RewriteTest {
               class Test {
                   public void foo() {
                       int[] arr = new int[] {1, 2, 3};
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void beforeLeftBraceArrayInitializerLeftBraceTrueOnlyForNewArrays() {
+        rewriteRun(
+          spaces(style -> style.withBeforeLeftBrace(style.getBeforeLeftBrace().withArrayInitializerLeftBrace(true))),
+          java(
+            """
+              class Test {
+                  static final int[] A = {1, 2, 3};
+
+                  void unchanged() {
+                      int[] b = {1, 2, 3};
+                      int[][] c = {{1}, {2}};
+                  }
+
+                  void changed() {
+                      int[] d = new int[]{1, 2, 3};
+                  }
+              }
+              """,
+            """
+              class Test {
+                  static final int[] A = {1, 2, 3};
+
+                  void unchanged() {
+                      int[] b = {1, 2, 3};
+                      int[][] c = {{1}, {2}};
+                  }
+
+                  void changed() {
+                      int[] d = new int[] {1, 2, 3};
                   }
               }
               """
@@ -5212,7 +5250,7 @@ class SpacesTest implements RewriteTest {
     void handleIfWithoutBlock() {
         rewriteRun(
           spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new SpacesVisitor<>(IntelliJ.spaces(), null, null, IntelliJ.wrappingAndBraces().withKeepWhenFormatting(IntelliJ.wrappingAndBraces().getKeepWhenFormatting().withLineBreaks(false)), null))),
+            new SpacesVisitor<>(singletonList(StyleHelper.fromStyles(IntelliJ.wrappingAndBraces().withKeepWhenFormatting(IntelliJ.wrappingAndBraces().getKeepWhenFormatting().withLineBreaks(false)))), null))),
           java(
             """
             class Test {

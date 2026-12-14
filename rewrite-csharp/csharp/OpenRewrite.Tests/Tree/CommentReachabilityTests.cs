@@ -140,6 +140,21 @@ public class CommentReachabilityTests
             """);
 
     [Fact]
+    public void BeforeAccessorSemicolon() =>
+        AssertReachable(
+            """
+            class Test
+            {
+                int _x;
+                int P
+                {
+                    get => _x // PROBE
+                        ;
+                }
+            }
+            """);
+
+    [Fact]
     public void TrailingCommaInEnum() =>
         AssertReachable(
             """

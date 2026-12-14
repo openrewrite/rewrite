@@ -17,6 +17,7 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
+import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.internal.lock.Host;
 import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.semver.NodeSemver;
@@ -82,12 +83,15 @@ final class PackageIsInstallable {
                                                   @Nullable Object nodeVersion, boolean optional,
                                                   @Nullable Object supportedArchitectures, Host host,
                                                   PnpmRelease release) {
-        PnpmError warn = checkPackage(pkgId, pkg, nodeVersion, null, supportedArchitectures, host, release);
+        // before 9.0.4 the running pnpm's own version (PnpmRelease#ignoresTheEnginesPnpmOfDependencies)
+        String pnpmVersion = Js.truthy(property(pkg.get("engines"), "pnpm")) &&
+                             !release.ignoresTheEnginesPnpmOfDependencies() ? release.version() : null;
+        PnpmError warn = checkPackage(pkgId, pkg, nodeVersion, pnpmVersion, supportedArchitectures, host, release);
         // from 11.6.0 an optional package that does not declare its whole platform takes the rest from its name
         // (PnpmRelease#infersAnOptionalPackagesPlatformFromItsName), asked where that makes it installable otherwise
         Map<String, @Nullable Object> effective = optional ? effectivePlatform(pkg) : null;
         if (effective != null) {
-            PnpmError inferred = checkPackage(pkgId, effective, nodeVersion, null, supportedArchitectures, host,
+            PnpmError inferred = checkPackage(pkgId, effective, nodeVersion, pnpmVersion, supportedArchitectures, host,
                     release);
             if ((inferred == null) != (warn == null) && release.infersAnOptionalPackagesPlatformFromItsName()) {
                 warn = inferred;
@@ -231,7 +235,7 @@ final class PackageIsInstallable {
         wantedPlatform.put("cpu", orAny(manifest.get("cpu")));
         wantedPlatform.put("os", orAny(manifest.get("os")));
         wantedPlatform.put("libc", orAny(manifest.get("libc")));
-        PnpmError platformError = checkPlatform(pkgId, wantedPlatform, supportedArchitectures, host);
+        PnpmError platformError = checkPlatform(pkgId, wantedPlatform, supportedArchitectures, host, release);
         if (platformError != null) {
             return platformError;
         }
@@ -311,6 +315,12 @@ final class PackageIsInstallable {
      */
     static @Nullable UnsupportedPlatformError checkPlatform(String packageId, Map<String, @Nullable Object> wanted,
                                                             @Nullable Object supportedArchitectures, Host host) {
+        return checkPlatform(packageId, wanted, supportedArchitectures, host, PnpmRelease.PORTED);
+    }
+
+    static @Nullable UnsupportedPlatformError checkPlatform(String packageId, Map<String, @Nullable Object> wanted,
+                                                            @Nullable Object supportedArchitectures, Host host,
+                                                            PnpmRelease release) {
         String currentLibc = host.getLibc() == null ? "unknown" : host.getLibc();
         List<@Nullable Object> os = dedupeCurrent(host.getOs(), property(supportedArchitectures, "os"));
         List<@Nullable Object> cpu = dedupeCurrent(host.getCpu(), property(supportedArchitectures, "cpu"));
@@ -319,13 +329,13 @@ final class PackageIsInstallable {
         boolean cpuOk = true;
         boolean libcOk = true;
         if (Js.truthy(wanted.get("os"))) {
-            osOk = os == null || checkList(os, wanted.get("os"));
+            osOk = checkList(os, wanted.get("os"), release);
         }
         if (Js.truthy(wanted.get("cpu"))) {
-            cpuOk = cpu == null || checkList(cpu, wanted.get("cpu"));
+            cpuOk = checkList(cpu, wanted.get("cpu"), release);
         }
         if (Js.truthy(wanted.get("libc")) && !"unknown".equals(currentLibc)) {
-            libcOk = libc == null || checkList(libc, wanted.get("libc"));
+            libcOk = checkList(libc, wanted.get("libc"), release);
         }
         if (!osOk || !cpuOk || !libcOk) {
             Map<String, @Nullable Object> current = new LinkedHashMap<>();
@@ -337,7 +347,10 @@ final class PackageIsInstallable {
         return null;
     }
 
-    private static boolean checkList(List<@Nullable Object> values, @Nullable Object wanted) {
+    // checkList over the host's values, null where the host does not report them: what does not depend on them is
+    // answered all the same, and the rest as a match
+    private static boolean checkList(@Nullable List<@Nullable Object> values, @Nullable Object wanted,
+                                     PnpmRelease release) {
         List<@Nullable Object> list;
         if (wanted instanceof String) {
             list = Collections.singletonList(wanted);
@@ -345,23 +358,52 @@ final class PackageIsInstallable {
             @SuppressWarnings("unchecked")
             List<@Nullable Object> items = (List<@Nullable Object>) wanted;
             list = items;
-        } else {
+        } else if (release.skipsPlatformEntriesThatAreNoString()) {
             throw new JsError(JsError.ERROR, "list.filter is not a function");
+        } else {
+            // before 9.8.0 what is no array has no entry to match
+            return false;
         }
-        List<String> strings = new ArrayList<>();
-        for (Object entry : list) {
-            if (entry instanceof String) {
-                strings.add((String) entry);
+        // before 9.8.0 every entry is read (PnpmRelease#skipsPlatformEntriesThatAreNoString)
+        if (release.skipsPlatformEntriesThatAreNoString()) {
+            List<@Nullable Object> strings = new ArrayList<>();
+            for (Object entry : list) {
+                if (entry instanceof String) {
+                    strings.add(entry);
+                }
             }
+            list = strings;
         }
-        if (strings.size() == 1 && "any".equals(strings.get(0))) {
+        if (list.size() == 1 && "any".equals(list.get(0))) {
+            return true;
+        }
+        if (values == null) {
+            for (Object entry : list) {
+                if (entry == null || entry == Js.UNDEFINED) {
+                    throw new JsError(JsError.ERROR, "Cannot read properties of " + Js.string(entry) +
+                                                     " (reading '0')");
+                }
+                if (negation(entry)) {
+                    break;
+                }
+            }
+            for (Object entry : list) {
+                if (entry == null || entry == Js.UNDEFINED) {
+                    throw new CannotKnow("whether pnpm " + release + " reads the platform entry " +
+                                         Js.string(entry) + " after a negation the host may match");
+                }
+            }
             return true;
         }
         boolean match = false;
         for (Object value : values) {
-            for (String entry : strings) {
-                if (entry.startsWith("!")) {
-                    if (entry.substring(1).equals(value)) {
+            for (Object entry : list) {
+                if (entry == null || entry == Js.UNDEFINED) {
+                    throw new JsError(JsError.ERROR, "Cannot read properties of " + Js.string(entry) +
+                                                     " (reading '0')");
+                }
+                if (negation(entry)) {
+                    if (((String) entry).substring(1).equals(value)) {
                         return false;
                     }
                 } else {
@@ -372,12 +414,16 @@ final class PackageIsInstallable {
         if (match) {
             return true;
         }
-        for (String entry : strings) {
-            if (!entry.startsWith("!")) {
+        for (Object entry : list) {
+            if (!negation(entry)) {
                 return false;
             }
         }
         return true;
+    }
+
+    private static boolean negation(@Nullable Object entry) {
+        return entry instanceof String && ((String) entry).startsWith("!");
     }
 
     // null when a `current` names what the host does not report

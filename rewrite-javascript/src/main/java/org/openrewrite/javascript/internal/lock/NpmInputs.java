@@ -79,7 +79,11 @@ final class NpmInputs implements Port {
             return Result.failure(LockOnlyInstall.cannotKnow(e));
         }
         NpmLockRegenerator regeneration = new NpmLockRegenerator(inputs,
-                new NpmRegistryPackuments(host.transport(), client, RegistryTransport.environment(host.getSystem())));
+                new NpmRegistryPackuments(host.transport(), client, RegistryTransport.environment(host.getSystem(),
+                        "https_proxy", "http_proxy", "proxy", "no_proxy", "npm_config_https_proxy", "npm_config_proxy",
+                        "npm_config_noproxy", "npm_config_ca", "npm_config_cafile", "npm_config_cert", "npm_config_key",
+                        "npm_config_local_address", "npm_config_strict_ssl", "npm_config_offline",
+                        "npm_config_fetch_timeout")));
         return reconcileNpmPeerDependencies ? regeneration.regenerateForUpdate() : regeneration.regenerate();
     }
 

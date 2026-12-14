@@ -50,24 +50,31 @@ final class PackageVersionPolicy {
         List<VersionPolicyRule> rules = new ArrayList<>();
         for (String pattern : patterns) {
             ParsedVersionPolicyRule parsed = parseVersionPolicyRule(pattern);
-            rules.add(new VersionPolicyRule(Matcher.createMatcher(parsed.packageName), parsed.exactVersions));
+            rules.add(new VersionPolicyRule(Matcher.createMatcher(parsed.packageName, release), parsed.exactVersions));
         }
         return pkgName -> {
             Object first = evaluateVersionPolicy(rules, pkgName);
-            Object merged = evaluateMergedVersionPolicy(rules, pkgName);
+            Object merged = evaluateMergedVersionPolicy(rules, pkgName, false);
+            // from 11.23.0 a bare rule after exact ones matches every version
+            // (PnpmRelease#matchesEveryVersionByABareRuleAfterExactOnes)
+            Object bareWins = evaluateMergedVersionPolicy(rules, pkgName, true);
+            if (!bareWins.equals(merged) && release.matchesEveryVersionByABareRuleAfterExactOnes()) {
+                return bareWins;
+            }
             return first.equals(merged) || !release.mergesExactVersionsAcrossPolicyRules() ? first : merged;
         };
     }
 
     // evaluateVersionPolicy of 11.9.0
-    private static Object evaluateMergedVersionPolicy(List<VersionPolicyRule> rules, String pkgName) {
+    private static Object evaluateMergedVersionPolicy(List<VersionPolicyRule> rules, String pkgName,
+                                                      boolean bareRuleMatchesEveryVersion) {
         List<String> matchedVersions = null;
         for (VersionPolicyRule rule : rules) {
             if (!rule.nameMatcher.test(pkgName)) {
                 continue;
             }
             if (rule.exactVersions.isEmpty()) {
-                return matchedVersions == null ? Boolean.TRUE : matchedVersions;
+                return matchedVersions == null || bareRuleMatchesEveryVersion ? Boolean.TRUE : matchedVersions;
             }
             if (matchedVersions == null) {
                 matchedVersions = new ArrayList<>();

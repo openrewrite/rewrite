@@ -16,8 +16,10 @@
 package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.javascript.internal.lock.CannotKnow;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.openrewrite.javascript.internal.lock.pnpm.PnpmTestSupport.json;
 import static org.openrewrite.javascript.internal.lock.pnpm.PnpmTestSupport.obj;
 
@@ -102,5 +104,28 @@ class LockfileUtilsTest {
         assertThat(LockfileUtils.getNpmTarballUrl("foo", "1.0.0+build.1", null)).isEqualTo(FOO);
         assertThat(LockfileUtils.getNpmTarballUrl("@scope/foo", "1.0.0", "https://npm.example.com"))
           .isEqualTo("https://npm.example.com/@scope/foo/-/foo-1.0.0.tgz");
+    }
+
+    @Test
+    void keepsAnIntegrityAddressedTarballBefore11250() {
+        String tarball = "https://registry.example.com/-/tarballs/sha512/AAAA";
+        assertThat(json(LockfileUtils.toLockfileResolution("foo", "1.0.0",
+          obj("{'integrity':'sha512-AAAA','tarball':'" + tarball + "'}"), REGISTRY, false, PnpmRelease.of("11.24.0"))))
+          .isEqualTo(kept(tarball));
+    }
+
+    @Test
+    void cannotKnowAnIntegrityAddressedTarballFrom11250() {
+        String tarball = "https://registry.example.com/-/tarballs/sha512/AAAA";
+        assertThatThrownBy(() -> LockfileUtils.toLockfileResolution("foo", "1.0.0",
+          obj("{'integrity':'sha512-AAAA','tarball':'" + tarball + "'}"), REGISTRY, false, PnpmRelease.of("11.25.0")))
+          .isInstanceOf(CannotKnow.class).hasMessageContaining("integrity-addressed tarball of foo@1.0.0");
+    }
+
+    @Test
+    void cannotKnowARevisionResolutionFrom11250() {
+        assertThatThrownBy(() -> LockfileUtils.toLockfileResolution("foo", "1.0.0",
+          obj("{'integrity':'sha512-AAAA','revision':2}"), REGISTRY, false, PnpmRelease.of("11.25.0")))
+          .isInstanceOf(CannotKnow.class).hasMessageContaining("revision resolution of foo@1.0.0");
     }
 }

@@ -16,6 +16,8 @@
 package org.openrewrite.ruby.tree;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.Tree;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JRightPadded;
@@ -23,13 +25,91 @@ import org.openrewrite.java.tree.Space;
 import org.openrewrite.java.tree.Statement;
 import org.openrewrite.marker.Markers;
 import org.openrewrite.ruby.RubyParser;
+import org.openrewrite.ruby.marker.IfModifier;
+import org.openrewrite.ruby.marker.Unless;
 import org.openrewrite.test.RewriteTest;
 
 import static java.util.Collections.singletonList;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.openrewrite.ruby.Assertions.ruby;
 
 public class IfTest implements RewriteTest {
+
+    @ParameterizedTest
+    @CsvSource({"if,if", "if,unless", "unless,if", "unless,unless"})
+    void modifierAroundConditional(String outer, String inner) {
+        rewriteRun(
+          ruby(
+            """
+              %s inner_condition
+                puts :yes
+              else
+                puts :no
+              end %s outer_condition
+              puts :after
+              """.formatted(inner, outer),
+            spec -> spec.afterRecipe(cu -> {
+                J.If modifier = (J.If) cu.getStatements().getFirst();
+                assertThat(modifier.getMarkers().findFirst(IfModifier.class)).isPresent();
+                assertThat(modifier.getMarkers().findFirst(Unless.class).isPresent()).isEqualTo(outer.equals("unless"));
+                assertThat(modifier.getIfCondition().getTree()).isInstanceOfSatisfying(J.Identifier.class,
+                  condition -> assertThat(condition.getSimpleName()).isEqualTo("outer_condition"));
+                J.If body = (J.If) modifier.getThenPart();
+                assertThat(body.getMarkers().findFirst(IfModifier.class)).isEmpty();
+                assertThat(body.getMarkers().findFirst(Unless.class).isPresent()).isEqualTo(inner.equals("unless"));
+                assertThat(body.getIfCondition().getTree()).isInstanceOfSatisfying(J.Identifier.class,
+                  condition -> assertThat(condition.getSimpleName()).isEqualTo("inner_condition"));
+                assertThat(body.getElsePart()).isNotNull();
+            })
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @CsvSource({"if", "unless"})
+    void modifierAroundIfWithElsif(String outer) {
+        rewriteRun(
+          ruby(
+            """
+              if /\\.rb\\z/ !~ basename
+                :ruby
+              elsif /\\Atest_/ !~ basename
+                :test
+              end %s enabled && available
+              :after
+              """.formatted(outer)
+          )
+        );
+    }
+
+    @Test
+    void nestedModifiersWithCommentsAndMultibytePrefix() {
+        rewriteRun(
+          ruby(
+            """
+              # café
+              if first
+                unless second
+                  :value
+                end unless third
+              end if fourth # outer
+              """
+          )
+        );
+    }
+
+    @Test
+    void modifierAroundTernaryAndParenthesizedConditional() {
+        rewriteRun(
+          ruby(
+            """
+              first ? second : third if fourth
+              (if first; second; else; third; end) unless fourth
+              """
+          )
+        );
+    }
 
     @Test
     void nextUnless() {

@@ -16,6 +16,8 @@
 package org.openrewrite.gradle;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
@@ -67,6 +69,66 @@ class ChangeManagedDependencyTest implements RewriteTest {
               dependencyManagement {
                   dependencies {
                       dependency 'jakarta.validation:jakarta.validation-api:3.0.2'
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "dependency \"javax.validation:validation-api:${validationVersion}\"",
+      "dependency group: 'javax.validation', name: 'validation-api', version: validationVersion",
+      "dependencySet(\"javax.validation:${validationVersion}\") { entry 'validation-api' }",
+      "dependencySet(group: 'javax.validation', version: validationVersion) { entry 'validation-api' }"
+    })
+    void leavesEntryWithVersionVariableAlone(String entry) {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def validationVersion = '2.0.1.Final'
+
+              dependencyManagement {
+                  dependencies {
+                      %s
+                  }
+              }
+              """.formatted(entry)
+          )
+        );
+    }
+
+    @Test
+    void leavesDependencySetWithPartlyInterpolatedVersionAlone() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              def patch = '1.Final'
+
+              dependencyManagement {
+                  dependencies {
+                      dependencySet("javax.validation:2.0.${patch}") {
+                          entry 'validation-api'
+                      }
                   }
               }
               """

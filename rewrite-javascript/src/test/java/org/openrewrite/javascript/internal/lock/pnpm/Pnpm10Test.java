@@ -211,7 +211,7 @@ class Pnpm10Test {
         Map<String, Map<String, PreferredVersions.Selector>> preferred =
           PreferredVersions.getPreferredVersionsFromLockfileAndManifests(
             lockfile("{'packages':{'ms@2.1.3':{'resolution':{'integrity':'sha512-a'}}}}").getPackages(),
-            Collections.emptyList(), PnpmRelease.of(version));
+            Collections.emptyList(), Collections.emptyMap(), PnpmRelease.of(version));
         assertThat(preferred.get("ms").get("2.1.3").getWeight()).isNull();
         assertThat(ReadPackageHook.compatPackageExtensions(PnpmRelease.of(version)))
           .doesNotContainKey("notistack@^3.0.0");
@@ -928,6 +928,17 @@ class Pnpm10Test {
       "10.29.3", "10.30.3", "10.31.0", "10.32.0", "10.32.1", "10.33.0", "10.34.9"})
     void aWorkspaceManifestWithoutPackages(String version) {
         assertRecorded("workspace-without-packages", version);
+    }
+
+    /**
+     * An empty pnpm-workspace.yaml beside a package.json in another directory: getConfig leaves the patterns unset
+     * before 10.5.0, so that findPackages takes that package.json as a project; from 10.5.0 (pnpm/pnpm#9121) the root
+     * alone.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"9.0.0", "9.15.9", "10.0.0", "10.4.1", "10.5.0"})
+    void anEmptyWorkspaceManifest(String version) {
+        assertRecorded("workspace-manifest-empty", version);
     }
 
     /**

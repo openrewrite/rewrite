@@ -25,7 +25,6 @@ import org.openrewrite.java.ChangeMethodName;
 import org.openrewrite.python.rpc.PythonRewriteRpc;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
-import org.openrewrite.test.TypeValidation;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -46,8 +45,7 @@ class JavaEditBetweenPythonVisitsIntegTest implements RewriteTest {
     @Override
     public void defaults(RecipeSpec spec) {
         // An RpcRecipe is not serializable to/from YAML.
-        spec.validateRecipeSerialization(false)
-          .typeValidationOptions(TypeValidation.none());
+        spec.validateRecipeSerialization(false);
     }
 
     @AfterEach

@@ -93,13 +93,16 @@ final class CreateNewStoreController {
     /**
      * The store controller installDeps creates for the install command: before 11.13.0 install.ts passes
      * getFetchFullMetadata's {@code supportedArchitectures.libc && true} over the config's fetchFullMetadata, from
-     * 11.13.0 nothing ({@link PnpmRelease#fetchesFullMetadataForLibcAndNoDowngrade}).
+     * 11.13.0 nothing ({@link PnpmRelease#fetchesFullMetadataForLibcAndNoDowngrade}), and before 9.12.0 nothing
+     * either ({@link PnpmRelease#fetchesFullMetadataForTheRootManifestsLibc}).
      */
     NpmResolver createInstallStoreController(PnpmOptions options) {
         Object rootLibc = options.getRootManifestLibc();
+        PnpmRelease release = options.getRelease();
         return createNewStoreController(options,
-                options.getRelease().fetchesFullMetadataForConfiguredLibc() ? options.getFetchFullMetadata() :
-                        Js.truthy(rootLibc) ? Boolean.TRUE : rootLibc,
+                release.fetchesFullMetadataForConfiguredLibc() ? options.getFetchFullMetadata() :
+                        !release.fetchesFullMetadataForTheRootManifestsLibc() ? null :
+                                Js.truthy(rootLibc) ? Boolean.TRUE : rootLibc,
                 options.get("fetchFullMetadata"));
     }
 
@@ -162,7 +165,8 @@ final class CreateNewStoreController {
     // the named registries the npm resolver reads, each checked, from 11.1.0
     static Map<String, String> namedRegistries(PnpmOptions options) {
         return options.getRelease().readsNamedRegistries() ?
-                NpmResolver.mergeNamedRegistries(options.getNamedRegistries()) : Collections.emptyMap();
+                NpmResolver.mergeNamedRegistries(options.getNamedRegistries(), options.getRelease()) :
+                Collections.emptyMap();
     }
 
     /**
@@ -172,12 +176,12 @@ final class CreateNewStoreController {
         NpmResolutionVerifier npmVerifier = NpmResolutionVerifier.createNpmResolutionVerifier(
                 NpmResolutionVerifier.Options.builder()
                         .minimumReleaseAge(options.getNumber("minimumReleaseAge"))
-                        .minimumReleaseAgeExclude(options.getStrings("minimumReleaseAgeExclude"))
+                        .minimumReleaseAgeExclude(options.getVersionPolicyPatterns("minimumReleaseAgeExclude"))
                         .ignoreMissingTimeField(
                                 Boolean.TRUE.equals(options.get("minimumReleaseAgeIgnoreMissingTime")))
                         .trustPolicy(options.get("trustPolicy") == null ? null :
                                 Js.string(options.get("trustPolicy")))
-                        .trustPolicyExclude(options.getStrings("trustPolicyExclude"))
+                        .trustPolicyExclude(options.getVersionPolicyPatterns("trustPolicyExclude"))
                         .trustPolicyIgnoreAfter(options.getNumber("trustPolicyIgnoreAfter"))
                         .registries(options.getRegistries())
                         .namedRegistries(options.getNamedRegistries())

@@ -2,6 +2,40 @@
 
 OpenRewrite support for Scala source code. Parses Scala 3 source files into a Lossless Semantic Tree (LST) that reuses the Java `J` model wherever possible, adding Scala-specific `S` types and markers only when necessary.
 
+## Source version and dialect
+
+Build integrations can record a source project's compiler version and source dialect:
+
+```java
+ScalaParser parser = ScalaParser.builder()
+        .scalaVersion("2.13.14")
+        .sourceDialect("3")
+        .build();
+```
+
+When `scalaVersion` is configured, every successfully parsed `S.CompilationUnit` receives an
+`org.openrewrite.scala.marker.ScalaVersion` marker. `getVersion()` preserves the full version,
+including release qualifiers; `getMajorVersion()` and `getMinorVersion()` return numeric components,
+or `-1` when a component cannot be determined. `getSourceDialect()` records the caller's `-source`
+or `-Xsource` value, such as `3`, `3-cross` or `3.6-migration`, and is `null` when it is unknown.
+A source dialect requires a compiler version. Builder copies and clones preserve both options.
+
+These options record project metadata and do not change the embedded compiler's parsing settings.
+When no version is supplied, no version marker is attached. The parser does not infer a project's
+version from syntax, its embedded compiler or classpath libraries.
+
+Use `org.openrewrite.scala.search.UsesScalaVersion` with `Preconditions.check` to gate a recipe:
+
+```java
+return Preconditions.check(new UsesScalaVersion<>("2.12", "2.13"), scala2MigrationVisitor);
+```
+
+Bounds are inclusive and take the form `major[.minor]`. A bound without a minor version covers
+all of that major version's minor versions, so `("2", "2")` matches any Scala 2 source and `("3")`
+matches Scala 3 and later, while `("2.13")` matches 2.13 and later. Unknown versions do not match.
+For dialect checks, inspect the marker's source dialect; for example, Scala 2.13 with `-Xsource:3`
+has version `2.13.x` and source dialect `3`.
+
 ## Syntax Element Mapping
 
 The table below catalogs every Scala syntax element, the LST element it maps to, and example syntax. The **Why S/marker?** column explains why a Scala-specific type or marker was needed instead of a plain `J` mapping.
@@ -13,7 +47,11 @@ The table below catalogs every Scala syntax element, the LST element it maps to,
 | Compilation unit | `S.CompilationUnit` | `package foo; class Bar { }` | Scala files have top-level statements (vals, defs, expressions) outside classes. `J.CompilationUnit` only holds `List<ClassDeclaration>`, not arbitrary statements. |
 | Tuple pattern / destructuring | `S.TuplePattern` | `val (a, b) = (1, 2)` | Java has no destructuring bind. A tuple pattern contains an ordered list of names that bind simultaneously, which has no `J` equivalent. |
 | Underscore placeholder | `S.Wildcard` | `list.map(_ * 2)`, `add(5, _)` | Represents `_` as an *expression* (partially applied argument or placeholder lambda body). `J.Wildcard` is a *type* wildcard (`? extends T`), not an expression. |
+| Wildcard with both bounds | `S.DoubleBoundedWildcard` | `List[_ >: Int <: AnyVal]`, `List[? >: L <: H]` | `J.Wildcard` holds a single bound, which covers `_`, `_ <: H` and `_ >: L`. Only the two-bound form needs its own type. Carries `UnderscoreWildcard` like `J.Wildcard`. |
 | Block expression | `S.BlockExpression` | `val x = { val t = 1; t + 1 }` | In Scala, `{ ... }` is an expression that returns its last value. `J.Block` is a statement, not an expression, so it cannot appear on the right side of an assignment. |
+| Type alias / abstract type member | `S.TypeAlias` (`type` and `opaque` as `LanguageExtension` modifiers) | `type Pair[A] = (A, A)`, `type T >: Null <: AnyRef`, `opaque type Id = Long` | Java has no type aliases. The bounds are `JLeftPadded<TypeTree>` rather than `J.TypeBound` so that visitors reach the bounded types. |
+| Type lambda | `S.TypeLambda` | `[X] =>> List[X]` | Java has no type-level functions. |
+| Match type | `S.MatchType` (cases are `J.Case`) | `X match { case List[t] => t; case _ => X }` | A type computed by matching on a type. `J.Switch` holds an expression selector in `J.ControlParentheses` and is a statement, not a type. |
 
 ### Scala-specific markers
 
@@ -25,6 +63,7 @@ The table below catalogs every Scala syntax element, the LST element it maps to,
 | `lazy val` | `J.VariableDeclarations` + `LanguageExtension` modifier (`"lazy"`) | `lazy val x = expensive()` | Java has no `lazy` keyword. Uses the standard extended modifier pattern (`Type.LanguageExtension` + `keyword = "lazy"`) rather than a custom marker. |
 | Lambda parameter | `J.VariableDeclarations` + `LambdaParameter` | `(x: Int) => x + 1` | Lambda params look like variable declarations but must not print `val`/`var`. The marker suppresses the keyword. |
 | Underscore placeholder lambda | `J.Lambda` + `UnderscorePlaceholderLambda` | `_ + 1`, `_.toString` | The lambda has no explicit parameter list. The marker tells the printer to skip parameters and print `_` placeholders in the body via `S.Wildcard`. |
+| Type wildcard | `J.Wildcard` (+ `UnderscoreWildcard` for `_`) | `List[?]`, `List[_ <: Number]`, `List[_ >: Int]` | `Extends`/`Super` bounds print as `<:`/`>:`. The marker records the Scala 2 `_` spelling; without it the printer emits Scala 3's `?`. |
 | Function application | `J.MethodInvocation` + `FunctionApplication` | `println("hi")`, `arr(0)` | Syntactic sugar for `.apply()`. Structurally a method invocation, but printed without a dot or method name — just `target(args)`. |
 | Infix notation | `J.MethodInvocation` + `InfixNotation` | `list map f`, `a + b` (custom ops) | A method call written as `a op b` instead of `a.op(b)`. The marker tells the printer to omit the dot and parentheses. |
 | Implicit return | `J.Return` + `ImplicitReturn` | `def add(a: Int, b: Int) = a + b` | Scala returns the last expression without `return`. The marker tells the printer to emit only the expression, not the `return` keyword. |

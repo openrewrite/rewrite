@@ -144,6 +144,22 @@ class NodeCatalogsTest {
         assertThat(edited(catalogs.withoutUnused(projects(emptyList())))).isEqualTo(expected.replace("\\n", "\n"));
     }
 
+    // catalogPrune turns the cleanup on from 11.22.0, cleanupUnusedCatalogs where it is unset (pnpm/pnpm#13653)
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+      11.21.0 | catalogPrune: true                                | false
+      11.22.0 | catalogPrune: true                                | true
+      11.21.0 | catalogPrune: false\\ncleanupUnusedCatalogs: true | true
+      11.22.0 | catalogPrune: false\\ncleanupUnusedCatalogs: true | false
+      11.22.0 | cleanupUnusedCatalogs: true                       | true
+      """)
+    void catalogPruneTurnsTheCleanupOnFrom11220(String release, String settings, boolean prunes) {
+        NodeCatalogs.Pnpm catalogs = (NodeCatalogs.Pnpm) requireNonNull(NodeCatalogs.read(PackageManager.Pnpm,
+          yaml("packages:\n  - .\n" + settings.replace("\\n", "\n") + "\ncatalog:\n  wrappy: 1.0.1\n"),
+          "{\"packageManager\":\"pnpm@" + release + "\"}"));
+        assertThat(catalogs.isCleanupUnusedCatalogs()).isEqualTo(prunes);
+    }
+
     // each range's first release and the one below it recorded (probes pnpm-releases, pnpm-writes-below); corepack
     // 0.35.0 refuses a range, recorded
     @ParameterizedTest

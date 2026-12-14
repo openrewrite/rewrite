@@ -1415,4 +1415,14 @@ class ReplaceConstantWithAnotherConstantTest implements RewriteTest {
           }
       }
       """;
+
+    @Test
+    void instanceName() {
+        assertThat(new ReplaceConstantWithAnotherConstant(
+          "com.fasterxml.jackson.core.JsonParser.Feature.ALLOW_COMMENTS",
+          "com.fasterxml.jackson.core.json.JsonReadFeature.ALLOW_JAVA_COMMENTS").getInstanceName())
+          .isEqualTo("Replace constant `JsonParser.Feature.ALLOW_COMMENTS` with `JsonReadFeature.ALLOW_JAVA_COMMENTS`");
+        assertThat(new ReplaceConstantWithAnotherConstant(null, null).getInstanceName())
+          .isEqualTo("Replace constant with another constant");
+    }
 }

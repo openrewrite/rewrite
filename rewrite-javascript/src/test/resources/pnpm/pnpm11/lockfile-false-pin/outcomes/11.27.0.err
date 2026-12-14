@@ -1,0 +1,1 @@
+[ERR_PNPM_CONFIG_CONFLICT_LOCKFILE_ONLY_WITH_NO_LOCKFILE] Cannot generate a pnpm-lock.yaml because lockfile is set to false

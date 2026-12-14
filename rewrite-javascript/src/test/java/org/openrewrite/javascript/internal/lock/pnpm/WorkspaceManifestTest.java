@@ -16,6 +16,7 @@
 package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.junit.jupiter.api.Test;
+import org.openrewrite.javascript.internal.lock.CannotKnow;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -60,6 +61,22 @@ class WorkspaceManifestTest {
         assertThat(WorkspaceManifest.readWorkspaceManifest(null)).isNull();
         assertThat(WorkspaceManifest.readWorkspaceManifest("")).isNull();
         assertThat(WorkspaceManifest.readWorkspaceManifest("null\n")).isNull();
+    }
+
+    @Test
+    void pnpm8BeforeValidationTakesThePackagesAsTheyAre() {
+        PnpmRelease release = PnpmRelease.of("8.10.2");
+        assertThat(json(WorkspaceManifest.readWorkspaceManifest("overrides:\n  foo: 1.0.0\n", release)))
+          .isEqualTo("{'overrides':{'foo':'1.0.0'}}");
+        assertThat(WorkspaceManifest.readWorkspaceManifest("- \"pkg\"\n", release)).isNull();
+        assertThat(WorkspaceManifest.readWorkspaceManifest("---\n", release)).isNull();
+        assertThatThrownBy(() -> WorkspaceManifest.readWorkspaceManifest("packages: \"pkg\"\n", release))
+          .isInstanceOf(CannotKnow.class);
+        assertThatThrownBy(() -> WorkspaceManifest.readWorkspaceManifest("packages:\n  - 1\n", release))
+          .isInstanceOf(CannotKnow.class);
+        assertThatThrownBy(() -> WorkspaceManifest.readWorkspaceManifest("---\n", PnpmRelease.of("8.10.3")))
+          .isInstanceOf(PnpmError.class)
+          .hasMessageContaining("Expected object but found - null");
     }
 
     @Test

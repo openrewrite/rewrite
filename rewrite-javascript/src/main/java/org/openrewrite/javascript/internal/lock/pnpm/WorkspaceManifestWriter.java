@@ -338,13 +338,15 @@ public final class WorkspaceManifestWriter {
             allProjects.add(project);
         }
         return removePackagesFromWorkspaceCatalog(manifest, allProjects,
-                installs == null || keepsTheCatalogsOfNoProjects(installs));
+                installs == null || keepsTheCatalogsOfNoProjects(installs),
+                installs == null ? PnpmRelease.PORTED : installs);
     }
 
     @SuppressWarnings("unchecked")
     static boolean removePackagesFromWorkspaceCatalog(Map<String, @Nullable Object> manifest,
                                                       List<Map<String, @Nullable Object>> packagesJson,
-                                                      boolean keepsTheCatalogsOfNoProjects) {
+                                                      boolean keepsTheCatalogsOfNoProjects,
+                                                      PnpmRelease release) {
         boolean shouldBeUpdated = false;
         if (packagesJson.isEmpty() && keepsTheCatalogsOfNoProjects ||
             manifest.get("catalog") == null && manifest.get("catalogs") == null) {
@@ -374,7 +376,7 @@ public final class WorkspaceManifestWriter {
                 }
                 String pkgName;
                 try {
-                    pkgName = ParseOverrides.parsePkgAndParentSelector(selector)[1].getName();
+                    pkgName = ParseOverrides.parsePkgAndParentSelector(selector, release)[1].getName();
                 } catch (PnpmError e) {
                     continue;
                 }

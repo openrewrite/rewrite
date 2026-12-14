@@ -1,0 +1,18 @@
+? Verifying lockfile against supply-chain policies (1 entry)...
+✓ Lockfile passes supply-chain policies (1 entry in 16ms)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+[ERROR] wantedDependency.bareSpecifier.startsWith is not a function
+
+This error happened while installing the dependencies of a@1.0.0
+
+pnpm: wantedDependency.bareSpecifier.startsWith is not a function
+    at resolveDependency2 (file:///Users/greg/tmp/pnpm9-audit/tools/11.21.0/lib/node_modules/pnpm/dist/pnpm.mjs:195058:81)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async resolveDependenciesOfDependency (file:///Users/greg/tmp/pnpm9-audit/tools/11.21.0/lib/node_modules/pnpm/dist/pnpm.mjs:194507:35)
+    at async Promise.all (index 0)
+    at async resolveDependencies (file:///Users/greg/tmp/pnpm9-audit/tools/11.21.0/lib/node_modules/pnpm/dist/pnpm.mjs:194371:32)
+    at async resolveChildren (file:///Users/greg/tmp/pnpm9-audit/tools/11.21.0/lib/node_modules/pnpm/dist/pnpm.mjs:194783:44)
+    at async postponedResolution (file:///Users/greg/tmp/pnpm9-audit/tools/11.21.0/lib/node_modules/pnpm/dist/pnpm.mjs:194558:47)
+    at async Promise.all (index 0)
+    at async file:///Users/greg/tmp/pnpm9-audit/tools/11.21.0/lib/node_modules/pnpm/dist/pnpm.mjs:194276:29
+    at async Promise.all (index 0)

@@ -43,6 +43,8 @@ abstract class JsonRpcVisitor<Q> {
                 return this.visitIdentifier(t as unknown as Json.Identifier, q);
             case Json.Kind.Literal:
                 return this.visitLiteral(t as unknown as Json.Literal, q);
+            case Json.Kind.Lines:
+                return this.visitLines(t as unknown as Json.Lines, q);
             case Json.Kind.Member:
                 return this.visitMember(t as unknown as Json.Member, q);
             case Json.Kind.Object:
@@ -57,6 +59,7 @@ abstract class JsonRpcVisitor<Q> {
     protected abstract visitEmpty(tree: Json.Empty, q: Q): Json | undefined;
     protected abstract visitIdentifier(tree: Json.Identifier, q: Q): Json | undefined;
     protected abstract visitLiteral(tree: Json.Literal, q: Q): Json | undefined;
+    protected abstract visitLines(tree: Json.Lines, q: Q): Json | undefined;
     protected abstract visitMember(tree: Json.Member, q: Q): Json | undefined;
     protected abstract visitObject(tree: Json.Object, q: Q): Json | undefined;
 }
@@ -103,6 +106,12 @@ class JsonSender extends JsonRpcVisitor<RpcSendQueue> {
         q.getAndSend(literal, lit => lit.source);
         q.getAndSend(literal, lit => lit.value);
         return literal;
+    }
+
+    protected visitLines(lines: Json.Lines, q: RpcSendQueue): Json | undefined {
+        q.getAndSendList(lines, l => l.records, j => j.element.id,
+            j => this.visitRightPadded(j, q));
+        return lines;
     }
 
     protected visitMember(member: Json.Member, q: RpcSendQueue): Json | undefined {
@@ -180,6 +189,13 @@ class JsonReceiver extends JsonRpcVisitor<RpcReceiveQueue> {
         return updateIfChanged(literal, {
             source: q.receive(literal.source),
             value: q.receive(literal.value),
+        });
+    }
+
+    protected visitLines(lines: Json.Lines, q: RpcReceiveQueue): Json | undefined {
+        return updateIfChanged(lines, {
+            records: q.receiveListDefined(lines.records,
+                j => this.visitRightPadded(j, q)!)!,
         });
     }
 

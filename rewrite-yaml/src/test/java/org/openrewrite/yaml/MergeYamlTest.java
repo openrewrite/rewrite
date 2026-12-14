@@ -5272,4 +5272,188 @@ class MergeYamlTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void addMultilineScalarInSequenceOfNewEntry() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$.jobs",
+            //language=yaml
+            """
+              notice:
+                runs-on: ubuntu-latest
+                steps:
+                  - name: warn
+                    run: |
+                      echo "::warning::line one"
+                      echo "::warning::line two"
+                  - run: |
+                      echo done
+                      exit 0
+                    post: |
+                      echo post
+                      exit 0
+              """,
+            false,
+            null,
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              on: push
+              jobs:
+                build:
+                  runs-on: ubuntu-latest
+                  steps:
+                    - uses: actions/checkout@v4
+              """,
+            """
+              on: push
+              jobs:
+                build:
+                  runs-on: ubuntu-latest
+                  steps:
+                    - uses: actions/checkout@v4
+                notice:
+                  runs-on: ubuntu-latest
+                  steps:
+                    - name: warn
+                      run: |
+                        echo "::warning::line one"
+                        echo "::warning::line two"
+                    - run: |
+                        echo done
+                        exit 0
+                      post: |
+                        echo post
+                        exit 0
+              """
+          )
+        );
+    }
+
+    @Test
+    void addMultilineScalarInNestedSequenceOfUnmatchedSequenceItem() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$",
+            //language=yaml
+            """
+              jobs:
+                - name: compile
+                  steps:
+                    - name: build
+                      run: |
+                        ./gradlew assemble
+                        ./gradlew check
+              """,
+            false,
+            "name",
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              jobs:
+                - name: test
+              """,
+            """
+              jobs:
+                - name: test
+                - name: compile
+                  steps:
+                    - name: build
+                      run: |
+                        ./gradlew assemble
+                        ./gradlew check
+              """
+          )
+        );
+    }
+
+    @Test
+    void addMultilineScalarSequenceItemsOfNewEntry() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$.spec",
+            //language=yaml
+            """
+              init:
+                command:
+                  - |
+                    echo one
+                    echo two
+                  - |
+                    echo three
+                  - done
+              """,
+            false,
+            null,
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              spec:
+                image: busybox
+              """,
+            """
+              spec:
+                image: busybox
+                init:
+                  command:
+                    - |
+                      echo one
+                      echo two
+                    - |
+                      echo three
+                    - done
+              """
+          )
+        );
+    }
+
+    @Test
+    void appendMultilineScalarToExistingSequence() {
+        rewriteRun(
+          spec -> spec.recipe(new MergeYaml(
+            "$.spec",
+            //language=yaml
+            """
+              command:
+                - |
+                  echo one
+                  echo two
+              """,
+            false,
+            null,
+            null,
+            null,
+            null,
+            null
+          )),
+          yaml(
+            """
+              spec:
+                command:
+                  - start
+              """,
+            """
+              spec:
+                command:
+                  - start
+                  - |
+                    echo one
+                    echo two
+              """
+          )
+        );
+    }
 }

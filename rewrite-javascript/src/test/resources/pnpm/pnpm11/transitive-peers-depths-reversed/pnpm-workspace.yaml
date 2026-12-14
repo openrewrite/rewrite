@@ -1,0 +1,5 @@
+packages:
+  - app-b
+  - app-a
+resolvePeersFromWorkspaceRoot: false
+strictPeerDependencies: false

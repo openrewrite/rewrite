@@ -90,7 +90,9 @@ public interface RewriteTest extends SourceSpecs {
 
     /**
      * Check that all recipes loadable from the runtime classpath containing the provided package name
-     * are configurable and run with an empty source file set.
+     * are configurable and run with an empty source file set. Imperative recipes with required options
+     * are skipped, since they can't be configured without arguments; declarative recipes that use them
+     * with arguments are still checked.
      *
      * @param packageName The package name to scan for recipes in.
      */
@@ -106,18 +108,23 @@ public interface RewriteTest extends SourceSpecs {
         for (Recipe recipe : recipes) {
             // scanRuntimeClasspath picks up all recipes in META-INF/rewrite regardless of whether their
             // names start with the package we intend to filter on here
-            if (recipe.getName().startsWith(packageName)) {
-                softly.assertThatCode(() -> {
-                    try {
-                        rewriteRun(
-                                spec -> spec.recipe(recipe),
-                                new SourceSpecs[0]
-                        );
-                    } catch (Throwable t) {
-                        fail("Recipe " + recipe.getName() + " failed to configure", t);
-                    }
-                }).doesNotThrowAnyException();
+            if (!recipe.getName().startsWith(packageName)) {
+                continue;
             }
+            if (!(recipe instanceof DeclarativeRecipe) &&
+                recipe.getDescriptor().getOptions().stream().anyMatch(OptionDescriptor::isRequired)) {
+                continue;
+            }
+            softly.assertThatCode(() -> {
+                try {
+                    rewriteRun(
+                            spec -> spec.recipe(recipe),
+                            new SourceSpecs[0]
+                    );
+                } catch (Throwable t) {
+                    fail("Recipe " + recipe.getName() + " failed to configure", t);
+                }
+            }).doesNotThrowAnyException();
         }
         softly.assertAll();
     }

@@ -323,11 +323,12 @@ public abstract class NodeCatalogs {
         }
 
         /**
-         * Whether {@code cleanupUnusedCatalogs} is a value JavaScript holds true.
+         * Whether {@code cleanupUnusedCatalogs}, or from 11.22.0 {@code catalogPrune}, turns the catalog cleanup on
+         * ({@link PnpmRelease#prunesCatalogs}).
          */
         public boolean isCleanupUnusedCatalogs() {
             Map<String, @Nullable Object> read = getSettings();
-            return read != null && EcmaScript.truthy(read.get("cleanupUnusedCatalogs"));
+            return read != null && getRelease().prunesCatalogs(read);
         }
 
         /**

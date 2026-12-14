@@ -25,8 +25,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -94,13 +96,41 @@ final class Recursive {
             // object (PnpmRelease#rejectsANonObjectDependenciesFieldOnWrite)
             ownInvalid = Manifests.invalidDependenciesField(own.getManifest(), opts.getRelease());
         }
-        requireOtherInstalls(allProjects, opts, storeController, projectConfigRecord, policyHandlers,
-                ownInvalid != null && !opts.isTrue("bail") ? 1 : 0);
+        List<String> otherLocks = requireOtherInstalls(allProjects, opts, storeController, projectConfigRecord,
+                policyHandlers, ownInvalid != null && !opts.isTrue("bail") ? 1 : 0);
         if (ownInvalid != null) {
             // under bail it ends the run
             install.failAfterWrite(ownInvalid);
+        } else if (Install.leavesUnusedPatchesToEveryProject(opts, allProjects) && opts.isTrue("useLockfile")) {
+            boolean ownLock = own != null;
+            Map<String, String> patchedDependencies = result.getPatchedDependencies();
+            install.checkAfterWrite(written -> verifyPatchesOfLockfiles(ownLock ? append(otherLocks, written) :
+                    otherLocks, patchedDependencies, opts));
         }
         return result;
+    }
+
+    // verifyPatchesOfLockfiles (11.28.7): every configured patch applied in one of the projects' locks
+    private static void verifyPatchesOfLockfiles(List<String> locks, Map<String, String> patchedDependencies,
+                                                 PnpmOptions opts) {
+        if (patchedDependencies.isEmpty()) {
+            return;
+        }
+        PnpmRelease release = opts.getRelease();
+        Map<String, PatchingConfig.PatchGroup> patchGroups =
+                PatchingConfig.groupPatchedDependencies(patchedDependencies, release);
+        Set<String> appliedPatches = new LinkedHashSet<>();
+        for (String lock : locks) {
+            appliedPatches.addAll(DepsResolver.getAppliedPatchKeys(LockfileReader.read(lock).getLockfile(),
+                    patchGroups, release));
+        }
+        PatchingConfig.verifyPatches(patchGroups, appliedPatches, opts.isTrue("allowUnusedPatches"));
+    }
+
+    private static List<String> append(List<String> locks, String lock) {
+        List<String> all = new ArrayList<>(locks);
+        all.add(lock);
+        return all;
     }
 
     // the manifest writes of the projects mutateModules installed into one lock, each once the lock is written, from
@@ -132,7 +162,7 @@ final class Recursive {
 
     // the other projects install in the same run: one that resolves shares pnpm's resolution cache with this lock's;
     // under bail its failure stops the run whether or not this lock is written yet, else throwOnCommandFail ends it
-    private void requireOtherInstalls(List<Verification.Project> allProjects, PnpmOptions opts,
+    private List<String> requireOtherInstalls(List<Verification.Project> allProjects, PnpmOptions opts,
                                       NpmResolver storeController,
                                       @Nullable Map<String, Map<String, @Nullable Object>> projectConfigRecord,
                                       @Nullable Consumer<List<ResolveDependencies.PolicyViolation>> policyHandlers,
@@ -141,6 +171,7 @@ final class Recursive {
         boolean bail = opts.isTrue("bail");
         int failures = ownFailures;
         Map<String, String> ownOverrides = null;
+        List<String> locks = new ArrayList<>();
         for (Verification.Project project : allProjects) {
             String dir = project.getRootDir();
             if (dir.equals(lockDir)) {
@@ -179,17 +210,21 @@ final class Recursive {
                 failures++;
                 continue;
             }
+            String written = otherInstall.getWritten();
             if (otherInstall.getResolution() != null) {
                 if (!ownOverrides.equals(overrides)) {
                     throw sharesCacheWith(dir);
                 }
                 try {
-                    other.installInContext(otherInstall);
+                    written = other.installInContext(otherInstall);
                 } catch (RuntimeException e) {
                     failed(dir, e, bail);
                     failures++;
                     continue;
                 }
+            }
+            if (written != null) {
+                locks.add(written);
             }
             // from 11.9.0 its manifest, written once its lock is, fails on a dependencies field that is no object
             // (PnpmRelease#rejectsANonObjectDependenciesFieldOnWrite)
@@ -203,6 +238,7 @@ final class Recursive {
             // recursiveSummary.ts' throwOnCommandFail, once every project's install has run
             throw new PnpmError("RECURSIVE_FAIL", "\"pnpm recursive install\" failed in " + failures + " packages");
         }
+        return locks;
     }
 
     // under bail the failure stops the run, which may or may not have written this lock yet; else pnpm counts it

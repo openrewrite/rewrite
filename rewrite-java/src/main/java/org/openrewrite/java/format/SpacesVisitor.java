@@ -55,16 +55,21 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
         this(StyleHelper.getStyle(SpacesStyle.class, styles, (Supplier<SpacesStyle>) IntelliJ::spaces), StyleHelper.getStyle(EmptyForInitializerPadStyle.class, styles), StyleHelper.getStyle(EmptyForIteratorPadStyle.class, styles), StyleHelper.getStyle(WrappingAndBracesStyle.class, styles, (Supplier<WrappingAndBracesStyle>) IntelliJ::wrappingAndBraces), stopAfter);
     }
 
+    /// @deprecated Use [#SpacesVisitor(SourceFile, Tree)] or [#SpacesVisitor(List, Tree)].
     @Deprecated
     public SpacesVisitor(SpacesStyle spacesStyle, @Nullable Tree stopAfter) {
-        this(spacesStyle, null, null, stopAfter);
+        this(spacesStyle, null, null, IntelliJ.wrappingAndBraces(), stopAfter);
     }
 
+    /// @deprecated Use [#SpacesVisitor(SourceFile, Tree)] or [#SpacesVisitor(List, Tree)].
     @Deprecated
     public SpacesVisitor(SpacesStyle spacesStyle, @Nullable EmptyForInitializerPadStyle emptyForInitializerPadStyle, @Nullable EmptyForIteratorPadStyle emptyForIteratorPadStyle, @Nullable Tree stopAfter) {
         this(spacesStyle, emptyForInitializerPadStyle, emptyForIteratorPadStyle, IntelliJ.wrappingAndBraces(), stopAfter);
     }
 
+    /// @deprecated Use [#SpacesVisitor(SourceFile, Tree)] to format with the styles on a source file, or
+    /// [#SpacesVisitor(List, Tree)] with styles wrapped by `StyleHelper.fromStyles(...)` to pass them explicitly.
+    /// A missing `SpacesStyle` or `WrappingAndBracesStyle` falls back to the IntelliJ defaults.
     @Deprecated
     public SpacesVisitor(SpacesStyle spacesStyle, @Nullable EmptyForInitializerPadStyle emptyForInitializerPadStyle, @Nullable EmptyForIteratorPadStyle emptyForIteratorPadStyle, WrappingAndBracesStyle wrappingAndBracesStyle, @Nullable Tree stopAfter) {
         this.spacesStyle = spacesStyle;
@@ -612,6 +617,11 @@ public class SpacesVisitor<P> extends JavaIsoVisitor<P> {
                     } else {
                         whitespace = evaluate(() -> spacesStyle.getBeforeLeftBrace().getAnnotationArrayInitializerLeftBrace(), false) ? " " : "";
                     }
+                } else if (getCursor().getParentTreeCursor().getValue() instanceof J.NewArray &&
+                           ((J.NewArray) getCursor().getParentTreeCursor().getValue()).getTypeExpression() == null) {
+                    // `int[] a = {1}` and nested `{{1}, {2}}` have no type before the brace; the space before it
+                    // is that after `=` or `,`, which is not this setting's to add to
+                    whitespace = "";
                 } else {
                     whitespace = evaluate(() -> spacesStyle.getBeforeLeftBrace().getArrayInitializerLeftBrace(), false) ? " " : "";
                 }

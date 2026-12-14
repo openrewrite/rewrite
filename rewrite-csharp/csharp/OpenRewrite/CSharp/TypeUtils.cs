@@ -21,16 +21,29 @@ namespace OpenRewrite.CSharp;
 /// Utility methods for working with <see cref="JavaType"/> instances.
 /// C# equivalent of Java's <c>org.openrewrite.java.tree.TypeUtils</c>.
 /// </summary>
-public static class TypeUtils
+public static partial class TypeUtils
 {
     /// <summary>
     /// Check if a type is a specific fully-qualified class type (exact match, no inheritance).
+    /// A generic type is named with its arity, as .NET metadata names it
+    /// (<c>System.Collections.Generic.List`1</c>), and a name without arity names only the
+    /// non-generic type.
     /// </summary>
     public static bool IsOfClassType(JavaType? type, string fullyQualifiedName)
     {
         var fqn = GetFullyQualifiedName(type);
         return fqn != null && string.Equals(fqn, fullyQualifiedName, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// The name as C# source writes it, without the arity of the type or of the types it is nested in,
+    /// so <c>N.Outer`1$Inner`2</c> becomes <c>N.Outer$Inner</c>.
+    /// </summary>
+    internal static string WithoutArity(string fullyQualifiedName) =>
+        fullyQualifiedName.Contains('`') ? AritySuffix().Replace(fullyQualifiedName, "") : fullyQualifiedName;
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"`\d+")]
+    private static partial System.Text.RegularExpressions.Regex AritySuffix();
 
     /// <summary>
     /// Check if a type is assignable to the target type — i.e., the type IS the target,
@@ -65,11 +78,11 @@ public static class TypeUtils
 
         // Nullable<T>: both Nullable<T> and T are assignable to Nullable<T>
         if (targetType is JavaType.Parameterized { TypeParameters: [var innerType] } nullableParam
-            && GetFullyQualifiedName(nullableParam.Type) == "System.Nullable")
+            && GetFullyQualifiedName(nullableParam.Type) == "System.Nullable`1")
         {
             // Nullable<T> → Nullable<T>
             if (type is JavaType.Parameterized { TypeParameters: [var sourceInner] } sourceParam
-                && GetFullyQualifiedName(sourceParam.Type) == "System.Nullable")
+                && GetFullyQualifiedName(sourceParam.Type) == "System.Nullable`1")
                 return IsAssignableTo(sourceInner, innerType);
 
             // T → Nullable<T>
@@ -563,11 +576,11 @@ public static class TypeUtils
     /// </summary>
     private static readonly string[] ArrayGenericInterfaceFqns =
     [
-        "System.Collections.Generic.IEnumerable",
-        "System.Collections.Generic.ICollection",
-        "System.Collections.Generic.IList",
-        "System.Collections.Generic.IReadOnlyCollection",
-        "System.Collections.Generic.IReadOnlyList"
+        "System.Collections.Generic.IEnumerable`1",
+        "System.Collections.Generic.ICollection`1",
+        "System.Collections.Generic.IList`1",
+        "System.Collections.Generic.IReadOnlyCollection`1",
+        "System.Collections.Generic.IReadOnlyList`1"
     ];
 
     /// <summary>
@@ -670,8 +683,16 @@ public static class TypeUtils
         "System.UInt64",
         "System.IntPtr",
         "System.UIntPtr",
-        "System.Nullable",
-        "System.ValueTuple"
+        "System.Nullable`1",
+        "System.ValueTuple",
+        "System.ValueTuple`1",
+        "System.ValueTuple`2",
+        "System.ValueTuple`3",
+        "System.ValueTuple`4",
+        "System.ValueTuple`5",
+        "System.ValueTuple`6",
+        "System.ValueTuple`7",
+        "System.ValueTuple`8"
     ];
 
     /// <summary>

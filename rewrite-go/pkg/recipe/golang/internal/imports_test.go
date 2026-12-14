@@ -17,12 +17,17 @@
 package internal
 
 import (
+	"go/token"
+	"go/types"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/openrewrite/rewrite/rewrite-go/pkg/parser"
+	"github.com/openrewrite/rewrite/rewrite-go/pkg/printer"
+	"github.com/openrewrite/rewrite/rewrite-go/pkg/tree/java"
+	"github.com/openrewrite/rewrite/rewrite-go/pkg/visitor"
 )
 
 func TestPackageNameForPath(t *testing.T) {
@@ -91,6 +96,7 @@ func TestImportUsesReferenced(t *testing.T) {
 		refs:          map[string]bool{"math/rand/v2": true},
 		quals:         map[string]bool{"rand": true},
 		resolvedQuals: map[string]bool{"rand": true},
+		qualified:     map[string]map[string]bool{"rand": {"math/rand/v2": true}},
 	}
 	assert.True(t, attributed.Referenced(rand2), "attribution names the path")
 	assert.False(t, attributed.Referenced(rand1),
@@ -135,4 +141,58 @@ func f() {
 	assert.True(t, uses.Referenced(imports[0]), "fmt")
 	assert.False(t, uses.Referenced(imports[1]), "strings")
 	assert.True(t, uses.Referenced(imports[2]), "github.com/x/y")
+}
+
+func TestUsesOfMemberAttribution(t *testing.T) {
+	for _, qualifierType := range []java.JavaType{nil, java.UnknownType, &java.JavaTypeClass{}} {
+		for _, use := range []string{
+			"func f() { renamed.F() }",
+			"var f = renamed.F",
+			"var t renamed.T",
+			"type A struct { renamed.T }",
+			"type A struct { *renamed.T }",
+			"var value = renamed.Value",
+			"var v = renamed.V",
+		} {
+			t.Run(use, func(t *testing.T) {
+				p := parser.NewGoParser()
+				p.Importer = renamedPackageImporter{}
+				source := "package main\n\nimport \"example.com/lib\"\n\n" + use + "\n"
+				cu, err := p.Parse("f.go", source)
+				require.NoError(t, err)
+				assert.Equal(t, source, printer.Print(cu))
+				visitor.Init(&stripPackageType{qualifierType: qualifierType}).Visit(cu, nil)
+				assert.True(t, UsesOf(cu).Referenced(ImportsOf(cu)[0]))
+				assert.True(t, ReferencedPackages(cu)["example.com/lib"])
+			})
+		}
+	}
+}
+
+type renamedPackageImporter struct{}
+
+func (renamedPackageImporter) Import(path string) (*types.Package, error) {
+	pkg := types.NewPackage(path, "renamed")
+	pkg.Scope().Insert(types.NewFunc(token.NoPos, pkg, "F", types.NewSignatureType(nil, nil, nil, nil, nil, false)))
+	name := types.NewTypeName(token.NoPos, pkg, "T", nil)
+	types.NewNamed(name, types.NewStruct(nil, nil), nil)
+	pkg.Scope().Insert(name)
+	pkg.Scope().Insert(types.NewVar(token.NoPos, pkg, "V", types.Typ[types.Int]))
+	foreign := types.NewPackage("example.com/foreign", "foreign")
+	valueType := types.NewNamed(types.NewTypeName(token.NoPos, foreign, "Value", nil), types.NewStruct(nil, nil), nil)
+	pkg.Scope().Insert(types.NewVar(token.NoPos, pkg, "Value", valueType))
+	pkg.MarkComplete()
+	return pkg, nil
+}
+
+type stripPackageType struct {
+	visitor.GoVisitor
+	qualifierType java.JavaType
+}
+
+func (v *stripPackageType) VisitIdentifier(id *java.Identifier, p any) java.J {
+	if id.Name == "renamed" {
+		id.Type = v.qualifierType
+	}
+	return id
 }

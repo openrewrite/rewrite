@@ -170,8 +170,9 @@ final class Config {
 
         Map<String, String> configFiles = inputs.configFilesFromCwd();
         Map<String, String> env = inputs.getEnv();
-        npmConfig = loadNpmConfig(configFiles, inputs.getHomeFiles(), env, release);
-        yarnConfig = loadYarnConfig(configFiles, inputs.getHomeFiles(), env, release);
+        Map<String, String> merged = env != null ? env : networkEnvironment(inputs.getNetworkEnvironment());
+        npmConfig = loadNpmConfig(configFiles, inputs.getHomeFiles(), env, merged, release);
+        yarnConfig = loadYarnConfig(configFiles, inputs.getHomeFiles(), env, merged, release);
         Object registry = flags.get("registry");
         if (registry != null) {
             yarnConfig.put("registry", registry);
@@ -274,15 +275,28 @@ final class Config {
      * list is when it is where yarn runs or that list matches the path from it to there, 0 the project's, else -1.
      */
     static int findWorkspaceRoot(Inputs inputs, boolean looseSemver) {
+        int depth = nearestWorkspaceManifest(inputs, looseSemver);
+        if (depth < 0) {
+            return -1;
+        }
         String cwd = inputs.getCwd();
+        Object globs = workspaceGlobs(Objects.requireNonNull(findManifest(inputs, depth, looseSemver)),
+                inputs.installsAs());
+        String relativePath = depth == 0 ? cwd : cwd.isEmpty() ? inputs.relativePath(depth) :
+                inputs.relativePath(depth) + "/" + cwd;
+        return relativePath.isEmpty() ||
+               !Micromatch.micromatch(singletonList(relativePath), globs).isEmpty() ? depth : -1;
+    }
+
+    /**
+     * How many directories above the project's the nearest manifest with a workspaces list is, which
+     * {@code findWorkspaceRoot} stops at; -1 where there is none.
+     */
+    static int nearestWorkspaceManifest(Inputs inputs, boolean looseSemver) {
         for (int depth = 0; depth <= inputs.reach(); depth++) {
             Manifest manifest = findManifest(inputs, depth, looseSemver);
-            Object globs = manifest == null ? null : workspaceGlobs(manifest, inputs.installsAs());
-            if (globs != null) {
-                String relativePath = depth == 0 ? cwd : cwd.isEmpty() ? inputs.relativePath(depth) :
-                        inputs.relativePath(depth) + "/" + cwd;
-                return relativePath.isEmpty() ||
-                       !Micromatch.micromatch(singletonList(relativePath), globs).isEmpty() ? depth : -1;
+            if (manifest != null && workspaceGlobs(manifest, inputs.installsAs()) != null) {
+                return depth;
             }
         }
         return -1;
@@ -629,10 +643,11 @@ final class Config {
     private static Map<String, @Nullable Object> loadNpmConfig(Map<String, String> configFiles,
                                                                Map<String, String> home,
                                                                @Nullable Map<String, String> env,
+                                                               Map<String, String> merged,
                                                                YarnClassicRelease release) {
         Map<String, @Nullable Object> npmConfig = new LinkedHashMap<>();
-        mergeEnv(npmConfig, "yarn_", env, release);
-        mergeEnv(npmConfig, "npm_config_", env, release);
+        mergeEnv(npmConfig, "yarn_", merged, release);
+        mergeEnv(npmConfig, "npm_config_", merged, release);
         for (String loc : getPossibleConfigLocations("npmrc", configFiles)) {
             String file = loc.startsWith(Rc.HOME) ? home.get(loc.substring(Rc.HOME.length())) : configFiles.get(loc);
             if (file == null) {
@@ -653,9 +668,10 @@ final class Config {
     private static Map<String, @Nullable Object> loadYarnConfig(Map<String, String> configFiles,
                                                                 Map<String, String> home,
                                                                 @Nullable Map<String, String> env,
+                                                                Map<String, String> merged,
                                                                 YarnClassicRelease release) {
         Map<String, @Nullable Object> yarnConfig = new LinkedHashMap<>();
-        mergeEnv(yarnConfig, "yarn_", env, release);
+        mergeEnv(yarnConfig, "yarn_", merged, release);
         for (String loc : getPossibleConfigLocations("yarnrc", configFiles)) {
             String file = loc.startsWith(Rc.HOME) ? home.get(loc.substring(Rc.HOME.length())) : configFiles.get(loc);
             if (file == null) {
@@ -697,6 +713,20 @@ final class Config {
             keys.add("yarn-path");
         }
         return keys;
+    }
+
+    // mergeEnv lower-cases each name, so of two differing spellings the one later in the environment would win. The
+    // standard proxy variables beside them are the transport's, which refuses a conflict only where a route uses it.
+    private static Map<String, String> networkEnvironment(Map<String, String> network) {
+        for (Map.Entry<String, String> setting : network.entrySet()) {
+            String name = setting.getKey().toLowerCase(Locale.ROOT);
+            String lower = network.get(name);
+            if ((name.startsWith("yarn_") || name.startsWith("npm_config_")) && lower != null &&
+                !lower.equals(setting.getValue())) {
+                throw new CannotKnow("conflicting upper- and lower-case Yarn network environment settings");
+            }
+        }
+        return network;
     }
 
     // base-registry.js mergeEnv
