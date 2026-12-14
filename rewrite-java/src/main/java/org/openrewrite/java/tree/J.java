@@ -4030,14 +4030,16 @@ public interface J extends Tree {
         JavaType.@Nullable Method methodType;
 
         /**
-         * Replace the method type. A name that carries a type is given the new method type too.
+         * Replace the method type. A name that carries a type is given the new method type too, unless the new
+         * method type is null.
          */
         public MethodDeclaration withMethodType(JavaType.@Nullable Method type) {
             if (type == this.methodType) {
                 return this;
             }
             Identifier n = name.getIdentifier();
-            IdentifierWithAnnotations newName = n.getType() == null ? name : name.withIdentifier(n.withType(type));
+            //noinspection ConstantValue
+            IdentifierWithAnnotations newName = type == null || n == null || n.getType() == null ? name : name.withIdentifier(n.withType(type));
             return new MethodDeclaration(id, prefix, markers, leadingAnnotations, modifiers, typeParameters, returnTypeExpression, newName, parameters, dimensionsAfterName, throwz, body, defaultValue, type);
         }
 
@@ -4278,14 +4280,16 @@ public interface J extends Tree {
         JavaType.@Nullable Method methodType;
 
         /**
-         * Replace the method type. A name that carries a type is given the new method type too.
+         * Replace the method type. A name that carries a type is given the new method type too, unless the new
+         * method type is null.
          */
         @Override
         public MethodInvocation withMethodType(JavaType.@Nullable Method type) {
             if (type == this.methodType) {
                 return this;
             }
-            return new MethodInvocation(id, prefix, markers, select, typeParameters, name.getType() == null ? name : name.withType(type), arguments, type);
+            //noinspection ConstantValue
+            return new MethodInvocation(id, prefix, markers, select, typeParameters, type == null || name == null || name.getType() == null ? name : name.withType(type), arguments, type);
         }
 
         @SuppressWarnings("unchecked")
