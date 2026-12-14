@@ -92,6 +92,41 @@ class JavaReceiverTest {
     }
 
     @Test
+    void typeParameterWithTypeBoundsRoundTrips() {
+        // given
+        J.Identifier lower = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                emptyList(), "Null", null, null);
+        J.Identifier upper = new J.Identifier(Tree.randomId(), Space.SINGLE_SPACE, Markers.EMPTY,
+                emptyList(), "AnyRef", null, null);
+        J.TypeParameter original = new J.TypeParameter(
+                Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), emptyList(),
+                new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, emptyList(), "T", null, null),
+                JContainer.build(Space.EMPTY, List.of(
+                        JRightPadded.build(new J.TypeBound(Tree.randomId(), Space.SINGLE_SPACE, Markers.EMPTY,
+                                J.TypeBound.Kind.Lower, lower)),
+                        JRightPadded.build(new J.TypeBound(Tree.randomId(), Space.SINGLE_SPACE, Markers.EMPTY,
+                                J.TypeBound.Kind.Upper, upper))
+                ), Markers.EMPTY)
+        );
+
+        // when
+        sq.send(original, null, null);
+        sq.flush();
+        J.TypeParameter received = rq.receive(null);
+
+        // then
+        assertThat(received.getBounds()).hasSize(2);
+        J.TypeBound receivedLower = (J.TypeBound) received.getBounds().get(0);
+        J.TypeBound receivedUpper = (J.TypeBound) received.getBounds().get(1);
+        assertThat(receivedLower.getKind()).isEqualTo(J.TypeBound.Kind.Lower);
+        assertThat(receivedLower.getPrefix()).isEqualTo(Space.SINGLE_SPACE);
+        assertThat(((J.Identifier) receivedLower.getBoundedType()).getSimpleName()).isEqualTo("Null");
+        assertThat(receivedUpper.getKind()).isEqualTo(J.TypeBound.Kind.Upper);
+        assertThat(((J.Identifier) receivedUpper.getBoundedType()).getSimpleName()).isEqualTo("AnyRef");
+        assertThat(receivedUpper.getBoundedType().getPrefix()).isEqualTo(Space.SINGLE_SPACE);
+    }
+
+    @Test
     void nullRightPaddedAfterBecomesEmptyOnReceive() {
         // given: an argument whose right-padded `after` was left null (as an under-populated sender can produce)
         J.Identifier arg = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,
@@ -342,6 +377,8 @@ class JavaReceiverTest {
         for (RpcObjectData data : batch) {
             if (data.getValue() instanceof UUID || data.getValue() instanceof Path) {
                 encoded.add(new RpcObjectData(data.getState(), data.getValueType(), data.getValue().toString(), data.getRef(), false));
+            } else if (data.getValue() instanceof Enum) {
+                encoded.add(new RpcObjectData(data.getState(), data.getValueType(), ((Enum<?>) data.getValue()).name(), data.getRef(), false));
             } else {
                 encoded.add(data);
             }

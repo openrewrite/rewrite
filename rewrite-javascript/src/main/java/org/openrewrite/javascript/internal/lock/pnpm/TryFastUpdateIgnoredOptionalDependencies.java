@@ -58,7 +58,8 @@ final class TryFastUpdateIgnoredOptionalDependencies {
                 return false;
             }
         }
-        Predicate<String> isIgnored = Matcher.createMatcher(new ArrayList<>(strings(ignoredOptionalDependencies)));
+        Predicate<String> isIgnored = Matcher.createMatcher(new ArrayList<>(strings(ignoredOptionalDependencies)),
+                release);
         for (ProjectSnapshot importer : lockfile.getImporters().values()) {
             removeIgnoredOptionalDependencies(importer.getOptionalDependencies(), importer.getDependencies(),
                     importer.getSpecifiers(), isIgnored, edits, release);

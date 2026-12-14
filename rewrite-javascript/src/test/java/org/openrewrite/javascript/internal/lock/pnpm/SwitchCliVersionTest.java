@@ -134,9 +134,9 @@ class SwitchCliVersionTest {
      */
     @Test
     void anUnprovenPinIsCannotKnow() {
-        assertThatThrownBy(() -> switchCliVersion(pm("11.28.5", false), MAIN_DOCUMENT))
+        assertThatThrownBy(() -> switchCliVersion(pm("11.28.7", false), MAIN_DOCUMENT))
           .isInstanceOf(CannotKnow.class)
-          .hasMessageContaining("the lock pnpm 11.28.5 writes");
+          .hasMessageContaining("the lock pnpm 11.28.7 writes");
     }
 
     /**

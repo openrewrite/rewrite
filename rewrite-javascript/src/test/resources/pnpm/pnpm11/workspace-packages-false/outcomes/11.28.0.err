@@ -1,0 +1,12 @@
+[ERROR] patterns is not iterable
+
+pnpm: patterns is not iterable
+    at normalizePatterns (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.0/lib/node_modules/pnpm/dist/pnpm.mjs:135060:25)
+    at findPackages (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.0/lib/node_modules/pnpm/dist/pnpm.mjs:135363:46)
+    at find (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.0/lib/node_modules/pnpm/dist/pnpm.mjs:135438:35)
+    at findWorkspaceProjectsNoCheck (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.0/lib/node_modules/pnpm/dist/pnpm.mjs:135439:24)
+    at findWorkspaceProjects (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.0/lib/node_modules/pnpm/dist/pnpm.mjs:135420:26)
+    at filterProjectsFromDir (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.0/lib/node_modules/pnpm/dist/pnpm.mjs:136239:29)
+    at main4 (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.0/lib/node_modules/pnpm/dist/pnpm.mjs:360007:33)
+    at async runPnpm (file:///Users/greg/tmp/pnpm9-audit/tools/11.28.0/lib/node_modules/pnpm/dist/pnpm.mjs:360380:5)
+    at async file:///Users/greg/tmp/pnpm9-audit/tools/11.28.0/lib/node_modules/pnpm/dist/pnpm.mjs:360373:3

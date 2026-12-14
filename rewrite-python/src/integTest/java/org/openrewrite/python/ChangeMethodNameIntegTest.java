@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.java.ChangeMethodName;
 import org.openrewrite.python.rpc.PythonRewriteRpc;
 import org.openrewrite.test.RewriteTest;
-import org.openrewrite.test.TypeValidation;
 
 import static org.openrewrite.python.Assertions.python;
 
@@ -39,7 +38,6 @@ class ChangeMethodNameIntegTest implements RewriteTest {
     void renameStringMethod() {
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new ChangeMethodName("str upper(..)", "toUpperCase", false, false)),
           python(
             """
@@ -56,7 +54,6 @@ class ChangeMethodNameIntegTest implements RewriteTest {
     void renameListMethod() {
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new ChangeMethodName("list append(..)", "add", false, false)),
           python(
             """
@@ -75,7 +72,6 @@ class ChangeMethodNameIntegTest implements RewriteTest {
     void renameBuiltinFunction() {
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new ChangeMethodName("*..* print(..)", "console_log", false, false)),
           python(
             """
@@ -92,7 +88,6 @@ class ChangeMethodNameIntegTest implements RewriteTest {
     void renameMultipleOccurrences() {
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new ChangeMethodName("str split(..)", "tokenize", false, false)),
           python(
             """
@@ -111,7 +106,6 @@ class ChangeMethodNameIntegTest implements RewriteTest {
     void noChangeWhenMethodNameDiffers() {
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new ChangeMethodName("str nonexistent(..)", "newName", false, false)),
           python(
             """
@@ -127,7 +121,6 @@ class ChangeMethodNameIntegTest implements RewriteTest {
         // Verify type matching works - list methods shouldn't match str pattern
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new ChangeMethodName("str append(..)", "add", false, false)),
           python(
             """
@@ -143,7 +136,6 @@ class ChangeMethodNameIntegTest implements RewriteTest {
     void renameChainedMethod() {
         rewriteRun(
           spec -> spec
-            .typeValidationOptions(TypeValidation.none())
             .recipe(new ChangeMethodName("str split(..)", "tokenize", false, false)),
           python(
             """

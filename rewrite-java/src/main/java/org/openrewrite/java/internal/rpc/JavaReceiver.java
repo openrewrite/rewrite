@@ -622,6 +622,13 @@ public class JavaReceiver extends JavaVisitor<RpcReceiveQueue> {
     }
 
     @Override
+    public J visitTypeBound(J.TypeBound typeBound, RpcReceiveQueue q) {
+        return typeBound
+                .withKind(q.receiveAndGet(typeBound.getKind(), toEnum(J.TypeBound.Kind.class)))
+                .withBoundedType(q.receive(typeBound.getBoundedType(), t -> (TypeTree) visitNonNull(t, q)));
+    }
+
+    @Override
     public J.TypeParameters visitTypeParameters(J.TypeParameters typeParameters, RpcReceiveQueue q) {
         return typeParameters
                 .withAnnotations(q.receiveList(typeParameters.getAnnotations(), a -> (J.Annotation) visitNonNull(a, q)))

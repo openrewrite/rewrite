@@ -1499,9 +1499,23 @@ public interface J extends Tree {
         @Getter
         Space prefix;
 
-        @With
         @Getter
         Markers markers;
+
+        @Override
+        public CompilationUnit withMarkers(Markers markers) {
+            if (this.markers == markers) {
+                return this;
+            }
+            CompilationUnit cu = new CompilationUnit(id, prefix, markers, sourcePath, fileAttributes, charsetName, charsetBomMarked, checksum,
+                    packageDeclaration, imports, classes, eof);
+            // Types in use come from the tree alone, so a change of markers keeps them
+            TypesInUse cache = this.typesInUse == null ? null : this.typesInUse.get();
+            if (cache != null && cache.getCu() == this) {
+                cu.typesInUse = new SoftReference<>(cache.withCu(cu));
+            }
+            return cu;
+        }
 
         @With
         @Getter
@@ -5942,8 +5956,7 @@ public interface J extends Tree {
 
         @Override
         public <P> J acceptJava(JavaVisitor<P> v, P p) {
-            // Visited as part of TypeParameter bounds traversal
-            return this;
+            return v.visitTypeBound(this, p);
         }
     }
 

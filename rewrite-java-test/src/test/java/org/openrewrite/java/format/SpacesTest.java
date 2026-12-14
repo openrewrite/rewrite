@@ -26,6 +26,7 @@ import org.openrewrite.java.style.IntelliJ;
 import org.openrewrite.java.style.SpacesStyle;
 import org.openrewrite.style.LineWrapSetting;
 import org.openrewrite.style.NamedStyles;
+import org.openrewrite.style.StyleHelper;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.SourceSpec;
@@ -5249,7 +5250,7 @@ class SpacesTest implements RewriteTest {
     void handleIfWithoutBlock() {
         rewriteRun(
           spec -> spec.recipe(RewriteTest.toRecipe(() ->
-            new SpacesVisitor<>(IntelliJ.spaces(), null, null, IntelliJ.wrappingAndBraces().withKeepWhenFormatting(IntelliJ.wrappingAndBraces().getKeepWhenFormatting().withLineBreaks(false)), null))),
+            new SpacesVisitor<>(singletonList(StyleHelper.fromStyles(IntelliJ.wrappingAndBraces().withKeepWhenFormatting(IntelliJ.wrappingAndBraces().getKeepWhenFormatting().withLineBreaks(false)))), null))),
           java(
             """
             class Test {

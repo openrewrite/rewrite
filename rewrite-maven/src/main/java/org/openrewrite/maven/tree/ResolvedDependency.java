@@ -80,18 +80,6 @@ public class ResolvedDependency implements Heavyweight, Serializable {
         return effectiveExclusions == null ? emptyList() : effectiveExclusions;
     }
 
-    /**
-     * Only used by dependency resolution to avoid unnecessary empty list allocations for leaf dependencies.
-     * @param dependencies A dependency list
-     */
-    void unsafeSetDependencies(List<ResolvedDependency> dependencies) {
-        this.dependencies = dependencies;
-    }
-
-    void unsafeSetEffectiveExclusions(List<GroupArtifact> effectiveExclusions) {
-        this.effectiveExclusions = effectiveExclusions;
-    }
-
     public String getGroupId() {
         return gav.getGroupId();
     }

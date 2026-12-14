@@ -1,0 +1,21 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .: {}
+
+  a:
+    dependencies:
+      b:
+        specifier: link:../b
+        version: link:../b
+
+  b:
+    dependencies:
+      a:
+        specifier: link:../a
+        version: link:../a

@@ -292,7 +292,14 @@ class ReloadableJava17TypeMapping implements JavaTypeMapping<Tree> {
                     typeParameters.add(type(tParam));
                 }
             }
-            stub.unsafeSet(sym.flags_field & Flag.VALID_FLAGS,
+            // The running javac keeps SEALED at bit 62, as Flag.Sealed does, up to JDK 24 and at bit 48 from JDK 25.
+            // Bit 48 is Flag.PotentiallyAmbiguous, which never applies to a class.
+            long flags = sym.flags_field & Flag.VALID_FLAGS &
+                         ~(Flag.Sealed.getBitMask() | Flag.PotentiallyAmbiguous.getBitMask());
+            if (sym.isSealed()) {
+                flags |= Flag.Sealed.getBitMask();
+            }
+            stub.unsafeSet(flags,
                     getKind(sym), fqn, typeParameters, supertype, owner, listAnnotations(sym),
                     interfaces, fields, methods);
         });

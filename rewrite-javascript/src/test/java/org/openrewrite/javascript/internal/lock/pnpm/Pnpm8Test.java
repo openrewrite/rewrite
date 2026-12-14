@@ -103,7 +103,8 @@ class Pnpm8Test {
 
     @Test
     void everySupportedReleaseIsRecordedOrAliasedToARecording() {
-        assertThat(pnpm8Releases()).containsExactly("8.6.0", "8.6.1", "8.6.2", "8.6.3", "8.6.4", "8.6.5", "8.6.6",
+        assertThat(pnpm8Releases()).containsExactly("8.0.0", "8.1.0", "8.1.1", "8.2.0", "8.3.0", "8.3.1", "8.4.0",
+          "8.5.0", "8.5.1", "8.6.0", "8.6.1", "8.6.2", "8.6.3", "8.6.4", "8.6.5", "8.6.6",
           "8.6.7", "8.6.8", "8.6.9", "8.6.10", "8.6.11", "8.6.12", "8.7.0", "8.7.1", "8.7.2", "8.7.3", "8.7.4",
           "8.7.5", "8.7.6", "8.8.0", "8.9.0", "8.9.1", "8.9.2", "8.10.0", "8.10.1", "8.10.2", "8.10.3", "8.10.4",
           "8.10.5", "8.11.0", "8.12.0", "8.12.1", "8.13.0", "8.13.1", "8.14.0", "8.14.1", "8.14.2", "8.14.3", "8.15.0",
@@ -138,8 +139,7 @@ class Pnpm8Test {
         for (String version : pnpm8Releases().collect(Collectors.toList())) {
             assertThat(PnpmReleases.runs(version)).hasToString(version);
         }
-        assertThatThrownBy(() -> PnpmReleases.runs("8.5.1")).isInstanceOf(CannotKnow.class);
-        assertThatThrownBy(() -> PnpmReleases.runs("8.0.0")).isInstanceOf(CannotKnow.class);
+        assertThatThrownBy(() -> PnpmReleases.runs("7.33.0")).isInstanceOf(CannotKnow.class);
     }
 
     @ParameterizedTest
@@ -474,6 +474,65 @@ class Pnpm8Test {
      * A peer two direct dependencies provide, one under an alias at a higher version: from 8.6.4 (pnpm/pnpm#6709) the
      * provider that is no alias wins; before, the higher version.
      */
+    /**
+     * Two missing peer ranges whose intersection bounds a prerelease ({@code ^2.2.2} and {@code <3.0.0-beta.1}): until
+     * 8.6.4 semver-range-intersect runs on node-semver 6.3.0, whose {@code >=2.2.2 <3.0.0-beta.1} takes
+     * {@code 3.0.0-alpha}, a version the port, which intersects under node-semver 7, cannot pick; from 8.6.4 the
+     * intersection is {@code >=2.2.2 <3.0.0-0}, which no version satisfies.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.0.0", "8.5.1", "8.6.0", "8.6.3", "8.6.4", "8.15.9"})
+    void peerRangesIntersectedAtAPrerelease(String version) {
+        if (PnpmRelease.of(version).intersectsPeerRangesUnderSemver7()) {
+            PnpmRecording.assertRecorded("pnpm8/peer-range-prerelease", version);
+            return;
+        }
+        PnpmRecording recording = PnpmRecording.of("pnpm8/peer-range-prerelease");
+        assertThat(recording.lock(version)).contains("/p@3.0.0-alpha:");
+        Result result = recording.regenerate(version);
+        assertThat(result.getFailure()).as(result.getLockFileContent()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+    }
+
+    /**
+     * A {@code workspace:} dependency on a name no workspace package has: from 8.6.0 (pnpm/pnpm#6598)
+     * WORKSPACE_PKG_NOT_FOUND; before, NO_MATCHING_VERSION_INSIDE_WORKSPACE with the converted pref.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.0.0", "8.5.1", "8.6.0", "8.15.9"})
+    void aWorkspacePackageNotFound(String version) {
+        PnpmRecording.assertRecorded("pnpm8/workspace-package-not-found", version);
+    }
+
+    /**
+     * exclude-links-from-lockfile with a {@code link:} dependency: from 8.6.0 (pnpm/pnpm#6570) the link is left out
+     * of the lock; before, the setting is not read, and the link stays.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.0.0", "8.5.1", "8.6.0", "8.15.9"})
+    void excludeLinksFromLockfile(String version) {
+        PnpmRecording.assertRecorded("pnpm8/exclude-links-from-lockfile", version);
+    }
+
+    /**
+     * A lock holding a package whose scope has a parenthesis ({@code /@a(b)/foo@1.0.0(bar@1.0.0)}), with a dependency
+     * added: until 8.1.1 (pnpm/pnpm#6349) pnpm takes the key for an invalid relative dependency path and fails, which
+     * the engine leaves cannot-know; from 8.1.1 it reads the key.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"8.0.0", "8.1.0", "8.1.1", "8.5.1", "8.15.9"})
+    void aLockedScopeWithAParenthesis(String version) {
+        if (PnpmRelease.of(version).readsAParenthesisInALockedPackageName()) {
+            PnpmRecording.assertRecorded("pnpm8/locked-scope-parenthesis", version);
+            return;
+        }
+        PnpmRecording recording = PnpmRecording.of("pnpm8/locked-scope-parenthesis");
+        assertThat(recording.error(version)).contains("is an invalid relative dependency path");
+        Result result = recording.regenerate(version);
+        assertThat(result.getFailure()).as(result.getLockFileContent()).isNotNull();
+        assertThat(result.getFailure().getKind()).isEqualTo(Kind.CANNOT_KNOW);
+    }
+
     /**
      * A complete lockfileVersion {@code '6.0'} lock with nothing changed: 8.6.0 and 8.6.1 take only their own
      * {@code '6.1'} as up to date (pnpm/pnpm#6557), so they resolve it in full, and 8.6.0 dedupes its peer dependents

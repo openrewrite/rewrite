@@ -57,12 +57,22 @@ final class ReadPackageHook {
 
     private final List<Hook> hooks;
 
+    /**
+     * The hooks of a project's manifest (11.28.1), the same as {@link #hooks} where null.
+     */
+    private final @Nullable List<Hook> projectHooks;
+
     private interface Hook {
         Map<String, @Nullable Object> apply(Map<String, @Nullable Object> manifest, @Nullable String dir);
     }
 
     private ReadPackageHook(List<Hook> hooks) {
+        this(hooks, null);
+    }
+
+    private ReadPackageHook(List<Hook> hooks, @Nullable List<Hook> projectHooks) {
         this.hooks = hooks;
+        this.projectHooks = projectHooks;
     }
 
     /**
@@ -97,20 +107,33 @@ final class ReadPackageHook {
                     packageExtender(false, userExtensions, release, CompatibilityDatabase.V2_0_7),
                     packageExtender(false, userExtensions, release, CompatibilityDatabase.V2_0_7_AND_PNPM), release);
         }
+        List<Hook> projectHooks = null;
+        if (!ignoreCompatibilityDb && release.extendsOnlyDependenciesByTheCompatibilityDatabase()) {
+            projectHooks = new ArrayList<>();
+            Hook userExtender = packageExtender(true, userExtensions, release, CompatibilityDatabase.V2_0_6);
+            if (userExtender != null) {
+                projectHooks.add(userExtender);
+            }
+        }
         if (extender != null) {
             hooks.add(extender);
         }
+        List<Hook> rest = new ArrayList<>();
         if (!overrides.isEmpty()) {
-            hooks.add(createVersionsOverrider(overrides, lockfileDir, release));
+            rest.add(createVersionsOverrider(overrides, lockfileDir, release));
         }
         if (ignoredOptionalDependencies instanceof List && !((List<?>) ignoredOptionalDependencies).isEmpty()) {
             List<String> toBeRemoved = new ArrayList<>();
             for (Object pattern : (List<?>) ignoredOptionalDependencies) {
                 toBeRemoved.add(Js.string(pattern));
             }
-            hooks.add(createOptionalDependenciesRemover(toBeRemoved));
+            rest.add(createOptionalDependenciesRemover(toBeRemoved, release));
         }
-        return hooks.isEmpty() ? null : new ReadPackageHook(hooks);
+        hooks.addAll(rest);
+        if (projectHooks != null) {
+            projectHooks.addAll(rest);
+        }
+        return hooks.isEmpty() ? null : new ReadPackageHook(hooks, projectHooks);
     }
 
     private static final String[] PACKAGE_EXTENSION_FIELDS = {"dependencies", "optionalDependencies",
@@ -314,7 +337,8 @@ final class ReadPackageHook {
     }
 
     static ReadPackageHook optionalDependenciesRemover(List<String> toBeRemoved) {
-        return new ReadPackageHook(Collections.singletonList(createOptionalDependenciesRemover(toBeRemoved)));
+        return new ReadPackageHook(Collections.singletonList(createOptionalDependenciesRemover(toBeRemoved,
+                PnpmRelease.PORTED)));
     }
 
     static ReadPackageHook of(UnaryOperator<Map<String, @Nullable Object>> hook) {
@@ -324,7 +348,12 @@ final class ReadPackageHook {
     ReadPackageHook then(UnaryOperator<Map<String, @Nullable Object>> hook) {
         List<Hook> all = new ArrayList<>(hooks);
         all.add((manifest, dir) -> hook.apply(manifest));
-        return new ReadPackageHook(all);
+        List<Hook> allOfAProject = null;
+        if (projectHooks != null) {
+            allOfAProject = new ArrayList<>(projectHooks);
+            allOfAProject.add((manifest, dir) -> hook.apply(manifest));
+        }
+        return new ReadPackageHook(all, allOfAProject);
     }
 
     /**
@@ -332,7 +361,7 @@ final class ReadPackageHook {
      */
     Map<String, @Nullable Object> apply(Map<String, @Nullable Object> manifest, @Nullable String dir) {
         Map<String, @Nullable Object> pkg = deepCopy(manifest);
-        for (Hook hook : hooks) {
+        for (Hook hook : dir != null && projectHooks != null ? projectHooks : hooks) {
             pkg = hook.apply(pkg, dir);
         }
         return pkg;
@@ -570,6 +599,8 @@ final class ReadPackageHook {
                 protocol = "file:";
             } else if (spec.startsWith("link:")) {
                 protocol = "link:";
+            } else if (spec.startsWith("workspace:.") && release.anchorsAWorkspacePathOverrideAtTheRoot()) {
+                protocol = "workspace:";
             } else if (!DRIVE_LETTER_PREFIX.matcher(spec).find() && FILESPEC.matcher(spec).find()) {
                 protocol = "";
             } else {
@@ -588,6 +619,16 @@ final class ReadPackageHook {
             String spec = override.getNewBareSpecifier();
             if (protocol == null) {
                 return spec;
+            }
+            // 11.28.7's workspace: path, which renders absolute nowhere, a version range as it would read then,
+            // and opens with . so the resolver reads it as a path (PnpmRelease#anchorsAWorkspacePathOverrideAtTheRoot)
+            if ("workspace:".equals(protocol)) {
+                if (pkgDir == null) {
+                    return spec;
+                }
+                String resolved = resolveLocalOverride(pkgPath, !pkgPath.startsWith("/") &&
+                                                                !HOME_RELATIVE.matcher(pkgPath).find(), true, pkgDir);
+                return protocol + (resolved.startsWith(".") ? resolved : "./" + resolved);
             }
             String before = protocol.isEmpty() ? spec : protocol + resolveLocalOverride(pkgPath, !pkgPath.startsWith("/"),
                     false, pkgDir);
@@ -668,8 +709,36 @@ final class ReadPackageHook {
                         peerDependenciesMeta instanceof Map ? (Map<String, @Nullable Object>) peerDependenciesMeta :
                                 null, release);
             }
+            Object meta = manifest.get("peerDependenciesMeta");
+            if (meta instanceof Map && release.removesAMetaOnlyPeerAnOverrideRemoves()) {
+                removeMetaOnlyPeers(versionOverridesWithParent, genericVersionOverrides,
+                        (Map<String, @Nullable Object>) meta, manifest.get("peerDependencies"), release);
+            }
             return manifest;
         };
+    }
+
+    // removeMetaOnlyPeers (11.28.6): a removal override of a peerDependenciesMeta name peerDependencies does not
+    // declare, which the resolver reads as an optional * peer, removes its meta
+    private static void removeMetaOnlyPeers(List<VersionOverride> versionOverrides,
+                                            List<VersionOverride> genericVersionOverrides,
+                                            Map<String, @Nullable Object> peerDependenciesMeta,
+                                            @Nullable Object peerDependencies, PnpmRelease release) {
+        for (String peerName : new ArrayList<>(Js.keys(peerDependenciesMeta))) {
+            Object declared = peerDependencies instanceof Map ? ((Map<?, ?>) peerDependencies).get(peerName) : null;
+            if (declared != null && declared != Js.UNDEFINED) {
+                continue;
+            }
+            VersionOverride versionOverride = pickMostSpecificVersionOverride(
+                    matching(versionOverrides, peerName, "*", release), release);
+            if (versionOverride == null) {
+                versionOverride = pickMostSpecificVersionOverride(
+                        matching(genericVersionOverrides, peerName, "*", release), release);
+            }
+            if (versionOverride != null && "-".equals(versionOverride.override.getNewBareSpecifier())) {
+                peerDependenciesMeta.remove(peerName);
+            }
+        }
     }
 
     /**
@@ -872,11 +941,11 @@ final class ReadPackageHook {
     }
 
     @SuppressWarnings("unchecked")
-    private static Hook createOptionalDependenciesRemover(List<String> toBeRemoved) {
+    private static Hook createOptionalDependenciesRemover(List<String> toBeRemoved, PnpmRelease release) {
         if (toBeRemoved.isEmpty()) {
             return (manifest, dir) -> manifest;
         }
-        Predicate<String> shouldBeRemoved = Matcher.createMatcher(toBeRemoved);
+        Predicate<String> shouldBeRemoved = Matcher.createMatcher(toBeRemoved, release);
         return (manifest, dir) -> {
             Object optionalDependencies = manifest.get("optionalDependencies");
             if (!(optionalDependencies instanceof Map)) {

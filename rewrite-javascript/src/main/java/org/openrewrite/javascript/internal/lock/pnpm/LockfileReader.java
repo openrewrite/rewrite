@@ -233,7 +233,8 @@ public final class LockfileReader {
         }
         return LockfileMerger.mergeLockfileChanges(
                 LockfileFormatConverters.convertToLockfileObject(JsYaml.load(String.join("\n", ours)), release),
-                LockfileFormatConverters.convertToLockfileObject(JsYaml.load(String.join("\n", theirs)), release));
+                LockfileFormatConverters.convertToLockfileObject(JsYaml.load(String.join("\n", theirs)), release),
+                release);
     }
 
     // fileContent.split(/[\n\r]+/)
