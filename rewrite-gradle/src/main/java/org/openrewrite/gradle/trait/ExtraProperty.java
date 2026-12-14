@@ -348,19 +348,25 @@ public class ExtraProperty implements Trait<J> {
         }
 
         private static @Nullable String mapEntryName(Cursor cursor) {
-            Expression keyTree = ((G.MapEntry) cursor.getValue()).getKey();
-            String key = keyTree instanceof J.Identifier ? ((J.Identifier) keyTree).getSimpleName() : stringLiteral(keyTree);
             Cursor map = cursor.getParentTreeCursor();
-            if (key == null || !(map.getValue() instanceof G.MapLiteral)) {
+            if (!(map.getValue() instanceof G.MapLiteral)) {
                 return null;
             }
-            Cursor owner = map.getParentTreeCursor();
-            Object ownerValue = owner.getValue();
-            String mapName = ownerValue instanceof G.MapEntry ? mapEntryName(owner) :
-                    ownerValue instanceof J.VariableDeclarations.NamedVariable ?
-                            qualifiedVariableName(owner, ((J.VariableDeclarations.NamedVariable) ownerValue).getSimpleName()) :
-                            assignedProperty(owner);
+            Expression keyTree = ((G.MapEntry) cursor.getValue()).getKey();
+            String key = keyTree instanceof J.Identifier ? ((J.Identifier) keyTree).getSimpleName() : stringLiteral(keyTree);
+            String mapName = key == null ? null : mapName(map.getParentTreeCursor());
             return mapName == null ? null : mapName + "." + key;
+        }
+
+        private static @Nullable String mapName(Cursor owner) {
+            Object ownerValue = owner.getValue();
+            if (ownerValue instanceof G.MapEntry) {
+                return mapEntryName(owner);
+            }
+            if (ownerValue instanceof J.VariableDeclarations.NamedVariable) {
+                return qualifiedVariableName(owner, ((J.VariableDeclarations.NamedVariable) ownerValue).getSimpleName());
+            }
+            return assignedProperty(owner);
         }
 
         private static boolean isDelegatedToExtra(Cursor cursor, J.VariableDeclarations.NamedVariable variable) {
