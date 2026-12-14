@@ -60,7 +60,8 @@ final class ResolveDependencies {
 
     private static final Set<String> NON_EXOTIC_RESOLVED_VIA = new LinkedHashSet<>(Arrays.asList(
             "custom-resolver", "github.com/denoland/deno", "github.com/oven-sh/bun", "jsr-registry",
-            "local-filesystem", "named-registry", "nodejs.org", "npm-registry", "workspace"));
+            "local-filesystem", "named-registry", "nodejs.org", "npm-registry", "workspace",
+            PackageRequester.RESOLVED_VIA_WORKSPACE_PATH));
 
     // Number.MAX_SAFE_INTEGER, the order of an importer the install does not name
     private static final long MAX_SAFE_INTEGER = (1L << 53) - 1;
@@ -1486,6 +1487,28 @@ final class ResolveDependencies {
         return out;
     }
 
+    // from 11.28.12 a workspace package reached by an edge without a lock entry reuses the references the lock records
+    // for its children (PnpmRelease#keepsTheProjectPinsOfAnInjectedPackage)
+    private static @Nullable Map<String, @Nullable String> resolvedDependencies(
+            ResolutionContext ctx, List<WantedDependency> wantedDependencies, ResolvedDependenciesOptions options) {
+        Map<String, @Nullable String> locked = options.getLockedDependencies();
+        return options.getResolvedDependencies() == null && locksAnyOf(locked, wantedDependencies) &&
+               isResolvedViaWorkspace(options.getParentPkg().getResolvedVia(), ctx.getRelease()) &&
+               ctx.getRelease().keepsTheProjectPinsOfAnInjectedPackage() ? locked : options.getResolvedDependencies();
+    }
+
+    private static boolean locksAnyOf(@Nullable Map<String, @Nullable String> locked,
+                                      List<WantedDependency> wantedDependencies) {
+        if (locked != null) {
+            for (WantedDependency wantedDependency : wantedDependencies) {
+                if (Js.truthy(locked.get(wantedDependency.getAlias()))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     static Promise<ResolvedDependenciesResult> resolveDependencies(ResolutionContext ctx,
                                                                    PreferredVersions.ByName preferredVersions,
                                                                    List<WantedDependency> wantedDependencies,
@@ -1493,8 +1516,9 @@ final class ResolveDependencies {
         return Promise.async(ctx.getLoop(), () -> {
             List<ExtendedWantedDependency> extendedWantedDeps = getDepsToResolve(wantedDependencies,
                     ctx.getWantedLockfile(), ctx.getRegistries(), options.getPreferredDependencies(),
-                    options.isProceed() || ctx.isForceFullResolution(), options.getResolvedDependencies(),
-                    preferredVersions, ctx.getNamedRegistries(), ctx.getStaleOverrideTargets(),
+                    options.isProceed() || ctx.isForceFullResolution(),
+                    resolvedDependencies(ctx, wantedDependencies, options), preferredVersions,
+                    ctx.getNamedRegistries(), ctx.getStaleOverrideTargets(),
                     options.getLockedDependencies(), options.getCurrentDepth(), options.getDirectDepVersions(),
                     ctx.getRegistryKeys());
             List<Function<PostponedResolutionOpts, Promise<PeersResolutionResult>>> postponedResolutionsQueue =
@@ -1828,7 +1852,9 @@ final class ResolveDependencies {
         resolveDependencyOpts.pinnedVersion = options.getPinnedVersion();
 
         ParentPkg parentPkg = options.getParentPkg();
-        if ("workspace".equals(parentPkg.getResolvedVia()) && parentPkg.getPkgId().startsWith("file:") &&
+        if (Catalogs.parseCatalogProtocol(wanted.getBareSpecifier()) != null &&
+            isResolvedViaWorkspace(parentPkg.getResolvedVia(), ctx.getRelease()) &&
+            parentPkg.getPkgId().startsWith("file:") &&
             ctx.getRelease().replacesTheCatalogProtocolOfAnInjectedWorkspacePackage()) {
             Catalogs.Resolution catalogResult = Catalogs.resolveFromCatalog(ctx.getCatalogs(), wanted.getAlias(),
                     wanted.getBareSpecifier(), ctx.getRelease());
@@ -2350,7 +2376,9 @@ final class ResolveDependencies {
 
     /**
      * {@code getLockedDependenciesOfPkg} (11.28.0): the children the lock records for a package it holds, from one
-     * snapshot of it, whose dependencies other than its peers are those of every snapshot of it.
+     * snapshot of it, whose dependencies other than its peers are those of every snapshot of it; from 11.28.12 those
+     * of its own project for a workspace package the lock holds no snapshot of
+     * ({@link PnpmRelease#keepsTheProjectPinsOfAnInjectedPackage}).
      */
     private static @Nullable Map<String, @Nullable String> getLockedDependenciesOfPkg(ResolutionContext ctx,
                                                                                      PkgAddress pkg) {
@@ -2365,7 +2393,16 @@ final class ResolveDependencies {
         }
         String depPath = ctx.getLockedDepPathByPkgId().get(pkg.getPkgId());
         if (depPath == null) {
-            return null;
+            if (!"workspace".equals(pkg.getResolvedVia()) &&
+                !PackageRequester.RESOLVED_VIA_WORKSPACE_PATH.equals(pkg.getResolvedVia())) {
+                return null;
+            }
+            ProjectSnapshot importer = ctx.getWantedLockfile().getImporters().get(FindPackages.getLockfileImporterId(
+                    RootRelativePath.relative(ctx.getLockfileDir(), pkg.getRootDir())));
+            Map<String, @Nullable String> locked = importer == null ? Collections.emptyMap() :
+                    lockedDependencies(importer.getDependencies(), importer.getOptionalDependencies());
+            return !locked.isEmpty() && isResolvedViaWorkspace(pkg.getResolvedVia(), ctx.getRelease()) &&
+                   ctx.getRelease().keepsTheProjectPinsOfAnInjectedPackage() ? locked : null;
         }
         InfoFromLockfile info = getInfoFromLockfile(ctx.getWantedLockfile(), ctx.getRegistries(),
                 ctx.getNamedRegistries(), depPath, Js.string(pkg.getPkg().get("name")), ctx.getRelease());
@@ -2373,12 +2410,18 @@ final class ResolveDependencies {
         if (snapshot == null) {
             return null;
         }
+        return lockedDependencies(snapshot.getDependencies(), snapshot.getOptionalDependencies());
+    }
+
+    private static Map<String, @Nullable String> lockedDependencies(
+            @Nullable Map<String, @Nullable String> dependencies,
+            @Nullable Map<String, @Nullable String> optionalDependencies) {
         Map<String, @Nullable String> locked = new LinkedHashMap<>();
-        if (snapshot.getDependencies() != null) {
-            locked.putAll(snapshot.getDependencies());
+        if (dependencies != null) {
+            locked.putAll(dependencies);
         }
-        if (snapshot.getOptionalDependencies() != null) {
-            locked.putAll(snapshot.getOptionalDependencies());
+        if (optionalDependencies != null) {
+            locked.putAll(optionalDependencies);
         }
         return locked;
     }
@@ -2882,7 +2925,8 @@ final class ResolveDependencies {
         request.lockfileDir = ctx.getLockfileDir();
         request.preferredVersions = preferredVersions;
         request.preferWorkspacePackages = ctx.isPreferWorkspacePackages();
-        request.projectDir = options.currentDepth > 0 && !wantedDependency.getBareSpecifier().startsWith("file:") ?
+        request.projectDir = options.currentDepth > 0 &&
+                             !isRelativeToDeclaringManifest(ctx, wantedDependency, options.parentPkg) ?
                 ctx.getLockfileDir() : options.parentPkg.getRootDir();
         request.update = options.update;
         request.workspacePackages = ctx.getWorkspacePackages();
@@ -2901,6 +2945,30 @@ final class ResolveDependencies {
                                                             ctx.getRelease()) != null;
         }
         return ctx.getLoop().request(() -> ctx.getStoreController().requestPackage(wantedDependency, request));
+    }
+
+    // a workspace: path is the linked package's id in the lock where it is linked, the injected one's own otherwise
+    // (from 11.28.9, PnpmRelease#resolvesAWorkspacePathFromTheInjectedPackage)
+    private static boolean isRelativeToDeclaringManifest(ResolutionContext ctx, WantedDependency wantedDependency,
+                                                         ParentPkg parentPkg) {
+        String bareSpecifier = wantedDependency.getBareSpecifier();
+        if (bareSpecifier.startsWith("file:")) {
+            return true;
+        }
+        return bareSpecifier.startsWith("workspace:.") &&
+               (Boolean.TRUE.equals(wantedDependency.getInjected()) || ctx.isInjectWorkspacePackages()) &&
+               !ctx.getLockfileDir().equals(parentPkg.getRootDir()) &&
+               ctx.getRelease().resolvesAWorkspacePathFromTheInjectedPackage();
+    }
+
+    /**
+     * Whether a package resolved as a workspace project, which one a {@code workspace:} path names does from 11.28.9
+     * ({@link PnpmRelease#resolvesAWorkspacePathAsAWorkspacePackage}).
+     */
+    private static boolean isResolvedViaWorkspace(@Nullable String resolvedVia, PnpmRelease release) {
+        return "workspace".equals(resolvedVia) ||
+               PackageRequester.RESOLVED_VIA_WORKSPACE_PATH.equals(resolvedVia) &&
+               release.resolvesAWorkspacePathAsAWorkspacePackage();
     }
 
     // resolveDependency after the package is requested, which ends the package's resolution unless it throws, when
@@ -2926,7 +2994,7 @@ final class ResolveDependencies {
         // (PnpmRelease#allowsExoticDependenciesOfAWorkspacePackage)
         if (ctx.isBlockExoticSubdeps() && options.currentDepth > 0 && pkgResponse.getResolvedVia() != null &&
             !NON_EXOTIC_RESOLVED_VIA.contains(pkgResponse.getResolvedVia()) &&
-            !("workspace".equals(options.parentPkg.getResolvedVia()) &&
+            !(isResolvedViaWorkspace(options.parentPkg.getResolvedVia(), ctx.getRelease()) &&
               ctx.getRelease().allowsExoticDependenciesOfAWorkspacePackage())) {
             throw new PnpmError("EXOTIC_SUBDEP", "Exotic dependency \"" + wantedDependency.getAlias() +
                                                  "\" (resolved via " + pkgResponse.getResolvedVia() + ") is not " +

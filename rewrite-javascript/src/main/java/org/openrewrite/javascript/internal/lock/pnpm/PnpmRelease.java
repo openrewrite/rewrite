@@ -2759,6 +2759,119 @@ public final class PnpmRelease {
     }
 
     /**
+     * The {@code publishConfig.directory} a project links from has the project's manifest in the check of a lock's
+     * linked packages (pnpm/pnpm#15702), from 11.28.1; before, the directory's own package.json, which a build may not
+     * have written.
+     */
+    boolean readsTheManifestOfALinkedPublishDirectory() {
+        return atLeast(11, 28, 1);
+    }
+
+    /**
+     * A {@code workspace:} path resolves like a workspace package (pnpm/pnpm#17297), from 11.28.9, so that the {@code
+     * catalog:} specifiers of its package are read from the catalogs; before, like a {@code file:} path, whose are
+     * left as they are written.
+     */
+    boolean resolvesAWorkspacePathAsAWorkspacePackage() {
+        return atLeast(11, 28, 9);
+    }
+
+    /**
+     * A relative {@code workspace:} path that an injected workspace package declares starts at that package
+     * (pnpm/pnpm#17289), from 11.28.9; before, at the project the install resolves.
+     */
+    boolean resolvesAWorkspacePathFromTheInjectedPackage() {
+        return atLeast(11, 28, 9);
+    }
+
+    /**
+     * A lock is resolved again where a local directory that a registry package depends on, such as an override's
+     * target, has changed (pnpm/pnpm#17493), from 11.28.10; before, only the directories that projects and other
+     * directories depend on are checked.
+     */
+    boolean checksTheDirectoriesBeneathARegistryPackage() {
+        return atLeast(11, 28, 10);
+    }
+
+    /**
+     * With {@code excludeLinksFromLockfile}, a range that links a workspace package and has no entry in the lock
+     * leaves the lock up to date (pnpm/pnpm#17463, pnpm/pnpm#17626), from 11.28.11; before, only a {@code link:}
+     * specifier does.
+     */
+    boolean acceptsALockWithoutItsWorkspaceLinks() {
+        return atLeast(11, 28, 11);
+    }
+
+    /**
+     * A locked prerelease satisfies the {@code *} of an importer (pnpm/pnpm#17595), from 11.28.11; before, the lock is
+     * resolved again, as no prerelease is in that range.
+     */
+    boolean acceptsAnyVersionOfAStarRange() {
+        return atLeast(11, 28, 11);
+    }
+
+    /**
+     * A relative {@code link:} or {@code file:} override starts at the workspace's directory where each project has
+     * its own lock (pnpm/pnpm#17703), from 11.28.11; before, at the project's.
+     */
+    boolean startsOverridePathsAtTheWorkspaceRoot() {
+        return atLeast(11, 28, 11);
+    }
+
+    /**
+     * The directory of a project keeps that project's manifest where another project links it as its {@code
+     * publishConfig.directory} ({@code getWorkspacePackagesByDirectory}), from 11.28.12; before, the project listed
+     * last decides. See {@link #readsTheManifestOfALinkedPublishDirectory}.
+     */
+    boolean keepsAProjectsManifestInItsOwnDirectory() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A lock's link to a workspace package is up to date where the resolver picks the package's version for the range
+     * (pnpm/pnpm#17706), from 11.28.12: a bare {@code workspace:} takes a prerelease, a version that is no semver
+     * satisfies itself, and a link to a directory without a package.json satisfies nothing. Before, where the version
+     * is in the range, or the range is {@code *}, {@code ^} or {@code ~}.
+     */
+    boolean judgesAWorkspaceRangeAsTheResolverDoes() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * The path of a local specifier is compared with the lock's as the resolver normalizes it (pnpm/pnpm#17720), from
+     * 11.28.12; before, as it is written, so that one with backslashes is resolved again each time.
+     */
+    boolean readsALocalPathAsTheResolverDoes() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A lock is resolved again where a package that a path declares has a {@code catalog:} dependency, which no
+     * resolver accepts (pnpm/pnpm#17722), from 11.28.12; before, the catalog's entry decides whether it is up to date.
+     */
+    boolean refusesTheCatalogChildrenOfAPathDependency() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * With {@code excludeLinksFromLockfile}, a {@code catalog:} dependency that links a workspace package is recorded
+     * where its catalog's entry is a {@code workspace:} specifier, and a link that is left out no longer keeps the
+     * lock's former entry (pnpm/pnpm#17850), from 11.28.12; before, the {@code catalog:} specifier itself decides, and
+     * the former entry is copied.
+     */
+    boolean judgesAnExcludedLinkByItsCatalogEntry() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * The dependencies of an injected workspace package prefer the versions the lock records for its project where the
+     * lock has none for the package itself (pnpm/pnpm#17896), from 11.28.12; before, they are resolved anew.
+     */
+    boolean keepsTheProjectPinsOfAnInjectedPackage() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
      * A package of the default registry keeps a plain key whatever prefix names that registry, unless its own scope
      * routes elsewhere (pnpm/pnpm#17581), from 11.28.11; before, a prefix of the default registry qualifies it.
      */
