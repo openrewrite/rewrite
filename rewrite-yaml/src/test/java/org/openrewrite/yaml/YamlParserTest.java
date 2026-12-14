@@ -1058,6 +1058,36 @@ class YamlParserTest implements RewriteTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"Kustomization", "overlays/prod/Kustomization"})
+    void acceptsExtensionlessKustomization(String path) {
+        assertThat(YamlParser.builder().build().accept(Path.of(path))).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"kustomization", "MyKustomization", "Kustomization.txt", "Kustomization/README"})
+    void rejectsOtherKustomizationLookalikes(String path) {
+        assertThat(YamlParser.builder().build().accept(Path.of(path))).isFalse();
+    }
+
+    @Test
+    void kustomization() {
+        rewriteRun(
+          yaml(
+            """
+              apiVersion: kustomize.config.k8s.io/v1beta1
+              kind: Kustomization
+              resources:
+                - ../../base
+              images:
+                - name: nginx
+                  newTag: 1.27.0
+              """,
+            spec -> spec.path("overlays/prod/Kustomization")
+          )
+        );
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {
       "- alert: \tInbound\n",
       "- alert:\tInbound\n",
