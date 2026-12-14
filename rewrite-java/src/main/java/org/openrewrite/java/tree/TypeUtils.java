@@ -1332,33 +1332,44 @@ public class TypeUtils {
     }
 
     /**
-     * The field {@code name} as {@code clazz} declares it, or else as the nearest supertype declaring it does.
+     * The field {@code name} as {@code clazz} declares it, or else inherits it.
      */
     public static Optional<JavaType.Variable> findDeclaredField(JavaType.@Nullable FullyQualified clazz, String name) {
-        return findDeclaredField(clazz, name, Collections.newSetFromMap(new IdentityHashMap<>()));
+        if (clazz == null) {
+            return Optional.empty();
+        }
+        return findDeclaredField(clazz, name, clazz, Collections.newSetFromMap(new IdentityHashMap<>()));
     }
 
     private static Optional<JavaType.Variable> findDeclaredField(JavaType.@Nullable FullyQualified clazz, String name,
+                                                                 JavaType.FullyQualified inheritor,
                                                                  Set<JavaType.FullyQualified> seen) {
         if (clazz == null || !seen.add(clazz)) {
             return Optional.empty();
         }
         for (JavaType.Variable field : clazz.getMembers()) {
             if (name.equals(field.getName())) {
-                return Optional.of(field);
+                // A field the inheritor does not inherit still hides the ones of that name above it
+                return clazz == inheritor || isInheritedBy(field, clazz, inheritor) ? Optional.of(field) : Optional.empty();
             }
         }
-        Optional<JavaType.Variable> field = findDeclaredField(clazz.getSupertype(), name, seen);
+        Optional<JavaType.Variable> field = findDeclaredField(clazz.getSupertype(), name, inheritor, seen);
         if (field.isPresent()) {
             return field;
         }
         for (JavaType.FullyQualified i : clazz.getInterfaces()) {
-            field = findDeclaredField(i, name, seen);
+            field = findDeclaredField(i, name, inheritor, seen);
             if (field.isPresent()) {
                 return field;
             }
         }
         return Optional.empty();
+    }
+
+    private static boolean isInheritedBy(JavaType.Variable field, JavaType.FullyQualified declaring, JavaType.FullyQualified inheritor) {
+        return !field.hasFlags(Flag.Private) &&
+               (field.hasFlags(Flag.Public) || field.hasFlags(Flag.Protected) ||
+                declaring.getPackageName().equals(inheritor.getPackageName()));
     }
 
     /**

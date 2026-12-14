@@ -440,6 +440,93 @@ class TypeUtilsTest implements RewriteTest {
     }
 
     @Test
+    void constantStaticallyImportedPastAFieldTheSubtypeDoesNotInherit() {
+        rewriteRun(
+          java(
+            """
+              package a;
+
+              public interface Settings {
+                  String KEY = "settings";
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              public class Root {
+                  public static final String KEY = "root";
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              public class PrivateKey extends Root {
+                  private static final String KEY = "private";
+              }
+              """
+          ),
+          java(
+            """
+              package b;
+
+              public class PackagePrivateKey {
+                  static final String KEY = "package-private";
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              public class BelowPrivate extends PrivateKey implements Settings {
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              public class BelowPackagePrivate extends b.PackagePrivateKey implements Settings {
+              }
+              """
+          ),
+          java(
+            """
+              import static a.BelowPrivate.KEY;
+
+              class Test {
+                  String key = KEY;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Expression key = initializers(cu).get(0);
+                assertThat(TypeUtils.isFieldDeclaredBy(key, "a.Settings", "KEY")).isTrue();
+                assertThat(TypeUtils.isFieldDeclaredBy(key, "a.PrivateKey", "KEY")).isFalse();
+                assertThat(TypeUtils.isFieldDeclaredBy(key, "a.Root", "KEY")).isFalse();
+            })
+          ),
+          java(
+            """
+              import static a.BelowPackagePrivate.KEY;
+
+              class OtherTest {
+                  String key = KEY;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Expression key = initializers(cu).get(0);
+                assertThat(TypeUtils.isFieldDeclaredBy(key, "a.Settings", "KEY")).isTrue();
+                assertThat(TypeUtils.isFieldDeclaredBy(key, "b.PackagePrivateKey", "KEY")).isFalse();
+            })
+          )
+        );
+    }
+
+    @Test
     void notAField() {
         rewriteRun(
           java(
