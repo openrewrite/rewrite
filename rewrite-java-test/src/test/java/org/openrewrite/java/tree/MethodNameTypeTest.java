@@ -43,8 +43,7 @@ class MethodNameTypeTest implements RewriteTest {
                 assertThat(renamed.getMethodType().getName()).isEqualTo("bar");
                 assertThat(renamed.getMethodType().getParameterTypes()).isEqualTo(md.getMethodType().getParameterTypes());
                 assertThat(renamed.getMethodType().getDeclaringType()).isSameAs(md.getMethodType().getDeclaringType());
-                // The parser leaves a declaration's name untyped, and a rename does not type it
-                assertThat(renamed.getName().getType()).isNull();
+                assertThat(renamed.getName().getType()).isSameAs(renamed.getMethodType());
             })
           )
         );
@@ -111,7 +110,7 @@ class MethodNameTypeTest implements RewriteTest {
     }
 
     @Test
-    void declarationWithMethodTypeUpdatesATypedName() {
+    void declarationWithMethodTypeTypesTheName() {
         rewriteRun(
           java(
             """
@@ -122,10 +121,11 @@ class MethodNameTypeTest implements RewriteTest {
             spec -> spec.afterRecipe(cu -> {
                 J.MethodDeclaration md = declaration(cu, "foo");
                 JavaType.Method type = md.getMethodType().withReturnType(JavaType.Primitive.Long);
-                assertThat(md.withMethodType(type).getName().getType()).isNull();
-
-                J.MethodDeclaration typedName = md.withName(md.getName().withType(md.getMethodType()));
-                assertThat(typedName.withMethodType(type).getName().getType()).isSameAs(type);
+                // The parser leaves a declaration's name untyped; setting the method type types it
+                assertThat(md.getName().getType()).isNull();
+                J.MethodDeclaration retyped = md.withMethodType(type);
+                assertThat(retyped.getName().getType()).isSameAs(type);
+                assertThat(retyped.withMethodType(null).getName().getType()).isNull();
             })
           )
         );
@@ -147,8 +147,11 @@ class MethodNameTypeTest implements RewriteTest {
                 JavaType.Method type = mi.getMethodType().withName("bar");
                 J.MethodInvocation retyped = mi.withMethodType(type);
                 assertThat(retyped.getName().getType()).isSameAs(type);
-                // An unknown method type leaves the name's type alone, for a later call to restore one
-                assertThat(mi.withMethodType(null).getName().getType()).isSameAs(mi.getMethodType());
+                // An unknown method type makes the name's type unknown too
+                J.MethodInvocation untyped = mi.withMethodType(null);
+                assertThat(untyped.getName().getType()).isNull();
+                // so changing only the name's whitespace doesn't bring the old method type back
+                assertThat(untyped.withName(untyped.getName().withPrefix(Space.format(" "))).getMethodType()).isNull();
 
                 // So a rename after a retype keeps the new type rather than reverting to the one the name carried
                 J.MethodInvocation renamed = retyped.withName(retyped.getName().withSimpleName("bar"));

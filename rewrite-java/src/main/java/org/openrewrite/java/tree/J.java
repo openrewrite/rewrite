@@ -3938,14 +3938,14 @@ public interface J extends Tree {
         /**
          * Replace the name, keeping the method type in sync with it, as {@link MethodInvocation#withName(Identifier)} does.
          * A name that carries a method type other than this declaration's makes that the method type. Otherwise the
-         * method type is renamed to the new simple name. A name that carries a type is given the resulting method type.
+         * method type is renamed to the new simple name. The name is given the resulting method type.
          */
         public MethodDeclaration withName(Identifier name) {
             if (this.name.getIdentifier() == name) {
                 return this;
             }
             JavaType.Method newType = methodTypeForName(this.methodType, name);
-            Identifier newName = name.getType() == null ? name : name.withType(newType);
+            Identifier newName = name.withType(newType);
             return new MethodDeclaration(id, prefix, markers, leadingAnnotations, modifiers, typeParameters, returnTypeExpression, this.name.withIdentifier(newName), parameters, dimensionsAfterName, throwz, body, defaultValue, newType);
         }
 
@@ -4030,8 +4030,7 @@ public interface J extends Tree {
         JavaType.@Nullable Method methodType;
 
         /**
-         * Replace the method type. A name that carries a type is given the new method type too, unless the new
-         * method type is null.
+         * Replace the method type, and give the name the same type.
          */
         public MethodDeclaration withMethodType(JavaType.@Nullable Method type) {
             if (type == this.methodType) {
@@ -4039,7 +4038,7 @@ public interface J extends Tree {
             }
             Identifier n = name.getIdentifier();
             //noinspection ConstantValue
-            IdentifierWithAnnotations newName = type == null || n == null || n.getType() == null ? name : name.withIdentifier(n.withType(type));
+            IdentifierWithAnnotations newName = n == null ? name : name.withIdentifier(n.withType(type));
             return new MethodDeclaration(id, prefix, markers, leadingAnnotations, modifiers, typeParameters, returnTypeExpression, newName, parameters, dimensionsAfterName, throwz, body, defaultValue, type);
         }
 
@@ -4280,8 +4279,7 @@ public interface J extends Tree {
         JavaType.@Nullable Method methodType;
 
         /**
-         * Replace the method type. A name that carries a type is given the new method type too, unless the new
-         * method type is null.
+         * Replace the method type, and give the name the same type.
          */
         @Override
         public MethodInvocation withMethodType(JavaType.@Nullable Method type) {
@@ -4289,7 +4287,7 @@ public interface J extends Tree {
                 return this;
             }
             //noinspection ConstantValue
-            return new MethodInvocation(id, prefix, markers, select, typeParameters, type == null || name == null || name.getType() == null ? name : name.withType(type), arguments, type);
+            return new MethodInvocation(id, prefix, markers, select, typeParameters, name == null ? name : name.withType(type), arguments, type);
         }
 
         @SuppressWarnings("unchecked")
