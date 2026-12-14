@@ -322,10 +322,8 @@ public class ExtraProperty implements Trait<J> {
                 return null;
             }
             String name = reference;
-            if (name.startsWith("project.")) {
-                name = name.substring("project.".length());
-            } else if (name.startsWith("rootProject.")) {
-                name = name.substring("rootProject.".length());
+            while (name.startsWith("project.") || name.startsWith("rootProject.")) {
+                name = name.substring(name.indexOf('.') + 1);
             }
             if (name.startsWith("ext.")) {
                 name = name.substring("ext.".length());

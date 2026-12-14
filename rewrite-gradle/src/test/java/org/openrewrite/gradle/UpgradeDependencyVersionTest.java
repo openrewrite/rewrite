@@ -3488,6 +3488,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
       ext.guavaVersion = '%s'         | ${project.guavaVersion}
+      ext.guavaVersion = '%s'         | ${project.rootProject.guavaVersion}
       ext.versions = [guava: '%s']    | ${rootProject.ext.versions.guava}
       """)
     void upgradesExtraPropertyReadThroughProjectWithGroovyDSL(String declaration, String versionRef) {
