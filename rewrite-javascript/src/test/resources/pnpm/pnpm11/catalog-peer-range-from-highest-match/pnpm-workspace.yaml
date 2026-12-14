@@ -1,0 +1,4 @@
+autoInstallPeers: true
+autoInstallPeersFromHighestMatch: true
+catalog:
+  peer: ^1.0.0

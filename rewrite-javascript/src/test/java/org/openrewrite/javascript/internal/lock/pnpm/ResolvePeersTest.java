@@ -17,6 +17,8 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.DependenciesTreeNode;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.NodeId;
@@ -415,6 +417,126 @@ class ResolvePeersTest {
         }
         node.getResolvedPeerNames().addAll(Arrays.asList(resolvedPeerNames));
         return node;
+    }
+
+    /**
+     * dedupeDepPaths.test.ts of 11.28.11 (pnpm/pnpm#17669).
+     */
+    private Map<String, Map<String, String>> directAndNestedCopies(
+      String release, Map<String, ResolvePeers.DependenciesGraphNode> graph) {
+        ResolvedPackage child = pkg("child", "1.0.0", "child/1.0.0", "optPeer?", "1.0.0", "other?", "1.0.0");
+        ResolvedPackage parent = pkg("parent", "1.0.0", "parent/1.0.0");
+        project("projectOptPeer", "parent", ">projectOptPeer>parent/1.0.0>",
+          "optPeer", ">projectOptPeer>optPeer/1.0.0>");
+        project("projectOther", "child", ">projectOther>parent/1.0.0>child/1.0.0>",
+          "other", ">projectOther>other/1.0.0>");
+        project("projectBare", "parent", ">projectBare>parent/1.0.0>",
+          "child", ">projectBare>parent/1.0.0>child/1.0.0>");
+        for (String projectId : new String[]{"projectOptPeer", "projectOther", "projectBare"}) {
+            node(">" + projectId + ">parent/1.0.0>", parent, 0, "child", ">" + projectId + ">parent/1.0.0>child/1.0.0>");
+            node(">" + projectId + ">parent/1.0.0>child/1.0.0>", child, 0);
+        }
+        node(">projectOptPeer>optPeer/1.0.0>", pkg("optPeer", "1.0.0", "optPeer/1.0.0"), 0);
+        node(">projectOther>other/1.0.0>", pkg("other", "1.0.0", "other/1.0.0"), 0);
+        ResolvePeers.Result result = ResolvePeers.resolvePeers(new LinkedHashSet<>(Arrays.asList("optPeer", "other")),
+          projects, tree, false, true, false, false, 1000, "", new LinkedHashMap<>(), new LinkedHashSet<>(),
+          PnpmRelease.of(release));
+        graph.putAll(result.getDependenciesGraph());
+        return result.getDependenciesByProjectId();
+    }
+
+    @Test
+    void directAndNestedCopiesStayOnTheSameOptionalPeerVariantFrom112811() {
+        // given
+        Map<String, ResolvePeers.DependenciesGraphNode> graph = new LinkedHashMap<>();
+
+        // when
+        Map<String, String> direct = directAndNestedCopies("11.28.11", graph).get("projectBare");
+
+        // then
+        assertThat(graph.get(direct.get("parent")).getChildren().get("child")).isEqualTo(direct.get("child"));
+    }
+
+    @Test
+    void directAndNestedCopiesMayBeOnDifferentOptionalPeerVariantsBefore112811() {
+        // given
+        Map<String, ResolvePeers.DependenciesGraphNode> graph = new LinkedHashMap<>();
+
+        // when
+        Map<String, String> direct = directAndNestedCopies("11.28.10", graph).get("projectBare");
+
+        // then
+        assertThat(graph.get(direct.get("parent")).getChildren().get("child")).isNotEqualTo(direct.get("child"));
+    }
+
+    /**
+     * resolvePeers.ts of 11.28.13 (pnpm/pnpm#18163): project "b" declares plugin, every other one gets it hoisted from
+     * its toolkit.
+     */
+    private Map<String, Map<String, String>> projectsWithAHoistedProvider(String linterPluginRange, boolean withHost,
+                                                                          String release, String... projectIds) {
+        node("plugin/1.0.0", pkg("plugin", "1.0.0", "plugin/1.0.0"), 1);
+        node(">toolkit/1.0.0>", pkg("toolkit", "1.0.0", "toolkit/1.0.0"), 0,
+          "uses-plugin", ">toolkit/1.0.0>uses-plugin/1.0.0>", "plugin", "plugin/1.0.0");
+        node(">toolkit/1.0.0>uses-plugin/1.0.0>",
+          pkg("uses-plugin", "1.0.0", "uses-plugin/1.0.0", "plugin?", "^1.0.0"), 1);
+        for (String id : projectIds) {
+            Map<String, NodeId> direct = new LinkedHashMap<>();
+            node(">" + id + ">linter/2.0.0>",
+              pkg("linter", "2.0.0", "linter/2.0.0", "plugin?", linterPluginRange), 0);
+            direct.put("linter", NodeId.of(">" + id + ">linter/2.0.0>"));
+            if (withHost) {
+                node(">" + id + ">host/1.0.0>", pkg("host", "1.0.0", "host/1.0.0", "linter", "*"), 0);
+                direct.put("host", NodeId.of(">" + id + ">host/1.0.0>"));
+            } else if (!"b".equals(id)) {
+                direct.put("toolkit", NodeId.of(">toolkit/1.0.0>"));
+            }
+            direct.put("plugin", NodeId.of("plugin/1.0.0"));
+            projects.add(new ProjectToResolve(id, "", direct, Collections.emptyList(), null, null,
+              "b".equals(id) ? null : Collections.singleton(NodeId.of("plugin/1.0.0")), null));
+        }
+        return ResolvePeers.resolvePeers(new LinkedHashSet<>(Arrays.asList("plugin", "linter")), projects, tree, false,
+          false, false, false, 1000, "", new LinkedHashMap<>(), new LinkedHashSet<>(), PnpmRelease.of(release))
+          .getDependenciesByProjectId();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+      "^2.0.0, 11.28.12, linter/2.0.0(plugin/1.0.0)",
+      "^2.0.0, 11.28.13, linter/2.0.0",
+      ">=1.0.0, 11.28.13, linter/2.0.0(plugin/1.0.0)",
+    })
+    void anOptionalPeerIsBoundToAHoistedProviderOnlyInItsRangeFrom112813(String range, String release,
+                                                                         String depPath) {
+        // when
+        Map<String, Map<String, String>> byProject = projectsWithAHoistedProvider(range, false, release, ".");
+
+        // then
+        assertThat(byProject.get(".").get("linter")).isEqualTo(depPath);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"a, b", "b, a"})
+    void aHoistedProviderDoesNotChangeTheBindingOfAProjectThatDeclaresIt(String first, String second) {
+        // when
+        Map<String, Map<String, String>> byProject = projectsWithAHoistedProvider("^2.0.0", false, "11.28.13",
+          first, second);
+
+        // then
+        assertThat(byProject.get("a").get("linter")).isEqualTo("linter/2.0.0");
+        assertThat(byProject.get("b").get("linter")).isEqualTo("linter/2.0.0(plugin/1.0.0)");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"a, b", "b, a"})
+    void aConsumerOfAPeerBoundThroughAnotherProviderIsNotReused(String first, String second) {
+        // when
+        Map<String, Map<String, String>> byProject = projectsWithAHoistedProvider("^2.0.0", true, "11.28.13",
+          first, second);
+
+        // then
+        assertThat(byProject.get("a").get("host")).isEqualTo("host/1.0.0(linter/2.0.0)");
+        assertThat(byProject.get("b").get("host")).isEqualTo("host/1.0.0(linter/2.0.0(plugin/1.0.0))");
     }
 
     @Test

@@ -3002,6 +3002,75 @@ public final class PnpmRelease {
     }
 
     /**
+     * Peer-dependent dedupe drops a variant only where each of its children is the other's, in rounds that go on while
+     * one is dropped, and takes the variants of a cycle of packages a pair at a time (pnpm/pnpm#17669), from 11.28.11;
+     * before, a variant may be dropped while its children are variants that end up apart.
+     */
+    boolean settlesChildVariantsBeforePeerDedupe() {
+        return atLeast(11, 28, 11);
+    }
+
+    /**
+     * Without dedupePeerDependents, a missing optional peer is taken only at a version of the importer's own graph, and
+     * the lock's provider of a peer only where something in scope provides it (pnpm/pnpm#17726), from 11.28.12; before,
+     * from any importer's.
+     */
+    boolean takesOptionalPeersFromTheImportersOwnGraph() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A candidate for a missing optional peer is rejected where the required peers it brings in would leave a peer
+     * unmet ({@code acceptsOptionalPeerCandidate}, pnpm/pnpm#17770 and #17788), from 11.28.12; before, only where its
+     * own peers reject what the importer provides.
+     */
+    boolean checksTheRequiredPeersOfAnOptionalPeerCandidate() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * Dedupe does not give a project the optional peer whose candidate was rejected ({@code unboundOptionalPeers},
+     * pnpm/pnpm#17787), from 11.28.12; before, the variant that leaves it unbound may be dropped for one that takes it.
+     */
+    boolean keepsARejectedOptionalPeerUnbound() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * Ranges of a missing peer that do not intersect are joined under autoInstallPeersFromHighestMatch only where each
+     * is a semver range, and a range they all share is kept whatever it is ({@code mergePkgsDeps}, pnpm/pnpm#17753),
+     * from 11.28.12; before, any are joined, and one that is no semver range is dropped otherwise.
+     */
+    boolean joinsOnlySemverPeerRanges() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A missing peer whose range names a source, with a protocol or a path, is hoisted as written
+     * ({@code pickMissingPeerSpec}, pnpm/pnpm#17753), from 11.28.12; before, a preferred version of its name may
+     * replace it.
+     */
+    boolean hoistsAPeerOfASourceAsWritten() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * The {@code catalog:} range of a package's peer is the catalog's ({@code getPeerSet}, pnpm/pnpm#17753), from
+     * 11.28.12; before, it is hoisted as it is, which no resolver supports.
+     */
+    boolean resolvesTheCatalogRangesOfPeers() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A peer provider the importer has only because another subtree's peer was hoisted binds an optional peer only
+     * inside its range (pnpm/pnpm#18163), from 11.28.13; before, whatever its version.
+     */
+    boolean bindsAnOptionalPeerToAHoistedProviderInItsRange() {
+        return atLeast(11, 28, 13);
+    }
+
+    /**
      * The version of a registry-qualified importer dependency is checked against a plain range
      * ({@code satisfiesPackageManifest}, pnpm/pnpm#17259), from 11.28.9; before, {@code prefix:version} is no version
      * and is not checked.

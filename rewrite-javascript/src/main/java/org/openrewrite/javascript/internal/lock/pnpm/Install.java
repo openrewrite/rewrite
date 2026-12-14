@@ -872,6 +872,7 @@ final class Install {
                 workspacePackages(install.getAllProjects()) : new LinkedHashMap<>());
         ctx.setHoistPeers(autoInstallPeers || options.isTrue("dedupePeerDependents") &&
                                              options.getRelease().hoistsPeersUnderDedupePeerDependents());
+        ctx.setDedupePeerDependents(options.isTrue("dedupePeerDependents"));
         ctx.setResolvePeersFromWorkspaceRoot(options.isTrue("resolvePeersFromWorkspaceRoot"));
         ctx.setBlockExoticSubdeps(options.isTrue("blockExoticSubdeps"));
         ctx.setPatchedDependencies(PatchingConfig.groupPatchedDependencies(install.getPatchedDependencies(),
