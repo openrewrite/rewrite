@@ -20,6 +20,13 @@ import {Xml} from "./tree";
 
 class XmlPrinter extends XmlVisitor<PrintOutputCapture> {
 
+    protected async visitDocuments(documents: Xml.Documents, p: PrintOutputCapture): Promise<Xml | undefined> {
+        this.beforeSyntax(documents, p);
+        await this.visitAll(documents.documents, p);
+        this.afterSyntax(documents, p);
+        return documents;
+    }
+
     protected async visitDocument(document: Xml.Document, p: PrintOutputCapture): Promise<Xml | undefined> {
         this.beforeSyntax(document, p);
         await this.visit(document.prolog, p);
@@ -231,6 +238,7 @@ class XmlPrinter extends XmlVisitor<PrintOutputCapture> {
 }
 
 TreePrinters.register(Xml.Kind.Document, () => new XmlPrinter());
+TreePrinters.register(Xml.Kind.Documents, () => new XmlPrinter());
 
 function hasMarker(x: Xml, kind: string): boolean {
     return x.markers.markers.some(m => m.kind === kind);

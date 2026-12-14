@@ -34,6 +34,8 @@ abstract class XmlRpcVisitor<Q> {
 
     protected accept(t: Xml, q: Q): Xml | undefined {
         switch (t.kind) {
+            case Xml.Kind.Documents:
+                return this.visitDocuments(t as Xml.Documents, q);
             case Xml.Kind.Document:
                 return this.visitDocument(t as Xml.Document, q);
             case Xml.Kind.Prolog:
@@ -74,6 +76,7 @@ abstract class XmlRpcVisitor<Q> {
         }
     }
 
+    protected abstract visitDocuments(tree: Xml.Documents, q: Q): Xml | undefined;
     protected abstract visitDocument(tree: Xml.Document, q: Q): Xml | undefined;
     protected abstract visitProlog(tree: Xml.Prolog, q: Q): Xml | undefined;
     protected abstract visitXmlDecl(tree: Xml.XmlDecl, q: Q): Xml | undefined;
@@ -99,6 +102,16 @@ class XmlSender extends XmlRpcVisitor<RpcSendQueue> {
         q.getAndSend(x, x2 => x2.prefix);
         q.getAndSend(x, x2 => asRef(x2.markers));
         return x;
+    }
+
+    protected visitDocuments(documents: Xml.Documents, q: RpcSendQueue): Xml | undefined {
+        q.getAndSend(documents, d => d.sourcePath);
+        q.getAndSend(documents, d => d.charsetName);
+        q.getAndSend(documents, d => d.charsetBomMarked);
+        q.getAndSend(documents, d => d.checksum);
+        q.getAndSend(documents, d => d.fileAttributes);
+        q.getAndSendList(documents, d => d.documents, d => d.id, d => this.visit(d, q));
+        return documents;
     }
 
     protected visitDocument(document: Xml.Document, q: RpcSendQueue): Xml | undefined {
@@ -222,6 +235,17 @@ class XmlReceiver extends XmlRpcVisitor<RpcReceiveQueue> {
             id: q.receive(x.id),
             prefix: q.receive(x.prefix),
             markers: q.receive(x.markers),
+        });
+    }
+
+    protected visitDocuments(documents: Xml.Documents, q: RpcReceiveQueue): Xml | undefined {
+        return updateIfChanged(documents, {
+            sourcePath: q.receive(documents.sourcePath),
+            charsetName: q.receive(documents.charsetName),
+            charsetBomMarked: q.receive(documents.charsetBomMarked),
+            checksum: q.receive(documents.checksum),
+            fileAttributes: q.receive(documents.fileAttributes),
+            documents: q.receiveListDefined(documents.documents, d => this.visit<Xml.Document>(d, q)),
         });
     }
 
@@ -357,14 +381,18 @@ class XmlReceiver extends XmlRpcVisitor<RpcReceiveQueue> {
 const receiver = new XmlReceiver();
 const sender = new XmlSender();
 
-for (const kind of Object.values(Xml.Kind)) {
-    RpcCodecs.registerCodec(kind, {
-        rpcReceive(before: Xml, q: RpcReceiveQueue): Xml {
-            return receiver.visit(before, q)!;
-        },
+const codec = {
+    rpcReceive(before: Xml, q: RpcReceiveQueue): Xml {
+        return receiver.visit(before, q)!;
+    },
 
-        rpcSend(after: Xml, q: RpcSendQueue): void {
-            sender.visit(after, q);
-        }
-    }, Xml.Kind.Document);
+    rpcSend(after: Xml, q: RpcSendQueue): void {
+        sender.visit(after, q);
+    }
+};
+
+for (const sourceFileKind of [Xml.Kind.Document, Xml.Kind.Documents]) {
+    for (const kind of Object.values(Xml.Kind)) {
+        RpcCodecs.registerCodec(kind, codec, sourceFileKind);
+    }
 }

@@ -78,14 +78,20 @@ public class LineBreaksVisitor<P> extends XmlIsoVisitor<P> {
     public Xml.Tag visitTag(Xml.Tag tag, P p) {
         Xml.Document doc = getCursor().firstEnclosingOrThrow(Xml.Document.class);
         Xml.Tag t = keepMaximumLines(minimumLines(super.visitTag(tag, p),
-                doc.getRoot().isScope(tag) &&
+                doc.getRoot().isScope(tag) && (isSibling() ||
                         doc.getProlog().getXmlDecl() == null &&
-                        doc.getProlog().getMisc().isEmpty() ? 0 : 1), 2);
+                        doc.getProlog().getMisc().isEmpty()) ? 0 : 1), 2);
         if (t.getClosing() != null && !t.getChildren().isEmpty() &&
             !WhitespaceSensitiveContent.isWhitespaceSensitive(t, getCursor())) {
             t = t.withClosing(keepMaximumLines(minimumLines(t.getClosing(), 1), 2));
         }
         return t;
+    }
+
+    /// One of several top-level elements of an HTML page, where a line break added between touching elements
+    /// would render as a space.
+    private boolean isSibling() {
+        return getCursor().firstEnclosing(Xml.Documents.class) != null;
     }
 
     private boolean isFirstMisc(Misc misc) {

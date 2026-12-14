@@ -36,6 +36,17 @@ public class XmlSender extends XmlVisitor<RpcSendQueue> {
     }
 
     @Override
+    public Xml visitDocuments(Xml.Documents documents, RpcSendQueue q) {
+        q.getAndSend(documents, d -> d.getSourcePath().toString());
+        q.getAndSend(documents, d -> d.getCharset().name());
+        q.getAndSend(documents, Xml.Documents::isCharsetBomMarked);
+        q.getAndSend(documents, Xml.Documents::getChecksum);
+        q.getAndSend(documents, Xml.Documents::getFileAttributes);
+        q.getAndSendList(documents, Xml.Documents::getDocuments, Tree::getId, d -> visit(d, q));
+        return documents;
+    }
+
+    @Override
     public Xml visitDocument(Xml.Document document, RpcSendQueue q) {
         q.getAndSend(document, d -> d.getSourcePath().toString());
         q.getAndSend(document, d -> d.getCharset().name());

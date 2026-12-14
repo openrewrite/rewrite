@@ -19,6 +19,11 @@ import org.openrewrite.xml.tree.Xml;
 
 public class XmlIsoVisitor<P> extends XmlVisitor<P> {
     @Override
+    public Xml.Documents visitDocuments(Xml.Documents documents, P p) {
+        return (Xml.Documents) super.visitDocuments(documents, p);
+    }
+
+    @Override
     public Xml.Document visitDocument(Xml.Document document, P p) {
         return (Xml.Document) super.visitDocument(document, p);
     }

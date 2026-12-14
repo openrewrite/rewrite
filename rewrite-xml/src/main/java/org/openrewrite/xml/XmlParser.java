@@ -128,22 +128,25 @@ public class XmlParser implements Parser {
                 parser.removeErrorListeners();
                 parser.addErrorListener(new ForwardingErrorListener(input.getPath(), ctx));
 
-                Xml.Document document;
+                SourceFile document;
                 try {
-                    document = new XmlParserVisitor(
+                    XmlParserVisitor visitor = new XmlParserVisitor(
                             path,
                             input.getFileAttributes(),
                             sourceStr,
                             is.getCharset(),
                             is.isCharsetBomMarked(),
                             parser.htmlMode
-                    ).visitDocument(parser.document());
+                    );
+                    document = htmlMode ?
+                            (SourceFile) visitor.visitHtmlDocument(parser.htmlDocument()) :
+                            visitor.visitDocument(parser.document());
                 } catch (XmlParserVisitor.ContentOutsideRootException e) {
                     if (!htmlMode) {
                         throw e;
                     }
-                    // An HTML fragment or a page whose markup a document's single root cannot hold stays editable as
-                    // text, marked so that it is still reported as not parsed as markup
+                    // A page with markup after its last top-level element stays editable as text, marked so that it is
+                    // still reported as not parsed as markup
                     PlainText text = PlainText.builder()
                             .sourcePath(path)
                             .charsetName(is.getCharset().name())

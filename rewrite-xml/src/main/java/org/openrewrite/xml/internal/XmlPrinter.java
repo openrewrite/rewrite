@@ -29,6 +29,17 @@ import java.util.function.UnaryOperator;
 public class XmlPrinter<P> extends XmlVisitor<PrintOutputCapture<P>> {
 
     @Override
+    public Xml visitDocuments(Xml.Documents documents, PrintOutputCapture<P> p) {
+        if (documents.isCharsetBomMarked()) {
+            p.append('\uFEFF');
+        }
+        beforeSyntax(documents, p);
+        super.visitDocuments(documents, p);
+        afterSyntax(documents, p);
+        return documents;
+    }
+
+    @Override
     public Xml visitDocument(Xml.Document document, PrintOutputCapture<P> p) {
         if (document.isCharsetBomMarked()) {
             p.append('\uFEFF');

@@ -140,6 +140,38 @@ describeJavaRpc("XML across the Java RPC boundary", () => {
         expect(await javaRpc.rpc.print(after!)).toEqual(text.replace("sap.ui.demo.walkthrough.controller.App", "my.app.Home"));
     });
 
+    testJavaRpc("a TypeScript recipe edits each top-level element of a page the Java parser produced", async ({javaRpc}) => {
+        // given
+        const text = `<%@ page import="javax.servlet.http.HttpSession" %>\n` +
+            `<jsp:useBean id="branch" class="x.Branch"/>\n` +
+            `f_error\n` +
+            `<html><body>x</body></html>\n`;
+        const [fromJava] = await javaRpc.rpc.parse([{text, sourcePath: "page.jsp"}], Xml.Kind.Documents);
+        const visitor = new class extends XmlVisitor<ExecutionContext> {
+            protected async visitAttribute(attribute: Xml.Attribute, p: ExecutionContext): Promise<Xml | undefined> {
+                const a = await super.visitAttribute(attribute, p) as Xml.Attribute;
+                return {...a, value: {...a.value, value: a.value.value.replace("javax.", "jakarta.").replace("x.", "y.")}};
+            }
+
+            protected async visitCharData(charData: Xml.CharData, p: ExecutionContext): Promise<Xml | undefined> {
+                return {...charData, text: charData.text.toUpperCase()};
+            }
+        };
+
+        // when
+        const after = await visitor.visit<Xml.Documents>(fromJava, new ExecutionContext());
+
+        // then
+        expect(fromJava.kind).toEqual(Xml.Kind.Documents);
+        expect((fromJava as Xml.Documents).documents.map(d => d.root?.name)).toEqual(["jsp:useBean", "html"]);
+        expect(await TreePrinters.print(fromJava)).toEqual(text);
+        expect(await javaRpc.rpc.print(after!)).toEqual(text
+            .replace("javax.", "jakarta.")
+            .replace("x.Branch", "y.Branch")
+            .replace("f_error", "F_ERROR")
+            .replace("<body>x</body>", "<body>X</body>"));
+    });
+
     testJavaRpc("a Java recipe edits a document the TypeScript parser produced", async ({javaRpc: _javaRpc}) => {
         const spec = new RecipeSpec();
         spec.recipe = await prepareJavaRecipe("org.openrewrite.xml.ChangeTagAttribute", {

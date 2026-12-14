@@ -27,6 +27,13 @@ export class XmlVisitor<P> extends TreeVisitor<Xml, P> {
         return isXml(sourceFile);
     }
 
+    protected async visitDocuments(documents: Xml.Documents, p: P): Promise<Xml | undefined> {
+        return updateIfChanged(documents, {
+            markers: await this.visitMarkers(documents.markers, p),
+            documents: await mapAsync(documents.documents, d => this.visit<Xml.Document>(d, p))
+        });
+    }
+
     protected async visitDocument(document: Xml.Document, p: P): Promise<Xml | undefined> {
         return updateIfChanged(document, {
             markers: await this.visitMarkers(document.markers, p),
@@ -182,6 +189,8 @@ export class XmlVisitor<P> extends TreeVisitor<Xml, P> {
 
     protected accept(t: Xml, p: P): Promise<Xml | undefined> {
         switch (t.kind) {
+            case Xml.Kind.Documents:
+                return this.visitDocuments(t as Xml.Documents, p);
             case Xml.Kind.Document:
                 return this.visitDocument(t as Xml.Document, p);
             case Xml.Kind.Prolog:

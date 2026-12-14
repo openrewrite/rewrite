@@ -53,7 +53,7 @@ public class Autodetect extends NamedStyles {
         private final GeneralFormatStatistics generalFormatStatistics = new GeneralFormatStatistics();
 
         public Detector sample(SourceFile xml) {
-            if(xml instanceof Xml.Document) {
+            if (xml instanceof Xml.Document || xml instanceof Xml.Documents) {
                 new FindIndentXmlVisitor().visit(xml, indentStatistics);
                 new FindLineFormatXmlVisitor().visit(xml, generalFormatStatistics);
             }

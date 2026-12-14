@@ -39,6 +39,7 @@ import java.io.PipedOutputStream;
 
 import static org.openrewrite.marketplace.RecipeBundle.runtimeClasspath;
 import static org.openrewrite.test.RewriteTest.toRecipe;
+import static org.openrewrite.xml.Assertions.jsp;
 import static org.openrewrite.xml.Assertions.xml;
 
 class XmlSendReceiveTest implements RewriteTest {
@@ -98,6 +99,26 @@ class XmlSendReceiveTest implements RewriteTest {
               <root>
                   <child>changed</child>
               </root>
+              """
+          )
+        );
+    }
+
+    @Test
+    void sendReceivePageWithSeveralTopLevelElements() {
+        rewriteRun(
+          jsp(
+            """
+              <%@ page contentType="text/html" %>
+              <jsp:useBean id="branch" class="x.Branch"/>
+              original
+              <html><body>original</body></html>
+              """,
+            """
+              <%@ page contentType="text/html" %>
+              <jsp:useBean id="branch" class="x.Branch"/>
+              changed
+              <html><body>changed</body></html>
               """
           )
         );

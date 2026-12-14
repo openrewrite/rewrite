@@ -43,6 +43,17 @@ public class XmlReceiver extends XmlVisitor<RpcReceiveQueue> {
     }
 
     @Override
+    public Xml visitDocuments(Xml.Documents documents, RpcReceiveQueue q) {
+        Xml.Documents d = documents;
+        d = d.withSourcePath(q.<Path, String>receiveAndGet(d.getSourcePath(), Paths::get));
+        d = d.withCharset(q.<Charset, String>receiveAndGet(d.getCharset(), Charset::forName));
+        d = d.withCharsetBomMarked(q.receive(d.isCharsetBomMarked()));
+        d = d.withChecksum(q.receive(d.getChecksum()));
+        d = d.withFileAttributes(q.receive(d.getFileAttributes()));
+        return d.withDocuments(q.receiveList(d.getDocuments(), doc -> (Xml.Document) visitNonNull(doc, q)));
+    }
+
+    @Override
     public Xml visitDocument(Xml.Document document, RpcReceiveQueue q) {
         Xml.Document d = document;
         d = d.withSourcePath(q.<Path, String>receiveAndGet(d.getSourcePath(), Paths::get));

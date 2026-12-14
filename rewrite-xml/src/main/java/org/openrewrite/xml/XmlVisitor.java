@@ -31,7 +31,7 @@ public class XmlVisitor<P> extends TreeVisitor<Xml, P> {
 
     @Override
     public boolean isAcceptable(SourceFile sourceFile, P p) {
-        return sourceFile instanceof Xml.Document;
+        return sourceFile instanceof Xml.Document || sourceFile instanceof Xml.Documents;
     }
 
     @Override
@@ -77,6 +77,12 @@ public class XmlVisitor<P> extends TreeVisitor<Xml, P> {
         FormattingListener.beforeFormat(j, stopAfter, cursor);
         //noinspection unchecked
         return (X) new AutoFormatVisitor<>(stopAfter).visitNonNull(j, p, cursor);
+    }
+
+    public Xml visitDocuments(Xml.Documents documents, P p) {
+        Xml.Documents d = documents;
+        d = d.withMarkers(visitMarkers(d.getMarkers(), p));
+        return d.withDocuments(ListUtils.map(d.getDocuments(), doc -> visitAndCast(doc, p)));
     }
 
     public Xml visitDocument(Xml.Document document, P p) {

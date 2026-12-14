@@ -197,6 +197,104 @@ public interface Xml extends Tree {
         }
     }
 
+    /// An HTML or JSP page with more than one top-level element, such as a bean declared before `<html>` or a
+    /// fragment of sibling elements. Each top-level element is the root of its own [Document], whose prolog holds
+    /// what precedes the element since the one before. The last document's `eof` holds what follows the last element.
+    ///
+    /// The source file properties are kept here. Each document repeats the path, charset and file attributes, but
+    /// none of them has a checksum or a byte order mark.
+    @Value
+    @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
+    @RequiredArgsConstructor
+    @AllArgsConstructor(access = AccessLevel.PRIVATE)
+    @With
+    class Documents implements Xml, SourceFileWithReferences {
+        @EqualsAndHashCode.Include
+        UUID id;
+
+        Path sourcePath;
+
+        Markers markers;
+
+        @Nullable
+        @With(AccessLevel.PRIVATE)
+        String charsetName;
+
+        boolean charsetBomMarked;
+
+        @Nullable
+        Checksum checksum;
+
+        @Nullable
+        FileAttributes fileAttributes;
+
+        List<Document> documents;
+
+        @Override
+        public Charset getCharset() {
+            return charsetName == null ? StandardCharsets.UTF_8 : Charset.forName(charsetName);
+        }
+
+        @SuppressWarnings("unchecked")
+        @Override
+        public Documents withCharset(Charset charset) {
+            return withCharsetName(charset.name());
+        }
+
+        @Override
+        public String getPrefix() {
+            return "";
+        }
+
+        @Override
+        public Documents withPrefix(String prefix) {
+            return withPrefixUnsafe(prefix);
+        }
+
+        /// Whitespace before the first element belongs to the first document.
+        @Override
+        public Documents withPrefixUnsafe(String prefix) {
+            if (!prefix.isEmpty()) {
+                throw new UnsupportedOperationException("Xml.Documents may not have a non-empty prefix");
+            }
+            return this;
+        }
+
+        @Override
+        public <P> Xml acceptXml(XmlVisitor<P> v, P p) {
+            return v.visitDocuments(this, p);
+        }
+
+        @Override
+        public <P> TreeVisitor<?, PrintOutputCapture<P>> printer(Cursor cursor) {
+            return new XmlPrinter<>();
+        }
+
+        @SuppressWarnings("unchecked")
+        @Override
+        public <S, T extends S> T service(Class<S> service) {
+            if (WhitespaceValidationService.class.getName().equals(service.getName())) {
+                return (T) new XmlWhitespaceValidationService();
+            } else if (CommentService.class.getName().equals(service.getName())) {
+                return (T) new XmlCommentService();
+            } else if (TreeShapeValidationService.class.getName().equals(service.getName())) {
+                return (T) new XmlTreeShapeValidationService();
+            }
+            return SourceFileWithReferences.super.service(service);
+        }
+
+        @Nullable
+        @NonFinal
+        @ToString.Exclude
+        transient SoftReference<References> references;
+
+        @Override
+        public References getReferences() {
+            this.references = build(this.references);
+            return Objects.requireNonNull(this.references.get());
+        }
+    }
+
     @Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
     @With
@@ -733,7 +831,7 @@ public interface Xml extends Tree {
     @Value
     @EqualsAndHashCode(callSuper = false, onlyExplicitlyIncluded = true)
     @With
-    class CharData implements Xml, Content {
+    class CharData implements Xml, Content, Misc {
         @EqualsAndHashCode.Include
         UUID id;
 

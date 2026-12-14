@@ -48,6 +48,23 @@ public class SemanticallyEqual {
         boolean areEqual = true;
 
         @Override
+        public @Nullable Xml visitDocuments(Xml.Documents documents, Xml other) {
+            if (documents == other) {
+                return null;
+            }
+            if (!(other instanceof Xml.Documents) ||
+                documents.getDocuments().size() != ((Xml.Documents) other).getDocuments().size()) {
+                areEqual = false;
+                return null;
+            }
+            List<Xml.Document> those = ((Xml.Documents) other).getDocuments();
+            for (int i = 0; i < those.size() && areEqual; i++) {
+                visitDocument(documents.getDocuments().get(i), those.get(i));
+            }
+            return null;
+        }
+
+        @Override
         public @Nullable Xml visitDocument(Xml.Document document, Xml other) {
             if(document == other) {
                 return null;

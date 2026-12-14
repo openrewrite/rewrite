@@ -27,6 +27,7 @@ export interface Xml extends Tree {
 
 export namespace Xml {
     export const Kind = {
+        Documents: "org.openrewrite.xml.tree.Xml$Documents",
         Document: "org.openrewrite.xml.tree.Xml$Document",
         Prolog: "org.openrewrite.xml.tree.Xml$Prolog",
         XmlDecl: "org.openrewrite.xml.tree.Xml$XmlDecl",
@@ -74,8 +75,17 @@ export namespace Xml {
     /**
      * What may appear in the prolog, mirroring `org.openrewrite.xml.tree.Misc`.
      */
-    export type Misc = Comment | DocTypeDecl | ProcessingInstruction | XmlDecl |
+    export type Misc = Comment | DocTypeDecl | ProcessingInstruction | XmlDecl | CharData |
         JspDirective | JspScriptlet | JspExpression | JspDeclaration | JspComment;
+
+    /**
+     * An HTML or JSP page with more than one top-level element, with a document for each, mirroring
+     * `org.openrewrite.xml.tree.Xml.Documents`. Its prefix is always empty.
+     */
+    export interface Documents extends SourceFile, Xml {
+        readonly kind: typeof Kind.Documents
+        readonly documents: Document[]
+    }
 
     export interface Document extends SourceFile, Xml {
         readonly kind: typeof Kind.Document
@@ -257,6 +267,10 @@ const xmlKindValues = new Set<string>(Object.values(Xml.Kind));
 
 export function isXml(tree: any): tree is Xml {
     return xmlKindValues.has(tree?.["kind"]);
+}
+
+export function isDocuments(xml: Xml): xml is Xml.Documents {
+    return xml.kind === Xml.Kind.Documents;
 }
 
 export function isDocument(xml: Xml): xml is Xml.Document {

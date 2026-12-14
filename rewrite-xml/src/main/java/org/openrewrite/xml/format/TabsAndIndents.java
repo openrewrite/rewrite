@@ -38,6 +38,12 @@ public class TabsAndIndents extends Recipe {
 
     private static class TabsAndIndentsFromCompilationUnitStyle extends XmlIsoVisitor<ExecutionContext> {
         @Override
+        public Xml.Documents visitDocuments(Xml.Documents documents, ExecutionContext ctx) {
+            TabsAndIndentsStyle style = Style.from(TabsAndIndentsStyle.class, documents, () -> TabsAndIndentsStyle.DEFAULT);
+            return (Xml.Documents) new TabsAndIndentsVisitor<>(style).visitNonNull(documents, ctx);
+        }
+
+        @Override
         public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
             TabsAndIndentsStyle style = Style.from(TabsAndIndentsStyle.class, document, () -> TabsAndIndentsStyle.DEFAULT);
             return (Xml.Document) new TabsAndIndentsVisitor<>(style).visitNonNull(document, ctx);

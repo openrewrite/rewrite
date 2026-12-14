@@ -5042,6 +5042,29 @@ class ChangeTypeTest implements RewriteTest {
     }
 
     @Test
+    void changeTypeInJspDeclaringABeanBeforeThePage() {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeType("com.acme.model.Owner", "com.acme.domain.PetOwner", null)),
+          jsp(
+            """
+              <%@ page import="com.acme.model.Owner" %>
+              <jsp:useBean id="owner" class="com.acme.model.Owner" scope="request"/>
+              <html>
+              <jsp:useBean id="other" class="com.acme.model.Owner" scope="request"/>
+              </html>
+              """,
+            """
+              <%@ page import="com.acme.domain.PetOwner" %>
+              <jsp:useBean id="owner" class="com.acme.domain.PetOwner" scope="request"/>
+              <html>
+              <jsp:useBean id="other" class="com.acme.domain.PetOwner" scope="request"/>
+              </html>
+              """
+          )
+        );
+    }
+
+    @Test
     void changeTypeInTagFile() {
         rewriteRun(
           spec -> spec.recipe(new ChangeType("com.acme.model.Owner", "com.acme.domain.PetOwner", null)),

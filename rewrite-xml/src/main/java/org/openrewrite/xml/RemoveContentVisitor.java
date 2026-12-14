@@ -15,6 +15,7 @@
  */
 package org.openrewrite.xml;
 
+import org.openrewrite.internal.ListUtils;
 import org.openrewrite.xml.tree.Content;
 import org.openrewrite.xml.tree.Xml;
 
@@ -31,6 +32,47 @@ public class RemoveContentVisitor<P> extends XmlVisitor<P> {
         this.scope = tag;
         this.removeEmptyAncestors = removeEmptyAncestors;
         this.removePrecedingComment = removePrecedingComment;
+    }
+
+    @Override
+    public Xml visitDocuments(Xml.Documents documents, P p) {
+        Xml.Documents d = (Xml.Documents) super.visitDocuments(documents, p);
+        for (int i = 0; i < d.getDocuments().size(); i++) {
+            if (scope.isScope(d.getDocuments().get(i).getRoot())) {
+                return withoutDocument(d, i);
+            }
+        }
+        return d;
+    }
+
+    /// Removes a top-level element of an HTML page with its document, keeping what precedes it: in the next
+    /// document's prolog, or after the last element in a document without a root. A page left with one document
+    /// is a [Xml.Document], as it would parse.
+    private static Xml withoutDocument(Xml.Documents documents, int index) {
+        List<Xml.Document> docs = new ArrayList<>(documents.getDocuments());
+        Xml.Document removed = docs.remove(index);
+        Xml.Prolog removedProlog = removed.getProlog();
+        if (index < docs.size()) {
+            Xml.Document next = docs.get(index);
+            docs.set(index, next
+                    .withPrefix(removed.getPrefix())
+                    .withProlog(next.getProlog()
+                            .withXmlDecl(removedProlog.getXmlDecl() == null ?
+                                    next.getProlog().getXmlDecl() : removedProlog.getXmlDecl())
+                            .withMisc(ListUtils.concatAll(removedProlog.getMisc(), next.getProlog().getMisc()))));
+        } else if (removedProlog.getMisc().isEmpty()) {
+            docs.set(index - 1, docs.get(index - 1).withEof(removed.getEof()));
+        } else {
+            docs.add(removed.withRoot(null));
+        }
+        if (docs.size() > 1) {
+            return documents.withDocuments(docs);
+        }
+        return docs.get(0)
+                .withId(documents.getId())
+                .withMarkers(documents.getMarkers())
+                .withCharsetBomMarked(documents.isCharsetBomMarked())
+                .withChecksum(documents.getChecksum());
     }
 
     @Override

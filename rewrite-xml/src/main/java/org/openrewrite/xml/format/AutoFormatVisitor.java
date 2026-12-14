@@ -18,6 +18,7 @@ package org.openrewrite.xml.format;
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.FormattingListener;
+import org.openrewrite.SourceFile;
 import org.openrewrite.Tree;
 import org.openrewrite.style.GeneralFormatStyle;
 import org.openrewrite.style.Style;
@@ -44,9 +45,13 @@ public class AutoFormatVisitor<P> extends XmlVisitor<P> {
 
     @Override
     public Xml visit(@Nullable Tree tree, P p, Cursor cursor) {
-        Xml.Document doc = (tree instanceof Xml.Document) ?
+        if (tree instanceof Xml.Documents) {
+            return super.visit(tree, p, cursor);
+        }
+        Xml.Document document = (tree instanceof Xml.Document) ?
                 (Xml.Document) tree :
                 cursor.firstEnclosingOrThrow(Xml.Document.class);
+        SourceFile doc = styled(document, cursor);
 
         Xml t = new NormalizeFormatVisitor<>(stopAfter).visit(tree, p, cursor.fork());
 
@@ -65,9 +70,22 @@ public class AutoFormatVisitor<P> extends XmlVisitor<P> {
         t = new TabsAndIndentsVisitor<>(tabsStyle, stopAfter)
                 .visit(t, p, cursor.fork());
 
-        return new NormalizeLineBreaksVisitor<>(Optional.ofNullable(Style.from(GeneralFormatStyle.class, doc))
-                .orElse(autodetectGeneralFormatStyle(doc)), stopAfter)
+        return new NormalizeLineBreaksVisitor<>(generalFormatStyle(doc), stopAfter)
                 .visit(t, p, cursor.fork());
+    }
+
+    /// Styles are markers of the source file, which for a page of several top-level elements is the
+    /// [Xml.Documents] around the document.
+    private static SourceFile styled(Xml.Document document, Cursor cursor) {
+        Xml.Documents documents = cursor.firstEnclosing(Xml.Documents.class);
+        return documents == null ? document : documents;
+    }
+
+    private static GeneralFormatStyle generalFormatStyle(SourceFile styled) {
+        return Optional.ofNullable(Style.from(GeneralFormatStyle.class, styled))
+                .orElseGet(() -> styled instanceof Xml.Documents ?
+                        autodetectGeneralFormatStyle((Xml.Documents) styled) :
+                        autodetectGeneralFormatStyle((Xml.Document) styled));
     }
 
     @Override
@@ -83,16 +101,16 @@ public class AutoFormatVisitor<P> extends XmlVisitor<P> {
 
         t = (Xml.Document) new LineBreaksVisitor<>(stopAfter).visit(t, p);
 
-        TabsAndIndentsStyle tabsStyle = Optional.ofNullable(Style.from(TabsAndIndentsStyle.class, doc))
-                .orElseGet(() -> Autodetect.detector().sample(doc).build().getStyle(TabsAndIndentsStyle.class));
+        SourceFile styled = styled(doc, getCursor());
+        TabsAndIndentsStyle tabsStyle = Optional.ofNullable(Style.from(TabsAndIndentsStyle.class, styled))
+                .orElseGet(() -> Autodetect.detector().sample(styled).build().getStyle(TabsAndIndentsStyle.class));
         assert tabsStyle != null;
 
         t = (Xml.Document) new NormalizeTabsOrSpacesVisitor<>(tabsStyle, stopAfter).visit(t, p);
 
         t = (Xml.Document) new TabsAndIndentsVisitor<>(tabsStyle, stopAfter).visit(t, p);
 
-        t = (Xml.Document) new NormalizeLineBreaksVisitor<>(Optional.ofNullable(Style.from(GeneralFormatStyle.class, doc))
-                .orElse(autodetectGeneralFormatStyle(doc)), stopAfter)
+        t = (Xml.Document) new NormalizeLineBreaksVisitor<>(generalFormatStyle(styled), stopAfter)
                 .visit(t, p);
 
         assert t != null;

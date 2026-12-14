@@ -41,6 +41,13 @@ public class NormalizeLineBreaks extends Recipe {
 
     private static class LineBreaksFromCompilationUnitStyle extends XmlIsoVisitor<ExecutionContext> {
         @Override
+        public Xml.Documents visitDocuments(Xml.Documents documents, ExecutionContext ctx) {
+            GeneralFormatStyle generalFormatStyle = Style.from(GeneralFormatStyle.class, documents, () -> autodetectGeneralFormatStyle(documents));
+            doAfterVisit(new NormalizeLineBreaksVisitor<>(generalFormatStyle));
+            return documents;
+        }
+
+        @Override
         public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
             GeneralFormatStyle generalFormatStyle = Style.from(GeneralFormatStyle.class, document, () -> autodetectGeneralFormatStyle(document));
             doAfterVisit(new NormalizeLineBreaksVisitor<>(generalFormatStyle));

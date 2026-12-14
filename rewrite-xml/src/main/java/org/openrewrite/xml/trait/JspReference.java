@@ -96,7 +96,7 @@ public class JspReference implements Reference {
 
         @Override
         public boolean isAcceptable(SourceFile sourceFile) {
-            if (!(sourceFile instanceof Xml.Document)) {
+            if (!(sourceFile instanceof Xml.Document) && !(sourceFile instanceof Xml.Documents)) {
                 return false;
             }
             String fileName = lowerCaseFileName(sourceFile);
