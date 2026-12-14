@@ -388,6 +388,52 @@ class TypeUtilsTest implements RewriteTest {
     }
 
     @Test
+    void constantStaticallyImportedThroughASubtype() {
+        rewriteRun(
+          java(
+            """
+              package a;
+
+              public class Parent {
+                  public static final String INHERITED = "inherited";
+                  public static final String HIDDEN = "parent";
+              }
+              """
+          ),
+          java(
+            """
+              package a;
+
+              public class Child extends Parent {
+                  public static final String HIDDEN = "child";
+              }
+              """
+          ),
+          java(
+            """
+              import static a.Child.HIDDEN;
+              import static a.Child.INHERITED;
+
+              class Test {
+                  String inherited = INHERITED;
+                  String hidden = HIDDEN;
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Expression inherited = initializers(cu).get(0);
+                assertThat(TypeUtils.isFieldOf(inherited, "a.Parent")).isTrue();
+                assertThat(TypeUtils.isFieldOf(inherited, "a.Parent", "INHERITED")).isTrue();
+                assertThat(TypeUtils.isFieldOf(inherited, "a.Child", "INHERITED")).isTrue();
+
+                Expression hidden = initializers(cu).get(1);
+                assertThat(TypeUtils.isFieldOf(hidden, "a.Parent", "HIDDEN")).isFalse();
+                assertThat(TypeUtils.isFieldOf(hidden, "a.Child", "HIDDEN")).isTrue();
+            })
+          )
+        );
+    }
+
+    @Test
     void notAField() {
         rewriteRun(
           java(

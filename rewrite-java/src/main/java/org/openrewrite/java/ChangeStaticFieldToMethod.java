@@ -92,9 +92,9 @@ public class ChangeStaticFieldToMethod extends Recipe {
             @Override
             public J visitIdentifier(J.Identifier ident, ExecutionContext ctx) {
                 JavaType.Variable varType = ident.getFieldType();
-                if (varType != null &&
-                        TypeUtils.isOfClassType(varType.getOwner(), oldClassName) &&
-                        varType.getName().equals(oldFieldName)) {
+                if (TypeUtils.isFieldOf(varType, oldClassName, oldFieldName)) {
+                    // The subtype it is statically imported through, where that is how the file reaches it
+                    maybeRemoveImport(TypeUtils.asFullyQualified(varType.getOwner()));
                     return useNewMethod(ident, ident.getCoordinates().replace());
                 }
                 return ident;

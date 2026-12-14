@@ -479,14 +479,21 @@ public class TypeUtils {
     /**
      * Whether a variable is a field (or constant, or enum value) declared by the class {@code fqn}.
      * Local variables and parameters, whose owner is a method, are never fields of a class.
+     * A field read through a static import of a subtype has that subtype as its owner, and is still a field of the
+     * class declaring it.
      *
      * @param variable The variable, as {@link J.Identifier#getFieldType()} holds it.
      * @param fqn      The fully qualified name of the declaring class.
      */
     public static boolean isFieldOf(JavaType.@Nullable Variable variable, String fqn) {
-        return variable != null &&
-               variable.getOwner() instanceof JavaType.FullyQualified &&
-               isOfClassType(variable.getOwner(), fqn);
+        if (variable == null || !(variable.getOwner() instanceof JavaType.FullyQualified)) {
+            return false;
+        }
+        JavaType.FullyQualified owner = (JavaType.FullyQualified) variable.getOwner();
+        return isOfClassType(owner, fqn) ||
+               findDeclaredField(owner, variable.getName())
+                       .filter(field -> isOfClassType(field.getOwner(), fqn))
+                       .isPresent();
     }
 
     /**
@@ -1303,6 +1310,36 @@ public class TypeUtils {
             methodResult = findDeclaredMethod(i, name, argumentTypes, seen, bound);
             if (methodResult.isPresent()) {
                 return methodResult;
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * The field {@code name} as {@code clazz} declares it, or else as the nearest supertype declaring it does.
+     */
+    public static Optional<JavaType.Variable> findDeclaredField(JavaType.@Nullable FullyQualified clazz, String name) {
+        return findDeclaredField(clazz, name, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private static Optional<JavaType.Variable> findDeclaredField(JavaType.@Nullable FullyQualified clazz, String name,
+                                                                 Set<JavaType.FullyQualified> seen) {
+        if (clazz == null || !seen.add(clazz)) {
+            return Optional.empty();
+        }
+        for (JavaType.Variable field : clazz.getMembers()) {
+            if (name.equals(field.getName())) {
+                return Optional.of(field);
+            }
+        }
+        Optional<JavaType.Variable> field = findDeclaredField(clazz.getSupertype(), name, seen);
+        if (field.isPresent()) {
+            return field;
+        }
+        for (JavaType.FullyQualified i : clazz.getInterfaces()) {
+            field = findDeclaredField(i, name, seen);
+            if (field.isPresent()) {
+                return field;
             }
         }
         return Optional.empty();
