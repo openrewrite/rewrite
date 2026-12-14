@@ -18,6 +18,6 @@ package org.openrewrite.java.isolated.lombok;
 /**
  * Lombok's {@code MemberExistsResult}.
  */
-public enum MemberExists {
+enum MemberExists {
     NOT_EXISTS, EXISTS_BY_USER, EXISTS_BY_LOMBOK
 }

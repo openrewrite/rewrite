@@ -33,7 +33,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * a nearer file wins over one further away, and a list setting applies each file's changes from the furthest to the
  * nearest. Keys are compared ignoring case.
  */
-public final class LombokConfig {
+final class LombokConfig {
     private static final LombokConfig EMPTY = new LombokConfig(Collections.emptyList());
     private static final Map<Path, ConfigFile> FILES = new ConcurrentHashMap<>();
 
@@ -77,21 +77,6 @@ public final class LombokConfig {
             }
         }
         return files.isEmpty() ? EMPTY : new LombokConfig(files);
-    }
-
-    /**
-     * Parses configuration text, for tests.
-     */
-    public static LombokConfig of(String... nearestFirst) {
-        List<ConfigFile> files = new ArrayList<>();
-        for (String text : nearestFirst) {
-            ConfigFile file = parse(text, null);
-            files.add(file);
-            if (file.stopBubbling) {
-                break;
-            }
-        }
-        return new LombokConfig(files);
     }
 
     /**

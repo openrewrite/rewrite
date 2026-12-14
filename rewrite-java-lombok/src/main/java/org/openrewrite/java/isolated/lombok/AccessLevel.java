@@ -20,7 +20,7 @@ import com.sun.tools.javac.code.Flags;
 /**
  * Lombok's {@code lombok.AccessLevel}, read from an annotation's source rather than loaded.
  */
-public enum AccessLevel {
+enum AccessLevel {
     PUBLIC, MODULE, PROTECTED, PACKAGE, PRIVATE, NONE;
 
     /**

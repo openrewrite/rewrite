@@ -27,7 +27,7 @@ import java.util.Collection;
  * {@code @NonFinal} or {@code @PackagePrivate} say otherwise, with getters, an all-args constructor, {@code equals},
  * {@code hashCode} and {@code toString}.
  */
-public class HandleValue extends LombokHandler {
+class HandleValue extends LombokHandler {
     @Override
     public Collection<String> annotations() {
         return Arrays.asList("lombok.Value", "lombok.experimental.Value");

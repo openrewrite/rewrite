@@ -15,10 +15,7 @@
  */
 package org.openrewrite.java.isolated.lombok;
 
-import com.sun.tools.javac.tree.JCTree;
-
 import java.util.Collection;
-import java.util.List;
 
 /**
  * Adds what Lombok generates for one or more of its annotations, the way the Lombok javac handler of the same name
@@ -29,7 +26,7 @@ import java.util.List;
  * Handlers run in the order of their {@link #priority()}, as Lombok's {@code @HandlerPriority} orders its handlers,
  * and in the order of their annotations in the source within one priority.
  */
-public abstract class LombokHandler {
+abstract class LombokHandler {
 
     /**
      * The fully qualified names of the annotations this handler handles, such as {@code lombok.Getter}. A nested
@@ -46,19 +43,4 @@ public abstract class LombokHandler {
 
     public abstract void handle(AnnotationNode node, LombokContext ctx);
 
-    /**
-     * Whether this handler, like Lombok's {@code JavacASTVisitor} handlers such as {@code HandleFieldDefaults}, looks
-     * at every type, annotated or not, through {@link #visitType}.
-     */
-    public boolean visitsTypes() {
-        return false;
-    }
-
-    /**
-     * Called once for every type of the compilation unit when {@link #visitsTypes()}, at this handler's priority.
-     *
-     * @param ancestors the trees that enclose the type, the compilation unit first
-     */
-    public void visitType(JCTree.JCClassDecl type, List<JCTree> ancestors, LombokContext ctx) {
-    }
 }

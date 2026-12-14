@@ -25,7 +25,6 @@ import com.sun.tools.javac.util.Name;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -125,106 +124,58 @@ final class TypeHandlerSupport {
         return "Object".equals(p) || "java.lang.Object".equals(p);
     }
 
-    /**
-     * Lombok's {@code namePlusTypeParamsToTypeReference}: the type, qualified by the types that enclose it, with its
-     * type parameters (and those of the enclosing types it is an inner class of) as type arguments.
-     */
-    static JCExpression namePlusTypeParams(LombokContext ctx, JCTree source, JCClassDecl type,
-                                           java.util.List<JCTree> ancestors, List<JCTypeParameter> params) {
-        JCTree parent = ancestors.isEmpty() ? null : ancestors.get(ancestors.size() - 1);
-        return namePlusTypeParams(ctx, source, ancestors.subList(0, Math.max(0, ancestors.size() - 1)), parent,
-                type.name, !isStaticType(type, parent), params);
+    static @Nullable JCTree last(java.util.List<JCTree> ancestors) {
+        return ancestors.isEmpty() ? null : ancestors.get(ancestors.size() - 1);
     }
 
-    private static JCExpression namePlusTypeParams(LombokContext ctx, JCTree source, java.util.List<JCTree> parentAncestors,
-                                                   @Nullable JCTree parentType, Name typeName, boolean instance,
-                                                   List<JCTypeParameter> params) {
+    /**
+     * {@code JavacHandlerUtil.isStaticAllowed}, given what directly encloses the type.
+     */
+    static boolean isStaticAllowed(JCClassDecl type, @Nullable JCTree parent) {
+        return isStaticType(type, parent) || parent == null || parent instanceof JCCompilationUnit ||
+               LombokContext.isRecord(type);
+    }
+
+    /**
+     * {@code JavacHandlerUtil.namePlusTypeParamsToTypeReference}: a reference to the type of that name, qualified by
+     * the types that enclose it, such as {@code Outer.Foo.FooBuilder<T>}.
+     *
+     * @param enclosing what encloses the named type, the compilation unit first and the direct parent last
+     */
+    static JCExpression typeReference(LombokContext ctx, JCTree source, java.util.List<JCTree> enclosing, Name typeName,
+                                      boolean instance, List<JCTypeParameter> params) {
         TreeMaker m = ctx.maker(source);
         JCExpression r = null;
-        if (parentType instanceof JCClassDecl && ((JCClassDecl) parentType).name.length() > 0) {
-            JCClassDecl td = (JCClassDecl) parentType;
-            JCTree grandParent = parentAncestors.isEmpty() ? null : parentAncestors.get(parentAncestors.size() - 1);
-            boolean outerInstance = instance && !isStaticType(td, grandParent);
+        JCTree parent = last(enclosing);
+        if (parent instanceof JCClassDecl && ((JCClassDecl) parent).name.length() > 0) {
+            JCClassDecl td = (JCClassDecl) parent;
+            java.util.List<JCTree> outer = enclosing.subList(0, enclosing.size() - 1);
+            boolean outerInstance = instance && !isStaticType(td, last(outer));
             List<JCTypeParameter> outerParams = instance ? td.typarams : List.<JCTypeParameter>nil();
-            r = namePlusTypeParams(ctx, source, parentAncestors.subList(0, Math.max(0, parentAncestors.size() - 1)),
-                    grandParent, td.name, outerInstance, outerParams);
+            r = typeReference(ctx, source, outer, td.name, outerInstance, outerParams);
         }
         r = r == null ? m.Ident(typeName) : m.Select(r, typeName);
         if (!params.isEmpty()) {
-            ListBuffer<JCExpression> args = new ListBuffer<>();
-            for (JCTypeParameter tp : params) {
-                args.append(m.Ident(tp.name));
-            }
-            r = m.TypeApply(r, args.toList());
+            r = m.TypeApply(r, typeParameterNames(ctx, source, params));
         }
         return ctx.generated(r, source);
     }
 
     /**
-     * Lombok's {@code removePrefixFromField}: the field's name without the prefix {@code @Accessors(prefix)} or
-     * {@code lombok.accessors.prefix} gives, as constructor parameters are named.
+     * A reference to the type itself with its type parameters, as {@code namePlusTypeParamsToTypeReference(type,
+     * type.typarams)} and {@code cloneSelfType} make it.
      */
-    static Name removePrefixFromField(LombokContext ctx, JCVariableDecl field, java.util.List<JCTree> fieldAncestors) {
-        java.util.List<String> prefixes = null;
-        JCAnnotation accessors = ctx.findAnnotation(field.mods, "lombok.experimental.Accessors");
-        if (accessors != null) {
-            if (ctx.isExplicit(accessors, "prefix")) {
-                prefixes = ctx.stringArrayAttribute(accessors, "prefix");
-            }
-        } else {
-            for (int i = fieldAncestors.size() - 1; i >= 0; i--) {
-                JCTree t = fieldAncestors.get(i);
-                JCModifiers mods = t instanceof JCClassDecl ? ((JCClassDecl) t).mods :
-                        t instanceof JCMethodDecl ? ((JCMethodDecl) t).mods :
-                                t instanceof JCVariableDecl ? ((JCVariableDecl) t).mods : null;
-                JCAnnotation a = ctx.findAnnotation(mods, "lombok.experimental.Accessors");
-                if (a != null) {
-                    if (ctx.isExplicit(a, "prefix")) {
-                        prefixes = ctx.stringArrayAttribute(a, "prefix");
-                    }
-                    break;
-                }
-            }
-        }
-        if (prefixes == null) {
-            prefixes = ctx.getConfig().getList("lombok.accessors.prefix");
-        }
-        if (!prefixes.isEmpty()) {
-            String newName = removePrefix(field.name.toString(), prefixes);
-            if (newName != null) {
-                return ctx.toName(newName);
-            }
-        }
-        return field.name;
+    static JCExpression selfReference(LombokContext ctx, JCTree source, JCClassDecl type, java.util.List<JCTree> typeAncestors) {
+        return typeReference(ctx, source, typeAncestors, type.name, !isStaticType(type, last(typeAncestors)), type.typarams);
     }
 
-    /**
-     * Lombok's {@code HandlerUtil.removePrefix}.
-     */
-    static @Nullable String removePrefix(String fieldName, java.util.List<String> prefixes) {
-        if (prefixes.isEmpty()) {
-            return fieldName;
+    static List<JCExpression> typeParameterNames(LombokContext ctx, JCTree source, List<JCTypeParameter> params) {
+        TreeMaker m = ctx.maker(source);
+        ListBuffer<JCExpression> args = new ListBuffer<>();
+        for (JCTypeParameter param : params) {
+            args.append(ctx.generated(m.Ident(param.name), source));
         }
-        outer:
-        for (String prefix : prefixes) {
-            if (prefix.isEmpty()) {
-                return fieldName;
-            }
-            if (fieldName.length() <= prefix.length()) {
-                continue;
-            }
-            for (int i = 0; i < prefix.length(); i++) {
-                if (fieldName.charAt(i) != prefix.charAt(i)) {
-                    continue outer;
-                }
-            }
-            char followupChar = fieldName.charAt(prefix.length());
-            if (Character.isLetter(prefix.charAt(prefix.length() - 1)) && Character.isLowerCase(followupChar)) {
-                continue;
-            }
-            return Character.toLowerCase(followupChar) + fieldName.substring(prefix.length() + 1);
-        }
-        return null;
+        return args.toList();
     }
 
     /**
@@ -260,30 +211,8 @@ final class TypeHandlerSupport {
         return List.of(ctx.generated(ctx.maker(source).Annotation(ctx.typeRef(source, fqn), List.<JCExpression>nil()), source));
     }
 
-    /**
-     * Lombok's {@code addCheckReturnValue}, which {@code lombok.checkReturnValueAnnotation} configures.
-     */
-    static void addCheckReturnValue(LombokContext ctx, JCModifiers mods, JCTree source) {
-        ctx.addCheckReturnValue(mods, source);
-    }
-
     static JCAnnotation overrideAnnotation(LombokContext ctx, JCTree source) {
         return ctx.generated(ctx.maker(source).Annotation(ctx.javaLangType(source, "Override"), List.<JCExpression>nil()), source);
     }
 
-    /**
-     * The type's name qualified by the named types that enclose it, as Lombok's {@code HandleToString.getTypeName}
-     * gives it.
-     */
-    static String qualifiedTypeName(JCClassDecl type, java.util.List<JCTree> ancestors) {
-        StringBuilder name = new StringBuilder(type.name.toString());
-        for (int i = ancestors.size() - 1; i >= 0; i--) {
-            JCTree t = ancestors.get(i);
-            if (!(t instanceof JCClassDecl) || ((JCClassDecl) t).name.length() == 0) {
-                break;
-            }
-            name.insert(0, '.').insert(0, ((JCClassDecl) t).name.toString());
-        }
-        return name.toString();
-    }
 }

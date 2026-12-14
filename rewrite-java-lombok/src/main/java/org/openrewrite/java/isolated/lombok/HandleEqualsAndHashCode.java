@@ -29,17 +29,12 @@ import java.util.Collection;
  * Emulates Lombok's {@code lombok.javac.handlers.HandleEqualsAndHashCode}. What {@code @EqualsAndHashCode.Include}
  * and {@code @EqualsAndHashCode.Exclude} pick changes only the bodies, which rewrite doesn't keep.
  */
-public class HandleEqualsAndHashCode extends LombokHandler {
+class HandleEqualsAndHashCode extends LombokHandler {
     private static final String HASH_CODE_CACHE_NAME = "$hashCodeCache";
 
     @Override
     public Collection<String> annotations() {
         return Arrays.asList("lombok.EqualsAndHashCode");
-    }
-
-    @Override
-    public int priority() {
-        return 0;
     }
 
     @Override
@@ -119,7 +114,7 @@ public class HandleEqualsAndHashCode extends LombokHandler {
             annotations = annotations.prependList(TypeHandlerSupport.checkerAnnotation(ctx, source, true, TypeHandlerSupport.CHECKER_SIDE_EFFECT_FREE));
         }
         JCModifiers mods = m.Modifiers(Flags.PUBLIC, annotations);
-        TypeHandlerSupport.addCheckReturnValue(ctx, mods, source);
+        ctx.addCheckReturnValue(mods, source);
         return ctx.generated(m.MethodDef(mods, ctx.toName("hashCode"), m.TypeIdent(TypeTag.INT),
                 List.<JCTypeParameter>nil(), List.<JCVariableDecl>nil(), List.<JCExpression>nil(), ctx.stubBody(source), null), source);
     }
@@ -132,7 +127,7 @@ public class HandleEqualsAndHashCode extends LombokHandler {
             annotations = annotations.prependList(TypeHandlerSupport.checkerAnnotation(ctx, source, true, TypeHandlerSupport.CHECKER_SIDE_EFFECT_FREE));
         }
         JCModifiers mods = m.Modifiers(Flags.PUBLIC, annotations);
-        TypeHandlerSupport.addCheckReturnValue(ctx, mods, source);
+        ctx.addCheckReturnValue(mods, source);
         JCVariableDecl param = m.VarDef(m.Modifiers(Flags.PARAMETER, ctx.copyAnnotations(source, onParam)), ctx.toName("o"),
                 ctx.javaLangType(source, "Object"), null);
         ctx.generated(param, source);

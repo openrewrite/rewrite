@@ -48,7 +48,7 @@ import java.util.*;
  * the tree API whose signatures every version shares, and read imports and the package through
  * {@code com.sun.source.tree}, whose methods stay the same where {@code JCTree}'s fields change.
  */
-public final class LombokContext {
+final class LombokContext {
     private final Context context;
     private final JCCompilationUnit cu;
     private final TreeMaker maker;
@@ -216,27 +216,6 @@ public final class LombokContext {
             }
         }
         return false;
-    }
-
-    /**
-     * The fully qualified name of a type reference, where the imports say what it is. A type that comes in through a
-     * star import, or from this file's own package, can't be told apart from the syntax alone, so is unresolved.
-     */
-    public @Nullable String resolveByImports(JCTree typeRef) {
-        if (typeRef instanceof JCAnnotatedType) {
-            typeRef = ((JCAnnotatedType) typeRef).underlyingType;
-        }
-        if (typeRef instanceof JCTypeApply) {
-            typeRef = ((JCTypeApply) typeRef).clazz;
-        }
-        String ref = typeRef.toString();
-        int firstDot = ref.indexOf('.');
-        String first = firstDot == -1 ? ref : ref.substring(0, firstDot);
-        String explicit = singleImports.get(first);
-        if (explicit != null) {
-            return explicit + ref.substring(first.length());
-        }
-        return firstDot == -1 ? null : ref;
     }
 
     /**
@@ -735,14 +714,17 @@ public final class LombokContext {
      * alone could be ambiguous with a member type it inherits.
      */
     public JCExpression selfType(JCTree source, JCClassDecl type) {
-        java.util.List<JCTree> ancestors = null;
-        int at = scope.indexOf(type);
-        if (at >= 0) {
-            ancestors = new ArrayList<>(scope.subList(0, at));
-        } else {
-            ancestors = TypeHandlerSupport.ancestors(this, type);
-        }
-        return TypeHandlerSupport.namePlusTypeParams(this, source, type, ancestors, type.typarams);
+        return TypeHandlerSupport.selfReference(this, source, type, ancestorsOf(type));
+    }
+
+    /**
+     * The trees that enclose a tree of this compilation unit, the compilation unit first and its direct parent last:
+     * those of the handler's scope when the tree is in it, as it is for what a handler works on, and otherwise those
+     * a scan of the compilation unit finds.
+     */
+    java.util.List<JCTree> ancestorsOf(JCTree tree) {
+        int at = scope.indexOf(tree);
+        return at >= 0 ? new ArrayList<>(scope.subList(0, at)) : TypeHandlerSupport.ancestors(this, tree);
     }
 
     /**
@@ -783,6 +765,15 @@ public final class LombokContext {
      *                     Lombok's {@code injectFieldAndMarkGenerated} does
      */
     public void injectField(JCClassDecl type, JCVariableDecl field, JCTree source, boolean addGenerated) {
+        injectField(type, field, source, addGenerated, false);
+    }
+
+    /**
+     * @param specialEnumHandling whether the field may go before the enum constants, as Lombok's
+     *                            {@code @FieldNameConstants} asks for the constants of its enum
+     */
+    void injectField(JCClassDecl type, JCVariableDecl field, JCTree source, boolean addGenerated,
+                     boolean specialEnumHandling) {
         if (addGenerated) {
             addSuppressWarningsAll(field.mods, source);
             addGenerated(field.mods, source);
@@ -792,8 +783,9 @@ public final class LombokContext {
         boolean inserted = false;
         for (JCTree def : type.defs) {
             if (!inserted) {
-                boolean skip = def instanceof JCVariableDecl &&
-                               (isEnumConstant((JCVariableDecl) def) || isGenerated(def));
+                boolean skip = def instanceof JCVariableDecl ?
+                        (!specialEnumHandling && isEnumConstant((JCVariableDecl) def)) || isGenerated(def) :
+                        def instanceof JCMethodDecl && (((JCMethodDecl) def).mods.flags & Flags.GENERATEDCONSTR) != 0;
                 if (!skip) {
                     defs.append(field);
                     inserted = true;
@@ -945,26 +937,9 @@ public final class LombokContext {
         return hasAnnotation(method.mods, "lombok.experimental.Tolerate");
     }
 
-    /**
-     * Whether a declaration of the type carries any of the Lombok annotations named, such as whether a class has
-     * {@code @XArgsConstructor} when deciding whether {@code @Data} adds one.
-     */
-    public boolean hasAnyAnnotation(@Nullable JCModifiers mods, String... fqns) {
-        for (String fqn : fqns) {
-            if (hasAnnotation(mods, fqn)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     public static boolean isVoid(@Nullable JCExpression type) {
         return type instanceof JCPrimitiveTypeTree && ((JCPrimitiveTypeTree) type).getPrimitiveTypeKind() ==
                                                       javax.lang.model.type.TypeKind.VOID;
     }
 
-    public static boolean isPrimitiveBoolean(@Nullable JCExpression type) {
-        return type instanceof JCPrimitiveTypeTree && ((JCPrimitiveTypeTree) type).getPrimitiveTypeKind() ==
-                                                      javax.lang.model.type.TypeKind.BOOLEAN;
-    }
 }

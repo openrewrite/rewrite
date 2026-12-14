@@ -154,10 +154,8 @@ public class ReloadableJava25Parser implements JavaParser {
         // for all other source files and unaffected nodes within the same file.
         Options.instance(context).put("should-stop.ifError", "GENERATE");
 
-        if (classpath != null && classpath.stream().anyMatch(it -> it.toString().contains("lombok"))) {
-            // generates what Lombok's handlers would, as javac parses each compilation unit
-            LombokEmulation.register(context);
-        }
+        // generates what Lombok's handlers would, as javac parses each compilation unit, when Lombok is on the classpath
+        LombokEmulation.register(context, classpath);
 
         // MUST be created (registered with the context) after pfm and compilerLog
         compiler = new JavaCompiler(context);

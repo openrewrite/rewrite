@@ -15,8 +15,6 @@
  */
 package org.openrewrite.java.isolated.lombok;
 
-import com.sun.source.util.TaskEvent;
-import com.sun.source.util.TaskListener;
 import com.sun.tools.javac.code.Attribute;
 import com.sun.tools.javac.code.Symbol;
 import com.sun.tools.javac.tree.JCTree;
@@ -65,6 +63,7 @@ final class LombokDiagnostics {
      */
     private final Map<JavaFileObject, List<int[]>> suppressed = new WeakHashMap<>();
     private boolean filterInstalled;
+    private Log.@Nullable DeferredDiagnosticHandler filter;
 
     /**
      * The errors of the compilation unit the handlers work on, which they report once they are done with it.
@@ -102,10 +101,10 @@ final class LombokDiagnostics {
                 Class<?>[] params = constructor.getParameterTypes();
                 // (Log, Filter) on Java 8 to 15, (Log, Predicate) since, where the Log is the outer instance on Java 25
                 if (params.length == 2 && params[0].isInstance(log) && params[1].isInterface()) {
-                    Object filter = params[1] == Predicate.class ?
+                    Object predicate = params[1] == Predicate.class ?
                             (Predicate<JCDiagnostic>) this::isSuppressed :
                             FilterAdapter.create(this);
-                    constructor.newInstance(log, filter);
+                    this.filter = (Log.DeferredDiagnosticHandler) constructor.newInstance(log, predicate);
                     return;
                 }
             }
@@ -115,25 +114,28 @@ final class LombokDiagnostics {
     }
 
     /**
-     * Takes the values of removed arguments out of what javac attributed, once javac entered a compilation unit, and
-     * again before javac attributes a class, for an annotation javac attributed only then.
+     * Lets go of what is held of a compilation unit javac is done with: the values of removed arguments javac never
+     * attributed, and the diagnostics the filter held back.
      */
-    TaskListener taskListener() {
-        return new TaskListener() {
-            @Override
-            public void started(TaskEvent e) {
-                if (e.getKind() == TaskEvent.Kind.ANALYZE) {
-                    removeAttributedValues();
-                }
-            }
+    static void forget(Context context, JCTree.JCCompilationUnit cu) {
+        LombokDiagnostics diagnostics = context.get(KEY);
+        if (diagnostics != null) {
+            diagnostics.forget(cu.sourcefile);
+        }
+    }
 
-            @Override
-            public void finished(TaskEvent e) {
-                if (e.getKind() == TaskEvent.Kind.ENTER) {
-                    removeAttributedValues();
+    private synchronized void forget(@Nullable JavaFileObject file) {
+        removedValues.removeIf(removed -> removed.file == file);
+        if (filter != null) {
+            try {
+                Object held = filter.getClass().getMethod("getDiagnostics").invoke(filter);
+                if (held instanceof java.util.Collection) {
+                    ((java.util.Collection<?>) held).clear();
                 }
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // the held diagnostics stay
             }
-        };
+        }
     }
 
     /**
@@ -155,7 +157,7 @@ final class LombokDiagnostics {
             suppressed.computeIfAbsent(file, f -> new ArrayList<>()).add(range(argument));
         }
         if (argument instanceof JCTree.JCAssign && ((JCTree.JCAssign) argument).lhs instanceof JCTree.JCIdent) {
-            removedValues.add(new RemovedValue(annotation, ((JCTree.JCIdent) ((JCTree.JCAssign) argument).lhs).name));
+            removedValues.add(new RemovedValue(file, annotation, ((JCTree.JCIdent) ((JCTree.JCAssign) argument).lhs).name));
         }
     }
 
@@ -211,10 +213,12 @@ final class LombokDiagnostics {
     }
 
     private static final class RemovedValue {
+        final @Nullable JavaFileObject file;
         final JCTree.JCAnnotation annotation;
         final Name name;
 
-        RemovedValue(JCTree.JCAnnotation annotation, Name name) {
+        RemovedValue(@Nullable JavaFileObject file, JCTree.JCAnnotation annotation, Name name) {
+            this.file = file;
             this.annotation = annotation;
             this.name = name;
         }

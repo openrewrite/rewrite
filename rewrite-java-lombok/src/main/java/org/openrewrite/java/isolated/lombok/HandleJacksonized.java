@@ -24,7 +24,6 @@ import com.sun.tools.javac.util.List;
 import com.sun.tools.javac.util.ListBuffer;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 
@@ -41,7 +40,7 @@ import java.util.Collection;
  * and rewrite's parser gets the declarations' own annotations back before it maps the compilation unit (see
  * {@link SourceTrees}).
  */
-public class HandleJacksonized extends LombokHandler {
+class HandleJacksonized extends LombokHandler {
     private static final String JSON_DESERIALIZE2 = "com.fasterxml.jackson.databind.annotation.JsonDeserialize";
     private static final String JSON_DESERIALIZE3 = "tools.jackson.databind.annotation.JsonDeserialize";
     private static final String JSON_POJO_BUILDER2 = "com.fasterxml.jackson.databind.annotation.JsonPOJOBuilder";
@@ -153,14 +152,14 @@ public class HandleJacksonized extends LombokHandler {
         }
 
         // @JsonDeserialize(builder = X.XBuilder.class) on the type
-        java.util.List<JCTree> builderAncestors = new ArrayList<>(TypeHandlerSupport.ancestors(ctx, td));
+        java.util.List<JCTree> builderAncestors = ctx.ancestorsOf(td);
         builderAncestors.add(td);
         ListBuffer<JCAnnotation> onType = new ListBuffer<>();
         for (String type : two && three ? Arrays.asList(JSON_DESERIALIZE2, JSON_DESERIALIZE3) :
                 Arrays.asList(two ? JSON_DESERIALIZE2 : JSON_DESERIALIZE3)) {
             TreeMaker m = ctx.maker(source);
-            JCExpression builderRef = TypeHandlerSupport.namePlusTypeParams(ctx, source, builderClass, builderAncestors,
-                    List.<JCTypeParameter>nil());
+            JCExpression builderRef = TypeHandlerSupport.typeReference(ctx, source, builderAncestors, builderClass.name,
+                    !TypeHandlerSupport.isStaticType(builderClass, td), List.<JCTypeParameter>nil());
             JCExpression assign = m.Assign(m.Ident(ctx.toName("builder")), m.Select(builderRef, ctx.toName("class")));
             onType.append(ctx.generated(m.Annotation(ctx.typeRef(source, type), List.of(assign)), source));
         }

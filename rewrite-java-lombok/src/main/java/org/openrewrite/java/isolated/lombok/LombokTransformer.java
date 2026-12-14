@@ -29,21 +29,38 @@ import java.util.*;
  * priority.
  */
 final class LombokTransformer {
-    private final Context context;
-    private final List<LombokHandler> handlers;
-    private final Map<String, List<Map.Entry<String, LombokHandler>>> handlersBySimpleName = new HashMap<>();
-    private final List<LombokHandler> typeVisitors = new ArrayList<>();
+    /**
+     * Every handler, one instance of each.
+     */
+    private static final List<LombokHandler> HANDLERS = Arrays.asList(
+            new HandleUtilityClass(),
+            new HandleBuilder(),
+            new HandleSuperBuilder(),
+            new HandleData(),
+            new HandleValue(),
+            new HandleJacksonized(),
+            new HandleConstructor(),
+            new HandleGetter(),
+            new HandleSetter(),
+            new HandleWith(),
+            new HandleWithBy(),
+            new HandleToString(),
+            new HandleEqualsAndHashCode(),
+            new HandleFieldNameConstants(),
+            new HandleLog(),
+            new HandleStandardException(),
+            new HandleDelegate()
+    );
 
-    LombokTransformer(Context context, List<LombokHandler> handlers) {
+    private final Context context;
+    private final Map<String, List<Map.Entry<String, LombokHandler>>> handlersBySimpleName = new HashMap<>();
+
+    LombokTransformer(Context context) {
         this.context = context;
-        this.handlers = handlers;
-        for (LombokHandler handler : handlers) {
+        for (LombokHandler handler : HANDLERS) {
             for (String fqn : handler.annotations()) {
                 handlersBySimpleName.computeIfAbsent(fqn.substring(fqn.lastIndexOf('.') + 1), k -> new ArrayList<>())
                         .add(new AbstractMap.SimpleImmutableEntry<>(fqn, handler));
-            }
-            if (handler.visitsTypes()) {
-                typeVisitors.add(handler);
             }
         }
     }
@@ -76,9 +93,10 @@ final class LombokTransformer {
             @Override
             public void visitClassDef(JCClassDecl tree) {
                 List<JCTree> path = new ArrayList<>(ancestors);
-                for (LombokHandler visitor : typeVisitors) {
-                    work.add(new Work(visitor, order++, null, tree, path));
-                }
+                // Lombok's HandleFieldDefaults visits every type, since lombok.config can ask for field defaults of
+                // types without @FieldDefaults
+                work.add(new Work("HandleFieldDefaults", HandleFieldDefaults.PRIORITY, order++, tree, path,
+                        () -> HandleFieldDefaults.handle(tree, path, ctx)));
                 annotations(tree.mods, tree, path);
                 descend(tree, () -> super.visitClassDef(tree));
             }
@@ -93,6 +111,16 @@ final class LombokTransformer {
             public void visitVarDef(JCVariableDecl tree) {
                 annotations(tree.mods, tree, new ArrayList<>(ancestors));
                 descend(tree, () -> super.visitVarDef(tree));
+            }
+
+            @Override
+            public void visitBlock(JCBlock tree) {
+                if (ancestors.peekLast() instanceof JCClassDecl) {
+                    // an initializer, which encloses what it declares as a method does
+                    descend(tree, () -> super.visitBlock(tree));
+                } else {
+                    super.visitBlock(tree);
+                }
             }
 
             @Override
@@ -125,8 +153,10 @@ final class LombokTransformer {
                     }
                     for (Map.Entry<String, LombokHandler> candidate : candidates) {
                         if (ctx.typeMatches(candidate.getKey(), annotation.annotationType)) {
-                            work.add(new Work(candidate.getValue(), order++,
-                                    new AnnotationNode(annotation, candidate.getKey(), target, path), null, path));
+                            LombokHandler handler = candidate.getValue();
+                            AnnotationNode node = new AnnotationNode(annotation, candidate.getKey(), target, path);
+                            work.add(new Work(handler.getClass().getSimpleName(), handler.priority(), order++, target,
+                                    path, () -> handler.handle(node, ctx)));
                             break;
                         }
                     }
@@ -134,17 +164,13 @@ final class LombokTransformer {
             }
         }.scan(cu);
 
-        work.sort(Comparator.comparingInt((Work w) -> w.handler.priority()).thenComparingInt(w -> w.order));
+        work.sort(Comparator.comparingInt((Work w) -> w.priority).thenComparingInt(w -> w.order));
         for (Work w : work) {
             List<JCTree> scope = new ArrayList<>(w.ancestors);
-            scope.add(w.node != null ? w.node.getTarget() : w.type);
+            scope.add(w.target);
             ctx.setScope(scope);
             try {
-                if (w.node != null) {
-                    w.handler.handle(w.node, ctx);
-                } else if (w.type != null) {
-                    w.handler.visitType(w.type, w.ancestors, ctx);
-                }
+                w.action.run();
             } catch (Throwable t) {
                 // What one handler can't do leaves the rest of the file to the others, as a Lombok handler's error
                 // does, and javac reports what is then missing where the source uses it.
@@ -202,19 +228,20 @@ final class LombokTransformer {
     }
 
     private static final class Work {
-        final LombokHandler handler;
+        final String handler;
+        final int priority;
         final int order;
-        final @Nullable AnnotationNode node;
-        final @Nullable JCClassDecl type;
+        final JCTree target;
         final List<JCTree> ancestors;
+        final Runnable action;
 
-        Work(LombokHandler handler, int order, @Nullable AnnotationNode node, @Nullable JCClassDecl type,
-             List<JCTree> ancestors) {
+        Work(String handler, int priority, int order, JCTree target, List<JCTree> ancestors, Runnable action) {
             this.handler = handler;
+            this.priority = priority;
             this.order = order;
-            this.node = node;
-            this.type = type;
+            this.target = target;
             this.ancestors = ancestors;
+            this.action = action;
         }
     }
 }

@@ -32,15 +32,10 @@ import java.util.Collection;
  * {@code ()}, {@code (String message)}, {@code (Throwable cause)} and {@code (String message, Throwable cause)}, each
  * unless one with those parameter types exists. Their bodies are Lombok's, since they must call another constructor.
  */
-public class HandleStandardException extends LombokHandler {
+class HandleStandardException extends LombokHandler {
     @Override
     public Collection<String> annotations() {
         return Arrays.asList("lombok.experimental.StandardException");
-    }
-
-    @Override
-    public int priority() {
-        return 0;
     }
 
     @Override

@@ -30,6 +30,33 @@ import static org.openrewrite.java.lombok.LombokEmulationAssertions.assertEmulat
 class LombokEmulationBuildersTest {
 
     @Test
+    void accessorsOnAFieldWithoutAPrefixLeavesTheTypesPrefix() {
+        assertEmulationMatchesLombok(
+          """
+            import lombok.AllArgsConstructor;
+            import lombok.Builder;
+            import lombok.experimental.Accessors;
+
+            @Builder
+            @AllArgsConstructor
+            @Accessors(prefix = "f")
+            class Person {
+                @Accessors(chain = true)
+                private String fName;
+                private int fAge;
+            }
+            """,
+          """
+            class Use {
+                Person use() {
+                    return Person.builder().name("x").age(1).build();
+                }
+            }
+            """
+        );
+    }
+
+    @Test
     void builderOnConstructor() {
         assertEmulationMatchesLombok(
           """

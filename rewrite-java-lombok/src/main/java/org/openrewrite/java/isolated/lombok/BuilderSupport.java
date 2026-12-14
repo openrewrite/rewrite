@@ -30,6 +30,10 @@ import org.jspecify.annotations.Nullable;
 import java.util.*;
 import java.util.function.Supplier;
 
+import static org.openrewrite.java.isolated.lombok.AccessorNames.buildAccessorName;
+import static org.openrewrite.java.isolated.lombok.AccessorNames.removePrefixFromField;
+import static org.openrewrite.java.isolated.lombok.TypeHandlerSupport.*;
+
 /**
  * What {@link HandleBuilder} and {@link HandleSuperBuilder} share: the builder's field data, the ports of Lombok's
  * {@code JavacSingularsRecipes} and its singularizers (declarations only), {@code Singulars.autoSingularize}, and the
@@ -76,103 +80,6 @@ final class BuilderSupport {
     // ------------------------------------------------------------------------------------------------------------
     // Naming
     // ------------------------------------------------------------------------------------------------------------
-
-    /**
-     * {@code HandlerUtil.buildAccessorName}, with {@code lombok.accessors.capitalization}.
-     */
-    static String buildAccessorName(LombokContext ctx, String prefix, String suffix) {
-        if (suffix.isEmpty()) {
-            return prefix;
-        }
-        if (prefix.isEmpty()) {
-            return suffix;
-        }
-        String strategy = ctx.getConfig().get("lombok.accessors.capitalization");
-        boolean beanspec = strategy != null && "beanspec".equalsIgnoreCase(strategy.trim());
-        return new StringBuilder(prefix).append(capitalize(suffix, beanspec)).toString();
-    }
-
-    private static String capitalize(String in, boolean beanspec) {
-        if (in.isEmpty()) {
-            return in;
-        }
-        char first = in.charAt(0);
-        if (!Character.isLowerCase(first)) {
-            return in;
-        }
-        boolean useUpperCase;
-        if (beanspec) {
-            if (in.length() > 1 && Character.isUpperCase(in.charAt(1))) {
-                return in;
-            }
-            useUpperCase = in.length() > 2 && Character.isTitleCase(in.charAt(1));
-        } else {
-            useUpperCase = in.length() > 2 && (Character.isTitleCase(in.charAt(1)) || Character.isUpperCase(in.charAt(1)));
-        }
-        return new StringBuilder().append(useUpperCase ? Character.toUpperCase(first) : Character.toTitleCase(first))
-                .append(in.substring(1)).toString();
-    }
-
-    /**
-     * {@code JavacHandlerUtil.removePrefixFromField}: the field's name without the prefix {@code @Accessors(prefix)}
-     * or {@code lombok.accessors.prefix} names.
-     */
-    static Name removePrefixFromField(LombokContext ctx, JCVariableDecl field, java.util.List<JCTree> ancestors) {
-        java.util.List<String> prefixes = null;
-        JCAnnotation accessors = ctx.findAnnotation(field.mods, ACCESSORS);
-        if (accessors != null) {
-            if (ctx.isExplicit(accessors, "prefix")) {
-                prefixes = ctx.stringArrayAttribute(accessors, "prefix");
-            }
-        } else {
-            for (int i = ancestors.size() - 1; i >= 0; i--) {
-                JCTree up = ancestors.get(i);
-                JCModifiers mods = up instanceof JCClassDecl ? ((JCClassDecl) up).mods :
-                        up instanceof JCMethodDecl ? ((JCMethodDecl) up).mods : null;
-                JCAnnotation a = ctx.findAnnotation(mods, ACCESSORS);
-                if (a != null) {
-                    if (ctx.isExplicit(a, "prefix")) {
-                        prefixes = ctx.stringArrayAttribute(a, "prefix");
-                    }
-                    break;
-                }
-            }
-        }
-        if (prefixes == null) {
-            prefixes = ctx.getConfig().getList("lombok.accessors.prefix");
-        }
-        if (!prefixes.isEmpty()) {
-            String newName = removePrefix(field.name.toString(), prefixes);
-            if (newName != null) {
-                return ctx.toName(newName);
-            }
-        }
-        return field.name;
-    }
-
-    private static @Nullable String removePrefix(String fieldName, java.util.List<String> prefixes) {
-        outer:
-        for (String prefix : prefixes) {
-            if (prefix.isEmpty()) {
-                return fieldName;
-            }
-            if (fieldName.length() <= prefix.length()) {
-                continue;
-            }
-            for (int i = 0; i < prefix.length(); i++) {
-                if (fieldName.charAt(i) != prefix.charAt(i)) {
-                    continue outer;
-                }
-            }
-            char followupChar = fieldName.charAt(prefix.length());
-            if (Character.isLetter(prefix.charAt(prefix.length() - 1)) && Character.isLowerCase(followupChar)) {
-                continue;
-            }
-            return new StringBuilder().append(Character.toLowerCase(followupChar))
-                    .append(fieldName, prefix.length() + 1, fieldName.length()).toString();
-        }
-        return null;
-    }
 
     /**
      * {@code JavacHandlerUtil.isFieldDeprecated}: {@code @Deprecated}, or {@code @deprecated} in its javadoc.
@@ -319,76 +226,42 @@ final class BuilderSupport {
     // ------------------------------------------------------------------------------------------------------------
 
     /**
-     * {@code JavacNode.isStatic} for a type, given what directly encloses it.
+     * The fields the builder of a type sets, as Lombok's {@code HandleBuilder} and {@code HandleSuperBuilder} both
+     * collect them: every field but a final one with an initializer that is no {@code @Builder.Default}, named without
+     * its prefix, with its {@code @Singular}, {@code @Builder.Default} and {@code @Builder.ObtainVia}.
      */
-    static boolean isStaticType(JCClassDecl type, @Nullable JCTree directUp) {
-        if ((type.mods.flags & (Flags.INTERFACE | Flags.ENUM)) != 0 || LombokContext.isRecord(type)) {
-            return true;
+    static java.util.List<FieldData> builderFieldsOfType(LombokContext ctx, JCAnnotation ast, JCClassDecl type,
+                                                        java.util.List<JCTree> typeAncestors, String setterPrefix) {
+        java.util.List<FieldData> builderFields = new ArrayList<>();
+        boolean valuePresent = ctx.hasAnnotation(type.mods, "lombok.Value") ||
+                               ctx.hasAnnotation(type.mods, "lombok.experimental.Value");
+        java.util.List<JCTree> fieldAncestors = append(typeAncestors, type);
+        for (JCVariableDecl fd : HandleConstructor.findAllFields(ctx, type, true)) {
+            boolean isDefault = ctx.hasAnnotation(fd.mods, BUILDER_DEFAULT);
+            boolean isFinal = (fd.mods.flags & Flags.FINAL) != 0 ||
+                              (valuePresent && !ctx.hasAnnotation(fd.mods, NON_FINAL));
+            FieldData bfd = new FieldData(fd, fieldAncestors);
+            bfd.name = removePrefixFromField(ctx, fd, fieldAncestors);
+            bfd.builderFieldName = bfd.name;
+            bfd.annotations = ctx.findCopyableAnnotations(ast, fd);
+            bfd.singularData = singularData(ctx, fd, true, fieldAncestors, setterPrefix);
+            if (bfd.singularData != null && isDefault) {
+                ctx.addError(ctx.findAnnotation(fd.mods, BUILDER_DEFAULT), "@Builder.Default and @Singular cannot be mixed.");
+                isDefault = false;
+            }
+            if (fd.init == null && isDefault) {
+                isDefault = false;
+            }
+            if (fd.init != null && !isDefault && isFinal) {
+                continue;
+            }
+            if (isDefault) {
+                builderDefault(ctx, type, bfd);
+            }
+            bfd.obtainVia = ctx.findAnnotation(fd.mods, OBTAIN_VIA);
+            builderFields.add(bfd);
         }
-        if (directUp == null || directUp instanceof JCCompilationUnit) {
-            return true;
-        }
-        if (!(directUp instanceof JCClassDecl)) {
-            return LombokContext.isStatic(type.mods);
-        }
-        if ((((JCClassDecl) directUp).mods.flags & (Flags.INTERFACE | Flags.ENUM)) != 0) {
-            return true;
-        }
-        return LombokContext.isStatic(type.mods);
-    }
-
-    static @Nullable JCTree last(java.util.List<JCTree> ancestors) {
-        return ancestors.isEmpty() ? null : ancestors.get(ancestors.size() - 1);
-    }
-
-    /**
-     * {@code JavacHandlerUtil.isStaticAllowed}.
-     */
-    static boolean isStaticAllowed(JCClassDecl type, java.util.List<JCTree> typeAncestors) {
-        JCTree up = last(typeAncestors);
-        return isStaticType(type, up) || up == null || up instanceof JCCompilationUnit || LombokContext.isRecord(type);
-    }
-
-    /**
-     * {@code JavacHandlerUtil.namePlusTypeParamsToTypeReference}: a reference to the type of that name, qualified by
-     * the types that enclose it, such as {@code Outer.Foo.FooBuilder<T>}.
-     *
-     * @param enclosing what encloses the named type, the compilation unit first and the direct parent last
-     */
-    static JCExpression typeReference(LombokContext ctx, JCTree source, java.util.List<JCTree> enclosing, Name typeName,
-                                      boolean instance, List<JCTypeParameter> params) {
-        TreeMaker m = ctx.maker(source);
-        JCExpression r = null;
-        JCTree parent = last(enclosing);
-        if (parent instanceof JCClassDecl && ((JCClassDecl) parent).name.length() > 0) {
-            JCClassDecl td = (JCClassDecl) parent;
-            java.util.List<JCTree> outer = enclosing.subList(0, enclosing.size() - 1);
-            boolean outerInstance = instance && !isStaticType(td, last(outer));
-            List<JCTypeParameter> outerParams = instance ? td.typarams : List.<JCTypeParameter>nil();
-            r = typeReference(ctx, source, outer, td.name, outerInstance, outerParams);
-        }
-        r = r == null ? m.Ident(typeName) : m.Select(r, typeName);
-        if (!params.isEmpty()) {
-            r = m.TypeApply(r, typeParameterNames(ctx, source, params));
-        }
-        return ctx.generated(r, source);
-    }
-
-    /**
-     * A reference to the type itself with its type parameters, as {@code namePlusTypeParamsToTypeReference(type,
-     * type.typarams)} and {@code cloneSelfType} make it.
-     */
-    static JCExpression selfReference(LombokContext ctx, JCTree source, JCClassDecl type, java.util.List<JCTree> typeAncestors) {
-        return typeReference(ctx, source, typeAncestors, type.name, !isStaticType(type, last(typeAncestors)), type.typarams);
-    }
-
-    static List<JCExpression> typeParameterNames(LombokContext ctx, JCTree source, List<JCTypeParameter> params) {
-        TreeMaker m = ctx.maker(source);
-        ListBuffer<JCExpression> args = new ListBuffer<>();
-        for (JCTypeParameter param : params) {
-            args.append(ctx.generated(m.Ident(param.name), source));
-        }
-        return args.toList();
+        return builderFields;
     }
 
     static java.util.List<JCTree> append(java.util.List<JCTree> ancestors, JCTree tree) {
@@ -456,10 +329,6 @@ final class BuilderSupport {
             this.addMethodName = addMethodName;
             this.typeArgumentsCount = typeArgumentsCount;
             this.pluralParamType = pluralParamType;
-        }
-
-        boolean isGuava() {
-            return this == GUAVA_LIST_SET || this == GUAVA_MAP || this == GUAVA_TABLE;
         }
 
         Singularizer guavaInstead() {

@@ -79,6 +79,17 @@ final class TypedPass {
         pending.add(new Work(handler, ctx, task));
     }
 
+    /**
+     * Drops the work of a compilation unit javac is done with without having attributed it, so that it neither holds on
+     * to the tree nor runs in a later compilation.
+     */
+    static void forget(Context context, JCTree.JCCompilationUnit cu) {
+        TypedPass pass = context.get(KEY);
+        if (pass != null) {
+            pass.pending.removeIf(work -> work.ctx.getCompilationUnit() == cu);
+        }
+    }
+
     Context getContext() {
         return context;
     }
@@ -122,7 +133,7 @@ final class TypedPass {
             try {
                 work.task.run(this);
             } catch (Throwable t) {
-                LombokEmulation.reportFailure(work.ctx.getCompilationUnit(), work.handler, t);
+                LombokEmulation.reportFailure(work.ctx.getCompilationUnit(), work.handler.getClass().getSimpleName(), t);
             } finally {
                 log.useSource(prev);
             }

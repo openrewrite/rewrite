@@ -28,7 +28,9 @@ import org.jspecify.annotations.Nullable;
 import java.util.*;
 import java.util.function.Supplier;
 
+import static org.openrewrite.java.isolated.lombok.AccessorNames.buildAccessorName;
 import static org.openrewrite.java.isolated.lombok.BuilderSupport.*;
+import static org.openrewrite.java.isolated.lombok.TypeHandlerSupport.*;
 
 /**
  * Emulates Lombok's {@code lombok.javac.handlers.HandleSuperBuilder}: the abstract {@code FooBuilder<C, B>} that
@@ -37,7 +39,7 @@ import static org.openrewrite.java.isolated.lombok.BuilderSupport.*;
  * <p>
  * {@code @Builder.Default} is handled as {@link HandleBuilder} handles it.
  */
-public class HandleSuperBuilder extends LombokHandler {
+class HandleSuperBuilder extends LombokHandler {
     private static final String SELF_METHOD = "self";
     private static final String FILL_VALUES_METHOD_NAME = "$fillValuesFrom";
     private static final String STATIC_FILL_VALUES_METHOD_NAME = "$fillValuesFromInstanceIntoBuilder";
@@ -87,7 +89,7 @@ public class HandleSuperBuilder extends LombokHandler {
             ctx.addError(ast, "@SuperBuilder is only supported on classes.");
             return;
         }
-        if (!isStaticAllowed(td, parentAncestors)) {
+        if (!isStaticAllowed(td, last(parentAncestors))) {
             ctx.addError(ast, "@SuperBuilder is not supported on non-static nested classes.");
             return;
         }
@@ -100,35 +102,7 @@ public class HandleSuperBuilder extends LombokHandler {
             return;
         }
 
-        java.util.List<FieldData> builderFields = new ArrayList<>();
-        boolean valuePresent = ctx.hasAnnotation(td.mods, "lombok.Value") ||
-                               ctx.hasAnnotation(td.mods, "lombok.experimental.Value");
-        java.util.List<JCTree> fieldAncestors = append(parentAncestors, td);
-        for (JCVariableDecl fd : HandleConstructor.findAllFields(ctx, td, true)) {
-            boolean isDefault = ctx.hasAnnotation(fd.mods, BUILDER_DEFAULT);
-            boolean isFinal = (fd.mods.flags & Flags.FINAL) != 0 ||
-                              (valuePresent && !ctx.hasAnnotation(fd.mods, NON_FINAL));
-            FieldData bfd = new FieldData(fd, fieldAncestors);
-            bfd.name = removePrefixFromField(ctx, fd, fieldAncestors);
-            bfd.builderFieldName = bfd.name;
-            bfd.annotations = ctx.findCopyableAnnotations(ast, fd);
-            bfd.singularData = singularData(ctx, fd, true, fieldAncestors, setterPrefix);
-            if (bfd.singularData != null && isDefault) {
-                ctx.addError(ctx.findAnnotation(fd.mods, BUILDER_DEFAULT), "@Builder.Default and @Singular cannot be mixed.");
-                isDefault = false;
-            }
-            if (fd.init == null && isDefault) {
-                isDefault = false;
-            }
-            if (fd.init != null && !isDefault && isFinal) {
-                continue;
-            }
-            if (isDefault) {
-                builderDefault(ctx, td, bfd);
-            }
-            bfd.obtainVia = ctx.findAnnotation(fd.mods, OBTAIN_VIA);
-            builderFields.add(bfd);
-        }
+        java.util.List<FieldData> builderFields = builderFieldsOfType(ctx, ast, td, parentAncestors, setterPrefix);
 
         List<JCTypeParameter> typeParams = td.typarams;
 

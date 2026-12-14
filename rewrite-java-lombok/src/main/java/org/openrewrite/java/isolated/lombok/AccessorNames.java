@@ -18,7 +18,8 @@ package org.openrewrite.java.isolated.lombok;
 import com.sun.tools.javac.code.Flags;
 import com.sun.tools.javac.tree.JCTree;
 import com.sun.tools.javac.tree.JCTree.*;
-import com.sun.tools.javac.tree.TreeScanner;
+import com.sun.tools.javac.util.ListBuffer;
+import com.sun.tools.javac.util.Name;
 import org.jspecify.annotations.Nullable;
 
 import java.util.*;
@@ -29,7 +30,7 @@ import java.util.*;
  * and of {@code JavacHandlerUtil.getAccessorsForField}, which reads {@code @lombok.experimental.Accessors} from the
  * field and every type around it and falls back on the {@code lombok.accessors.*} configuration.
  */
-public final class AccessorNames {
+final class AccessorNames {
     public static final String ACCESSORS = "lombok.experimental.Accessors";
 
     private AccessorNames() {
@@ -78,36 +79,13 @@ public final class AccessorNames {
     }
 
     /**
-     * The type and the types around it, the type itself first, as far as the compilation unit tells.
+     * The type and the types around it, the type itself first.
      */
     public static java.util.List<JCClassDecl> enclosingTypes(LombokContext ctx, JCClassDecl type) {
-        java.util.List<JCClassDecl> path = new ArrayList<>();
-        Deque<JCClassDecl> stack = new ArrayDeque<>();
-        boolean[] found = new boolean[1];
-        new TreeScanner() {
-            @Override
-            public void scan(@Nullable JCTree tree) {
-                if (!found[0]) {
-                    super.scan(tree);
-                }
-            }
-
-            @Override
-            public void visitClassDef(JCClassDecl tree) {
-                stack.push(tree);
-                if (tree == type) {
-                    found[0] = true;
-                    path.addAll(stack);
-                } else {
-                    super.visitClassDef(tree);
-                }
-                stack.pop();
-            }
-        }.scan(ctx.getCompilationUnit());
-        if (path.isEmpty()) {
-            path.add(type);
-        }
-        return path;
+        java.util.List<JCClassDecl> types = new ArrayList<>();
+        types.add(type);
+        types.addAll(enclosingTypes(ctx.ancestorsOf(type)));
+        return types;
     }
 
     /**
@@ -311,6 +289,43 @@ public final class AccessorNames {
     }
 
     /**
+     * Lombok's {@code JavacHandlerUtil.removePrefixFromField}: the field's name without the prefix that
+     * {@code @Accessors(prefix)} gives, on the field or else on the nearest declaration around it with
+     * {@code @Accessors}, or else {@code lombok.accessors.prefix}. Constructor parameters and builder methods are named
+     * so.
+     *
+     * @param ancestors the trees that enclose the field, the compilation unit first
+     */
+    static Name removePrefixFromField(LombokContext ctx, JCVariableDecl field, java.util.List<JCTree> ancestors) {
+        java.util.List<String> prefixes = null;
+        JCAnnotation accessors = ctx.findAnnotation(field.mods, ACCESSORS);
+        if (accessors != null && ctx.isExplicit(accessors, "prefix")) {
+            prefixes = ctx.stringArrayAttribute(accessors, "prefix");
+        }
+        if (prefixes == null) {
+            // the field's @Accessors without a prefix leaves it to what is around the field, as in Lombok
+            for (int i = ancestors.size() - 1; i >= 0; i--) {
+                JCTree up = ancestors.get(i);
+                JCModifiers mods = up instanceof JCClassDecl ? ((JCClassDecl) up).mods :
+                        up instanceof JCMethodDecl ? ((JCMethodDecl) up).mods :
+                                up instanceof JCVariableDecl ? ((JCVariableDecl) up).mods : null;
+                JCAnnotation around = ctx.findAnnotation(mods, ACCESSORS);
+                if (around != null) {
+                    if (ctx.isExplicit(around, "prefix")) {
+                        prefixes = ctx.stringArrayAttribute(around, "prefix");
+                    }
+                    break;
+                }
+            }
+        }
+        if (prefixes == null) {
+            prefixes = ctx.getConfig().getList("lombok.accessors.prefix");
+        }
+        String name = removePrefix(field.name.toString(), prefixes);
+        return name == null ? field.name : ctx.toName(name);
+    }
+
+    /**
      * Lombok's {@code removePrefix}: the field's name without the first prefix that fits it, or {@code null} when
      * prefixes are given and none fits.
      */
@@ -394,6 +409,21 @@ public final class AccessorNames {
             }
         }
         return fields;
+    }
+
+    /**
+     * The annotations every accessor of a field starts with, as Lombok's accessor handlers put them on it:
+     * {@code @Deprecated} when the field is deprecated, then those {@code onMethod} names.
+     */
+    static ListBuffer<JCAnnotation> accessorAnnotations(LombokContext ctx, JCVariableDecl field, JCTree source,
+                                                        com.sun.tools.javac.util.List<JCAnnotation> onMethod) {
+        ListBuffer<JCAnnotation> annotations = new ListBuffer<>();
+        if (isFieldDeprecated(ctx, field)) {
+            annotations.append(ctx.maker(source).Annotation(ctx.javaLangType(source, "Deprecated"),
+                    com.sun.tools.javac.util.List.<JCExpression>nil()));
+        }
+        annotations.appendList(ctx.copyAnnotations(source, onMethod));
+        return annotations;
     }
 
     /**

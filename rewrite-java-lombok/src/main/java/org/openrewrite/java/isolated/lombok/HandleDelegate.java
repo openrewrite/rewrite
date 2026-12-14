@@ -49,7 +49,7 @@ import java.util.*;
  * or of the {@code types}, other than {@link Object}'s, those of the {@code excludes} and those the class has already,
  * typed as members of the delegate's type, and enters each into the class.
  */
-public class HandleDelegate extends LombokHandler {
+class HandleDelegate extends LombokHandler {
     private static final List<String> METHODS_IN_OBJECT = Collections.unmodifiableList(Arrays.asList(
             "hashCode()",
             "canEqual(java.lang.Object)",

@@ -20,8 +20,10 @@ import com.sun.source.util.TaskListener;
 import com.sun.tools.javac.api.MultiTaskListener;
 import com.sun.tools.javac.tree.JCTree;
 import com.sun.tools.javac.util.Context;
+import org.jspecify.annotations.Nullable;
 
-import java.util.List;
+import java.nio.file.Path;
+import java.util.Collection;
 import java.util.function.BiConsumer;
 
 /**
@@ -36,7 +38,8 @@ import java.util.function.BiConsumer;
  * generates but its types.
  * <p>
  * What needs types, {@code @Delegate}, it does in a second pass, once javac has entered the compilation unit (see
- * {@link TypedPass}). What it does not do: {@code val} and {@code var}, and {@code @ExtensionMethod}.
+ * {@link TypedPass}). What it does not do: {@code @ExtensionMethod}, and on javac 8, which cannot infer a local's
+ * type, {@code val} and {@code var}.
  */
 public final class LombokEmulation {
     private static volatile BiConsumer<JCTree.JCCompilationUnit, Throwable> failureListener = (cu, t) -> {
@@ -46,18 +49,29 @@ public final class LombokEmulation {
     }
 
     /**
+     * Emulates Lombok on every compilation unit the compiler of this context parses from now on, when Lombok is on the
+     * classpath.
+     */
+    public static void register(Context context, @Nullable Collection<Path> classpath) {
+        if (classpath != null && classpath.stream().anyMatch(it -> it.toString().contains("lombok"))) {
+            register(context);
+        }
+    }
+
+    /**
      * Emulates Lombok on every compilation unit the compiler of this context parses from now on.
      */
     public static void register(Context context) {
         LombokDiagnostics diagnostics = LombokDiagnostics.instance(context);
         diagnostics.installFilter();
-        MultiTaskListener.instance(context).add(diagnostics.taskListener());
-        LombokTransformer transformer = new LombokTransformer(context, LombokHandlers.all());
+        LombokTransformer transformer = new LombokTransformer(context);
         TypedPass typedPass = TypedPass.instance(context);
         MultiTaskListener.instance(context).add(new TaskListener() {
             @Override
             public void started(TaskEvent e) {
                 if (e.getKind() == TaskEvent.Kind.ANALYZE) {
+                    // for an annotation javac attributed only as it attributes a class
+                    diagnostics.removeAttributedValues();
                     typedPass.attributing();
                 }
             }
@@ -67,6 +81,7 @@ public final class LombokEmulation {
                 if (e.getKind() == TaskEvent.Kind.PARSE && e.getCompilationUnit() instanceof JCTree.JCCompilationUnit) {
                     transformer.transform((JCTree.JCCompilationUnit) e.getCompilationUnit());
                 } else if (e.getKind() == TaskEvent.Kind.ENTER) {
+                    diagnostics.removeAttributedValues();
                     typedPass.entered();
                 }
             }
@@ -77,17 +92,14 @@ public final class LombokEmulation {
      * Puts back the trees of the user's own declarations that the handlers changed for javac, the way Lombok changes
      * them, such as a {@code @Builder.Default} field's initializer, which Lombok moves into {@code $default$x()}.
      * A parser calls it once javac has attributed the compilation unit, and before it maps it, so that the LST holds
-     * the source as written with the types javac gave it. It does nothing for a context without the emulation.
+     * the source as written with the types javac gave it. It also lets go of what the emulation still holds of the
+     * compilation unit, such as work javac never got to because it did not attribute it. It does nothing for a context
+     * without the emulation.
      */
     public static void restoreSourceTrees(Context context, JCTree.JCCompilationUnit cu) {
         SourceTrees.restore(context, cu);
-    }
-
-    /**
-     * Applies the handlers to a compilation unit that was parsed already, for tests.
-     */
-    public static void transform(Context context, JCTree.JCCompilationUnit cu) {
-        new LombokTransformer(context, LombokHandlers.all()).transform(cu);
+        TypedPass.forget(context, cu);
+        LombokDiagnostics.forget(context, cu);
     }
 
     /**
@@ -95,10 +107,6 @@ public final class LombokEmulation {
      */
     public static void onFailure(BiConsumer<JCTree.JCCompilationUnit, Throwable> listener) {
         failureListener = listener;
-    }
-
-    static void reportFailure(JCTree.JCCompilationUnit cu, LombokHandler handler, Throwable t) {
-        reportFailure(cu, handler.getClass().getSimpleName(), t);
     }
 
     static void reportFailure(JCTree.JCCompilationUnit cu, String handler, Throwable t) {

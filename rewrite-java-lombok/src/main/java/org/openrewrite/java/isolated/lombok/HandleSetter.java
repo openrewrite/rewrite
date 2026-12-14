@@ -30,17 +30,12 @@ import java.util.List;
 /**
  * Emulates Lombok's {@code lombok.javac.handlers.HandleSetter}.
  */
-public class HandleSetter extends LombokHandler {
+class HandleSetter extends LombokHandler {
     private static final String SETTER_NODE_NOT_SUPPORTED_ERR = "@Setter is only supported on a class or a field.";
 
     @Override
     public Collection<String> annotations() {
         return Arrays.asList("lombok.Setter");
-    }
-
-    @Override
-    public int priority() {
-        return 0;
     }
 
     @Override
@@ -60,8 +55,8 @@ public class HandleSetter extends LombokHandler {
                 createSetterForField(ctx, level, field, type, types, source, onMethod, onParam);
             }
         } else if (target instanceof JCClassDecl) {
-            generateSetterForType(ctx, (JCClassDecl) target, AccessorNames.enclosingTypes(node.getAncestors()), source,
-                    level, onMethod, onParam);
+            JCClassDecl type = (JCClassDecl) target;
+            generateSetterForType(ctx, type, AccessorNames.enclosingTypes(ctx, type), source, level, onMethod, onParam);
         }
     }
 
@@ -76,14 +71,13 @@ public class HandleSetter extends LombokHandler {
             // the annotation will make it happen
             return;
         }
-        List<JCClassDecl> types = AccessorNames.enclosingTypes(ctx, type);
-        generateSetterForType(ctx, type, types.subList(1, types.size()), source, level, onMethod, onParam);
+        generateSetterForType(ctx, type, AccessorNames.enclosingTypes(ctx, type), source, level, onMethod, onParam);
     }
 
     /**
-     * @param outer the types around {@code type}, nearest first
+     * @param types {@code type} and the types around it, nearest first
      */
-    private static void generateSetterForType(LombokContext ctx, JCClassDecl type, List<JCClassDecl> outer,
+    private static void generateSetterForType(LombokContext ctx, JCClassDecl type, List<JCClassDecl> types,
                                               JCAnnotation source, AccessLevel level,
                                               com.sun.tools.javac.util.List<JCAnnotation> onMethod,
                                               com.sun.tools.javac.util.List<JCAnnotation> onParam) {
@@ -91,9 +85,6 @@ public class HandleSetter extends LombokHandler {
             ctx.addError(source, SETTER_NODE_NOT_SUPPORTED_ERR);
             return;
         }
-        List<JCClassDecl> types = new ArrayList<>();
-        types.add(type);
-        types.addAll(outer);
         for (JCTree def : new ArrayList<>(type.defs)) {
             if (!(def instanceof JCVariableDecl)) {
                 continue;
@@ -153,12 +144,7 @@ public class HandleSetter extends LombokHandler {
 
         JCExpression returnType = returnThis ? ctx.selfType(source, type) : m.TypeIdent(TypeTag.VOID);
 
-        ListBuffer<JCAnnotation> annotations = new ListBuffer<>();
-        if (AccessorNames.isFieldDeprecated(ctx, field)) {
-            annotations.append(m.Annotation(ctx.javaLangType(source, "Deprecated"),
-                    com.sun.tools.javac.util.List.<JCExpression>nil()));
-        }
-        annotations.appendList(ctx.copyAnnotations(source, onMethod));
+        ListBuffer<JCAnnotation> annotations = AccessorNames.accessorAnnotations(ctx, field, source, onMethod);
         annotations.appendList(ctx.findCopyableToSetterAnnotations(source, field,
                 AccessorNames.fluentForJackson(ctx, accessors)));
         if (AccessorNames.shouldMakeFinal(ctx, accessors, field)) {

@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
  * Emulates Lombok's {@code lombok.javac.handlers.HandleLog}: the logger field of every logging annotation, and of
  * {@code @CustomLog} as {@code lombok.log.custom.declaration} declares it.
  */
-public class HandleLog extends LombokHandler {
+class HandleLog extends LombokHandler {
     private static final Map<String, String> DECLARATIONS = new HashMap<>();
 
     static {
@@ -49,11 +49,6 @@ public class HandleLog extends LombokHandler {
     @Override
     public Collection<String> annotations() {
         return Arrays.asList("lombok.extern.apachecommons.CommonsLog", "lombok.extern.java.Log", "lombok.extern.log4j.Log4j", "lombok.extern.log4j.Log4j2", "lombok.extern.slf4j.Slf4j", "lombok.extern.slf4j.XSlf4j", "lombok.extern.jbosslog.JBossLog", "lombok.extern.flogger.Flogger", "lombok.CustomLog");
-    }
-
-    @Override
-    public int priority() {
-        return 0;
     }
 
     @Override
@@ -93,8 +88,7 @@ public class HandleLog extends LombokHandler {
             return;
         }
         JCTree parent = node.getParent();
-        if (useStatic && !(TypeHandlerSupport.isStaticType(type, parent) || parent == null ||
-                           parent instanceof JCCompilationUnit)) {
+        if (useStatic && !TypeHandlerSupport.isStaticAllowed(type, parent)) {
             ctx.addError(source, annotationAsString + " is not supported on non-static nested classes.");
             return;
         }

@@ -30,15 +30,10 @@ import java.util.List;
 /**
  * Emulates Lombok's {@code lombok.javac.handlers.HandleWith}.
  */
-public class HandleWith extends LombokHandler {
+class HandleWith extends LombokHandler {
     @Override
     public Collection<String> annotations() {
         return Arrays.asList("lombok.With", "lombok.experimental.Wither");
-    }
-
-    @Override
-    public int priority() {
-        return 0;
     }
 
     @Override
@@ -64,23 +59,9 @@ public class HandleWith extends LombokHandler {
             if (!onParam.isEmpty()) {
                 ctx.addError(source, "'onParam' is not supported for @With on a type.");
             }
-            List<JCClassDecl> types = new ArrayList<>();
-            types.add((JCClassDecl) target);
-            types.addAll(AccessorNames.enclosingTypes(node.getAncestors()));
+            List<JCClassDecl> types = AccessorNames.enclosingTypes(ctx, (JCClassDecl) target);
             generateWithForType(ctx, (JCClassDecl) target, types, level, source);
         }
-    }
-
-    /**
-     * Lombok's {@code HandleWith.generateWithForType}.
-     */
-    public static void generateWithForType(LombokContext ctx, JCClassDecl type, AccessLevel level,
-                                           boolean checkForTypeLevelWith) {
-        if (checkForTypeLevelWith && (ctx.hasAnnotation(type.mods, "lombok.With") ||
-                                      ctx.hasAnnotation(type.mods, "lombok.experimental.Wither"))) {
-            return;
-        }
-        generateWithForType(ctx, type, AccessorNames.enclosingTypes(ctx, type), level, null);
     }
 
     /**
@@ -148,12 +129,7 @@ public class HandleWith extends LombokHandler {
         JCVariableDecl param = m.VarDef(m.Modifiers(Flags.PARAMETER, ctx.copyAnnotations(source, onParam)
                         .appendList(ctx.findCopyableAnnotations(source, field))),
                 field.name, ctx.cloneType(source, field.vartype), null);
-        ListBuffer<JCAnnotation> annotations = new ListBuffer<>();
-        if (AccessorNames.isFieldDeprecated(ctx, field)) {
-            annotations.append(m.Annotation(ctx.javaLangType(source, "Deprecated"),
-                    com.sun.tools.javac.util.List.<JCExpression>nil()));
-        }
-        annotations.appendList(ctx.copyAnnotations(source, onMethod));
+        ListBuffer<JCAnnotation> annotations = AccessorNames.accessorAnnotations(ctx, field, source, onMethod);
         if (makeAbstract) {
             access |= Flags.ABSTRACT;
         }

@@ -25,16 +25,10 @@ import java.util.Collection;
  * Emulates Lombok's {@code lombok.javac.handlers.HandleData}: getters, setters, a required-args constructor,
  * {@code equals}, {@code hashCode} and {@code toString}.
  */
-public class HandleData extends LombokHandler {
+class HandleData extends LombokHandler {
     @Override
     public Collection<String> annotations() {
         return Arrays.asList("lombok.Data");
-    }
-
-    @Override
-    public int priority() {
-        // Lombok's HandleData has no @HandlerPriority
-        return 0;
     }
 
     @Override

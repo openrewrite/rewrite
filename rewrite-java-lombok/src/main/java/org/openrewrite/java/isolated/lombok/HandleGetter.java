@@ -30,17 +30,12 @@ import java.util.List;
  * Emulates Lombok's {@code lombok.javac.handlers.HandleGetter}, with {@code lazy} and the {@code @Delegate} it moves
  * from the field to the getter (see {@link GetterMoves}).
  */
-public class HandleGetter extends LombokHandler {
+class HandleGetter extends LombokHandler {
     private static final String GETTER_NODE_NOT_SUPPORTED_ERR = "@Getter is only supported on a class, an enum, or a field.";
 
     @Override
     public Collection<String> annotations() {
         return Arrays.asList("lombok.Getter");
-    }
-
-    @Override
-    public int priority() {
-        return 0;
     }
 
     @Override
@@ -60,8 +55,8 @@ public class HandleGetter extends LombokHandler {
                 createGetterForField(ctx, level, field, type, types, source, lazy, onMethod);
             }
         } else if (target instanceof JCClassDecl) {
-            generateGetterForType(ctx, (JCClassDecl) target, AccessorNames.enclosingTypes(node.getAncestors()), level,
-                    source, onMethod);
+            JCClassDecl type = (JCClassDecl) target;
+            generateGetterForType(ctx, type, AccessorNames.enclosingTypes(ctx, type), level, source, onMethod);
         }
     }
 
@@ -75,24 +70,19 @@ public class HandleGetter extends LombokHandler {
             // the annotation will make it happen
             return;
         }
-        java.util.List<JCClassDecl> types = AccessorNames.enclosingTypes(ctx, type);
-        java.util.List<JCClassDecl> outer = types.subList(1, types.size());
-        generateGetterForType(ctx, type, outer, level, source, onMethod);
+        generateGetterForType(ctx, type, AccessorNames.enclosingTypes(ctx, type), level, source, onMethod);
     }
 
     /**
-     * @param outer the types around {@code type}, nearest first
+     * @param types {@code type} and the types around it, nearest first
      */
-    private static void generateGetterForType(LombokContext ctx, JCClassDecl type, List<JCClassDecl> outer,
+    private static void generateGetterForType(LombokContext ctx, JCClassDecl type, List<JCClassDecl> types,
                                               AccessLevel level, JCAnnotation errorNode,
                                               com.sun.tools.javac.util.List<JCAnnotation> onMethod) {
         if (LombokContext.isInterface(type) || LombokContext.isAnnotationType(type) || LombokContext.isRecord(type)) {
             ctx.addError(errorNode, GETTER_NODE_NOT_SUPPORTED_ERR);
             return;
         }
-        List<JCClassDecl> types = new ArrayList<>();
-        types.add(type);
-        types.addAll(outer);
         for (JCTree def : new ArrayList<>(type.defs)) {
             if (!(def instanceof JCVariableDecl)) {
                 continue;
@@ -156,12 +146,7 @@ public class HandleGetter extends LombokHandler {
         TreeMaker m = ctx.maker(source);
         JCExpression methodType = ctx.cloneType(source, field.vartype);
 
-        ListBuffer<JCAnnotation> annotations = new ListBuffer<>();
-        if (AccessorNames.isFieldDeprecated(ctx, field)) {
-            annotations.append(ctx.generated(m.Annotation(ctx.javaLangType(source, "Deprecated"),
-                    com.sun.tools.javac.util.List.<JCExpression>nil()), source));
-        }
-        annotations.appendList(ctx.copyAnnotations(source, onMethod));
+        ListBuffer<JCAnnotation> annotations = AccessorNames.accessorAnnotations(ctx, field, source, onMethod);
         annotations.appendList(ctx.findCopyableAnnotations(source, field));
         annotations.appendList(ctx.findCopyableToGetterAnnotations(source, field,
                 AccessorNames.fluentForJackson(ctx, accessors)));

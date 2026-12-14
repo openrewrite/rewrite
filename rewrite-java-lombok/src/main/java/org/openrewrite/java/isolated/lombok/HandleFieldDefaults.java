@@ -20,8 +20,6 @@ import com.sun.tools.javac.tree.JCTree;
 import com.sun.tools.javac.tree.JCTree.*;
 import org.jspecify.annotations.Nullable;
 
-import java.util.Arrays;
-import java.util.Collection;
 import java.util.List;
 
 /**
@@ -29,31 +27,18 @@ import java.util.List;
  * {@code lombok.fieldDefaults.defaultPrivate} and {@code lombok.fieldDefaults.defaultFinal} apply to types without
  * {@code @FieldDefaults} too.
  */
-public class HandleFieldDefaults extends LombokHandler {
+final class HandleFieldDefaults {
     private static final String FIELD_DEFAULTS = "lombok.experimental.FieldDefaults";
 
-    @Override
-    public Collection<String> annotations() {
-        return Arrays.asList(FIELD_DEFAULTS);
+    /**
+     * Lombok's {@code @HandlerPriority} of its handler.
+     */
+    static final int PRIORITY = -2048;
+
+    private HandleFieldDefaults() {
     }
 
-    @Override
-    public int priority() {
-        return -2048;
-    }
-
-    @Override
-    public void handle(AnnotationNode node, LombokContext ctx) {
-        // all the work happens in visitType, which sees the annotation too
-    }
-
-    @Override
-    public boolean visitsTypes() {
-        return true;
-    }
-
-    @Override
-    public void visitType(JCClassDecl type, List<JCTree> ancestors, LombokContext ctx) {
+    static void handle(JCClassDecl type, List<JCTree> ancestors, LombokContext ctx) {
         JCAnnotation fieldDefaults = null;
         boolean levelIsExplicit = false;
         boolean makeFinalIsExplicit = false;

@@ -23,7 +23,7 @@ import java.util.List;
 /**
  * A Lombok annotation in the source, with the declaration it annotates.
  */
-public final class AnnotationNode {
+final class AnnotationNode {
     private final JCTree.JCAnnotation annotation;
     private final String fqn;
     private final JCTree target;

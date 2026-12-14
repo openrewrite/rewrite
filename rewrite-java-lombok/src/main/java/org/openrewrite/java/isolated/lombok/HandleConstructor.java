@@ -32,7 +32,7 @@ import java.util.Collection;
 /**
  * Emulates Lombok's {@code lombok.javac.handlers.HandleConstructor}.
  */
-public class HandleConstructor extends LombokHandler {
+class HandleConstructor extends LombokHandler {
     private static final String NO_ARGS = "lombok.NoArgsConstructor";
     private static final String REQUIRED_ARGS = "lombok.RequiredArgsConstructor";
     private static final String ALL_ARGS = "lombok.AllArgsConstructor";
@@ -40,11 +40,6 @@ public class HandleConstructor extends LombokHandler {
     @Override
     public Collection<String> annotations() {
         return Arrays.asList(NO_ARGS, REQUIRED_ARGS, ALL_ARGS);
-    }
-
-    @Override
-    public int priority() {
-        return 0;
     }
 
     @Override
@@ -119,7 +114,7 @@ public class HandleConstructor extends LombokHandler {
     public static void generateConstructor(LombokContext ctx, JCClassDecl type, JCAnnotation source, AccessLevel level,
                                            java.util.List<JCVariableDecl> fields, boolean allToDefault,
                                            @Nullable String staticName, SkipIfConstructorExists skipIfConstructorExists) {
-        generate(ctx, type, TypeHandlerSupport.ancestors(ctx, type), source, level, List.<JCAnnotation>nil(), fields,
+        generate(ctx, type, ctx.ancestorsOf(type), source, level, List.<JCAnnotation>nil(), fields,
                 allToDefault, staticName, skipIfConstructorExists, false);
     }
 
@@ -134,7 +129,7 @@ public class HandleConstructor extends LombokHandler {
         if (!ctx.getConfig().getBoolean("lombok.noArgsConstructor.extraPrivate", false)) {
             return;
         }
-        generate(ctx, type, TypeHandlerSupport.ancestors(ctx, type), source, AccessLevel.PRIVATE,
+        generate(ctx, type, ctx.ancestorsOf(type), source, AccessLevel.PRIVATE,
                 List.<JCAnnotation>nil(), new ArrayList<JCVariableDecl>(), true, null, SkipIfConstructorExists.NO, true);
     }
 
@@ -242,7 +237,7 @@ public class HandleConstructor extends LombokHandler {
         ListBuffer<JCVariableDecl> params = new ListBuffer<>();
         java.util.List<String> paramNames = new ArrayList<>();
         for (JCVariableDecl field : fieldsToParam) {
-            Name fieldName = TypeHandlerSupport.removePrefixFromField(ctx, field, fieldAncestors);
+            Name fieldName = AccessorNames.removePrefixFromField(ctx, field, fieldAncestors);
             paramNames.add(fieldName.toString());
             List<JCAnnotation> copyable = ctx.findCopyableAnnotations(source, field);
             JCVariableDecl param = m.VarDef(m.Modifiers(Flags.PARAMETER, copyable), fieldName,
@@ -258,7 +253,7 @@ public class HandleConstructor extends LombokHandler {
         }
         for (JCVariableDecl field : fieldsNeedingBuilderDefaults(ctx, type, fieldsToParam)) {
             // this.x = Type.$default$x(), as Lombok assigns a @Builder.Default field a constructor leaves out
-            Name fieldName = TypeHandlerSupport.removePrefixFromField(ctx, field, fieldAncestors);
+            Name fieldName = AccessorNames.removePrefixFromField(ctx, field, fieldAncestors);
             JCExpression provider = m.Select(m.Ident(type.name), ctx.toName("$default$" + fieldName));
             assigns.append(m.Exec(m.Assign(m.Select(m.Ident(ctx.toName("this")), field.name),
                     m.Apply(List.<JCExpression>nil(), provider, List.<JCExpression>nil()))));
@@ -349,7 +344,7 @@ public class HandleConstructor extends LombokHandler {
             }
             typeParams.append(m.TypeParameter(param.name, bounds.toList()));
         }
-        JCExpression returnType = TypeHandlerSupport.namePlusTypeParams(ctx, source, type, typeAncestors, type.typarams);
+        JCExpression returnType = TypeHandlerSupport.selfReference(ctx, source, type, typeAncestors);
         if (TypeHandlerSupport.checkerFrameworkVersion(ctx) > 2899) {
             returnType = m.AnnotatedType(TypeHandlerSupport.checkerAnnotation(ctx, source, true,
                     TypeHandlerSupport.CHECKER_UNIQUE), returnType);
@@ -357,7 +352,7 @@ public class HandleConstructor extends LombokHandler {
 
         ListBuffer<JCVariableDecl> params = new ListBuffer<>();
         for (JCVariableDecl field : fields) {
-            Name fieldName = TypeHandlerSupport.removePrefixFromField(ctx, field, fieldAncestors);
+            Name fieldName = AccessorNames.removePrefixFromField(ctx, field, fieldAncestors);
             List<JCAnnotation> copyable = ctx.findCopyableAnnotations(source, field);
             params.append(m.VarDef(m.Modifiers(Flags.PARAMETER, copyable), fieldName, ctx.cloneType(source, field.vartype), null));
         }

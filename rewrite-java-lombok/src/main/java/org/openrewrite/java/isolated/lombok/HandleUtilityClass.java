@@ -29,7 +29,7 @@ import java.util.Collection;
  * Emulates Lombok's {@code lombok.javac.handlers.HandleUtilityClass}: makes the class final, and static when nested,
  * makes its fields, methods and nested types static, and adds a private constructor that throws.
  */
-public class HandleUtilityClass extends LombokHandler {
+class HandleUtilityClass extends LombokHandler {
     @Override
     public Collection<String> annotations() {
         return Arrays.asList("lombok.experimental.UtilityClass");

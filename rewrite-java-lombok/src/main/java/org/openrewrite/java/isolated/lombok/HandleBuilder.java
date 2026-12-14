@@ -24,13 +24,14 @@ import com.sun.tools.javac.util.ListBuffer;
 import com.sun.tools.javac.util.Name;
 import org.jspecify.annotations.Nullable;
 
-import javax.lang.model.type.TypeKind;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.function.Supplier;
 
+import static org.openrewrite.java.isolated.lombok.AccessorNames.buildAccessorName;
 import static org.openrewrite.java.isolated.lombok.BuilderSupport.*;
+import static org.openrewrite.java.isolated.lombok.TypeHandlerSupport.*;
 
 /**
  * Emulates Lombok's {@code lombok.javac.handlers.HandleBuilder}: {@code @Builder} on a class, a record, a constructor
@@ -40,7 +41,7 @@ import static org.openrewrite.java.isolated.lombok.BuilderSupport.*;
  * initializer moves into for javac, and {@code x$value} and {@code x$set} on the builder (see
  * {@link BuilderSupport#builderDefault}).
  */
-public class HandleBuilder extends LombokHandler {
+class HandleBuilder extends LombokHandler {
     private static final String BUILDER_NODE_NOT_SUPPORTED_ERR =
             "@Builder is only supported on classes, records, constructors, and methods.";
 
@@ -102,7 +103,7 @@ public class HandleBuilder extends LombokHandler {
             ctx.addError(ast, BUILDER_NODE_NOT_SUPPORTED_ERR);
             return;
         }
-        if (!isStaticAllowed(parentType, parentAncestors)) {
+        if (!isStaticAllowed(parentType, last(parentAncestors))) {
             ctx.addError(ast, "@Builder is not supported on non-static nested classes.");
             return;
         }
@@ -128,37 +129,10 @@ public class HandleBuilder extends LombokHandler {
                 return;
             }
 
+            builderFields.addAll(builderFieldsOfType(ctx, ast, parentType, parentAncestors, setterPrefix));
             java.util.List<JCVariableDecl> allFields = new ArrayList<>();
-            boolean valuePresent = ctx.hasAnnotation(parentType.mods, "lombok.Value") ||
-                                   ctx.hasAnnotation(parentType.mods, "lombok.experimental.Value");
-            java.util.List<JCTree> fieldAncestors = append(parentAncestors, parentType);
-            for (JCVariableDecl fd : HandleConstructor.findAllFields(ctx, parentType, true)) {
-                boolean isDefault = ctx.hasAnnotation(fd.mods, BUILDER_DEFAULT);
-                boolean isFinal = (fd.mods.flags & Flags.FINAL) != 0 ||
-                                  (valuePresent && !ctx.hasAnnotation(fd.mods, NON_FINAL));
-
-                FieldData bfd = new FieldData(fd, fieldAncestors);
-                bfd.name = removePrefixFromField(ctx, fd, fieldAncestors);
-                bfd.builderFieldName = bfd.name;
-                bfd.annotations = ctx.findCopyableAnnotations(ast, fd);
-                bfd.singularData = singularData(ctx, fd, true, fieldAncestors, setterPrefix);
-
-                if (bfd.singularData != null && isDefault) {
-                    ctx.addError(ctx.findAnnotation(fd.mods, BUILDER_DEFAULT), "@Builder.Default and @Singular cannot be mixed.");
-                    isDefault = false;
-                }
-                if (fd.init == null && isDefault) {
-                    isDefault = false;
-                }
-                if (fd.init != null && !isDefault && isFinal) {
-                    continue;
-                }
-                if (isDefault) {
-                    builderDefault(ctx, parentType, bfd);
-                }
-                bfd.obtainVia = ctx.findAnnotation(fd.mods, OBTAIN_VIA);
-                builderFields.add(bfd);
-                allFields.add(fd);
+            for (FieldData bfd : builderFields) {
+                allFields.add(bfd.original);
             }
 
             if (!LombokContext.isRecord(parentType)) {

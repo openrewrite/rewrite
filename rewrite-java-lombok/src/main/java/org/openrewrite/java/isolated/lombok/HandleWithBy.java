@@ -30,15 +30,10 @@ import java.util.List;
 /**
  * Emulates Lombok's {@code lombok.javac.handlers.HandleWithBy}.
  */
-public class HandleWithBy extends LombokHandler {
+class HandleWithBy extends LombokHandler {
     @Override
     public Collection<String> annotations() {
         return Arrays.asList("lombok.experimental.WithBy");
-    }
-
-    @Override
-    public int priority() {
-        return 0;
     }
 
     @Override
@@ -65,9 +60,7 @@ public class HandleWithBy extends LombokHandler {
                 ctx.addError(source, "@WithBy is only supported on a class or a field.");
                 return;
             }
-            List<JCClassDecl> types = new ArrayList<>();
-            types.add(type);
-            types.addAll(AccessorNames.enclosingTypes(node.getAncestors()));
+            List<JCClassDecl> types = AccessorNames.enclosingTypes(ctx, type);
             for (JCTree def : new ArrayList<>(type.defs)) {
                 if (!(def instanceof JCVariableDecl)) {
                     continue;
@@ -146,12 +139,7 @@ public class HandleWithBy extends LombokHandler {
         }
         JCVariableDecl param = m.VarDef(m.Modifiers(Flags.PARAMETER), ctx.toName("transformer"), paramType, null);
 
-        ListBuffer<JCAnnotation> annotations = new ListBuffer<>();
-        if (AccessorNames.isFieldDeprecated(ctx, field)) {
-            annotations.append(m.Annotation(ctx.javaLangType(source, "Deprecated"),
-                    com.sun.tools.javac.util.List.<JCExpression>nil()));
-        }
-        annotations.appendList(ctx.copyAnnotations(source, onMethod));
+        ListBuffer<JCAnnotation> annotations = AccessorNames.accessorAnnotations(ctx, field, source, onMethod);
         if (makeAbstract) {
             access |= Flags.ABSTRACT;
         }

@@ -20,9 +20,7 @@ import com.sun.tools.javac.tree.JCTree;
 import com.sun.tools.javac.tree.JCTree.*;
 import com.sun.tools.javac.tree.TreeMaker;
 import com.sun.tools.javac.util.List;
-import com.sun.tools.javac.util.ListBuffer;
 import com.sun.tools.javac.util.Name;
-import org.jspecify.annotations.Nullable;
 
 import javax.lang.model.SourceVersion;
 import java.util.ArrayList;
@@ -32,15 +30,10 @@ import java.util.Collection;
 /**
  * Emulates Lombok's {@code lombok.javac.handlers.HandleFieldNameConstants}.
  */
-public class HandleFieldNameConstants extends LombokHandler {
+class HandleFieldNameConstants extends LombokHandler {
     @Override
     public Collection<String> annotations() {
         return Arrays.asList("lombok.experimental.FieldNameConstants");
-    }
-
-    @Override
-    public int priority() {
-        return 0;
     }
 
     /**
@@ -105,7 +98,7 @@ public class HandleFieldNameConstants extends LombokHandler {
             ctx.addError(source, "@FieldNameConstants is only supported on a class, an enum or a record.");
             return;
         }
-        if (!isStaticAllowed(type, node.getParent())) {
+        if (!TypeHandlerSupport.isStaticAllowed(type, node.getParent())) {
             ctx.addError(source, "@FieldNameConstants is not supported on non-static nested classes.");
             return;
         }
@@ -119,22 +112,6 @@ public class HandleFieldNameConstants extends LombokHandler {
         if (!qualified.isEmpty()) {
             createInnerType(ctx, type, source, level, qualified, asEnum, innerTypeName, uppercase);
         }
-    }
-
-    private static boolean isStaticAllowed(JCClassDecl type, @Nullable JCTree parent) {
-        if ((type.mods.flags & (Flags.INTERFACE | Flags.ENUM)) != 0 || LombokContext.isRecord(type)) {
-            return true;
-        }
-        if (parent == null || parent instanceof JCCompilationUnit) {
-            return true;
-        }
-        if (!(parent instanceof JCClassDecl)) {
-            return false;
-        }
-        if ((((JCClassDecl) parent).mods.flags & (Flags.INTERFACE | Flags.ENUM)) != 0) {
-            return true;
-        }
-        return (type.mods.flags & Flags.STATIC) != 0;
     }
 
     private static boolean qualifies(LombokContext ctx, JCVariableDecl field, boolean onlyExplicit) {
@@ -230,32 +207,8 @@ public class HandleFieldNameConstants extends LombokHandler {
                 ctx.addGenerated(constant.mods, source);
                 ctx.generated(constant, source);
             }
-            injectField(ctx, fieldsType, constant);
+            ctx.injectField(fieldsType, constant, source, false, true);
         }
-    }
-
-    /**
-     * Lombok's {@code injectField} with {@code specialEnumHandling}: after the generated fields and the generated
-     * default constructor at the start of the type, before anything else, enum constants too.
-     */
-    private static void injectField(LombokContext ctx, JCClassDecl type, JCVariableDecl field) {
-        ListBuffer<JCTree> defs = new ListBuffer<>();
-        boolean inserted = false;
-        for (JCTree def : type.defs) {
-            if (!inserted) {
-                boolean skip = (def instanceof JCVariableDecl && ctx.isGenerated(def)) ||
-                               (def instanceof JCMethodDecl && (((JCMethodDecl) def).mods.flags & Flags.GENERATEDCONSTR) != 0);
-                if (!skip) {
-                    defs.append(field);
-                    inserted = true;
-                }
-            }
-            defs.append(def);
-        }
-        if (!inserted) {
-            defs.append(field);
-        }
-        type.defs = defs.toList();
     }
 
     /**

@@ -27,15 +27,10 @@ import java.util.Collection;
  * Emulates Lombok's {@code lombok.javac.handlers.HandleToString}. What {@code @ToString.Include} and
  * {@code @ToString.Exclude} pick changes only the body, which rewrite doesn't keep.
  */
-public class HandleToString extends LombokHandler {
+class HandleToString extends LombokHandler {
     @Override
     public Collection<String> annotations() {
         return Arrays.asList("lombok.ToString");
-    }
-
-    @Override
-    public int priority() {
-        return 0;
     }
 
     @Override
@@ -81,7 +76,7 @@ public class HandleToString extends LombokHandler {
                     TypeHandlerSupport.CHECKER_SIDE_EFFECT_FREE));
         }
         JCModifiers mods = m.Modifiers(Flags.PUBLIC, annotations);
-        TypeHandlerSupport.addCheckReturnValue(ctx, mods, source);
+        ctx.addCheckReturnValue(mods, source);
         JCMethodDecl method = m.MethodDef(mods, ctx.toName("toString"), ctx.javaLangType(source, "String"),
                 List.<JCTypeParameter>nil(), List.<JCVariableDecl>nil(), List.<JCExpression>nil(), ctx.stubBody(source), null);
         ctx.generated(method, source);
