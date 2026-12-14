@@ -1735,4 +1735,71 @@ class Pnpm11Test {
     void aLocalDirectoryBeneathALocalDirectoryIsCheckedFrom11287(String version) {
         PnpmRecording.assertRecorded("pnpm11/local-directory-transitive", version);
     }
+
+    /**
+     * {@code namedRegistries} declaring a prefix for a registry the lock's plain keys resolved from: from 11.28.9 the
+     * keys name it, without moving a version, in {@code registry-key-scope} and, with a dependency dropped too, in
+     * {@code registry-key-drop}. Of two prefixes of one registry the smallest is written
+     * ({@code registry-key-several}), {@code jsr:} and {@code work:} share a key ({@code registry-key-jsr}), and so do
+     * a catalog's ({@code registry-key-catalog}); packages of two registries keep two ({@code registry-key-two},
+     * pnpm/pnpm#17259).
+     */
+    @ParameterizedTest
+    @CsvSource({"registry-key-scope, 11.28.8", "registry-key-scope, 11.28.9", "registry-key-scope, 11.28.11",
+      "registry-key-drop, 11.28.8", "registry-key-drop, 11.28.9", "registry-key-drop, 11.28.11",
+      "registry-key-several, 11.28.8", "registry-key-several, 11.28.9", "registry-key-several, 11.28.11",
+      "registry-key-jsr, 11.28.8", "registry-key-jsr, 11.28.9", "registry-key-jsr, 11.28.11",
+      "registry-key-catalog, 11.28.8", "registry-key-catalog, 11.28.9", "registry-key-catalog, 11.28.11",
+      "registry-key-two, 11.28.8", "registry-key-two, 11.28.9", "registry-key-two, 11.28.11"})
+    void aKeyNamesTheRegistryOfItsPackageFrom11289(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Prefixes that name the default registry: from 11.28.9 its packages' keys carry the smallest, from 11.28.11 none,
+     * which rewrites the keys 11.28.9 wrote ({@code registry-key-default-qualified}); a package whose scope routes
+     * elsewhere keeps the prefix ({@code registry-key-routed}, pnpm/pnpm#17581).
+     */
+    @ParameterizedTest
+    @CsvSource({"registry-key-default, 11.28.8", "registry-key-default, 11.28.9", "registry-key-default, 11.28.11",
+      "registry-key-default-qualified, 11.28.8", "registry-key-default-qualified, 11.28.9",
+      "registry-key-default-qualified, 11.28.11", "registry-key-routed, 11.28.8", "registry-key-routed, 11.28.9",
+      "registry-key-routed, 11.28.11"})
+    void aPackageOfTheDefaultRegistryKeepsAPlainKeyFrom112811(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A download pin of the running pnpm, with a prefix that names the default registry: the env document's keys carry
+     * it from 11.28.9 and no longer from 11.28.11.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.8", "11.28.9", "11.28.11"})
+    void theEnvDocumentsKeysNameTheRegistryFrom11289(String version) {
+        PnpmRecording.assertRecorded("pnpm11/registry-key-env-" + version, version);
+    }
+
+    /**
+     * A lock 11.28.9 wrote with {@code work:1.0.0} for the plain {@code ^1.0.0} of a {@code file:} dependency's child,
+     * which is up to date from 11.28.9 ({@code registry-key-local}), and for an importer's range edited to
+     * {@code ^2.0.0}, which from 11.28.9 no longer is ({@code registry-key-broken}, pnpm/pnpm#17259).
+     */
+    @ParameterizedTest
+    @CsvSource({"registry-key-local, 11.28.8", "registry-key-local, 11.28.9", "registry-key-local, 11.28.11",
+      "registry-key-broken, 11.28.8", "registry-key-broken, 11.28.9", "registry-key-broken, 11.28.11"})
+    void aQualifiedVersionIsCheckedAgainstAPlainRangeFrom11289(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * An optional dependency its registry no longer has, which the lock holds from {@code work}: from 11.28.9 it fails
+     * a {@code work:} specifier and no longer a plain range, which resolves from another registry (pnpm/pnpm#17365).
+     */
+    @ParameterizedTest
+    @CsvSource({"registry-key-optional, 11.28.8", "registry-key-optional, 11.28.9", "registry-key-optional, 11.28.11",
+      "registry-key-optional-plain, 11.28.8", "registry-key-optional-plain, 11.28.9",
+      "registry-key-optional-plain, 11.28.11"})
+    void aFailingOptionalDependencyIsKeptOnlyFromItsRegistryFrom11289(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
 }

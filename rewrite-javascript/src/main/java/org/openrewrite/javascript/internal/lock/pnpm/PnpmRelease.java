@@ -2748,6 +2748,44 @@ public final class PnpmRelease {
     }
 
     /**
+     * The key of a registry package names the registry it resolves from: {@code name@prefix:version} where
+     * {@code namedRegistries} declares a prefix for that registry, the smallest of several, however the dependency is
+     * spelled; a locked package satisfies a specifier that resolves against the registry its key names, and a lock
+     * with a key the configuration writes otherwise is resolved again (pnpm/pnpm#17259), from 11.28.9. Before, the
+     * alias of a named-registry specifier qualifies the key, and no other specifier does.
+     */
+    boolean keysAPackageByTheRegistryItResolvesFrom() {
+        return atLeast(11, 28, 9);
+    }
+
+    /**
+     * A package of the default registry keeps a plain key whatever prefix names that registry, unless its own scope
+     * routes elsewhere (pnpm/pnpm#17581), from 11.28.11; before, a prefix of the default registry qualifies it.
+     */
+    boolean keepsPlainKeysForTheDefaultRegistry() {
+        return atLeast(11, 28, 11);
+    }
+
+    /**
+     * The version of a registry-qualified importer dependency is checked against a plain range
+     * ({@code satisfiesPackageManifest}, pnpm/pnpm#17259), from 11.28.9; before, {@code prefix:version} is no version
+     * and is not checked.
+     */
+    boolean checksTheRegistryQualifiedVersionOfAnImporter() {
+        return atLeast(11, 28, 9);
+    }
+
+    /**
+     * A locked entry keeps a failing optional dependency from being skipped only where it is from the registry the
+     * specifier resolves against, a named-registry specifier's too ({@code wantedLockfileContainsSatisfyingEntry},
+     * pnpm/pnpm#17365), from 11.28.9; before, any entry of the name and range does, and none does for a
+     * named-registry specifier.
+     */
+    boolean keepsAFailingOptionalDependencyLockedFromItsRegistry() {
+        return atLeast(11, 28, 9);
+    }
+
+    /**
      * A locked pin below a direct dependency's version in range moves up to the versions the importer's own direct
      * dependencies resolved to, else to a preferred version weighted at least as a direct dependency's and below a
      * locked one, never at the importer's depth; preferred weights add up (pnpm/pnpm#15382), from 11.28.0. Before,
