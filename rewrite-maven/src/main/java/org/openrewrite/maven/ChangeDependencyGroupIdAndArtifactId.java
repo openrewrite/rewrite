@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.*;
+import org.openrewrite.maven.utilities.RequestedVersion;
 import org.openrewrite.semver.Semver;
 import org.openrewrite.semver.VersionComparator;
 import org.openrewrite.xml.AddToTagVisitor;
@@ -223,7 +224,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                         .filter(d -> isProperty(d.getVersion()) &&
                                 matchesGlob(resolvedPom.getValue(d.getGroupId()), groupId) &&
                                 matchesGlob(resolvedPom.getValue(d.getArtifactId()), artifactId) &&
-                                ChangeManagedDependencyGroupIdAndArtifactId.isDefinedInProject(result, d.getVersion()))
+                                ChangeManagedDependencyGroupIdAndArtifactId.isDefinedInProject(result, d.getVersion(), true))
                         .map(Dependency::getVersion)
                         .collect(toSet());
                 relevantProperties = filterPropertiesWithOverlapInDependencies(relevantProperties, groupId, artifactId, requestedPom, resolvedPom, configuredToChangeManagedDependency);
@@ -455,8 +456,8 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
             }
 
             private boolean satisfiesNewVersion(Xml.Tag tag) {
-                return newVersion != null && ChangeManagedDependencyGroupIdAndArtifactId.keepsExistingVersion(
-                        getResolutionResult().getPom().getValue(tag.getChildValue("version").orElse(null)), newVersion, versionComparator);
+                return newVersion != null && RequestedVersion.keepsExisting(
+                        getResolutionResult().getPom().getValue(tag.getChildValue("version").orElse(null)), newVersion, versionPattern);
             }
 
             // A direct dependency goes by the coordinates the pom declares. A relocation resolves it to others.
@@ -592,7 +593,7 @@ public class ChangeDependencyGroupIdAndArtifactId extends ScanningRecipe<ChangeD
                         .filter(d -> isProperty(d.getVersion()) &&
                                 matchesGlob(resolvedPom.getValue(d.getGroupId()), groupId) &&
                                 matchesGlob(resolvedPom.getValue(d.getArtifactId()), artifactId) &&
-                                ChangeManagedDependencyGroupIdAndArtifactId.isDefinedInProject(result, d.getVersion()))
+                                ChangeManagedDependencyGroupIdAndArtifactId.isDefinedInProject(result, d.getVersion(), true))
                         .map(Dependency::getVersion)
                         .collect(toSet());
                 relevantProperties = filterPropertiesWithOverlapInDependencies(relevantProperties, groupId, artifactId, requestedPom, resolvedPom, configuredToChangeManagedDependency);

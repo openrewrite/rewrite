@@ -253,10 +253,6 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
         boolean includes(GradleDependency declaration);
 
-        default boolean includes(GradleDependency declaration, ExecutionContext ctx) {
-            return includes(declaration);
-        }
-
         /**
          * Whether the dependency model of this configuration follows the upgrade.
          */
@@ -1205,7 +1201,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     .orElse(null);
             if (multiDependency != null) {
                 m = multiDependency.map(dep -> {
-                    if (!scope.includes(dep, ctx)) {
+                    if (!scope.includes(dep)) {
                         return dep.getTree();
                     }
                     Object scanResult = acc.gaToNewVersion.get(new GroupArtifact(dep.getGroupId(), dep.getArtifactId()));

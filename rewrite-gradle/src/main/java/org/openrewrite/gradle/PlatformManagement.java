@@ -17,12 +17,10 @@ package org.openrewrite.gradle;
 
 import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
-import org.openrewrite.Validated;
 import org.openrewrite.gradle.marker.GradleDependencyConfiguration;
 import org.openrewrite.gradle.marker.GradleProject;
 import org.openrewrite.maven.tree.GroupArtifact;
-import org.openrewrite.semver.Semver;
-import org.openrewrite.semver.VersionComparator;
+import org.openrewrite.maven.utilities.RequestedVersion;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -42,12 +40,22 @@ final class PlatformManagement {
     static boolean managesAtSelectedVersion(@Nullable GradleProject gradleProject, String configuration, GroupArtifact ga,
                                             @Nullable String version, @Nullable String versionPattern,
                                             ExecutionContext ctx) {
+        String managed = managedVersion(gradleProject, configuration, ga, ctx);
+        return managed != null && (version == null || RequestedVersion.accepts(managed, version, versionPattern));
+    }
+
+    /**
+     * The version a platform declared on the configuration, or on a configuration it extends from, manages the
+     * coordinates at, or null when none does.
+     */
+    static @Nullable String managedVersion(@Nullable GradleProject gradleProject, String configuration, GroupArtifact ga,
+                                           ExecutionContext ctx) {
         if (gradleProject == null) {
-            return false;
+            return null;
         }
         GradleDependencyConfiguration gdc = gradleProject.getConfiguration(configuration);
         if (gdc == null) {
-            return false;
+            return null;
         }
         List<GradleDependencyConfiguration> configurations = new ArrayList<>();
         configurations.add(gdc);
@@ -55,38 +63,9 @@ final class PlatformManagement {
         for (GradleDependencyConfiguration c : configurations) {
             String managed = c.getPlatformManagedVersion(ga, gradleProject.getMavenRepositories(), ctx);
             if (managed != null) {
-                return selects(managed, version, versionPattern);
+                return managed;
             }
         }
-        return false;
-    }
-
-    /**
-     * Whether the requested version or selector accepts a version already declared, which is kept rather than upgraded.
-     * A {@code latest.*} selector asks for the newest, so it accepts none.
-     */
-    static boolean keeps(@Nullable String existingVersion, @Nullable String version, @Nullable String versionPattern) {
-        return !isLatest(version) && selects(existingVersion, version, versionPattern);
-    }
-
-    private static boolean isLatest(@Nullable String version) {
-        return version != null && version.startsWith("latest.");
-    }
-
-    /**
-     * Whether the requested version or selector accepts the given version.
-     */
-    private static boolean selects(@Nullable String existingVersion, @Nullable String version, @Nullable String versionPattern) {
-        if (existingVersion == null || existingVersion.isEmpty()) {
-            return false;
-        }
-        if (version == null) {
-            return true;
-        }
-        Validated<VersionComparator> comparator = Semver.validate(version, versionPattern);
-        if (!comparator.isValid() || comparator.getValue() == null) {
-            return existingVersion.equals(version);
-        }
-        return comparator.getValue().isValid(existingVersion, existingVersion);
+        return null;
     }
 }

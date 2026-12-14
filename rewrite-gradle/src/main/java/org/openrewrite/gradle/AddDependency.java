@@ -149,6 +149,10 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
         Map<String, BuildProject> buildProjects = new HashMap<>();
         List<Declaration> declarations = new ArrayList<>();
 
+        // By project path, the configurations whose declarations without a version a platform supplies at a version
+        // the requested one selects. Those stay without one, as a dependency added beside them would be.
+        Map<@Nullable String, Set<String>> platformSuppliedConfigurations = new HashMap<>();
+
         // Null leaves existing declarations alone instead of upgrading them
         UpgradeDependencyVersion.@Nullable DependencyVersionState upgradeState;
     }
@@ -412,23 +416,13 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
             @Override
             public boolean includes(GradleDependency declaration) {
                 SourceFile buildFile = declaration.getCursor().firstEnclosingOrThrow(SourceFile.class);
-                return inScope(projectPath(buildFile), declaration.getConfigurationName(),
-                        inProjectsBlock(declaration.getCursor()), acc, cache);
-            }
-
-            @Override
-            public boolean includes(GradleDependency declaration, ExecutionContext ctx) {
-                if (!includes(declaration)) {
+                String projectPath = projectPath(buildFile);
+                if (declaration.getDeclaredVersion() == null && !declaration.isPlatform() &&
+                        acc.platformSuppliedConfigurations.getOrDefault(projectPath, emptySet()).contains(declaration.getConfigurationName())) {
                     return false;
                 }
-                // A declaration without a version whose platform supplies one the requested version selects stays
-                // without one, as a dependency added beside it would be
-                if (declaration.getDeclaredVersion() == null && !declaration.isPlatform()) {
-                    SourceFile buildFile = declaration.getCursor().firstEnclosingOrThrow(SourceFile.class);
-                    return !PlatformManagement.managesAtSelectedVersion(buildFile.getMarkers().findFirst(GradleProject.class).orElse(null),
-                            declaration.getConfigurationName(), new GroupArtifact(groupId, artifactId), version, versionPattern, ctx);
-                }
-                return true;
+                return inScope(projectPath, declaration.getConfigurationName(),
+                        inProjectsBlock(declaration.getCursor()), acc, cache);
             }
 
             @Override
@@ -566,6 +560,12 @@ public class AddDependency extends ScanningRecipe<AddDependency.Scanned> {
                         if (groupId.equals(dep.getGroupId()) && artifactId.equals(dep.getArtifactId())) {
                             acc.declarations.add(new Declaration(projectPath, dep.getConfigurationName(),
                                     dep.getVersionVariable(), dep.getDeclaredVersion() == null, inProjectsBlock(dep.getCursor())));
+                            if (version != null && dep.getDeclaredVersion() == null && !dep.isPlatform() &&
+                                    PlatformManagement.managesAtSelectedVersion(gp, dep.getConfigurationName(),
+                                            new GroupArtifact(groupId, artifactId), version, versionPattern, ctx)) {
+                                acc.platformSuppliedConfigurations.computeIfAbsent(projectPath, p -> new HashSet<>())
+                                        .add(dep.getConfigurationName());
+                            }
                         }
                     });
                     return multiDependency.getTree();

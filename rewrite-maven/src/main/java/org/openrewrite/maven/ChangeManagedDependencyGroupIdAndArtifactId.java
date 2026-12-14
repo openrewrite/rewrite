@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.openrewrite.*;
 import org.openrewrite.maven.table.MavenMetadataFailures;
 import org.openrewrite.maven.tree.*;
+import org.openrewrite.maven.utilities.RequestedVersion;
 import org.openrewrite.semver.ExactVersion;
 import org.openrewrite.semver.Semver;
 import org.openrewrite.semver.VersionComparator;
@@ -210,7 +211,10 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                             }
                         }
                         for (Xml.Tag entry : entries) {
-                            if (entry != kept && replacesKept(version(pom, entry), version(pom, kept))) {
+                            String keptVersion = version(pom, kept);
+                            // With no new version, an entry without a version of its own is kept as it is
+                            if (entry != kept && (newVersion != null || keptVersion != null) &&
+                                replacesKept(version(pom, entry), keptVersion)) {
                                 kept = entry;
                             }
                         }
@@ -226,7 +230,8 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
 
             private @Nullable String version(ResolvedPom pom, Xml.Tag entry) {
                 String changedVersion = changedVersions.get(entry.getId());
-                return changedVersion != null || renamed.contains(entry.getId()) ? changedVersion :
+                // With no new version, a renamed entry keeps the version it had
+                return changedVersion != null || (newVersion != null && renamed.contains(entry.getId())) ? changedVersion :
                         pom.getValue(entry.getChildValue("version").orElse(null));
             }
 
@@ -314,8 +319,12 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                     if (sibling != oldEntry && managementKey(pom, sibling).equals(newKey) &&
                         Objects.equals(pom.getValue(sibling.getChildValue("scope").orElse(null)),
                                 pom.getValue(oldEntry.getChildValue("scope").orElse(null)))) {
-                        return newVersion == null || keepsExistingVersion(
-                                pom.getValue(sibling.getChildValue("version").orElse(null)), newVersion, versionComparator);
+                        String siblingVersion = pom.getValue(sibling.getChildValue("version").orElse(null));
+                        // With no new version, the entry is kept only when it manages at least the version the old
+                        // entry did, so nothing using the old coordinates is downgraded
+                        return newVersion == null ?
+                                RequestedVersion.isAtLeast(siblingVersion, pom.getValue(oldEntry.getChildValue("version").orElse(null))) :
+                                RequestedVersion.keepsExisting(siblingVersion, newVersion, versionPattern);
                     }
                 }
                 return false;
@@ -387,7 +396,7 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
                         .filter(md -> isProperty(md.getVersion()) &&
                                 matchesGlob(resolvedPom.getValue(md.getGroupId()), groupId) &&
                                 matchesGlob(resolvedPom.getValue(md.getArtifactId()), artifactId) &&
-                                isDefinedInPom(requestedPom, md.getVersion()))
+                                isDefinedInProject(result, md.getVersion(), false))
                         .map(ManagedDependency::getVersion)
                         .collect(toSet());
                 relevantProperties = filterPropertiesWithOverlapInDependencies(relevantProperties, groupId, artifactId, requestedPom, resolvedPom, true);
@@ -431,40 +440,25 @@ public class ChangeManagedDependencyGroupIdAndArtifactId extends Recipe {
     }
 
     /**
-     * Whether the property a version placeholder names is defined in this POM's own {@code <properties>}, which is the
-     * only place a change to a managed dependency can change it. Any other managed entry takes the new version itself.
+     * Whether a version is exactly one property placeholder, like {@code ${jackson.version}}, whose property is defined
+     * in the {@code <properties>} of this POM, or with {@code inParents} also of a parent in the same project, where it
+     * can be changed. One defined only in a profile or a parent outside the project is not, and neither is a version
+     * made of several placeholders or of a placeholder and text, so the dependency takes the new version itself.
      */
-    private static boolean isDefinedInPom(Pom requested, String placeholder) {
-        return requested.getProperties().containsKey(placeholder.substring(2, placeholder.length() - 1));
-    }
-
-    /**
-     * Whether the property a version placeholder names is defined in the {@code <properties>} of this POM or of a parent
-     * in the same project, where it can be changed. One defined only in a profile or a parent outside the project is
-     * not, so the dependency takes the new version itself.
-     */
-    static boolean isDefinedInProject(MavenResolutionResult result, String placeholder) {
-        String propertyName = placeholder.substring(2, placeholder.length() - 1);
+    static boolean isDefinedInProject(MavenResolutionResult result, @Nullable String version, boolean inParents) {
+        List<String> placeholders = ResolvedPom.placeholderHelper.getPlaceholders(version);
+        if (placeholders.size() != 1 || !("${" + placeholders.get(0) + "}").equals(version)) {
+            return false;
+        }
+        String propertyName = placeholders.get(0);
         for (MavenResolutionResult current = result; current != null; current = current.getParent()) {
             if (current.getPom().getRequested().getProperties().containsKey(propertyName)) {
                 return true;
             }
-            if (!current.parentPomIsProjectPom()) {
+            if (!inParents || !current.parentPomIsProjectPom()) {
                 return false;
             }
         }
         return false;
-    }
-
-    /**
-     * Whether the new version or selector accepts the version an existing declaration already has, so that it keeps
-     * its version or property. A {@code latest.*} selector asks for the newest, which an existing version is not taken
-     * to be.
-     */
-    static boolean keepsExistingVersion(@Nullable String existingVersion, String newVersion, @Nullable VersionComparator versionComparator) {
-        if (existingVersion == null || existingVersion.contains("${") || newVersion.startsWith("latest.")) {
-            return false;
-        }
-        return versionComparator != null ? versionComparator.isValid(existingVersion, existingVersion) : newVersion.equals(existingVersion);
     }
 }

@@ -16,6 +16,8 @@
 package org.openrewrite.gradle;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
@@ -158,6 +160,45 @@ class ChangeDependencyPlatformTest implements RewriteTest {
                   implementation 'org.apache.commons:commons-lang3'
               }
               """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+      // The platform manages org.hamcrest:hamcrest at 2.2, so the version is left out only where that downgrades nothing
+      "3.0, 'org.hamcrest:hamcrest:3.0'",
+      "2.2, 'org.hamcrest:hamcrest'",
+      "2.1, 'org.hamcrest:hamcrest'"
+    })
+    void withoutNewVersionLeavesOutVersionOnlyWherePlatformManagesAtLeastTheDeclaredOne(String declared, String expected) {
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependency("org.hamcrest", "hamcrest-core", null, "hamcrest", null, null, null, null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.2.0')
+                  implementation 'org.hamcrest:hamcrest-core:%s'
+              }
+              """.formatted(declared),
+            """
+              plugins {
+                  id 'java-library'
+              }
+              repositories {
+                  mavenCentral()
+              }
+              dependencies {
+                  implementation platform('org.springframework.boot:spring-boot-dependencies:3.2.0')
+                  implementation '%s'
+              }
+              """.formatted(expected)
           )
         );
     }
