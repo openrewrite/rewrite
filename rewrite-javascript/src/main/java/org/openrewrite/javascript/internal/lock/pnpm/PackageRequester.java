@@ -43,6 +43,12 @@ import java.util.regex.Pattern;
  */
 final class PackageRequester {
 
+    /**
+     * {@code resolvedVia} of a {@code workspace:} path, which is {@code workspace} from 11.28.9 and
+     * {@code local-filesystem} before ({@link PnpmRelease#resolvesAWorkspacePathAsAWorkspacePackage}).
+     */
+    static final String RESOLVED_VIA_WORKSPACE_PATH = "workspace-path";
+
     private static final Set<String> GIT_PROTOCOLS = new LinkedHashSet<>(Arrays.asList("git", "git+http",
             "git+https", "git+rsync", "git+ftp", "git+file", "git+ssh", "ssh"));
     private static final Pattern HTTP_URL = Pattern.compile("^https?://", Pattern.CASE_INSENSITIVE);
@@ -603,15 +609,35 @@ final class PackageRequester {
         return before1128 == from1128 || !release.readsABzip2TarballAsALocalTarball() ? before1128 : from1128;
     }
 
+    /**
+     * local-resolver's {@code normalizeBareSpec}: the path of a local specifier, without its protocol.
+     */
+    static String normalizeBareSpec(String bareSpecifier) {
+        return bareSpecifier.replace('\\', '/')
+                .replaceFirst("^(?i:file|link|workspace):/*([A-Za-z]:)", "$1")
+                .replaceFirst("^(?:file|link|workspace):(?:/*([~./]))?", "$1");
+    }
+
+    /**
+     * local-resolver's {@code isLocalFilesystemSpecifier} (11.28.12): whether a specifier's shape can only mean a local
+     * file or directory.
+     */
+    static boolean isLocalFilesystemSpecifier(String bareSpecifier, PnpmRelease release) {
+        if (bareSpecifier.startsWith("link:") || bareSpecifier.startsWith("file:") ||
+            IS_FILESPEC.matcher(bareSpecifier).find()) {
+            return true;
+        }
+        return !bareSpecifier.contains(":") && !bareSpecifier.contains("#") &&
+               isTarballFilename(bareSpecifier, true, release);
+    }
+
     // local-resolver fromLocal and resolveSpec, the project's directories relative to the lock's
     private NpmResolver.ResolveResult resolveLocal(ResolveDependencies.WantedDependency wd,
                                                    RequestPackageOptions options,
                                                    ResolveDependencies.@Nullable InfoFromLockfile currentPkg,
                                                    String type, boolean pathShaped) {
         String bareSpecifier = wd.getBareSpecifier();
-        String spec = bareSpecifier.replace('\\', '/')
-                .replaceFirst("^(?i:file|link|workspace):/*([A-Za-z]:)", "$1")
-                .replaceFirst("^(?:file|link|workspace):(?:/*([~./]))?", "$1");
+        String spec = normalizeBareSpec(bareSpecifier);
         String protocol;
         if (bareSpecifier.startsWith("file:")) {
             protocol = "file:";
@@ -638,7 +664,8 @@ final class PackageRequester {
                 protocol + RootRelativePath.relative(projectDir, fetchSpec) :
                 protocol + RootRelativePath.relative(lockfileDir, fetchSpec);
         NpmResolver.ResolveResult result = new NpmResolver.ResolveResult();
-        result.resolvedVia = "local-filesystem";
+        result.resolvedVia = bareSpecifier.startsWith("workspace:") ? RESOLVED_VIA_WORKSPACE_PATH :
+                "local-filesystem";
         if ("file".equals(type)) {
             if (readManifest(fetchSpec) != null) {
                 throw new JsError(JsError.ERROR, npmResolver.getRelease().expectsALocalTarballToBeAFile() ?

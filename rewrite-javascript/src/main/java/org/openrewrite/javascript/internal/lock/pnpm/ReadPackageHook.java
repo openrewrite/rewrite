@@ -95,6 +95,21 @@ final class ReadPackageHook {
                                                            @Nullable Object ignoredOptionalDependencies,
                                                            @Nullable Object packageExtensions,
                                                            PnpmRelease release) {
+        return createReadPackageHook(ignoreCompatibilityDb, lockfileDir, lockfileDir, overrides,
+                ignoredOptionalDependencies, packageExtensions, release);
+    }
+
+    /**
+     * {@link #createReadPackageHook(boolean, String, List, Object, Object, PnpmRelease)} whose relative override
+     * targets start at {@code overridesRootDir} from 11.28.11
+     * ({@link PnpmRelease#startsOverridePathsAtTheWorkspaceRoot}).
+     */
+    static @Nullable ReadPackageHook createReadPackageHook(boolean ignoreCompatibilityDb, String lockfileDir,
+                                                           String overridesRootDir,
+                                                           List<ParseOverrides.VersionOverride> overrides,
+                                                           @Nullable Object ignoredOptionalDependencies,
+                                                           @Nullable Object packageExtensions,
+                                                           PnpmRelease release) {
         List<Hook> hooks = new ArrayList<>();
         @SuppressWarnings("unchecked")
         Map<String, @Nullable Object> userExtensions = packageExtensions instanceof Map &&
@@ -120,7 +135,7 @@ final class ReadPackageHook {
         }
         List<Hook> rest = new ArrayList<>();
         if (!overrides.isEmpty()) {
-            rest.add(createVersionsOverrider(overrides, lockfileDir, release));
+            rest.add(createVersionsOverrider(overrides, lockfileDir, overridesRootDir, release));
         }
         if (ignoredOptionalDependencies instanceof List && !((List<?>) ignoredOptionalDependencies).isEmpty()) {
             List<String> toBeRemoved = new ArrayList<>();
@@ -332,7 +347,7 @@ final class ReadPackageHook {
     }
 
     static ReadPackageHook versionsOverrider(List<ParseOverrides.VersionOverride> overrides, String rootDir) {
-        return new ReadPackageHook(Collections.singletonList(createVersionsOverrider(overrides, rootDir,
+        return new ReadPackageHook(Collections.singletonList(createVersionsOverrider(overrides, rootDir, rootDir,
                 PnpmRelease.PORTED)));
     }
 
@@ -587,12 +602,15 @@ final class ReadPackageHook {
         final ParseOverrides.VersionOverride override;
         final @Nullable String protocol;
         final @Nullable String pkgPath;
-        final String rootDir;
+        final String lockfileDir;
+        final String overridesRootDir;
         final PnpmRelease release;
 
-        VersionOverride(ParseOverrides.VersionOverride override, String rootDir, PnpmRelease release) {
+        VersionOverride(ParseOverrides.VersionOverride override, String lockfileDir, String overridesRootDir,
+                        PnpmRelease release) {
             this.override = override;
-            this.rootDir = rootDir;
+            this.lockfileDir = lockfileDir;
+            this.overridesRootDir = overridesRootDir;
             this.release = release;
             String spec = override.getNewBareSpecifier();
             if (spec.startsWith("file:")) {
@@ -616,6 +634,16 @@ final class ReadPackageHook {
          * (PnpmRelease#measuresABarePathOverrideFromTheWorkspace), asked where the two differ.
          */
         String resolve(@Nullable String pkgDir) {
+            String fromLockfileDir = resolve(lockfileDir, pkgDir);
+            if (lockfileDir.equals(overridesRootDir)) {
+                return fromLockfileDir;
+            }
+            String fromOverridesRootDir = resolve(overridesRootDir, pkgDir);
+            return fromLockfileDir.equals(fromOverridesRootDir) ||
+                   !release.startsOverridePathsAtTheWorkspaceRoot() ? fromLockfileDir : fromOverridesRootDir;
+        }
+
+        private String resolve(String rootDir, @Nullable String pkgDir) {
             String spec = override.getNewBareSpecifier();
             if (protocol == null) {
                 return spec;
@@ -626,20 +654,21 @@ final class ReadPackageHook {
                 if (pkgDir == null) {
                     return spec;
                 }
-                String resolved = resolveLocalOverride(pkgPath, !pkgPath.startsWith("/") &&
-                                                                !HOME_RELATIVE.matcher(pkgPath).find(), true, pkgDir);
+                String resolved = resolveLocalOverride(rootDir, pkgPath, !pkgPath.startsWith("/") &&
+                                                                         !HOME_RELATIVE.matcher(pkgPath).find(),
+                        true, pkgDir);
                 return protocol + (resolved.startsWith(".") ? resolved : "./" + resolved);
             }
-            String before = protocol.isEmpty() ? spec : protocol + resolveLocalOverride(pkgPath, !pkgPath.startsWith("/"),
-                    false, pkgDir);
+            String before = protocol.isEmpty() ? spec : protocol + resolveLocalOverride(rootDir, pkgPath,
+                    !pkgPath.startsWith("/"), false, pkgDir);
             boolean specifiedViaRelativePath = !pkgPath.startsWith("/") && !HOME_RELATIVE.matcher(pkgPath).find();
-            String resolved = resolveLocalOverride(pkgPath, specifiedViaRelativePath, true, pkgDir);
+            String resolved = resolveLocalOverride(rootDir, pkgPath, specifiedViaRelativePath, true, pkgDir);
             String after = protocol + (protocol.isEmpty() ? renderBarePath(resolved) : resolved);
             return before.equals(after) || !release.measuresABarePathOverrideFromTheWorkspace() ? before : after;
         }
 
-        private String resolveLocalOverride(String pkgPath, boolean specifiedViaRelativePath, boolean ownDirIsDot,
-                                            @Nullable String pkgDir) {
+        private static String resolveLocalOverride(String rootDir, String pkgPath, boolean specifiedViaRelativePath,
+                                                   boolean ownDirIsDot, @Nullable String pkgDir) {
             String targetPath = specifiedViaRelativePath ? RootRelativePath.join(rootDir, pkgPath) : pkgPath;
             String relative = specifiedViaRelativePath && pkgDir != null ?
                     RootRelativePath.relative(pkgDir, targetPath) : targetPath;
@@ -656,8 +685,8 @@ final class ReadPackageHook {
     }
 
     @SuppressWarnings("unchecked")
-    private static Hook createVersionsOverrider(List<ParseOverrides.VersionOverride> overrides, String rootDir,
-                                                PnpmRelease release) {
+    private static Hook createVersionsOverrider(List<ParseOverrides.VersionOverride> overrides, String lockfileDir,
+                                                String overridesRootDir, PnpmRelease release) {
         List<VersionOverride> versionOverrides = new ArrayList<>();
         List<VersionOverride> genericVersionOverrides = new ArrayList<>();
         // 11.13.0's convergence overrides, by package name; only a release from 11.13.0 marks any
@@ -668,7 +697,7 @@ final class ReadPackageHook {
                 convergeVersions.put(override.getTargetPkg().getName(), override.getNewBareSpecifier());
                 continue;
             }
-            VersionOverride withTarget = new VersionOverride(override, rootDir, release);
+            VersionOverride withTarget = new VersionOverride(override, lockfileDir, overridesRootDir, release);
             if (override.getParentPkg() != null) {
                 versionOverrides.add(withTarget);
             } else {
@@ -755,14 +784,15 @@ final class ReadPackageHook {
      * undeclared dependency, the parent-scoped ones never doing.
      */
     static @Nullable DependencyOverrider createDependencyOverrider(List<ParseOverrides.VersionOverride> overrides,
-                                                                   String rootDir, PnpmRelease release) {
+                                                                   String lockfileDir, String overridesRootDir,
+                                                                   PnpmRelease release) {
         List<VersionOverride> genericVersionOverrides = new ArrayList<>();
         Map<String, String> convergeVersions = new LinkedHashMap<>();
         for (ParseOverrides.VersionOverride override : overrides) {
             if (override.isConverge()) {
                 convergeVersions.put(override.getTargetPkg().getName(), override.getNewBareSpecifier());
             } else if (override.getParentPkg() == null) {
-                genericVersionOverrides.add(new VersionOverride(override, rootDir, release));
+                genericVersionOverrides.add(new VersionOverride(override, lockfileDir, overridesRootDir, release));
             }
         }
         if (genericVersionOverrides.isEmpty() && convergeVersions.isEmpty()) {

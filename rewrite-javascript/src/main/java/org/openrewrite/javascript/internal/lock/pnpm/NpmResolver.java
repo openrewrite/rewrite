@@ -371,7 +371,7 @@ final class NpmResolver {
                 local.latest = latestOf(meta);
                 return local;
             }
-            String localVersion = pickMatchingLocalVersionOrNull(workspacePkgsMatchingName, spec);
+            String localVersion = pickMatchingLocalVersionOrNull(workspacePkgsMatchingName, spec, release);
             if (localVersion != null && (release.takesAWorkspaceVersionAsHighAsTheRegistryPick() ?
                     opts.preferWorkspacePackages ||
                     NodeSemver.valid(localVersion, NodeSemver.Options.DEFAULT) != null &&
@@ -690,7 +690,7 @@ final class NpmResolver {
         }
         if (!release.reportsAWorkspacePackageNotFound()) {
             Map<String, Verification.Project> matchingName = opts.workspacePackages.get(spec.getName());
-            if (matchingName == null || pickMatchingLocalVersionOrNull(matchingName, spec) == null) {
+            if (matchingName == null || pickMatchingLocalVersionOrNull(matchingName, spec, release) == null) {
                 String alias = wantedDependency.getAlias();
                 throw new PnpmError("NO_MATCHING_VERSION_INSIDE_WORKSPACE", "In " + displayDir(opts.projectDir) +
                         ": No matching version found for " + (alias == null ? "" : alias) + "@" + bareSpecifier +
@@ -715,7 +715,7 @@ final class NpmResolver {
                                                            spec.getName() + "\" is present in the workspace");
         }
         String localVersion = pickMatchingLocalVersionOrNull(matchingName, update ?
-                new PickPackageFromMeta.RegistryPackageSpec("range", spec.getName(), "*", null) : spec);
+                new PickPackageFromMeta.RegistryPackageSpec("range", spec.getName(), "*", null) : spec, release);
         if (localVersion == null) {
             List<String> available = new ArrayList<>(matchingName.keySet());
             if (release.matchesANonSemverWorkspaceVersion()) {
@@ -745,8 +745,9 @@ final class NpmResolver {
         return projectDir.isEmpty() ? "" : projectDir;
     }
 
-    private @Nullable String pickMatchingLocalVersionOrNull(Map<String, Verification.Project> versions,
-                                                            PickPackageFromMeta.RegistryPackageSpec spec) {
+    static @Nullable String pickMatchingLocalVersionOrNull(Map<String, Verification.Project> versions,
+                                                           PickPackageFromMeta.RegistryPackageSpec spec,
+                                                           PnpmRelease release) {
         List<String> localVersions = new ArrayList<>(versions.keySet());
         switch (spec.getType()) {
             case "tag":
@@ -818,7 +819,7 @@ final class NpmResolver {
         return result;
     }
 
-    private static String resolveLocalPackageDir(Verification.Project localPackage) {
+    static String resolveLocalPackageDir(Verification.Project localPackage) {
         Map<String, @Nullable Object> publishConfig = ResolveDependencies.asMap(
                 localPackage.getManifest().get("publishConfig"));
         if (publishConfig.get("directory") == null || Boolean.FALSE.equals(publishConfig.get("linkDirectory"))) {

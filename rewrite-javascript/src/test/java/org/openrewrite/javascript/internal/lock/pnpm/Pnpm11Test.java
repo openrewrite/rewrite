@@ -1802,4 +1802,137 @@ class Pnpm11Test {
     void aFailingOptionalDependencyIsKeptOnlyFromItsRegistryFrom11289(String recording, String version) {
         PnpmRecording.assertRecorded("pnpm11/" + recording, version);
     }
+
+    /**
+     * A {@code workspace:./…} dependency whose package has a {@code catalog:} child: from 11.28.9 the catalog's entry
+     * replaces it, before it is {@code ERR_PNPM_SPEC_NOT_SUPPORTED_BY_ANY_RESOLVER} (pnpm/pnpm#17297). The relative
+     * {@code workspace:} path an injected package declares starts at that package, before at the project, outside the
+     * workspace here (pnpm/pnpm#17289).
+     */
+    @ParameterizedTest
+    @CsvSource({"workspace-path-catalog-child, 11.28.8", "workspace-path-catalog-child, 11.28.9",
+      "workspace-path-child-injected, 11.28.9", "workspace-path-child-inject-workspace-packages, 11.28.9"})
+    void aWorkspacePathResolvesAsAWorkspacePackageFrom11289(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * An override that gives a registry package a {@code file:} directory, whose dependencies grew: from 11.28.10 the
+     * lock takes the new one (pnpm/pnpm#17493); unchanged, the lock stays as it is.
+     */
+    @ParameterizedTest
+    @CsvSource({"nested-directory-changed, 11.28.9", "nested-directory-changed, 11.28.10",
+      "nested-directory-optional, 11.28.9", "nested-directory-optional, 11.28.10",
+      "nested-directory-unchanged, 11.28.9", "nested-directory-unchanged, 11.28.10"})
+    void aDirectoryBeneathARegistryPackageIsCheckedFrom112810(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code excludeLinksFromLockfile} over a lock whose {@code is-odd@3.0.1} the registry has deprecated since: from
+     * 11.28.11 a range that links a workspace package and is not in the lock keeps the lock up to date, before it is
+     * resolved again and takes the deprecation (pnpm/pnpm#17463, pnpm/pnpm#17626).
+     */
+    @ParameterizedTest
+    @CsvSource({"excluded-link-plain-range, 11.28.10", "excluded-link-plain-range, 11.28.11",
+      "excluded-link-catalog-range, 11.28.10", "excluded-link-catalog-range, 11.28.11"})
+    void aLockWithoutItsWorkspaceLinksIsUpToDateFrom112811(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code *} locked at a prerelease, a later one published since: from 11.28.11 the lock is up to date
+     * (pnpm/pnpm#17595).
+     */
+    @ParameterizedTest
+    @CsvSource({"star-range-locked-prerelease, 11.28.10", "star-range-locked-prerelease, 11.28.11"})
+    void aLockedPrereleaseSatisfiesAStarRangeFrom112811(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A relative override under {@code sharedWorkspaceLockfile: false}, its directory in both the workspace root and
+     * the project: from 11.28.11 the root's is taken (pnpm/pnpm#17703).
+     */
+    @ParameterizedTest
+    @CsvSource({"override-path-unshared-lock-link, 11.28.10", "override-path-unshared-lock-link, 11.28.11",
+      "override-path-unshared-lock-file, 11.28.10", "override-path-unshared-lock-file, 11.28.11"})
+    void anOverridePathStartsAtTheWorkspaceRootFrom112811(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code excludeLinksFromLockfile}: from 11.28.12 a {@code catalog:} dependency whose entry is {@code workspace:*}
+     * is recorded, and a dependency that links a workspace package now loses its former entry (pnpm/pnpm#17850).
+     */
+    @ParameterizedTest
+    @CsvSource({"excluded-link-catalog-workspace, 11.28.11", "excluded-link-catalog-workspace, 11.28.12",
+      "excluded-link-stale-entry, 11.28.11", "excluded-link-stale-entry, 11.28.12"})
+    void anExcludedLinkFollowsItsCatalogEntryFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A lock's link to a directory without a package.json is resolved again from 11.28.12, and one of a bare
+     * {@code workspace:} to a prerelease and of {@code workspace:1} to the version {@code 1} no longer is
+     * (pnpm/pnpm#17706).
+     */
+    @ParameterizedTest
+    @CsvSource({"workspace-link-without-manifest, 11.28.11", "workspace-link-without-manifest, 11.28.12",
+      "workspace-bare-range-prerelease, 11.28.11", "workspace-bare-range-prerelease, 11.28.12",
+      "workspace-version-not-semver, 11.28.11", "workspace-version-not-semver, 11.28.12"})
+    void aWorkspaceLinkIsJudgedAsTheResolverPicksFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code file:.\\lib}, which the lock writes with slashes: from 11.28.12 the lock is up to date (pnpm/pnpm#17720).
+     */
+    @ParameterizedTest
+    @CsvSource({"file-dependency-backslash-path, 11.28.11", "file-dependency-backslash-path, 11.28.12"})
+    void aBackslashPathIsUpToDateFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A {@code file:} dependency whose package has a {@code catalog:} child, in a lock that resolved it: from 11.28.12
+     * the lock is resolved again, which is {@code ERR_PNPM_SPEC_NOT_SUPPORTED_BY_ANY_RESOLVER} (pnpm/pnpm#17722).
+     */
+    @ParameterizedTest
+    @CsvSource({"file-dependency-catalog-child, 11.28.11", "file-dependency-catalog-child, 11.28.12"})
+    void aCatalogChildOfAFileDependencyIsRefusedFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A workspace package injected anew, whose project the lock pins to an older version of its dependency: from
+     * 11.28.12 the injected package takes that version (pnpm/pnpm#17896).
+     */
+    @ParameterizedTest
+    @CsvSource({"injected-package-keeps-its-project-pins, 11.28.11",
+      "injected-package-keeps-its-project-pins, 11.28.12"})
+    void aNewlyInjectedPackageKeepsItsProjectsPinsFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A link to a project's {@code publishConfig.directory}, which has not been built: from 11.28.1 the lock is up to
+     * date (pnpm/pnpm#15702).
+     */
+    @ParameterizedTest
+    @CsvSource({"workspace-link-publish-directory, 11.28.0", "workspace-link-publish-directory, 11.28.1"})
+    void aPublishDirectoryHasItsProjectsManifestFrom11281(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A project whose {@code publishConfig.directory} is another project's directory: from 11.28.12 that project's own
+     * manifest judges a link to it.
+     */
+    @ParameterizedTest
+    @CsvSource({"workspace-link-publish-directory-of-another-project, 11.28.11",
+      "workspace-link-publish-directory-of-another-project, 11.28.12"})
+    void aProjectsDirectoryKeepsItsManifestFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
 }

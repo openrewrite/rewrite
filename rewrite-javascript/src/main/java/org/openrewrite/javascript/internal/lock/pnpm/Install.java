@@ -855,7 +855,7 @@ final class Install {
         ctx.setPreferWorkspacePackages(options.isTrue("preferWorkspacePackages"));
         ctx.setReadPackageHook(opts.getReadPackageHook());
         ctx.setOverrideBareSpecifier(ReadPackageHook.createDependencyOverrider(opts.getParsedOverrides(), lockDir,
-                options.getRelease()));
+                ExtendInstallOptions.overridesRootDir(options, lockDir), options.getRelease()));
         ctx.setPnpmVersion(options.getPackageManagerVersion());
         ctx.setRelease(options.getRelease());
         ctx.setCheckEnginesAgainstRootRuntime(options.getRelease().checksEnginesAgainstTheRootRuntime() &&

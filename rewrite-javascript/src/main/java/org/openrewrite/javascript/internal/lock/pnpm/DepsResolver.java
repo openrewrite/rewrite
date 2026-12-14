@@ -329,8 +329,12 @@ final class DepsResolver {
         for (String alias : allDeps) {
             ResolvedDirectDependency dep = directDependenciesByAlias.get(alias);
             String spec = dep == null ? null : getSpecFromPackageManifest(newManifest, dep.getAlias());
-            if (dep != null && (!excludeLinksFromLockfile || !dep.isLinkedDependency() ||
-                                spec.startsWith("workspace:"))) {
+            boolean excluded = dep != null && excludeLinksFromLockfile && dep.isLinkedDependency() &&
+                               !spec.startsWith("workspace:") &&
+                               !(dep.getCatalogLookup() != null &&
+                                 dep.getCatalogLookup().getSpecifier().startsWith("workspace:") &&
+                                 release.judgesAnExcludedLinkByItsCatalogEntry());
+            if (dep != null && !excluded) {
                 String ref = UpdateLockfile.depPathToRef(dep.getPkgId(), dep.getAlias(), Js.string(dep.getName()));
                 if (dep.isDev()) {
                     newProjectSnapshot.getDevDependencies().put(dep.getAlias(), ref);
@@ -340,7 +344,8 @@ final class DepsResolver {
                     newProjectSnapshot.getDependencies().put(dep.getAlias(), ref);
                 }
                 newProjectSnapshot.getSpecifiers().put(dep.getAlias(), spec);
-            } else if (Js.truthy(projectSnapshot.getSpecifiers().get(alias))) {
+            } else if (Js.truthy(projectSnapshot.getSpecifiers().get(alias)) &&
+                       (dep == null || !release.judgesAnExcludedLinkByItsCatalogEntry())) {
                 newProjectSnapshot.getSpecifiers().put(alias, projectSnapshot.getSpecifiers().get(alias));
                 if (truthy(projectSnapshot.getDependencies(), alias)) {
                     newProjectSnapshot.getDependencies().put(alias, projectSnapshot.getDependencies().get(alias));

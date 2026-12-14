@@ -80,6 +80,13 @@ final class ExtendInstallOptions {
         }
     }
 
+    /**
+     * Where relative local paths in {@code overrides} start: a pinned lockfileDir, else the workspace root.
+     */
+    static String overridesRootDir(PnpmOptions config, String lockfileDir) {
+        return config.getLockfileDir(lockfileDir) == null ? Main.WORKSPACE_DIR : lockfileDir;
+    }
+
     static StrictInstallOptions extendOptions(InstallOptions opts, String lockfileDir) {
         PnpmOptions config = opts.getConfig();
         List<ParseOverrides.VersionOverride> parsedOverrides;
@@ -95,8 +102,9 @@ final class ExtendInstallOptions {
             throw new PnpmError("INVALID_OVERRIDES_SELECTOR", e.getMessage() + " in pnpm.overrides");
         }
         ReadPackageHook readPackageHook = ReadPackageHook.createReadPackageHook(
-                config.isTrue("ignoreCompatibilityDb"), lockfileDir, parsedOverrides,
-                config.get("ignoredOptionalDependencies"), config.get("packageExtensions"), config.getRelease());
+                config.isTrue("ignoreCompatibilityDb"), lockfileDir, overridesRootDir(config, lockfileDir),
+                parsedOverrides, config.get("ignoredOptionalDependencies"), config.get("packageExtensions"),
+                config.getRelease());
         if (config.getRelease().patchesPeerDependenciesByTheRules()) {
             readPackageHook = PeerDependencyPatcher.appendTo(readPackageHook, config.getPeerDependencyRules(),
                     config.getRelease());
