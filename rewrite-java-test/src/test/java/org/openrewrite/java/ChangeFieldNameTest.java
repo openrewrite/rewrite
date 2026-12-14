@@ -219,6 +219,44 @@ class ChangeFieldNameTest implements RewriteTest {
         );
     }
 
+    @Test
+    void dontChangeFieldOnlyInheritedByTheClass() {
+        rewriteRun(
+          spec -> spec.recipe(changeFieldName("com.example.SubTest", "IMPORT_ME_STATICALLY", "IMPORT_ME_STATICALLY_1")),
+          java(
+            """
+              package com.example;
+
+              public class Test {
+                  public static final int IMPORT_ME_STATICALLY = 0;
+              }
+              """,
+            SourceSpec::skip
+          ),
+          java(
+            """
+              package com.example;
+
+              public class SubTest extends Test {
+              }
+              """
+          ),
+          java(
+            """
+              package org.openrewrite.test;
+
+              import com.example.SubTest;
+
+              import static com.example.SubTest.IMPORT_ME_STATICALLY;
+
+              public class Caller {
+                  int e = IMPORT_ME_STATICALLY + SubTest.IMPORT_ME_STATICALLY;
+              }
+              """
+          )
+        );
+    }
+
     @SuppressWarnings("rawtypes")
     @Test
     void dontChangeNestedFieldsWithSameName() {

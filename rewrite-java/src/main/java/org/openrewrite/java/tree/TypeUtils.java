@@ -479,30 +479,45 @@ public class TypeUtils {
     /**
      * Whether a variable is a field (or constant, or enum value) declared by the class {@code fqn}.
      * Local variables and parameters, whose owner is a method, are never fields of a class.
-     * A field read through a static import of a subtype has that subtype as its owner, and is still a field of the
-     * class declaring it.
+     * <p>
+     * The answer is the same however the code reaches the field. With {@code INHERITED} declared by {@code Parent},
+     * and {@code Child extends Parent}, a read of {@code INHERITED} is declared by {@code Parent} and not by
+     * {@code Child}, whether it is written {@code Parent.INHERITED}, {@code Child.INHERITED} or reached through
+     * {@code import static Child.INHERITED}, which records {@code Child} as the field's owner.
      *
      * @param variable The variable, as {@link J.Identifier#getFieldType()} holds it.
      * @param fqn      The fully qualified name of the declaring class.
      */
-    public static boolean isFieldOf(JavaType.@Nullable Variable variable, String fqn) {
+    public static boolean isFieldDeclaredBy(JavaType.@Nullable Variable variable, String fqn) {
         if (variable == null || !(variable.getOwner() instanceof JavaType.FullyQualified)) {
             return false;
         }
         JavaType.FullyQualified owner = (JavaType.FullyQualified) variable.getOwner();
-        return isOfClassType(owner, fqn) ||
-               variable.hasFlags(Flag.Static) &&
-               findDeclaredField(owner, variable.getName())
-                       .filter(field -> isOfClassType(field.getOwner(), fqn))
-                       .isPresent();
+        // Only a static import records another type than the declaring one as a field's owner: the subtype it names.
+        // Where no type up from the owner holds the field, as a shallow one holds none, the owner is all there is.
+        if (variable.hasFlags(Flag.Static) && !declaresField(owner, variable.getName())) {
+            owner = findDeclaredField(owner, variable.getName())
+                    .map(field -> asFullyQualified(field.getOwner()))
+                    .orElse(owner);
+        }
+        return isOfClassType(owner, fqn);
+    }
+
+    private static boolean declaresField(JavaType.FullyQualified type, String name) {
+        for (JavaType.Variable member : type.getMembers()) {
+            if (name.equals(member.getName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
      * Whether a variable is the field (or constant, or enum value) {@code fieldName} declared by the class {@code fqn},
-     * such as {@code isFieldOf(variable, "java.nio.charset.StandardCharsets", "UTF_8")}.
+     * such as {@code isFieldDeclaredBy(variable, "java.nio.charset.StandardCharsets", "UTF_8")}.
      */
-    public static boolean isFieldOf(JavaType.@Nullable Variable variable, String fqn, String fieldName) {
-        return variable != null && fieldName.equals(variable.getName()) && isFieldOf(variable, fqn);
+    public static boolean isFieldDeclaredBy(JavaType.@Nullable Variable variable, String fqn, String fieldName) {
+        return variable != null && fieldName.equals(variable.getName()) && isFieldDeclaredBy(variable, fqn);
     }
 
     /**
@@ -512,16 +527,16 @@ public class TypeUtils {
      * @param expression A {@link J.Identifier} or {@link J.FieldAccess}. Any other expression is not a field.
      * @param fqn        The fully qualified name of the declaring class.
      */
-    public static boolean isFieldOf(@Nullable Expression expression, String fqn) {
-        return isFieldOf(fieldType(expression), fqn);
+    public static boolean isFieldDeclaredBy(@Nullable Expression expression, String fqn) {
+        return isFieldDeclaredBy(fieldType(expression), fqn);
     }
 
     /**
      * Whether an expression refers to the field (or constant, or enum value) {@code fieldName} declared by the class
-     * {@code fqn}, such as {@code isFieldOf(arg, "java.nio.charset.StandardCharsets", "UTF_8")}.
+     * {@code fqn}, such as {@code isFieldDeclaredBy(arg, "java.nio.charset.StandardCharsets", "UTF_8")}.
      */
-    public static boolean isFieldOf(@Nullable Expression expression, String fqn, String fieldName) {
-        return isFieldOf(fieldType(expression), fqn, fieldName);
+    public static boolean isFieldDeclaredBy(@Nullable Expression expression, String fqn, String fieldName) {
+        return isFieldDeclaredBy(fieldType(expression), fqn, fieldName);
     }
 
     private static JavaType.@Nullable Variable fieldType(@Nullable Expression expression) {

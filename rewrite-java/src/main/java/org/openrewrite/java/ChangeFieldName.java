@@ -73,7 +73,7 @@ public class ChangeFieldName<P> extends JavaIsoVisitor<P> {
 
         if (i.getFieldType() != null) {
             JavaType.Variable varType = i.getFieldType();
-            if (TypeUtils.isFieldOf(varType, classType, hasName)) {
+            if (TypeUtils.isFieldDeclaredBy(varType, classType, hasName)) {
                 J.Identifier renamed = i.withSimpleName(toName).withFieldType(varType.withName(toName));
                 Expression qualifier = qualifierWhereShadowed(varType);
                 if (qualifier != null) {
@@ -199,12 +199,14 @@ public class ChangeFieldName<P> extends JavaIsoVisitor<P> {
     }
 
     /**
-     * Whether the type is the class or inherits the field from it, as the subtype named by a static import does.
+     * Whether the field, as reached through the type, is declared by the class. The type is the class, or a subtype
+     * inheriting the field from it, as the subtype named by a static import is.
      */
     private boolean hasField(@Nullable JavaType test) {
-        return matchesClass(test) || TypeUtils.findDeclaredField(TypeUtils.asFullyQualified(test), hasName)
-                .filter(field -> matchesClass(field.getOwner()))
-                .isPresent();
+        JavaType.FullyQualified type = TypeUtils.asFullyQualified(test);
+        return TypeUtils.findDeclaredField(type, hasName)
+                .map(field -> matchesClass(field.getOwner()))
+                .orElse(matchesClass(type));
     }
 
     private boolean matchesClass(@Nullable JavaType test) {

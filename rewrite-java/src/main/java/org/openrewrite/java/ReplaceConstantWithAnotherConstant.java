@@ -279,7 +279,7 @@ public class ReplaceConstantWithAnotherConstant extends Recipe {
         }
 
         private boolean isConstant(JavaType.@Nullable Variable varType) {
-            return TypeUtils.isFieldOf(varType, existingOwningType, constantName);
+            return TypeUtils.isFieldDeclaredBy(varType, existingOwningType, constantName);
         }
 
         private boolean hasNoConflictingImports(@Nullable JavaSourceFile sf, JavaType.FullyQualified referencedType) {

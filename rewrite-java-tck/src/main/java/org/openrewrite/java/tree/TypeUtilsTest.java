@@ -30,6 +30,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.function.Consumer;
 
+import static java.util.Arrays.asList;
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
 import static java.util.stream.Collectors.toList;
@@ -328,12 +329,12 @@ class TypeUtilsTest implements RewriteTest {
             spec -> spec.afterRecipe(cu -> {
                 List<Expression> initializers = initializers(cu);
                 for (Expression e : initializers) {
-                    assertThat(TypeUtils.isFieldOf(e, "java.nio.charset.StandardCharsets")).isTrue();
-                    assertThat(TypeUtils.isFieldOf(e, "java.nio.charset.Charset")).isFalse();
+                    assertThat(TypeUtils.isFieldDeclaredBy(e, "java.nio.charset.StandardCharsets")).isTrue();
+                    assertThat(TypeUtils.isFieldDeclaredBy(e, "java.nio.charset.Charset")).isFalse();
                 }
-                assertThat(TypeUtils.isFieldOf(initializers.get(0), "java.nio.charset.StandardCharsets", "UTF_8")).isTrue();
-                assertThat(TypeUtils.isFieldOf(initializers.get(1), "java.nio.charset.StandardCharsets", "UTF_8")).isTrue();
-                assertThat(TypeUtils.isFieldOf(initializers.get(2), "java.nio.charset.StandardCharsets", "UTF_8")).isFalse();
+                assertThat(TypeUtils.isFieldDeclaredBy(initializers.get(0), "java.nio.charset.StandardCharsets", "UTF_8")).isTrue();
+                assertThat(TypeUtils.isFieldDeclaredBy(initializers.get(1), "java.nio.charset.StandardCharsets", "UTF_8")).isTrue();
+                assertThat(TypeUtils.isFieldDeclaredBy(initializers.get(2), "java.nio.charset.StandardCharsets", "UTF_8")).isFalse();
             })
           )
         );
@@ -353,9 +354,9 @@ class TypeUtilsTest implements RewriteTest {
             spec -> spec.afterRecipe(cu -> {
                 Expression e = initializers(cu).get(0);
                 J.Identifier name = ((J.FieldAccess) e).getName();
-                assertThat(TypeUtils.isFieldOf(e, "java.util.concurrent.TimeUnit", "SECONDS")).isTrue();
-                assertThat(TypeUtils.isFieldOf(name.getFieldType(), "java.util.concurrent.TimeUnit")).isTrue();
-                assertThat(TypeUtils.isFieldOf(name.getFieldType(), "java.util.concurrent.TimeUnit", "MINUTES")).isFalse();
+                assertThat(TypeUtils.isFieldDeclaredBy(e, "java.util.concurrent.TimeUnit", "SECONDS")).isTrue();
+                assertThat(TypeUtils.isFieldDeclaredBy(name.getFieldType(), "java.util.concurrent.TimeUnit")).isTrue();
+                assertThat(TypeUtils.isFieldDeclaredBy(name.getFieldType(), "java.util.concurrent.TimeUnit", "MINUTES")).isFalse();
             })
           )
         );
@@ -381,7 +382,7 @@ class TypeUtilsTest implements RewriteTest {
                 assertThat(u).isInstanceOf(J.Identifier.class);
                 // The owner of a local variable is its method, whose return type is TimeUnit
                 assertThat(TypeUtils.isOfClassType(((J.Identifier) u).getFieldType().getOwner(), "java.util.concurrent.TimeUnit")).isTrue();
-                assertThat(TypeUtils.isFieldOf(u, "java.util.concurrent.TimeUnit")).isFalse();
+                assertThat(TypeUtils.isFieldDeclaredBy(u, "java.util.concurrent.TimeUnit")).isFalse();
             })
           )
         );
@@ -411,23 +412,28 @@ class TypeUtilsTest implements RewriteTest {
           ),
           java(
             """
+              import a.Child;
+
               import static a.Child.HIDDEN;
               import static a.Child.INHERITED;
 
               class Test {
                   String inherited = INHERITED;
                   String hidden = HIDDEN;
+                  String qualified = Child.INHERITED;
               }
               """,
             spec -> spec.afterRecipe(cu -> {
-                Expression inherited = initializers(cu).get(0);
-                assertThat(TypeUtils.isFieldOf(inherited, "a.Parent")).isTrue();
-                assertThat(TypeUtils.isFieldOf(inherited, "a.Parent", "INHERITED")).isTrue();
-                assertThat(TypeUtils.isFieldOf(inherited, "a.Child", "INHERITED")).isTrue();
+                // Child inherits the field without declaring it, however the code reaches it
+                for (Expression inherited : asList(initializers(cu).get(0), initializers(cu).get(2))) {
+                    assertThat(TypeUtils.isFieldDeclaredBy(inherited, "a.Parent")).isTrue();
+                    assertThat(TypeUtils.isFieldDeclaredBy(inherited, "a.Parent", "INHERITED")).isTrue();
+                    assertThat(TypeUtils.isFieldDeclaredBy(inherited, "a.Child", "INHERITED")).isFalse();
+                }
 
                 Expression hidden = initializers(cu).get(1);
-                assertThat(TypeUtils.isFieldOf(hidden, "a.Parent", "HIDDEN")).isFalse();
-                assertThat(TypeUtils.isFieldOf(hidden, "a.Child", "HIDDEN")).isTrue();
+                assertThat(TypeUtils.isFieldDeclaredBy(hidden, "a.Parent", "HIDDEN")).isFalse();
+                assertThat(TypeUtils.isFieldDeclaredBy(hidden, "a.Child", "HIDDEN")).isTrue();
             })
           )
         );
@@ -443,9 +449,9 @@ class TypeUtilsTest implements RewriteTest {
               }
               """,
             spec -> spec.afterRecipe(cu -> {
-                assertThat(TypeUtils.isFieldOf(initializers(cu).get(0), "java.lang.String")).isFalse();
-                assertThat(TypeUtils.isFieldOf((Expression) null, "java.lang.String")).isFalse();
-                assertThat(TypeUtils.isFieldOf((JavaType.Variable) null, "java.lang.String")).isFalse();
+                assertThat(TypeUtils.isFieldDeclaredBy(initializers(cu).get(0), "java.lang.String")).isFalse();
+                assertThat(TypeUtils.isFieldDeclaredBy((Expression) null, "java.lang.String")).isFalse();
+                assertThat(TypeUtils.isFieldDeclaredBy((JavaType.Variable) null, "java.lang.String")).isFalse();
             })
           )
         );

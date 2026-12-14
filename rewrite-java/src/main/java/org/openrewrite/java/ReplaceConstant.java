@@ -88,7 +88,7 @@ public class ReplaceConstant extends Recipe {
             }
 
             private boolean isConstant(JavaType.@Nullable Variable varType) {
-                return TypeUtils.isFieldOf(varType, owningType, constantName);
+                return TypeUtils.isFieldDeclaredBy(varType, owningType, constantName);
             }
 
             private boolean isVariableDeclaration() {
