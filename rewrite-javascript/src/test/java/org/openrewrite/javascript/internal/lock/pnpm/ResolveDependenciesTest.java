@@ -394,7 +394,7 @@ class ResolveDependenciesTest {
     @Test
     void lockedVersionSatisfiesCannotJudgeASpecThatIsNotARange() {
         assertThat(ResolveDependencies.lockedVersionSatisfies("foo", "latest", "foo", "1.0.0", null,
-          PnpmRelease.of("11.28.7"))).isNull();
+          RegistryKeys.defaults(PnpmRelease.of("11.28.7")))).isNull();
     }
 
     @Test
@@ -410,7 +410,8 @@ class ResolveDependenciesTest {
     }
 
     private static @Nullable Boolean lockedVersionSatisfies(String alias, String bareSpecifier, PnpmRelease release) {
-        return ResolveDependencies.lockedVersionSatisfies(alias, bareSpecifier, "bar", "1.2.0", "work", release);
+        return ResolveDependencies.lockedVersionSatisfies(alias, bareSpecifier, "bar", "1.2.0", "work",
+          RegistryKeys.defaults(release));
     }
 
     private static Map<String, Map<String, Selector>> preferred(String name, String spec, Selector selector) {

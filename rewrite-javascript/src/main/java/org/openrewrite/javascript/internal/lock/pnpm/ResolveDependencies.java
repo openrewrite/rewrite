@@ -765,6 +765,7 @@ final class ResolveDependencies {
          * registry-qualified locked packages resolve from them.
          */
         private Map<String, String> namedRegistries = NpmResolver.normalizeNamedRegistries(null);
+        private @Nullable RegistryKeys registryKeys;
         private List<String> namedRegistryPrefixes = new ArrayList<>();
         private @Nullable String resolutionMode;
         private @Nullable Map<String, Map<String, Verification.Project>> workspacePackages;
@@ -796,6 +797,11 @@ final class ResolveDependencies {
 
         private final EventLoop loop = new EventLoop();
         private long nodeIdCounter;
+
+        RegistryKeys getRegistryKeys() {
+            return registryKeys != null ? registryKeys :
+                    new RegistryKeys(registries, Collections.emptyMap(), release);
+        }
 
         ResolutionContext(LockfileObject wantedLockfile, String lockfileDir, PackageRequester storeController) {
             this.wantedLockfile = wantedLockfile;
@@ -1257,7 +1263,7 @@ final class ResolveDependencies {
                         importer.getOptions().getPreferredDependencies(),
                         importer.getOptions().isProceed() || ctx.isForceFullResolution(),
                         importer.getOptions().getResolvedDependencies(), null, ctx.getNamedRegistries(),
-                        ctx.getStaleOverrideTargets(), null, 0, null, ctx.getRelease());
+                        ctx.getStaleOverrideTargets(), null, 0, null, ctx.getRegistryKeys());
                 List<Promise<DependencyResolution>> dependencies = new ArrayList<>();
                 for (ExtendedWantedDependency extendedWantedDep : extendedWantedDeps) {
                     dependencies.add(Promise.async(ctx.getLoop(), () -> resolveDependenciesOfImporterDependency(ctx,
@@ -1490,7 +1496,7 @@ final class ResolveDependencies {
                     options.isProceed() || ctx.isForceFullResolution(), options.getResolvedDependencies(),
                     preferredVersions, ctx.getNamedRegistries(), ctx.getStaleOverrideTargets(),
                     options.getLockedDependencies(), options.getCurrentDepth(), options.getDirectDepVersions(),
-                    ctx.getRelease());
+                    ctx.getRegistryKeys());
             List<Function<PostponedResolutionOpts, Promise<PeersResolutionResult>>> postponedResolutionsQueue =
                     new ArrayList<>();
             List<Function<ParentPkgAliases, Promise<PeersResolutionResult>>> postponedPeersResolutionQueue =
@@ -2255,7 +2261,8 @@ final class ResolveDependencies {
                                                            @Nullable Map<String, @Nullable String> resolvedDeps,
                                                            PnpmRelease release) {
         return getDepsToResolve(wantedDependencies, wantedLockfile, registries, preferredDeps, proceed, resolvedDeps,
-                null, NpmResolver.normalizeNamedRegistries(null), Collections.emptySet(), null, 1, null, release);
+                null, NpmResolver.normalizeNamedRegistries(null), Collections.emptySet(), null, 1, null,
+                new RegistryKeys(registries, Collections.emptyMap(), release));
     }
 
     /**
@@ -2278,7 +2285,8 @@ final class ResolveDependencies {
                                                            @Nullable Map<String, @Nullable String> lockedDeps,
                                                            int currentDepth,
                                                            @Nullable Map<String, List<String>> directDepVersions,
-                                                           PnpmRelease release) {
+                                                           RegistryKeys registryKeys) {
+        PnpmRelease release = registryKeys.getRelease();
         Map<String, @Nullable String> lockedDependencies = lockedDeps == null ? Collections.emptyMap() : lockedDeps;
         Map<String, @Nullable String> resolvedDependencies = resolvedDeps == null ? Collections.emptyMap() :
                 resolvedDeps;
@@ -2295,7 +2303,7 @@ final class ResolveDependencies {
                 String resolved = resolvedDependencies.get(alias);
                 String preferred = preferredDependencies.get(alias);
                 if (Js.truthy(resolved) && (referenceSatisfiesWantedSpec(wantedLockfile, wantedDependency, resolved,
-                        release) ||
+                        registryKeys) ||
                                             resolved.startsWith("file:"))) {
                     String[] pinned = resolved.startsWith("file:") ? null :
                             getPinnedNameVer(wantedLockfile, resolved, alias, release);
@@ -2310,12 +2318,12 @@ final class ResolveDependencies {
                         reference = resolved;
                     }
                 } else if (validRange(wantedDependency.getBareSpecifier(), release) != null && Js.truthy(preferred) &&
-                           referenceSatisfiesWantedSpec(wantedLockfile, wantedDependency, preferred, release)) {
+                           referenceSatisfiesWantedSpec(wantedLockfile, wantedDependency, preferred, registryKeys)) {
                     proceedThis = true;
                     reference = preferred;
                 } else if (Js.truthy(lockedDependencies.get(alias)) &&
                            referenceSatisfiesWantedSpec(wantedLockfile, wantedDependency, lockedDependencies.get(alias),
-                                   release)) {
+                                   registryKeys)) {
                     String[] pinned = getPinnedNameVer(wantedLockfile, lockedDependencies.get(alias), alias, release);
                     preferredVersion = pinned == null ? null : pinned[1];
                 }
@@ -2475,7 +2483,8 @@ final class ResolveDependencies {
     }
 
     private static boolean referenceSatisfiesWantedSpec(LockfileObject lockfile, WantedDependency wantedDep,
-                                                        String preferredRef, PnpmRelease release) {
+                                                        String preferredRef, RegistryKeys registryKeys) {
+        PnpmRelease release = registryKeys.getRelease();
         String depPath = DepPath.refToRelative(preferredRef, wantedDep.getAlias());
         if (depPath == null) {
             return false;
@@ -2487,7 +2496,7 @@ final class ResolveDependencies {
         String[] nameVer = nameVerFromPkgSnapshot(depPath, pkgSnapshot, release);
         String version = nameVer[1];
         String bareSpecifier = getRangeOfLockedPackage(wantedDep.getAlias(), wantedDep.getBareSpecifier(),
-                nameVer[0], nameVer[3], release);
+                nameVer[0], nameVer[3], registryKeys);
         if (bareSpecifier == null) {
             return false;
         }
@@ -2503,8 +2512,18 @@ final class ResolveDependencies {
 
     /**
      * {@code getRangeOfLockedPackage}: the part of the wanted specifier the locked package's version is checked
-     * against, or {@code null} when the locked package cannot satisfy it whatever its version.
+     * against, or {@code null} when the locked package cannot satisfy it whatever its version; from 11.28.9
+     * {@link RegistryKeys#getRangeOfLockedPackage}'s.
      */
+    static @Nullable String getRangeOfLockedPackage(String alias, String bareSpecifier, String name,
+                                                    @Nullable String registryName, RegistryKeys registryKeys) {
+        PnpmRelease release = registryKeys.getRelease();
+        String range = registryKeys.getRangeOfLockedPackage(alias, bareSpecifier, name, registryName);
+        String rangeBefore = getRangeOfLockedPackage(alias, bareSpecifier, name, registryName, release);
+        return Objects.equals(range, rangeBefore) || release.keysAPackageByTheRegistryItResolvesFrom() ? range :
+                rangeBefore;
+    }
+
     static @Nullable String getRangeOfLockedPackage(String alias, String bareSpecifier, String name,
                                                     @Nullable String registryName, PnpmRelease release) {
         if (registryName == null && bareSpecifier.startsWith("npm:") &&
@@ -2537,8 +2556,9 @@ final class ResolveDependencies {
      */
     static @Nullable Boolean lockedVersionSatisfies(String alias, String bareSpecifier, String name,
                                                     @Nullable String version,
-                                                    @Nullable String registryName, PnpmRelease release) {
-        String range = getRangeOfLockedPackage(alias, bareSpecifier, name, registryName, release);
+                                                    @Nullable String registryName, RegistryKeys registryKeys) {
+        PnpmRelease release = registryKeys.getRelease();
+        String range = getRangeOfLockedPackage(alias, bareSpecifier, name, registryName, registryKeys);
         if (range == null) {
             return false;
         }
@@ -2764,7 +2784,7 @@ final class ResolveDependencies {
             "from the registry, update the dependent package or remove the entries from the lockfile.";
 
     // wantedLockfileContainsSatisfyingEntry (11.11.0): whether the lock holds a package of the dependency's name, an
-    // npm: alias's real one, in its range
+    // npm: alias's real one, in its range, from 11.28.9 from the registry its specifier resolves against
     private static boolean wantedLockfileContainsSatisfyingEntry(ResolutionContext ctx,
                                                                  WantedDependency wantedDependency) {
         String alias = wantedDependency.getAlias();
@@ -2774,28 +2794,39 @@ final class ResolveDependencies {
         String[] unwrapped = unwrapPackageName(alias, wantedDependency.getBareSpecifier());
         String pkgName = unwrapped[0];
         String bareSpecifier = unwrapped[1];
+        RegistryKeys registryKeys = ctx.getRegistryKeys();
         PnpmRelease release = ctx.getRelease();
-        if (validRange(bareSpecifier, release) == null) {
-            return false;
-        }
+        boolean isRange = validRange(bareSpecifier, release) != null;
         Map<String, PackageSnapshot> packages = ctx.getWantedLockfile().getPackages();
-        if (packages == null) {
+        if (packages == null || !isRange && !registryKeys.isNamedRegistrySpecifier(pkgName, bareSpecifier)) {
             return false;
         }
+        boolean fromItsRegistry = false;
+        boolean ofItsName = false;
         for (String depPath : packages.keySet()) {
             DepPath.DependencyPath parsed = DepPath.parse(depPath, release);
+            String name = parsed.getName();
             String version = parsed.getVersion();
-            if (pkgName.equals(parsed.getName()) && version != null && release.underSemver(semver -> {
-                try {
-                    return NodeSemver.satisfies(version, bareSpecifier, NodeSemver.Options.DEFAULT.release(semver));
-                } catch (IllegalArgumentException e) {
-                    return false;
-                }
-            })) {
-                return true;
+            if (name == null || version == null) {
+                continue;
             }
+            String range = registryKeys.getRangeOfLockedPackage(pkgName, bareSpecifier, name, parsed.getRegistryName());
+            fromItsRegistry |= range != null && validRange(range, release) != null &&
+                               satisfies(version, range, release);
+            ofItsName |= isRange && pkgName.equals(name) && satisfies(version, bareSpecifier, release);
         }
-        return false;
+        return fromItsRegistry == ofItsName || release.keepsAFailingOptionalDependencyLockedFromItsRegistry() ?
+                fromItsRegistry : ofItsName;
+    }
+
+    private static boolean satisfies(String version, String range, PnpmRelease release) {
+        return release.underSemver(semver -> {
+            try {
+                return NodeSemver.satisfies(version, range, NodeSemver.Options.DEFAULT.release(semver));
+            } catch (IllegalArgumentException e) {
+                return false;
+            }
+        });
     }
 
     // pkgIdPinsVersion (11.20.0): the id pins the locked version as name@version, or name@registryName:version
