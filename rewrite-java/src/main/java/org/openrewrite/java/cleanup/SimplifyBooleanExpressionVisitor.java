@@ -27,6 +27,7 @@ import org.openrewrite.java.tree.*;
 import org.openrewrite.marker.Markers;
 
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiPredicate;
 
 import static java.util.Collections.emptyList;
 
@@ -245,8 +246,54 @@ public class SimplifyBooleanExpressionVisitor extends JavaVisitor<ExecutionConte
         return found.get();
     }
 
+    private static boolean contains(Expression expression, BiPredicate<J, Object> match) {
+        AtomicBoolean found = new AtomicBoolean();
+        new JavaVisitor<AtomicBoolean>() {
+            @Override
+            public J preVisit(J tree, AtomicBoolean found) {
+                if (match.test(tree, getCursor().getParentOrThrow().getValue())) {
+                    found.set(true);
+                }
+                if (found.get()) {
+                    stopAfterPreVisit();
+                }
+                return tree;
+            }
+        }.visit(expression, found);
+        return found.get();
+    }
+
+    private static boolean isGroovyPropertyRead(J tree, Object parent) {
+        if (tree instanceof J.Identifier) {
+            if (parent instanceof J.MethodInvocation && ((J.MethodInvocation) parent).getName() == tree) {
+                return false;
+            }
+            JavaType.Variable variable = ((J.Identifier) tree).getFieldType();
+            return variable == null || !(variable.getOwner() instanceof JavaType.Method);
+        }
+        return tree instanceof J.FieldAccess;
+    }
+
+    private boolean isKotlinSmartCastCheck(J tree) {
+        if (tree instanceof J.Binary) {
+            J.Binary binary = (J.Binary) tree;
+            return (binary.getOperator() == J.Binary.Type.Equal || binary.getOperator() == J.Binary.Type.NotEqual) &&
+                   (isNullLiteral(binary.getLeft().unwrap()) || isNullLiteral(binary.getRight().unwrap()));
+        }
+        return tree instanceof J.InstanceOf;
+    }
+
     private boolean canDiscardEvaluation(Expression expression) {
-        if (!(getCursor().firstEnclosing(SourceFile.class) instanceof J.CompilationUnit)) {
+        SourceFile source = getCursor().firstEnclosing(SourceFile.class);
+        if (!(source instanceof J.CompilationUnit)) {
+            if (source != null && "org.openrewrite.groovy.tree.G$CompilationUnit".equals(source.getClass().getName())) {
+                // A Groovy property read can invoke a getter.
+                return !contains(expression, SimplifyBooleanExpressionVisitor::isGroovyPropertyRead);
+            }
+            if (source != null && "org.openrewrite.kotlin.tree.K$CompilationUnit".equals(source.getClass().getName())) {
+                // Kotlin type and null checks can establish smart casts outside the condition.
+                return !contains(expression, (tree, parent) -> isKotlinSmartCastCheck(tree));
+            }
             return true;
         }
         expression = expression.unwrap();
