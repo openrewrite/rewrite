@@ -522,6 +522,11 @@ public final class PnpmOptions {
             Object runtimeOnFail = config.get("runtimeOnFail");
             String nodeVersion = getNodeVersionFromEnginesRuntime(rootManifest,
                     Js.truthy(runtimeOnFail) ? runtimeOnFail : null, release);
+            String included = NodeVersionFromEnginesRuntime.getIncludedNodeVersionFromEnginesRuntime(rootManifest,
+                    Js.truthy(runtimeOnFail) ? runtimeOnFail : null, release);
+            if (!Objects.equals(nodeVersion, included) && release.prefersTheNodeRuntimeOfEnginesOverDevEngines()) {
+                nodeVersion = included;
+            }
             config.put("nodeVersion", nodeVersion);
             config.put(NODE_VERSION_FROM_ENGINES_RUNTIME, nodeVersion != null);
         }
@@ -1183,6 +1188,9 @@ public final class PnpmOptions {
                 if (repositoryControlled && hasEnvPlaceholder((String) rawValue) &&
                     (isRequestDestinationValueKey(key) || isAuthValueKey(key)) &&
                     leavesOutAnEntryFromTheEnvironment(key, release)) {
+                    if (isRegistryKey(key)) {
+                        rejectAnEnvInARegistryUrl(key, ".npmrc", release);
+                    }
                     continue;
                 }
                 // a credential or network value reaches no lock, so an environment the host does not know is no matter
@@ -1279,6 +1287,17 @@ public final class PnpmOptions {
     // Credentials are read by registry requests, even though they never appear in the resulting lock.
     private static boolean leavesOutAnEntryFromTheEnvironment(String key, PnpmRelease release) {
         return release.ignoresTheEnvironmentInRepositoryRequestDestinations();
+    }
+
+    // envPlaceholders.ts RegistryEnvNotExpandedError (11.28.12)
+    private static void rejectAnEnvInARegistryUrl(String setting, String filePath, PnpmRelease release) {
+        if (release.rejectsTheEnvironmentInARepositoryRegistryUrl()) {
+            throw new PnpmError("REGISTRY_ENV_NOT_EXPANDED", "The \"" + setting + "\" registry URL in \"" + filePath +
+                                                             "\" contains an environment variable",
+                    "pnpm does not expand environment variables in registry URLs that come from a file committed to " +
+                    "the repository. Ignoring the URL would resolve the packages it serves from another registry. " +
+                    "Write the URL literally, or move the setting to the global config.yaml.");
+        }
     }
 
     private static final Pattern ENV_PLACEHOLDER = Pattern.compile("\\$\\{[^}]+}");
@@ -1872,6 +1891,9 @@ public final class PnpmOptions {
         return out.toString();
     }
 
+    private static final List<String> PROXY_SETTINGS = Arrays.asList("httpProxy", "httpsProxy", "noProxy", "proxy",
+            "noproxy");
+
     static Map<String, @Nullable Object> getOptionsFromPnpmSettings(
             Map<String, @Nullable Object> pnpmSettings, @Nullable Map<String, @Nullable Object> manifest,
             @Nullable Map<String, String> env) {
@@ -1896,6 +1918,14 @@ public final class PnpmOptions {
                 // is left out (PnpmRelease#ignoresTheEnvironmentInRepositoryRequestDestinations)
                 if (("registry".equals(newKey) || "pnprServer".equals(newKey)) && hasEnvPlaceholder((String) value) &&
                     release.ignoresTheEnvironmentInRepositoryRequestDestinations()) {
+                    if ("registry".equals(newKey)) {
+                        rejectAnEnvInARegistryUrl(newKey, "pnpm-workspace.yaml", release);
+                    }
+                    continue;
+                }
+                if (hasEnvPlaceholder((String) value) &&
+                    (PROXY_SETTINGS.contains(newKey) && release.ignoresTheEnvironmentInAProxySetting() ||
+                     "userAgent".equals(newKey) && release.ignoresTheEnvironmentInTheUserAgent())) {
                     continue;
                 }
                 settings.put(newKey, envReplace((String) value, env, release));
@@ -1909,6 +1939,7 @@ public final class PnpmOptions {
                     for (String k : Js.keys((Map<String, @Nullable Object>) value)) {
                         Object v = ((Map<String, @Nullable Object>) value).get(k);
                         if (leavesOut && v instanceof String && hasEnvPlaceholder((String) v)) {
+                            rejectAnEnvInARegistryUrl(newKey + "['" + k + "']", "pnpm-workspace.yaml", release);
                             continue;
                         }
                         out.put(k, v instanceof String ? envReplace((String) v, env, release) : v);

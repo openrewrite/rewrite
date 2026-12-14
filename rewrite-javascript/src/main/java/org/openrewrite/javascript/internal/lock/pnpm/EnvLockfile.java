@@ -69,7 +69,7 @@ final class EnvLockfile {
         @Nullable
         EnvLockfile readEnvLockfile() {
             if (!read) {
-                envLockfile = parse(envDocument);
+                envLockfile = parse(envDocument, release);
                 read = true;
             }
             return envLockfile;
@@ -119,6 +119,9 @@ final class EnvLockfile {
         }
     }
 
+    // envLockfileNextFormat.ts (11.28.12)
+    private static final String NEXT_FORMAT_MAJOR = "13";
+
     static EnvLockfile createEnvLockfile() {
         Map<String, @Nullable Object> document = new LinkedHashMap<>();
         document.put("lockfileVersion", LockfileObject.LOCKFILE_VERSION);
@@ -136,11 +139,11 @@ final class EnvLockfile {
      * {@code readEnvLockfile} of the file's text: null without an env document or with one of another shape.
      */
     static @Nullable EnvLockfile readEnvLockfile(@Nullable String lockText) {
-        return parse(LockfileReader.readFirstYamlDocument(lockText));
+        return parse(LockfileReader.readFirstYamlDocument(lockText), PnpmRelease.PORTED);
     }
 
     @SuppressWarnings("unchecked")
-    private static @Nullable EnvLockfile parse(@Nullable String rawContent) {
+    private static @Nullable EnvLockfile parse(@Nullable String rawContent, PnpmRelease release) {
         if (rawContent == null) {
             return null;
         }
@@ -156,6 +159,12 @@ final class EnvLockfile {
         Map<String, @Nullable Object> lockfile = (Map<String, @Nullable Object>) parsed;
         if (!(lockfile.get("lockfileVersion") instanceof String)) {
             return null;
+        }
+        String lockfileVersion = (String) lockfile.get("lockfileVersion");
+        if (NEXT_FORMAT_MAJOR.equals(lockfileVersion.split("\\.", -1)[0]) &&
+            release.readsAnEnvDocumentOfTheNextFormat()) {
+            throw new CannotKnow("what pnpm " + release + " reads of an env document of lockfileVersion " +
+                                 lockfileVersion);
         }
         for (String section : new String[]{"importers", "packages", "snapshots"}) {
             Object value = lockfile.get(section);

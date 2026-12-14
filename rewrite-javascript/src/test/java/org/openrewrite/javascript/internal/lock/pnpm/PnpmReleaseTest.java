@@ -18,6 +18,7 @@ package org.openrewrite.javascript.internal.lock.pnpm;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.javascript.internal.lock.CannotKnow;
 import org.openrewrite.javascript.internal.lock.Host;
@@ -1904,6 +1905,35 @@ class PnpmReleaseTest {
     }
 
     /**
+     * installing/deps-resolver resolveDependencies.ts getDepsToResolve (11.28.12, pnpm/pnpm#17986): a locked runtime is
+     * reused while the range of its selector admits it, a prerelease included; before, it is resolved again.
+     */
+    @ParameterizedTest
+    @CsvSource({
+      "runtime:nightly/^25, 11.28.12, true",
+      "runtime:nightly/^26, 11.28.12, false",
+      "runtime:nightly/^25, 11.28.11, false",
+      "runtime:nightly/^26, 11.28.11, false"
+    })
+    void reusesALockedRuntimeInTheRangeOfItsSelectorFrom112812(String specifier, String release, boolean reused) {
+        String reference = "runtime:25.0.0-nightly20250101abcdef";
+        LockfileObject lockfile = LockfileReader.read("lockfileVersion: '9.0'\n\nimporters:\n\n  .: {}\n\n" +
+          "packages:\n\n  node@" + reference + ":\n    resolution:\n      type: variations\n      variants: []\n" +
+          "    version: 25.0.0-nightly20250101abcdef\n\nsnapshots:\n\n  node@" + reference + ": {}\n",
+          release(release)).getLockfile();
+        Map<String, @Nullable String> node = Collections.singletonMap("node", reference);
+        for (boolean resolved : new boolean[]{true, false}) {
+            ResolveDependencies.ExtendedWantedDependency dep = ResolveDependencies.getDepsToResolve(
+              Collections.singletonList(new ResolveDependencies.WantedDependency("node", specifier, false, false)),
+              lockfile, Collections.singletonMap("default", REGISTRY), null, false, resolved ? node : null, null,
+              NpmResolver.normalizeNamedRegistries(null), Collections.emptySet(), resolved ? null : node, 1, null,
+              new RegistryKeys(Collections.singletonMap("default", REGISTRY), Collections.emptyMap(), release(release)))
+              .get(0);
+            assertThat(dep.getInfoFromLockfile() != null).as("resolved %s", resolved).isEqualTo(reused);
+        }
+    }
+
+    /**
      * resolving/tarball-url isCanonicalRegistryTarballUrl (11.9.0): a scoped tarball URL escaped as %2F is the
      * registry's own and left out of the lock; before, it is kept.
      */
@@ -3730,5 +3760,154 @@ class PnpmReleaseTest {
         assertThat(earlier).isNotNull();
         PruneEnvLockfile.pruneEnvLockfile(earlier, release("11.28.6"));
         assertThat(earlier.packages()).containsOnlyKeys("pnpm@11.28.7");
+    }
+
+    private static NpmResolver.ResolveResult rcRuntime(RegistryMetadata mirror, String version, String release) {
+        ResolveDependencies.WantedDependency node = new ResolveDependencies.WantedDependency("node",
+          "runtime:rc/" + version, false, false);
+        NpmResolver.ResolveResult resolved = NodeRuntimeResolver.resolveNodeRuntime(mirror, node, null, null,
+          Collections.singletonMap("rc", "https://mirror.test/rc/"), "linux", release(release));
+        assertThat(resolved).isNotNull();
+        return resolved;
+    }
+
+    private static final RegistryMetadata NODE_24_AND_PRERELEASES = nodeMirror("/rc/index.json",
+      "[{\"version\":\"v24.6.0-rc.1\",\"lts\":false},{\"version\":\"v24.5.0\",\"lts\":false}," +
+      "{\"version\":\"v24.4.0\",\"lts\":false}]",
+      "/rc/v24.6.0-rc.1/SHASUMS256.txt", "c3  node-v24.6.0-rc.1-linux-x64.tar.gz\n",
+      "/rc/v24.5.0/SHASUMS256.txt", "d4  node-v24.5.0-linux-x64.tar.gz\n");
+
+    /**
+     * engine/runtime/node-resolver resolveNodeVersion.ts (11.28.10, pnpm/pnpm#17492): {@code latest} is the first
+     * release of the index that is no prerelease; before, the first.
+     */
+    @Test
+    void takesTheFirstStableNodeReleaseAsTheLatestFrom112810() {
+        assertThat(rcRuntime(NODE_24_AND_PRERELEASES, "latest", "11.28.10").id).isEqualTo("node@runtime:24.5.0");
+        assertThat(rcRuntime(NODE_24_AND_PRERELEASES, "latest", "11.28.9").id).isEqualTo("node@runtime:24.6.0-rc.1");
+        RegistryMetadata prereleases = nodeMirror("/rc/index.json",
+          "[{\"version\":\"v24.6.0-rc.1\",\"lts\":false}]",
+          "/rc/v24.6.0-rc.1/SHASUMS256.txt", "c3  node-v24.6.0-rc.1-linux-x64.tar.gz\n");
+        assertThat(rcRuntime(prereleases, "latest", "11.28.10").id).isEqualTo("node@runtime:24.6.0-rc.1");
+    }
+
+    /**
+     * engine/runtime/node-resolver resolveNodeVersion.ts (11.28.11, pnpm/pnpm#17518): a range takes its highest
+     * release that is no prerelease, and a prerelease where it has no other; before, its highest of any.
+     */
+    @Test
+    void prefersAStableNodeReleaseInARangeFrom112811() {
+        assertThat(rcRuntime(NODE_24_AND_PRERELEASES, ">=24", "11.28.11").id).isEqualTo("node@runtime:24.5.0");
+        assertThat(rcRuntime(NODE_24_AND_PRERELEASES, ">=24", "11.28.10").id).isEqualTo("node@runtime:24.6.0-rc.1");
+        assertThat(rcRuntime(NODE_24_AND_PRERELEASES, ">=24.6.0-0", "11.28.11").id)
+          .isEqualTo("node@runtime:24.6.0-rc.1");
+    }
+
+    /**
+     * engine/runtime/node-resolver parseNodeSpecifier.ts (11.28.13, pnpm/pnpm#18127): the release channel is picked
+     * from a version without its leading {@code v}; before, from the version as it is.
+     */
+    @ParameterizedTest
+    @CsvSource({
+      "v22.0.0, 22.0.0, release, release",
+      "V22.0.0, 22.0.0, release, release",
+      "v22, 22, release, release",
+      "v22.0.0-rc.1, 22.0.0-rc.1, rc, release",
+      "V22.0.0-rc.1, 22.0.0-rc.1, rc, release",
+      "rc/v22.0.0-rc.1, 22.0.0-rc.1, rc, rc",
+      "rc/v22, 22, rc, rc",
+      "v24.0.0-nightly20250315d765e70802, 24.0.0-nightly20250315d765e70802, nightly, release",
+      "v22.0.0-v8-canary20250101abc, 22.0.0-v8-canary20250101abc, v8-canary, release"
+    })
+    void stripsTheLeadingVOfANodeVersionFrom112813(String specifier, String version, String channel,
+                                                  String channelBefore) {
+        assertThat(NodeRuntimeResolver.parseNodeSpecifier(specifier, release("11.28.13")))
+          .containsExactly(channel, version);
+        assertThat(NodeRuntimeResolver.parseNodeSpecifier(specifier, release("11.28.12")))
+          .containsExactly(channelBefore, specifier.substring(specifier.indexOf('/') + 1));
+        assertThat(NodeRuntimeResolver.parseNodeSpecifier("v8-canary", release("11.28.13")))
+          .containsExactly("v8-canary", "latest");
+    }
+
+    /**
+     * engine/runtime/node-resolver src/index.ts (11.28.12, pnpm/pnpm#17986): a locked runtime is reused only for the
+     * release channel of its version, one of no channel for any; before, always.
+     */
+    @Test
+    void reusesALockedRuntimeOnlyOnItsReleaseChannelFrom112812() {
+        ResolveDependencies.InfoFromLockfile nightly = new ResolveDependencies.InfoFromLockfile(
+          "node@runtime:26.0.0-nightly20260101abcdef");
+        nightly.setVersion("26.0.0-nightly20260101abcdef");
+        nightly.setResolution(obj("{'type':'variations','variants':[]}"));
+        ResolveDependencies.InfoFromLockfile stable = new ResolveDependencies.InfoFromLockfile("node@runtime:26.0.0");
+        stable.setVersion("26.0.0");
+        stable.setResolution(obj("{'type':'variations','variants':[]}"));
+        RegistryMetadata offline = nodeMirror();
+
+        assertThat(lockedRuntime(offline, nightly, "nightly/^26", "11.28.12")).isEqualTo(nightly.getPkgId());
+        assertThat(lockedRuntime(offline, stable, "rc/^26", "11.28.12")).isEqualTo(stable.getPkgId());
+        for (String otherChannel : Arrays.asList("rc/^26", "^26")) {
+            assertThatThrownBy(() -> lockedRuntime(offline, nightly, otherChannel, "11.28.12"))
+              .hasMessageContaining("index.json");
+            assertThat(lockedRuntime(offline, nightly, otherChannel, "11.28.11")).isEqualTo(nightly.getPkgId());
+        }
+    }
+
+    private static String lockedRuntime(RegistryMetadata fetch, ResolveDependencies.InfoFromLockfile current,
+                                        String version, String release) {
+        NpmResolver.ResolveResult resolved = NodeRuntimeResolver.resolveNodeRuntime(fetch,
+          new ResolveDependencies.WantedDependency("node", "runtime:" + version, false, false), current, null, null,
+          "linux", release(release));
+        assertThat(resolved).isNotNull();
+        return resolved.id;
+    }
+
+    /**
+     * config/package-is-installable src/index.ts (11.28.12, pnpm/pnpm#17776): the name of an optional package that
+     * declares no platform gives it one only with a cpu or a libc beside the operating system; before, an operating
+     * system is enough.
+     */
+    @Test
+    void infersAPlatformOnlyFromTheNameOfABinaryFrom112812() {
+        assertThat(optionalIsInstallable("{'name':'get-windows'}", "11.28.12")).isTrue();
+        assertThat(optionalIsInstallable("{'name':'get-windows'}", "11.28.11")).isFalse();
+        assertThat(optionalIsInstallable("{'name':'foo-win32-x64'}", "11.28.12")).isFalse();
+        assertThat(optionalIsInstallable("{'name':'foo-windows-gnu'}", "11.28.12")).isFalse();
+        assertThat(optionalIsInstallable("{'name':'foo-windows','cpu':['x64']}", "11.28.12")).isFalse();
+    }
+
+    private static @Nullable Boolean optionalIsInstallable(String manifest, String release) {
+        Host linux = Host.builder().nodeVersion("v24.21.0").os("linux").cpu("x64").build();
+        return PackageIsInstallable.packageIsInstallable("pkg@1.0.0", obj(manifest), false, null, true, null, linux,
+          release(release));
+    }
+
+    /**
+     * installing/deps-resolver getWantedDependencies.ts (11.28.10, pnpm/pnpm#17488): the invalid dependency name of a
+     * project is reported with the project; before, with "The current package".
+     */
+    @Test
+    void namesTheProjectOfAnInvalidDependencyNameFrom112810() {
+        Map<String, @Nullable Object> project = obj("{'name':'p','dependencies':{'Bad Name':'1.0.0'}}");
+        assertThatThrownBy(() -> ResolveDependencyTree.getWantedDependencies(project, true, "packages/a",
+          release("11.28.10")))
+          .hasMessage("The project at \"packages/a\" contains a dependency with an invalid name: \"Bad Name\"");
+        assertThatThrownBy(() -> ResolveDependencyTree.getWantedDependencies(project, true, "packages/a",
+          release("11.28.9")))
+          .hasMessage("The current package contains a dependency with an invalid name: \"Bad Name\"");
+    }
+
+    /**
+     * lockfile/fs envLockfileNextFormat.ts (11.28.12, pnpm/pnpm#17886): the env document of a lockfile of format 13 is
+     * read, which the port does not follow; before, it is none.
+     */
+    @Test
+    void readsAnEnvDocumentOfTheNextFormatFrom112812() {
+        String lock = "---\n{\n\t\"lockfileVersion\": \"13.0\",\n\t\"projects\": {\n\t\t\".\": {\n" +
+                      "\t\t\t\"configDependencies\": {}\n\t\t}\n\t}\n}\n---\nlockfileVersion: '9.0'\n";
+        assertThatThrownBy(() -> new EnvLockfile.OnDisk(lock, release("11.28.12")).readEnvLockfile())
+          .isInstanceOf(CannotKnow.class)
+          .hasMessageContaining("lockfileVersion 13.0");
+        assertThat(new EnvLockfile.OnDisk(lock, release("11.28.11")).readEnvLockfile()).isNull();
     }
 }

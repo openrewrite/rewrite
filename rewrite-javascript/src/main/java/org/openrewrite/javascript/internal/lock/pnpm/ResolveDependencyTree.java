@@ -137,9 +137,26 @@ final class ResolveDependencyTree {
      */
     static List<WantedDependency> getWantedDependencies(Map<String, @Nullable Object> pkg, boolean autoInstallPeers,
                                                         PnpmRelease release) {
+        return getWantedDependencies(pkg, autoInstallPeers, null, release);
+    }
+
+    /**
+     * {@link #getWantedDependencies(Map, boolean, PnpmRelease)} of the project {@code projectDir}, which from 11.28.10
+     * the error names ({@link PnpmRelease#namesTheProjectOfAnInvalidDependencyName}).
+     */
+    static List<WantedDependency> getWantedDependencies(Map<String, @Nullable Object> pkg, boolean autoInstallPeers,
+                                                        @Nullable String projectDir, PnpmRelease release) {
         for (String field : new String[]{"dependencies", "devDependencies", "optionalDependencies",
                 "peerDependencies"}) {
-            ResolveDependencies.assertValidDependencyAliases(pkg.get(field), "The current package", release);
+            try {
+                ResolveDependencies.assertValidDependencyAliases(pkg.get(field), "The current package", release);
+            } catch (PnpmError e) {
+                if (projectDir != null && release.namesTheProjectOfAnInvalidDependencyName()) {
+                    ResolveDependencies.assertValidDependencyAliases(pkg.get(field), "The project at \"" + projectDir +
+                                                                                     "\"", release);
+                }
+                throw e;
+            }
         }
         Map<String, @Nullable Object> dependencies = ResolveDependencies.asMap(pkg.get("dependencies"));
         Map<String, @Nullable Object> devDependencies = ResolveDependencies.asMap(pkg.get("devDependencies"));
@@ -232,7 +249,7 @@ final class ResolveDependencyTree {
      * port's install never requests an update of it.
      */
     private static @Nullable String resolveRootRuntimeNodeVersion(List<Importer> importers, ResolutionContext ctx) {
-        String[] locked = findLockedRootNodeRuntime(ctx.getWantedLockfile());
+        String[] locked = findLockedNodeRuntime(ctx.getWantedLockfile(), ".");
         Importer rootImporter = null;
         for (Importer importer : importers) {
             if (".".equals(importer.getId())) {
@@ -420,17 +437,20 @@ final class ResolveDependencyTree {
         }
     }
 
-    // findLockedRootNodeRuntime: {specifier, version} of the root importer's node runtime dependency
-    private static String @Nullable [] findLockedRootNodeRuntime(LockfileObject lockfile) {
-        ProjectSnapshot rootImporter = lockfile.getImporters().get(".");
-        if (rootImporter == null) {
+    /**
+     * findLockedRootNodeRuntime.ts {@code findLockedNodeRuntime}: {specifier, version} of an importer's node runtime
+     * dependency.
+     */
+    static String @Nullable [] findLockedNodeRuntime(LockfileObject lockfile, String projectId) {
+        ProjectSnapshot importer = lockfile.getImporters().get(projectId);
+        if (importer == null) {
             return null;
         }
         for (String depType : ProjectSnapshot.DEPENDENCIES_FIELDS) {
-            Map<String, @Nullable String> deps = rootImporter.field(depType);
+            Map<String, @Nullable String> deps = importer.field(depType);
             String ref = deps == null ? null : deps.get("node");
             if (ref != null && ref.startsWith("runtime:")) {
-                return new String[]{rootImporter.getSpecifiers().get("node"), ref.substring("runtime:".length())};
+                return new String[]{importer.getSpecifiers().get("node"), ref.substring("runtime:".length())};
             }
         }
         return null;

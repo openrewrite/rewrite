@@ -802,7 +802,7 @@ final class Install {
         for (Verification.Project project : projects) {
             List<ResolveDependencies.WantedDependency> wantedDependencies =
                     ResolveDependencyTree.getWantedDependencies(project.getManifest(), autoInstallPeers,
-                            options.getRelease());
+                            project.getId(), options.getRelease());
             for (ResolveDependencies.WantedDependency dep : wantedDependencies) {
                 dep.setUpdateSpec(true);
             }
