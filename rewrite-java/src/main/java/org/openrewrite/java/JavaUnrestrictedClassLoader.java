@@ -25,7 +25,6 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -37,7 +36,6 @@ import java.util.*;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.synchronizedSet;
-import static java.util.stream.Collectors.toList;
 
 /**
  * Rewrite's JavaParser is reliant on java's compiler internal classes that are now encapsulated within Java's
@@ -58,21 +56,7 @@ public class JavaUnrestrictedClassLoader extends URLClassLoader {
     private final Set<String> exportedPackages = synchronizedSet(new HashSet<>());
 
     public JavaUnrestrictedClassLoader(ClassLoader parentClassloader) {
-        this(parentClassloader, getLombok());
-    }
-
-    private static List<URL> getLombok() {
-        try {
-            return JavaParser.dependenciesFromClasspath("lombok").stream().map(it -> {
-                try {
-                    return it.toUri().toURL();
-                } catch (MalformedURLException e) {
-                    throw new RuntimeException(e);
-                }
-            }).collect(toList());
-        } catch (Exception e) {
-            return emptyList();
-        }
+        this(parentClassloader, emptyList());
     }
 
     public JavaUnrestrictedClassLoader(ClassLoader parentClassloader, List<URL> jars) {
@@ -88,10 +72,9 @@ public class JavaUnrestrictedClassLoader extends URLClassLoader {
     }
 
     /**
-     * A class loader that delegates to this one, such as Lombok's {@code ShadowClassLoader}, calls this rather than
-     * {@link #loadClass(String)}. Were it to load the JDK's own copy of a compiler class this loader defines, a class
-     * of that loader implementing an interface of this one's, such as Lombok's {@code Tokens.Comment}, fails with a
-     * loader constraint violation once this loader has defined a type its methods use.
+     * A class loader that delegates to this one calls this rather than {@link #loadClass(String)}. Were it to load the
+     * JDK's own copy of a compiler class this loader defines, a class of that loader implementing an interface of this
+     * one's fails with a loader constraint violation once this loader has defined a type its methods use.
      */
     @Override
     protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
@@ -150,57 +133,7 @@ public class JavaUnrestrictedClassLoader extends URLClassLoader {
                     throw new RuntimeException(e);
                 }
             }
-            if (name.startsWith("lombok")) {
-                return findClass(name);
-            }
             return super.loadClass(name, false);
-        }
-    }
-
-    @Override
-    public Enumeration<URL> getResources(String name) throws IOException {
-        // Give precedence to our own Lombok handlers
-        if (name.startsWith("META-INF/services/lombok.")) {
-            Objects.requireNonNull(name);
-            @SuppressWarnings("unchecked")
-            Enumeration<URL>[] tmp = (Enumeration<URL>[]) new Enumeration<?>[2];
-            tmp[0] = findResources(name);
-            tmp[1] = getParent().getResources(name);
-
-            return new CompoundEnumeration<>(tmp);
-        }
-        return super.getResources(name);
-    }
-
-    private static final class CompoundEnumeration<E> implements Enumeration<E> {
-        private final Enumeration<E>[] enums;
-        private int index;
-
-        public CompoundEnumeration(Enumeration<E>[] enums) {
-            this.enums = enums;
-        }
-
-        private boolean next() {
-            while (index < enums.length) {
-                if (enums[index].hasMoreElements()) {
-                    return true;
-                }
-                index++;
-            }
-            return false;
-        }
-
-        @Override
-        public boolean hasMoreElements() {
-            return next();
-        }
-
-        @Override
-        public E nextElement() {
-            if (!next()) {
-                throw new NoSuchElementException();
-            }
-            return enums[index].nextElement();
         }
     }
 

@@ -19,7 +19,6 @@ import com.sun.tools.javac.comp.Check;
 import com.sun.tools.javac.comp.Enter;
 import com.sun.tools.javac.file.JavacFileManager;
 import com.sun.tools.javac.main.JavaCompiler;
-import com.sun.tools.javac.main.Option;
 import com.sun.tools.javac.tree.JCTree;
 import com.sun.tools.javac.util.Context;
 import com.sun.tools.javac.util.JCDiagnostic;
@@ -37,7 +36,7 @@ import org.openrewrite.internal.StringUtils;
 import org.openrewrite.java.internal.DefaultJavaTypeFactory;
 import org.openrewrite.java.internal.JavaTypeCache;
 import org.openrewrite.java.internal.JavaTypeFactory;
-import org.openrewrite.java.lombok.LombokSupport;
+import org.openrewrite.java.isolated.lombok.LombokEmulation;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.Space;
 import org.openrewrite.style.NamedStyles;
@@ -46,7 +45,6 @@ import org.openrewrite.tree.ParsingEventListener;
 import org.openrewrite.tree.ParsingExecutionContextView;
 import org.slf4j.LoggerFactory;
 
-import javax.annotation.processing.Processor;
 import javax.tools.*;
 import java.io.*;
 import java.net.URI;
@@ -57,7 +55,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
-import static com.sun.tools.javac.util.List.nil;
 import static java.util.stream.Collectors.toList;
 
 class ReloadableJava8Parser implements JavaParser {
@@ -76,7 +73,6 @@ class ReloadableJava8Parser implements JavaParser {
     private final JavaCompiler compiler;
     private final ResettableLog compilerLog;
     private final Collection<NamedStyles> styles;
-    private final List<Processor> annotationProcessors;
     private final boolean typeAttribution;
 
     ReloadableJava8Parser(@Nullable Collection<Path> classpath,
@@ -124,18 +120,9 @@ class ReloadableJava8Parser implements JavaParser {
         // for all other source files and unaffected nodes within the same file.
         Options.instance(context).put("should-stop.ifError", "GENERATE");
 
-        annotationProcessors = new ArrayList<>(1);
-        if (System.getenv().getOrDefault("REWRITE_LOMBOK", System.getProperty("rewrite.lombok")) != null &&
-            classpath != null && classpath.stream().anyMatch(it -> it.toString().contains("lombok"))) {
-            try {
-                Processor lombokProcessor = LombokSupport.createLombokProcessor(getClass().getClassLoader());
-                if (lombokProcessor != null) {
-                    Options.instance(context).put(Option.PROCESSOR, "lombok.launch.AnnotationProcessorHider$AnnotationProcessor");
-                    annotationProcessors.add(lombokProcessor);
-                }
-            } catch (ReflectiveOperationException ignore) {
-                // Lombok was not found or could not be initialized
-            }
+        if (classpath != null && classpath.stream().anyMatch(it -> it.toString().contains("lombok"))) {
+            // generates what Lombok's handlers would, as javac parses each compilation unit
+            LombokEmulation.register(context);
         }
 
         // MUST be created (registered with the context) after pfm and compilerLog
@@ -195,6 +182,8 @@ class ReloadableJava8Parser implements JavaParser {
                         typeFactory,
                         ctx,
                         context);
+                // the trees the Lombok emulation changed for javac, as Lombok changes them, back as the source has them
+                LombokEmulation.restoreSourceTrees(context, cuByPath.getValue());
                 J.CompilationUnit cu = (J.CompilationUnit) parser.scan(cuByPath.getValue(), Space.EMPTY);
                 //noinspection DataFlowIssue
                 cuByPath.setValue(null); // allow memory used by this JCCompilationUnit to be released
@@ -209,8 +198,7 @@ class ReloadableJava8Parser implements JavaParser {
 
     LinkedHashMap<Input, JCTree.JCCompilationUnit> parseInputsToCompilerAst(Iterable<Input> sourceFiles, ExecutionContext ctx) {
         if (classpath != null) { // override classpath
-            // Lombok is expected to replace the file manager with its own, so we need to check for that
-            if (context.get(JavaFileManager.class) != pfm && (annotationProcessors.isEmpty() || !(context.get(JavaFileManager.class) instanceof ForwardingJavaFileManager))) {
+            if (context.get(JavaFileManager.class) != pfm) {
                 throw new IllegalStateException("JavaFileManager has been forked unexpectedly");
             }
 
@@ -225,9 +213,6 @@ class ReloadableJava8Parser implements JavaParser {
         List<Java8ParserInputFileObject> inputFileObjects = acceptedInputs(sourceFiles)
                 .map(input -> new Java8ParserInputFileObject(input, ctx))
                 .collect(toList());
-        if (!annotationProcessors.isEmpty()) {
-            compiler.initProcessAnnotations(annotationProcessors);
-        }
         try {
             //noinspection unchecked
             com.sun.tools.javac.util.List<JCTree.JCCompilationUnit> jcCompilationUnits = com.sun.tools.javac.util.List.from(
@@ -239,17 +224,16 @@ class ReloadableJava8Parser implements JavaParser {
             }
             try {
                 enterAll(cus.values());
-                JavaCompiler delegate = annotationProcessors.isEmpty() ? compiler : compiler.processAnnotations(jcCompilationUnits, nil());
                 if (!typeAttribution) {
-                    delegate.todo.clear();
+                    compiler.todo.clear();
                 }
-                while (!delegate.todo.isEmpty()) {
+                while (!compiler.todo.isEmpty()) {
                     try {
                         if (compilerLog.compilationErrors == null) {
-                            delegate.attribute(delegate.todo);
+                            compiler.attribute(compiler.todo);
                         } else {
                             // javac reports some errors, such as an unreported exception, as it analyzes the flow
-                            delegate.flow(delegate.attribute(delegate.todo));
+                            compiler.flow(compiler.attribute(compiler.todo));
                         }
                     } catch (Throwable t) {
                         handleParsingException(ctx, t);

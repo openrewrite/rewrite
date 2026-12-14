@@ -42,7 +42,7 @@ import org.openrewrite.java.internal.DefaultJavaTypeFactory;
 import org.openrewrite.java.internal.JavaTypeCache;
 import org.openrewrite.java.internal.parser.ClasspathJarIndex;
 import org.openrewrite.java.internal.JavaTypeFactory;
-import org.openrewrite.java.lombok.LombokSupport;
+import org.openrewrite.java.isolated.lombok.LombokEmulation;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.Space;
 import org.openrewrite.style.NamedStyles;
@@ -51,7 +51,6 @@ import org.openrewrite.tree.ParsingEventListener;
 import org.openrewrite.tree.ParsingExecutionContextView;
 import org.slf4j.LoggerFactory;
 
-import javax.annotation.processing.Processor;
 import javax.tools.*;
 import java.io.*;
 import java.net.URI;
@@ -89,7 +88,6 @@ public class ReloadableJava25Parser implements JavaParser {
     private final JavaCompiler compiler;
     private final ResettableLog compilerLog;
     private final Collection<NamedStyles> styles;
-    private final List<Processor> annotationProcessors;
     private final boolean typeAttribution;
 
     private ReloadableJava25Parser(
@@ -156,17 +154,9 @@ public class ReloadableJava25Parser implements JavaParser {
         // for all other source files and unaffected nodes within the same file.
         Options.instance(context).put("should-stop.ifError", "GENERATE");
 
-        annotationProcessors = new ArrayList<>(1);
         if (classpath != null && classpath.stream().anyMatch(it -> it.toString().contains("lombok"))) {
-            try {
-                Processor lombokProcessor = LombokSupport.createLombokProcessor(getClass().getClassLoader());
-                if (lombokProcessor != null) {
-                    Options.instance(context).put(Option.PROCESSOR, "lombok.launch.AnnotationProcessorHider$AnnotationProcessor");
-                    annotationProcessors.add(lombokProcessor);
-                }
-            } catch (ReflectiveOperationException ignore) {
-                // Lombok was not found or could not be initialized
-            }
+            // generates what Lombok's handlers would, as javac parses each compilation unit
+            LombokEmulation.register(context);
         }
 
         // MUST be created (registered with the context) after pfm and compilerLog
@@ -284,6 +274,8 @@ public class ReloadableJava25Parser implements JavaParser {
                         context
                 );
 
+                // the trees the Lombok emulation changed for javac, as Lombok changes them, back as the source has them
+                LombokEmulation.restoreSourceTrees(context, cuByPath.getValue());
                 J.CompilationUnit cu = (J.CompilationUnit) parser.scan(cuByPath.getValue(), Space.EMPTY);
                 //noinspection DataFlowIssue
                 cuByPath.setValue(null); // allow memory used by this JCCompilationUnit to be released
@@ -298,8 +290,7 @@ public class ReloadableJava25Parser implements JavaParser {
 
     LinkedHashMap<Input, JCTree.JCCompilationUnit> parseInputsToCompilerAst(Iterable<Input> sourceFiles, ExecutionContext ctx) {
         if (classpath != null) { // override classpath
-            // Lombok is expected to replace the file manager with its own, so we need to check for that
-            if (context.get(JavaFileManager.class) != pfm && (annotationProcessors.isEmpty() || !(context.get(JavaFileManager.class) instanceof ForwardingJavaFileManager))) {
+            if (context.get(JavaFileManager.class) != pfm) {
                 throw new IllegalStateException("JavaFileManager has been forked unexpectedly");
             }
 
@@ -315,9 +306,6 @@ public class ReloadableJava25Parser implements JavaParser {
         List<ReloadableJava25ParserInputFileObject> inputFileObjects = acceptedInputs(sourceFiles)
                 .map(input -> new ReloadableJava25ParserInputFileObject(input, ctx))
                 .toList();
-        if (!annotationProcessors.isEmpty()) {
-            compiler.initProcessAnnotations(annotationProcessors, inputFileObjects, emptyList());
-        }
         try {
             //noinspection unchecked
             com.sun.tools.javac.util.List<JCTree.JCCompilationUnit> jcCompilationUnits = compiler.parseFiles((List<JavaFileObject>) (List<?>) inputFileObjects, true);
@@ -333,9 +321,6 @@ public class ReloadableJava25Parser implements JavaParser {
                 Annotate annotate = Annotate.instance(context);
                 while (annotate.annotationsBlocked()) {
                     annotate.unblockAnnotations(); // also flushes once unblocked
-                }
-                if (!annotationProcessors.isEmpty()) {
-                    compiler.processAnnotations(jcCompilationUnits, emptyList());
                 }
             } catch (Throwable t) {
                 handleParsingException(ctx, t);

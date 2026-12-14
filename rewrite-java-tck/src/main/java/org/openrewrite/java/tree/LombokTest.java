@@ -15,44 +15,61 @@
  */
 package org.openrewrite.java.tree;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.Issue;
+import org.openrewrite.SourceFile;
+import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaParser;
 import org.openrewrite.java.MinimumJava11;
-import org.openrewrite.java.MinimumJava17;
-import org.openrewrite.java.search.FindMissingTypes;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
+import static java.util.stream.Collectors.toList;
 import static java.util.Objects.requireNonNull;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.CollectionAssert.assertThatCollection;
 import static org.openrewrite.java.Assertions.java;
 
 @SuppressWarnings({"CaughtExceptionImmediatelyRethrown", "LombokGetterMayBeUsed", "LombokSetterMayBeUsed", "DefaultAnnotationParam", "NotNullFieldNotInitialized", "ProtectedMemberInFinalClass", "WriteOnlyObject", "ConcatenationWithEmptyString"})
 class LombokTest implements RewriteTest {
 
-    @BeforeAll
-    static void setUp() {
-        // Only needed for Java 8, until enabled by default there
-        System.setProperty("rewrite.lombok", "true");
-    }
-
-    @AfterAll
-    static void tearDown() {
-        System.clearProperty("rewrite.lombok");
-    }
-
     @Override
     public void defaults(RecipeSpec spec) {
         spec.parser(JavaParser.fromJavaVersion().classpath("lombok"));
+    }
+
+    @Test
+    void lombokRunsOnEveryParseOfAParserThatIsReset() {
+        JavaParser parser = JavaParser.fromJavaVersion().classpath("lombok").build();
+        for (String name : Arrays.asList("First", "Second")) {
+            parser.reset();
+            List<SourceFile> parsed = parser.parse(new InMemoryExecutionContext(t -> {
+                  throw new AssertionError(t);
+              }), String.format("""
+                import lombok.Getter;
+                class %s {
+                    @Getter String name;
+                    String nameOf() {
+                        return getName();
+                    }
+                }
+                """, name))
+              .collect(toList());
+            J.CompilationUnit cu = (J.CompilationUnit) parsed.get(0);
+            assertThat(cu.getTypesInUse().getUsedMethods())
+              .as("the call to the getter Lombok generates in %s", name)
+              .anyMatch(m -> "getName".equals(m.getName()));
+        }
     }
 
     @Test
@@ -339,6 +356,108 @@ class LombokTest implements RewriteTest {
             );
         }
 
+        /**
+         * The emulation moves a {@code @Builder.Default} initializer into {@code $default$x()} for javac, as Lombok
+         * does, and back onto the field for the LST, with the types javac attributed it with there.
+         */
+        @Test
+        void defaultInitializerKeepsItsTypes() {
+            rewriteRun(
+              java(
+                """
+                  import lombok.Builder;
+                  import lombok.Value;
+                  import lombok.experimental.SuperBuilder;
+
+                  import java.util.UUID;
+
+                  @Value
+                  @SuperBuilder
+                  class Text {
+                      @Builder.Default
+                      UUID id = UUID.randomUUID();
+                      @Builder.Default
+                      int[] sizes = {1, 2};
+                      String text;
+
+                      Text(UUID id, int[] sizes, String text) {
+                          this.id = id;
+                          this.sizes = sizes;
+                          this.text = text;
+                      }
+                  }
+                  """,
+                spec -> spec.afterRecipe(cu -> {
+                    List<Statement> statements = cu.getClasses().get(0).getBody().getStatements();
+                    Expression id = ((J.VariableDeclarations) statements.get(0)).getVariables().get(0).getInitializer();
+                    assertThat(id).isInstanceOf(J.MethodInvocation.class);
+                    assertThat(((J.MethodInvocation) id).getMethodType()).isNotNull();
+                    assertThat(TypeUtils.isOfClassType(id.getType(), "java.util.UUID")).isTrue();
+                    Expression sizes = ((J.VariableDeclarations) statements.get(1)).getVariables().get(0).getInitializer();
+                    assertThat(sizes).isInstanceOf(J.NewArray.class);
+                    assertThat(sizes.getType()).isInstanceOf(JavaType.Array.class);
+                    assertThat(((J.NewArray) sizes).getTypeExpression()).isNull();
+                })
+              )
+            );
+        }
+    }
+
+    @MinimumJava11
+    @Test
+    void valAndVarTakeTheTypeOfTheirInitializer() {
+        rewriteRun(
+          java(
+            """
+              import lombok.val;
+
+              import java.util.ArrayList;
+              import java.util.HashMap;
+              import java.util.List;
+
+              class Locals {
+                  int count(List<String> names) {
+                      val copy = new ArrayList<>(names);
+                      val lengths = new HashMap<String, Integer>();
+                      for (val name : copy) {
+                          lengths.put(name, name.length());
+                      }
+                      lombok.val size = copy.size();
+                      var total = 0;
+                      total += size;
+                      Runnable r = () -> {
+                          val first = lengths.get(copy.get(0));
+                          first.intValue();
+                      };
+                      return total;
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                Map<String, String> types = new HashMap<>();
+                Map<String, Boolean> finals = new HashMap<>();
+                new JavaIsoVisitor<Integer>() {
+                    @Override
+                    public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, Integer p) {
+                        JavaType.Variable v = variable.getVariableType();
+                        if (v != null) {
+                            types.put(variable.getSimpleName(), String.valueOf(v.getType()));
+                            finals.put(variable.getSimpleName(), v.hasFlags(Flag.Final));
+                        }
+                        return super.visitVariable(variable, p);
+                    }
+                }.visit(cu, 0);
+                assertThat(types)
+                  .containsEntry("copy", "java.util.ArrayList<java.lang.String>")
+                  .containsEntry("lengths", "java.util.HashMap<java.lang.String, java.lang.Integer>")
+                  .containsEntry("name", "java.lang.String")
+                  .containsEntry("size", "int")
+                  .containsEntry("total", "int")
+                  .containsEntry("first", "java.lang.Integer");
+                assertThat(finals).containsEntry("copy", true).containsEntry("size", true).containsEntry("total", false);
+            })
+          )
+        );
     }
 
     @Test
@@ -435,7 +554,6 @@ class LombokTest implements RewriteTest {
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/5490")
-    @MinimumJava11
     @Test
     void generatedAnnotationOnMethodWithDollarBraceInJavadoc() {
         rewriteRun(
@@ -595,8 +713,6 @@ class LombokTest implements RewriteTest {
         );
     }
 
-    //TODO fix for Java 8 and 11
-    @MinimumJava17
     @Test
     void with() {
         rewriteRun(
@@ -612,7 +728,7 @@ class LombokTest implements RewriteTest {
                 }
 
                 void test() {
-                    WithExample x = withAge("name", 23);
+                    WithExample x = withAge(23);
                 }
               }
               """
@@ -620,8 +736,6 @@ class LombokTest implements RewriteTest {
         );
     }
 
-    //TODO fix for Java 8 and 11
-    @MinimumJava17
     @Test
     void withWithParams() {
         rewriteRun(
@@ -642,7 +756,7 @@ class LombokTest implements RewriteTest {
 
                 static void test() {
                     WithExample x = new WithExample("old name", 22);
-                    x.withName("name", 23);
+                    x.withName("name").withAge(23);
                 }
               }
               """
@@ -650,8 +764,6 @@ class LombokTest implements RewriteTest {
         );
     }
 
-    //TODO fix for Java 8 and 11
-    @MinimumJava17
     @Test
     void withOnClass() {
         rewriteRun(
@@ -673,7 +785,7 @@ class LombokTest implements RewriteTest {
 
                 void test() {
                     WithExample x = new WithExample("old name", 22);
-                    x.withName("name", 23);
+                    x.withName("name").withAge(23);
                 }
               }
               """
@@ -700,6 +812,83 @@ class LombokTest implements RewriteTest {
                 }
               }
               """
+          )
+        );
+    }
+
+    /**
+     * The field of a lazy getter is an {@code AtomicReference<Object>}, as Lombok makes it, and keeps its own type
+     * and initializer in the LST, with the types javac attributed them with in the getter.
+     */
+    @Test
+    void lazyGetterFieldTypes() {
+        rewriteRun(
+          java(
+            """
+              import lombok.Getter;
+
+              class Lazy {
+                  @Getter(lazy = true) private final String value = compute();
+                  @Getter(lazy = true) private final int number = 4;
+
+                  private String compute() {
+                      return "v";
+                  }
+
+                  int use() {
+                      return value.get() == null ? getValue().length() : getNumber();
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                List<Statement> statements = cu.getClasses().get(0).getBody().getStatements();
+                J.VariableDeclarations value = (J.VariableDeclarations) statements.get(0);
+                assertThat(TypeUtils.isOfClassType(value.getTypeExpression().getType(), "java.lang.String")).isTrue();
+                JavaType.Variable valueType = value.getVariables().get(0).getVariableType();
+                assertThat(valueType).isNotNull();
+                assertThat(TypeUtils.isOfClassType(valueType.getType(), "java.util.concurrent.atomic.AtomicReference")).isTrue();
+                Expression init = value.getVariables().get(0).getInitializer();
+                assertThat(init).isInstanceOf(J.MethodInvocation.class);
+                assertThat(((J.MethodInvocation) init).getMethodType()).isNotNull();
+                assertThat(TypeUtils.isOfClassType(init.getType(), "java.lang.String")).isTrue();
+                J.VariableDeclarations number = (J.VariableDeclarations) statements.get(1);
+                assertThat(number.getTypeExpression().getType()).isEqualTo(JavaType.Primitive.Int);
+                assertThat(number.getVariables().get(0).getInitializer().getType()).isEqualTo(JavaType.Primitive.Int);
+            })
+          )
+        );
+    }
+
+    /**
+     * {@code @Getter} moves the field's {@code @Delegate} to the getter, as Lombok does, and the field keeps it in
+     * the LST.
+     */
+    @Test
+    void getterAndDelegateOnOneField() {
+        rewriteRun(
+          java(
+            """
+              import lombok.Getter;
+              import lombok.experimental.Delegate;
+
+              class Holder {
+                  @Getter
+                  @Delegate
+                  private Runnable runnable;
+
+                  void use() {
+                      run();
+                      getRunnable().run();
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.VariableDeclarations field = (J.VariableDeclarations) cu.getClasses().get(0).getBody().getStatements().get(0);
+                assertThat(field.getLeadingAnnotations()).hasSize(2);
+                assertThat(field.getLeadingAnnotations().get(1).getType()).isNotNull();
+                assertThat(TypeUtils.isOfClassType(field.getLeadingAnnotations().get(1).getType(),
+                  "lombok.experimental.Delegate")).isTrue();
+            })
           )
         );
     }
@@ -933,6 +1122,40 @@ class LombokTest implements RewriteTest {
     }
 
     @Test
+    void delegateByItsOldName() {
+        rewriteRun(
+          // Lombok 1.18 has no lombok.Delegate any more, but still delegates for it
+          spec -> spec.typeValidationOptions(TypeValidation.none()),
+          java(
+            """
+              import java.io.DataOutputStream;
+              import java.io.OutputStream;
+
+              public class Writer extends OutputStream {
+                  @lombok.Delegate
+                  private DataOutputStream out;
+
+                  void test() throws Exception {
+                      writeInt(1);
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                List<String> calls = new java.util.ArrayList<>();
+                new JavaIsoVisitor<Integer>() {
+                    @Override
+                    public J.MethodInvocation visitMethodInvocation(J.MethodInvocation method, Integer p) {
+                        calls.add(String.valueOf(method.getMethodType()));
+                        return super.visitMethodInvocation(method, p);
+                    }
+                }.visit(cu, 0);
+                assertThat(calls).containsExactly("Writer{name=writeInt,return=void,parameters=[int]}");
+            })
+          )
+        );
+    }
+
+    @Test
     void utilityClass() {
         rewriteRun(
           java(
@@ -1002,16 +1225,17 @@ class LombokTest implements RewriteTest {
         );
     }
 
-    @MinimumJava11
     @Test
     void jacksonized() {
         rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("jackson-annotations", "lombok")),
+          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("jackson-annotations", "jackson-databind", "lombok")),
           java(
             """
               import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
               import lombok.Builder;
               import lombok.extern.jackson.Jacksonized;
+
+              import java.util.List;
 
               @Jacksonized
               @Builder
@@ -1019,7 +1243,51 @@ class LombokTest implements RewriteTest {
               public class JacksonExample {
                   private List<String> strings;
               }
-              """
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.ClassDeclaration example = cu.getClasses().get(0);
+                assertThat(example.getLeadingAnnotations()).hasSize(3);
+                JavaType.FullyQualified type = requireNonNull(example.getType());
+                assertThat(type.getAnnotations()).anyMatch(a ->
+                  a.getFullyQualifiedName().equals("com.fasterxml.jackson.databind.annotation.JsonDeserialize"));
+            })
+          )
+        );
+    }
+
+    /**
+     * {@code @Jacksonized} annotates a builder class of the user's own for javac, as Lombok does, and the LST keeps
+     * the class as written.
+     */
+    @Test
+    void jacksonizedOwnBuilderClass() {
+        rewriteRun(
+          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("jackson-annotations", "jackson-databind", "lombok")),
+          java(
+            """
+              import lombok.Builder;
+              import lombok.extern.jackson.Jacksonized;
+
+              @Jacksonized
+              @Builder
+              public class Dto {
+                  private final String name;
+
+                  public static class DtoBuilder {
+                      private String name = "default";
+                  }
+
+                  static Dto make() {
+                      return builder().name("n").build();
+                  }
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                J.ClassDeclaration builder = (J.ClassDeclaration) cu.getClasses().get(0).getBody().getStatements().get(1);
+                assertThat(builder.getLeadingAnnotations()).isEmpty();
+                assertThat(requireNonNull(builder.getType()).getAnnotations()).anyMatch(a ->
+                  a.getFullyQualifiedName().equals("com.fasterxml.jackson.databind.annotation.JsonPOJOBuilder"));
+            })
           )
         );
     }
@@ -1044,7 +1312,6 @@ class LombokTest implements RewriteTest {
         );
     }
 
-    @MinimumJava11
     @Test
     void onConstructor() {
         rewriteRun(
@@ -1079,7 +1346,6 @@ class LombokTest implements RewriteTest {
         );
     }
 
-    @MinimumJava11
     @Test
     void onConstructorNoArgs() {
         rewriteRun(
@@ -1111,7 +1377,6 @@ class LombokTest implements RewriteTest {
         );
     }
 
-    @MinimumJava11
     @ParameterizedTest
     @ValueSource(strings = {
       "AllArgsConstructor",
@@ -1150,127 +1415,6 @@ class LombokTest implements RewriteTest {
     @Nested
     @SuppressWarnings("MismatchedReadAndWriteOfArray")
     class LessSupported {
-        /*
-         java 8 cannot figure out all type checking:
-         - When the @AllArgsConstructorHandler, @NoArgsConstructorHandler and @NoArgsConstructorHandler annotations are
-           used with the `onConstructor_` param, Lombok does not call the JavacAnnotationHandlers.
-         - The @Jacksonized annotation does somehow turns into `ClassDeclaration->CompilationUni` error
-         */
-
-        @Test
-            // TODO: Find solution and remove this test
-        void jacksonizedForJava8() {
-            rewriteRun(
-              spec -> spec
-                .parser(JavaParser.fromJavaVersion().classpath("jackson-annotations", "lombok"))
-                .typeValidationOptions(TypeValidation.builder().allowMissingType(o -> {
-                    assert o instanceof FindMissingTypes.MissingTypeResult;
-                    var result = (FindMissingTypes.MissingTypeResult) o;
-                    // Using the @Jacksonized annotation in java 8 just breaks it all
-                    return result.getPath().startsWith("ClassDeclaration->CompilationUnit") ||
-                      result.getPath().startsWith("Identifier->Annotation") ||
-                      result.getPath().startsWith("Identifier->ParameterizedType");
-                }).build()),
-              java(
-                """
-                  import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-                  import lombok.Builder;
-                  import lombok.extern.jackson.Jacksonized;
-
-                  @Jacksonized
-                  @Builder
-                  @JsonIgnoreProperties(ignoreUnknown = true)
-                  public class JacksonExample {
-                      private List<String> strings;
-                  }
-                  """
-              )
-            );
-        }
-
-        @Test
-            // TODO: Find solution and remove this test
-        void onConstructorForJava8() {
-            rewriteRun(
-              spec -> spec.typeValidationOptions(TypeValidation.builder().allowMissingType(o -> {
-                  assert o instanceof FindMissingTypes.MissingTypeResult;
-                  var result = (FindMissingTypes.MissingTypeResult) o;
-                  // The AllArgsConstructorHandler, GetterHandler and SetterHandler do not run at all for java 8,
-                  // so no generated constructors and methods, thus no types.
-                  return result.getPath().startsWith("NewClass->") || result.getPath().startsWith("MethodInvocation->");
-              }).build()),
-              java(
-                """
-                  public @interface Inject {}
-                  public @interface Id {}
-                  public @interface Column { String name(); }
-                  public @interface Max { long value(); }
-                  """
-              ),
-              java(
-                """
-                  import lombok.AllArgsConstructor;
-                  import lombok.Getter;
-                  import lombok.Setter;
-
-                  @AllArgsConstructor(onConstructor_=@Inject)
-                  public class OnXExample {
-                      @Getter(onMethod_={@Id, @Column(name="unique-id")})
-                      @Setter(onParam_=@Max(10000))
-                      private long unid;
-
-                      public void test() {
-                          OnXExample x = new OnXExample(1L);
-                          x.setUnid(2L);
-                          System.out.println(x.getUnid());
-                      }
-                  }
-                  """
-              )
-            );
-        }
-
-        @Test
-            // TODO: Find solution and remove this test
-        void onConstructorNoArgsForJava8() {
-            rewriteRun(
-              spec -> spec.typeValidationOptions(TypeValidation.builder().allowMissingType(o -> {
-                  assert o instanceof FindMissingTypes.MissingTypeResult;
-                  var result = (FindMissingTypes.MissingTypeResult) o;
-                  // The NoArgsConstructor and RequiredArgsConstructor do not run at all for java 8,
-                  // so no generated constructors, thus no types.
-                  return result.getPath().startsWith("NewClass->");
-              }).build()),
-              java(
-                """
-                  public @interface Inject {}
-                  public @interface Ignore {} // somehow we need this, to prevent `ClassDeclaration->CompilationUnit` errors
-                  """
-              ),
-              java(
-                """
-                  import lombok.NoArgsConstructor;
-                  import lombok.NonNull;
-                  import lombok.RequiredArgsConstructor;
-
-                  import javax.inject.Inject;
-
-                  @NoArgsConstructor(onConstructor_=@Inject)
-                  @RequiredArgsConstructor(onConstructor_=@Inject)
-                  public class OnXExample {
-                      @NonNull private Long unid;
-
-                      public void test() {
-                          new OnXExample();
-                          new OnXExample(1L);
-                      }
-                  }
-                  """
-              )
-            );
-        }
-
-
         @Test
         void extensionMethod() {
             rewriteRun(

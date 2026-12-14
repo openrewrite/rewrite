@@ -92,6 +92,7 @@ public class Java8Parser implements JavaParser {
                     @Override
                     protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
                         if (!name.contains("ReloadableJava8") &&
+                                !name.startsWith("org.openrewrite.java.isolated") &&
                                 !name.startsWith("com.sun.tools") &&
                                 !name.startsWith("com.sun.source") &&
                                 !name.contains("ReloadableTypeMapping")) {
