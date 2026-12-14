@@ -598,6 +598,38 @@ class TypeUtilsTest implements RewriteTest {
     }
 
     @Test
+    void overrideThroughTypeArgumentsBoundOverSeveralLevels() {
+        rewriteRun(
+          java(
+            """
+              class A<T> { void f(T t) {} }
+              class B<U> extends A<U> {}
+              class B2<V> extends B<V> {}
+              class C extends B<String> { void f(String s) {} }
+              class D extends B2<String> { void f(String s) {} }
+              class E<W> extends B<W> { void f(W w) {} }
+              class F extends B<Integer> { void f(String s) {} }
+              interface I<T> { void g(T t); }
+              interface J<U> extends I<U> {}
+              class G implements J<String> { public void g(String s) {} }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                assertThat(declaringTypes(declaredMethod(cu, "C", "f"))).containsExactly("A");
+                assertThat(declaringTypes(declaredMethod(cu, "D", "f"))).containsExactly("A");
+                assertThat(declaringTypes(declaredMethod(cu, "E", "f"))).containsExactly("A");
+                assertThat(declaringTypes(declaredMethod(cu, "G", "g"))).containsExactly("I");
+                assertThat(TypeUtils.findOverriddenMethod(declaredMethod(cu, "C", "f"))).isPresent();
+                assertThat(TypeUtils.isOverride(declaredMethod(cu, "D", "f"))).isTrue();
+                assertThat(TypeUtils.isOverride(declaredMethod(cu, "G", "g"))).isTrue();
+                // B<Integer> binds T to Integer, so f(String) overloads rather than overrides
+                assertThat(TypeUtils.isOverride(declaredMethod(cu, "F", "f"))).isFalse();
+                assertThat(TypeUtils.findOverriddenMethods(declaredMethod(cu, "F", "f"))).isEmpty();
+            })
+          )
+        );
+    }
+
+    @Test
     void isOfTypeIgnoringGenericsMatchesRawCollectionInvocation() {
         rewriteRun(
           java(
