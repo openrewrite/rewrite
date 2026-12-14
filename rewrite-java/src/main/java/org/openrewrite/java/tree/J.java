@@ -3935,8 +3935,34 @@ public interface J extends Tree {
             return name.getIdentifier();
         }
 
+        /**
+         * Replace the name, keeping the method type in sync with it, as {@link MethodInvocation#withName(Identifier)} does.
+         * A name that carries a method type other than this declaration's makes that the method type. Otherwise the
+         * method type is renamed to the new simple name. The name is given the resulting method type.
+         */
         public MethodDeclaration withName(Identifier name) {
-            return getAnnotations().withName(this.name.withIdentifier(name));
+            if (this.name.getIdentifier() == name) {
+                return this;
+            }
+            JavaType.Method newType = methodTypeForName(this.methodType, name);
+            Identifier newName = name.withType(newType);
+            return new MethodDeclaration(id, prefix, markers, leadingAnnotations, modifiers, typeParameters, returnTypeExpression, this.name.withIdentifier(newName), parameters, dimensionsAfterName, throwz, body, defaultValue, newType);
+        }
+
+        /**
+         * The method type a declaration or invocation has once renamed to {@code name}: the method type the name
+         * carries when it differs from {@code current}, otherwise {@code current} renamed to the name's simple name.
+         */
+        private static JavaType.@Nullable Method methodTypeForName(JavaType.@Nullable Method current, Identifier name) {
+            if (name.getType() instanceof JavaType.Method && name.getType() != current) {
+                return (JavaType.Method) name.getType();
+            }
+            if (current == null) {
+                return null;
+            }
+            // A constructor type is named <constructor> whatever the source spells, like the class name, `super` or `this`
+            return current.isConstructor() || current.getName().equals(name.getSimpleName()) ?
+                    current : current.withName(name.getSimpleName());
         }
 
         JContainer<Statement> parameters;
@@ -4003,11 +4029,17 @@ public interface J extends Tree {
         @Getter
         JavaType.@Nullable Method methodType;
 
+        /**
+         * Replace the method type, and give the name the same type.
+         */
         public MethodDeclaration withMethodType(JavaType.@Nullable Method type) {
             if (type == this.methodType) {
                 return this;
             }
-            return new MethodDeclaration(id, prefix, markers, leadingAnnotations, modifiers, typeParameters, returnTypeExpression, name, parameters, dimensionsAfterName, throwz, body, defaultValue, type);
+            Identifier n = name.getIdentifier();
+            //noinspection ConstantValue
+            IdentifierWithAnnotations newName = n == null ? name : name.withIdentifier(n.withType(type));
+            return new MethodDeclaration(id, prefix, markers, leadingAnnotations, modifiers, typeParameters, returnTypeExpression, newName, parameters, dimensionsAfterName, throwz, body, defaultValue, type);
         }
 
         @Override
@@ -4226,16 +4258,7 @@ public interface J extends Tree {
             if (this.name == name) {
                 return this;
             }
-            JavaType.Method newType = null;
-            if (this.methodType != null) {
-                if (name.getType() instanceof JavaType.Method && name.getType() != this.methodType) {
-                    newType = (JavaType.Method) name.getType();
-                } else {
-                    // A constructor type is named <constructor> whatever the call spells, like `super` or `this`
-                    newType = this.methodType.isConstructor() || this.methodType.getName().equals(name.getSimpleName()) ?
-                            this.methodType : this.methodType.withName(name.getSimpleName());
-                }
-            }
+            JavaType.Method newType = MethodDeclaration.methodTypeForName(this.methodType, name);
             return new MethodInvocation(id, prefix, markers, select, typeParameters, name.withType(newType), arguments, newType);
         }
 
@@ -4255,12 +4278,16 @@ public interface J extends Tree {
         @Getter
         JavaType.@Nullable Method methodType;
 
+        /**
+         * Replace the method type, and give the name the same type.
+         */
         @Override
         public MethodInvocation withMethodType(JavaType.@Nullable Method type) {
             if (type == this.methodType) {
                 return this;
             }
-            return new MethodInvocation(id, prefix, markers, select, typeParameters, name, arguments, type);
+            //noinspection ConstantValue
+            return new MethodInvocation(id, prefix, markers, select, typeParameters, name == null ? name : name.withType(type), arguments, type);
         }
 
         @SuppressWarnings("unchecked")

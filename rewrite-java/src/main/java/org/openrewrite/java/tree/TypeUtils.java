@@ -477,6 +477,55 @@ public class TypeUtils {
     }
 
     /**
+     * Whether a variable is a field (or constant, or enum value) declared by the class {@code fqn}.
+     * Local variables and parameters, whose owner is a method, are never fields of a class.
+     *
+     * @param variable The variable, as {@link J.Identifier#getFieldType()} holds it.
+     * @param fqn      The fully qualified name of the declaring class.
+     */
+    public static boolean isFieldOf(JavaType.@Nullable Variable variable, String fqn) {
+        return variable != null &&
+               variable.getOwner() instanceof JavaType.FullyQualified &&
+               isOfClassType(variable.getOwner(), fqn);
+    }
+
+    /**
+     * Whether a variable is the field (or constant, or enum value) {@code fieldName} declared by the class {@code fqn},
+     * such as {@code isFieldOf(variable, "java.nio.charset.StandardCharsets", "UTF_8")}.
+     */
+    public static boolean isFieldOf(JavaType.@Nullable Variable variable, String fqn, String fieldName) {
+        return variable != null && fieldName.equals(variable.getName()) && isFieldOf(variable, fqn);
+    }
+
+    /**
+     * Whether an expression refers to a field (or constant, or enum value) declared by the class {@code fqn},
+     * whether it is written as a simple name, like {@code GET}, or qualified, like {@code HttpMethod.GET}.
+     *
+     * @param expression A {@link J.Identifier} or {@link J.FieldAccess}. Any other expression is not a field.
+     * @param fqn        The fully qualified name of the declaring class.
+     */
+    public static boolean isFieldOf(@Nullable Expression expression, String fqn) {
+        return isFieldOf(fieldType(expression), fqn);
+    }
+
+    /**
+     * Whether an expression refers to the field (or constant, or enum value) {@code fieldName} declared by the class
+     * {@code fqn}, such as {@code isFieldOf(arg, "java.nio.charset.StandardCharsets", "UTF_8")}.
+     */
+    public static boolean isFieldOf(@Nullable Expression expression, String fqn, String fieldName) {
+        return isFieldOf(fieldType(expression), fqn, fieldName);
+    }
+
+    private static JavaType.@Nullable Variable fieldType(@Nullable Expression expression) {
+        if (expression instanceof J.Identifier) {
+            return ((J.Identifier) expression).getFieldType();
+        } else if (expression instanceof J.FieldAccess) {
+            return ((J.FieldAccess) expression).getName().getFieldType();
+        }
+        return null;
+    }
+
+    /**
      * @param type          The declaring type of the method invocation or constructor.
      * @param matchOverride Whether to match the {@code Object} type.
      * @return True if the declaring type matches the criteria of this matcher.
@@ -1125,15 +1174,67 @@ public class TypeUtils {
             }
         }
 
-        return methodResult
-                .filter(m -> !m.getFlags().contains(Flag.Private))
-                .filter(m -> !m.getFlags().contains(Flag.Static))
-                // If access level is default then check if subclass package is the same from parent class
-                // A protected method is overridable from any package, but only by a class; an interface
-                // does not inherit the protected members of java.lang.Object (JLS 9.2).
-                .filter(m -> m.getFlags().contains(Flag.Public) ||
-                             (m.getFlags().contains(Flag.Protected) && !isInterface(dt)) ||
-                             m.getDeclaringType().getPackageName().equals(dt.getPackageName()));
+        return methodResult.filter(m -> isOverridableFrom(m, dt));
+    }
+
+    /**
+     * Given a method type, finds every method it overrides, in its declaring type's superclasses and interfaces,
+     * however far up. Where {@link #findOverriddenMethod(JavaType.Method)} stops at the first, this answers questions
+     * like "is any method this one overrides annotated with X" without a loop that climbs one override at a time.
+     * <p>
+     * The nearest come first: the walk is breadth-first, the superclass before the interfaces at each level, so the
+     * first element can differ from what {@link #findOverriddenMethod(JavaType.Method)} returns. Each supertype is
+     * visited once, and the same visibility rules apply as in {@link #findOverriddenMethod(JavaType.Method)}.
+     *
+     * @return The overridden methods, nearest first. Empty if there are none, or if the method or its declaring type
+     * is null.
+     */
+    public static List<JavaType.Method> findOverriddenMethods(JavaType.@Nullable Method method) {
+        if (method == null || method.getDeclaringType() == null) {
+            return Collections.emptyList();
+        }
+        JavaType.FullyQualified dt = method.getDeclaringType();
+        List<JavaType> argTypes = method.getParameterTypes();
+        List<JavaType.Method> overridden = new ArrayList<>();
+        Set<JavaType.Method> found = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<JavaType.FullyQualified> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        seen.add(dt);
+        Deque<JavaType.FullyQualified> queue = new ArrayDeque<>();
+        addSupertypes(dt, queue);
+        while (!queue.isEmpty()) {
+            JavaType.FullyQualified clazz = queue.poll();
+            if (!seen.add(clazz)) {
+                continue;
+            }
+            for (JavaType.Method m : clazz.getMethods()) {
+                if (methodHasSignature(clazz, m, method.getName(), argTypes)) {
+                    if (isOverridableFrom(m, dt) && found.add(m)) {
+                        overridden.add(m);
+                    }
+                    break;
+                }
+            }
+            addSupertypes(clazz, queue);
+        }
+        return overridden;
+    }
+
+    private static void addSupertypes(JavaType.FullyQualified type, Deque<JavaType.FullyQualified> queue) {
+        if (type.getSupertype() != null) {
+            queue.add(type.getSupertype());
+        }
+        queue.addAll(type.getInterfaces());
+    }
+
+    private static boolean isOverridableFrom(JavaType.Method m, JavaType.FullyQualified dt) {
+        // If access level is default then check if subclass package is the same from parent class
+        // A protected method is overridable from any package, but only by a class; an interface
+        // does not inherit the protected members of java.lang.Object (JLS 9.2).
+        return !m.getFlags().contains(Flag.Private) &&
+               !m.getFlags().contains(Flag.Static) &&
+               (m.getFlags().contains(Flag.Public) ||
+                (m.getFlags().contains(Flag.Protected) && !isInterface(dt)) ||
+                m.getDeclaringType().getPackageName().equals(dt.getPackageName()));
     }
 
     private static boolean isInterface(JavaType.FullyQualified type) {
