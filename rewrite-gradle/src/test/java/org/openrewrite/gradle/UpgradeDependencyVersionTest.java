@@ -5995,4 +5995,357 @@ class UpgradeDependencyVersionTest implements RewriteTest {
             );
         }
     }
+
+    @Test
+    void upgradesResolutionStrategyForce() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.15.4", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.fasterxml.jackson.core:jackson-databind:2.15.0'
+              }
+              configurations.all {
+                  resolutionStrategy {
+                      force 'com.fasterxml.jackson.core:jackson-databind:2.15.0'
+                  }
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.fasterxml.jackson.core:jackson-databind:2.15.4'
+              }
+              configurations.all {
+                  resolutionStrategy {
+                      force 'com.fasterxml.jackson.core:jackson-databind:2.15.4'
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesResolutionStrategyForceKotlin() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.15.4", null)),
+          buildGradleKts(
+            """
+              plugins { java }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation("com.fasterxml.jackson.core:jackson-databind:2.15.0")
+              }
+              configurations.all {
+                  resolutionStrategy {
+                      force("com.fasterxml.jackson.core:jackson-databind:2.15.0")
+                  }
+              }
+              """,
+            """
+              plugins { java }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation("com.fasterxml.jackson.core:jackson-databind:2.15.4")
+              }
+              configurations.all {
+                  resolutionStrategy {
+                      force("com.fasterxml.jackson.core:jackson-databind:2.15.4")
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesEachDependencyUseVersionRule() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.15.4", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.fasterxml.jackson.core:jackson-databind:2.15.0'
+              }
+              configurations.all {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == 'com.fasterxml.jackson.core' && details.requested.name == 'jackson-databind') {
+                          details.useVersion('2.15.0')
+                      }
+                  }
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.fasterxml.jackson.core:jackson-databind:2.15.4'
+              }
+              configurations.all {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == 'com.fasterxml.jackson.core' && details.requested.name == 'jackson-databind') {
+                          details.useVersion('2.15.4')
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesStrictlyConstraint() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.15.4", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.fasterxml.jackson.core:jackson-databind:2.15.0'
+                  constraints {
+                      implementation('com.fasterxml.jackson.core:jackson-databind') {
+                          version { strictly '2.15.0' }
+                      }
+                  }
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.fasterxml.jackson.core:jackson-databind:2.15.4'
+                  constraints {
+                      implementation('com.fasterxml.jackson.core:jackson-databind') {
+                          version { strictly '2.15.4' }
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesStrictShorthandConstraint() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.15.4", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.fasterxml.jackson.core:jackson-databind:2.15.0'
+                  constraints {
+                      implementation 'com.fasterxml.jackson.core:jackson-databind:2.15.0!!'
+                  }
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.fasterxml.jackson.core:jackson-databind:2.15.4'
+                  constraints {
+                      implementation 'com.fasterxml.jackson.core:jackson-databind:2.15.4!!'
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepsStrictShorthandOnDeclaration() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.15.4", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.fasterxml.jackson.core:jackson-databind:2.15.0!!'
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation 'com.fasterxml.jackson.core:jackson-databind:2.15.4!!'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesStrictlyOnVersionlessDeclaration() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.15.4", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation('com.fasterxml.jackson.core:jackson-databind') {
+                      version { strictly '2.15.0' }
+                  }
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation('com.fasterxml.jackson.core:jackson-databind') {
+                      version { strictly '2.15.4' }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesStrictlyOnVersionlessDeclarationKotlin() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.15.4", null)),
+          buildGradleKts(
+            """
+              plugins { java }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation("com.fasterxml.jackson.core:jackson-databind") {
+                      version { strictly("2.15.0") }
+                  }
+              }
+              """,
+            """
+              plugins { java }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation("com.fasterxml.jackson.core:jackson-databind") {
+                      version { strictly("2.15.4") }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesRequireOnVersionlessDeclaration() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.15.4", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation('com.fasterxml.jackson.core:jackson-databind') {
+                      version { require '2.15.0' }
+                  }
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation('com.fasterxml.jackson.core:jackson-databind') {
+                      version { require '2.15.4' }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesPreferOnVersionlessDeclaration() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.fasterxml.jackson.core", "jackson-databind", "2.15.4", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation('com.fasterxml.jackson.core:jackson-databind') {
+                      version { prefer '2.15.0' }
+                  }
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencies {
+                  implementation('com.fasterxml.jackson.core:jackson-databind') {
+                      version { prefer '2.15.4' }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void updatesDependencyLockfile() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("io.netty", "netty-handler", "4.1.142.Final", null)),
+          buildGradle(
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencyLocking {
+                  lockAllConfigurations()
+              }
+              dependencies {
+                  implementation 'io.netty:netty-handler:4.1.130.Final'
+              }
+              """,
+            """
+              plugins { id 'java' }
+              repositories { mavenCentral() }
+              dependencyLocking {
+                  lockAllConfigurations()
+              }
+              dependencies {
+                  implementation 'io.netty:netty-handler:4.1.142.Final'
+              }
+              """
+          ),
+          lockfile(
+            """
+              # This is a Gradle generated file for dependency locking.
+              # Manual edits can break the build and are not advised.
+              # This file is expected to be part of source control.
+              io.netty:netty-buffer:4.1.130.Final=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+              io.netty:netty-codec:4.1.130.Final=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+              io.netty:netty-common:4.1.130.Final=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+              io.netty:netty-handler:4.1.130.Final=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+              io.netty:netty-resolver:4.1.130.Final=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+              io.netty:netty-transport-native-unix-common:4.1.130.Final=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+              io.netty:netty-transport:4.1.130.Final=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+              empty=annotationProcessor,testAnnotationProcessor
+              """,
+            """
+              # This is a Gradle generated file for dependency locking.
+              # Manual edits can break the build and are not advised.
+              # This file is expected to be part of source control.
+              io.netty:netty-buffer:4.1.142.Final=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+              io.netty:netty-codec:4.1.142.Final=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+              io.netty:netty-common:4.1.142.Final=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+              io.netty:netty-handler:4.1.142.Final=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+              io.netty:netty-resolver:4.1.142.Final=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+              io.netty:netty-transport-native-unix-common:4.1.142.Final=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+              io.netty:netty-transport:4.1.142.Final=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+              empty=annotationProcessor,testAnnotationProcessor
+              """
+          )
+        );
+    }
 }

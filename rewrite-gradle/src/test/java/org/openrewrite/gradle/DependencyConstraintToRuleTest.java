@@ -411,4 +411,65 @@ class DependencyConstraintToRuleTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void newRuleIsNotChainedOntoAnIfInsideALoop() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+
+              def cveFixes = [
+                  [group: 'io.netty', name: 'netty-(?!tcnative).*', versions: ['4.1.132.Final': '4.1.139.Final']],
+              ]
+
+              configurations.configureEach {
+                  resolutionStrategy.eachDependency { details ->
+                      cveFixes.each { fix ->
+                          if (details.requested.group == fix.group && details.requested.name ==~ fix.name) {
+                              def to = fix.versions[details.target.version]
+                              if (to) {
+                                  details.useVersion(to)
+                              }
+                          }
+                      }
+                  }
+              }
+
+              dependencies {
+                  constraints {
+                      implementation('com.fasterxml.jackson.core:jackson-core:2.12.5')
+                  }
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+
+              def cveFixes = [
+                  [group: 'io.netty', name: 'netty-(?!tcnative).*', versions: ['4.1.132.Final': '4.1.139.Final']],
+              ]
+
+              configurations.configureEach {
+                  resolutionStrategy.eachDependency { details ->
+                      cveFixes.each { fix ->
+                          if (details.requested.group == fix.group && details.requested.name ==~ fix.name) {
+                              def to = fix.versions[details.target.version]
+                              if (to) {
+                                  details.useVersion(to)
+                              }
+                          }
+                      }
+                      if (details.requested.group == 'com.fasterxml.jackson.core' && details.requested.name == 'jackson-core') {
+                          details.useVersion('2.12.5')
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
 }

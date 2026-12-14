@@ -2039,4 +2039,140 @@ class UpgradeTransitiveDependencyVersionTest implements RewriteTest {
             );
         }
     }
+
+    @Test
+    void springDependencyManagementLeavesUnrelatedConstraintsAlone() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion(
+            "org.springframework.boot", "spring-boot-autoconfigure", "2.5.8", null, null, null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              dependencies {
+                  constraints {
+                      // spring-kafka (transitive) - CVE-2023-34040
+                      implementation("org.springframework.kafka:spring-kafka:2.9.11")
+                      // json-path (transitive) - CVE-2023-51074
+                      implementation("com.jayway.jsonpath:json-path:2.9.0")
+                  }
+                  implementation 'org.springframework.boot:spring-boot-starter:2.5.6'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  imports {
+                      mavenBom 'org.springframework.boot:spring-boot-dependencies:2.5.7'
+                  }
+              }
+
+              configurations.all {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == 'org.springframework.boot' && details.requested.name == 'spring-boot-autoconfigure') {
+                          details.useVersion('2.5.8')
+                      }
+                  }
+              }
+
+              dependencies {
+                  constraints {
+                      // spring-kafka (transitive) - CVE-2023-34040
+                      implementation("org.springframework.kafka:spring-kafka:2.9.11")
+                      // json-path (transitive) - CVE-2023-51074
+                      implementation("com.jayway.jsonpath:json-path:2.9.0")
+                  }
+                  implementation 'org.springframework.boot:spring-boot-starter:2.5.6'
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void springDependencyManagementKeepsCommentsInItsDependenciesBlock() {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeTransitiveDependencyVersion(
+            "io.netty", "netty-handler", "4.1.118.Final", null, null, null)),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              ext.nettyVersion = '4.1.115.Final'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  dependencies {
+                      // version controlled via nettyVersion
+                      // all modules share the same version
+                      dependency "io.netty:netty-codec-http2:${nettyVersion}"
+                  }
+              }
+
+              dependencies {
+                  implementation 'io.netty:netty-codec-http2'
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+                  id 'io.spring.dependency-management' version '1.1.7'
+              }
+
+              ext.nettyVersion = '4.1.115.Final'
+
+              repositories {
+                  mavenCentral()
+              }
+
+              dependencyManagement {
+                  dependencies {
+                      // version controlled via nettyVersion
+                      // all modules share the same version
+                      dependency "io.netty:netty-codec-http2:${nettyVersion}"
+                  }
+              }
+
+              configurations.all {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == 'io.netty' && details.requested.name == 'netty-handler') {
+                          details.useVersion('4.1.118.Final')
+                      }
+                  }
+              }
+
+              dependencies {
+                  implementation 'io.netty:netty-codec-http2'
+              }
+              """
+          )
+        );
+    }
 }
