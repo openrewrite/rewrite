@@ -901,6 +901,42 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Test
+    void platformWithoutParenthesesAsParenthesizedArgument() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                id 'java-library'
+              }
+
+              repositories {
+                mavenCentral()
+              }
+
+              dependencies {
+                api (platform "com.google.guava:guava:29.0-jre")
+                implementation(platform "com.google.guava:guava:29.0-jre")
+              }
+              """,
+            """
+              plugins {
+                id 'java-library'
+              }
+
+              repositories {
+                mavenCentral()
+              }
+
+              dependencies {
+                api (platform "com.google.guava:guava:30.1.1-jre")
+                implementation(platform "com.google.guava:guava:30.1.1-jre")
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void platformsAreManagedVersionAware() {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("org.springframework.boot", "spring-boot-dependencies", "3.2.4", null)),
