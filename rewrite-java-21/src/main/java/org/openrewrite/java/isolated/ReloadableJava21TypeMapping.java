@@ -714,25 +714,21 @@ class ReloadableJava21TypeMapping implements JavaTypeMapping<Tree> {
             return null;
         }
         String fqn = packge.fullname.toString();
-        return typeFactory.computePackage(signatureBuilder.packageSignature(packge), fqn, pkg -> {
-            List<JavaType.FullyQualified> types = new ArrayList<>(annotations.size());
-            for (Attribute.Compound a : annotations) {
-                JavaType.Annotation annotation = annotationType(a);
-                if (annotation != null) {
-                    types.add(annotation);
-                }
-            }
-            pkg.unsafeSet(fqn, types);
-        });
+        return typeFactory.computePackage(fqn, pkg -> pkg.unsafeSet(fqn, listAnnotations(annotations)));
     }
 
     private @Nullable List<JavaType.FullyQualified> listAnnotations(Symbol sym) {
-        List<JavaType.FullyQualified> annotations = null;
-        if (!sym.getDeclarationAttributes().isEmpty()) {
-            annotations = new ArrayList<>(sym.getDeclarationAttributes().size());
-            for (Attribute.Compound a : sym.getDeclarationAttributes()) {
-                JavaType.Annotation annotation = annotationType(a);
-                if (annotation == null) continue;
+        return listAnnotations(sym.getDeclarationAttributes());
+    }
+
+    private @Nullable List<JavaType.FullyQualified> listAnnotations(List<Attribute.Compound> compounds) {
+        if (compounds.isEmpty()) {
+            return null;
+        }
+        List<JavaType.FullyQualified> annotations = new ArrayList<>(compounds.size());
+        for (Attribute.Compound a : compounds) {
+            JavaType.Annotation annotation = annotationType(a);
+            if (annotation != null) {
                 annotations.add(annotation);
             }
         }

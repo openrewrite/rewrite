@@ -32,7 +32,7 @@ class JavaTypePackageSerializationTest {
         // NullMarked's own package is marked with it, so the graph is cyclic
         JavaType.Package jspecify = new JavaType.Package("org.jspecify.annotations", null);
         JavaType.Class nullMarked = new JavaType.Class(null, 1L, "org.jspecify.annotations.NullMarked",
-          JavaType.FullyQualified.Kind.Annotation, null, null, null, null, null, null, null, jspecify);
+          JavaType.FullyQualified.Kind.Annotation, null, null, null, null, null, null, null).unsafeSetPackage(jspecify);
         jspecify.unsafeSet("org.jspecify.annotations", singletonList(new JavaType.Annotation(nullMarked, emptyList())));
 
         ObjectMapper mapper = ObjectMappers.propertyBasedMapper(null);

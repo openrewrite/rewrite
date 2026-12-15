@@ -117,8 +117,9 @@ public class DefaultJavaTypeFactory implements JavaTypeFactory {
     }
 
     @Override
-    public JavaType.Package computePackage(String signature, String fqn,
-                                           Consumer<JavaType.Package> initializer) {
+    public JavaType.Package computePackage(String fqn, Consumer<JavaType.Package> initializer) {
+        // No class signature contains a space, so this key never collides with one.
+        String signature = "<package> " + fqn;
         JavaType.Package cached = cache.get(signature);
         if (cached != null) {
             return cached;

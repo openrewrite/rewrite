@@ -61,16 +61,9 @@ public class JavaReflectionTypeSignatureBuilder implements JavaTypeSignatureBuil
             return genericSignature(t);
         } else if (t instanceof GenericArrayType) {
             return arraySignature(t);
-        } else if (t instanceof Package) {
-            return packageSignature(t);
         }
 
         throw new UnsupportedOperationException("Unknown type " + t.getClass().getName());
-    }
-
-    @Override
-    public String packageSignature(Object type) {
-        return "<package> " + (type instanceof Package ? ((Package) type).getName() : type);
     }
 
     @Override

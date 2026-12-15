@@ -149,8 +149,8 @@ public class JdkClassSharingTypeFactory extends DefaultJavaTypeFactory {
     }
 
     @Override
-    public JavaType.Package computePackage(String signature, String fqn, Consumer<JavaType.Package> initializer) {
-        return tracked(() -> super.computePackage(signature, fqn, initializer));
+    public JavaType.Package computePackage(String fqn, Consumer<JavaType.Package> initializer) {
+        return tracked(() -> super.computePackage(fqn, initializer));
     }
 
     @Override

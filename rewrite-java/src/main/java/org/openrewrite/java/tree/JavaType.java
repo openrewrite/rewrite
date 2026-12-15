@@ -348,8 +348,8 @@ public interface JavaType {
 
         /**
          * @return The package of this type when it declares annotations, as a {@code package-info.java} does with
-         * JSpecify's {@code @NullMarked}. Null for a package without annotations, and for types of parsers that don't
-         * record packages, which today are all but the Java parsers. Use {@link #getPackageName()} for the name.
+         * JSpecify's {@code @NullMarked}. Null means "no package annotations known", not "unannotated": the Kotlin,
+         * Scala and other non-Java parsers don't record packages. Use {@link #getPackageName()} for the name.
          */
         public @Nullable Package getPackage() {
             return null;
@@ -466,26 +466,6 @@ public interface JavaType {
                     arrayOrNullIfEmpty(members, EMPTY_VARIABLE_ARRAY),
                     arrayOrNullIfEmpty(methods, EMPTY_METHOD_ARRAY),
                     null
-            );
-        }
-
-        public Class(@Nullable Integer managedReference, long flagsBitMap, String fullyQualifiedName,
-                     Kind kind, @Nullable List<JavaType> typeParameters, @Nullable FullyQualified supertype, @Nullable FullyQualified owningClass,
-                     @Nullable List<FullyQualified> annotations, @Nullable List<FullyQualified> interfaces,
-                     @Nullable List<Variable> members, @Nullable List<Method> methods, @Nullable Package pkg) {
-            this(
-                    managedReference,
-                    flagsBitMap,
-                    fullyQualifiedName,
-                    kind,
-                    arrayOrNullIfEmpty(typeParameters, EMPTY_JAVA_TYPE_ARRAY),
-                    supertype,
-                    owningClass,
-                    arrayOrNullIfEmpty(annotations, EMPTY_FULLY_QUALIFIED_ARRAY),
-                    arrayOrNullIfEmpty(interfaces, EMPTY_FULLY_QUALIFIED_ARRAY),
-                    arrayOrNullIfEmpty(members, EMPTY_VARIABLE_ARRAY),
-                    arrayOrNullIfEmpty(methods, EMPTY_METHOD_ARRAY),
-                    pkg
             );
         }
 

@@ -192,12 +192,9 @@ public interface JavaTypeFactory {
     /**
      * Cache-or-build for {@link JavaType.Package}, so every class of a package shares one. A package's annotation
      * can be a class of that same package, which refers back to it, so the stub is cached before the initializer runs.
-     *
-     * @param signature an opaque per-factory key from {@link JavaTypeSignatureBuilder#packageSignature}.
      */
     @Incubating(since = "8.134.0")
-    default JavaType.Package computePackage(String signature, String fqn,
-                                            Consumer<JavaType.Package> initializer) {
+    default JavaType.Package computePackage(String fqn, Consumer<JavaType.Package> initializer) {
         JavaType.Package stub = new JavaType.Package(fqn, (List<JavaType.FullyQualified>) null);
         initializer.accept(stub);
         return stub;

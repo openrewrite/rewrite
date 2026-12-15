@@ -49,8 +49,9 @@ public class PackageType implements Marker, RpcCodec<PackageType> {
     JavaType.Package type;
 
     /**
-     * @return The annotated package of this declaration, or null when its package declares no annotations. Ignores a
-     * marker left behind when a recipe such as {@code ChangePackage} renamed the declaration.
+     * @return The annotated package of this declaration, or null when its package declares no annotations. Prefer it
+     * to reading the marker, since it ignores a marker left behind when a recipe such as {@code ChangePackage}
+     * renamed the declaration.
      */
     public static JavaType.@Nullable Package find(J.@Nullable Package declaration) {
         if (declaration == null) {

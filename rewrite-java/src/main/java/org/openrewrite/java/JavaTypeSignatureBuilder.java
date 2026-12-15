@@ -16,7 +16,6 @@
 package org.openrewrite.java;
 
 import org.jspecify.annotations.Nullable;
-import org.openrewrite.java.tree.JavaType;
 
 /**
  * In addition to the signature formats described below, implementations should provide a way of retrieving method
@@ -71,15 +70,4 @@ public interface JavaTypeSignatureBuilder {
      * @return Formatted like <code>Integer</code>.
      */
     String primitiveSignature(Object type);
-
-    /**
-     * @param type A package.
-     * @return Formatted like {@code <package> org.jspecify.annotations}, which no class signature can be.
-     */
-    default String packageSignature(Object type) {
-        if (type instanceof JavaType.Package) {
-            return "<package> " + ((JavaType.Package) type).getFullyQualifiedName();
-        }
-        throw new UnsupportedOperationException("Unexpected package type " + type.getClass().getName());
-    }
 }

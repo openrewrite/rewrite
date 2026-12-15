@@ -66,7 +66,7 @@ class JavaTypePackageRpcTest {
     }
 
     private static JavaType.Class classIn(String fqn, JavaType.FullyQualified.Kind kind, JavaType.@Nullable Package pkg) {
-        return new JavaType.Class(null, 1L, fqn, kind, null, null, null, null, null, null, null, pkg);
+        return new JavaType.Class(null, 1L, fqn, kind, null, null, null, null, null, null, null).unsafeSetPackage(pkg);
     }
 
     private static JavaType sendAndReceive(JavaType original) {
