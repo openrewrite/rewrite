@@ -51,7 +51,7 @@ class NpmReleasesTest {
         assertThat(all.get(0)).hasToString("7.0.0");
         // the releases either side of a major, and the last patch of a line kept up beside the next major
         assertThat(all).containsSubsequence(releases("7.24.2", "8.0.0", "8.19.4", "9.0.0", "9.9.4", "10.0.0",
-          "10.9.9", "11.0.0", "11.17.0", "12.0.0"));
+          "10.9.11", "11.0.0", "11.17.0", "12.0.0"));
     }
 
     @Test
@@ -65,8 +65,9 @@ class NpmReleasesTest {
     void releasesAreNamedByTheRunsTheyFill() {
         assertThat(NpmReleases.ranges(emptyList())).isEmpty();
         assertThat(NpmReleases.ranges(releases("11.17.0"))).isEqualTo("11.17.0");
-        // 10.9.9 is followed by 11.0.0, and 10.8.3 by 10.9.0
-        assertThat(NpmReleases.ranges(releases("11.1.0", "10.9.9", "11.0.0", "10.9.8"))).isEqualTo("10.9.8 - 11.1.0");
+        // 10.9.11 is followed by 11.0.0, and 10.8.3 by 10.9.0
+        assertThat(NpmReleases.ranges(releases("11.1.0", "10.9.11", "11.0.0", "10.9.10")))
+          .isEqualTo("10.9.10 - 11.1.0");
         assertThat(NpmReleases.ranges(releases("12.2.0", "10.8.2", "10.8.3", "10.9.1", "12.1.0", "12.0.2")))
           .isEqualTo("10.8.2 - 10.8.3, 10.9.1, 12.0.2 - 12.2.0");
         assertThat(NpmReleases.ranges(asList(NpmRelease.of("11.17.0"), NpmRelease.of("11.17.0"))))
@@ -81,7 +82,7 @@ class NpmReleasesTest {
     void aProjectIsInstalledAsTheReleaseThatBuiltItsLst() {
         assertThat(NpmReleases.installedAs(null)).isEqualTo(NpmRelease.PORTED);
         assertThat(NpmReleases.installedAs("11.17.0")).isEqualTo(NpmRelease.PORTED);
-        for (String latest : asList("11.21.2", "11.21.3", "12.2.2", "12.2.3")) {
+        for (String latest : asList("10.9.10", "10.9.11", "11.21.2", "11.21.3", "12.2.2", "12.2.3")) {
             assertThat(NpmReleases.installedAs(latest)).isEqualTo(NpmRelease.of(latest));
         }
         for (NpmRelease proven : NpmReleases.proven()) {
