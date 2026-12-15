@@ -32,6 +32,8 @@ import org.openrewrite.javascript.semver.NodeSemver;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
@@ -107,6 +109,13 @@ final class ResolvePeers {
         @Nullable
         Set<NodeId> hoistedPeerProviderNodeIds;
 
+        /**
+         * The optional peers the project leaves unbound because their candidate was rejected, which no variant of
+         * its closure takes by dedupe from 11.28.12 ({@link PnpmRelease#keepsARejectedOptionalPeerUnbound}).
+         */
+        @Nullable
+        Set<String> rejectedOptionalPeers;
+
         ProjectToResolve(String id, String rootDir, Map<String, NodeId> directNodeIdsByAlias,
                          List<TopParent> topParents) {
             this(id, rootDir, directNodeIdsByAlias, topParents, null, null);
@@ -116,7 +125,7 @@ final class ResolvePeers {
                          List<TopParent> topParents, @Nullable Set<String> declaredDirectDependencies,
                          @Nullable Set<String> explicitlyRequestedDirectDependencies) {
             this(id, rootDir, directNodeIdsByAlias, topParents, declaredDirectDependencies,
-                    explicitlyRequestedDirectDependencies, null);
+                    explicitlyRequestedDirectDependencies, null, null);
         }
     }
 
@@ -231,6 +240,9 @@ final class ResolvePeers {
         int occurrence;
         final List<NodeId> parentNodeIds;
 
+        // 11.28.13: the project has it only because it was hoisted for another subtree's peer
+        boolean hoistedPeerProvider;
+
         ParentRef(String version, int depth, @Nullable NodeId nodeId, @Nullable String alias, int occurrence,
                   List<NodeId> parentNodeIds) {
             this.version = version;
@@ -241,7 +253,7 @@ final class ResolvePeers {
             this.parentNodeIds = parentNodeIds;
         }
 
-        ParentRef copy() {
+        ParentRef withoutHoistedPeerProvider() {
             return new ParentRef(version, depth, nodeId, alias, occurrence, parentNodeIds);
         }
     }
@@ -251,6 +263,7 @@ final class ResolvePeers {
         @Nullable String version;
         @Nullable Integer depth;
         @Nullable Integer occurrence;
+        @Nullable String restrictedProviderVersion;
     }
 
     @Value
@@ -259,6 +272,7 @@ final class ResolvePeers {
         DependenciesTreeNode node;
         NodeId nodeId;
         List<NodeId> parentNodeIds;
+        boolean hoistedPeerProvider;
     }
 
     @Value
@@ -284,12 +298,16 @@ final class ResolvePeers {
         // the node that resolved it (11.12.0's ownerNodeId)
         final NodeId ownerNodeId;
 
+        // 11.28.13: its peers seen through a restricted provider, with the provider's version
+        final Map<String, String> restrictedProviders;
+
         PeersCacheItem(Deferred depPath, Map<String, NodeId> resolvedPeers, Map<String, MissingPeerInfo> missingPeers,
-                       NodeId ownerNodeId) {
+                       NodeId ownerNodeId, Map<String, String> restrictedProviders) {
             this.depPath = depPath;
             this.resolvedPeers = resolvedPeers;
             this.missingPeers = missingPeers;
             this.ownerNodeId = ownerNodeId;
+            this.restrictedProviders = restrictedProviders;
         }
     }
 
@@ -323,6 +341,13 @@ final class ResolvePeers {
         final Map<NodeId, Set<NodeId>> awaitedPeerNodeIdsByNodeId = new LinkedHashMap<>();
         final Map<NodeId, NodeId> peersCacheOwnerByNodeId = new LinkedHashMap<>();
         final Set<NodeId> cycleBrokenNodeIds = new LinkedHashSet<>();
+
+        // 11.28.13: every optional peer range the tree declares, by peer name
+        Map<String, Set<String>> optionalPeerRanges = Collections.emptyMap();
+
+        // 11.28.12: where off, the lock's provider of a peer is kept only where something in scope provides it
+        boolean dedupePeerDependents = true;
+
         @Nullable Ctx run;
 
         // 11.11.0: the nodes the project's walk gave their parents' context, what pnpm's parentPkgsOfNode of the
@@ -382,6 +407,21 @@ final class ResolvePeers {
         // the context of the whole run, which holds what 11.12.0 tracks across it
         Ctx shared() {
             return run == null ? this : run;
+        }
+
+        // restrictedProviderVersion (11.28.13): the version of a hoisted peer provider that some optional peer range in
+        // the tree rejects, the only one to resolve a subtree otherwise than a declared one
+        @Nullable String restrictedProviderVersion(String peerName, @Nullable ParentRef provider) {
+            if (provider == null || !provider.hoistedPeerProvider) {
+                return null;
+            }
+            for (String range : shared().optionalPeerRanges.getOrDefault(peerName, Collections.emptySet())) {
+                if (!release.underSemver(semver -> YarnpkgSemverUtils.satisfiesWithPrereleases(provider.version,
+                        range, true, semver))) {
+                    return provider.version;
+                }
+            }
+            return null;
         }
 
         void drain() {
@@ -475,7 +515,7 @@ final class ResolvePeers {
             }
         }
         Map<String, ParentRef> rootPkgsByName = resolvePeersFromWorkspaceRoot ?
-                getRootPkgsByName(dependenciesTree, projects) : new LinkedHashMap<>();
+                getRootPkgsByName(dependenciesTree, projects, release) : new LinkedHashMap<>();
         Map<String, PeerDependencyIssues> peerDependencyIssuesByProjects = new LinkedHashMap<>();
         Deque<Runnable> microtasks = new ArrayDeque<>();
         int[] pending = {0};
@@ -484,6 +524,8 @@ final class ResolvePeers {
                 new LinkedHashSet<>(), dedupePeers, peersSuffixMaxLength, microtasks, new ArrayList<>(),
                 new ArrayList<>(), pending, release, nodeIdsByPreviousDepPath, resolvedPeerProviderPaths,
                 Collections.emptyList());
+        base.dedupePeerDependents = dedupePeerDependents;
+        base.optionalPeerRanges = collectOptionalPeerRanges(dependenciesTree, release);
         for (ProjectToResolve project : projects) {
             List<CurrentProviderSource> currentProviderSources = new ArrayList<>();
             currentProviderSources.add(currentProviderSource(project));
@@ -492,8 +534,7 @@ final class ResolvePeers {
             }
             PeerDependencyIssues peerDependencyIssues = new PeerDependencyIssues();
             Map<String, ParentRef> merged = new LinkedHashMap<>(rootPkgsByName);
-            merged.putAll(createPkgsByName(dependenciesTree, project.getDirectNodeIdsByAlias(),
-                    project.getTopParents()));
+            merged.putAll(createPkgsByName(dependenciesTree, project, release));
             Map<String, ParentRef> pkgsByName = new LinkedHashMap<>();
             for (Map.Entry<String, ParentRef> entry : merged.entrySet()) {
                 if (allPeerDepNames.contains(entry.getKey())) {
@@ -534,7 +575,7 @@ final class ResolvePeers {
                 }
             }
             if (!peerDependencyIssues.getBad().isEmpty() || !peerDependencyIssues.getMissing().isEmpty()) {
-                peerDependencyIssuesByProjects.put(project.getId(), mergePeers(peerDependencyIssues));
+                peerDependencyIssuesByProjects.put(project.getId(), mergePeers(peerDependencyIssues, release));
             }
         }
         base.drain();
@@ -567,9 +608,11 @@ final class ResolvePeers {
             }
             dependenciesByProjectId.put(project.getId(), deps);
         }
+        Map<String, Set<String>> unboundOptionalPeers = dedupeInjectedDeps || dedupePeerDependents ?
+                collectUnboundOptionalPeers(depGraph, dependenciesByProjectId, projects) : Collections.emptyMap();
         if (dedupeInjectedDeps) {
             DedupeInjectedDeps.dedupeInjectedDeps(dependenciesByProjectId, projects, depGraph, pathsByNodeId,
-                    lockfileDir, resolvedImporters, workspaceProjectIds, release);
+                    lockfileDir, resolvedImporters, workspaceProjectIds, unboundOptionalPeers, release);
         }
         if (dedupePeerDependents) {
             List<Set<String>> duplicates = new ArrayList<>();
@@ -578,7 +621,10 @@ final class ResolvePeers {
                     duplicates.add(depPaths);
                 }
             }
-            Map<String, String> allDepPathsMap = deduplicateAll(depGraph, duplicates, release);
+            Map<String, String> allDepPathsMap = !release.dedupesPeerDependentsByChildDepPaths() ?
+                    deduplicateByChildAliases(depGraph, duplicates) :
+                    deduplicateAll(depGraph, unboundOptionalPeers, duplicates, dependenciesByProjectId.values(),
+                            release);
             for (ProjectToResolve project : projects) {
                 Map<String, String> deps = dependenciesByProjectId.get(project.getId());
                 for (Map.Entry<String, String> dep : deps.entrySet()) {
@@ -592,8 +638,74 @@ final class ResolvePeers {
         return new Result(depGraph, dependenciesByProjectId, peerDependencyIssuesByProjects, pathsByNodeId);
     }
 
-    private static int nodeDepsCount(DependenciesGraphNode node) {
+    static int nodeDepsCount(DependenciesGraphNode node) {
         return node.getChildren().size() + node.getResolvedPeerNames().size();
+    }
+
+    // the dedupe of 11.28.11 on, or the one before it where the projects then reach another graph
+    // (PnpmRelease#settlesChildVariantsBeforePeerDedupe)
+    private static Map<String, String> deduplicateAll(Map<String, DependenciesGraphNode> depGraph,
+                                                      Map<String, Set<String>> unboundOptionalPeers,
+                                                      List<Set<String>> duplicates,
+                                                      Collection<Map<String, String>> projectDeps,
+                                                      PnpmRelease release) {
+        if (duplicates.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<String, Map<String, String>> children = childrenOf(depGraph);
+        Map<String, String> before = deduplicateAll(depGraph, duplicates, release);
+        Map<String, Map<String, String>> childrenBefore = childrenOf(depGraph);
+        setChildren(depGraph, children);
+        Map<String, String> settled = DeduplicateDepPaths.deduplicateAll(depGraph, unboundOptionalPeers, duplicates,
+                release);
+        if (reachedFrom(projectDeps, before, childrenBefore).equals(
+                reachedFrom(projectDeps, settled, childrenOf(depGraph))) ||
+            release.settlesChildVariantsBeforePeerDedupe()) {
+            return settled;
+        }
+        setChildren(depGraph, childrenBefore);
+        return before;
+    }
+
+    private static Map<String, Map<String, String>> childrenOf(Map<String, DependenciesGraphNode> depGraph) {
+        Map<String, Map<String, String>> children = new LinkedHashMap<>();
+        for (Map.Entry<String, DependenciesGraphNode> node : depGraph.entrySet()) {
+            children.put(node.getKey(), new LinkedHashMap<>(node.getValue().getChildren()));
+        }
+        return children;
+    }
+
+    private static void setChildren(Map<String, DependenciesGraphNode> depGraph,
+                                    Map<String, Map<String, String>> children) {
+        for (Map.Entry<String, DependenciesGraphNode> node : depGraph.entrySet()) {
+            node.getValue().setChildren(children.get(node.getKey()));
+        }
+    }
+
+    // the dep paths each project's dependencies are deduped to, and the children of every node they reach
+    private static List<Object> reachedFrom(Collection<Map<String, String>> projectDeps,
+                                            Map<String, String> depPathsMap,
+                                            Map<String, Map<String, String>> children) {
+        List<Object> reached = new ArrayList<>();
+        Deque<String> pending = new ArrayDeque<>();
+        for (Map<String, String> deps : projectDeps) {
+            List<String> direct = new ArrayList<>();
+            for (String depPath : deps.values()) {
+                direct.add(depPathsMap.getOrDefault(depPath, depPath));
+            }
+            reached.add(direct);
+            pending.addAll(direct);
+        }
+        Map<String, Map<String, String>> closure = new LinkedHashMap<>();
+        String depPath;
+        while ((depPath = pending.poll()) != null) {
+            Map<String, String> childrenOfNode = children.get(depPath);
+            if (childrenOfNode != null && closure.put(depPath, childrenOfNode) == null) {
+                pending.addAll(childrenOfNode.values());
+            }
+        }
+        reached.add(closure);
+        return reached;
     }
 
     static Map<String, String> deduplicateAll(Map<String, DependenciesGraphNode> depGraph,
@@ -617,6 +729,43 @@ final class ResolvePeers {
             return all;
         }
         return depPathsMap;
+    }
+
+    private static Map<String, String> deduplicateByChildAliases(Map<String, DependenciesGraphNode> depGraph,
+                                                                 List<Set<String>> duplicates) {
+        Map<String, String> depPathsMap = new LinkedHashMap<>();
+        for (Set<String> depPaths : duplicates) {
+            List<String> currentDepPaths = new ArrayList<>(depPaths);
+            currentDepPaths.sort(Comparator.comparingInt(depPath -> nodeDepsCount(depGraph.get(depPath))));
+            while (!currentDepPaths.isEmpty()) {
+                String depPath1 = currentDepPaths.remove(currentDepPaths.size() - 1);
+                List<String> nextDepPaths = new ArrayList<>();
+                while (!currentDepPaths.isEmpty()) {
+                    String depPath2 = currentDepPaths.remove(currentDepPaths.size() - 1);
+                    if (hasMoreDepsAndEveryChildAlias(depGraph.get(depPath1), depGraph.get(depPath2))) {
+                        depPathsMap.put(depPath2, depPath1);
+                    } else {
+                        nextDepPaths.add(depPath2);
+                    }
+                }
+                currentDepPaths = nextDepPaths;
+            }
+        }
+        for (DependenciesGraphNode node : depGraph.values()) {
+            for (Map.Entry<String, String> child : node.getChildren().entrySet()) {
+                String mapped = depPathsMap.get(child.getValue());
+                if (mapped != null) {
+                    child.setValue(mapped);
+                }
+            }
+        }
+        return depPathsMap;
+    }
+
+    private static boolean hasMoreDepsAndEveryChildAlias(DependenciesGraphNode node1, DependenciesGraphNode node2) {
+        return nodeDepsCount(node1) > nodeDepsCount(node2) &&
+               node1.getChildren().keySet().containsAll(node2.getChildren().keySet()) &&
+               node1.getResolvedPeerNames().containsAll(node2.getResolvedPeerNames());
     }
 
     private static List<Set<String>> deduplicateDepPaths(List<Set<String>> duplicates,
@@ -664,10 +813,17 @@ final class ResolvePeers {
     // depPathCompatibility.ts' isCompatibleAndHasMoreDeps, which dedupeInjectedDeps asks too from 11.13.0; from
     // 11.27.1 each child is matched by alias and may be a compatible variant of the same package
     // (PnpmRelease#matchesAChildVariantInPeerDedupe), asked where the two answers differ
+    static boolean isCompatibleAndHasMoreDeps(Map<String, DependenciesGraphNode> depGraph,
+                                              Map<String, Set<String>> unboundOptionalPeers, String depPath1,
+                                              String depPath2, PnpmRelease release) {
+        return isCompatibleAndHasMoreDeps(depGraph, depPath1, depPath2, release) &&
+               leavesRejectedPeersUnbound(depGraph, unboundOptionalPeers, depPath1, depPath2, release);
+    }
+
     static boolean isCompatibleAndHasMoreDeps(Map<String, DependenciesGraphNode> depGraph, String depPath1,
                                               String depPath2, PnpmRelease release) {
         boolean byDepPaths = hasEveryChildDepPath(depGraph, depPath1, depPath2);
-        boolean byAliases = hasEveryChildVariant(depGraph, depPath1, depPath2);
+        boolean byAliases = hasEveryChildVariant(depGraph, Collections.emptyMap(), depPath1, depPath2);
         return byDepPaths == byAliases || !release.matchesAChildVariantInPeerDedupe() ? byDepPaths : byAliases;
     }
 
@@ -692,7 +848,25 @@ final class ResolvePeers {
         return true;
     }
 
-    private static boolean hasEveryChildVariant(Map<String, DependenciesGraphNode> depGraph, String depPath1,
+    static boolean hasEveryChildVariant(Map<String, DependenciesGraphNode> depGraph,
+                                        Map<String, Set<String>> unboundOptionalPeers, String depPath1,
+                                        String depPath2, PnpmRelease release) {
+        return hasEveryChildVariant(depGraph, Collections.emptyMap(), depPath1, depPath2) &&
+               leavesRejectedPeersUnbound(depGraph, unboundOptionalPeers, depPath1, depPath2, release);
+    }
+
+    // from 11.28.12 a variant that leaves a rejected optional peer unbound is not compatible with one that resolves
+    // it (PnpmRelease#keepsARejectedOptionalPeerUnbound), asked of two that are compatible otherwise
+    private static boolean leavesRejectedPeersUnbound(Map<String, DependenciesGraphNode> depGraph,
+                                                      Map<String, Set<String>> unboundOptionalPeers,
+                                                      String depPath1, String depPath2, PnpmRelease release) {
+        return unboundOptionalPeers.isEmpty() ||
+               hasEveryChildVariant(depGraph, unboundOptionalPeers, depPath1, depPath2) ||
+               !release.keepsARejectedOptionalPeerUnbound();
+    }
+
+    private static boolean hasEveryChildVariant(Map<String, DependenciesGraphNode> depGraph,
+                                                Map<String, Set<String>> unboundOptionalPeers, String depPath1,
                                                 String depPath2) {
         Map<String, Set<String>> queued = new HashMap<>();
         List<String[]> pending = new ArrayList<>();
@@ -708,6 +882,11 @@ final class ResolvePeers {
             }
             for (String peerName : subsetNode.getResolvedPeerNames()) {
                 if (!supersetNode.getResolvedPeerNames().contains(peerName)) {
+                    return false;
+                }
+            }
+            for (String peerName : unboundOptionalPeers.getOrDefault(subsetDepPath, Collections.emptySet())) {
+                if (supersetNode.getResolvedPeerNames().contains(peerName)) {
                     return false;
                 }
             }
@@ -730,6 +909,44 @@ final class ResolvePeers {
             }
         }
         return true;
+    }
+
+    /**
+     * unboundOptionalPeers.ts {@code collectUnboundOptionalPeers} (11.28.12): every variant in a project's closure
+     * that leaves one of the project's rejected optional peers unbound, with the names it does.
+     */
+    static Map<String, Set<String>> collectUnboundOptionalPeers(
+            Map<String, DependenciesGraphNode> depGraph, Map<String, Map<String, String>> dependenciesByProjectId,
+            List<ProjectToResolve> projects) {
+        Map<String, Set<String>> unboundOptionalPeers = new LinkedHashMap<>();
+        for (ProjectToResolve project : projects) {
+            Set<String> rejected = project.getRejectedOptionalPeers();
+            if (rejected == null || rejected.isEmpty()) {
+                continue;
+            }
+            Deque<String> pending = new ArrayDeque<>(dependenciesByProjectId.get(project.getId()).values());
+            Set<String> visited = new LinkedHashSet<>(pending);
+            String depPath;
+            while ((depPath = pending.poll()) != null) {
+                DependenciesGraphNode node = depGraph.get(depPath);
+                if (node == null) {
+                    continue;
+                }
+                for (String name : rejected) {
+                    PeerDependency peer = node.getResolvedPackage().getPeerDependencies().get(name);
+                    if (peer != null && Boolean.TRUE.equals(peer.getOptional()) &&
+                        !node.getResolvedPeerNames().contains(name)) {
+                        unboundOptionalPeers.computeIfAbsent(depPath, k -> new LinkedHashSet<>()).add(name);
+                    }
+                }
+                for (String child : node.getChildren().values()) {
+                    if (visited.add(child)) {
+                        pending.add(child);
+                    }
+                }
+            }
+        }
+        return unboundOptionalPeers;
     }
 
     private static void queuePair(Map<String, Set<String>> queued, List<String[]> pending, String supersetDepPath,
@@ -773,8 +990,15 @@ final class ResolvePeers {
                 continue;
             }
             ParentRef lockedPeer = toPkgByName(Collections.singletonList(new ParentPkgNode(peerName,
-                    ctx.dependenciesTree.get(peerNodeId), peerNodeId, parentNodeIds))).get(peerName);
+                    ctx.dependenciesTree.get(peerNodeId), peerNodeId, parentNodeIds, false)), ctx.release)
+                    .get(peerName);
             if (!satisfiesPeerRange(lockedPeer.version, peerDependency.getVersion(), ctx.release)) {
+                continue;
+            }
+            // from 11.28.12 not another project's provider where nothing in scope provides the peer
+            // (PnpmRelease#takesOptionalPeersFromTheImportersOwnGraph)
+            if (!ctx.shared().dedupePeerDependents && !parentPkgs.containsKey(peerName) &&
+                ctx.release.takesOptionalPeersFromTheImportersOwnGraph()) {
                 continue;
             }
             Deferred peerPathPromise = ctx.pathsByNodeIdPromises.get(peerNodeId);
@@ -920,58 +1144,79 @@ final class ResolvePeers {
         return false;
     }
 
+    private static Map<String, Set<String>> collectOptionalPeerRanges(
+            Map<NodeId, DependenciesTreeNode> dependenciesTree, PnpmRelease release) {
+        Map<String, Set<String>> ranges = new HashMap<>();
+        for (DependenciesTreeNode node : dependenciesTree.values()) {
+            for (Map.Entry<String, PeerDependency> peer :
+                    node.getResolvedPackage().getPeerDependencies().entrySet()) {
+                if (Boolean.TRUE.equals(peer.getValue().getOptional())) {
+                    ranges.computeIfAbsent(peer.getKey(), k -> new LinkedHashSet<>())
+                            .add(ReadPackageHook.getPeerVersionRange(peer.getValue().getVersion(), release));
+                }
+            }
+        }
+        return ranges;
+    }
+
     private static Map<String, ParentRef> getRootPkgsByName(Map<NodeId, DependenciesTreeNode> dependenciesTree,
-                                                            List<ProjectToResolve> projects) {
+                                                            List<ProjectToResolve> projects, PnpmRelease release) {
         if (projects.size() <= 1) {
             return new LinkedHashMap<>();
         }
         for (ProjectToResolve project : projects) {
             if (".".equals(project.getId())) {
-                return createPkgsByName(dependenciesTree, project.getDirectNodeIdsByAlias(),
-                        project.getTopParents());
+                return createPkgsByName(dependenciesTree, project, release);
             }
         }
         return new LinkedHashMap<>();
     }
 
     private static Map<String, ParentRef> createPkgsByName(Map<NodeId, DependenciesTreeNode> dependenciesTree,
-                                                           Map<String, NodeId> directNodeIdsByAlias,
-                                                           List<TopParent> topParents) {
+                                                           ProjectToResolve project, PnpmRelease release) {
         List<ParentPkgNode> nodes = new ArrayList<>();
-        for (Map.Entry<String, NodeId> direct : directNodeIdsByAlias.entrySet()) {
+        Set<NodeId> hoistedPeerProviders = project.getHoistedPeerProviderNodeIds() == null ? Collections.emptySet() :
+                project.getHoistedPeerProviderNodeIds();
+        for (Map.Entry<String, NodeId> direct : project.getDirectNodeIdsByAlias().entrySet()) {
             nodes.add(new ParentPkgNode(direct.getKey(), dependenciesTree.get(direct.getValue()), direct.getValue(),
-                    Collections.emptyList()));
+                    Collections.emptyList(), hoistedPeerProviders.contains(direct.getValue())));
         }
-        Map<String, ParentRef> parentRefs = toPkgByName(nodes);
-        for (TopParent topParent : topParents) {
+        Map<String, ParentRef> parentRefs = toPkgByName(nodes, release);
+        for (TopParent topParent : project.getTopParents()) {
             ParentRef pkg = new ParentRef(topParent.getVersion(), 0, topParent.getLinkedDir(), topParent.getAlias(),
                     0, Collections.emptyList());
-            updateParentRefs(parentRefs, topParent.getName(), pkg);
+            updateParentRefs(parentRefs, topParent.getName(), pkg, release);
             if (topParent.getAlias() != null && !topParent.getAlias().equals(topParent.getName())) {
-                updateParentRefs(parentRefs, topParent.getAlias(), pkg);
+                updateParentRefs(parentRefs, topParent.getAlias(), pkg, release);
             }
         }
         return parentRefs;
     }
 
-    private static Map<String, ParentRef> toPkgByName(List<ParentPkgNode> nodes) {
+    private static Map<String, ParentRef> toPkgByName(List<ParentPkgNode> nodes, PnpmRelease release) {
         Map<String, ParentRef> pkgsByName = new LinkedHashMap<>();
         for (ParentPkgNode entry : nodes) {
             String alias = entry.getAlias();
             DependenciesTreeNode node = entry.getNode();
             ParentRef pkg = new ParentRef(node.getResolvedPackage().getVersion(), node.getDepth(), entry.getNodeId(),
                     alias, 0, entry.getParentNodeIds());
-            updateParentRefs(pkgsByName, alias, pkg);
+            pkg.hoistedPeerProvider = entry.isHoistedPeerProvider();
+            updateParentRefs(pkgsByName, alias, pkg, release);
             if (!alias.equals(node.getResolvedPackage().getName())) {
-                updateParentRefs(pkgsByName, node.getResolvedPackage().getName(), pkg);
+                updateParentRefs(pkgsByName, node.getResolvedPackage().getName(), pkg, release);
             }
         }
         return pkgsByName;
     }
 
-    private static void updateParentRefs(Map<String, ParentRef> parentRefs, String newAlias, ParentRef pkg) {
+    private static void updateParentRefs(Map<String, ParentRef> parentRefs, String newAlias, ParentRef pkg,
+                                         PnpmRelease release) {
         ParentRef existing = parentRefs.get(newAlias);
-        if (existing != null) {
+        if (existing != null && !release.prefersTheNonAliasedPeerProvider()) {
+            if (NodeSemver.compare(existing.version, pkg.version, NodeSemver.Options.DEFAULT) >= 0) {
+                return;
+            }
+        } else if (existing != null) {
             boolean existingHasAlias = existing.alias != null && !existing.alias.equals(newAlias);
             if (!existingHasAlias) {
                 return;
@@ -1016,10 +1261,11 @@ final class ResolvePeers {
                 if (ctx.allPeerDepNames.contains(child.getKey()) ||
                     !child.getKey().equals(realName) && ctx.allPeerDepNames.contains(realName) &&
                     ctx.release.providesPeersUnderAnAliasedChildsName()) {
-                    parentPkgNodes.add(new ParentPkgNode(child.getKey(), childNode, child.getValue(), parentNodeIds));
+                    parentPkgNodes.add(new ParentPkgNode(child.getKey(), childNode, child.getValue(), parentNodeIds,
+                            false));
                 }
             }
-            Map<String, ParentRef> newParentPkgs = toPkgByName(parentPkgNodes);
+            Map<String, ParentRef> newParentPkgs = toPkgByName(parentPkgNodes, ctx.release);
             for (Map.Entry<String, ParentRef> entry : newParentPkgs.entrySet()) {
                 ParentRef current = parentPkgs.get(entry.getKey());
                 if (current != null && !ctx.release.keepsAnInheritedPeerProviderTheChildMatches()) {
@@ -1035,6 +1281,9 @@ final class ResolvePeers {
                         ctx.release.replacesAnInheritedParentThatBreaksAPeerDiamond()) {
                         entry.getValue().occurrence = current.occurrence + 1;
                         parentPkgs.put(entry.getKey(), entry.getValue());
+                    } else if (current.hoistedPeerProvider) {
+                        // a dependency in scope provides the package too
+                        parentPkgs.put(entry.getKey(), current.withoutHoistedPeerProvider());
                     }
                 } else {
                     parentPkgs.put(entry.getKey(), entry.getValue());
@@ -1094,7 +1343,17 @@ final class ResolvePeers {
         if (!resolvedThroughCycle && isPure) {
             ctx.purePkgs.add(pkgIdWithPatchHash);
         } else if (!resolvedThroughCycle) {
-            cache = new PeersCacheItem(new Deferred(ctx.microtasks), allResolvedPeers, allMissingPeers, nodeId);
+            Map<String, String> restrictedProviders = new LinkedHashMap<>();
+            for (Set<String> peerNames : Arrays.asList(allResolvedPeers.keySet(), allMissingPeers.keySet())) {
+                for (String peerName : peerNames) {
+                    String restricted = ctx.restrictedProviderVersion(peerName, parentPkgs.get(peerName));
+                    if (restricted != null) {
+                        restrictedProviders.put(peerName, restricted);
+                    }
+                }
+            }
+            cache = new PeersCacheItem(new Deferred(ctx.microtasks), allResolvedPeers, allMissingPeers, nodeId,
+                    restrictedProviders);
             ctx.peersCache.computeIfAbsent(pkgIdWithPatchHash, k -> new ArrayList<>()).add(cache);
         }
         PeersCacheItem cacheItem = cache;
@@ -1316,6 +1575,9 @@ final class ResolvePeers {
         if (conflictingPeers.isEmpty()) {
             return false;
         }
+        if (ctx.release.findsAPeerDiamondClosedByAnyInheritingDescendant()) {
+            return aDescendantClosesThePeerDiamond(ctx, parentPkg.getName(), conflictingPeers, children);
+        }
         for (NodeId childNodeId : children.values()) {
             DependenciesTreeNode child = ctx.dependenciesTree.get(childNodeId);
             Map<String, PeerDependency> childPeerDependencies = child == null || child.getResolvedPackage() == null ?
@@ -1327,6 +1589,53 @@ final class ResolvePeers {
                 if (childPeerDependencies.get(peerName) != null) {
                     return true;
                 }
+            }
+        }
+        return false;
+    }
+
+    // 11.28.1: any descendant that inherits the provider, each package's children expanded once, the walk stopping
+    // below one that has its own copy
+    private static boolean aDescendantClosesThePeerDiamond(Ctx ctx, String parentPkgName,
+                                                           Set<String> conflictingPeers, Map<String, NodeId> children) {
+        Set<String> visited = new HashSet<>();
+        List<NodeId> pending = new ArrayList<>(children.values());
+        while (!pending.isEmpty()) {
+            NodeId childNodeId = pending.remove(pending.size() - 1);
+            DependenciesTreeNode childNode = ctx.dependenciesTree.get(childNodeId);
+            if (childNode == null) {
+                continue;
+            }
+            ResolvedPackage childPkg = childNode.getResolvedPackage();
+            if (visited.contains(childPkg.getPkgIdWithPatchHash())) {
+                continue;
+            }
+            Map<String, PeerDependency> childPeerDependencies = childPkg.getPeerDependencies();
+            if (childPeerDependencies != null && childPeerDependencies.get(parentPkgName) != null) {
+                for (String peerName : conflictingPeers) {
+                    if (childPeerDependencies.get(peerName) != null) {
+                        return true;
+                    }
+                }
+            }
+            Map<String, NodeId> grandchildren = childNode.children();
+            if (childrenProvidePkg(ctx.dependenciesTree, grandchildren, parentPkgName)) {
+                continue;
+            }
+            visited.add(childPkg.getPkgIdWithPatchHash());
+            pending.addAll(grandchildren.values());
+        }
+        return false;
+    }
+
+    // childrenProvidePkg (11.28.1): a child of the name, or aliased to it
+    private static boolean childrenProvidePkg(Map<NodeId, DependenciesTreeNode> dependenciesTree,
+                                              Map<String, NodeId> children, String pkgName) {
+        for (Map.Entry<String, NodeId> child : children.entrySet()) {
+            DependenciesTreeNode node = dependenciesTree.get(child.getValue());
+            if (child.getKey().equals(pkgName) ||
+                node != null && pkgName.equals(node.getResolvedPackage().getName())) {
+                return true;
             }
         }
         return false;
@@ -1361,9 +1670,12 @@ final class ResolvePeers {
     }
 
     private static boolean matches(Ctx ctx, Map<String, ParentRef> parentPkgs, PeersCacheItem cache) {
+        boolean sameRestrictions = true;
         for (Map.Entry<String, NodeId> peer : cache.resolvedPeers.entrySet()) {
             NodeId cachedNodeId = peer.getValue();
             ParentRef parent = parentPkgs.get(peer.getKey());
+            sameRestrictions &= Objects.equals(ctx.restrictedProviderVersion(peer.getKey(), parent),
+                    cache.restrictedProviders.get(peer.getKey()));
             NodeId parentPkgNodeId = parent == null ? null : parent.nodeId;
             if ((parentPkgNodeId != null) != (cachedNodeId != null)) {
                 return false;
@@ -1379,6 +1691,11 @@ final class ResolvePeers {
                 continue;
             }
             if (!ctx.dependenciesTree.containsKey(parentPkgNodeId) && parentPkgNodeId.isLink()) {
+                if (!ctx.release.missesThePeersCacheForALinkedPeerProvider()) {
+                    throw new CannotKnow("how pnpm " + ctx.release + " fails on the linked peer provider " +
+                                         parentPkgNodeId.getId() + ", which its peers cache reads as a resolved " +
+                                         "package");
+                }
                 return false;
             }
             String parentPkgId = ctx.dependenciesTree.get(parentPkgNodeId).getResolvedPackage().getPkgIdWithPatchHash();
@@ -1391,11 +1708,18 @@ final class ResolvePeers {
             }
         }
         for (String missingPeer : cache.missingPeers.keySet()) {
-            if (parentPkgs.get(missingPeer) != null) {
-                return false;
+            ParentRef parent = parentPkgs.get(missingPeer);
+            if (parent != null) {
+                // still missing where it is the provider the cached resolution rejected
+                String restricted = ctx.restrictedProviderVersion(missingPeer, parent);
+                if (restricted == null || !restricted.equals(cache.restrictedProviders.get(missingPeer))) {
+                    return false;
+                }
             }
         }
-        return true;
+        // from 11.28.13 under the same restricted providers alone
+        // (PnpmRelease#bindsAnOptionalPeerToAHoistedProviderInItsRange)
+        return sameRestrictions || !ctx.release.bindsAnOptionalPeerToAHoistedProviderInItsRange();
     }
 
     private static boolean parentPackagesMatch(Ctx ctx, NodeId cachedNodeId, NodeId checkedNodeId) {
@@ -1416,11 +1740,14 @@ final class ResolvePeers {
         }
         boolean peerDepsAreNotShadowed = parentPkgsHaveSingleOccurrence(cachedParentPkgs) &&
                                          parentPkgsHaveSingleOccurrence(checkedParentPkgs);
+        boolean sameRestrictions = true;
         for (Map.Entry<String, ParentPkgInfo> entry : cachedParentPkgs.entrySet()) {
             ParentPkgInfo checked = checkedParentPkgs.get(entry.getKey());
             if (checked == null) {
                 return false;
             }
+            sameRestrictions &= Objects.equals(entry.getValue().restrictedProviderVersion,
+                    checked.restrictedProviderVersion);
             String version = entry.getValue().version;
             String pkgId = entry.getValue().pkgIdWithPatchHash;
             if (Js.truthy(version) && Js.truthy(checked.version)) {
@@ -1436,7 +1763,7 @@ final class ResolvePeers {
                 return false;
             }
         }
-        return true;
+        return sameRestrictions || !ctx.release.bindsAnOptionalPeerToAHoistedProviderInItsRange();
     }
 
     private static boolean parentPkgsHaveSingleOccurrence(Map<String, ParentPkgInfo> parentPkgs) {
@@ -1509,6 +1836,7 @@ final class ResolvePeers {
             } else {
                 info.version = parentPkg.version;
             }
+            info.restrictedProviderVersion = ctx.restrictedProviderVersion(entry.getKey(), parentPkg);
             parentDepPaths.put(entry.getKey(), info);
         }
         for (NodeId childNodeId : nodeIds) {
@@ -1616,6 +1944,11 @@ final class ResolvePeers {
                     version;
             ParentRef resolved = parentPkgs.get(peerName);
             boolean optionalPeer = Boolean.TRUE.equals(peer.getValue().getOptional());
+            if (resolved != null && resolved.hoistedPeerProvider && optionalPeer &&
+                !satisfiesPeerRange(resolved.version, version, ctx.release) &&
+                ctx.release.bindsAnOptionalPeerToAHoistedProviderInItsRange()) {
+                resolved = null;
+            }
             if (resolved == null) {
                 missingPeers.put(peerName, new MissingPeerInfo(version, optionalPeer));
                 ctx.peerDependencyIssues.getMissing().computeIfAbsent(peerName, k -> new ArrayList<>())
@@ -1665,7 +1998,7 @@ final class ResolvePeers {
     }
 
     // mergePeers.ts over a project's missing peers
-    private static PeerDependencyIssues mergePeers(PeerDependencyIssues issues) {
+    private static PeerDependencyIssues mergePeers(PeerDependencyIssues issues, PnpmRelease release) {
         List<String> conflicts = new ArrayList<>();
         Map<String, String> intersections = new LinkedHashMap<>();
         for (Map.Entry<String, List<MissingPeerIssue>> peer : issues.getMissing().entrySet()) {
@@ -1685,7 +2018,7 @@ final class ResolvePeers {
             for (MissingPeerIssue range : ranges) {
                 wantedRanges.add(range.getWantedRange());
             }
-            String intersection = ResolveDependencies.safeIntersect(wantedRanges);
+            String intersection = ResolveDependencies.safeIntersect(wantedRanges, release);
             if (intersection == null) {
                 conflicts.add(peer.getKey());
             } else {

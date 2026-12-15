@@ -183,11 +183,9 @@ public class AddManagedDependency extends ScanningRecipe<AddManagedDependency.Sc
         return Preconditions.check(acc.usingType || (!StringUtils.isNullOrEmpty(onlyIfUsing) && onlyIfUsing.contains(":")), new MavenIsoVisitor<ExecutionContext>() {
             @Override
             public Xml.Document visitDocument(Xml.Document document, ExecutionContext ctx) {
-                document.getMarkers().findFirst(MavenResolutionResult.class).ifPresent(mavenResolutionResult -> {
-                    if (mavenResolutionResult.getParent() == null) {
-                        acc.rootPoms.add(document.getId());
-                    }
-                });
+                if (getResolutionResult().getParent() == null) {
+                    acc.rootPoms.add(document.getId());
+                }
                 if (acc.usingType) {
                     return document;
                 }

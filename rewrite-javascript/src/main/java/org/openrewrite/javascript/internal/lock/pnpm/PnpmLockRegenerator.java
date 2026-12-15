@@ -213,7 +213,7 @@ public final class PnpmLockRegenerator {
     String writeLock() {
         Install.Result install = install();
         String written = install.getResolution() == null ? install.getWritten() : lockInstall.installInContext(install);
-        lockInstall.throwFailureAfterWrite();
+        lockInstall.throwFailureAfterWrite(written);
         return written;
     }
 

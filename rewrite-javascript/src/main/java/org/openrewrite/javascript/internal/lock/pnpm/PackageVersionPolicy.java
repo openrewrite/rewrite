@@ -50,7 +50,7 @@ final class PackageVersionPolicy {
         List<VersionPolicyRule> rules = new ArrayList<>();
         for (String pattern : patterns) {
             ParsedVersionPolicyRule parsed = parseVersionPolicyRule(pattern);
-            rules.add(new VersionPolicyRule(Matcher.createMatcher(parsed.packageName), parsed.exactVersions));
+            rules.add(new VersionPolicyRule(Matcher.createMatcher(parsed.packageName, release), parsed.exactVersions));
         }
         return pkgName -> {
             Object first = evaluateVersionPolicy(rules, pkgName);

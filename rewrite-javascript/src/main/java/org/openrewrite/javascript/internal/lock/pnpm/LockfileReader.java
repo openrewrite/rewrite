@@ -145,6 +145,14 @@ public final class LockfileReader {
     }
 
     /**
+     * The version a lock records, without the prefix of the registry it names ({@code work:1.0.0}).
+     */
+    public static String withoutRegistry(String version) {
+        DepPath.RegistryQualifiedVersion qualified = DepPath.parseRegistryQualifiedVersion(version);
+        return qualified == null ? version : qualified.getVersion();
+    }
+
+    /**
      * The main document of a lock that may start with the env document.
      */
     public static String extractMainDocument(String content) {
@@ -233,7 +241,8 @@ public final class LockfileReader {
         }
         return LockfileMerger.mergeLockfileChanges(
                 LockfileFormatConverters.convertToLockfileObject(JsYaml.load(String.join("\n", ours)), release),
-                LockfileFormatConverters.convertToLockfileObject(JsYaml.load(String.join("\n", theirs)), release));
+                LockfileFormatConverters.convertToLockfileObject(JsYaml.load(String.join("\n", theirs)), release),
+                release);
     }
 
     // fileContent.split(/[\n\r]+/)

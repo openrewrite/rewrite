@@ -1,0 +1,85 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  dedupePeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      parser:
+        specifier: 1.0.0
+        version: 1.0.0(typescript@2.0.0)
+      shadow:
+        specifier: 1.0.0
+        version: 1.0.0
+      typescript:
+        specifier: 2.0.0
+        version: 2.0.0
+      z:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  parser@1.0.0:
+    resolution: {integrity: sha512-XLG3aFEUdFhup8loqy3Jmi5205w7SfkZCeFWpR/eU3udC+tQS+j+tbeE8KY4wBVJLIx9Q4hSjtvefLkf0AiTGA==}
+    peerDependencies:
+      typescript: '*'
+
+  plugin@1.0.0:
+    resolution: {integrity: sha512-c7wCG8owRnsjHWqmIMA5Q0z1UhqDC1DmWST85/lMLp9cwqzel/NBqktcGWVigKud9mbLicWbQLRgV/v8c6gtPQ==}
+    peerDependencies:
+      parser: '*'
+      typescript: '*'
+
+  shadow@1.0.0:
+    resolution: {integrity: sha512-Ph/fIC51eMfKSdGjtlLqXF1S1SmyBeiuN/AAwVMEaKuC44NBATv6XOdjU+AFwNYBEeKWGlT+lHGa2fP7nJqZ4A==}
+
+  typescript@1.0.0:
+    resolution: {integrity: sha512-ouMrSgfoCDtta+hYk5JB47Tw7/F+n3iNWmksXgdIki2IXb412tLqfiA1MGaDJXswa3s8OSH6vKODKqcSW+KQWA==}
+
+  typescript@2.0.0:
+    resolution: {integrity: sha512-r4rDNro6vrmpYmSlSSrR9lak2H8XXw3FCOvsBXCcrNz7ThDO9dPxVSsDB1JYqQUOEmmbR1N4n1rPFrbA+Fnx6Q==}
+
+  wrapper@1.0.0:
+    resolution: {integrity: sha512-UTdgM+QKaugEwxEBL8nFoAG1HjUoG9aID37vi/xBzo3hjRLOFAjCZ5QX96kg7EjuD1qkVlRxZqu+qGwijPCTCw==}
+
+  z@1.0.0:
+    resolution: {integrity: sha512-zvviOyjVB7dBV/YO3ciZBziuTRPoQ3eNlwSdahJWJB5vFUGJDEoFquLiHGN0uleeS1WJzw/HpgqWV7nPlIlMFQ==}
+
+snapshots:
+
+  parser@1.0.0(typescript@1.0.0):
+    dependencies:
+      typescript: 1.0.0
+
+  parser@1.0.0(typescript@2.0.0):
+    dependencies:
+      typescript: 2.0.0
+
+  plugin@1.0.0(parser@1.0.0)(typescript@1.0.0):
+    dependencies:
+      parser: 1.0.0(typescript@1.0.0)
+      typescript: 1.0.0
+
+  shadow@1.0.0:
+    dependencies:
+      parser: 1.0.0(typescript@1.0.0)
+      typescript: 1.0.0
+      wrapper: 1.0.0(parser@1.0.0)(typescript@1.0.0)
+
+  typescript@1.0.0: {}
+
+  typescript@2.0.0: {}
+
+  wrapper@1.0.0(parser@1.0.0)(typescript@1.0.0):
+    dependencies:
+      plugin: 1.0.0(parser@1.0.0)(typescript@1.0.0)
+    transitivePeerDependencies:
+      - parser
+      - typescript
+
+  z@1.0.0: {}

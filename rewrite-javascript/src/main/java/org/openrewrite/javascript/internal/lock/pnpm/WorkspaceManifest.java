@@ -87,7 +87,7 @@ final class WorkspaceManifest {
         if (!Js.truthy(map.get("packages")) && !release.readsSettingsFromWorkspaceManifest()) {
             throw invalid("packages field missing or empty");
         }
-        assertValidWorkspaceManifestPackages(map);
+        assertValidWorkspaceManifestPackages(map, release);
         assertValidWorkspaceManifestCatalog(map);
         assertValidWorkspaceManifestCatalogs(map);
         PnpmError invalidVersioning = versioningError(map);
@@ -238,10 +238,17 @@ final class WorkspaceManifest {
         return value instanceof Map ? (Map<String, @Nullable Object>) value : new LinkedHashMap<>();
     }
 
-    private static void assertValidWorkspaceManifestPackages(Map<String, @Nullable Object> manifest) {
+    // a falsy packages that is set is checked from 11.28.1 (PnpmRelease#rejectsAFalsyPackagesThatIsNoArray); before,
+    // the projects reader fails on it as whatever it is
+    private static void assertValidWorkspaceManifestPackages(Map<String, @Nullable Object> manifest,
+                                                             PnpmRelease release) {
         Object packages = manifest.get("packages");
-        if (!Js.truthy(packages)) {
+        if (packages == null || packages == Js.UNDEFINED) {
             return;
+        }
+        if (!Js.truthy(packages) && !release.rejectsAFalsyPackagesThatIsNoArray()) {
+            throw new CannotKnow("the workspace projects pnpm " + release + " finds for packages: " +
+                                 Js.jsonStringify(packages));
         }
         if (!(packages instanceof List)) {
             throw invalid("packages field is not an array");

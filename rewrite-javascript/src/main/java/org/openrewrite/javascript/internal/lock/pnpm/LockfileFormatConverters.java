@@ -39,6 +39,8 @@ final class LockfileFormatConverters {
 
     private static final Pattern LOCAL_TARBALL_RE = Pattern.compile("\\.(?:tgz|tar\\.gz|tar)\\z",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern BZIP2_TARBALL_RE = Pattern.compile("\\.(?:tar\\.bz2|tbz2|tbz)\\z",
+            Pattern.CASE_INSENSITIVE);
 
     private static final List<String> SNAPSHOT_KEYS = Arrays.asList("dependencies", "optionalDependencies",
             "transitivePeerDependencies", "optional", "id");
@@ -487,7 +489,8 @@ final class LockfileFormatConverters {
                 }
                 if (snapshot.getResolution() == null) {
                     String ref = DepPath.parse(depPath).getNonSemverVersion();
-                    if (ref != null && ref.startsWith("file:") && !LOCAL_TARBALL_RE.matcher(ref).find() &&
+                    if (ref != null && ref.startsWith("file:") && !(LOCAL_TARBALL_RE.matcher(ref).find() ||
+                        BZIP2_TARBALL_RE.matcher(ref).find() && release.readsABzip2TarballAsALocalTarball()) &&
                         release.readsADirectoryResolutionFromItsDepPath()) {
                         Map<String, @Nullable Object> resolution = new LinkedHashMap<>();
                         resolution.put("directory", ref.substring("file:".length()));
