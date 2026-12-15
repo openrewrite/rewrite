@@ -16,13 +16,21 @@
 package org.openrewrite.gradle.trait;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.DocumentExample;
 import org.openrewrite.marker.SearchResult;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.test.SourceSpecs;
 
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.gradle.Assertions.buildGradle;
 import static org.openrewrite.gradle.Assertions.buildGradleKts;
+import static org.openrewrite.gradle.Assertions.settingsGradle;
 
 class ExtraPropertyTest implements RewriteTest {
 
@@ -47,6 +55,8 @@ class ExtraPropertyTest implements RewriteTest {
               ext.fieldProperty = "value3"
 
               ext.set("setProperty", "value4")
+
+              ext.mapProperty = [entry: "value5"]
               """,
             """
               def /*~~>*/varProperty = "value1"
@@ -58,6 +68,8 @@ class ExtraPropertyTest implements RewriteTest {
               /*~~>*/ext.fieldProperty = "value3"
 
               /*~~>*/ext.set("setProperty", "value4")
+
+              ext.mapProperty = [/*~~>*/entry: "value5"]
               """
           )
         );
@@ -244,10 +256,12 @@ class ExtraPropertyTest implements RewriteTest {
             """
               ext['jackson.version'] = "2.13.3"
               ext['guava.version'] = "30.0-jre"
+              ext.jackson = [version: "2.13.3"]
               """,
             """
               /*~~>*/ext['jackson.version'] = "2.13.3"
               ext['guava.version'] = "30.0-jre"
+              ext.jackson = [version: "2.13.3"]
               """
           )
         );
@@ -294,5 +308,79 @@ class ExtraPropertyTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
+      def libVersion = '1.0'                                   | libVersion
+      ext.libVersion = '1.0'                                   | libVersion
+      `ext {
+          libVersion = '1.0'
+      }`                                                       | libVersion
+      ext['libVersion'] = '1.0'                                | libVersion
+      ext.set('libVersion', '1.0')                             | libVersion
+      `ext {
+          set('libVersion', '1.0')
+      }`                                                       | libVersion
+      project.ext.libVersion = '1.0'                           | libVersion
+      ext.versions = [lib: '1.0']                              | versions / lib
+      ext.versions = ['lib': '1.0']                            | versions / lib
+      `ext {
+          versions = [lib: '1.0']
+      }`                                                       | versions / lib
+      def versions = [lib: '1.0']                              | versions / lib
+      ext['versions'] = [lib: '1.0']                           | versions / lib
+      ext.deps = [versions: [lib: '1.0']]                      | deps / versions / lib
+      ext['versions.lib'] = '1.0'                              | versions.lib
+      subprojects { it.ext.libVersion = '1.0' }                | libVersion
+      subprojects { p -> p.ext.libVersion = '1.0' }            | libVersion
+      `class Versions {
+          static final String lib = '1.0'
+      }`                                                       | Versions / lib
+      """)
+    @ParameterizedTest
+    void namesGroovyDeclarationByLookupPath(String declaration, String path) {
+        assertThat(declaredProperties(buildGradle(declaration))).containsExactly(path);
+    }
+
+    @Test
+    void namesExtraPropertyOfGradleAfterGradle() {
+        assertThat(declaredProperties(settingsGradle("gradle.ext.libVersion = '1.0'"))).containsExactly("gradle / libVersion");
+    }
+
+    @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
+      val libVersion = "1.0"                                   | libVersion
+      val libVersion by extra("1.0")                           | libVersion
+      extra["libVersion"] = "1.0"                              | libVersion
+      extra.set("libVersion", "1.0")                           | libVersion
+      extra["versions.lib"] = "1.0"                            | versions.lib
+      `class Versions {
+          companion object {
+              const val lib = "1.0"
+          }
+      }`                                                       | Versions / lib
+      `object Versions {
+          const val lib = "1.0"
+      }`                                                       | Versions / lib
+      """)
+    @ParameterizedTest
+    void namesKotlinDeclarationByLookupPath(String declaration, String path) {
+        assertThat(declaredProperties(buildGradleKts(declaration))).containsExactly(path);
+    }
+
+    @Test
+    void doesNotSeeEntriesOfKotlinMapOf() {
+        assertThat(declaredProperties(buildGradleKts("val versions = mapOf(\"lib\" to \"1.0\")"))).isEmpty();
+    }
+
+    private Set<String> declaredProperties(SourceSpecs script) {
+        Set<String> found = ConcurrentHashMap.newKeySet();
+        rewriteRun(
+          spec -> spec.recipe(RewriteTest.toRecipe(() -> new ExtraProperty.Matcher().asVisitor(property -> {
+              found.add(String.join(" / ", property.getPath().getSegments()));
+              return property.getTree();
+          }))),
+          script
+        );
+        return found;
     }
 }

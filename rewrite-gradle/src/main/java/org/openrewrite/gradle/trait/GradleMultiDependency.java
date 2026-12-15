@@ -114,6 +114,11 @@ public class GradleMultiDependency implements Trait<J.MethodInvocation> {
             String printed = argument.withPrefix(Space.EMPTY).print(cursor);
             return DependencyNotation.parse(printed.substring(1, printed.length() - 1)) != null;
         }
+        if (argument instanceof J.Binary) {
+            // "group:artifact:" + version
+            Expression left = ((J.Binary) argument).getLeft();
+            return left instanceof J.Literal && isNotation(left, cursor);
+        }
         return false;
     }
 

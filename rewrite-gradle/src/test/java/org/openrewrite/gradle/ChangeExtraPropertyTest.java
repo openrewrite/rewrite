@@ -21,6 +21,7 @@ import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
 import static org.openrewrite.gradle.Assertions.buildGradle;
+import static org.openrewrite.gradle.Assertions.buildGradleKts;
 
 @SuppressWarnings("GroovyAssignabilityCheck")
 class ChangeExtraPropertyTest implements RewriteTest {
@@ -66,10 +67,14 @@ class ChangeExtraPropertyTest implements RewriteTest {
             """
               project.ext.foo = "bar"
               ext.foo = "bar"
+              gradle.ext.foo = "bar"
+              ext.versions = [foo: "bar"]
               """,
             """
               project.ext.foo = "baz"
               ext.foo = "baz"
+              gradle.ext.foo = "baz"
+              ext.versions = [foo: "bar"]
               """
           )
         );
@@ -119,6 +124,24 @@ class ChangeExtraPropertyTest implements RewriteTest {
             """
               ext {
                   foo = "baz"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void constantOfKotlinObject() {
+        rewriteRun(
+          buildGradleKts(
+            """
+              object Versions {
+                  const val foo = "bar"
+              }
+              """,
+            """
+              object Versions {
+                  const val foo = "baz"
               }
               """
           )

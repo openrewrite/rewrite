@@ -3462,6 +3462,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               repositories { mavenCentral() }
 
               ext.versions = [guava: '29.0-jre']
+              ext['versions.guava'] = '29.0-jre'
               def guava = '29.0-jre'
 
               dependencies {
@@ -3475,6 +3476,7 @@ class UpgradeDependencyVersionTest implements RewriteTest {
               repositories { mavenCentral() }
 
               ext.versions = [guava: '30.1.1-jre']
+              ext['versions.guava'] = '29.0-jre'
               def guava = '29.0-jre'
 
               dependencies {
@@ -3485,11 +3487,110 @@ class UpgradeDependencyVersionTest implements RewriteTest {
         );
     }
 
+    @Test
+    void upgradesPropertyNamedWithDotButNotMapEntryOfTheSameNameWithGroovyDSL() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              ext.versions = [guava: '29.0-jre']
+              ext['versions.guava'] = '29.0-jre'
+
+              dependencies {
+                  implementation "com.google.guava:guava:${property('versions.guava')}"
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              ext.versions = [guava: '29.0-jre']
+              ext['versions.guava'] = '30.1.1-jre'
+
+              dependencies {
+                  implementation "com.google.guava:guava:${property('versions.guava')}"
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void upgradesExtraPropertyOfGradleButNotProjectPropertyOfTheSameNameWithGroovyDSL() {
+        rewriteRun(
+          settingsGradle(
+            """
+              gradle.ext.guavaVersion = '29.0-jre'
+              """,
+            """
+              gradle.ext.guavaVersion = '30.1.1-jre'
+              """
+          ),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              ext.guavaVersion = '29.0-jre'
+
+              dependencies {
+                  implementation "com.google.guava:guava:${gradle.ext.guavaVersion}"
+              }
+              """
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "\"com.google.guava:guava:${versions['guava']}\"",
+      "'com.google.guava:guava:' + versions.guava",
+    })
+    void upgradesMapEntryReadThroughSubscriptOrConcatenationWithGroovyDSL(String notation) {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              ext.versions = [guava: '29.0-jre']
+
+              dependencies {
+                  implementation %s
+              }
+              """.formatted(notation),
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              ext.versions = [guava: '30.1.1-jre']
+
+              dependencies {
+                  implementation %s
+              }
+              """.formatted(notation)
+          )
+        );
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
       ext.guavaVersion = '%s'         | ${project.guavaVersion}
       ext.guavaVersion = '%s'         | ${project.rootProject.guavaVersion}
       ext.versions = [guava: '%s']    | ${rootProject.ext.versions.guava}
+      ext['guava.version'] = '%s'     | ${project.ext['guava.version']}
       """)
     void upgradesExtraPropertyReadThroughProjectWithGroovyDSL(String declaration, String versionRef) {
         rewriteRun(
@@ -3562,8 +3663,123 @@ class UpgradeDependencyVersionTest implements RewriteTest {
 
               dependencies {
                   implementation "com.google.guava:guava:%s"
+                  implementation "org.apache.commons:commons-lang3:%s"
               }
-              """.formatted(versionRef)
+              """.formatted(versionRef, versionRef)
+          ),
+          properties(
+            """
+              version=29.0-jre
+              """,
+            spec -> spec.path("gradle.properties")
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "implementation platform(\"com.google.guava:guava-bom:${project.version}\")",
+      "implementation group: 'com.google.guava', name: 'guava', version: project.version",
+      "implementation \"com.google.guava:guava:${project(':').version}\""
+    })
+    void doesNotUpgradeTheBuildsOwnVersionInOtherNotationsWithGroovyDSL(String dependency) {
+        rewriteRun(
+          spec -> spec.recipe(new UpgradeDependencyVersion("com.google.guava", "*", "30.x", "-jre")),
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              version = '29.0-jre'
+
+              dependencies {
+                  %s
+              }
+              """.formatted(dependency)
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "implementation group: 'com.google.guava', name: 'guava', version: \"${guavaVersion}-jre\"",
+      "implementation \"com.google.guava:guava:${guavaVersion}-jre\""
+    })
+    void doesNotUpgradeVersionPartlyHeldByVariableWithGroovyDSL(String dependency) {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              def guavaVersion = '29.0'
+
+              dependencies {
+                  %s
+              }
+              """.formatted(dependency)
+          )
+        );
+    }
+
+    @Test
+    void doesNotUpgradeTheBuildsOwnVersionInGradlePropertiesThroughExtraPropertyNamedVersion() {
+        rewriteRun(
+          buildGradle(
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              ext.version = '29.0-jre'
+
+              dependencies {
+                  implementation "com.google.guava:guava:${project.ext.version}"
+              }
+              """,
+            """
+              plugins {
+                  id 'java'
+              }
+              repositories { mavenCentral() }
+
+              ext.version = '30.1.1-jre'
+
+              dependencies {
+                  implementation "com.google.guava:guava:${project.ext.version}"
+              }
+              """
+          ),
+          properties(
+            """
+              version=1.0.0
+              """,
+            spec -> spec.path("gradle.properties")
+          )
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"${project.version}", "${rootProject.version}"})
+    void doesNotUpgradeTheBuildsOwnVersionThroughDependencyWithKotlinDSL(String versionRef) {
+        rewriteRun(
+          buildGradleKts(
+            """
+              plugins {
+                  java
+              }
+              repositories { mavenCentral() }
+
+              dependencies {
+                  implementation("com.google.guava:guava:%s")
+                  implementation("org.apache.commons:commons-lang3:%s")
+              }
+              """.formatted(versionRef, versionRef)
           ),
           properties(
             """

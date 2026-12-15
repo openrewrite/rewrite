@@ -41,12 +41,15 @@ import org.openrewrite.trait.VisitFunction2;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 import static java.util.Collections.emptyList;
 import static java.util.Collections.singletonList;
 import static java.util.stream.Collectors.toList;
 import static org.openrewrite.Tree.randomId;
+import static org.openrewrite.gradle.trait.PropertyPath.stringLiteral;
 
 import org.openrewrite.maven.tree.Dependency;
 
@@ -662,17 +665,43 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
 
     /**
      * Gets the version variable name if the dependency's version is specified via a variable reference
-     * rather than a literal value. Handles various dependency notation formats.
+     * rather than a literal value.
+     *
+     * @return {@link #getVersionProperty()} joined by dots, or null if the version is a literal or cannot be determined
+     */
+    public @Nullable String getVersionVariable() {
+        PropertyPath property = getVersionProperty();
+        return property == null ? null : property.toString();
+    }
+
+    /**
+     * Gets the property the dependency's version is read from, if it is specified via a reference rather than
+     * a literal value. Handles various dependency notation formats.
      * If this dependency uses platform() or enforcedPlatform(), this method automatically
      * looks at the inner dependency declaration.
      *
-     * @return The variable name used for the version, or null if the version is a literal or cannot be determined
+     * @return The property read for the version, which {@link PropertyPath#isProjectVersion()} tells apart when it is
+     * the version of the project itself, or null if the version is a literal or cannot be determined
      */
-    public @Nullable String getVersionVariable() {
+    public @Nullable PropertyPath getVersionProperty() {
+        J version = versionExpression();
+        if (version == null || version instanceof J.Literal) {
+            return null;
+        }
+        PropertyPath property = PropertyPath.read(version, cursor);
+        // A version this cannot follow, as `project(':lib').version`, `guavaVersion()` or `"30.${patch}"`, is still
+        // declared: it is named after its text, which no declaration matches, so that it is left as it is
+        return property != null ? property : PropertyPath.of(version.printTrimmed(cursor));
+    }
+
+    /**
+     * The expression the version is written as, a literal included, or null if the notation has none.
+     */
+    private @Nullable J versionExpression() {
         // If this is a platform dependency, delegate to the inner dependency
         if (isPlatform()) {
             GradleDependency platformDep = getPlatformDependency();
-            return platformDep != null ? platformDep.getVersionVariable() : null;
+            return platformDep != null ? platformDep.versionExpression() : null;
         }
 
         J.MethodInvocation m = cursor.getValue();
@@ -682,140 +711,105 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
             return null;
         }
 
-        // Handle multi-component definition with variable reference: ("group", "artifact", versionVar)
-        if (depArgs.size() >= 3 && depArgs.get(2) instanceof J.Identifier && isMultiComponentDefinition(depArgs)) {
-            return ((J.Identifier) depArgs.get(2)).getSimpleName();
+        // Multi-component definition: ("group", "artifact", version)
+        if (depArgs.size() >= 3 && isMultiComponentDefinition(depArgs)) {
+            return depArgs.get(2);
         }
 
         Expression arg = depArgs.get(0);
 
-        // Handle binary concatenation: "group:artifact:" + version
-        if (arg instanceof J.Binary) {
+        // Binary concatenation: "group:artifact:" + version, or the whole of it when only part of the version follows
+        if (arg instanceof J.Binary && isCoordinates(((J.Binary) arg).getLeft())) {
             J.Binary binary = (J.Binary) arg;
-            if (binary.getLeft() instanceof J.Literal && binary.getRight() instanceof J.Identifier) {
-                // Check if the left side is a dependency coordinate without version
-                J.Literal left = (J.Literal) binary.getLeft();
-                if (left.getValue() instanceof String) {
-                    String leftStr = (String) left.getValue();
-                    // Check if it looks like a dependency coordinate (has at least group:artifact:)
-                    String[] parts = leftStr.split(":");
-                    if (parts.length >= 2) {
-                        return ((J.Identifier) binary.getRight()).getSimpleName();
-                    }
-                }
-            }
+            return precedesVersion(binary.getLeft()) ? binary.getRight() : binary;
         }
 
-        // Handle "group:artifact:$version" patterns with GString
-        if (arg instanceof G.GString) {
-            List<J> strings = ((G.GString) arg).getStrings();
-            if (strings.size() == 2 && strings.get(0) instanceof J.Literal && strings.get(1) instanceof G.GString.Value) {
-                Object versionTree = ((G.GString.Value) strings.get(1)).getTree();
-                if (versionTree instanceof J.Identifier) {
-                    return ((J.Identifier) versionTree).getSimpleName();
-                }
-                if (versionTree instanceof J.FieldAccess) {
-                    return ((J.FieldAccess) versionTree).printTrimmed(cursor);
-                }
-                if (versionTree instanceof J.MethodInvocation) {
-                    // Handle property('version') or findProperty('version')
-                    String propName = extractPropertyNameFromMethodInvocation((J.MethodInvocation) versionTree);
-                    if (propName != null) {
-                        return propName;
-                    }
-                } else if (versionTree instanceof G.Binary) {
-                    // Handle properties['version']
-                    String propName = extractPropertyNameFromGBinary((G.Binary) versionTree);
-                    if (propName != null) {
-                        return propName;
-                    }
-                }
-            }
+        // "group:artifact:$version" with a GString or a Kotlin StringTemplate, or the whole of it otherwise
+        List<J> strings = templateStrings(arg);
+        if (strings.size() >= 2 && isCoordinates(strings.get(0))) {
+            return strings.size() == 2 && precedesVersion(strings.get(0)) ? interpolated(strings.get(1)) : arg;
         }
 
-        // Handle "group:artifact:$version" patterns with Kotlin StringTemplate
-        if (arg instanceof K.StringTemplate) {
-            List<J> strings = ((K.StringTemplate) arg).getStrings();
-            if (strings.size() == 2 && strings.get(0) instanceof J.Literal && strings.get(1) instanceof K.StringTemplate.Expression) {
-                Object versionTree = ((K.StringTemplate.Expression) strings.get(1)).getTree();
-                if (versionTree instanceof J.Identifier) {
-                    return ((J.Identifier) versionTree).getSimpleName();
-                }
-                if (versionTree instanceof J.MethodInvocation) {
-                    String propName = extractPropertyNameFromMethodInvocation((J.MethodInvocation) versionTree);
-                    if (propName != null) {
-                        return propName;
-                    }
-                }
-            }
-        }
-
-        // Handle map notation: group: 'x', name: 'y', version: variableName
+        // Map notation: group: 'x', name: 'y', version: variableName
         if (depArgs.size() >= 3) {
             Expression versionExp = null;
-
             if (depArgs.get(0) instanceof G.MapEntry && depArgs.get(1) instanceof G.MapEntry && depArgs.get(2) instanceof G.MapEntry) {
                 versionExp = ((G.MapEntry) depArgs.get(2)).getValue();
             } else if (depArgs.get(0) instanceof J.Assignment && depArgs.get(1) instanceof J.Assignment && depArgs.get(2) instanceof J.Assignment) {
                 versionExp = ((J.Assignment) depArgs.get(2)).getAssignment();
             }
-
-            if (versionExp instanceof J.Identifier) {
-                return ((J.Identifier) versionExp).getSimpleName();
-            }
-            if (versionExp instanceof J.FieldAccess) {
-                return versionExp.printTrimmed(cursor);
-            }
-            if (versionExp instanceof J.MethodInvocation) {
-                // Handle property('version') or findProperty('version')
-                return extractPropertyNameFromMethodInvocation((J.MethodInvocation) versionExp);
-            }
-            if (versionExp instanceof G.Binary) {
-                // Handle properties['version']
-                return extractPropertyNameFromGBinary((G.Binary) versionExp);
-            } else if (versionExp instanceof G.GString) {
-                // Handle GString in map notation
-                G.GString gString = (G.GString) versionExp;
-                List<J> strings = gString.getStrings();
-                if (!strings.isEmpty() && strings.get(0) instanceof G.GString.Value) {
-                    G.GString.Value versionGStringValue = (G.GString.Value) strings.get(0);
-                    Object tree = versionGStringValue.getTree();
-                    if (tree instanceof J.Identifier) {
-                        return ((J.Identifier) tree).getSimpleName();
-                    }
-                    if (tree instanceof J.FieldAccess) {
-                        return ((J.FieldAccess) tree).printTrimmed(cursor);
-                    }
-                    if (tree instanceof J.MethodInvocation) {
-                        String propName = extractPropertyNameFromMethodInvocation((J.MethodInvocation) tree);
-                        if (propName != null) {
-                            return propName;
-                        }
-                    } else if (tree instanceof G.Binary) {
-                        String propName = extractPropertyNameFromGBinary((G.Binary) tree);
-                        if (propName != null) {
-                            return propName;
-                        }
-                    }
-                }
-            } else if (versionExp instanceof K.StringTemplate) {
-                // Handle Kotlin StringTemplate in map notation
-                K.StringTemplate template = (K.StringTemplate) versionExp;
-                List<J> strings = template.getStrings();
-                if (!strings.isEmpty() && strings.get(0) instanceof K.StringTemplate.Expression) {
-                    K.StringTemplate.Expression versionTemplateExpr = (K.StringTemplate.Expression) strings.get(0);
-                    Object tree = versionTemplateExpr.getTree();
-                    if (tree instanceof J.Identifier) {
-                        return ((J.Identifier) tree).getSimpleName();
-                    }
-                    if (tree instanceof J.FieldAccess) {
-                        return ((J.FieldAccess) tree).printTrimmed(cursor);
-                    }
-                }
-            }
+            return unwrapTemplate(versionExp);
         }
 
         return null;
+    }
+
+    // The coordinates written ahead of an interpolated version end right before it: "group:artifact:"
+    static boolean precedesVersion(J leading) {
+        String value = stringLiteral(leading);
+        return value != null && value.endsWith(":");
+    }
+
+    private static boolean isCoordinates(J leading) {
+        String value = stringLiteral(leading);
+        return value != null && value.chars().filter(c -> c == ':').count() >= 2;
+    }
+
+    /**
+     * Changes the coordinates written ahead of what is interpolated or concatenated in {@code "group:artifact:$version"}
+     * or {@code 'group:artifact:' + version}.
+     */
+    private static Expression withLeadingCoordinates(Expression notation, UnaryOperator<GroupArtifactVersion> change) {
+        if (notation instanceof G.GString) {
+            G.GString gstring = (G.GString) notation;
+            return gstring.withStrings(withLeadingCoordinates(gstring.getStrings(), change));
+        }
+        if (notation instanceof K.StringTemplate) {
+            K.StringTemplate template = (K.StringTemplate) notation;
+            return template.withStrings(withLeadingCoordinates(template.getStrings(), change));
+        }
+        if (notation instanceof J.Binary && ((J.Binary) notation).getLeft() instanceof J.Literal) {
+            J.Binary binary = (J.Binary) notation;
+            return binary.withLeft(withCoordinates((J.Literal) binary.getLeft(), change));
+        }
+        return notation;
+    }
+
+    private static List<J> withLeadingCoordinates(List<J> strings, UnaryOperator<GroupArtifactVersion> change) {
+        return strings.size() < 2 ? strings : ListUtils.mapFirst(strings, leading ->
+                leading instanceof J.Literal ? withCoordinates((J.Literal) leading, change) : leading);
+    }
+
+    private static J.Literal withCoordinates(J.Literal literal, UnaryOperator<GroupArtifactVersion> change) {
+        String value = stringLiteral(literal);
+        Dependency dependency = DependencyNotation.parse(value);
+        if (value == null || dependency == null) {
+            return literal;
+        }
+        GroupArtifactVersion gav = change.apply(dependency.getGav());
+        if (gav.equals(dependency.getGav())) {
+            return literal;
+        }
+        String replacement = DependencyNotation.toStringNotation(dependency.withGav(gav));
+        // Unless it is the version that changes, what follows the literal stays and needs the colon ahead of it
+        boolean keepsColon = value.endsWith(":") && Objects.equals(gav.getVersion(), dependency.getVersion());
+        return ChangeStringLiteral.withStringValue(literal, keepsColon ? replacement + ":" : replacement);
+    }
+
+    static List<J> templateStrings(@Nullable J tree) {
+        return tree instanceof G.GString ? ((G.GString) tree).getStrings() :
+                tree instanceof K.StringTemplate ? ((K.StringTemplate) tree).getStrings() : emptyList();
+    }
+
+    static @Nullable J interpolated(J string) {
+        return string instanceof G.GString.Value ? ((G.GString.Value) string).getTree() :
+                string instanceof K.StringTemplate.Expression ? ((K.StringTemplate.Expression) string).getTree() : null;
+    }
+
+    // "${version}" reads the same as version
+    static @Nullable J unwrapTemplate(@Nullable J value) {
+        List<J> strings = templateStrings(value);
+        return strings.size() == 1 ? interpolated(strings.get(0)) : value;
     }
 
     /**
@@ -835,36 +829,6 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
         }
 
         return matcher.matches(getDeclaredGroupId(), getDeclaredArtifactId());
-    }
-
-    /**
-     * Extract property name from method invocation patterns like property('guavaVersion')
-     * or findProperty('guavaVersion').
-     */
-    private static @Nullable String extractPropertyNameFromMethodInvocation(J.MethodInvocation mi) {
-        if ("property".equals(mi.getSimpleName()) || "findProperty".equals(mi.getSimpleName())) {
-            if (!mi.getArguments().isEmpty() && mi.getArguments().get(0) instanceof J.Literal) {
-                J.Literal literal = (J.Literal) mi.getArguments().get(0);
-                if (literal.getValue() instanceof String) {
-                    return (String) literal.getValue();
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Handle Groovy binary access like project.properties['guavaVersion']
-     * where the binary operator is Access (bracket notation).
-     */
-    private static @Nullable String extractPropertyNameFromGBinary(G.Binary binary) {
-        if (binary.getOperator() == G.Binary.Type.Access && binary.getRight() instanceof J.Literal) {
-            J.Literal right = (J.Literal) binary.getRight();
-            if (right.getValue() instanceof String) {
-                return (String) right.getValue();
-            }
-        }
-        return null;
     }
 
     /**
@@ -996,27 +960,9 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                     }
                 }
             }
-        } else if (firstArg instanceof G.GString) {
-            G.GString gstring = (G.GString) firstArg;
-            List<J> strings = gstring.getStrings();
-            if (strings.size() >= 2 && strings.get(0) instanceof J.Literal) {
-                J.Literal literal = (J.Literal) strings.get(0);
-                String originalValue = (String) literal.getValue();
-                Dependency dep = DependencyNotation.parse(originalValue);
-                if (dep != null && !newGroupId.equals(dep.getGroupId())) {
-                    Dependency updatedDep = dep.withGav(dep.getGav().withGroupId(newGroupId));
-                    String replacement = DependencyNotation.toStringNotation(updatedDep);
-                    // Preserve trailing colon if present (for version interpolation)
-                    if (originalValue.endsWith(":")) {
-                        replacement = replacement + ":";
-                    }
-                    // Update only the literal part, preserve the GString structure with the rest of the elements
-                    J.Literal newLiteral = literal.withValue(replacement)
-                            .withValueSource(replacement);
-                    G.GString updatedGString = gstring.withStrings(ListUtils.mapFirst(strings, s -> newLiteral));
-                    updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> updatedGString));
-                }
-            }
+        } else if (firstArg instanceof G.GString || firstArg instanceof K.StringTemplate || firstArg instanceof J.Binary) {
+            updated = m.withArguments(ListUtils.mapFirst(m.getArguments(),
+                    arg -> withLeadingCoordinates(arg, gav -> gav.withGroupId(newGroupId))));
         } else if (firstArg instanceof G.MapEntry || firstArg instanceof G.MapLiteral) {
             List<G.MapEntry> entries = firstArg instanceof G.MapLiteral ?
                     ((G.MapLiteral) firstArg).getElements() : m.getArguments().stream()
@@ -1063,25 +1009,6 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                         }
                         break;
                     }
-                }
-            }
-        } else if (firstArg instanceof K.StringTemplate) {
-            K.StringTemplate template = (K.StringTemplate) firstArg;
-            List<J> strings = template.getStrings();
-            if (strings.size() >= 2 && strings.get(0) instanceof J.Literal) {
-                J.Literal literal = (J.Literal) strings.get(0);
-                String originalValue = (String) literal.getValue();
-                Dependency dep = DependencyNotation.parse(originalValue);
-                if (dep != null && !newGroupId.equals(dep.getGroupId())) {
-                    Dependency updatedDep = dep.withGav(dep.getGav().withGroupId(newGroupId));
-                    String replacement = DependencyNotation.toStringNotation(updatedDep);
-                    if (originalValue.endsWith(":")) {
-                        replacement = replacement + ":";
-                    }
-                    J.Literal newLiteral = literal.withValue(replacement)
-                            .withValueSource(replacement);
-                    K.StringTemplate updatedTemplate = template.withStrings(ListUtils.mapFirst(strings, s -> newLiteral));
-                    updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> updatedTemplate));
                 }
             }
         }
@@ -1141,27 +1068,9 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                     }
                 }
             }
-        } else if (firstArg instanceof G.GString) {
-            G.GString gstring = (G.GString) firstArg;
-            List<J> strings = gstring.getStrings();
-            if (strings.size() >= 2 && strings.get(0) instanceof J.Literal) {
-                J.Literal literal = (J.Literal) strings.get(0);
-                String originalValue = (String) literal.getValue();
-                Dependency dep = DependencyNotation.parse(originalValue);
-                if (dep != null && !newArtifactId.equals(dep.getArtifactId())) {
-                    Dependency updatedDep = dep.withGav(dep.getGav().withArtifactId(newArtifactId));
-                    String replacement = DependencyNotation.toStringNotation(updatedDep);
-                    // Preserve trailing colon if present (for version interpolation)
-                    if (originalValue.endsWith(":")) {
-                        replacement = replacement + ":";
-                    }
-                    // Update only the literal part, preserve the GString structure with the rest of the elements
-                    J.Literal newLiteral = literal.withValue(replacement)
-                            .withValueSource(replacement);
-                    G.GString updatedGString = gstring.withStrings(ListUtils.mapFirst(strings, s -> newLiteral));
-                    updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> updatedGString));
-                }
-            }
+        } else if (firstArg instanceof G.GString || firstArg instanceof K.StringTemplate || firstArg instanceof J.Binary) {
+            updated = m.withArguments(ListUtils.mapFirst(m.getArguments(),
+                    arg -> withLeadingCoordinates(arg, gav -> gav.withArtifactId(newArtifactId))));
         } else if (firstArg instanceof G.MapEntry || firstArg instanceof G.MapLiteral) {
             List<G.MapEntry> entries = firstArg instanceof G.MapLiteral ?
                     ((G.MapLiteral) firstArg).getElements() : m.getArguments().stream()
@@ -1208,25 +1117,6 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                         }
                         break;
                     }
-                }
-            }
-        } else if (firstArg instanceof K.StringTemplate) {
-            K.StringTemplate template = (K.StringTemplate) firstArg;
-            List<J> strings = template.getStrings();
-            if (strings.size() >= 2 && strings.get(0) instanceof J.Literal) {
-                J.Literal literal = (J.Literal) strings.get(0);
-                String originalValue = (String) literal.getValue();
-                Dependency dep = DependencyNotation.parse(originalValue);
-                if (dep != null && !newArtifactId.equals(dep.getArtifactId())) {
-                    Dependency updatedDep = dep.withGav(dep.getGav().withArtifactId(newArtifactId));
-                    String replacement = DependencyNotation.toStringNotation(updatedDep);
-                    if (originalValue.endsWith(":")) {
-                        replacement = replacement + ":";
-                    }
-                    J.Literal newLiteral = literal.withValue(replacement)
-                            .withValueSource(replacement);
-                    K.StringTemplate updatedTemplate = template.withStrings(ListUtils.mapFirst(strings, s -> newLiteral));
-                    updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> updatedTemplate));
                 }
             }
         }
@@ -1303,6 +1193,13 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
                     G.GString collapsed = gstring.withStrings(singletonList(newLiteral));
                     updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> collapsed));
                 }
+            }
+        } else if (firstArg instanceof J.Binary && ((J.Binary) firstArg).getLeft() instanceof J.Literal) {
+            // 'group:artifact:' + version becomes a literal, as a GString does
+            J.Binary binary = (J.Binary) firstArg;
+            J.Literal literal = withCoordinates((J.Literal) binary.getLeft(), gav -> gav.withVersion(newVersion));
+            if (literal != binary.getLeft()) {
+                updated = m.withArguments(ListUtils.mapFirst(m.getArguments(), arg -> literal.withPrefix(binary.getPrefix())));
             }
         } else if (firstArg instanceof G.MapEntry || firstArg instanceof G.MapLiteral) {
             List<G.MapEntry> entries = firstArg instanceof G.MapLiteral ?
@@ -1560,10 +1457,8 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
 
             Dependency dependency = null;
             Expression argument = methodInvocation.getArguments().get(0);
-            if (argument instanceof J.Literal || argument instanceof G.GString || argument instanceof G.MapEntry || argument instanceof G.MapLiteral || argument instanceof J.Assignment || argument instanceof K.StringTemplate) {
+            if (argument instanceof J.Literal || argument instanceof G.GString || argument instanceof G.MapEntry || argument instanceof G.MapLiteral || argument instanceof J.Assignment || argument instanceof K.StringTemplate || argument instanceof J.Binary) {
                 dependency = parseDependency(methodInvocation.getArguments());
-            } else if (argument instanceof J.Binary && ((J.Binary) argument).getLeft() instanceof J.Literal) {
-                dependency = parseDependency(singletonList(((J.Binary) argument).getLeft()));
             } else if (argument instanceof J.MethodInvocation) {
                 J.MethodInvocation helper = (J.MethodInvocation) argument;
                 if ("platform".equals(helper.getSimpleName()) ||
@@ -1658,8 +1553,13 @@ public class GradleDependency implements Trait<J.MethodInvocation> {
 
         private @Nullable Dependency parseDependency(List<Expression> arguments) {
             Expression argument = arguments.get(0);
+            if (argument instanceof J.Binary) {
+                // "group:artifact:" + version
+                Expression left = ((J.Binary) argument).getLeft();
+                return left instanceof J.Literal ? parseDependency(singletonList(left)) : null;
+            }
             if (argument instanceof J.Literal) {
-                Dependency dep = DependencyNotation.parse((String) ((J.Literal) argument).getValue());
+                Dependency dep =DependencyNotation.parse((String) ((J.Literal) argument).getValue());
                 if (dep != null) {
                     return dep;
                 }

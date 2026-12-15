@@ -27,8 +27,14 @@ import org.openrewrite.kotlin.marker.By;
 import org.openrewrite.kotlin.marker.IndexedAccess;
 import org.openrewrite.trait.Trait;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
+
 import static java.util.Collections.singletonList;
 import static java.util.Objects.requireNonNull;
+import static org.openrewrite.gradle.trait.PropertyPath.isExtraProperties;
+import static org.openrewrite.gradle.trait.PropertyPath.stringLiteral;
 
 /**
  * Represents an extra property in a Gradle build script where the value is a string literal.
@@ -51,7 +57,7 @@ import static java.util.Objects.requireNonNull;
 @Value
 public class ExtraProperty implements Trait<J> {
     Cursor cursor;
-    String propertyName;
+    PropertyPath path;
     String currentValue;
     PropertySyntax syntax;
 
@@ -93,8 +99,12 @@ public class ExtraProperty implements Trait<J> {
         MAP_ENTRY
     }
 
+    /**
+     * @return the path joined by dots. Compare {@link #getPath()} instead when a map entry {@code versions.foo}
+     * must not be taken for a property whose name contains a dot.
+     */
     public String getName() {
-        return propertyName;
+        return path.toString();
     }
 
     /**
@@ -124,7 +134,7 @@ public class ExtraProperty implements Trait<J> {
             return this;
         }
 
-        return new ExtraProperty(new Cursor(cursor.getParent(), updatedTree), propertyName, newValue, syntax);
+        return new ExtraProperty(new Cursor(cursor.getParent(), updatedTree), path, newValue, syntax);
     }
 
     private J updateTreeWithValue(J tree, String newValue) {
@@ -185,10 +195,8 @@ public class ExtraProperty implements Trait<J> {
 
         private boolean matchVariableDeclarations = true;
 
-        private boolean qualifiedNames;
-
         /**
-         * Match only properties with the specified name.
+         * Match only properties with the specified name, taken as a whole even when it contains a dot.
          */
         public Matcher propertyName(@Nullable String propertyName) {
             this.propertyName = propertyName;
@@ -204,14 +212,11 @@ public class ExtraProperty implements Trait<J> {
             return this;
         }
 
-        /**
-         * Name a field of a class declared in the build script after its classes ({@code Versions.foo}), and also
-         * match the entries of a map literal assigned to a property, named after the map ({@code versions.foo}).
-         * Default is false.
-         */
-        public Matcher qualifiedNames(boolean qualifiedNames) {
-            this.qualifiedNames = qualifiedNames;
-            return this;
+        // A constant of a script class or a property of `gradle` is found by its own name, unlike the entry of a map
+        private boolean matchesName(PropertyPath declared, PropertySyntax syntax) {
+            List<String> segments = declared.getSegments();
+            return propertyName == null ||
+                   (syntax != PropertySyntax.MAP_ENTRY && propertyName.equals(segments.get(segments.size() - 1)));
         }
 
         /**
@@ -229,46 +234,52 @@ public class ExtraProperty implements Trait<J> {
         @Override
         protected @Nullable ExtraProperty test(Cursor cursor) {
             Object node = cursor.getValue();
-            String name;
             Expression value;
             PropertySyntax syntax;
             if (node instanceof J.VariableDeclarations.NamedVariable) {
                 J.VariableDeclarations.NamedVariable var = (J.VariableDeclarations.NamedVariable) node;
-                name = var.getSimpleName();
                 if (isDelegatedToExtra(cursor, var)) {
                     value = ((J.MethodInvocation) requireNonNull(var.getInitializer())).getArguments().get(0);
                     syntax = PropertySyntax.EXTRA_DELEGATE;
                 } else if (matchVariableDeclarations) {
                     value = var.getInitializer();
                     syntax = PropertySyntax.VARIABLE_DECLARATION;
-                    if (qualifiedNames && stringLiteral(value) != null) {
-                        name = qualifiedVariableName(cursor, name);
-                    }
                 } else {
                     return null;
                 }
             } else if (node instanceof J.Assignment) {
-                J.Assignment assignment = (J.Assignment) node;
-                syntax = assignmentSyntax(assignment.getVariable(), cursor);
-                name = assignedName(assignment.getVariable());
-                value = assignment.getAssignment();
+                value = ((J.Assignment) node).getAssignment();
+                syntax = assignmentSyntax(((J.Assignment) node).getVariable(), cursor);
             } else if (node instanceof J.MethodInvocation) {
                 J.MethodInvocation method = (J.MethodInvocation) node;
                 syntax = setSyntax(method, cursor);
-                name = syntax == null ? null : stringLiteral(method.getArguments().get(0));
                 value = syntax == null ? null : method.getArguments().get(1);
-            } else if (node instanceof G.MapEntry && qualifiedNames && stringLiteral(((G.MapEntry) node).getValue()) != null) {
-                syntax = PropertySyntax.MAP_ENTRY;
-                name = mapEntryName(cursor);
+            } else if (node instanceof G.MapEntry) {
                 value = ((G.MapEntry) node).getValue();
+                syntax = PropertySyntax.MAP_ENTRY;
             } else {
                 return null;
             }
             String literal = stringLiteral(value);
-            if (syntax == null || name == null || literal == null || (propertyName != null && !propertyName.equals(name))) {
+            if (syntax == null || literal == null) {
                 return null;
             }
-            return new ExtraProperty(cursor, name, literal, syntax);
+            PropertyPath declared = declaredPath(cursor, syntax);
+            return declared != null && matchesName(declared, syntax) ?
+                    new ExtraProperty(cursor, declared, literal, syntax) : null;
+        }
+
+        private static @Nullable PropertyPath declaredPath(Cursor cursor, PropertySyntax syntax) {
+            switch (syntax) {
+                case EXTRA_DELEGATE:
+                    return PropertyPath.of(((J.VariableDeclarations.NamedVariable) cursor.getValue()).getSimpleName());
+                case VARIABLE_DECLARATION:
+                    return variablePath(cursor);
+                case MAP_ENTRY:
+                    return mapEntryPath(cursor);
+                default:
+                    return assignedPath(cursor);
+            }
         }
 
         /**
@@ -303,70 +314,63 @@ public class ExtraProperty implements Trait<J> {
                 case "ext":
                     return true;
                 case "apply":
-                    return isExt(method.getSelect());
+                    return isExtraProperties(method.getSelect());
                 case "with":
-                    return method.getArguments().size() == 2 && isExt(method.getArguments().get(0));
+                    return method.getArguments().size() == 2 && isExtraProperties(method.getArguments().get(0));
                 default:
                     return false;
             }
         }
 
-        /**
-         * The name of the property a dotted reference reads, as {@link #qualifiedNames(boolean)} names its
-         * declaration: without a leading {@code project}, {@code rootProject} and {@code ext}, so
-         * {@code rootProject.ext.versions.foo} becomes {@code versions.foo}. A reference that would become
-         * {@code version}, such as {@code project.version}, is kept, as it reads the project's own version.
-         */
-        public static @Nullable String referenceName(@Nullable String reference) {
-            if (reference == null) {
-                return null;
-            }
-            String name = reference;
-            while (name.startsWith("project.") || name.startsWith("rootProject.")) {
-                name = name.substring(name.indexOf('.') + 1);
-            }
-            if (name.startsWith("ext.")) {
-                name = name.substring("ext.".length());
-            }
-            return "version".equals(name) ? reference : name;
-        }
-
         // A Kotlin companion object adds no name, as `Deps.foo` refers to its field
-        private static String qualifiedVariableName(Cursor cursor, String name) {
-            String qualified = name;
+        private static PropertyPath variablePath(Cursor cursor) {
+            String name = ((J.VariableDeclarations.NamedVariable) cursor.getValue()).getSimpleName();
+            Deque<String> segments = new ArrayDeque<>();
+            segments.push(name);
             for (Cursor c = cursor.getParent(); c != null; c = c.getParent()) {
                 Object value = c.getValue();
                 if (value instanceof J.MethodDeclaration) {
-                    return name;
+                    return PropertyPath.of(name);
                 }
                 if (value instanceof J.ClassDeclaration &&
                     ((J.ClassDeclaration) value).getModifiers().stream().noneMatch(modifier -> "companion".equals(modifier.getKeyword()))) {
-                    qualified = ((J.ClassDeclaration) value).getSimpleName() + "." + qualified;
+                    segments.push(((J.ClassDeclaration) value).getSimpleName());
                 }
             }
-            return qualified;
+            return PropertyPath.of(segments.toArray(new String[0]));
         }
 
-        private static @Nullable String mapEntryName(Cursor cursor) {
+        private static @Nullable PropertyPath mapEntryPath(Cursor cursor) {
             Cursor map = cursor.getParentTreeCursor();
             if (!(map.getValue() instanceof G.MapLiteral)) {
                 return null;
             }
             Expression keyTree = ((G.MapEntry) cursor.getValue()).getKey();
             String key = keyTree instanceof J.Identifier ? ((J.Identifier) keyTree).getSimpleName() : stringLiteral(keyTree);
-            String mapName = key == null ? null : mapName(map.getParentTreeCursor());
-            return mapName == null ? null : mapName + "." + key;
+            PropertyPath mapPath = key == null ? null : mapPath(map.getParentTreeCursor());
+            return mapPath == null ? null : mapPath.child(key);
         }
 
-        private static @Nullable String mapName(Cursor owner) {
+        private static @Nullable PropertyPath mapPath(Cursor owner) {
             Object ownerValue = owner.getValue();
             if (ownerValue instanceof G.MapEntry) {
-                return mapEntryName(owner);
+                return mapEntryPath(owner);
             }
             if (ownerValue instanceof J.VariableDeclarations.NamedVariable) {
-                return qualifiedVariableName(owner, ((J.VariableDeclarations.NamedVariable) ownerValue).getSimpleName());
+                return variablePath(owner);
             }
-            return assignedProperty(owner);
+            return assignedPath(owner);
+        }
+
+        // Read as a reference would be, so that `gradle.ext.foo = ...` is declared under the name that reads it
+        private static @Nullable PropertyPath assignedPath(Cursor cursor) {
+            String name = assignedProperty(cursor);
+            if (name == null) {
+                return null;
+            }
+            PropertyPath written = cursor.getValue() instanceof J.Assignment ?
+                    PropertyPath.read(((J.Assignment) cursor.getValue()).getVariable()) : null;
+            return written == null ? PropertyPath.of(name) : written;
         }
 
         private static boolean isDelegatedToExtra(Cursor cursor, J.VariableDeclarations.NamedVariable variable) {
@@ -390,17 +394,17 @@ public class ExtraProperty implements Trait<J> {
                 return enclosingMethod != null && "ext".equals(enclosingMethod.getSimpleName()) ? PropertySyntax.EXT_BLOCK_ASSIGNMENT : null;
             }
             if (variable instanceof J.FieldAccess) {
-                return isExt(((J.FieldAccess) variable).getTarget()) ? PropertySyntax.EXT_FIELD_ACCESS : null;
+                return isExtraProperties(((J.FieldAccess) variable).getTarget()) ? PropertySyntax.EXT_FIELD_ACCESS : null;
             }
             if (variable instanceof G.Binary) {
                 G.Binary binary = (G.Binary) variable;
-                return binary.getOperator() == G.Binary.Type.Access && isExt(binary.getLeft()) && stringLiteral(binary.getRight()) != null ?
+                return binary.getOperator() == G.Binary.Type.Access && isExtraProperties(binary.getLeft()) && stringLiteral(binary.getRight()) != null ?
                         PropertySyntax.EXT_SUBSCRIPT_ACCESS : null;
             }
             if (variable instanceof J.MethodInvocation) {
                 // Kotlin extra["foo"] parses as an indexed <get> invocation
                 J.MethodInvocation get = (J.MethodInvocation) variable;
-                return get.getMarkers().findFirst(IndexedAccess.class).isPresent() && isExt(get.getSelect()) &&
+                return get.getMarkers().findFirst(IndexedAccess.class).isPresent() && isExtraProperties(get.getSelect()) &&
                         get.getArguments().size() == 1 && stringLiteral(get.getArguments().get(0)) != null ?
                         PropertySyntax.EXT_SUBSCRIPT_ACCESS : null;
             }
@@ -427,22 +431,11 @@ public class ExtraProperty implements Trait<J> {
             if (!"set".equals(method.getSimpleName()) || method.getArguments().size() != 2) {
                 return null;
             }
-            if (isExt(method.getSelect())) {
+            if (isExtraProperties(method.getSelect())) {
                 return PropertySyntax.EXT_SET_METHOD;
             }
             return cursor.getPathAsStream().anyMatch(v -> v instanceof J.MethodInvocation && isExtBlock((J.MethodInvocation) v)) ?
                     PropertySyntax.EXT_BLOCK_SET_METHOD : null;
-        }
-
-        private static boolean isExt(@Nullable Expression expression) {
-            String name = expression instanceof J.Identifier ? ((J.Identifier) expression).getSimpleName() :
-                    expression instanceof J.FieldAccess ? ((J.FieldAccess) expression).getSimpleName() : null;
-            return "ext".equals(name) || "extra".equals(name);
-        }
-
-        private static @Nullable String stringLiteral(@Nullable Expression expression) {
-            return expression instanceof J.Literal && ((J.Literal) expression).getValue() instanceof String ?
-                    (String) ((J.Literal) expression).getValue() : null;
         }
     }
 }

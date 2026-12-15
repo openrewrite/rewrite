@@ -124,8 +124,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
     @Value
     public static class DependencyVersionState {
-        Map<String, Map<GroupArtifact, Set<String>>> variableNames = new HashMap<>();
-        Map<String, Map<GroupArtifact, Set<String>>> versionPropNameToGA = new HashMap<>();
+        Map<PropertyPath, Map<GroupArtifact, Set<String>>> variableNames = new HashMap<>();
+        Map<PropertyPath, Map<GroupArtifact, Set<String>>> versionPropNameToGA = new HashMap<>();
 
         /**
          * The value is either a String representing the resolved version
@@ -141,7 +141,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
          * do not have repository context (e.g. {@code gradle.properties}). A {@code null} value
          * means the variable cannot be safely bumped; absence means the verdict is not yet known.
          */
-        Map<String, @Nullable String> safeVariableVerdict = new HashMap<>();
+        Map<PropertyPath, @Nullable String> safeVariableVerdict = new HashMap<>();
 
         /**
          * Per module, the properties of BOMs imported through the Spring dependency management plugin that govern
@@ -241,7 +241,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             @Override
-            public boolean includesVersionVariable(String name) {
+            public boolean includesVersionVariable(PropertyPath property) {
                 return true;
             }
 
@@ -258,7 +258,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
          */
         boolean includesConfiguration(SourceFile buildFile, GradleDependencyConfiguration configuration);
 
-        boolean includesVersionVariable(String name);
+        boolean includesVersionVariable(PropertyPath property);
 
         boolean includesCatalogLibrary(GroupArtifact ga);
     }
@@ -342,16 +342,17 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 catalog.getLibraryVersions().forEach((ga, library) -> {
                     String variable = library.getResolvedVersionVariable(declarationVariables);
                     if (variable != null) {
-                        acc.versionPropNameToGA.computeIfAbsent(variable, k -> new HashMap<>())
+                        PropertyPath property = PropertyPath.of(variable);
+                        acc.versionPropNameToGA.computeIfAbsent(property, k -> new HashMap<>())
                                 .computeIfAbsent(ga, k -> new HashSet<>());
-                        acc.variableNames.computeIfAbsent(variable, k -> new HashMap<>())
+                        acc.variableNames.computeIfAbsent(property, k -> new HashMap<>())
                                 .computeIfAbsent(ga, k -> new HashSet<>());
                     }
                 });
             }
 
             private void trackVariableUsage(GradleDependency gradleDependency) {
-                String versionVariableName = ExtraProperty.Matcher.referenceName(gradleDependency.getVersionVariable());
+                PropertyPath versionVariableName = gradleDependency.getVersionProperty();
                 if (versionVariableName == null) {
                     return;
                 }
@@ -372,7 +373,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
             private void scanSpringDependencyManagementEntry(SpringDependencyManagementPluginEntry entry, ExecutionContext ctx) {
                 String entryGroup = entry.getGroup();
-                String versionVar = ExtraProperty.Matcher.referenceName(entry.getVersionVariable());
+                PropertyPath versionVar = entry.getVersionProperty();
                 if (versionVar == null &&
                         !entry.getArtifacts().stream().allMatch(artifact -> shouldResolveVersion(entryGroup, artifact))) {
                     return;
@@ -448,7 +449,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 recordBomCandidate(gradleDependency, ga, configName);
 
                 if (!acc.gaToNewVersion.containsKey(ga)) {
-                    String versionVar = ExtraProperty.Matcher.referenceName(gradleDependency.getVersionVariable());
+                    PropertyPath versionVar = gradleDependency.getVersionProperty();
                     if (deferToProjectsBlock(ga, requestedVersion(ga, configName), configName)) {
                         if (versionVar != null) {
                             recordVersionProperty(versionVar, ga, configName);
@@ -479,7 +480,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 }
             }
 
-            private void recordVersionProperty(String versionVar, GroupArtifact ga, String configName) {
+            private void recordVersionProperty(PropertyPath versionVar, GroupArtifact ga, String configName) {
                 acc.versionPropNameToGA
                         .computeIfAbsent(versionVar, k -> new HashMap<>())
                         .computeIfAbsent(ga, k -> new HashSet<>())
@@ -651,7 +652,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
              */
             private GradleProject constrainBomGoverned(GradleProject gradleProject, ExecutionContext ctx) {
                 Map<String, Set<GroupArtifactVersion>> constraints = new HashMap<>();
-                for (String property : acc.bomPropertiesPerModule.getOrDefault(getGradleProjectKey(gradleProject), emptySet())) {
+                for (String name : acc.bomPropertiesPerModule.getOrDefault(getGradleProjectKey(gradleProject), emptySet())) {
+                    PropertyPath property = PropertyPath.of(name);
                     String version = safeUpdatedVersion(property, updateGradle.dependencyMatcher, acc, gradleProject, ctx);
                     if (version == null) {
                         continue;
@@ -724,8 +726,9 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
         @Override
         public Properties visitEntry(Properties.Entry entry, ExecutionContext ctx) {
-            if (acc.versionPropNameToGA.containsKey(entry.getKey()) && scope.includesVersionVariable(entry.getKey())) {
-                String agreedVersion = safeUpdatedVersion(entry.getKey(), dependencyMatcher, acc, null, entry.getValue().getText(), ctx);
+            PropertyPath property = PropertyPath.of(entry.getKey());
+            if (!property.isProjectCoordinate() && acc.versionPropNameToGA.containsKey(property) && scope.includesVersionVariable(property)) {
+                String agreedVersion = safeUpdatedVersion(property, dependencyMatcher, acc, null, entry.getValue().getText(), ctx);
                 if (agreedVersion == null) {
                     return entry;
                 }
@@ -821,10 +824,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
             acc.gaToNewVersion.put(ga, selected);
             acc.bomPropertiesPerModule.computeIfAbsent(candidate.getProjectKey(), k -> new HashSet<>()).add(property.getName());
-            acc.versionPropNameToGA.computeIfAbsent(property.getName(), k -> new HashMap<>())
+            PropertyPath propertyPath = PropertyPath.of(property.getName());
+            acc.versionPropNameToGA.computeIfAbsent(propertyPath, k -> new HashMap<>())
                     .computeIfAbsent(ga, k -> new HashSet<>())
                     .add(candidate.getConfigurationName());
-            Map<GroupArtifact, Set<String>> usages = acc.variableNames.computeIfAbsent(property.getName(), k -> new HashMap<>());
+            Map<GroupArtifact, Set<String>> usages = acc.variableNames.computeIfAbsent(propertyPath, k -> new HashMap<>());
             usages.computeIfAbsent(ga, k -> new HashSet<>()).add(candidate.getConfigurationName());
             property.governedOnClasspath(project, ga).forEach((governed, configurations) ->
                     usages.computeIfAbsent(governed, k -> new HashSet<>()).addAll(configurations));
@@ -836,7 +840,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
     }
 
     private @Nullable String safeUpdatedVersion(
-            String varName,
+            PropertyPath varName,
             DependencyMatcher dependencyMatcher,
             DependencyVersionState acc,
             @Nullable GradleProject gradleProject,
@@ -864,7 +868,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
      * it such as {@code latest.patch} resolves against the real version rather than a stand-in.
      */
     private @Nullable String safeUpdatedVersion(
-            String varName,
+            PropertyPath varName,
             DependencyMatcher dependencyMatcher,
             DependencyVersionState acc,
             @Nullable GradleProject gradleProject,
@@ -1119,7 +1123,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         declaredInScript.contains(property)) {
                     continue;
                 }
-                String version = safeUpdatedVersion(property, dependencyMatcher, acc, gradleProject, ctx);
+                String version = safeUpdatedVersion(PropertyPath.of(property), dependencyMatcher, acc, gradleProject, ctx);
                 if (version != null) {
                     cu = SpringBomProperty.addDeclaration(new Cursor(getCursor(), cu), property, version);
                 }
@@ -1164,9 +1168,8 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     // Update properties using the ExtraProperty trait
                     cu = (JavaSourceFile) new ExtraProperty.Matcher()
                             .matchVariableDeclarations(true)
-                            .qualifiedNames(true)
                             .<ExecutionContext>asVisitor((prop, execCtx) -> {
-                                String variableName = prop.getName();
+                                PropertyPath variableName = prop.getPath();
                                 if (!acc.variableNames.containsKey(variableName) || !scope.includesVersionVariable(variableName)) {
                                     return prop.getTree();
                                 }
@@ -1219,7 +1222,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     .get(getCursor())
                     .orElse(null);
             if (bomEntry != null) {
-                String versionVariable = ExtraProperty.Matcher.referenceName(bomEntry.getVersionVariable());
+                PropertyPath versionVariable = bomEntry.getVersionProperty();
                 if (versionVariable == null) {
                     m = updateBomEntry(bomEntry, ctx);
                 } else if ("dependency".equals(m.getSimpleName()) && hasManagedVersion(gradleProject, bomEntry) &&
@@ -1240,7 +1243,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                         if (!(a.getVariable() instanceof J.Identifier)) {
                             return a;
                         }
-                        String varName = "gradle." + a.getVariable();
+                        PropertyPath varName = PropertyPath.of("gradle", ((J.Identifier) a.getVariable()).getSimpleName());
                         // Guard to ensure that an unsupported notation doesn't throw an exception
                         if (!acc.versionPropNameToGA.containsKey(varName) || !scope.includesVersionVariable(varName)) {
                             return a;
@@ -1273,9 +1276,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 return m.withArguments(ListUtils.map(m.getArguments(), arg -> (Expression) new JavaIsoVisitor<ExecutionContext>() {
                     @Override
                     public J.Assignment visitAssignment(J.Assignment assignment, ExecutionContext executionContext) {
-                        if (assignment.getVariable() instanceof J.Identifier && acc.versionPropNameToGA.containsKey(((J.Identifier) assignment.getVariable()).getSimpleName())) {
-                            acc.variableNames
-                                    .computeIfAbsent(((J.Identifier) assignment.getVariable()).getSimpleName(), it -> acc.versionPropNameToGA.get(((J.Identifier) assignment.getVariable()).getSimpleName()));
+                        if (assignment.getVariable() instanceof J.Identifier) {
+                            PropertyPath property = PropertyPath.of(((J.Identifier) assignment.getVariable()).getSimpleName());
+                            if (acc.versionPropNameToGA.containsKey(property)) {
+                                acc.variableNames.computeIfAbsent(property, acc.versionPropNameToGA::get);
+                            }
                         }
                         return super.visitAssignment(assignment, executionContext);
                     }
@@ -1305,7 +1310,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             // Handle variable references
-            String versionVariable = ExtraProperty.Matcher.referenceName(dependency.getVersionVariable());
+            PropertyPath versionVariable = dependency.getVersionProperty();
+            if (versionVariable != null && versionVariable.isProjectVersion()) {
+                // The version of the build itself, which no upgrade of this dependency should replace
+                return dependency.getTree();
+            }
             if (versionVariable != null) {
                 if (safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject, ctx) != null) {
                     // Variable is safe to update — leave the call site referencing it; postVisit / UpdateProperties will rewrite the variable.
