@@ -90,6 +90,7 @@ public class GroovyParserVisitor {
 
     private final String source;
     private final int[] sourceLineNumberOffsets;
+    private final boolean columnsCountCodePoints;
     private final Charset charset;
     private final boolean charsetBomMarked;
     private final GroovyTypeMapping typeMapping;
@@ -150,6 +151,7 @@ public class GroovyParserVisitor {
         this.source = source.readFully();
         AtomicInteger counter = new AtomicInteger(1);
         AtomicInteger offsetCursor = new AtomicInteger(0);
+        this.columnsCountCodePoints = !isOlderThanGroovy3() && this.source.chars().anyMatch(c -> Character.isSurrogate((char) c));
         this.sourceLineNumberOffsets = Arrays.stream(this.source.split("\n")).mapToInt(it -> {
             int saveCursor = offsetCursor.get();
             offsetCursor.set(saveCursor + it.length() + 1); // + 1 for the `\n` char
@@ -1417,8 +1419,20 @@ public class GroovyParserVisitor {
             return ts;
         }
 
+        /**
+         * The argument whose outermost parentheses the enclosing argument list has already consumed,
+         * see {@link #sharesParenthesesWithOnlyArgument(ArgumentListExpression)}.
+         */
+        private @Nullable ASTNode argumentSharingArgumentListParentheses;
+
         private Expression insideParentheses(ASTNode node, Function<Space, Expression> parenthesizedTree) {
             Integer insideParenthesesLevel = getInsideParenthesesLevel(node);
+            if (node == argumentSharingArgumentListParentheses) {
+                argumentSharingArgumentListParentheses = null;
+                if (insideParenthesesLevel != null) {
+                    insideParenthesesLevel--;
+                }
+            }
             if (insideParenthesesLevel != null) {
                 Stack<Space> openingParens = openParentheses(insideParenthesesLevel);
                 return closeParentheses(openingParens, parenthesizedTree.apply(whitespace()));
@@ -1528,7 +1542,11 @@ public class GroovyParserVisitor {
             Space beforeOpenParen = whitespace();
 
             boolean hasParentheses = true;
-            if (source.charAt(cursor) == '(' && !startsLambdaArgument(expression)) {
+            boolean sharesParentheses = sharesParenthesesWithOnlyArgument(expression);
+            if (source.charAt(cursor) == '(' && (sharesParentheses || !startsWithFirstArgument(expression))) {
+                if (sharesParentheses) {
+                    argumentSharingArgumentListParentheses = expression.getExpression(0);
+                }
                 skip("(");
             } else {
                 hasParentheses = false;
@@ -1578,6 +1596,7 @@ public class GroovyParserVisitor {
                 for (int i = 0; i < unparsedArgs.size(); i++) {
                     org.codehaus.groovy.ast.expr.Expression rawArg = unparsedArgs.get(i);
                     Expression exp = doVisit(rawArg);
+                    argumentSharingArgumentListParentheses = null;
                     if (!hasParentheses) {
                         exp = exp.withMarkers(exp.getMarkers().add(new OmitParentheses(randomId())));
                     }
@@ -1622,12 +1641,37 @@ public class GroovyParserVisitor {
             queue.add(JContainer.build(beforeOpenParen, args, Markers.EMPTY));
         }
 
-        private boolean startsLambdaArgument(ArgumentListExpression expression) {
+        /**
+         * The range of an argument list starts at its opening parenthesis if it has one. If it starts at the
+         * first argument instead, a parenthesis there belongs to that argument, as in the lambda
+         * {@code foo (a) -> b} or the command expressions {@code foo (bar 1), 2} and {@code foo (bar 1).baz()}.
+         */
+        private boolean startsWithFirstArgument(ArgumentListExpression expression) {
             List<org.codehaus.groovy.ast.expr.Expression> arguments = expression.getExpressions();
-            return !arguments.isEmpty() &&
-                    isLambda(arguments.get(0)) &&
+            return !isOlderThanGroovy3() &&
+                    !arguments.isEmpty() &&
+                    hasSourceRange(arguments.get(0)) &&
                     appearsInSource(arguments.get(0)) &&
-                    sourceOffset(arguments.get(0)) == cursor;
+                    pos(arguments.get(0)).equals(pos(expression));
+        }
+
+        /**
+         * A call without parentheses is not an expression, so Groovy reads {@code foo(bar 1)} as the command
+         * expression {@code foo (bar 1)}. The argument list and its only argument then cover the same
+         * parentheses, which Groovy also counts in the parentheses level of the argument. They are mapped as
+         * the parentheses of the argument list, like those of {@code foo(bar(1))}.
+         */
+        private boolean sharesParenthesesWithOnlyArgument(ArgumentListExpression expression) {
+            if (expression.getExpressions().size() != 1 || !startsWithFirstArgument(expression)) {
+                return false;
+            }
+            org.codehaus.groovy.ast.expr.Expression argument = expression.getExpression(0);
+            if (argument.getLastLineNumber() != expression.getLastLineNumber() ||
+                    argument.getLastColumnNumber() != expression.getLastColumnNumber()) {
+                return false;
+            }
+            Integer insideParenthesesLevel = getInsideParenthesesLevel(argument);
+            return insideParenthesesLevel != null && insideParenthesesLevel > 0;
         }
 
         public boolean endsWithClosures(List<org.codehaus.groovy.ast.expr.Expression> list) {
@@ -4259,7 +4303,22 @@ public class GroovyParserVisitor {
     }
 
     private int sourceOffset(ASTNode node) {
-        return sourceLineNumberOffsets[node.getLineNumber() - 1] + node.getColumnNumber() - 1;
+        return sourceOffset(node.getLineNumber(), node.getColumnNumber());
+    }
+
+    /**
+     * Since Groovy 3 a column counts code points, so a supplementary character such as an emoji takes up one
+     * column but two characters of the source. Sources without one skip the scan.
+     */
+    private int sourceOffset(int line, int column) {
+        int offset = sourceLineNumberOffsets[line - 1];
+        if (!columnsCountCodePoints) {
+            return offset + column - 1;
+        }
+        for (int i = 1; i < column && offset < source.length(); i++) {
+            offset += Character.charCount(source.codePointAt(offset));
+        }
+        return offset;
     }
 
     private static boolean hasSourceRange(ASTNode node) {
@@ -4803,7 +4862,7 @@ public class GroovyParserVisitor {
      */
     private int wrappingParenthesesLevel(ASTNode node) {
         int start = sourceOffset(node);
-        int end = Math.min(sourceLineNumberOffsets[node.getLastLineNumber() - 1] + node.getLastColumnNumber() - 1, source.length());
+        int end = Math.min(sourceOffset(node.getLastLineNumber(), node.getLastColumnNumber()), source.length());
         if (start > 0 && source.startsWith("${", start - 1)) {
             // Groovy 2.5 spans a GString interpolation's braces with the range of its expression
             start = indexOfNextNonWhitespace(start + 1, source);
@@ -4899,8 +4958,8 @@ public class GroovyParserVisitor {
         }
 
         // line numbers and columns are 1-based
-        int start = sourceLineNumberOffsets[startingLineNumber - 1] + startingColumn - 1;
-        int end = sourceLineNumberOffsets[endingLineNumber - 1] + endingColumn - 1;
+        int start = sourceOffset(startingLineNumber, startingColumn);
+        int end = sourceOffset(endingLineNumber, endingColumn);
 
         // Determine level of parentheses by going through the source, don't count parentheses in comments, string literals and regexes
         int count = 0;
