@@ -68,6 +68,18 @@ class FindPackagesTest {
     }
 
     /**
+     * pnpm installs the projects outside the workspace's root too, the one in the parent directory from 11.29.0
+     * (pnpm/pnpm#10097).
+     */
+    @Test
+    void aPatternThatLeavesTheRootIsCannotKnow() {
+        for (String pattern : asList("..", "../sib", "../*")) {
+            assertThatThrownBy(() -> FindPackages.findPackages(MANY_PKGS, asList("**", pattern), null, true))
+              .isInstanceOf(CannotKnow.class).hasMessageContaining("paths outside the project");
+        }
+    }
+
+    /**
      * pnpm finds all three: an absolute ignore pattern matches nothing unless the project sits under it, and the
      * project's absolute path is not an input.
      */

@@ -288,11 +288,14 @@ final class Install {
         }
         refuseAPrototypeNamedDependency(projects);
         boolean existsNonEmptyWantedLockfile = existsWantedLockfile && !LockfileWriter.isEmptyLockfile(wantedLockfile);
+        boolean trustsLockfile = options.isTrue("trustLockfile") && options.getRelease().readsTrustLockfile();
+        verifyLockfileLocalResolutions(wantedLockfile, opts, projects, workspacePackages(workspaceProjects),
+                trustsLockfile);
         // from 11.1.3 the lock's resolutions are verified, unless trustLockfile (from 11.3.0) trusts it
         PnpmRelease release = options.getRelease();
         RuntimeException verification = null;
         if (release.checksTheReleaseAgeAsAPolicy() &&
-            !(options.isTrue("trustLockfile") && release.readsTrustLockfile())) {
+            !trustsLockfile) {
             try {
                 VerifyLockfileResolutions.verifyLockfileResolutions(wantedLockfile,
                         stores.resolutionVerifiers(options), release,
@@ -570,8 +573,34 @@ final class Install {
                 .build();
         return TryFastUpdateLockfile.tryFastUpdateLockfile(target,
                 candidate -> TryComposeFastUpdates.tryComposeFastUpdates(candidate, composeOptions),
-                isLockfileUpToDate, verified -> VerifyLockfileResolutions.verifyLockfileResolutions(verified,
-                        Collections.emptyList(), release, exoticSubdepsScope(options, projects, workspacePackages)));
+                isLockfileUpToDate, verified -> verifyUpdatedLockfile(verified, opts, projects, workspacePackages));
+    }
+
+    private void verifyUpdatedLockfile(LockfileObject lockfile, StrictInstallOptions opts,
+                                       List<Verification.Project> projects,
+                                       @Nullable Map<String, Map<String, Verification.Project>> workspacePackages) {
+        PnpmOptions options = opts.getConfig();
+        verifyLockfileLocalResolutions(lockfile, opts, projects,
+                workspacePackages == null ? Collections.emptyMap() : workspacePackages, false);
+        VerifyLockfileResolutions.verifyLockfileResolutions(lockfile, Collections.emptyList(), options.getRelease(),
+                exoticSubdepsScope(options, projects, workspacePackages));
+    }
+
+    private void verifyLockfileLocalResolutions(LockfileObject lockfile, StrictInstallOptions opts,
+                                                List<Verification.Project> projects,
+                                                Map<String, Map<String, Verification.Project>> workspacePackages,
+                                                boolean trusted) {
+        PnpmOptions options = opts.getConfig();
+        PackageRequester.RequestPackageOptions request = new PackageRequester.RequestPackageOptions();
+        request.lockfileDir = lockDir;
+        request.preferredVersions = PreferredVersions.ByName.of(new LinkedHashMap<>());
+        request.projectDir = lockDir;
+        VerifyLockfileResolutions.verifyLockfileLocalResolutions(lockfile,
+                VerifyLockfileLocalPolicy.of(lockDir, ExtendInstallOptions.overridesRootDir(options, lockDir),
+                        opts.getOpts().getOverrides(), options, projects, workspacePackages),
+                new VerifyLockfilePristineManifests(lockfile, options.getRelease(), (name, version) ->
+                        packageRequester(opts).requestPackage(new ResolveDependencies.WantedDependency(name, version,
+                                false, false), request)), trusted);
     }
 
     // COMPOSABLE_CHANGED_FIELDS (11.22.0)
@@ -665,8 +694,8 @@ final class Install {
             return TryFastUpdateOverrides.tryFastUpdateOverrides(candidate, rewriteOptions);
         };
         Predicate<LockfileObject> fastUpdate = lockfile -> TryFastUpdateLockfile.tryFastUpdateLockfile(lockfile,
-                update, isLockfileUpToDate, verified -> VerifyLockfileResolutions.verifyLockfileResolutions(verified,
-                        Collections.emptyList(), release, exoticSubdepsScope(options, projects, workspacePackages)));
+                update, isLockfileUpToDate, verified -> verifyUpdatedLockfile(verified, opts, projects,
+                        workspacePackages));
         boolean updates;
         try {
             updates = release.updatesTheLockWithoutResolvingWhereItCan();
@@ -952,6 +981,8 @@ final class Install {
         VerifyLockfileExoticSubdepsScope exoticSubdepsScope = exoticSubdepsScope(options, projects,
                 workspacePackages(install.getAllProjects()));
         if (exoticSubdepsScope != null) {
+            verifyLockfileLocalResolutions(newLockfile, opts, projects, workspacePackages(install.getAllProjects()),
+                    false);
             try {
                 VerifyLockfileResolutions.verifyLockfileResolutions(newLockfile, Collections.emptyList(),
                         options.getRelease(), exoticSubdepsScope);

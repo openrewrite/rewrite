@@ -3370,6 +3370,27 @@ public final class PnpmRelease {
     }
 
     /**
+     * The lock an install reads, the one it updates without resolving and, under {@code blockExoticSubdeps}, the one it
+     * resolves are rejected where a package that is not local depends on a place of the file system the project's
+     * configuration does not make it depend on ({@code ERR_PNPM_LOCAL_SUBDEP_NOT_ALLOWED}), and where a dependency path
+     * and its resolution name different places ({@code ERR_PNPM_RESOLUTION_SHAPE_MISMATCH}), the former under
+     * {@code trustLockfile} too (verifyLockfileLocalResolutions, pnpm/pnpm#18272), from 11.29.0; before, it is read as
+     * it is.
+     */
+    boolean verifiesTheLocalResolutionsOfTheLock() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * The names of the lock's packages are checked as its dependency aliases are, both under {@code trustLockfile} too
+     * ({@code ERR_PNPM_INVALID_DEPENDENCY_NAME}, pnpm/pnpm#18256), from 11.29.0; before, only the aliases of a lock
+     * that is verified ({@link #rejectsAnInvalidDependencyAliasInTheLock}).
+     */
+    boolean rejectsAnInvalidPackageNameInTheLock() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
      * picomatch is patched to not repeat a wildcard in an extglob, {@code +(*)} (pnpm/pnpm#18195), from 11.29.0.
      */
     boolean patchesTheRepeatedWildcardsOfAnExtglob() {
