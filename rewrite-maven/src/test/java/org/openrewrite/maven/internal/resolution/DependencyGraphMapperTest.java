@@ -17,6 +17,8 @@ package org.openrewrite.maven.internal.resolution;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.HttpSenderExecutionContextView;
 import org.openrewrite.InMemoryExecutionContext;
@@ -290,6 +292,40 @@ class DependencyGraphMapperTest {
 
             assertThat(coordinates(compile)).containsExactly("a", "b");
             assertThat(byArtifact(compile, "a").getEffectiveExclusions()).containsExactly(new GroupArtifact(G, "c"));
+        }
+    }
+
+    @CsvSource({
+      "*, nest*",
+      "*, neste?",
+      "*, NESTED",
+      "te*, nested"
+    })
+    @ParameterizedTest
+    void exclusionMatchesOnlyExactNameOrBareWildcard(String groupId, String artifactId,
+                                                     @TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "direct", "1", project("direct", "jar",
+                            "<dependencies>" + dep("nested", "1") + "</dependencies>"))
+                    .pom(G, "nested", "1", project("nested", "jar", ""));
+            String rootXml = project("root", "jar", """
+                    <dependencies>
+                      <dependency>
+                        <groupId>%1$s</groupId>
+                        <artifactId>direct</artifactId>
+                        <version>1</version>
+                        <exclusions>
+                          <exclusion><groupId>%2$s</groupId><artifactId>%3$s</artifactId></exclusion>
+                        </exclusions>
+                      </dependency>
+                    </dependencies>
+                    """.formatted(G, groupId, artifactId));
+
+            List<ResolvedDependency> compile = map(server, tmp, ctx(), rootXml).get(Scope.Compile);
+
+            assertThat(coordinates(compile)).containsExactly("direct", "nested");
+            assertThat(byArtifact(compile, "direct").findDependency(G, "nested")).isNotNull();
+            assertThat(byArtifact(compile, "direct").findDependencies(G, "nested")).hasSize(1);
         }
     }
 
