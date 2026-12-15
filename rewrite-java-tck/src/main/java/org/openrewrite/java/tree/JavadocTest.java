@@ -3798,7 +3798,7 @@ class JavadocTest implements RewriteTest {
       "{@link String##my-anchor\n *   a multiline label} and {@link String}"
     })
     void anchorReferences(String reference) {
-        rewriteRun(java("/**\n * " + reference + "\n */\nclass Test {}"));
+        rewriteRun(java(String.format("/**\n * %s\n */\nclass Test {}", reference)));
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/10365")
