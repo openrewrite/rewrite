@@ -1001,6 +1001,21 @@ class NpmLockRegeneratorTest {
           Arrays.asList("node_modules/a@1.0.0", "node_modules/d@1.0.0", "node_modules/e@1.0.0", "node_modules/x@1.0.0"));
     }
 
+    // node-semver 7.8.6 (npm 10.9.10) takes no range from `1.x.3`, so npm asks for a tag of that name, where 7.7.4
+    // (npm 10.9.9) reads it as 1.x (NpmRelease.semver())
+    @ParameterizedTest
+    @ValueSource(strings = {"10.9.9", "10.9.10"})
+    void numberAfterAWildcardIsATagFrom10_9_10(String release) {
+        Result result = install(release,
+          "{\"a\":{\"latest\":\"2.0.0\",\"versions\":{\"1.0.0\":{},\"1.6.0\":{},\"2.0.0\":{}}}}",
+          "{\"name\":\"root\",\"version\":\"1.0.0\",\"dependencies\":{\"a\":\"1.x.3\"}}");
+        if ("10.9.9".equals(release)) {
+            assertThat(installed(result)).containsExactly("node_modules/a@1.6.0");
+        } else {
+            assertThat(result.getErrorMessage()).contains("No matching version found for a@1.x.3.");
+        }
+    }
+
     // node-semver 7.3.2 (npm 7.0.0 to 7.0.15) keeps the `x` group beside the prerelease one, which then satisfies the
     // range and is the latest; 7.3.4 (npm 7.1.0) takes the range for any version, which the prerelease no longer
     // satisfies (NpmRelease.semver())
