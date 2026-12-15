@@ -18,6 +18,9 @@ package org.openrewrite.java.lombok;
 import org.junit.jupiter.api.Test;
 import org.openrewrite.java.MinimumJava17;
 
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.lombok.LombokEmulationAssertions.assertEmulationMatchesLombok;
@@ -31,6 +34,38 @@ import static org.openrewrite.java.lombok.LombokEmulationAssertions.emulatedType
  * are covered through the {@code @Accessors} attributes that share their code.
  */
 class LombokEmulationAccessorsTest {
+
+    @Test
+    void importedConfigHonorsLocalOverridesAndCycles() {
+        Map<String, String> configs = new HashMap<>();
+        configs.put("defaults", "lombok.accessors.fluent = false\n");
+        configs.put("shared", """
+          import ../model/lombok.config
+          lombok.accessors.fluent = true
+          lombok.accessors.chain = true
+          """);
+        configs.put("model", """
+          import ../defaults/lombok.config
+          import ../shared/lombok.config
+          config.stopBubbling = true
+          lombok.accessors.chain = false
+          """);
+        assertEmulationMatchesLombok(configs, Collections.emptyList(),
+          """
+            package model;
+            @lombok.Getter @lombok.Setter
+            class Person {
+                String name;
+                String read() { return name(); }
+            }
+            """
+        );
+    }
+
+    @Test
+    void withRequiresMatchingConstructor() {
+        assertEmulationMatchesLombok("@lombok.With class Point { int x; }");
+    }
 
     @Test
     void getterAndSetterOnFields() {

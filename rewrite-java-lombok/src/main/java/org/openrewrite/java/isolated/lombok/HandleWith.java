@@ -136,10 +136,17 @@ class HandleWith extends LombokHandler {
         if (AccessorNames.shouldMakeFinal(ctx, accessors, field)) {
             access |= Flags.FINAL;
         }
+        JCBlock body = null;
+        if (!makeAbstract) {
+            ListBuffer<JCExpression> args = new ListBuffer<>();
+            for (JCVariableDecl member : HandleConstructor.findAllFields(ctx, type, false)) {
+                args.append(member == field ? m.Ident(param.name) : m.Select(m.Ident(ctx.toName("this")), member.name));
+            }
+            body = ctx.returnNew(source, ctx.selfType(source, type), args.toList());
+        }
         JCMethodDecl with = m.MethodDef(m.Modifiers(access, annotations.toList()), ctx.toName(methodName),
                 ctx.selfType(source, type), com.sun.tools.javac.util.List.<JCTypeParameter>nil(),
-                com.sun.tools.javac.util.List.of(param), com.sun.tools.javac.util.List.<JCExpression>nil(),
-                makeAbstract ? null : ctx.stubBody(source), null);
+                com.sun.tools.javac.util.List.of(param), com.sun.tools.javac.util.List.<JCExpression>nil(), body, null);
         ctx.generated(with, source);
         ctx.addCheckReturnValue(with.mods, source);
         ctx.addNullAnnotation(with, source, true);

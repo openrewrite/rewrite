@@ -30,6 +30,25 @@ import static org.openrewrite.java.lombok.LombokEmulationAssertions.assertEmulat
 class LombokEmulationBuildersTest {
 
     @Test
+    void staticallyImportedBuilderDefault() {
+        assertEmulationMatchesLombok(
+          """
+            import static lombok.Builder.Default;
+            @lombok.Builder
+            class Point {
+                @Default final int x = 1;
+                Point origin() { return builder().x(0).build(); }
+            }
+            """
+        );
+    }
+
+    @Test
+    void builderRequiresMatchingConstructor() {
+        assertEmulationMatchesLombok("@lombok.Builder class Point { int x; Point(String s) {} }");
+    }
+
+    @Test
     void accessorsOnAFieldWithoutAPrefixLeavesTheTypesPrefix() {
         assertEmulationMatchesLombok(
           """

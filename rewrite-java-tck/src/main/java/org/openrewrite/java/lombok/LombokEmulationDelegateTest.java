@@ -26,6 +26,26 @@ import static org.openrewrite.java.lombok.LombokEmulationAssertions.assertEmulat
 class LombokEmulationDelegateTest {
 
     @Test
+    void rejectsPrimitiveDelegate() {
+        assertEmulationMatchesLombok(
+          """
+            class Wrapper {
+                @lombok.experimental.Delegate int value;
+                @lombok.experimental.Delegate(excludes = int.class) Runnable task;
+            }
+            """
+        );
+    }
+
+    @Test
+    void rejectsRecursiveDelegation() {
+        assertEmulationMatchesLombok(
+          "class Wrapper { @lombok.experimental.Delegate Inner inner; }",
+          "class Inner { @lombok.experimental.Delegate Runnable task; }"
+        );
+    }
+
+    @Test
     void interfaceField() {
         assertEmulationMatchesLombok(
           """

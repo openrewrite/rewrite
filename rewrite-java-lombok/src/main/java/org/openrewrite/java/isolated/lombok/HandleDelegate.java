@@ -79,6 +79,8 @@ class HandleDelegate extends LombokHandler {
      */
     private static final String LEGALITY_OF_DELEGATE =
             "@Delegate is legal only on instance fields or no-argument instance methods.";
+    private static final String CONCRETE_TYPE_REQUIRED =
+            "@Delegate can only use concrete class types, not wildcards, arrays, type variables, or primitives.";
 
     @Override
     public int priority() {
@@ -173,7 +175,7 @@ class HandleDelegate extends LombokHandler {
         try {
             for (Type t : toExclude) {
                 if (!(t instanceof ClassType)) {
-                    // "@Delegate can only use concrete class types, not wildcards, arrays, type variables, or primitives."
+                    ctx.addError(source, CONCRETE_TYPE_REQUIRED);
                     return;
                 }
                 addMethodBindings(signaturesToExclude, (ClassType) t, jtypes, banList);
@@ -184,12 +186,13 @@ class HandleDelegate extends LombokHandler {
             for (Type t : toDelegate) {
                 Type unannotated = unannotatedType(t);
                 if (!(unannotated instanceof ClassType)) {
+                    ctx.addError(source, CONCRETE_TYPE_REQUIRED);
                     return;
                 }
                 addMethodBindings(signaturesToDelegate, (ClassType) unannotated, jtypes, banList);
             }
         } catch (DelegateRecursion e) {
-            // "@Delegate does not support recursion (delegating to a type that itself has @Delegate members)."
+            ctx.addError(source, e.getMessage());
             return;
         }
 
@@ -367,7 +370,7 @@ class HandleDelegate extends LombokHandler {
                     // as Lombok
                 }
                 if ("lombok.Delegate".equals(name) || "lombok.experimental.Delegate".equals(name)) {
-                    throw new DelegateRecursion();
+                    throw new DelegateRecursion(member, tsym);
                 }
             }
             if (member.getKind() != ElementKind.METHOD || member.isStatic() || member.isConstructor()) {
@@ -659,6 +662,10 @@ class HandleDelegate extends LombokHandler {
     }
 
     private static final class DelegateRecursion extends Exception {
+        DelegateRecursion(Symbol member, TypeSymbol owner) {
+            super("@Delegate does not support recursion (delegating to a type that itself has @Delegate members). " +
+                    "Member \"" + member.name + "\" is @Delegate in type \"" + owner.name + "\"");
+        }
     }
 
     private static final class CantMakeDelegates extends Exception {

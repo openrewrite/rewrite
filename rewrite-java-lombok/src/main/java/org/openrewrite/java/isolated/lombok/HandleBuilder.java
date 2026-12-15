@@ -16,6 +16,7 @@
 package org.openrewrite.java.isolated.lombok;
 
 import com.sun.tools.javac.code.Flags;
+import com.sun.tools.javac.code.TypeTag;
 import com.sun.tools.javac.tree.JCTree;
 import com.sun.tools.javac.tree.JCTree.*;
 import com.sun.tools.javac.tree.TreeMaker;
@@ -270,6 +271,14 @@ class HandleBuilder extends LombokHandler {
                 ctx.addCheckReturnValue(build.mods, ast);
             }
             if (nameOfBuilderMethod == null) {
+                ListBuffer<JCExpression> args = new ListBuffer<>();
+                for (FieldData field : builderFields) {
+                    // A singular builder stores an accumulator. Overload resolution needs the finished collection type.
+                    args.append(field.singularData == null ?
+                            m.Select(m.Ident(ctx.toName("this")), field.builderFieldName) :
+                            m.TypeCast(ctx.cloneType(ast, field.type), m.Literal(TypeTag.BOT, null)));
+                }
+                build.body = ctx.returnNew(ast, ctx.cloneType(ast, buildMethodReturnType), args.toList());
                 ctx.addNullAnnotation(build, ast, true);
             }
             ctx.injectMethod(builderType, build, ast);

@@ -93,8 +93,8 @@ public final class LombokEmulationAssertions {
         return assertEmulationMatchesLombok(Collections.emptyMap(), errorsOnlyLombokReports, sources);
     }
 
-    private static String assertEmulationMatchesLombok(Map<String, String> configs, List<String> errorsOnlyLombokReports,
-                                                       String... sources) {
+    static String assertEmulationMatchesLombok(Map<String, String> configs, List<String> errorsOnlyLombokReports,
+                                               String... sources) {
         return withSources(configs, sources, dir -> {
             Future<Result> lombok = ForkedJavac.EXECUTOR.submit(() -> javac(dir, false));
             Result emulated = javac(dir, true);
@@ -403,9 +403,6 @@ public final class LombokEmulationAssertions {
             throw new IllegalStateException(String.format("No Lombok jar among %s", jars));
         }
 
-        /**
-         * Where rewrite's emulation of Lombok is loaded from: rewrite-java-lombok's classes or jar.
-         */
         static Path emulation() {
             try {
                 Class<?> emulation = Class.forName("org.openrewrite.java.isolated.lombok.LombokEmulation", false,

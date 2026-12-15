@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.attribute.FileTime;
@@ -67,13 +68,33 @@ final class LombokConfig {
             return EMPTY;
         }
         List<ConfigFile> files = new ArrayList<>();
+        Set<Path> visited = new HashSet<>();
+        Deque<Path> pending = new ArrayDeque<>();
         for (; dir != null; dir = dir.getParent()) {
-            ConfigFile file = read(dir.resolve("lombok.config"));
-            if (file != null) {
-                files.add(file);
-                if (file.stopBubbling) {
-                    break;
+            pending.push(dir.resolve("lombok.config"));
+            boolean stopBubbling = false;
+            while (!pending.isEmpty()) {
+                Path path = pending.pop();
+                if (!visited.add(path)) {
+                    continue;
                 }
+                ConfigFile file = read(path);
+                if (file == null) {
+                    continue;
+                }
+                files.add(file);
+                stopBubbling |= file.stopBubbling;
+                // Local settings win, then later imports take precedence over earlier ones.
+                for (String imported : file.imports) {
+                    try {
+                        pending.push(path.resolveSibling(imported).normalize());
+                    } catch (InvalidPathException ignored) {
+                        // An invalid import leaves the rest of the file in effect.
+                    }
+                }
+            }
+            if (stopBubbling) {
+                break;
             }
         }
         return files.isEmpty() ? EMPTY : new LombokConfig(files);
@@ -164,10 +185,17 @@ final class LombokConfig {
 
     static ConfigFile parse(String text, @Nullable FileTime modified) {
         List<Entry> entries = new ArrayList<>();
+        List<String> imports = new ArrayList<>();
         boolean stopBubbling = false;
         for (String raw : text.split("\\r?\\n|\\r")) {
             String line = raw.trim();
-            if (line.isEmpty() || line.startsWith("#") || line.startsWith("import ")) {
+            if (line.isEmpty() || line.startsWith("#")) {
+                continue;
+            }
+            if (line.startsWith("import ")) {
+                if (entries.isEmpty()) {
+                    imports.add(line.substring("import ".length()).trim());
+                }
                 continue;
             }
             if (line.startsWith("clear ")) {
@@ -202,7 +230,7 @@ final class LombokConfig {
             }
             entries.add(entry);
         }
-        return new ConfigFile(entries, stopBubbling, modified);
+        return new ConfigFile(entries, imports, stopBubbling, modified);
     }
 
     private enum Op {SET, ADD, REMOVE, CLEAR}
@@ -221,11 +249,13 @@ final class LombokConfig {
 
     static final class ConfigFile {
         final List<Entry> entries;
+        final List<String> imports;
         final boolean stopBubbling;
         final @Nullable FileTime modified;
 
-        ConfigFile(List<Entry> entries, boolean stopBubbling, @Nullable FileTime modified) {
+        ConfigFile(List<Entry> entries, List<String> imports, boolean stopBubbling, @Nullable FileTime modified) {
             this.entries = entries;
+            this.imports = imports;
             this.stopBubbling = stopBubbling;
             this.modified = modified;
         }

@@ -79,11 +79,13 @@ final class LombokContext {
         starImports.add("java.lang");
         starImports.add(packageName);
         for (JCTree def : cu.defs) {
-            if (def instanceof ImportTree && !((ImportTree) def).isStatic()) {
+            if (def instanceof ImportTree) {
                 Tree qualid = ((ImportTree) def).getQualifiedIdentifier();
                 String imported = qualid.toString();
                 if (imported.endsWith(".*")) {
-                    starImports.add(imported.substring(0, imported.length() - 2));
+                    if (!((ImportTree) def).isStatic()) {
+                        starImports.add(imported.substring(0, imported.length() - 2));
+                    }
                 } else {
                     singleImports.put(imported.substring(imported.lastIndexOf('.') + 1), imported);
                 }
@@ -695,6 +697,12 @@ final class LombokContext {
     public JCBlock stubBody(JCTree source) {
         TreeMaker m = maker(source);
         return generated(m.Block(0, List.<JCStatement>of(m.Throw(m.Literal(TypeTag.BOT, null)))), source);
+    }
+
+    JCBlock returnNew(JCTree source, JCExpression type, List<JCExpression> args) {
+        TreeMaker m = maker(source);
+        JCNewClass call = m.NewClass(null, List.<JCExpression>nil(), type, args, null);
+        return generated(m.Block(0, List.<JCStatement>of(m.Return(call))), source);
     }
 
     public JCExpression primitive(JCTree source, TypeTag tag) {
