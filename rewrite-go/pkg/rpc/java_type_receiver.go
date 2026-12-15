@@ -95,7 +95,7 @@ func (r *JavaTypeReceiver) VisitIntersection(is *java.JavaTypeIntersection, p an
 
 // VisitClass mirrors JavaTypeReceiver.visitClass field order:
 // flagsBitMap, kind, fullyQualifiedName, typeParameters, supertype, owningClass,
-// annotations, interfaces, members, methods
+// annotations, interfaces, members, methods, package
 func (r *JavaTypeReceiver) VisitClass(c *java.JavaTypeClass, p any) java.JavaType {
 	q := p.(*ReceiveQueue)
 	r.receiveClassFields(c, q)
@@ -121,6 +121,27 @@ func (r *JavaTypeReceiver) receiveClassFields(c *java.JavaTypeClass, q *ReceiveQ
 	c.Interfaces = receiveClassList(r, q, c.Interfaces)
 	c.Members = receiveVariableList(r, q, c.Members)
 	c.Methods = receiveMethodList(r, q, c.Methods)
+	c.Package = receivePackage(r, q, c.Package)
+}
+
+// VisitPackage mirrors JavaTypeReceiver.visitPackage: fullyQualifiedName, annotations
+func (r *JavaTypeReceiver) VisitPackage(pkg *java.JavaTypePackage, p any) java.JavaType {
+	q := p.(*ReceiveQueue)
+	pkg.FullyQualifiedName = receiveScalar[string](q, pkg.FullyQualifiedName)
+	pkg.Annotations = receiveClassList(r, q, pkg.Annotations)
+	return pkg
+}
+
+func receivePackage(r *JavaTypeReceiver, q *ReceiveQueue, before *java.JavaTypePackage) *java.JavaTypePackage {
+	var beforeAny any
+	if before != nil {
+		beforeAny = before
+	}
+	result := q.Receive(beforeAny, func(v any) any {
+		return r.Visit(v.(java.JavaType), q)
+	})
+	pkg, _ := result.(*java.JavaTypePackage)
+	return pkg
 }
 
 // VisitParameterized mirrors JavaTypeReceiver.visitParameterized

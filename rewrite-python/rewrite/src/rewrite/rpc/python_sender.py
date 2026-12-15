@@ -831,7 +831,7 @@ class PythonRpcSender:
 
         elif isinstance(java_type, JT.Class):
             # Class: flagsBitMap, kind, fullyQualifiedName, typeParameters, supertype,
-            #        owningClass, annotations, interfaces, members, methods
+            #        owningClass, annotations, interfaces, members, methods, package
             q.get_and_send(java_type, lambda x: getattr(x, '_flags_bit_map', 0))
             q.get_and_send(java_type, lambda x: getattr(x, '_kind', JT.FullyQualified.Kind.Class))
             q.get_and_send(java_type, lambda x: getattr(x, 'fully_qualified_name', ''))
@@ -842,6 +842,12 @@ class PythonRpcSender:
             q.get_and_send_list_as_ref(java_type, lambda x: getattr(x, '_interfaces', None) or [], self._type_signature, lambda t: self._visit_type(t, q))
             q.get_and_send_list_as_ref(java_type, lambda x: getattr(x, '_members', None) or [], self._type_signature, lambda t: self._visit_type(t, q))
             q.get_and_send_list_as_ref(java_type, lambda x: getattr(x, '_methods', None) or [], self._type_signature, lambda t: self._visit_type(t, q))
+            q.get_and_send_as_ref(java_type, lambda x: getattr(x, '_package', None), lambda t: self._visit_type(t, q))
+
+        elif isinstance(java_type, JT.Package):
+            # Package: fullyQualifiedName, annotations
+            q.get_and_send(java_type, lambda x: x._fully_qualified_name)
+            q.get_and_send_list_as_ref(java_type, lambda x: x._annotations or [], self._type_signature, lambda t: self._visit_type(t, q))
 
         elif isinstance(java_type, JT.Array):
             # Array: elemType, annotations
@@ -917,6 +923,8 @@ class PythonRpcSender:
             return java_type.name
         if isinstance(java_type, JT.Class):
             return getattr(java_type, 'fully_qualified_name', str(id(java_type)))
+        if isinstance(java_type, JT.Package):
+            return f"<package> {java_type._fully_qualified_name}"
         if isinstance(java_type, JT.Method):
             declaring = getattr(java_type, '_declaring_type', None)
             declaring_name = self._type_signature(declaring) if declaring else ''

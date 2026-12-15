@@ -21,6 +21,7 @@ import org.openrewrite.java.JavaTypeSignatureBuilder;
 import org.openrewrite.java.tree.JavaType;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -187,6 +188,20 @@ public interface JavaTypeFactory {
      */
     JavaType.MultiCatch computeMultiCatch(String signature,
                                           Consumer<JavaType.MultiCatch> initializer);
+
+    /**
+     * Cache-or-build for {@link JavaType.Package}, so every class of a package shares one. A package's annotation
+     * can be a class of that same package, which refers back to it, so the stub is cached before the initializer runs.
+     *
+     * @param signature an opaque per-factory key from {@link JavaTypeSignatureBuilder#packageSignature}.
+     */
+    @Incubating(since = "8.134.0")
+    default JavaType.Package computePackage(String signature, String fqn,
+                                            Consumer<JavaType.Package> initializer) {
+        JavaType.Package stub = new JavaType.Package(fqn, (List<JavaType.FullyQualified>) null);
+        initializer.accept(stub);
+        return stub;
+    }
 
     /**
      * Build for {@link JavaType.Method} with cycle-breaking on the same key.

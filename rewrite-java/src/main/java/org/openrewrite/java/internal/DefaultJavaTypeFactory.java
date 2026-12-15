@@ -116,6 +116,19 @@ public class DefaultJavaTypeFactory implements JavaTypeFactory {
         return stub;
     }
 
+    @Override
+    public JavaType.Package computePackage(String signature, String fqn,
+                                           Consumer<JavaType.Package> initializer) {
+        JavaType.Package cached = cache.get(signature);
+        if (cached != null) {
+            return cached;
+        }
+        JavaType.Package stub = new JavaType.Package(fqn, (List<JavaType.FullyQualified>) null);
+        cache.put(signature, stub);
+        initializer.accept(stub);
+        return stub;
+    }
+
     // ---------------------------------------------------------------------
     // Atomic build ({@code *For})
     // ---------------------------------------------------------------------

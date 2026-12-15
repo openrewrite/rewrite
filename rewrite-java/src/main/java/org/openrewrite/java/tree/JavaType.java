@@ -347,6 +347,15 @@ public interface JavaType {
         public abstract @Nullable FullyQualified getSupertype();
 
         /**
+         * @return The package of this type when it declares annotations, as a {@code package-info.java} does with
+         * JSpecify's {@code @NullMarked}. Null for a package without annotations, and for types of parsers that don't
+         * record packages, which today are all but the Java parsers. Use {@link #getPackageName()} for the name.
+         */
+        public @Nullable Package getPackage() {
+            return null;
+        }
+
+        /**
          * @return The class name without package qualification, as source writes it. If an inner class, outer/inner
          * classes are separated by '.'. A .NET generic type's arity is left out, so the class name of
          * {@code System.Collections.Generic.List`1} is {@code List}.
@@ -455,7 +464,28 @@ public interface JavaType {
                     arrayOrNullIfEmpty(annotations, EMPTY_FULLY_QUALIFIED_ARRAY),
                     arrayOrNullIfEmpty(interfaces, EMPTY_FULLY_QUALIFIED_ARRAY),
                     arrayOrNullIfEmpty(members, EMPTY_VARIABLE_ARRAY),
-                    arrayOrNullIfEmpty(methods, EMPTY_METHOD_ARRAY)
+                    arrayOrNullIfEmpty(methods, EMPTY_METHOD_ARRAY),
+                    null
+            );
+        }
+
+        public Class(@Nullable Integer managedReference, long flagsBitMap, String fullyQualifiedName,
+                     Kind kind, @Nullable List<JavaType> typeParameters, @Nullable FullyQualified supertype, @Nullable FullyQualified owningClass,
+                     @Nullable List<FullyQualified> annotations, @Nullable List<FullyQualified> interfaces,
+                     @Nullable List<Variable> members, @Nullable List<Method> methods, @Nullable Package pkg) {
+            this(
+                    managedReference,
+                    flagsBitMap,
+                    fullyQualifiedName,
+                    kind,
+                    arrayOrNullIfEmpty(typeParameters, EMPTY_JAVA_TYPE_ARRAY),
+                    supertype,
+                    owningClass,
+                    arrayOrNullIfEmpty(annotations, EMPTY_FULLY_QUALIFIED_ARRAY),
+                    arrayOrNullIfEmpty(interfaces, EMPTY_FULLY_QUALIFIED_ARRAY),
+                    arrayOrNullIfEmpty(members, EMPTY_VARIABLE_ARRAY),
+                    arrayOrNullIfEmpty(methods, EMPTY_METHOD_ARRAY),
+                    pkg
             );
         }
 
@@ -463,6 +493,14 @@ public interface JavaType {
               Kind kind, JavaType @Nullable [] typeParameters, @Nullable FullyQualified supertype, @Nullable FullyQualified owningClass,
               FullyQualified @Nullable [] annotations, FullyQualified @Nullable [] interfaces,
               Variable @Nullable [] members, Method @Nullable [] methods) {
+            this(managedReference, flagsBitMap, fullyQualifiedName, kind, typeParameters, supertype, owningClass,
+                    annotations, interfaces, members, methods, null);
+        }
+
+        Class(@Nullable Integer managedReference, long flagsBitMap, String fullyQualifiedName,
+              Kind kind, JavaType @Nullable [] typeParameters, @Nullable FullyQualified supertype, @Nullable FullyQualified owningClass,
+              FullyQualified @Nullable [] annotations, FullyQualified @Nullable [] interfaces,
+              Variable @Nullable [] members, Method @Nullable [] methods, @Nullable Package pkg) {
             this.managedReference = managedReference;
             this.flagsBitMap = flagsBitMap & Flag.VALID_CLASS_FLAGS;
             this.fullyQualifiedName = fullyQualifiedName;
@@ -475,6 +513,7 @@ public interface JavaType {
             this.interfaces = nullIfEmpty(interfaces);
             this.members = nullIfEmpty(members);
             this.methods = nullIfEmpty(methods);
+            this.pkg = pkg;
         }
 
         @JsonCreator
@@ -492,7 +531,7 @@ public interface JavaType {
                 return this;
             }
             return new Class(this.managedReference, this.flagsBitMap, this.fullyQualifiedName, this.kind, this.typeParameters,
-                    this.supertype, this.owningClass, annotationsArray, this.interfaces, this.members, this.methods);
+                    this.supertype, this.owningClass, annotationsArray, this.interfaces, this.members, this.methods, this.pkg);
         }
 
 
@@ -510,7 +549,7 @@ public interface JavaType {
                 return this;
             }
             return new Class(this.managedReference, this.flagsBitMap, this.fullyQualifiedName, this.kind, this.typeParameters,
-                    this.supertype, this.owningClass, this.annotations, interfacesArray, this.members, this.methods);
+                    this.supertype, this.owningClass, this.annotations, interfacesArray, this.members, this.methods, this.pkg);
         }
 
 
@@ -528,7 +567,7 @@ public interface JavaType {
                 return this;
             }
             return new Class(this.managedReference, this.flagsBitMap, this.fullyQualifiedName, this.kind, this.typeParameters,
-                    this.supertype, this.owningClass, this.annotations, this.interfaces, membersArray, this.methods);
+                    this.supertype, this.owningClass, this.annotations, this.interfaces, membersArray, this.methods, this.pkg);
         }
 
 
@@ -546,7 +585,34 @@ public interface JavaType {
                 return this;
             }
             return new Class(this.managedReference, this.flagsBitMap, this.fullyQualifiedName, this.kind, this.typeParameters,
-                    this.supertype, this.owningClass, this.annotations, this.interfaces, this.members, methodsArray);
+                    this.supertype, this.owningClass, this.annotations, this.interfaces, this.members, methodsArray, this.pkg);
+        }
+
+        /**
+         * Shared by every class of the package, and null unless the package declares annotations.
+         */
+        @Getter(AccessLevel.NONE)
+        @Nullable
+        @NonFinal
+        @JsonProperty("package")
+        Package pkg;
+
+        @Override
+        public @Nullable Package getPackage() {
+            return pkg;
+        }
+
+        public Class withPackage(@Nullable Package pkg) {
+            if (pkg == this.pkg) {
+                return this;
+            }
+            return new Class(this.managedReference, this.flagsBitMap, this.fullyQualifiedName, this.kind, this.typeParameters,
+                    this.supertype, this.owningClass, this.annotations, this.interfaces, this.members, this.methods, pkg);
+        }
+
+        public Class unsafeSetPackage(@Nullable Package pkg) {
+            this.pkg = pkg;
+            return this;
         }
 
         @Override
@@ -565,7 +631,7 @@ public interface JavaType {
                 return this;
             }
             return new Class(this.managedReference, flagsBitMap, this.fullyQualifiedName, this.kind, this.typeParameters,
-                    this.supertype, this.owningClass, this.annotations, this.interfaces, this.members, this.methods);
+                    this.supertype, this.owningClass, this.annotations, this.interfaces, this.members, this.methods, this.pkg);
         }
 
         @Override
@@ -579,7 +645,7 @@ public interface JavaType {
                 return this;
             }
             return new Class(this.managedReference, this.flagsBitMap, this.fullyQualifiedName, this.kind, typeParametersArray,
-                    this.supertype, this.owningClass, this.annotations, this.interfaces, this.members, methods);
+                    this.supertype, this.owningClass, this.annotations, this.interfaces, this.members, methods, this.pkg);
         }
 
         public boolean isParameterized() {
@@ -698,6 +764,71 @@ public interface JavaType {
         }
     }
 
+    /**
+     * A package and the annotations its {@code package-info} declares. Recipes read it to honor defaults a package
+     * sets for its classes, such as JSpecify's {@code @NullMarked}.
+     */
+    @FieldDefaults(level = AccessLevel.PRIVATE)
+    class Package implements JavaType {
+        @Getter
+        String fullyQualifiedName;
+
+        FullyQualified @Nullable [] annotations;
+
+        public Package(String fullyQualifiedName, @Nullable List<FullyQualified> annotations) {
+            this(fullyQualifiedName, arrayOrNullIfEmpty(annotations, EMPTY_FULLY_QUALIFIED_ARRAY));
+        }
+
+        Package(String fullyQualifiedName, FullyQualified @Nullable [] annotations) {
+            this.fullyQualifiedName = fullyQualifiedName;
+            this.annotations = nullIfEmpty(annotations);
+        }
+
+        @JsonCreator
+        Package() {
+        }
+
+        public List<FullyQualified> getAnnotations() {
+            return annotations == null ? emptyList() : Arrays.asList(annotations);
+        }
+
+        public Package withAnnotations(@Nullable List<FullyQualified> annotations) {
+            FullyQualified[] annotationsArray = arrayOrNullIfEmpty(annotations, EMPTY_FULLY_QUALIFIED_ARRAY);
+            if (Arrays.equals(annotationsArray, this.annotations)) {
+                return this;
+            }
+            return new Package(fullyQualifiedName, annotationsArray);
+        }
+
+        public Package unsafeSet(String fullyQualifiedName, @Nullable List<FullyQualified> annotations) {
+            this.fullyQualifiedName = fullyQualifiedName;
+            this.annotations = arrayOrNullIfEmpty(annotations, EMPTY_FULLY_QUALIFIED_ARRAY);
+            return this;
+        }
+
+        public Package unsafeSet(FullyQualified @Nullable [] annotations) {
+            this.annotations = ListUtils.nullIfEmpty(annotations);
+            return this;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof Package)) return false;
+            return Objects.equals(fullyQualifiedName, ((Package) o).fullyQualifiedName);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hashCode(fullyQualifiedName);
+        }
+
+        @Override
+        public String toString() {
+            return new DefaultJavaTypeSignatureBuilder().signature(this);
+        }
+    }
+
     @FieldDefaults(level = AccessLevel.PRIVATE)
     class Annotation extends FullyQualified {
         @Getter
@@ -786,6 +917,11 @@ public interface JavaType {
         @Override
         public @Nullable FullyQualified getSupertype() {
             return type.getSupertype();
+        }
+
+        @Override
+        public @Nullable Package getPackage() {
+            return type.getPackage();
         }
 
         @JsonTypeInfo(use = JsonTypeInfo.Id.CLASS, property = "@c", include = JsonTypeInfo.As.PROPERTY)
@@ -994,6 +1130,11 @@ public interface JavaType {
         @Override
         public @Nullable FullyQualified getSupertype() {
             return type.getSupertype();
+        }
+
+        @Override
+        public @Nullable Package getPackage() {
+            return type.getPackage();
         }
 
         @Override

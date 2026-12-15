@@ -23,7 +23,9 @@ import org.openrewrite.java.tree.JavaType;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.*;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import static java.util.Collections.emptyList;
@@ -41,6 +43,9 @@ public class JavaReflectionTypeMapping implements JavaTypeMapping<Type> {
     private final JavaReflectionTypeSignatureBuilder signatureBuilder = new JavaReflectionTypeSignatureBuilder();
 
     private final JavaTypeFactory typeFactory;
+
+    // Looking up a missing package-info throws, so remember the packages that have none.
+    private final Set<String> packagesWithoutAnnotations = new HashSet<>();
 
     /**
      * Backward-compatible constructor: wraps the provided cache in a {@link DefaultJavaTypeFactory}.
@@ -198,6 +203,39 @@ public class JavaReflectionTypeMapping implements JavaTypeMapping<Type> {
                 }
             }
             mappedClazz.unsafeSet(typeParameters, supertype, owner, annotations, interfaces, members, methods);
+            mappedClazz.unsafeSetPackage(packageType(clazz));
+        });
+    }
+
+    private JavaType.@Nullable Package packageType(Class<?> clazz) {
+        String className = clazz.getName();
+        int lastDot = className.lastIndexOf('.');
+        if (lastDot < 0) {
+            return null;
+        }
+        String packageName = className.substring(0, lastDot);
+        if (packagesWithoutAnnotations.contains(packageName)) {
+            return null;
+        }
+        Annotation[] packageAnnotations;
+        try {
+            // Loads package-info directly, since Class.getPackage() can be null or not yet tied to it.
+            packageAnnotations = Class.forName(packageName + ".package-info", false, clazz.getClassLoader())
+                    .getDeclaredAnnotations();
+        } catch (ClassNotFoundException | LinkageError e) {
+            packageAnnotations = new Annotation[0];
+        }
+        if (packageAnnotations.length == 0) {
+            packagesWithoutAnnotations.add(packageName);
+            return null;
+        }
+        Annotation[] finalPackageAnnotations = packageAnnotations;
+        return typeFactory.computePackage(signatureBuilder.packageSignature(packageName), packageName, pkg -> {
+            List<JavaType.FullyQualified> annotations = new ArrayList<>(finalPackageAnnotations.length);
+            for (Annotation a : finalPackageAnnotations) {
+                annotations.add(new JavaType.Annotation((JavaType.FullyQualified) type(a.annotationType()), emptyList()));
+            }
+            pkg.unsafeSet(packageName, annotations);
         });
     }
 

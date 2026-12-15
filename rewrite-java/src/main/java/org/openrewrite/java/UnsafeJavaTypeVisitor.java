@@ -25,6 +25,7 @@ public class UnsafeJavaTypeVisitor<P> extends JavaTypeVisitor<P> {
 
     @Override
     public JavaType visitClass(JavaType.Class aClass, P p) {
+        aClass.unsafeSetPackage((JavaType.Package) visit(aClass.getPackage(), p));
         return aClass.unsafeSet(
                 mapInPlace(aClass.getTypeParameters().toArray(EMPTY_JAVA_TYPE_ARRAY), t -> visit(t, p)),
                 (JavaType.FullyQualified) visit(aClass.getSupertype(), p),
@@ -34,6 +35,11 @@ public class UnsafeJavaTypeVisitor<P> extends JavaTypeVisitor<P> {
                 mapInPlace(aClass.getMembers().toArray(EMPTY_VARIABLE_ARRAY), m -> (JavaType.Variable) visit(m, p)),
                 mapInPlace(aClass.getMethods().toArray(EMPTY_METHOD_ARRAY), m -> (JavaType.Method) visit(m, p))
         );
+    }
+
+    @Override
+    public JavaType visitPackage(JavaType.Package aPackage, P p) {
+        return aPackage.unsafeSet(mapInPlace(aPackage.getAnnotations().toArray(EMPTY_FULLY_QUALIFIED_ARRAY), a -> (JavaType.FullyQualified) visit(a, p)));
     }
 
     @Override

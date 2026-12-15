@@ -22,6 +22,7 @@ import org.openrewrite.Issue;
 import org.openrewrite.java.search.FindMissingTypes;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.TypeUtils;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
@@ -158,24 +159,20 @@ class FindMissingTypesTest implements RewriteTest {
     }
 
     @Test
-    void packageAnnotationUnknownType() {
+    void packageAnnotationResolvesType() {
         rewriteRun(
-          spec -> spec.parser(JavaParser.fromJavaVersion()/* No implied classpath entry for jspecify! */),
+          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("jspecify")),
           java(
             """
               @NullMarked
               package org.openrewrite.java;
               import org.jspecify.annotations.NullMarked;
               """,
-            """
-              /*~~(Annotation type is missing or malformed)~~>*/@NullMarked
-              package org.openrewrite.java;
-              import org.jspecify.annotations.NullMarked;
-              """,
             spec -> spec.path("src/main/java/org/openrewrite/java/package-info.java")
               .afterRecipe(cu ->
-                assertThat(cu.getPackageDeclaration().getAnnotations().getFirst().getType())
-                  .isInstanceOf(JavaType.Unknown.class))
+                assertThat(TypeUtils.asFullyQualified(cu.getPackageDeclaration().getAnnotations().getFirst().getType()))
+                  .extracting(JavaType.FullyQualified::getFullyQualifiedName)
+                  .isEqualTo("org.jspecify.annotations.NullMarked"))
           )
         );
     }

@@ -80,7 +80,15 @@ public class JavaTypeSender extends JavaTypeVisitor<RpcSendQueue> {
         q.getAndSendListAsRef(aClass, JavaType.Class::getInterfaces, sig::signature, t -> visit(t, q));
         q.getAndSendListAsRef(aClass, JavaType.Class::getMembers, sig::signature, t -> visit(t, q));
         q.getAndSendListAsRef(aClass, JavaType.Class::getMethods, sig::signature, t -> visit(t, q));
+        q.getAndSend(aClass, c -> asRef(c.getPackage()), t -> visit(Reference.<JavaType>getValueNonNull(t), q));
         return aClass;
+    }
+
+    @Override
+    public JavaType visitPackage(JavaType.Package aPackage, RpcSendQueue q) {
+        q.getAndSend(aPackage, JavaType.Package::getFullyQualifiedName);
+        q.getAndSendListAsRef(aPackage, JavaType.Package::getAnnotations, sig::signature, t -> visit(t, q));
+        return aPackage;
     }
 
     @Override

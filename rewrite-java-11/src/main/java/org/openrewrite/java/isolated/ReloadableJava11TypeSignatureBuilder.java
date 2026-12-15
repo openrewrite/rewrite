@@ -80,6 +80,11 @@ class ReloadableJava11TypeSignatureBuilder implements JavaTypeSignatureBuilder {
     }
 
     @Override
+    public String packageSignature(Object type) {
+        return "<package> " + ((Symbol.PackageSymbol) type).fullname;
+    }
+
+    @Override
     public String arraySignature(Object type) {
         Object elemType = type;
         StringBuilder dimensions = new StringBuilder();

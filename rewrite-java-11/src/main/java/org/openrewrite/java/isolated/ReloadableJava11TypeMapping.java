@@ -297,7 +297,7 @@ class ReloadableJava11TypeMapping implements JavaTypeMapping<Tree> {
             }
             c.unsafeSet(sym.flags_field & Flag.VALID_FLAGS,
                     getKind(sym), fqn, typeParameters, supertype, owner, listAnnotations(sym),
-                    interfaces, fields, methods);
+                    interfaces, fields, methods).unsafeSetPackage(packageType(sym));
         });
 
         if (parameterized) {
@@ -680,6 +680,38 @@ class ReloadableJava11TypeMapping implements JavaTypeMapping<Tree> {
             classSymbol.complete();
         } catch (Symbol.CompletionFailure ignore) {
         }
+    }
+
+    /**
+     * The package of a class, when its {@code package-info} declares annotations, such as JSpecify's
+     * {@code @NullMarked}, shared by every class of the package.
+     */
+    private JavaType.@Nullable Package packageType(Symbol.ClassSymbol sym) {
+        Symbol.PackageSymbol packge = sym.packge();
+        if (packge == null || packge.isUnnamed()) {
+            return null;
+        }
+        List<Attribute.Compound> annotations;
+        try {
+            // Unlike getDeclarationAttributes(), this completes the package so a dependency's package-info is read
+            annotations = packge.getAnnotationMirrors();
+        } catch (Symbol.CompletionFailure ignore) {
+            return null;
+        }
+        if (annotations.isEmpty()) {
+            return null;
+        }
+        String fqn = packge.fullname.toString();
+        return typeFactory.computePackage(signatureBuilder.packageSignature(packge), fqn, pkg -> {
+            List<JavaType.FullyQualified> types = new ArrayList<>(annotations.size());
+            for (Attribute.Compound a : annotations) {
+                JavaType.Annotation annotation = annotationType(a);
+                if (annotation != null) {
+                    types.add(annotation);
+                }
+            }
+            pkg.unsafeSet(fqn, types);
+        });
     }
 
     private @Nullable List<JavaType.FullyQualified> listAnnotations(Symbol sym) {
