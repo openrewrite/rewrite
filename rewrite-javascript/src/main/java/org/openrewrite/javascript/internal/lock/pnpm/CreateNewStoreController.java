@@ -154,10 +154,10 @@ final class CreateNewStoreController {
                 before : after;
         PnpmRelease release = options.getRelease();
         Double minimumReleaseAge = options.getNumber("minimumReleaseAge");
-        return new NpmResolver(registry.withOptions(options), options.getRegistries(), namedRegistries(options),
+        return new NpmResolver(registry.withOptions(options), RegistryKeys.of(options), namedRegistries(options),
                 options.get("saveWorkspaceProtocol"),
                 !Boolean.FALSE.equals(options.get("minimumReleaseAgeIgnoreMissingTime")) &&
-                release.readsMinimumReleaseAgeIgnoreMissingTime(), fullMetadata, now, release,
+                release.readsMinimumReleaseAgeIgnoreMissingTime(), fullMetadata, now,
                 minimumReleaseAge != null && minimumReleaseAge != 0 && !minimumReleaseAge.isNaN() &&
                 Boolean.TRUE.equals(options.get("minimumReleaseAgeStrict")));
     }

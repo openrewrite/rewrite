@@ -89,11 +89,14 @@ final class PackageIsInstallable {
         PnpmError warn = checkPackage(pkgId, pkg, nodeVersion, pnpmVersion, supportedArchitectures, host, release);
         // from 11.6.0 an optional package that does not declare its whole platform takes the rest from its name
         // (PnpmRelease#infersAnOptionalPackagesPlatformFromItsName), asked where that makes it installable otherwise
+        // and from 11.28.12 one that declares none of it only where its name is a binary's
+        // (PnpmRelease#infersAPlatformOnlyFromTheNameOfABinary)
         Map<String, @Nullable Object> effective = optional ? effectivePlatform(pkg) : null;
         if (effective != null) {
             PnpmError inferred = checkPackage(pkgId, effective, nodeVersion, pnpmVersion, supportedArchitectures, host,
                     release);
-            if ((inferred == null) != (warn == null) && release.infersAnOptionalPackagesPlatformFromItsName()) {
+            if ((inferred == null) != (warn == null) && release.infersAnOptionalPackagesPlatformFromItsName() &&
+                (declaresItsPlatformOrNamesABinary(pkg) || !release.infersAPlatformOnlyFromTheNameOfABinary())) {
                 warn = inferred;
             }
         }
@@ -131,6 +134,16 @@ final class PackageIsInstallable {
         effective.put("cpu", isPresent(cpu) ? cpu : inferred.get("cpu"));
         effective.put("libc", isPresent(libc) ? libc : inferred.get("libc"));
         return effective;
+    }
+
+    // effectivePlatform's pkgDeclaresPlatform and namesBinaryTarget (11.28.12)
+    private static boolean declaresItsPlatformOrNamesABinary(Map<String, @Nullable Object> pkg) {
+        if (isPresent(pkg.get("os")) || isPresent(pkg.get("cpu")) || isPresent(pkg.get("libc"))) {
+            return true;
+        }
+        Map<String, List<String>> inferred = inferPlatformFromPackageName(pkg.get("name"));
+        return inferred != null && inferred.containsKey("os") &&
+               (inferred.containsKey("cpu") || inferred.containsKey("libc"));
     }
 
     // `value != null`, which undefined fails too
@@ -218,6 +231,13 @@ final class PackageIsInstallable {
         String pnpmVersion = engines instanceof Map && ((Map<?, ?>) engines).containsKey("pnpm") ?
                 release.version() : PNPM_VERSION;
         PnpmError err = checkPackage(pkgPath, pkg, nodeVersion, pnpmVersion, supportedArchitectures, host, release);
+        if (err instanceof UnsupportedPlatformError && Js.truthy(engines)) {
+            PnpmError engineErr = checkEngine(pkgPath, engines, nodeVersion != null ? nodeVersion :
+                    host.getNodeVersion(), pnpmVersion, release);
+            if (engineErr != null && release.checksAProjectsEnginesApartFromItsPlatform()) {
+                err = engineErr;
+            }
+        }
         if (err instanceof UnsupportedEngineError &&
             (((UnsupportedEngineError) err).getWanted().containsKey("pnpm") || engineStrict)) {
             throw err;
