@@ -277,7 +277,7 @@ final class DeduplicateDepPaths {
      * graph-sequencer's {@code computeStronglyConnectedComponents}: an iterative Tarjan walk, whose component
      * indices increase from dependencies to dependents.
      */
-    private static final class StronglyConnectedComponents {
+    static final class StronglyConnectedComponents {
         private static final int NONE = -1;
 
         final int[] componentOf;

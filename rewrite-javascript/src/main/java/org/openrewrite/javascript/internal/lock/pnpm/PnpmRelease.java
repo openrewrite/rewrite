@@ -26,6 +26,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
@@ -125,6 +126,18 @@ public final class PnpmRelease {
         }
         throw new CannotKnow("the pnpm release that installs the project, one of " + name + ", where the releases " +
                              "from " + major + "." + minor + "." + patch + " install it otherwise than those before");
+    }
+
+    /**
+     * Whether the release, or one it may be, answers {@code question} with yes: where none does, what the answer would
+     * choose between need not be worked out.
+     */
+    static boolean maybe(BooleanSupplier question) {
+        try {
+            return question.getAsBoolean();
+        } catch (CannotKnow releases) {
+            return true;
+        }
     }
 
     /**
@@ -3059,6 +3072,61 @@ public final class PnpmRelease {
      * 11.28.12; before, it is hoisted as it is, which no resolver supports.
      */
     boolean resolvesTheCatalogRangesOfPeers() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A missing required peer that no version the install resolved satisfies is hoisted at a version the importer's
+     * lock entries pin it at ({@code getRequiredPeerTiers}, pnpm/pnpm#18016), from 11.28.12; before, at the highest
+     * the lock holds anywhere.
+     */
+    boolean prefersAnImportersPinOfARequiredPeer() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * An auto-installed peer's pin that a project's range still records stays, unless a specifier that overlaps the
+     * peer range names another version exactly ({@code findStalePeerPins}, pnpm/pnpm#18044), from 11.28.12; before,
+     * any overlapping specifier that rejects it releases it.
+     */
+    boolean keepsAPeerPinAProjectsRangeRecords() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * The peer versions the lock pins for an importer are read through the peers the install's packages take and the
+     * providers whose own suffix a dep path leaves out, an importer the lock did not list taking those of every
+     * package ({@code lockedPeerVersions.ts}, pnpm/pnpm#18045, pnpm/pnpm#18053), from 11.28.12; before, through the
+     * peers each snapshot declares and the suffixes alone, such an importer having none.
+     */
+    boolean readsLockedPeerVersionsByResolvedManifests() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A peer provider the lock records for a package is kept only below dependencies that resolved as before, where it
+     * has no dependencies or peers, its path being the one peer dedupe left it; and a direct dependency overrules it
+     * only where the install adds or changes it ({@code pinLockedPeerProviders}, pnpm/pnpm#18045), from 11.28.12;
+     * before, wherever the first occurrence of the provider kept its path, every direct dependency overruling it.
+     */
+    boolean retainsReachableLockedPeerContexts() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * A package bound to a peer of its own name is its own peer only where the two are one package, with its patch
+     * ({@code removeSelfPeer}, pnpm/pnpm#18047), from 11.28.12; before, whatever version of the name it is bound to.
+     */
+    boolean tellsASelfPeerByItsPackage() {
+        return atLeast(11, 28, 12);
+    }
+
+    /**
+     * Once every path has settled, the paths of packages whose peers form a cycle are derived again, each from the
+     * peers its cycle is bound to ({@code finalizePeerContexts}, pnpm/pnpm#18048), from 11.28.12; before, packages
+     * that differ only in what the cycle is bound to share one path.
+     */
+    boolean finalizesCyclicPeerContexts() {
         return atLeast(11, 28, 12);
     }
 

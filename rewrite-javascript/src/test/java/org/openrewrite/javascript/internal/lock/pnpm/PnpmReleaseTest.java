@@ -1541,7 +1541,7 @@ class PnpmReleaseTest {
           release("11.5.2"));
         ResolvePeers.Result result = !secondPass ? first : ResolvePeers.resolvePeers(
           new LinkedHashSet<>(Collections.singletonList("peer")), projects, tree, false, false, false, false, 1000,
-          "", new LinkedHashMap<>(), new LinkedHashSet<>(), release("11.5.2"), first.getPathsByNodeId());
+          "", new LinkedHashMap<>(), new LinkedHashSet<>(), release("11.5.2"), first);
         return new ArrayList<>(result.getDependenciesGraph().keySet());
     }
 
