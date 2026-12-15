@@ -38,6 +38,7 @@ import org.openrewrite.internal.ListUtils;
 import org.openrewrite.java.JavaParsingException;
 import org.openrewrite.java.JavaPrinter;
 import org.openrewrite.java.internal.JavaTypeFactory;
+import org.openrewrite.java.marker.PackageType;
 import org.openrewrite.java.marker.CompactConstructor;
 import org.openrewrite.java.marker.OmitParentheses;
 import org.openrewrite.java.marker.TrailingComma;
@@ -616,6 +617,12 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
         return annotations;
     }
 
+    // Gives each file the annotations of its package's package-info, which only that one file declares.
+    private Markers packageMarkers(Symbol.@Nullable PackageSymbol packge) {
+        JavaType.Package type = typeMapping.packageType(packge);
+        return type == null ? Markers.EMPTY : Markers.build(singletonList(new PackageType(randomId(), type)));
+    }
+
     @Override
     public J visitCompilationUnit(CompilationUnitTree node, Space fmt) {
         JCCompilationUnit cu = (JCCompilationUnit) node;
@@ -637,7 +644,7 @@ public class ReloadableJava21ParserVisitor extends TreePathScanner<J, Space> {
         J.Package packageDecl = null;
         if (cu.getPackageName() != null) {
             Space packagePrefix = sourceBefore("package");
-            packageDecl = new J.Package(randomId(), packagePrefix, Markers.EMPTY,
+            packageDecl = new J.Package(randomId(), packagePrefix, packageMarkers(cu.packge),
                     convert(cu.getPackageName()), packageAnnotations);
         }
         return new J.CompilationUnit(

@@ -688,7 +688,10 @@ class ReloadableJava25TypeMapping implements JavaTypeMapping<Tree> {
      * {@code @NullMarked}, shared by every class of the package.
      */
     private JavaType.@Nullable Package packageType(Symbol.ClassSymbol sym) {
-        Symbol.PackageSymbol packge = sym.packge();
+        return packageType(sym.packge());
+    }
+
+    public JavaType.@Nullable Package packageType(Symbol.@Nullable PackageSymbol packge) {
         if (packge == null || packge.isUnnamed()) {
             return null;
         }

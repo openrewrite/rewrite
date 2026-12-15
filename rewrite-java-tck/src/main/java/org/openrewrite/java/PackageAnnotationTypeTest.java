@@ -15,7 +15,9 @@
  */
 package org.openrewrite.java;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.openrewrite.java.marker.PackageType;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
@@ -90,6 +92,77 @@ class PackageAnnotationTypeTest implements RewriteTest {
             })
           )
         );
+    }
+
+    @Test
+    void packageDeclarationCarriesPackageAnnotations() {
+        rewriteRun(
+          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("jspecify")),
+          java(
+            """
+              @NullMarked
+              package com.example;
+
+              import org.jspecify.annotations.NullMarked;
+              """,
+            spec -> spec.path("com/example/package-info.java")
+              .afterRecipe(cu -> assertThat(packageType(cu)).isNotNull())
+          ),
+          java(
+            """
+              package com.example;
+
+              class A {
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.Package pkg = packageType(cu);
+                assertThat(pkg).isNotNull();
+                assertThat(pkg.getAnnotations())
+                  .extracting(JavaType.FullyQualified::getFullyQualifiedName)
+                  .containsExactly("org.jspecify.annotations.NullMarked");
+                // the same instance the package's class types carry
+                assertThat(TypeUtils.asFullyQualified(cu.getClasses().get(0).getType()).getPackage()).isSameAs(pkg);
+            })
+          ),
+          java(
+            """
+              package com.other;
+
+              class B {
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> assertThat(packageType(cu)).isNull())
+          )
+        );
+    }
+
+    @Test
+    void packageDeclarationCarriesAnnotationsOfADependencysPackageInfo() {
+        rewriteRun(
+          // a source in rewrite-core's @NullMarked org.openrewrite package, whose package-info is only in the jar
+          spec -> spec.parser(JavaParser.fromJavaVersion().classpath("rewrite-core", "jspecify")),
+          java(
+            """
+              package org.openrewrite;
+
+              class A {
+              }
+              """,
+            spec -> spec.afterRecipe(cu -> {
+                JavaType.Package pkg = packageType(cu);
+                assertThat(pkg).isNotNull();
+                assertThat(pkg.getAnnotations())
+                  .extracting(JavaType.FullyQualified::getFullyQualifiedName)
+                  .contains("org.jspecify.annotations.NullMarked");
+            })
+          )
+        );
+    }
+
+    private static JavaType.@Nullable Package packageType(J.CompilationUnit cu) {
+        assertThat(cu.getPackageDeclaration()).isNotNull();
+        return PackageType.find(cu.getPackageDeclaration());
     }
 
     private static JavaType.FullyQualified fieldType(J.CompilationUnit cu, int index) {
