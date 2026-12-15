@@ -130,8 +130,7 @@ public class RemoveExclusion extends Recipe {
                 final ResolvedDependency dependency = findDependency(tag);
                 if (dependency != null) {
                     for (GroupArtifact excluded : dependency.getEffectiveExclusions()) {
-                        if (matchesGlob(excluded.getGroupId(), exclusion.getGroupId()) &&
-                            matchesGlob(excluded.getArtifactId(), exclusion.getArtifactId())) {
+                        if (exclusion.excludes(excluded.getGroupId(), excluded.getArtifactId())) {
                             return true;
                         }
                     }
