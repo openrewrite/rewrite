@@ -26,7 +26,9 @@ import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.WantedD
 import org.openrewrite.javascript.semver.NodeSemver;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -299,13 +301,35 @@ final class ResolveDependencyTree {
     private static final Pattern LOCAL_TARBALL_PATTERN = Pattern.compile("\\.(?:tgz|tar\\.gz|tar|tar\\.bz2|tbz2|tbz)$",
             Pattern.CASE_INSENSITIVE);
 
+    /**
+     * {@code DirectDependencySpecs}: by alias, the semver ranges the projects declare and, from 11.28.12, the versions
+     * the lock resolves those of them that are no exact version to, where a project has the alias as a peer alone.
+     */
+    @Value
+    private static class DirectDependencySpecs {
+        Map<String, Set<String>> ranges = new LinkedHashMap<>();
+        Map<String, Set<String>> rangePins = new LinkedHashMap<>();
+    }
+
     // collectDirectDependencySpecs (11.28.0): each package's distinct semver ranges in the importers' dependencies,
     // devDependencies and optionalDependencies, a catalog: one as its entry
     @SuppressWarnings("unchecked")
-    private static Map<String, Set<String>> collectDirectDependencySpecs(List<Importer> importers,
-                                                                         ResolutionContext ctx) {
-        Map<String, Set<String>> specsByName = new LinkedHashMap<>();
+    private static DirectDependencySpecs collectDirectDependencySpecs(List<Importer> importers,
+                                                                      ResolutionContext ctx) {
+        Set<String> peerAliases = new HashSet<>();
         for (Importer importer : importers) {
+            Object peers = importer.getManifest().get("peerDependencies");
+            if (peers instanceof Map) {
+                for (String alias : Js.keys((Map<String, @Nullable Object>) peers)) {
+                    if (!declaresAsDependency(importer.getManifest(), alias)) {
+                        peerAliases.add(alias);
+                    }
+                }
+            }
+        }
+        DirectDependencySpecs specs = new DirectDependencySpecs();
+        for (Importer importer : importers) {
+            ProjectSnapshot snapshot = ctx.getWantedLockfile().getImporters().get(importer.getId());
             for (String field : new String[]{"dependencies", "devDependencies", "optionalDependencies"}) {
                 Object deps = importer.getManifest().get(field);
                 if (!(deps instanceof Map)) {
@@ -321,11 +345,42 @@ final class ResolveDependencyTree {
                             NodeSemver.Options.DEFAULT.release(semver))) == null) {
                         continue;
                     }
-                    specsByName.computeIfAbsent(alias, a -> new LinkedHashSet<>()).add(spec);
+                    if (snapshot != null && peerAliases.contains(alias)) {
+                        recordRangePin(specs.getRangePins(), alias, spec, snapshot, ctx);
+                    }
+                    specs.getRanges().computeIfAbsent(alias, a -> new LinkedHashSet<>()).add(spec);
                 }
             }
         }
-        return specsByName;
+        return specs;
+    }
+
+    private static void recordRangePin(Map<String, Set<String>> rangePins, String alias, String spec,
+                                       ProjectSnapshot snapshot, ResolutionContext ctx) {
+        PnpmRelease release = ctx.getRelease();
+        String reference = null;
+        for (Map<String, @Nullable String> deps : Arrays.asList(snapshot.getOptionalDependencies(),
+                snapshot.getDevDependencies(), snapshot.getDependencies())) {
+            if (reference == null && deps != null) {
+                reference = deps.get(alias);
+            }
+        }
+        if (!Js.truthy(reference) || cleanVersion(spec, release) != null) {
+            return;
+        }
+        String[] pinned = ResolveDependencies.getPinnedNameVer(ctx.getWantedLockfile(), reference, alias, release);
+        if (pinned != null && satisfiesLoosely(pinned[1], spec, release)) {
+            rangePins.computeIfAbsent(alias, a -> new LinkedHashSet<>()).add(pinned[1]);
+        }
+    }
+
+    private static @Nullable String cleanVersion(String spec, PnpmRelease release) {
+        return release.underSemver(semver -> NodeSemver.clean(spec, NodeSemver.Options.DEFAULT.release(semver)));
+    }
+
+    private static boolean satisfiesLoosely(String version, String range, PnpmRelease release) {
+        return release.underSemver(semver -> NodeSemver.satisfies(version, range,
+                NodeSemver.Options.LOOSE.release(semver)));
     }
 
     // findStalePeerPins (11.28.0): by alias, the locked versions of the importer's auto-installed peers that no
@@ -333,7 +388,7 @@ final class ResolveDependencyTree {
     // those specifiers rejects (PnpmRelease#releasesAPeerPinAnyOverlappingSpecifierRejects)
     @SuppressWarnings("unchecked")
     private static Map<String, String> findStalePeerPins(Map<String, @Nullable String> resolvedDependencies,
-                                                         Map<String, Set<String>> directSpecsByName,
+                                                         DirectDependencySpecs directDependencySpecs,
                                                          Map<String, @Nullable Object> manifest,
                                                          ResolutionContext ctx) {
         Map<String, String> stale = new LinkedHashMap<>();
@@ -344,13 +399,12 @@ final class ResolveDependencyTree {
         PnpmRelease release = ctx.getRelease();
         for (String alias : Js.keys((Map<String, @Nullable Object>) peerDependencies)) {
             String peerRange = Js.string(((Map<String, @Nullable Object>) peerDependencies).get(alias));
-            if (!resolvedDependencies.containsKey(alias) || declares(manifest, "dependencies", alias) ||
-                declares(manifest, "devDependencies", alias) || declares(manifest, "optionalDependencies", alias) ||
+            if (!resolvedDependencies.containsKey(alias) || declaresAsDependency(manifest, alias) ||
                 release.underSemver(semver -> NodeSemver.validRange(peerRange,
                         NodeSemver.Options.DEFAULT.release(semver))) == null) {
                 continue;
             }
-            Set<String> directSpecs = directSpecsByName.get(alias);
+            Set<String> directSpecs = directDependencySpecs.getRanges().get(alias);
             if (directSpecs == null) {
                 continue;
             }
@@ -373,16 +427,38 @@ final class ResolveDependencyTree {
             boolean accepted = false;
             boolean rejected = false;
             for (String spec : overlappingSpecs) {
-                boolean satisfies = release.underSemver(semver -> NodeSemver.satisfies(pinned[1], spec,
-                        NodeSemver.Options.LOOSE.release(semver)));
+                boolean satisfies = satisfiesLoosely(pinned[1], spec, release);
                 accepted |= satisfies;
                 rejected |= !satisfies;
             }
-            if (release.releasesAPeerPinAnyOverlappingSpecifierRejects() ? rejected : !accepted) {
+            if ((release.releasesAPeerPinAnyOverlappingSpecifierRejects() ? rejected : !accepted) &&
+                !isCurrentRangePin(pinned[1], alias, peerRange, overlappingSpecs, directDependencySpecs, release)) {
                 stale.put(alias, pinned[1]);
             }
         }
         return stale;
+    }
+
+    // isStalePeerPin's range pins (11.28.12): whether a project's range still records the pin, which then stays unless
+    // a specifier names another version the peer range takes (PnpmRelease#keepsAPeerPinAProjectsRangeRecords)
+    private static boolean isCurrentRangePin(String version, String alias, String peerRange,
+                                             List<String> overlappingSpecs, DirectDependencySpecs directSpecs,
+                                             PnpmRelease release) {
+        if (!directSpecs.getRangePins().getOrDefault(alias, Collections.emptySet()).contains(version)) {
+            return false;
+        }
+        for (String spec : overlappingSpecs) {
+            String exact = cleanVersion(spec, release);
+            if (exact != null && !exact.equals(version) && satisfiesLoosely(exact, peerRange, release)) {
+                return false;
+            }
+        }
+        return release.keepsAPeerPinAProjectsRangeRecords();
+    }
+
+    private static boolean declaresAsDependency(Map<String, @Nullable Object> manifest, String alias) {
+        return declares(manifest, "dependencies", alias) || declares(manifest, "devDependencies", alias) ||
+               declares(manifest, "optionalDependencies", alias);
     }
 
     @SuppressWarnings("unchecked")
@@ -411,8 +487,7 @@ final class ResolveDependencyTree {
             List<String> versions = new ArrayList<>(Collections.singletonList(pin.getValue()));
             if (release.releasesAPeerPinAnyOverlappingSpecifierRejects()) {
                 for (String spec : directSpecsByName.getOrDefault(alias, Collections.emptySet())) {
-                    String version = release.underSemver(semver -> NodeSemver.clean(spec,
-                            NodeSemver.Options.DEFAULT.release(semver)));
+                    String version = cleanVersion(spec, release);
                     if (version != null) {
                         versions.add(version);
                     }
@@ -471,12 +546,12 @@ final class ResolveDependencyTree {
         for (int index = 0; index < importers.size(); index++) {
             ctx.getImporterResolutionOrder().put(importers.get(index).getId(), index);
         }
-        Map<String, Set<String>> directSpecsByName = null;
+        DirectDependencySpecs directSpecs = null;
         if (ctx.isAutoInstallPeers() && ctx.getRelease().releasesStaleAutoInstalledPeerPins()) {
             for (Importer importer : importers) {
                 Object peers = importer.getManifest().get("peerDependencies");
                 if (peers != null && peers != Js.UNDEFINED) {
-                    directSpecsByName = collectDirectDependencySpecs(importers, ctx);
+                    directSpecs = collectDirectDependencySpecs(importers, ctx);
                     break;
                 }
             }
@@ -515,10 +590,10 @@ final class ResolveDependencyTree {
                 resolvedDependencies.putAll(projectSnapshot.getOptionalDependencies());
             }
             PreferredVersions.ByName importerPreferredVersions = preferredVersions;
-            Map<String, String> stalePeerPins = directSpecsByName == null ? Collections.emptyMap() :
-                    findStalePeerPins(resolvedDependencies, directSpecsByName, importer.getManifest(), ctx);
+            Map<String, String> stalePeerPins = directSpecs == null ? Collections.emptyMap() :
+                    findStalePeerPins(resolvedDependencies, directSpecs, importer.getManifest(), ctx);
             if (!stalePeerPins.isEmpty()) {
-                importerPreferredVersions = releaseStalePeerPins(stalePeerPins, directSpecsByName, preferredVersions,
+                importerPreferredVersions = releaseStalePeerPins(stalePeerPins, directSpecs.getRanges(), preferredVersions,
                         resolvedDependencies, ctx.getRelease());
             }
             options.setResolvedDependencies(resolvedDependencies);

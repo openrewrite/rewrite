@@ -1,0 +1,35 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: false
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      alias:
+        specifier: npm:provider@1.0.0
+        version: provider@1.0.0(provider@1.0.0)
+
+packages:
+
+  consumer@1.0.0:
+    resolution: {integrity: sha512-Rv5kLBfYpGwbwAR5MUniBSrL2r0R0tHCUsREdYZeA79Yo/7URRmKor/eF1u8TqKvOk1raTq1ntW+wiCHeUN7ZA==}
+    peerDependencies:
+      alias: '*'
+
+  provider@1.0.0:
+    resolution: {integrity: sha512-6UiBIb5yu29UmDS9vISZN8H4cJJpN79XAcQ3lmXMIWLcRyg/D+jpH5c6SIh0YX2WfTU/8WYA73tOnQZPUusaRA==}
+
+snapshots:
+
+  consumer@1.0.0(provider@1.0.0(provider@1.0.0)):
+    dependencies:
+      alias: provider@1.0.0(provider@1.0.0)
+
+  provider@1.0.0(provider@1.0.0):
+    dependencies:
+      consumer: 1.0.0(provider@1.0.0(provider@1.0.0))
+    transitivePeerDependencies:
+      - alias

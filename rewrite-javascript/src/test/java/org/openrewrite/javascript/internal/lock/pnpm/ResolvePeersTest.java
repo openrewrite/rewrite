@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openrewrite.javascript.internal.lock.JsError;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.DependenciesTreeNode;
 import org.openrewrite.javascript.internal.lock.pnpm.ResolveDependencies.NodeId;
@@ -91,8 +92,7 @@ class ResolvePeersTest {
           new LinkedHashMap<>(), new LinkedHashSet<>());
     }
 
-    @Test
-    void resolvePeerDependenciesOfCyclicDependencies() {
+    private void cyclicDependencies() {
         ResolvedPackage foo = pkg("foo", "1.0.0", "foo/1.0.0", "qar", "1.0.0", "zoo", "1.0.0");
         ResolvedPackage bar = pkg("bar", "1.0.0", "bar/1.0.0", "foo", "1.0.0", "zoo", "1.0.0");
         project("", "foo", ">foo/1.0.0>");
@@ -105,6 +105,11 @@ class ResolvePeersTest {
           "bar", ">foo/1.0.0>bar/1.0.0>qar/1.0.0>zoo/1.0.0>bar/1.0.0>");
         node(">foo/1.0.0>bar/1.0.0>qar/1.0.0>zoo/1.0.0>foo/1.0.0>", foo, 4);
         node(">foo/1.0.0>bar/1.0.0>qar/1.0.0>zoo/1.0.0>bar/1.0.0>", bar, 4);
+    }
+
+    @Test
+    void resolvePeerDependenciesOfCyclicDependencies() {
+        cyclicDependencies();
 
         assertThat(resolvePeers(false, "foo", "bar", "qar", "zoo").getDependenciesGraph().keySet()).containsExactly(
           "foo/1.0.0",
@@ -114,6 +119,25 @@ class ResolvePeersTest {
           "foo/1.0.0(qar/1.0.0(bar/1.0.0(foo/1.0.0))(foo/1.0.0))" +
           "(zoo/1.0.0(qar/1.0.0(bar/1.0.0(foo/1.0.0))(foo/1.0.0)))",
           "bar/1.0.0(foo/1.0.0)(zoo/1.0.0(qar/1.0.0(bar/1.0.0(foo/1.0.0))(foo/1.0.0)))");
+    }
+
+    /**
+     * resolvePeers.ts of 11.28.12 (pnpm/pnpm#18048).
+     */
+    @Test
+    void theDepPathOfACyclicPeerNamesThePeersOfItsCycleFrom112812() {
+        cyclicDependencies();
+
+        Map<String, ResolvePeers.DependenciesGraphNode> graph = ResolvePeers.resolvePeers(
+          new LinkedHashSet<>(Arrays.asList("foo", "bar", "qar", "zoo")), projects, tree, false, false, false, false,
+          1000, "", new LinkedHashMap<>(), new LinkedHashSet<>(), PnpmRelease.of("11.28.12")).getDependenciesGraph();
+
+        assertThat(graph.keySet()).containsExactlyInAnyOrder("bar/1.0.0(foo@1.0.0)",
+          "bar/1.0.0(foo@1.0.0)(zoo@1.0.0)", "foo/1.0.0", "foo/1.0.0(qar@1.0.0)(zoo@1.0.0)",
+          "qar/1.0.0(bar@1.0.0)(foo@1.0.0)", "zoo/1.0.0(qar@1.0.0)");
+        assertThat(graph.get("zoo/1.0.0(qar@1.0.0)").getChildren()).containsOnly(
+          entry("foo", "foo/1.0.0(qar@1.0.0)(zoo@1.0.0)"), entry("bar", "bar/1.0.0(foo@1.0.0)(zoo@1.0.0)"),
+          entry("qar", "qar/1.0.0(bar@1.0.0)(foo@1.0.0)"));
     }
 
     @Test
@@ -492,7 +516,7 @@ class ResolvePeersTest {
                 direct.put("toolkit", NodeId.of(">toolkit/1.0.0>"));
             }
             direct.put("plugin", NodeId.of("plugin/1.0.0"));
-            projects.add(new ProjectToResolve(id, "", direct, Collections.emptyList(), null, null,
+            projects.add(new ProjectToResolve(id, "", direct, Collections.emptyList(), null, null, null,
               "b".equals(id) ? null : Collections.singleton(NodeId.of("plugin/1.0.0")), null));
         }
         return ResolvePeers.resolvePeers(new LinkedHashSet<>(Arrays.asList("plugin", "linter")), projects, tree, false,
@@ -573,5 +597,147 @@ class ResolvePeersTest {
         for (String[] row : rows) {
             assertThat(ResolvePeers.linkPathToPeerVersion(row[0])).as(row[0]).isEqualTo(row[1]);
         }
+    }
+
+    /**
+     * "locked peer provider preferences" of 11.28.12: the lock records consumer, under wrapper, with peer 2.0.0, which
+     * retainer keeps in the graph; the project's own peer is 1.0.0.
+     */
+    private void lockedPeerProvider(String peerName) {
+        node(">peer/1.0.0>", pkg("peer", "1.0.0", "peer/1.0.0"), 0);
+        tree.get(NodeId.of(">peer/1.0.0>")).setPreviousDepPath("peer/1.0.0");
+        node(">retainer/1.0.0>", pkg("retainer", "1.0.0", "retainer/1.0.0"), 0,
+          peerName, ">retainer/1.0.0>peer/2.0.0>");
+        retainedPeer(pkg(peerName, "2.0.0", "peer/2.0.0"));
+        node(">wrapper/1.0.0>", pkg("wrapper", "1.0.0", "wrapper/1.0.0"), 0,
+          "consumer", ">wrapper/1.0.0>consumer/1.0.0>");
+        node(">wrapper/1.0.0>consumer/1.0.0>", pkg("consumer", "1.0.0", "consumer/1.0.0", peerName, ">=1"), 1);
+        tree.get(NodeId.of(">wrapper/1.0.0>consumer/1.0.0>")).setLockedPeerContext(
+          Collections.singletonMap(peerName, "peer/2.0.0"));
+    }
+
+    private void retainedPeer(ResolvedPackage pkg, String... children) {
+        pkg.setLeaf(true);
+        node(">retainer/1.0.0>peer/2.0.0>", pkg, 1, children);
+        tree.get(NodeId.of(">retainer/1.0.0>peer/2.0.0>")).setPreviousDepPath("peer/2.0.0");
+    }
+
+    private Set<String> resolveFromTheLockedPeerContexts(String release, String peerName) {
+        Set<String> names = Collections.singleton(peerName);
+        ResolvePeers.Result first = ResolvePeers.resolvePeers(names, projects, tree, false, false, false, false, 1000,
+          "", new LinkedHashMap<>(), new LinkedHashSet<>(), PnpmRelease.of(release));
+        return ResolvePeers.resolvePeers(names, projects, tree, false, false, false, false, 1000, "",
+          new LinkedHashMap<>(), new LinkedHashSet<>(), PnpmRelease.of(release), first).getDependenciesGraph().keySet();
+    }
+
+    private void projectWithItsOwnPeer() {
+        project("", "peer", ">peer/1.0.0>", "retainer", ">retainer/1.0.0>", "wrapper", ">wrapper/1.0.0>");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"constructor", "toString"})
+    void aLockedProviderNamedAfterAnObjectPrototypeMemberIsNotKeptOutsideTheParentScope(String peerName) {
+        // given
+        lockedPeerProvider(peerName);
+        node(">wrapper/1.0.0>consumer/1.0.0>",
+          pkg("consumer", "1.0.0", "consumer/1.0.0", peerName + "?", ">=1"), 1);
+        tree.get(NodeId.of(">wrapper/1.0.0>consumer/1.0.0>")).setLockedPeerContext(
+          Collections.singletonMap(peerName, "peer/2.0.0"));
+        project("", "retainer", ">retainer/1.0.0>", "wrapper", ">wrapper/1.0.0>");
+
+        // when
+        Set<String> depPaths = resolveFromTheLockedPeerContexts("11.28.12", peerName);
+
+        // then
+        assertThat(depPaths).contains("consumer/1.0.0").doesNotContain("consumer/1.0.0(peer/2.0.0)");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+      "11.28.11, true, consumer/1.0.0(peer/2.0.0)", "11.28.12, true, consumer/1.0.0(peer/1.0.0)",
+      "11.28.11, false, consumer/1.0.0(peer/2.0.0)", "11.28.12, false, consumer/1.0.0(peer/1.0.0)",
+    })
+    void aBareProviderWithAnUnboundPeerOrAChildIsNotKeptFrom112812(String release, boolean unboundPeer,
+                                                                   String depPath) {
+        // given
+        lockedPeerProvider("peer");
+        if (unboundPeer) {
+            retainedPeer(pkg("peer", "2.0.0", "peer/2.0.0", "missing?", "*"));
+        } else {
+            retainedPeer(pkg("peer", "2.0.0", "peer/2.0.0"), "child", ">peer/1.0.0>");
+        }
+        projectWithItsOwnPeer();
+
+        // when
+        Set<String> depPaths = resolveFromTheLockedPeerContexts(release, "peer");
+
+        // then
+        assertThat(depPaths).filteredOn(path -> path.startsWith("consumer/")).containsExactly(depPath);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"11.28.11, consumer/1.0.0(peer/1.0.0)", "11.28.12, consumer/1.0.0(peer/2.0.0)"})
+    void aLockedProviderIsTakenFromAnOccurrenceThatKeptItsPathFrom112812(String release, String depPath) {
+        // given
+        lockedPeerProvider("peer");
+        tree.get(NodeId.of(">peer/1.0.0>")).setPreviousDepPath("peer/2.0.0");
+        projectWithItsOwnPeer();
+
+        // when
+        Set<String> depPaths = resolveFromTheLockedPeerContexts(release, "peer");
+
+        // then
+        assertThat(depPaths).filteredOn(path -> path.startsWith("consumer/")).containsExactly(depPath);
+    }
+
+    @Test
+    void aConsumerWhosePathIsTheLockedOneStaysAsItIs() {
+        // given
+        lockedPeerProvider("peer");
+        tree.get(NodeId.of(">wrapper/1.0.0>consumer/1.0.0>")).setPreviousDepPath("consumer/1.0.0(peer/1.0.0)");
+        projectWithItsOwnPeer();
+
+        // when
+        Set<String> depPaths = resolveFromTheLockedPeerContexts("11.28.12", "peer");
+
+        // then
+        assertThat(depPaths).contains("consumer/1.0.0(peer/1.0.0)").doesNotContain("consumer/1.0.0(peer/2.0.0)");
+    }
+
+    @Test
+    void aChangedDependencyOfAnAncestorKeepsItsCurrentPeers() {
+        // given
+        lockedPeerProvider("peer");
+        tree.get(NodeId.of(">wrapper/1.0.0>")).setDependencyNamesWhoseCurrentProviderMustWin(
+          Collections.singleton("consumer"));
+        projectWithItsOwnPeer();
+
+        // when
+        Set<String> depPaths = resolveFromTheLockedPeerContexts("11.28.12", "peer");
+
+        // then
+        assertThat(depPaths).contains("consumer/1.0.0(peer/1.0.0)").doesNotContain("consumer/1.0.0(peer/2.0.0)");
+    }
+
+    @Test
+    void finalizingACycleKeepsTheDepthOfADirectDependencyOfAnotherProject() {
+        // given
+        ResolvedPackage consumer = pkg("consumer", "1.0.0", "consumer@1.0.0", "provider", "*");
+        node("wrapper", pkg("wrapper", "1.0.0", "wrapper@1.0.0"), 0, "consumer", "nested-consumer");
+        node("nested-consumer", consumer, 1);
+        node("direct-consumer", consumer, 0);
+        node("provider", pkg("provider", "1.0.0", "provider@1.0.0"), 0);
+        node("left", pkg("left", "1.0.0", "left@1.0.0", "right", "*"), 0);
+        node("right", pkg("right", "1.0.0", "right@1.0.0", "left", "*"), 0);
+        project("first", "wrapper", "wrapper", "provider", "provider", "left", "left", "right", "right");
+        project("second", "consumer", "direct-consumer", "provider", "provider");
+
+        // when
+        ResolvePeers.Result result = ResolvePeers.resolvePeers(
+          new LinkedHashSet<>(Arrays.asList("provider", "left", "right")), projects, tree, false, false, false, false,
+          1000, "", new LinkedHashMap<>(), new LinkedHashSet<>(), PnpmRelease.of("11.28.12"));
+
+        // then
+        assertThat(result.getDependenciesGraph().get("consumer@1.0.0(provider@1.0.0)").getDepth()).isZero();
     }
 }
