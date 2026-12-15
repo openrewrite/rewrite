@@ -26,6 +26,9 @@ import org.openrewrite.maven.MavenDownloadingException;
 import org.openrewrite.maven.MavenDownloadingExceptions;
 import org.openrewrite.maven.MavenExecutionContextView;
 import org.openrewrite.maven.MavenSettings;
+import org.apache.maven.model.Dependency;
+import org.apache.maven.model.DependencyManagement;
+import org.apache.maven.model.Exclusion;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Repository;
 import org.apache.maven.model.RepositoryPolicy;
@@ -60,10 +63,18 @@ public final class DefaultMavenResolution implements MavenResolution {
 
     // Each key names the classloader, because a test can load this class twice. Each copy must read only its own
     // objects from the context.
-    private static final String LOADER = "@" + Integer.toHexString(System.identityHashCode(DefaultMavenResolution.class.getClassLoader()));
+    static final String LOADER =
+            "@" + Integer.toHexString(System.identityHashCode(DefaultMavenResolution.class.getClassLoader()));
     private static final String SESSION_HANDLE_KEY = "org.openrewrite.maven.internal.resolution.handle" + LOADER;
     private static final String COLLECTOR_HANDLE_KEY = "org.openrewrite.maven.internal.resolution.collector" + LOADER;
     private static final String EFFECTIVE_MEMO_KEY = "org.openrewrite.maven.internal.resolution.effectiveMemo" + LOADER;
+
+    // A unit of weight is one dependency, managed dependency or reactor pom, which takes about 150 bytes. The pom XML in
+    // the key counts by its size. The limit is then about 150 MB, enough for about 600 modules that each import the
+    // Spring Boot BOM.
+    private static final int BYTES_PER_WEIGHT = 150;
+    private static final int BASE_MODEL_WEIGHT = 50;
+    private static final long MAX_MEMO_WEIGHT = 1_000_000;
 
     private static final Scope[] RESOLVE_SCOPES = {Scope.Compile, Scope.Runtime, Scope.Test, Scope.Provided};
 
@@ -102,17 +113,18 @@ public final class DefaultMavenResolution implements MavenResolution {
         // project poms, which can differ between two downloaders at the same epoch, so a hit also requires the
         // cached build's reactor lookups to match what this downloader holds.
         Map<Path, Pom> projectPoms = PomXmlRegistry.current(ctx, downloader.getProjectPoms());
-        Cache<EffectiveMemoKey, EffectiveModel> memo = effectiveMemo(ctx);
-        EffectiveMemoKey memoKey = effectiveMemoKey(PomXmlRegistry.epoch(ctx), EffectiveModelBuilder.isRecipeRunning(ctx),
+        int epoch = PomXmlRegistry.epoch(ctx);
+        EpochCache<EffectiveMemoKey, EffectiveModel> memo = effectiveMemo(ctx);
+        EffectiveMemoKey memoKey = effectiveMemoKey(epoch, EffectiveModelBuilder.isRecipeRunning(ctx),
                 profiles, mavenVersion, requested, xml, injected, PomXmlRegistry.projectRoot(ctx),
                 requestRepositories, effectiveSettings, settings, mctx);
-        EffectiveModel memoized = memo.getIfPresent(memoKey);
+        EffectiveModel memoized = memo.at(epoch).getIfPresent(memoKey);
         if (memoized != null && memoized.reactor.servedSamePoms(projectPoms)) {
             return memoized;
         }
 
         ReactorWorkspace reactor = new ReactorWorkspace(
-                projectPoms, pom -> PomXmlRegistry.get(ctx, pom), PomXmlRegistry.epoch(ctx));
+                projectPoms, pom -> PomXmlRegistry.get(ctx, pom), epoch);
 
         SessionHandle handle = sessionHandle(ctx);
         ResolvedPom pom;
@@ -130,27 +142,78 @@ public final class DefaultMavenResolution implements MavenResolution {
             EffectivePomMapper mapper = new EffectivePomMapper(mctx.getPomCache(), attributor, reactor);
             pom = mapper.map(outcome, requested, profiles, injected).withMavenVersion(mavenVersion);
             effectiveModel = requireNonNull(outcome.getResult()).getEffectiveModel();
+        } finally {
+            reactor.releaseModels();
         }
         // Collect dependencies from the effective model's repositories, which include those inherited from parents.
         // A repository declared only in a parent then gets credit for the files it serves.
         List<MavenRepository> collectRepositories = resolverSettings.requestRepositories(
                 modelRepositories(effectiveModel), ResolverSettings.addLocalRepository(mctx),
                 ResolverSettings.addCentralRepository(mctx), requested.getProperties());
-        EffectiveModel built = new EffectiveModel(pom, effectiveModel, requestRepositories, collectRepositories,
-                effectiveSettings, resolverSettings, reactor);
-        memo.put(memoKey, built);
+        EffectiveModel built = new EffectiveModel(pom, collectedModel(effectiveModel), requestRepositories,
+                collectRepositories, effectiveSettings, resolverSettings, reactor);
+        memo.put(epoch, memoKey, built);
         return built;
     }
 
-    @SuppressWarnings("unchecked")
-    private static Cache<EffectiveMemoKey, EffectiveModel> effectiveMemo(ExecutionContext ctx) {
-        return ctx.computeMessageIfAbsent(EFFECTIVE_MEMO_KEY,
-                k -> Caffeine.newBuilder().maximumSize(4096).recordStats().<EffectiveMemoKey, EffectiveModel>build());
+    private static EpochCache<EffectiveMemoKey, EffectiveModel> effectiveMemo(ExecutionContext ctx) {
+        return ctx.computeMessageIfAbsent(EFFECTIVE_MEMO_KEY, k -> new EpochCache<>(Caffeine.newBuilder()
+                .maximumWeight(MAX_MEMO_WEIGHT)
+                .weigher((EffectiveMemoKey key, EffectiveModel model) -> model.weight() + key.weight())
+                .recordStats()
+                .build()));
+    }
+
+    // Only what dependency collection reads. The effective model also holds an InputLocation for every element, which
+    // takes several times the memory of the dependencies themselves.
+    static Model collectedModel(Model effective) {
+        Model model = new Model();
+        model.setGroupId(effective.getGroupId());
+        model.setArtifactId(effective.getArtifactId());
+        model.setVersion(effective.getVersion());
+        model.setPackaging(effective.getPackaging());
+        model.setDependencies(withoutLocations(effective.getDependencies()));
+        if (effective.getDependencyManagement() != null) {
+            DependencyManagement management = new DependencyManagement();
+            management.setDependencies(withoutLocations(effective.getDependencyManagement().getDependencies()));
+            model.setDependencyManagement(management);
+        }
+        return model;
+    }
+
+    private static List<Dependency> withoutLocations(List<Dependency> dependencies) {
+        List<Dependency> copies = new ArrayList<>(dependencies.size());
+        for (Dependency dependency : dependencies) {
+            Dependency copy = new Dependency();
+            copy.setGroupId(dependency.getGroupId());
+            copy.setArtifactId(dependency.getArtifactId());
+            copy.setVersion(dependency.getVersion());
+            copy.setType(dependency.getType());
+            copy.setClassifier(dependency.getClassifier());
+            copy.setScope(dependency.getScope());
+            copy.setSystemPath(dependency.getSystemPath());
+            copy.setOptional(dependency.getOptional());
+            for (Exclusion exclusion : dependency.getExclusions()) {
+                Exclusion exclusionCopy = new Exclusion();
+                exclusionCopy.setGroupId(exclusion.getGroupId());
+                exclusionCopy.setArtifactId(exclusion.getArtifactId());
+                copy.addExclusion(exclusionCopy);
+            }
+            copies.add(copy);
+        }
+        return copies;
     }
 
     /** Hit and miss counts of the effective model cache, which {@code ReResolutionTest} checks. */
     static CacheStats effectiveMemoStats(ExecutionContext ctx) {
-        return effectiveMemo(ctx).stats();
+        return effectiveMemo(ctx).current().stats();
+    }
+
+    /** The number of cached effective models, which {@code ReResolutionTest} checks. */
+    static long effectiveMemoSize(ExecutionContext ctx) {
+        Cache<EffectiveMemoKey, EffectiveModel> memo = effectiveMemo(ctx).current();
+        memo.cleanUp();
+        return memo.estimatedSize();
     }
 
     // A cache hit must come from the exact same pom bytes, profiles, Maven version, epoch, injected properties,
@@ -199,6 +262,10 @@ public final class DefaultMavenResolution implements MavenResolution {
         EffectiveSettings.CacheKey effectiveSettings;
         List<RepoKey> requestRepositories;
         SettingsKey settings;
+
+        int weight() {
+            return xml.remaining() / BYTES_PER_WEIGHT;
+        }
     }
 
     @lombok.Value
@@ -348,6 +415,13 @@ public final class DefaultMavenResolution implements MavenResolution {
         final EffectiveSettings effectiveSettings;
         final ResolverSettings resolverSettings;
         final ReactorWorkspace reactor;
+
+        int weight() {
+            int managed = effectiveModel.getDependencyManagement() == null ? 0 :
+                    effectiveModel.getDependencyManagement().getDependencies().size();
+            return BASE_MODEL_WEIGHT + effectiveModel.getDependencies().size() + managed +
+                    reactor.getProjectPoms().size();
+        }
     }
 
     // --- dependency graph -----------------------------------------------------------------------------------------

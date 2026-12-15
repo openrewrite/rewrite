@@ -281,15 +281,21 @@ public final class PomXmlRegistry {
         return current;
     }
 
+    /**
+     * The number of re-resolutions so far. Reading it creates the counter, so a copy of {@code ctx} that shares the
+     * caches keyed on the epoch also shares the counter.
+     */
     public static int epoch(ExecutionContext ctx) {
-        AtomicInteger counter = ctx.getMessage(EPOCH_KEY);
-        return counter == null ? 0 : counter.get();
+        return epochCounter(ctx).get();
     }
 
     /** Called on each re-resolution, so models cached before it are no longer used. */
     public static int bumpEpoch(ExecutionContext ctx) {
-        AtomicInteger counter = ctx.computeMessageIfAbsent(EPOCH_KEY, k -> new AtomicInteger());
-        return counter.incrementAndGet();
+        return epochCounter(ctx).incrementAndGet();
+    }
+
+    private static AtomicInteger epochCounter(ExecutionContext ctx) {
+        return ctx.computeMessageIfAbsent(EPOCH_KEY, k -> new AtomicInteger());
     }
 
     /** Sets the {@code -D} properties that are added on top of each effective model. */
