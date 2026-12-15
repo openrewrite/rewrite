@@ -3310,6 +3310,55 @@ public final class PnpmRelease {
     }
 
     /**
+     * The lock's catalogs hold the entry a directory package's {@code catalog:} peer is taken from too, which no fast
+     * update rewrites or drops ({@code directoryPeerCatalogs}, pnpm/pnpm#18324), from 11.29.0; before, the entries of
+     * the projects' dependencies alone.
+     */
+    boolean recordsTheCatalogEntriesOfDirectoryPeers() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * A directory package's {@code workspace:} or bare-path child is out of date where the lock links one the
+     * settings inject, or the other way round ({@code usesInjectionSetting}, pnpm/pnpm#18119), from 11.29.0.
+     */
+    boolean checksWhetherALocalChildIsInjected() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * A directory package's child of a plain or {@code npm:} range that the lock records as a directory is checked
+     * against the workspace project there, which need have no package.json in its {@code publishConfig.directory}
+     * ({@code linkedWorkspaceTargetSatisfies}, pnpm/pnpm#18203), from 11.29.0; before, it is always out of date.
+     */
+    boolean checksTheRangeOfALinkedWorkspaceChild() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * A version no registry has that an override asks for fails naming the override
+     * ({@code toOverrideNoMatchingVersionError}, pnpm/pnpm#13493), from 11.29.0; before, naming the dependency.
+     */
+    boolean namesTheOverrideOfAMissingVersion() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * The projects graph follows the {@code overrides} ({@code createOverridesApplier}, pnpm/pnpm#14673), from 11.29.0;
+     * before, the dependencies as the projects declare them.
+     */
+    boolean appliesTheOverridesToTheProjectsGraph() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
+     * picomatch is patched to not repeat a wildcard in an extglob, {@code +(*)} (pnpm/pnpm#18195), from 11.29.0.
+     */
+    boolean patchesTheRepeatedWildcardsOfAnExtglob() {
+        return atLeast(11, 29, 0);
+    }
+
+    /**
      * The version of a registry-qualified importer dependency is checked against a plain range
      * ({@code satisfiesPackageManifest}, pnpm/pnpm#17259), from 11.28.9; before, {@code prefix:version} is no version
      * and is not checked.
