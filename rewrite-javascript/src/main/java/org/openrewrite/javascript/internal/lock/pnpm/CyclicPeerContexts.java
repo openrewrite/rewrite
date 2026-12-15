@@ -41,48 +41,71 @@ import java.util.Set;
 final class CyclicPeerContexts {
 
     /**
-     * {@code isCyclic}: whether {@code peerId}, a node's peer by {@code alias}, is in a cycle with it.
+     * {@code isCyclic}: whether {@code peer}, a node's peer by {@code alias}, is in a cycle with it.
      */
-    interface CyclicPeerPredicate {
-        boolean test(NodeId nodeId, String alias, NodeId peerId);
+    interface CyclicPredicate<K> {
+        boolean test(K node, String alias, K peer);
     }
 
     private final PeerContextGraph graph;
-    private final CyclicPeerPredicate isCyclic;
+    private final CyclicPredicate<NodeId> isCyclic;
     private final Map<String, Set<NodeId>> occurrences;
     private final Set<NodeId> modifiedNodes = new HashSet<>();
     private final Map<Set<NodeId>, Map<String, Boolean>> varyingPeers = new IdentityHashMap<>();
 
-    private CyclicPeerContexts(PeerContextGraph graph, CyclicPeerPredicate isCyclic) {
+    private CyclicPeerContexts(PeerContextGraph graph, CyclicPredicate<NodeId> isCyclic) {
         this.graph = graph;
         this.isCyclic = isCyclic;
         this.occurrences = getOccurrencesByPackage();
     }
 
     /**
-     * {@code getCyclicPeerPredicate}: null where no peers form a cycle, neither by node nor by name.
+     * {@code getCyclicPeerPredicate}.
      */
-    static @Nullable CyclicPeerPredicate getCyclicPeerPredicate(PeerContextGraph graph) {
-        Map<NodeId, Set<NodeId>> nodeEdges = new LinkedHashMap<>();
-        Map<String, Set<String>> nameEdges = new LinkedHashMap<>();
+    static @Nullable CyclicPredicate<NodeId> getCyclicPeerPredicate(PeerContextGraph graph) {
+        List<PeerGraphEntry<NodeId>> entries = new ArrayList<>();
         for (Map.Entry<NodeId, ResolvePeers.NodeWithResolvedPeers> record : graph.getPeerNodes().entrySet()) {
-            Map<String, NodeId> peers = record.getValue().getAllResolvedPeers();
-            Set<NodeId> owners = new LinkedHashSet<>();
-            for (NodeId peer : peers.values()) {
-                owners.add(graph.getPeerCacheOwner(peer));
-            }
-            nodeEdges.put(record.getKey(), owners);
-            nameEdges.computeIfAbsent(record.getValue().getResolvedPackage().getName(), n -> new LinkedHashSet<>())
-                    .addAll(peers.keySet());
+            Map<String, @Nullable NodeId> peers = new LinkedHashMap<>(record.getValue().getAllResolvedPeers());
+            peers.replaceAll((alias, peer) -> graph.getPeerCacheOwner(peer));
+            entries.add(new PeerGraphEntry<>(record.getKey(), record.getValue().getResolvedPackage().getName(), peers));
         }
-        Map<NodeId, Integer> nodeComponents = getComponents(nodeEdges);
+        return createCyclicPeerPredicate(entries);
+    }
+
+    /**
+     * {@code PeerGraphEntry} (11.29.0): a node, its package's name and its peers by alias, null for one unresolved.
+     */
+    @Value
+    static class PeerGraphEntry<K> {
+        K node;
+        String packageName;
+        Map<String, @Nullable K> peers;
+    }
+
+    /**
+     * {@code createCyclicPeerPredicate} (11.29.0): null where no peers form a cycle, neither by node nor by name.
+     */
+    static <K> @Nullable CyclicPredicate<K> createCyclicPeerPredicate(List<PeerGraphEntry<K>> entries) {
+        Map<K, Set<K>> nodeEdges = new LinkedHashMap<>();
+        Map<String, Set<String>> nameEdges = new LinkedHashMap<>();
+        for (PeerGraphEntry<K> entry : entries) {
+            Set<K> targets = nodeEdges.computeIfAbsent(entry.getNode(), n -> new LinkedHashSet<>());
+            for (K target : entry.getPeers().values()) {
+                if (target != null) {
+                    targets.add(target);
+                }
+            }
+            nameEdges.computeIfAbsent(entry.getPackageName(), n -> new LinkedHashSet<>())
+                    .addAll(entry.getPeers().keySet());
+        }
+        Map<K, Integer> nodeComponents = getComponents(nodeEdges);
         Set<String> cyclicNames = getCyclicKeys(nameEdges, getComponents(nameEdges));
         if (cyclicNames.isEmpty() && getCyclicKeys(nodeEdges, nodeComponents).isEmpty()) {
             return null;
         }
-        return (nodeId, alias, peerId) -> cyclicNames.contains(alias) ||
-                                          nodeComponents.containsKey(nodeId) &&
-                                          nodeComponents.get(nodeId).equals(nodeComponents.get(peerId));
+        return (node, alias, peer) -> cyclicNames.contains(alias) ||
+                                      nodeComponents.containsKey(node) &&
+                                      nodeComponents.get(node).equals(nodeComponents.get(peer));
     }
 
     private static <K> Set<K> getCyclicKeys(Map<K, Set<K>> edges, Map<K, Integer> components) {
@@ -128,7 +151,7 @@ final class CyclicPeerContexts {
      * {@code propagateCyclicPeerContexts}: each node of a cycle takes the peers of the cycle's other nodes that differ
      * between the occurrences of their package, until none is left to take.
      */
-    static void propagateCyclicPeerContexts(PeerContextGraph graph, CyclicPeerPredicate isCyclic) {
+    static void propagateCyclicPeerContexts(PeerContextGraph graph, CyclicPredicate<NodeId> isCyclic) {
         new CyclicPeerContexts(graph, isCyclic).propagate();
     }
 

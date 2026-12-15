@@ -2422,6 +2422,32 @@ class Pnpm11Test {
     }
 
     /**
+     * {@code blockExoticSubdeps} rejects the exotic dependencies the lock records from 11.29.0 (pnpm/pnpm#18271), but
+     * those of a project and those it provides as peers.
+     */
+    @ParameterizedTest
+    @CsvSource({"lock-with-a-url-subdependency, 11.28.13", "lock-with-a-url-subdependency, 11.29.0",
+      "lock-with-a-git-subdependency, 11.29.0", "lock-with-an-exotic-optional-subdependency, 11.29.0",
+      "exotic-subdependency-of-a-trusted-lock, 11.29.0", "exotic-subdependency-the-setting-allows, 11.29.0",
+      "exotic-subdependency-of-a-removed-dependency, 11.28.13", "exotic-subdependency-of-a-removed-dependency, 11.29.0",
+      "dependency-added-beside-an-exotic-subdependency, 11.28.13",
+      "dependency-added-beside-an-exotic-subdependency, 11.29.0", "exotic-dependency-of-an-injected-project, 11.29.0",
+      "exotic-dependency-of-a-publish-directory, 11.29.0", "exotic-dependency-of-a-file-directory, 11.29.0",
+      "exotic-peer-of-a-project, 11.29.0", "exotic-peer-of-a-removed-project, 11.28.13",
+      "exotic-peer-of-a-removed-project, 11.29.0", "exotic-peer-behind-a-hashed-suffix, 11.29.0",
+      "exotic-cyclic-peer-behind-a-hashed-suffix, 11.29.0", "exotic-deduplicated-peer-behind-a-hashed-suffix, 11.29.0",
+      "forged-hashed-suffix-of-an-exotic-peer, 11.28.13", "forged-hashed-suffix-of-an-exotic-peer, 11.29.0",
+      "exotic-deduplicated-peer, 11.29.0", "hashed-suffix-that-cuts-a-cycle-once, 11.29.0",
+      "hashed-suffix-without-one-peer, 11.29.0", "hashed-suffix-without-its-exotic-peer, 11.29.0",
+      "exotic-peer-an-override-installs, 11.28.13", "exotic-peer-an-override-installs, 11.29.0",
+      "exotic-peer-an-override-installs-beside-a-new-dependency, 11.28.13",
+      "exotic-peer-an-override-installs-beside-a-new-dependency, 11.29.0",
+      "exotic-peer-an-override-installs-under-trust-lockfile, 11.29.0"})
+    void theExoticSubdependenciesOfALockAreRejectedFrom11290(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
      * A version no registry has fails by the override that asks for it from 11.29.0 (pnpm/pnpm#13493).
      */
     @ParameterizedTest
