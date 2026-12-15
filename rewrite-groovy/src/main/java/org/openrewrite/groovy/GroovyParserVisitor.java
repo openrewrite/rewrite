@@ -151,7 +151,7 @@ public class GroovyParserVisitor {
         this.source = source.readFully();
         AtomicInteger counter = new AtomicInteger(1);
         AtomicInteger offsetCursor = new AtomicInteger(0);
-        this.columnsCountCodePoints = !isOlderThanGroovy3() && this.source.chars().anyMatch(c -> Character.isSurrogate((char) c));
+        this.columnsCountCodePoints = !isOlderThanGroovy3() && this.source.chars().anyMatch(c -> Character.isHighSurrogate((char) c));
         this.sourceLineNumberOffsets = Arrays.stream(this.source.split("\n")).mapToInt(it -> {
             int saveCursor = offsetCursor.get();
             offsetCursor.set(saveCursor + it.length() + 1); // + 1 for the `\n` char
@@ -637,7 +637,7 @@ public class GroovyParserVisitor {
                     }
                 }
                 int line = lineOf(declStart);
-                int column = declStart - sourceLineNumberOffsets[line - 1] + 1;
+                int column = columnOf(line, declStart);
                 synth.setLineNumber(line);
                 synth.setColumnNumber(column);
                 synth.setLastLineNumber(line);
@@ -727,11 +727,6 @@ public class GroovyParserVisitor {
                 i++;
             }
             return result;
-        }
-
-        private int lineOf(int position) {
-            int line = Arrays.binarySearch(sourceLineNumberOffsets, position);
-            return line >= 0 ? line + 1 : -line - 1;
         }
 
         J.Block visitClassBlock(ClassNode clazz) {
@@ -1421,7 +1416,10 @@ public class GroovyParserVisitor {
 
         /**
          * The argument whose outermost parentheses the enclosing argument list has already consumed,
-         * see {@link #sharesParenthesesWithOnlyArgument(ArgumentListExpression)}.
+         * see {@link #sharesParenthesesWithOnlyArgument(ArgumentListExpression)}. Only
+         * {@link #insideParentheses(ASTNode, Function)} needs to know: the other readers of the parentheses level
+         * look at the operand of a prefix operator or the key of a map entry, which is never an argument itself,
+         * or run on Groovy 2 only, where no argument is recorded here.
          */
         private @Nullable ASTNode argumentSharingArgumentListParentheses;
 
@@ -4321,6 +4319,19 @@ public class GroovyParserVisitor {
         return offset;
     }
 
+    private int lineOf(int position) {
+        int line = Arrays.binarySearch(sourceLineNumberOffsets, position);
+        return line >= 0 ? line + 1 : -line - 1;
+    }
+
+    /**
+     * The inverse of {@link #sourceOffset(int, int)}.
+     */
+    private int columnOf(int line, int offset) {
+        int lineStart = sourceLineNumberOffsets[line - 1];
+        return (columnsCountCodePoints ? source.codePointCount(lineStart, offset) : offset - lineStart) + 1;
+    }
+
     private static boolean hasSourceRange(ASTNode node) {
         return node.getLineNumber() > 0 && node.getLastLineNumber() > 0;
     }
@@ -5017,7 +5028,10 @@ public class GroovyParserVisitor {
         if (node == null) {
             return true;
         }
-        FindBinaryOperationVisitor visitor = new FindBinaryOperationVisitor(source.substring(c, c + 1), c, sourceLineNumberOffsets);
+        // The visitor adds Groovy columns to the offsets of their lines, so the index has to count columns too
+        int line = lineOf(c);
+        int index = sourceLineNumberOffsets[line - 1] + columnOf(line, c) - 1;
+        FindBinaryOperationVisitor visitor = new FindBinaryOperationVisitor(source.substring(c, c + 1), index, sourceLineNumberOffsets);
         node.visit(visitor);
         return !visitor.isFound();
     }

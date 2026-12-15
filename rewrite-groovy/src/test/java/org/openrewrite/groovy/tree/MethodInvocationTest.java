@@ -16,6 +16,7 @@
 package org.openrewrite.groovy.tree;
 
 import org.junit.jupiter.api.Test;
+import org.junitpioneer.jupiter.ExpectedToFail;
 import org.openrewrite.Issue;
 import org.openrewrite.java.marker.OmitParentheses;
 import org.openrewrite.java.tree.J;
@@ -1080,6 +1081,28 @@ class MethodInvocationTest implements RewriteTest {
           groovy("/*🎉*/foo(bar 1)"),
           groovy("/*🎉*/foo (bar 1), 2"),
           groovy("/*🎉*/foo(a -> a)")
+        );
+    }
+
+    @ExpectedToFail("Groovy passes the closure to the inner call, whose other arguments are inside the parentheses the closure follows")
+    @Test
+    void closureAfterCommandExpressionAsParenthesizedArgument() {
+        rewriteRun(
+          groovy(
+            """
+              dependencies {
+                  api(platform "g:a:1") { because 'x' }
+              }
+              """
+          )
+        );
+    }
+
+    @ExpectedToFail("A command expression on a unary operator is a call() on its operand, with or without parentheses around it")
+    @Test
+    void commandExpressionStartingWithUnaryOperator() {
+        rewriteRun(
+          groovy("-bar 1")
         );
     }
 }
