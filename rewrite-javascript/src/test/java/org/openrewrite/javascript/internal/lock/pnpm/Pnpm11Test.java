@@ -2378,4 +2378,79 @@ class Pnpm11Test {
     void digitsAndAnUnderscoreAreNoNumberFrom11290(String recording, String version) {
         PnpmRecording.assertRecorded("pnpm11/" + recording, version);
     }
+
+    /**
+     * The lock's catalogs hold the entry a directory package's {@code catalog:} peer was taken from, from 11.29.0
+     * (pnpm/pnpm#18324): the version it was taken at, of two the lowest as a string, or the range where it is linked.
+     */
+    @ParameterizedTest
+    @CsvSource({"catalog-peer-of-an-injected-package, 11.28.13", "catalog-peer-of-an-injected-package, 11.29.0",
+      "catalog-peer-taken-at-two-versions, 11.29.0", "catalog-peer-of-a-linked-package, 11.29.0",
+      "removed-catalog-entry-of-a-peer, 11.28.13", "removed-catalog-entry-of-a-peer, 11.29.0",
+      "project-removed-beside-a-catalog-peer, 11.28.13", "project-removed-beside-a-catalog-peer, 11.29.0"})
+    void theCatalogEntryOfADirectoryPeerIsRecordedFrom11290(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A directory package's child that the lock links but the settings inject, or the other way round, is resolved
+     * again from 11.29.0 (pnpm/pnpm#18119).
+     */
+    @ParameterizedTest
+    @CsvSource({"workspace-child-turned-injected, 11.28.13", "workspace-child-turned-injected, 11.29.0",
+      "bare-path-child-turned-injected, 11.28.13", "bare-path-child-turned-injected, 11.29.0",
+      "workspace-child-injected-by-the-setting, 11.29.0", "bare-path-child-the-setting-does-not-inject, 11.29.0"})
+    void aChildOfADirectoryIsLinkedOrInjectedAsTheSettingsSayFrom11290(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Under {@code linkWorkspacePackages: deep}, a directory package's child of a plain range that the lock records as
+     * a project is checked against it from 11.29.0 (pnpm/pnpm#18203); before, it was always resolved again. The stray
+     * {@code zz} stays where the lock is kept.
+     */
+    @ParameterizedTest
+    @CsvSource({"range-child-linked-to-a-project, 11.28.13", "range-child-linked-to-a-project, 11.29.0",
+      "range-child-injected-by-the-setting, 11.28.13", "range-child-injected-by-the-setting, 11.29.0",
+      "range-child-turned-injected, 11.29.0", "range-child-with-a-stale-snapshot, 11.29.0",
+      "tag-child-linked-to-a-project, 11.28.13", "tag-child-linked-to-a-project, 11.29.0",
+      "child-linked-to-a-publish-directory-without-a-manifest, 11.28.13",
+      "child-linked-to-a-publish-directory-without-a-manifest, 11.29.0",
+      "child-linked-to-a-missing-publish-directory, 11.29.0"})
+    void aRangeLinkedToAProjectIsCheckedFrom11290(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A version no registry has fails by the override that asks for it from 11.29.0 (pnpm/pnpm#13493).
+     */
+    @ParameterizedTest
+    @CsvSource({"missing-version-of-an-override, foo@^1, 1.9.9",
+      "missing-version-of-a-nested-override, par>foo, 9.9.9"})
+    void aMissingVersionIsTheOverridesFrom11290(String recording, String selector, String range) {
+        // given
+        String message = "Override \"" + selector + "\": \"" + range +
+                         "\" targets a version of foo that does not exist on the registry.";
+
+        for (String version : new String[]{"11.28.13", "11.29.0"}) {
+            // when
+            Result result = PnpmRecording.of("pnpm11/" + recording).regenerate(version);
+
+            // then
+            PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+            assertThat(result.getFailure().getDetail()).contains("11.29.0".equals(version) ? message :
+              "No matching version found for foo@" + range);
+        }
+    }
+
+    /**
+     * {@code disallowWorkspaceCycles} follows the overrides from 11.29.0 (pnpm/pnpm#14673), which then fail before it.
+     */
+    @ParameterizedTest
+    @CsvSource({"cycle-through-an-override, 11.28.13", "cycle-through-an-override, 11.29.0",
+      "cycle-broken-by-an-override, 11.28.13", "cycle-broken-by-an-override, 11.29.0",
+      "unreadable-override-in-a-cyclic-workspace, 11.28.13", "unreadable-override-in-a-cyclic-workspace, 11.29.0"})
+    void theProjectsGraphFollowsTheOverridesFrom11290(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
 }

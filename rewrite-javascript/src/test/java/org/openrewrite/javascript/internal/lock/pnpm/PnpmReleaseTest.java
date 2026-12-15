@@ -4066,4 +4066,49 @@ class PnpmReleaseTest {
         assertThat(LockfileReader.read(lock.replace("\n    }", "\n      }"), release("11.29.0")).getLockfile())
           .isNotNull();
     }
+
+    /**
+     * deps-installer tryFastUpdateCatalogs.ts and tryFastUpdateCatalogVersions.ts (11.29.0, pnpm/pnpm#18324): no fast
+     * update moves a catalog entry that a directory package's peer references.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void fastUpdatesNoCatalogEntryOfADirectoryPeerFrom11290() {
+        Map<String, @Nullable Map<String, @Nullable Object>> catalogs =
+          (Map<String, @Nullable Map<String, @Nullable Object>>) (Map<?, ?>) obj("{'default':{'p':'>=1.0.0'}}");
+        for (String type : new String[]{"directory", "tarball"}) {
+            String lock = "{'lockfileVersion':'9.0','catalogs':{'default':{'p':{'specifier':'^1.0.0'," +
+                          "'version':'1.1.0'}}},'importers':{},'packages':{'lib@file:lib':{'resolution':{'type':'" +
+                          type + "','directory':'lib'},'peerDependencies':{'p':'catalog:'}}}}";
+            for (String version : new String[]{"11.28.13", "11.29.0"}) {
+                boolean moves = !"directory".equals(type) || "11.28.13".equals(version);
+                TryFastUpdateOverrides.Options options = new TryFastUpdateOverrides.Options(false,
+                  Collections.emptyMap(), Collections.emptyList(), lockfile -> true, null, Collections.emptyMap(),
+                  (alias, bareSpecifier) -> fail("requests nothing"), release(version), true);
+                assertThat(TryFastUpdateCatalogs.tryFastUpdateCatalogs(PnpmTestSupport.lockfile(lock), catalogs,
+                  Collections.emptyMap(), release(version))).as(type + " " + version).isEqualTo(moves);
+                assertThat(TryFastUpdateCatalogVersions.tryFastUpdateCatalogVersions(PnpmTestSupport.lockfile(lock),
+                  catalogs, options)).as(type + " " + version)
+                  .isEqualTo(moves ? TryFastUpdateCatalogVersions.CatalogVersionRewrite.NOTHING_TO_MOVE :
+                    TryFastUpdateCatalogVersions.CatalogVersionRewrite.UNSUPPORTED);
+            }
+        }
+    }
+
+    /**
+     * workspace/projects-graph (11.29.0, pnpm/pnpm#14673): a release that may or may not follow the overrides is asked
+     * only where they make another graph.
+     */
+    @Test
+    void asksWhetherTheProjectsGraphFollowsTheOverridesWhereTheyChangeIt() {
+        PnpmRelease either = PnpmRelease.oneOf(">=11.28.13 <=11.29.0", Arrays.asList("11.28.13", "11.29.0"));
+        List<Verification.Project> projects = Arrays.asList(
+          new Verification.Project("a", "a", obj("{'name':'a','version':'1.0.0','dependencies':{'b':'workspace:*'}}")),
+          new Verification.Project("b", "b", obj("{'name':'b','version':'1.0.0'}")));
+        assertThat(ProjectsGraph.createProjectsGraph(projects, false, false, Collections.emptyMap(),
+          Collections.singletonMap("b", "workspace:^1.0.0"), either).getGraph())
+          .containsEntry("a", Collections.singletonList("b"));
+        assertThatThrownBy(() -> ProjectsGraph.createProjectsGraph(projects, false, false, Collections.emptyMap(),
+          Collections.singletonMap("b", "1.0.0"), either)).isInstanceOf(CannotKnow.class);
+    }
 }

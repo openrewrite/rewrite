@@ -23,6 +23,7 @@ import java.util.List;
 import static java.util.Arrays.asList;
 import static java.util.Collections.singletonList;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
@@ -74,6 +75,20 @@ class FindPackagesTest {
     void ignorePackagesByPatternsWithStartsWithBangSlash() {
         assertThatThrownBy(() -> FindPackages.findPackages(MANY_PKGS, asList("**", "!/libs/**"), null, false))
           .isInstanceOf(CannotKnow.class);
+    }
+
+    @Test
+    void refusesARepeatedWildcardFrom11290() {
+        for (String pattern : asList("+(comp*)/component-1", "*(!(libs))/component-1", "!+(lib*)/**")) {
+            PnpmRelease before = PnpmRelease.of("11.28.13");
+            PnpmRelease after = PnpmRelease.of("11.29.0");
+            assertThatCode(() -> FindPackages.findPackages(MANY_PKGS, asList("**", pattern), null, false, before))
+              .doesNotThrowAnyException();
+            assertThatThrownBy(() -> FindPackages.findPackages(MANY_PKGS, asList("**", pattern), null, false, after))
+              .isInstanceOf(CannotKnow.class).hasMessageContaining(pattern);
+        }
+        assertThat(FindPackages.findPackages(MANY_PKGS, asList("+(components|libs)/*", "*/foo"), null, false,
+          PnpmRelease.of("11.29.0"))).containsExactly("components/component-1", "components/component-2", "libs/foo");
     }
 
     @Test

@@ -428,6 +428,13 @@ class VerificationTest {
     }
 
     @Test
+    void localFileDependencyAcceptsATarballChildThatIsNotInjected() {
+        assertThat(localDirUpToDate("11.29.0", "'dependencies':{'other':'../other.tgz'}",
+          localDirSnapshot("'dependencies':{'other':'file:other.tgz'}") +
+          ",'other@file:other.tgz':{'resolution':{'tarball':'file:other.tgz'},'version':'1.0.0'}")).isTrue();
+    }
+
+    @Test
     void returnsTrueIfWorkspaceDependencysVersionTypeIsTag() {
         assertThat(allProjectsAreUpToDate(barAndFoo("{'dependencies':{'foo':'unpublished-tag'}}"),
           "{'importers':{'bar':{'dependencies':{'foo':'link:../foo'},'specifiers':{'foo':'unpublished-tag'}}," +

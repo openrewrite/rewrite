@@ -239,7 +239,8 @@ final class DepsResolver {
         for (ResolveDependencyTree.ResolvedImporter resolved : tree.getResolvedImporters().values()) {
             allDirect.addAll(resolved.getDirectDependencies());
         }
-        newLockfile.set("catalogs", UpdateLockfile.getCatalogSnapshots(allDirect));
+        newLockfile.set("catalogs", UpdateLockfile.getCatalogSnapshots(allDirect, dependenciesGraph,
+                ctx.getCatalogs(), ctx.getRelease()));
         return new Result(newLockfile, peers.getPeerDependencyIssuesByProjects(),
                 tree.getResolutionPolicyViolations());
     }
