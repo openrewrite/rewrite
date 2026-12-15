@@ -433,29 +433,33 @@ class UpgradeDependencyVersionTest implements RewriteTest {
     }
 
     @Issue("https://github.com/openrewrite/rewrite/issues/10282")
-    @Test
-    void keepsSharedVariableWhenSuffixedVersionIsMissing() {
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+      def otelVersion | ${otelVersion}
+      ext.otelVersion | ${project.otelVersion}
+      """)
+    void keepsSharedVariableWhenSuffixedVersionIsMissing(String declaration, String reference) {
         rewriteRun(
           spec -> spec.recipe(new UpgradeDependencyVersion("io.opentelemetry", "opentelemetry-api", "1.40.0", null)),
           buildGradle(
             """
               plugins { id 'java' }
               repositories { mavenCentral() }
-              def otelVersion = '1.32.0'
+              %s = '1.32.0'
               dependencies {
                   implementation "io.opentelemetry:opentelemetry-api:${otelVersion}"
-                  implementation "io.opentelemetry:opentelemetry-extension-incubator:${otelVersion}-alpha"
+                  implementation "io.opentelemetry:opentelemetry-extension-incubator:%s-alpha"
               }
-              """,
+              """.formatted(declaration, reference),
             """
               plugins { id 'java' }
               repositories { mavenCentral() }
-              def otelVersion = '1.32.0'
+              %s = '1.32.0'
               dependencies {
                   implementation "io.opentelemetry:opentelemetry-api:1.40.0"
-                  implementation "io.opentelemetry:opentelemetry-extension-incubator:${otelVersion}-alpha"
+                  implementation "io.opentelemetry:opentelemetry-extension-incubator:%s-alpha"
               }
-              """
+              """.formatted(declaration, reference)
           )
         );
     }

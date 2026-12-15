@@ -413,11 +413,11 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 } else if (value instanceof K.StringTemplate.Expression) {
                     value = ((K.StringTemplate.Expression) value).getTree();
                 }
-                if (value instanceof J.Identifier) {
+                if (value instanceof J.Identifier || value instanceof J.FieldAccess) {
                     // A classifier or extension is not part of the published version.
                     String suffix = ((String) tail).split("[:@]", 2)[0];
                     GroupArtifact ga = new GroupArtifact(dependency.getGroupId(), dependency.getArtifactId());
-                    String variable = ((J.Identifier) value).getSimpleName();
+                    String variable = ExtraProperty.Matcher.referenceName(value.printTrimmed(getCursor()));
                     acc.versionNeighbours.computeIfAbsent(variable, k -> new HashSet<>())
                             .add(VersionNeighbour.of(ga, dependency.getConfigurationName(), suffix, gradleProject));
                 }
