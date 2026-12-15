@@ -519,11 +519,60 @@ class ReResolutionTest {
         assertThat(MavenExecutionContextView.view(visit2).getResolutionResult(mrrBefore)).isSameAs(mrrAfter);
     }
 
+    @Test
+    void memoDropsModelsBuiltBeforeAnEdit() throws Exception {
+        MavenExecutionContextView ctx = MavenExecutionContextView.view(
+                new InMemoryExecutionContext(Throwable::printStackTrace));
+        ctx.setAddCentralRepository(false);
+        ctx.setAddLocalRepository(false);
+        MavenResolutionResult child = parseChild(ctx, parentPom("1.0"));
+
+        editParentRepeatedly(ctx, child, 50);
+
+        assertThat(memoizedModels(ctx)).as("models kept after 49 edits").isLessThanOrEqualTo(2);
+    }
+
+    @Test
+    void memoDropsModelsInEachCopyOfAContext() throws Exception {
+        InMemoryExecutionContext base = new InMemoryExecutionContext(Throwable::printStackTrace);
+        MavenExecutionContextView ctx = MavenExecutionContextView.view(base);
+        ctx.setAddCentralRepository(false);
+        ctx.setAddLocalRepository(false);
+        MavenResolutionResult child = parseChild(ctx, parentPom("1.0"));
+        ExecutionContext first = base.clone();
+        ExecutionContext second = base.clone();
+
+        editParentRepeatedly(first, child, 50);
+        editParentRepeatedly(second, child, 20);
+
+        assertThat(memoizedModels(second)).as("models kept after edits in both copies").isLessThanOrEqualTo(2);
+    }
+
+    private static void editParentRepeatedly(ExecutionContext ctx, MavenResolutionResult child, int lastEdit)
+            throws Exception {
+        Map<Path, Pom> projectPoms = new HashMap<>(child.getProjectPoms());
+        for (int edit = 2; edit <= lastEdit; edit++) {
+            String xml = parentPom(edit + ".0");
+            Pom parent = parsePom(PARENT_PATH, xml);
+            PomXmlRegistry.put(ctx, parent, xml.getBytes(StandardCharsets.UTF_8));
+            PomXmlRegistry.bumpEpoch(ctx);
+            projectPoms.put(PARENT_PATH, parent);
+            assertThat(managedVersion(child.getPom().resolve(ctx, new MavenPomDownloader(projectPoms, ctx))))
+                    .isEqualTo(edit + ".0");
+        }
+    }
+
     // MavenParser resolves through the MavenResolverClassLoader, whose copy of the class keeps its own memo
     private static CacheStats memoStats(ExecutionContext ctx) throws ReflectiveOperationException {
         Method stats = MavenResolution.get().getClass().getDeclaredMethod("effectiveMemoStats", ExecutionContext.class);
         stats.setAccessible(true);
         return (CacheStats) stats.invoke(null, ctx);
+    }
+
+    private static long memoizedModels(ExecutionContext ctx) throws ReflectiveOperationException {
+        Method size = MavenResolution.get().getClass().getDeclaredMethod("effectiveMemoSize", ExecutionContext.class);
+        size.setAccessible(true);
+        return (long) size.invoke(null, ctx);
     }
 
 }
