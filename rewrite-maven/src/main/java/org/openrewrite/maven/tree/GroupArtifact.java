@@ -28,8 +28,8 @@ public class GroupArtifact implements Serializable {
     String groupId;
     String artifactId;
 
-    public GroupArtifact(@Nullable String groupId, String artifactId) {
+    public GroupArtifact(@Nullable String groupId, @Nullable String artifactId) {
         this.groupId = groupId == null ? "" : groupId;
-        this.artifactId = artifactId;
+        this.artifactId = artifactId == null ? "" : artifactId;
     }
 }

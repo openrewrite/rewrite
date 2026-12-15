@@ -342,8 +342,8 @@ public class DependencyGraphMapper {
         List<GroupArtifact> exclusions = new ArrayList<>(own.size() + inherited.size());
         for (GroupArtifact exclusion : own) {
             exclusions.add(new GroupArtifact(
-                    requireNonNull(interpolateIfPlaceholder(declaringLineage, exclusion.getGroupId())),
-                    requireNonNull(interpolateIfPlaceholder(declaringLineage, exclusion.getArtifactId()))));
+                    interpolateIfPlaceholder(declaringLineage, exclusion.getGroupId()),
+                    interpolateIfPlaceholder(declaringLineage, exclusion.getArtifactId())));
         }
         exclusions.addAll(inherited);
         return exclusions;

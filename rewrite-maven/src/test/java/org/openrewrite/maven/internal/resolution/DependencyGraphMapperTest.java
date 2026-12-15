@@ -276,6 +276,63 @@ class DependencyGraphMapperTest {
     }
 
     @Test
+    void transitiveExclusionWithoutArtifactIdExcludesNothing(@TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "direct", "1", project("direct", "jar", """
+                    <dependencies>
+                      <dependency>
+                        <groupId>%1$s</groupId>
+                        <artifactId>transitive</artifactId>
+                        <version>1</version>
+                        <exclusions>
+                          <exclusion><groupId>*</groupId></exclusion>
+                        </exclusions>
+                      </dependency>
+                    </dependencies>
+                    """.formatted(G)))
+                    .pom(G, "transitive", "1", project("transitive", "jar",
+                            "<dependencies>" + dep("nested-transitive", "1") + "</dependencies>"))
+                    .pom(G, "nested-transitive", "1", project("nested-transitive", "jar", ""));
+            String rootXml = project("root", "jar", "<dependencies>" + dep("direct", "1") + "</dependencies>");
+
+            List<ResolvedDependency> compile = map(server, tmp, ctx(), rootXml).get(Scope.Compile);
+
+            assertThat(coordinates(compile)).containsExactly("direct", "nested-transitive", "transitive");
+            assertThat(byArtifact(compile, "direct").findDependency(G, "nested-transitive")).isNotNull();
+            assertThat(byArtifact(compile, "direct").findDependencies(G, "nested-transitive")).hasSize(1);
+        }
+    }
+
+    @Test
+    void directExclusionWithoutArtifactIdExcludesNothing(@TempDir Path tmp) throws Exception {
+        try (MockMavenServer server = new MockMavenServer()) {
+            server.pom(G, "direct", "1", project("direct", "jar",
+                            "<dependencies>" + dep("nested", "1") + "</dependencies>"))
+                    .pom(G, "nested", "1", project("nested", "jar", ""));
+            String rootXml = project("root", "jar", """
+                    <dependencies>
+                      <dependency>
+                        <groupId>%1$s</groupId>
+                        <artifactId>direct</artifactId>
+                        <version>1</version>
+                        <exclusions>
+                          <exclusion><groupId>*</groupId></exclusion>
+                        </exclusions>
+                      </dependency>
+                    </dependencies>
+                    """.formatted(G));
+
+            List<ResolvedDependency> compile = map(server, tmp, ctx(), rootXml).get(Scope.Compile);
+
+            assertThat(coordinates(compile)).containsExactly("direct", "nested");
+            ResolvedDependency direct = byArtifact(compile, "direct");
+            assertThat(direct.findDependency(G, "nested")).isNotNull();
+            assertThat(direct.findDependencies(G, "nested")).hasSize(1);
+            assertThat(direct.getEffectiveExclusions()).isEmpty();
+        }
+    }
+
+    @Test
     void effectiveExclusionsNameWhatTheDeclarerPruned(@TempDir Path tmp) throws Exception {
         try (MockMavenServer server = new MockMavenServer()) {
             server.pom(G, "a", "1", project("a", "jar", "<dependencies>" + dep("b", "1") + "</dependencies>"))

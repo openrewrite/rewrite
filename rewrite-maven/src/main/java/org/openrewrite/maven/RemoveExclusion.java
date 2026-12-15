@@ -81,7 +81,7 @@ public class RemoveExclusion extends Recipe {
                     Optional<Xml.Tag> maybeExclusions = tag.getChild("exclusions");
                     if (maybeExclusions.isPresent()) {
                         //noinspection unchecked
-                        return tag.withContent(ListUtils.map((List<Content>) tag.getContent(), child -> {
+                        Xml.Tag t = tag.withContent(ListUtils.map((List<Content>) tag.getContent(), child -> {
                             if (child instanceof Xml.Tag && "exclusions".equals(((Xml.Tag) child).getName())) {
                                 Xml.Tag e = (Xml.Tag) child;
                                 if (e.getContent() != null) {
@@ -107,6 +107,10 @@ public class RemoveExclusion extends Recipe {
                             }
                             return child;
                         }));
+                        if (t != tag) {
+                            maybeUpdateModel();
+                        }
+                        return t;
                     }
                 }
                 return super.visitTag(tag, ctx);
@@ -114,8 +118,8 @@ public class RemoveExclusion extends Recipe {
 
             private GroupArtifact groupArtifact(Xml.Tag tag) {
                 return new GroupArtifact(
-                        tag.getChildValue("groupId").orElseThrow(IllegalArgumentException::new),
-                        tag.getChildValue("artifactId").orElseThrow(IllegalArgumentException::new)
+                        tag.getChildValue("groupId").orElse(null),
+                        tag.getChildValue("artifactId").orElse(null)
                 );
             }
 
