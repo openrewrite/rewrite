@@ -1360,12 +1360,15 @@ final class Verification {
             if (!markVisited(walk, pkgSnapshot, manifest)) {
                 return true;
             }
-            if (!recordedPeersMatch(manifest, pkgSnapshot)) {
+            Map<String, @Nullable Object> preparedManifest = ResolveDependencies.prepareDependencyManifest(
+                    ReadPackageHook.deepCopy(manifest), autoInstallPeers, walk.parentPkgAliases, release);
+            if (!recordedPeersMatch(manifest, pkgSnapshot) ||
+                walk.declaredByPath && !autoInstalledPeersMatchCatalog(preparedManifest, pkgSnapshot, walk) &&
+                release.checksTheCatalogPeersOfAPathDependency()) {
                 return false;
             }
             List<ResolveDependencies.WantedDependency> children = ResolveDependencies.getNonDevWantedDependencies(
-                    ResolveDependencies.prepareDependencyManifest(ReadPackageHook.deepCopy(manifest),
-                            autoInstallPeers, walk.parentPkgAliases, release), release);
+                    preparedManifest, release);
             if (!recordedChildrenAreExpected(manifest, children, pkgSnapshot)) {
                 return false;
             }
@@ -1469,6 +1472,42 @@ final class Verification {
                     Js.strictEquals(recordedRange, resolveCatalogSpec(alias, bareSpecifier)));
         }
 
+        // a peer the prepared manifest takes and no dependency in scope provides is installed from its catalog entry
+        private boolean autoInstalledPeersMatchCatalog(Map<String, @Nullable Object> preparedManifest,
+                                                       PackageSnapshot pkgSnapshot, DirectoryWalk walk) {
+            for (Map.Entry<String, ResolveDependencies.PeerDependency> peer :
+                    ResolveDependencies.peerDependenciesExcept(preparedManifest, true, release).entrySet()) {
+                String alias = peer.getKey();
+                String bareSpecifier = peer.getValue().getVersion();
+                if (!bareSpecifier.startsWith("catalog:") || walk.parentPkgAliases.containsKey(alias)) {
+                    continue;
+                }
+                String catalogSpec = resolveCatalogSpec(alias, bareSpecifier);
+                String range = catalogSpec == null ? null : ReadPackageHook.getPeerVersionRange(catalogSpec, release);
+                DepPath.DependencyPath provider = lockedPeer(pkgSnapshot, alias);
+                String version = provider == null ? null : provider.getVersion();
+                if (range == null || version == null || release.underSemver(semver -> NodeSemver.validRange(range,
+                        NodeSemver.Options.LOOSE.release(semver))) == null) {
+                    continue;
+                }
+                if (!getTargetPkgName(catalogSpec, alias).equals(provider.getName()) ||
+                    !release.underSemver(semver -> NodeSemver.satisfies(version, range,
+                            NodeSemver.Options.LOOSE_INCLUDE_PRERELEASE.release(semver)))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private DepPath.@Nullable DependencyPath lockedPeer(PackageSnapshot pkgSnapshot, String alias) {
+            String ref = pkgSnapshot.getDependencies() == null ? null : pkgSnapshot.getDependencies().get(alias);
+            if (ref == null && pkgSnapshot.getOptionalDependencies() != null) {
+                ref = pkgSnapshot.getOptionalDependencies().get(alias);
+            }
+            String depPath = ref == null ? null : DepPath.refToRelative(ref, alias);
+            return depPath == null ? null : DepPath.parse(depPath, release);
+        }
+
         // every child the snapshot records is one the resolver walks, or a peer, whose resolution it records too
         private boolean recordedChildrenAreExpected(Map<String, @Nullable Object> manifest,
                                                     List<ResolveDependencies.WantedDependency> children,
@@ -1521,6 +1560,10 @@ final class Verification {
                 }
                 return localDirectoryDepIsUpToDate(childSnapshot, walk);
             }
+            if (PackageRequester.barePathIsUnambiguous(currentSpec)) {
+                return barePathChildIsUpToDate(localDepDir, currentSpec, lockfileDep, child.getAlias(), walk) &&
+                       release.comparesTheBarePathOfALocalChild();
+            }
             String depPath = DepPath.refToRelative(lockfileDep, child.getAlias());
             PackageSnapshot locked = depPath == null || lockfilePackages == null ? null :
                     lockfilePackages.get(depPath);
@@ -1530,6 +1573,21 @@ final class Verification {
             String[] nameVer = ResolveDependencies.nameVerFromPkgSnapshot(depPath, locked, release);
             return Boolean.TRUE.equals(ResolveDependencies.lockedVersionSatisfies(child.getAlias(), currentSpec,
                     Js.string(nameVer[0]), nameVer[1], nameVer[3], registryKeys));
+        }
+
+        // a bare tarball path is a file, never a link
+        private boolean barePathChildIsUpToDate(String localDepDir, String currentSpec, String lockfileDep,
+                                                String alias, DirectoryWalk walk) {
+            String lockfilePath = getLocalPath(DepPath.removeSuffix(lockfileDep));
+            if (lockfilePath == null ||
+                lockfileDep.startsWith("link:") && PackageRequester.isTarballFilename(currentSpec, true, release) ||
+                !localPathMatches(currentSpec, localDepDir, lockfilePath, lockfileDir)) {
+                return false;
+            }
+            String depPath = DepPath.refToRelative(lockfileDep, alias);
+            PackageSnapshot childSnapshot = depPath == null || lockfilePackages == null ? null :
+                    lockfilePackages.get(depPath);
+            return depPath == null || childSnapshot != null && localDirectoryDepIsUpToDate(childSnapshot, walk);
         }
 
         // the spec with a catalog: reference replaced by the catalog's entry; null where the catalog has none
@@ -1680,6 +1738,9 @@ final class Verification {
         }
 
         private static String resolveSpecPath(String baseDir, String rawPath) {
+            if (rawPath.startsWith(PackageRequester.WORKSPACE_ANCHOR)) {
+                return RootRelativePath.normalize(rawPath.substring(PackageRequester.WORKSPACE_ANCHOR.length()));
+            }
             String clean = rawPath.startsWith("./") ? rawPath.substring(2) : rawPath;
             if (clean.startsWith("~/") || clean.startsWith("~\\") || clean.startsWith("/")) {
                 throw new CannotKnow("the directory of " + rawPath + " (outside the project)");

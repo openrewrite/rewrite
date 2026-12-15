@@ -862,7 +862,8 @@ final class Install {
         ctx.setLinkWorkspacePackagesDepth(options.getLinkWorkspacePackagesDepth());
         ctx.setPreferWorkspacePackages(options.isTrue("preferWorkspacePackages"));
         ctx.setReadPackageHook(opts.getReadPackageHook());
-        ctx.setOverrideBareSpecifier(ReadPackageHook.createDependencyOverrider(opts.getParsedOverrides(), lockDir,
+        ctx.setOverrideBareSpecifier(ReadPackageHook.createDependencyOverrider(opts.getParsedOverrides(),
+                options.getCatalogs(), lockDir,
                 ExtendInstallOptions.overridesRootDir(options, lockDir), options.getRelease()));
         ctx.setPnpmVersion(options.getPackageManagerVersion());
         ctx.setRelease(options.getRelease());

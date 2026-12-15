@@ -49,6 +49,12 @@ final class PackageRequester {
      */
     static final String RESOLVED_VIA_WORKSPACE_PATH = "workspace-path";
 
+    /**
+     * The workspace root, opening a path that an override anchors there: the absolute path pnpm writes is one the
+     * engine, whose directories are relative to that root, does not have.
+     */
+    static final String WORKSPACE_ANCHOR = "/\0/";
+
     private static final Set<String> GIT_PROTOCOLS = new LinkedHashSet<>(Arrays.asList("git", "git+http",
             "git+https", "git+rsync", "git+ftp", "git+file", "git+ssh", "ssh"));
     private static final Pattern HTTP_URL = Pattern.compile("^https?://", Pattern.CASE_INSENSITIVE);
@@ -60,6 +66,7 @@ final class PackageRequester {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern BZIP2_TARBALL_FILENAME = Pattern.compile("\\.(?:tar\\.bz2|tbz2|tbz)$",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern DRIVE_LETTER_PREFIX = Pattern.compile("^[a-z]:", Pattern.CASE_INSENSITIVE);
     private static final Pattern IS_FILESPEC = Pattern.compile("^(?:[./]|~/|[a-z]:)", Pattern.CASE_INSENSITIVE);
 
     private final NpmResolver npmResolver;
@@ -631,6 +638,13 @@ final class PackageRequester {
                isTarballFilename(bareSpecifier, true, release);
     }
 
+    /**
+     * local-resolver's {@code barePathIsUnambiguous}: whether a specifier without a protocol can only be a path.
+     */
+    static boolean barePathIsUnambiguous(String bareSpecifier) {
+        return !DRIVE_LETTER_PREFIX.matcher(bareSpecifier).find() && IS_FILESPEC.matcher(bareSpecifier).find();
+    }
+
     // local-resolver fromLocal and resolveSpec, the project's directories relative to the lock's
     private NpmResolver.ResolveResult resolveLocal(ResolveDependencies.WantedDependency wd,
                                                    RequestPackageOptions options,
@@ -651,12 +665,14 @@ final class PackageRequester {
                                  npmResolver.getRelease().injectsAWorkspacePathUnderInjectWorkspacePackages();
             protocol = "directory".equals(type) && !isInjected ? "link:" : "file:";
         }
-        if (spec.startsWith("~/") || spec.startsWith("/") || spec.matches("^[A-Za-z]:.*")) {
+        boolean anchored = spec.startsWith(WORKSPACE_ANCHOR);
+        if (!anchored && (spec.startsWith("~/") || spec.startsWith("/") || spec.matches("^[A-Za-z]:.*"))) {
             throw new CannotKnow("the directory " + bareSpecifier + " names (a path outside the project)");
         }
         String projectDir = options.projectDir == null ? "" : options.projectDir;
         String lockfileDir = options.lockfileDir == null ? "" : options.lockfileDir;
-        String fetchSpec = RootRelativePath.join(projectDir, spec);
+        String fetchSpec = anchored ? RootRelativePath.normalize(spec.substring(WORKSPACE_ANCHOR.length())) :
+                RootRelativePath.join(projectDir, spec);
         String normalizedBareSpecifier = protocol + RootRelativePath.relative(projectDir, fetchSpec);
         boolean injected = "file:".equals(protocol);
         String dependencyPath = injected ? RootRelativePath.relative(lockfileDir, fetchSpec) : fetchSpec;
@@ -686,7 +702,7 @@ final class PackageRequester {
                 throwIfUnsupportedProtocol(bareSpecifier);
             }
             throw new CannotKnow("the package.json of " + (fetchSpec.isEmpty() ? "." : fetchSpec) + " (" +
-                                 bareSpecifier + ")");
+                                 bareSpecifier.replace(WORKSPACE_ANCHOR, "") + ")");
         }
         result.id = id;
         result.manifest = manifest;

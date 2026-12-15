@@ -277,7 +277,10 @@ final class NpmResolver {
                 PickRegistryForPackage.pickRegistryForPackage(registries, alias, bareSpecifier, release) :
                 registries.get("default");
         if (bareSpecifier != null && bareSpecifier.startsWith("workspace:")) {
-            if (bareSpecifier.startsWith("workspace:.")) {
+            // from 11.28.12 an absolute path too (PnpmRelease#anchorsAWorkspacePathOverrideOfADependency)
+            if (bareSpecifier.startsWith("workspace:.") ||
+                bareSpecifier.startsWith("workspace:" + PackageRequester.WORKSPACE_ANCHOR) ||
+                bareSpecifier.startsWith("workspace:/") && release.anchorsAWorkspacePathOverrideOfADependency()) {
                 return null;
             }
             ResolveResult resolvedFromWorkspace = tryResolveFromWorkspace(wantedDependency, defaultTag, registryUrl,
