@@ -121,7 +121,7 @@ final class Recursive {
                 PatchingConfig.groupPatchedDependencies(patchedDependencies, release);
         Set<String> appliedPatches = new LinkedHashSet<>();
         for (String lock : locks) {
-            appliedPatches.addAll(DepsResolver.getAppliedPatchKeys(LockfileReader.read(lock).getLockfile(),
+            appliedPatches.addAll(DepsResolver.getAppliedPatchKeys(LockfileReader.read(lock, release).getLockfile(),
                     patchGroups, release));
         }
         PatchingConfig.verifyPatches(patchGroups, appliedPatches, opts.isTrue("allowUnusedPatches"));

@@ -50,7 +50,8 @@ final class WorkspaceManifest {
         if (text == null) {
             return null;
         }
-        Object manifest = JsYaml.load(text);
+        Object manifest = JsYaml.load(text, JsYaml.Release.V4_3_2,
+                release::readsYamlWithTheUpstreamLibrary);
         return validateWorkspaceManifest(manifest, release);
     }
 

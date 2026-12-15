@@ -76,7 +76,8 @@ final class EnvLockfile {
         }
 
         void writeEnvLockfile(EnvLockfile lockfile) {
-            envDocument = LockfileWriter.lockfileYamlDump(SortLockfileKeys.sortLockfileKeys(lockfile.document));
+            envDocument = LockfileWriter.lockfileYamlDump(SortLockfileKeys.sortLockfileKeys(lockfile.document),
+                    release);
             envWritten = true;
             envLockfile = lockfile;
             read = true;
@@ -149,7 +150,7 @@ final class EnvLockfile {
         }
         Object parsed;
         try {
-            parsed = JsYaml.load(rawContent);
+            parsed = LockfileReader.loadLockfileYaml(rawContent, release);
         } catch (JsYaml.YamlException e) {
             throw new JsError(JsError.ERROR, e.toString());
         }
@@ -197,7 +198,8 @@ final class EnvLockfile {
      * {@code existing} (the file as it was, null for none).
      */
     static String writeEnvLockfile(@Nullable String existing, EnvLockfile lockfile) {
-        String envYaml = LockfileWriter.lockfileYamlDump(SortLockfileKeys.sortLockfileKeys(lockfile.document));
+        String envYaml = LockfileWriter.lockfileYamlDump(SortLockfileKeys.sortLockfileKeys(lockfile.document),
+                PnpmRelease.PORTED);
         String mainDoc = existing == null ? "" : LockfileReader.extractMainDocument(existing);
         return LockfileReader.YAML_DOCUMENT_START + envYaml + LockfileReader.YAML_DOCUMENT_SEPARATOR + mainDoc;
     }
