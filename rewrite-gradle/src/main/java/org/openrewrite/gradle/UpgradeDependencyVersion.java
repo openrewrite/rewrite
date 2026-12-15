@@ -369,7 +369,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             private void trackVariableUsage(GradleDependency gradleDependency, boolean targeted) {
-                String versionVariableName = gradleDependency.getVersionVariable();
+                String versionVariableName = ExtraProperty.Matcher.referenceName(gradleDependency.getVersionVariable());
                 if (versionVariableName == null) {
                     trackSuffixedVariable(gradleDependency);
                     return;
@@ -425,7 +425,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
 
             private void scanSpringDependencyManagementEntry(SpringDependencyManagementPluginEntry entry, ExecutionContext ctx) {
                 String entryGroup = entry.getGroup();
-                String versionVar = entry.getVersionVariable();
+                String versionVar = ExtraProperty.Matcher.referenceName(entry.getVersionVariable());
                 if (versionVar == null &&
                         !entry.getArtifacts().stream().allMatch(artifact -> shouldResolveVersion(entryGroup, artifact))) {
                     return;
@@ -501,7 +501,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                 recordBomCandidate(gradleDependency, ga, configName);
 
                 if (!acc.gaToNewVersion.containsKey(ga)) {
-                    String versionVar = gradleDependency.getVersionVariable();
+                    String versionVar = ExtraProperty.Matcher.referenceName(gradleDependency.getVersionVariable());
                     if (deferToProjectsBlock(ga, requestedVersion(ga, configName), configName)) {
                         if (versionVar != null) {
                             recordVersionProperty(versionVar, ga, configName);
@@ -1216,6 +1216,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     // Update properties using the ExtraProperty trait
                     cu = (JavaSourceFile) new ExtraProperty.Matcher()
                             .matchVariableDeclarations(true)
+                            .qualifiedNames(true)
                             .<ExecutionContext>asVisitor((prop, execCtx) -> {
                                 String variableName = prop.getName();
                                 if (!acc.variableNames.containsKey(variableName) || !scope.includesVersionVariable(variableName)) {
@@ -1270,7 +1271,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
                     .get(getCursor())
                     .orElse(null);
             if (bomEntry != null) {
-                String versionVariable = bomEntry.getVersionVariable();
+                String versionVariable = ExtraProperty.Matcher.referenceName(bomEntry.getVersionVariable());
                 if (versionVariable == null) {
                     m = updateBomEntry(bomEntry, ctx);
                 } else if ("dependency".equals(m.getSimpleName()) && hasManagedVersion(gradleProject, bomEntry) &&
@@ -1356,7 +1357,7 @@ public class UpgradeDependencyVersion extends ScanningRecipe<UpgradeDependencyVe
             }
 
             // Handle variable references
-            String versionVariable = dependency.getVersionVariable();
+            String versionVariable = ExtraProperty.Matcher.referenceName(dependency.getVersionVariable());
             if (versionVariable != null) {
                 if (safeUpdatedVersion(versionVariable, dependencyMatcher, acc, gradleProject, ctx) != null) {
                     // Variable is safe to update — leave the call site referencing it; postVisit / UpdateProperties will rewrite the variable.

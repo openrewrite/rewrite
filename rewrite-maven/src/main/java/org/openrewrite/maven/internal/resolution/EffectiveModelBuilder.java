@@ -113,9 +113,11 @@ public class EffectiveModelBuilder {
 
         try {
             ModelBuildingResult result = builder.build(request);
-            return ModelBuildingOutcome.success(result, pomReader.getServedBy());
+            return ModelBuildingOutcome.success(result, pomReader.getServedBy(),
+                    pomReader.getReactorPomBytes(), pomReader.getReactorPoms());
         } catch (ModelBuildingException e) {
-            return ModelBuildingOutcome.failure(ModelBuildingErrors.map(e, pomReader), pomReader.getServedBy());
+            return ModelBuildingOutcome.failure(ModelBuildingErrors.map(e, pomReader), pomReader.getServedBy(),
+                    pomReader.getReactorPomBytes(), pomReader.getReactorPoms());
         }
     }
 

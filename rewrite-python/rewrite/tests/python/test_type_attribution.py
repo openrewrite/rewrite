@@ -5291,6 +5291,18 @@ class TestCallsOnProjectInstances:
         assert [n for n, _ in method_types] == ['decode', 'nosuch']
         assert all(isinstance(t.declaring_type, JavaType.Unknown) for _, t in method_types)
 
+    def test_a_member_no_type_declares_on_an_optional_receiver_is_owned_as_on_the_type(self):
+        method_types = self._method_types(src='''
+            from acme import Client
+
+
+            def run(client: Client | None, plain: Client):
+                client.removed()
+                plain.removed()
+            ''')
+        assert [t.declaring_type.fully_qualified_name for _, t in method_types] == [
+            'acme._client.Client', 'acme._client.Client']
+
     def test_a_class_ty_only_partly_knows_owns_a_call_through_it(self):
         method_types = self._method_types(src='''
             from acme import Client

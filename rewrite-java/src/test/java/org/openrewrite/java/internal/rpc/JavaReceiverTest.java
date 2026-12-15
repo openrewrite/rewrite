@@ -92,6 +92,40 @@ class JavaReceiverTest {
     }
 
     @Test
+    void methodDeclarationRoundTripPreservesNameAndMethodTypes() {
+        // given: a name that is typed apart from the method type, which withName and withMethodType would sync
+        JavaType.Method methodType = new JavaType.Method(
+                null, 0, null, "foo", null,
+                emptyList(), emptyList(),
+                emptyList(), emptyList(),
+                null, null
+        );
+        JavaType.Method nameType = methodType.withName("bar");
+        J.MethodDeclaration original = new J.MethodDeclaration(
+                Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                emptyList(), emptyList(), null, null,
+                new J.MethodDeclaration.IdentifierWithAnnotations(new J.Identifier(
+                        Tree.randomId(), Space.EMPTY, Markers.EMPTY,
+                        emptyList(), "foo", nameType, null
+                ), emptyList()),
+                JContainer.build(Space.EMPTY, emptyList(), Markers.EMPTY),
+                emptyList(), null, null, null,
+                methodType
+        );
+
+        // when
+        sq.send(original, null, null);
+        sq.flush();
+        J.MethodDeclaration received = rq.receive(null);
+
+        // then
+        assertThat(received.getMethodType()).isNotNull();
+        assertThat(received.getMethodType().getName()).isEqualTo("foo");
+        assertThat(received.getName().getType()).isInstanceOf(JavaType.Method.class);
+        assertThat(((JavaType.Method) received.getName().getType()).getName()).isEqualTo("bar");
+    }
+
+    @Test
     void typeParameterWithTypeBoundsRoundTrips() {
         // given
         J.Identifier lower = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY,

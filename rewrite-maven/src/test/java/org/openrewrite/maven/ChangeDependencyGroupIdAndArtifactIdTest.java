@@ -2362,8 +2362,8 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
 
     @Test
     void changeGroupIdOnWildcardArtifacts() {
-        // Maven follows <relocation>: org.apache.commons:commons-io:1.3.2 relocates to commons-io:commons-io,
-        // so the resolved model already carries the target coordinate and the recipe finds nothing to change
+        // org.apache.commons:commons-io:1.3.2 relocates to commons-io:commons-io. The tag still declares the old
+        // coordinates, so the recipe changes them.
         rewriteRun(
           spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
             "org.apache.commons",
@@ -2385,6 +2385,78 @@ class ChangeDependencyGroupIdAndArtifactIdTest implements RewriteTest {
                           <groupId>org.apache.commons</groupId>
                           <artifactId>commons-io</artifactId>
                           <version>1.3.2</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencies>
+                      <dependency>
+                          <groupId>commons-io</groupId>
+                          <artifactId>commons-io</artifactId>
+                          <version>2.11.0</version>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """
+          )
+        );
+    }
+
+    @Test
+    void changeManagedRelocatedDependency() {
+        // mysql:mysql-connector-java relocates to com.mysql:mysql-connector-j, which Spring Boot also manages
+        rewriteRun(
+          spec -> spec.recipe(new ChangeDependencyGroupIdAndArtifactId(
+            "mysql",
+            "mysql-connector-java",
+            "com.mysql",
+            "mysql-connector-j",
+            "8.0.x",
+            null
+          )),
+          pomXml(
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter-parent</artifactId>
+                      <version>2.7.7</version>
+                  </parent>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencies>
+                      <dependency>
+                          <groupId>mysql</groupId>
+                          <artifactId>mysql-connector-java</artifactId>
+                          <scope>runtime</scope>
+                      </dependency>
+                  </dependencies>
+              </project>
+              """,
+            """
+              <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                      <groupId>org.springframework.boot</groupId>
+                      <artifactId>spring-boot-starter-parent</artifactId>
+                      <version>2.7.7</version>
+                  </parent>
+                  <groupId>com.mycompany.app</groupId>
+                  <artifactId>my-app</artifactId>
+                  <version>1</version>
+                  <dependencies>
+                      <dependency>
+                          <groupId>com.mysql</groupId>
+                          <artifactId>mysql-connector-j</artifactId>
+                          <scope>runtime</scope>
                       </dependency>
                   </dependencies>
               </project>

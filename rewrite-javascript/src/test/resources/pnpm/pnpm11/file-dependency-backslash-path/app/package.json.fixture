@@ -1,0 +1,1 @@
+{"name":"app","dependencies":{"lib":"workspace:../lib","is-odd":"^3.0.0"},"dependenciesMeta":{"lib":{"injected":true}}}

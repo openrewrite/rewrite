@@ -158,7 +158,7 @@ class MetadataRegionRoutingTest {
     }
 
     private static ReactorWorkspace emptyReactor() {
-        return new ReactorWorkspace(emptyMap(), (Function<Path, byte[]>) p -> null);
+        return new ReactorWorkspace(emptyMap(), (Function<Pom, byte[]>) p -> null);
     }
 
     private static Pom requested(String rootXml) {

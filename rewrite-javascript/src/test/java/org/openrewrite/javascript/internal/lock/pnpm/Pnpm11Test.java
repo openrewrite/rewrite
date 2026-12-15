@@ -1735,4 +1735,399 @@ class Pnpm11Test {
     void aLocalDirectoryBeneathALocalDirectoryIsCheckedFrom11287(String version) {
         PnpmRecording.assertRecorded("pnpm11/local-directory-transitive", version);
     }
+
+    /**
+     * {@code namedRegistries} declaring a prefix for a registry the lock's plain keys resolved from: from 11.28.9 the
+     * keys name it, without moving a version, in {@code registry-key-scope} and, with a dependency dropped too, in
+     * {@code registry-key-drop}. Of two prefixes of one registry the smallest is written
+     * ({@code registry-key-several}), {@code jsr:} and {@code work:} share a key ({@code registry-key-jsr}), and so do
+     * a catalog's ({@code registry-key-catalog}); packages of two registries keep two ({@code registry-key-two},
+     * pnpm/pnpm#17259).
+     */
+    @ParameterizedTest
+    @CsvSource({"registry-key-scope, 11.28.8", "registry-key-scope, 11.28.9", "registry-key-scope, 11.28.11",
+      "registry-key-drop, 11.28.8", "registry-key-drop, 11.28.9", "registry-key-drop, 11.28.11",
+      "registry-key-several, 11.28.8", "registry-key-several, 11.28.9", "registry-key-several, 11.28.11",
+      "registry-key-jsr, 11.28.8", "registry-key-jsr, 11.28.9", "registry-key-jsr, 11.28.11",
+      "registry-key-catalog, 11.28.8", "registry-key-catalog, 11.28.9", "registry-key-catalog, 11.28.11",
+      "registry-key-two, 11.28.8", "registry-key-two, 11.28.9", "registry-key-two, 11.28.11"})
+    void aKeyNamesTheRegistryOfItsPackageFrom11289(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Prefixes that name the default registry: from 11.28.9 its packages' keys carry the smallest, from 11.28.11 none,
+     * which rewrites the keys 11.28.9 wrote ({@code registry-key-default-qualified}); a package whose scope routes
+     * elsewhere keeps the prefix ({@code registry-key-routed}, pnpm/pnpm#17581).
+     */
+    @ParameterizedTest
+    @CsvSource({"registry-key-default, 11.28.8", "registry-key-default, 11.28.9", "registry-key-default, 11.28.11",
+      "registry-key-default-qualified, 11.28.8", "registry-key-default-qualified, 11.28.9",
+      "registry-key-default-qualified, 11.28.11", "registry-key-routed, 11.28.8", "registry-key-routed, 11.28.9",
+      "registry-key-routed, 11.28.11"})
+    void aPackageOfTheDefaultRegistryKeepsAPlainKeyFrom112811(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A download pin of the running pnpm, with a prefix that names the default registry: the env document's keys carry
+     * it from 11.28.9 and no longer from 11.28.11.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"11.28.8", "11.28.9", "11.28.11"})
+    void theEnvDocumentsKeysNameTheRegistryFrom11289(String version) {
+        PnpmRecording.assertRecorded("pnpm11/registry-key-env-" + version, version);
+    }
+
+    /**
+     * A lock 11.28.9 wrote with {@code work:1.0.0} for the plain {@code ^1.0.0} of a {@code file:} dependency's child,
+     * which is up to date from 11.28.9 ({@code registry-key-local}), and for an importer's range edited to
+     * {@code ^2.0.0}, which from 11.28.9 no longer is ({@code registry-key-broken}, pnpm/pnpm#17259).
+     */
+    @ParameterizedTest
+    @CsvSource({"registry-key-local, 11.28.8", "registry-key-local, 11.28.9", "registry-key-local, 11.28.11",
+      "registry-key-broken, 11.28.8", "registry-key-broken, 11.28.9", "registry-key-broken, 11.28.11"})
+    void aQualifiedVersionIsCheckedAgainstAPlainRangeFrom11289(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * An optional dependency its registry no longer has, which the lock holds from {@code work}: from 11.28.9 it fails
+     * a {@code work:} specifier and no longer a plain range, which resolves from another registry (pnpm/pnpm#17365).
+     */
+    @ParameterizedTest
+    @CsvSource({"registry-key-optional, 11.28.8", "registry-key-optional, 11.28.9", "registry-key-optional, 11.28.11",
+      "registry-key-optional-plain, 11.28.8", "registry-key-optional-plain, 11.28.9",
+      "registry-key-optional-plain, 11.28.11"})
+    void aFailingOptionalDependencyIsKeptOnlyFromItsRegistryFrom11289(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A {@code workspace:./…} dependency whose package has a {@code catalog:} child: from 11.28.9 the catalog's entry
+     * replaces it, before it is {@code ERR_PNPM_SPEC_NOT_SUPPORTED_BY_ANY_RESOLVER} (pnpm/pnpm#17297). The relative
+     * {@code workspace:} path an injected package declares starts at that package, before at the project, outside the
+     * workspace here (pnpm/pnpm#17289).
+     */
+    @ParameterizedTest
+    @CsvSource({"workspace-path-catalog-child, 11.28.8", "workspace-path-catalog-child, 11.28.9",
+      "workspace-path-child-injected, 11.28.9", "workspace-path-child-inject-workspace-packages, 11.28.9"})
+    void aWorkspacePathResolvesAsAWorkspacePackageFrom11289(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * An override that gives a registry package a {@code file:} directory, whose dependencies grew: from 11.28.10 the
+     * lock takes the new one (pnpm/pnpm#17493); unchanged, the lock stays as it is.
+     */
+    @ParameterizedTest
+    @CsvSource({"nested-directory-changed, 11.28.9", "nested-directory-changed, 11.28.10",
+      "nested-directory-optional, 11.28.9", "nested-directory-optional, 11.28.10",
+      "nested-directory-unchanged, 11.28.9", "nested-directory-unchanged, 11.28.10"})
+    void aDirectoryBeneathARegistryPackageIsCheckedFrom112810(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code excludeLinksFromLockfile} over a lock whose {@code is-odd@3.0.1} the registry has deprecated since: from
+     * 11.28.11 a range that links a workspace package and is not in the lock keeps the lock up to date, before it is
+     * resolved again and takes the deprecation (pnpm/pnpm#17463, pnpm/pnpm#17626).
+     */
+    @ParameterizedTest
+    @CsvSource({"excluded-link-plain-range, 11.28.10", "excluded-link-plain-range, 11.28.11",
+      "excluded-link-catalog-range, 11.28.10", "excluded-link-catalog-range, 11.28.11"})
+    void aLockWithoutItsWorkspaceLinksIsUpToDateFrom112811(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code *} locked at a prerelease, a later one published since: from 11.28.11 the lock is up to date
+     * (pnpm/pnpm#17595).
+     */
+    @ParameterizedTest
+    @CsvSource({"star-range-locked-prerelease, 11.28.10", "star-range-locked-prerelease, 11.28.11"})
+    void aLockedPrereleaseSatisfiesAStarRangeFrom112811(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A relative override under {@code sharedWorkspaceLockfile: false}, its directory in both the workspace root and
+     * the project: from 11.28.11 the root's is taken (pnpm/pnpm#17703).
+     */
+    @ParameterizedTest
+    @CsvSource({"override-path-unshared-lock-link, 11.28.10", "override-path-unshared-lock-link, 11.28.11",
+      "override-path-unshared-lock-file, 11.28.10", "override-path-unshared-lock-file, 11.28.11"})
+    void anOverridePathStartsAtTheWorkspaceRootFrom112811(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code excludeLinksFromLockfile}: from 11.28.12 a {@code catalog:} dependency whose entry is {@code workspace:*}
+     * is recorded, and a dependency that links a workspace package now loses its former entry (pnpm/pnpm#17850).
+     */
+    @ParameterizedTest
+    @CsvSource({"excluded-link-catalog-workspace, 11.28.11", "excluded-link-catalog-workspace, 11.28.12",
+      "excluded-link-stale-entry, 11.28.11", "excluded-link-stale-entry, 11.28.12"})
+    void anExcludedLinkFollowsItsCatalogEntryFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A lock's link to a directory without a package.json is resolved again from 11.28.12, and one of a bare
+     * {@code workspace:} to a prerelease and of {@code workspace:1} to the version {@code 1} no longer is
+     * (pnpm/pnpm#17706).
+     */
+    @ParameterizedTest
+    @CsvSource({"workspace-link-without-manifest, 11.28.11", "workspace-link-without-manifest, 11.28.12",
+      "workspace-bare-range-prerelease, 11.28.11", "workspace-bare-range-prerelease, 11.28.12",
+      "workspace-version-not-semver, 11.28.11", "workspace-version-not-semver, 11.28.12"})
+    void aWorkspaceLinkIsJudgedAsTheResolverPicksFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code file:.\\lib}, which the lock writes with slashes: from 11.28.12 the lock is up to date (pnpm/pnpm#17720).
+     */
+    @ParameterizedTest
+    @CsvSource({"file-dependency-backslash-path, 11.28.11", "file-dependency-backslash-path, 11.28.12"})
+    void aBackslashPathIsUpToDateFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A {@code file:} dependency whose package has a {@code catalog:} child, in a lock that resolved it: from 11.28.12
+     * the lock is resolved again, which is {@code ERR_PNPM_SPEC_NOT_SUPPORTED_BY_ANY_RESOLVER} (pnpm/pnpm#17722).
+     */
+    @ParameterizedTest
+    @CsvSource({"file-dependency-catalog-child, 11.28.11", "file-dependency-catalog-child, 11.28.12"})
+    void aCatalogChildOfAFileDependencyIsRefusedFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A workspace package injected anew, whose project the lock pins to an older version of its dependency: from
+     * 11.28.12 the injected package takes that version (pnpm/pnpm#17896).
+     */
+    @ParameterizedTest
+    @CsvSource({"injected-package-keeps-its-project-pins, 11.28.11",
+      "injected-package-keeps-its-project-pins, 11.28.12"})
+    void aNewlyInjectedPackageKeepsItsProjectsPinsFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A link to a project's {@code publishConfig.directory}, which has not been built: from 11.28.1 the lock is up to
+     * date (pnpm/pnpm#15702).
+     */
+    @ParameterizedTest
+    @CsvSource({"workspace-link-publish-directory, 11.28.0", "workspace-link-publish-directory, 11.28.1"})
+    void aPublishDirectoryHasItsProjectsManifestFrom11281(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A project whose {@code publishConfig.directory} is another project's directory: from 11.28.12 that project's own
+     * manifest judges a link to it.
+     */
+    @ParameterizedTest
+    @CsvSource({"workspace-link-publish-directory-of-another-project, 11.28.11",
+      "workspace-link-publish-directory-of-another-project, 11.28.12"})
+    void aProjectsDirectoryKeepsItsManifestFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A project of another operating system whose engines do not match either: from 11.28.12 that is
+     * {@code ERR_PNPM_UNSUPPORTED_ENGINE}, before only the platform is warned about (pnpm/pnpm#17789).
+     */
+    @ParameterizedTest
+    @CsvSource({"project-engines-behind-platform, 11.28.11", "project-engines-behind-platform, 11.28.12",
+      "workspace-engines-behind-platform, 11.28.11", "workspace-engines-behind-platform, 11.28.12"})
+    void aPlatformMismatchHidesNoEnginesFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Under {@code engineStrict}, a project whose {@code engines.node} only the runtime it downloads for itself
+     * satisfies: from 11.28.12 it is checked against that one, unless {@code nodeVersion} is set (pnpm/pnpm#17849).
+     */
+    @ParameterizedTest
+    @CsvSource({"workspace-project-own-runtime, 11.28.11", "workspace-project-own-runtime, 11.28.12",
+      "workspace-project-runtime-of-its-own-and-the-root, 11.28.11",
+      "workspace-project-runtime-of-its-own-and-the-root, 11.28.12",
+      "workspace-project-runtime-under-node-version, 11.28.11",
+      "workspace-project-runtime-under-node-version, 11.28.12"})
+    void aProjectsEnginesAreCheckedAgainstItsOwnRuntimeFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Under {@code engineStrict}, a project whose {@code engines.node} only the locked version of its runtime range, or
+     * of the root's, satisfies: from 11.28.13 it is checked against that one, before against the lower bound
+     * (pnpm/pnpm#18141).
+     */
+    @ParameterizedTest
+    @CsvSource({"workspace-project-locked-runtime, 11.28.12", "workspace-project-locked-runtime, 11.28.13",
+      "workspace-root-locked-runtime, 11.28.12", "workspace-root-locked-runtime, 11.28.13",
+      "workspace-project-locked-runtime-own-lock, 11.28.12", "workspace-project-locked-runtime-own-lock, 11.28.13"})
+    void aProjectsEnginesAreCheckedAgainstTheLockedRuntimeFrom112813(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * An exact {@code engines.runtime} beside {@code devEngines.runtime}, neither of them downloaded: from 11.28.13
+     * {@code nodeVersion} is the one of {@code engines}, before {@code devEngines} decides, even where its range names no
+     * version (pnpm/pnpm#18141).
+     */
+    @ParameterizedTest
+    @CsvSource({"engines-runtime-before-dev-engines, 11.28.12", "engines-runtime-before-dev-engines, 11.28.13",
+      "exact-runtime-beside-a-range, 11.28.12", "exact-runtime-beside-a-range, 11.28.13"})
+    void theRuntimeOfEnginesComesFirstFrom112813(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A package that asks for the Node.js runtime {@code ^24.0.0}, in a lock that has 24.5.0 for it: from 11.28.12 that
+     * one is kept, before the newest of the range is resolved, which takes the index of the day (pnpm/pnpm#17986).
+     */
+    @ParameterizedTest
+    @CsvSource({"locked-runtime-of-a-directory-package, 11.28.12", "locked-runtime-of-a-package, 11.28.12"})
+    void aPackagesLockedRuntimeIsKeptInItsRangeFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A registry URL of the project that holds an environment variable: from 11.28.12
+     * {@code ERR_PNPM_REGISTRY_ENV_NOT_EXPANDED}, before the registry is left out (pnpm/pnpm#17764).
+     */
+    @ParameterizedTest
+    @CsvSource({"registry-from-environment, 11.28.11", "registry-from-environment, 11.28.12",
+      "scoped-registry-from-environment, 11.28.11", "scoped-registry-from-environment, 11.28.12",
+      "named-registry-from-environment, 11.28.11", "named-registry-from-environment, 11.28.12",
+      "npmrc-registry-from-environment, 11.28.11", "npmrc-registry-from-environment, 11.28.12"})
+    void aRegistryUrlTakesNothingFromTheEnvironmentFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code devEngines.packageManager} with {@code onFail: error}, a range the running pnpm satisfies: from 11.28.10 the
+     * env document records the range, before the running release (pnpm/pnpm#17427).
+     */
+    @ParameterizedTest
+    @CsvSource({"package-manager-pin-recorded-without-switch, 11.28.9",
+      "package-manager-pin-recorded-without-switch, 11.28.10"})
+    void aPinPnpmDoesNotSwitchToIsRecordedAsWrittenFrom112810(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A setting of pnpm-workspace.yaml that names an unset environment variable: {@code httpProxy} is left out from
+     * 11.11.0 and {@code userAgent} from 11.28.0, before the install fails on it.
+     */
+    @ParameterizedTest
+    @CsvSource({"proxy-from-environment, 11.10.0", "proxy-from-environment, 11.11.0",
+      "user-agent-from-environment, 11.27.0", "user-agent-from-environment, 11.28.0"})
+    void aRequestSettingTakesNothingFromTheEnvironment(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Projects whose copies of a package differ only in the optional peers below them: from 11.28.11 the variants of
+     * the children settle before the parents are compared, and those of a cycle together (pnpm/pnpm#17669).
+     */
+    @ParameterizedTest
+    @CsvSource({"dedupe-peers-through-a-shared-child, 11.28.10", "dedupe-peers-through-a-shared-child, 11.28.11",
+      "dedupe-peers-through-nested-children, 11.28.10", "dedupe-peers-through-nested-children, 11.28.11",
+      "dedupe-peers-in-a-cycle, 11.28.10", "dedupe-peers-in-a-cycle, 11.28.11"})
+    void peerDedupeSettlesChildVariantsFirstFrom112811(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * {@code dedupePeerDependents: false}, an optional peer that only another project of the workspace has: from
+     * 11.28.12 it stays unbound, unless the project's own graph has it; the pin of a lock written otherwise goes too
+     * (pnpm/pnpm#17726).
+     */
+    @ParameterizedTest
+    @CsvSource({"optional-peer-of-another-project, 11.28.11", "optional-peer-of-another-project, 11.28.12",
+      "locked-optional-peer-of-another-project, 11.28.11", "locked-optional-peer-of-another-project, 11.28.12",
+      "optional-peer-in-the-projects-own-graph, 11.28.12"})
+    void withoutPeerDedupeAnOptionalPeerComesFromTheProjectsOwnGraphFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * An optional peer another project has, whose own required peers would have to be hoisted with it: from 11.28.12
+     * it is taken only where each of them, and theirs, is satisfied in this project, before only where its own peers
+     * accept what the project provides (pnpm/pnpm#17770, pnpm/pnpm#17788).
+     */
+    @ParameterizedTest
+    @CsvSource({"optional-peer-with-an-unsatisfied-required-peer, 11.28.11",
+      "optional-peer-with-an-unsatisfied-required-peer, 11.28.12",
+      "optional-peer-with-a-satisfied-required-peer, 11.28.12",
+      "optional-peer-with-conflicting-required-peers, 11.28.11",
+      "optional-peer-with-conflicting-required-peers, 11.28.12",
+      "optional-peer-with-compatible-required-peers, 11.28.12",
+      "optional-peer-with-an-unsatisfied-fetched-peer, 11.28.11",
+      "optional-peer-with-an-unsatisfied-fetched-peer, 11.28.12",
+      "optional-peer-with-a-satisfied-fetched-peer, 11.28.12", "optional-peer-with-an-unresolvable-peer, 11.28.11",
+      "optional-peer-with-an-unresolvable-peer, 11.28.12"})
+    void anOptionalPeerIsTakenWithItsRequiredPeersFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * An optional peer left unbound because its candidate was rejected, beside another project that binds it: from
+     * 11.28.12 peer dedupe does not bind it again, nor does the dedupe of an injected project (pnpm/pnpm#17787).
+     */
+    @ParameterizedTest
+    @CsvSource({"rejected-optional-peer-beside-a-bound-one, 11.28.11",
+      "rejected-optional-peer-beside-a-bound-one, 11.28.12",
+      "rejected-optional-peer-of-an-injected-project, 11.28.11",
+      "rejected-optional-peer-of-an-injected-project, 11.28.12"})
+    void peerDedupeKeepsARejectedOptionalPeerUnboundFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Two packages that ask for a peer from a directory, an alias or a tag: from 11.28.12 the peer is installed from
+     * what they ask for, and not joined with {@code ||} where that differs (pnpm/pnpm#17753).
+     */
+    @ParameterizedTest
+    @CsvSource({"directory-peer-range, 11.28.11", "directory-peer-range, 11.28.12",
+      "directory-peer-range-from-highest-match, 11.28.12", "conflicting-directory-peer-ranges, 11.28.12",
+      "alias-peer-range, 11.28.11", "alias-peer-range, 11.28.12", "tag-peer-range, 11.28.11",
+      "tag-peer-range, 11.28.12"})
+    void aPeerIsInstalledFromItsSourceFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Packages whose peers ask for {@code catalog:} and {@code catalog:default}: from 11.28.12 each is the range of
+     * the catalog (pnpm/pnpm#17753).
+     */
+    @ParameterizedTest
+    @CsvSource({"catalog-peer-range, 11.28.11", "catalog-peer-range, 11.28.12",
+      "catalog-peer-range-from-highest-match, 11.28.11", "catalog-peer-range-from-highest-match, 11.28.12"})
+    void aPeerOfACatalogHasItsRangeFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * An optional peer whose package is in the project only because it was hoisted for another one, at a version out
+     * of its range: from 11.28.13 it stays unbound there, while a project that declares that version still binds it
+     * (pnpm/pnpm#18163).
+     */
+    @ParameterizedTest
+    @CsvSource({"hoisted-provider-outside-an-optional-peer-range, 11.28.12",
+      "hoisted-provider-outside-an-optional-peer-range, 11.28.13",
+      "hoisted-provider-in-an-optional-peer-range, 11.28.13",
+      "hoisted-provider-outside-a-nested-optional-peer-range, 11.28.12",
+      "hoisted-provider-outside-a-nested-optional-peer-range, 11.28.13",
+      "hoisted-provider-before-a-declared-one, 11.28.12", "hoisted-provider-before-a-declared-one, 11.28.13",
+      "declared-provider-before-a-hoisted-one, 11.28.12", "declared-provider-before-a-hoisted-one, 11.28.13",
+      "hoisted-provider-without-peer-dedupe, 11.28.12", "hoisted-provider-without-peer-dedupe, 11.28.13"})
+    void anOptionalPeerIsNotBoundToAHoistedProviderOutOfItsRangeFrom112813(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
 }

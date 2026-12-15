@@ -291,6 +291,9 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
             public Xml visitDocument(Xml.Document document, ExecutionContext ctx) {
                 MavenResolutionResult mrr = getResolutionResult();
                 while (mrr != null) {
+                    if (acc.newParentByPom.containsKey(mrr.getPom().getGav())) {
+                        return SearchResult.found(document);
+                    }
                     Parent parent = mrr.getPom().getRequested().getParent();
                     if (parent != null &&
                         matchesGlob(parent.getArtifactId(), oldArtifactId) &&
@@ -524,7 +527,7 @@ public class ChangeParentPom extends ScanningRecipe<ChangeParentPom.Accumulator>
     private static @Nullable ResolvedPom updatedPom(MavenResolutionResult mrr, Accumulator acc, ExecutionContext ctx) {
         ResolvedGroupArtifactVersion gav = mrr.getPom().getGav();
         Parent newParent = acc.newParentByPom.get(gav);
-        if (newParent == null) {
+        if (newParent == null || newParent.equals(mrr.getPom().getRequested().getParent())) {
             return null;
         }
         SoftReference<ResolvedPom> cached = acc.updatedByPom.get(gav);

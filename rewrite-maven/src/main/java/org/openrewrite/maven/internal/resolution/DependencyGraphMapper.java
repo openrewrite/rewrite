@@ -51,8 +51,8 @@ public class DependencyGraphMapper {
 
     public Map<Scope, List<ResolvedDependency>> map(CollectedGraph outcome, ResolvedPom resolvedPom,
                                                     Pom requested, ExecutionContext ctx) throws MavenDownloadingExceptions {
-        Index index = new Index(outcome.getServedBy(), outcome.getDeclaredDependencies(), pomCache,
-                MavenExecutionContextView.view(ctx).getPinnedSnapshotVersions());
+        Index index = new Index(outcome.getServedBy(), outcome.getDeclaredDependencies(), outcome.getReactorPoms(),
+                pomCache, MavenExecutionContextView.view(ctx).getPinnedSnapshotVersions());
         List<Dependency> requestedDependencies = resolvedPom.getRequestedDependencies();
 
         Map<Scope, List<ResolvedDependency>> result = new LinkedHashMap<>();
@@ -153,7 +153,7 @@ public class DependencyGraphMapper {
                     Scope childScope = childScope(child, declaringLineage, rootPom);
                     if (childScope.isInClasspathOf(frame.propagationScope)) {
                         next.putIfAbsent(gact(child), new Frame(winner, childScope, node,
-                                transitiveRequested(child, declaringLineage), winner != child));
+                                transitiveRequested(child, declaringLineage, node.requested), winner != child));
                     }
                 }
             }
@@ -199,7 +199,9 @@ public class DependencyGraphMapper {
     private Node buildNode(Frame frame, int depth, Index index) {
         Artifact artifact = frame.aether.getArtifact();
         GroupArtifactVersion gav = new GroupArtifactVersion(artifact.getGroupId(), artifact.getArtifactId(), artifact.getBaseVersion());
-        MavenRepository repository = index.repoFor(gav);
+        // LATEST and a timestamped version read their pom at the timestamp, which the base version does not name.
+        GroupArtifactVersion servedGav = new GroupArtifactVersion(artifact.getGroupId(), artifact.getArtifactId(), artifact.getVersion());
+        MavenRepository repository = index.repoFor(servedGav);
         String repositoryUri = repository == null ? null : repository.getUri();
         // A dependency served by a repository gets a dated version, which for a snapshot is its timestamped build.
         // A reactor project gets none.
@@ -217,7 +219,7 @@ public class DependencyGraphMapper {
         node.classifier = frame.requested.getClassifier();
         node.optional = Boolean.valueOf(frame.requested.getOptional());
         node.depth = depth;
-        node.licenses = index.licensesFor(gav);
+        node.licenses = index.licensesFor(servedGav);
         // All exclusions, including those from dependency management, decide what is removed. Only the ones declared
         // on the dependency itself decide which ancestor an exclusion is reported on.
         node.ownExclusions = toGroupArtifacts(frame.aether.getDependency() == null ? null :
@@ -238,10 +240,21 @@ public class DependencyGraphMapper {
         return out;
     }
 
-    // Finds the root pom's own Dependency object, so getResolvedDependency can match it by identity. It prefers a
-    // declaration of the node's own type, and otherwise the last one declared.
-    private @Nullable Dependency matchRequested(DependencyNode node, List<Dependency> requestedDependencies, ResolvedPom rootPom) {
-        Artifact artifact = node.getArtifact();
+    // Finds the root pom's own Dependency object, so getResolvedDependency can match it by identity. A relocated
+    // dependency is declared with the coordinates it was relocated from.
+    private Dependency matchRequested(DependencyNode node, List<Dependency> requestedDependencies, ResolvedPom rootPom) {
+        Dependency declared = matchDeclaration(node.getArtifact(), requestedDependencies, rootPom);
+        for (Artifact relocatedFrom : node.getRelocations()) {
+            if (declared != null) {
+                break;
+            }
+            declared = matchDeclaration(relocatedFrom, requestedDependencies, rootPom);
+        }
+        return declared != null ? declared : synthetic(node.getArtifact());
+    }
+
+    // It prefers a declaration of the artifact's own type, and otherwise the last one declared.
+    private @Nullable Dependency matchDeclaration(Artifact artifact, List<Dependency> requestedDependencies, ResolvedPom rootPom) {
         String classifier = emptyToNull(artifact.getClassifier());
         String type = typeOf(artifact);
         Dependency typed = null;
@@ -276,7 +289,7 @@ public class DependencyGraphMapper {
         if (exact != null) {
             return exact;
         }
-        return byGa != null ? byGa : synthetic(artifact);
+        return byGa;
     }
 
     // The type a dependency was declared with, which Maven keeps on the artifact it resolves
@@ -289,8 +302,9 @@ public class DependencyGraphMapper {
     }
 
     // Builds a transitive node's requested dependency from what its pom or a parent pom declares, with properties
-    // filled in. When no pom declares it, uses the version from before dependency management.
-    private static Dependency transitiveRequested(DependencyNode node, List<Pom> declaringLineage) {
+    // filled in. When no pom declares it, uses the version from before dependency management. Its exclusions are its
+    // own followed by those its dependent's requested dependency carries, since Maven applies them down the path.
+    private static Dependency transitiveRequested(DependencyNode node, List<Pom> declaringLineage, Dependency dependent) {
         Artifact artifact = node.getArtifact();
         Dependency declared = matchDeclared(declaringLineage, artifact);
         String version;
@@ -312,7 +326,27 @@ public class DependencyGraphMapper {
                 .gav(new GroupArtifactVersion(artifact.getGroupId(), artifact.getArtifactId(), version))
                 .classifier(classifier)
                 .type(artifact.getExtension())
+                .scope(declared != null ? interpolateIfPlaceholder(declaringLineage, declared.getScope()) : null)
+                .optional(declared != null ? interpolateIfPlaceholder(declaringLineage, declared.getOptional()) : null)
+                .exclusions(exclusions(declared, declaringLineage, dependent))
                 .build();
+    }
+
+    private static List<GroupArtifact> exclusions(@Nullable Dependency declared, List<Pom> declaringLineage,
+                                                  Dependency dependent) {
+        List<GroupArtifact> own = declared == null || declared.getExclusions() == null ? emptyList() : declared.getExclusions();
+        List<GroupArtifact> inherited = dependent.getExclusions() == null ? emptyList() : dependent.getExclusions();
+        if (own.isEmpty() && inherited.isEmpty()) {
+            return emptyList();
+        }
+        List<GroupArtifact> exclusions = new ArrayList<>(own.size() + inherited.size());
+        for (GroupArtifact exclusion : own) {
+            exclusions.add(new GroupArtifact(
+                    requireNonNull(interpolateIfPlaceholder(declaringLineage, exclusion.getGroupId())),
+                    requireNonNull(interpolateIfPlaceholder(declaringLineage, exclusion.getArtifactId()))));
+        }
+        exclusions.addAll(inherited);
+        return exclusions;
     }
 
     // Finds an artifact's declaration in its pom, then in each parent pom. A declaration of the artifact's own type is
@@ -555,13 +589,17 @@ public class DependencyGraphMapper {
         private final Map<GroupArtifactVersion, MavenRepository> repositoryByGav = new HashMap<>();
         private final Map<GroupArtifactVersion, ResolvedGroupArtifactVersion> keyByGav = new HashMap<>();
         private final Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies;
+        private final Map<ResolvedGroupArtifactVersion, Pom> reactorPoms;
         private final MavenPomCache pomCache;
         private final Collection<ResolvedGroupArtifactVersion> pinnedSnapshotVersions;
 
         Index(Map<ResolvedGroupArtifactVersion, MavenRepository> servedBy,
-              Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies, MavenPomCache pomCache,
+              Map<GroupArtifactVersion, List<GroupArtifact>> declaredDependencies,
+              Map<ResolvedGroupArtifactVersion, Pom> reactorPoms,
+              MavenPomCache pomCache,
               Collection<ResolvedGroupArtifactVersion> pinnedSnapshotVersions) {
             this.declaredDependencies = declaredDependencies;
+            this.reactorPoms = reactorPoms;
             this.pomCache = pomCache;
             this.pinnedSnapshotVersions = pinnedSnapshotVersions;
             for (Map.Entry<ResolvedGroupArtifactVersion, MavenRepository> entry : servedBy.entrySet()) {
@@ -650,6 +688,10 @@ public class DependencyGraphMapper {
             ResolvedGroupArtifactVersion key = keyByGav.get(gav);
             if (key == null) {
                 return null;
+            }
+            Pom reactorPom = reactorPoms.get(key);
+            if (reactorPom != null) {
+                return reactorPom;
             }
             try {
                 Optional<Pom> pom = pomCache.getPom(key);

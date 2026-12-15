@@ -124,6 +124,10 @@ _FUNCTION_KINDS = frozenset(('function', 'boundMethod', 'callable', 'wrapperDesc
 _DECLARED_KINDS = {'StmtClassDef': 'classLiteral', 'StmtFunctionDef': 'function', 'StmtAsyncFunctionDef': 'function'}
 
 
+def _is_none(descriptor: Dict[str, Any]) -> bool:
+    return descriptor.get('kind') == 'instance' and descriptor.get('className') in ('None', 'NoneType')
+
+
 def _is_module_function(descriptor: Dict[str, Any]) -> bool:
     """Whether ty describes a function declared outside any class, at module level or nested."""
     return descriptor.get('kind') == 'function' and 'declaringClassId' not in descriptor
@@ -2164,10 +2168,16 @@ class PythonTypeMapping:
 
     def _missing_from_known_members(self, func: ast.Attribute, receiver_id: int) -> bool:
         """Whether ty found the member on none of a union receiver's types, as for
-        `(payload or "x").decode()`, so naming one of them would make up a method."""
+        `(payload or "x").decode()`, so naming one of them would make up a method.
+
+        `None` declares no method a call could mean, so an optional receiver, `Client | None`,
+        is owned as `Client` is.
+        """
         receiver = self._type_registry.get(receiver_id) or {}
-        return (receiver.get('kind') == 'union'
-                and self._descriptor_of(func).get('kind') in (None, 'dynamic'))
+        if receiver.get('kind') != 'union' or self._descriptor_of(func).get('kind') not in (None, 'dynamic'):
+            return False
+        members = [self._type_registry.get(m) or {} for m in receiver.get('members', [])]
+        return sum(not _is_none(member) for member in members) > 1
 
     def _descriptor_of(self, node: ast.expr) -> Dict[str, Any]:
         """The TypeDescriptor ty gave a node, empty when it typed the node as nothing."""
@@ -2273,7 +2283,7 @@ class PythonTypeMapping:
             for member_id in descriptor.get('members', []):
                 member = self._type_registry.get(member_id)
                 if member:
-                    if member.get('kind') == 'instance' and member.get('className') in ('None', 'NoneType'):
+                    if _is_none(member):
                         continue
                     result = self._resolve_declaring_type(member_id)
                     if result is not None:
