@@ -30,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Map;
 import java.util.UUID;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -37,6 +38,64 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class OpenRewriteModelBuilderTest {
+
+    @Test
+    void testFrameworkOfTestTaskWithoutConfiguration(@TempDir Path projectDir) throws Exception {
+        write(projectDir, "settings.gradle", "");
+        write(projectDir, "build.gradle", "plugins { id 'java' }");
+
+        OpenRewriteModel model = OpenRewriteModelBuilder.forProjectDirectory(projectDir.toFile(), null,
+          OpenRewriteModelBuilder.generateInitScriptFromManifest());
+
+        assertThat(model.getGradleProject().getTestFrameworks()).isEqualTo(Map.of("test", "junit"));
+        assertThat(model.getGradleProject().allTestTasksUseJUnitPlatform()).isFalse();
+    }
+
+    @Test
+    void testFrameworkConfiguredByTheBuildScript(@TempDir Path projectDir) throws Exception {
+        write(projectDir, "settings.gradle", "");
+        write(projectDir, "build.gradle", "plugins { id 'java' }\ntasks.withType(Test).configureEach { useJUnitPlatform() }");
+
+        OpenRewriteModel model = OpenRewriteModelBuilder.forProjectDirectory(projectDir.toFile(), null,
+          OpenRewriteModelBuilder.generateInitScriptFromManifest());
+
+        assertThat(model.getGradleProject().getTestFrameworks()).isEqualTo(Map.of("test", "junit-platform"));
+        assertThat(model.getGradleProject().allTestTasksUseJUnitPlatform()).isTrue();
+    }
+
+    @Test
+    void testFrameworkConfiguredByConventionPluginInAnotherBuild(@TempDir Path projectDir) throws Exception {
+        write(projectDir, "conventions/settings.gradle", "rootProject.name = 'conventions'");
+        write(projectDir, "conventions/build.gradle", "plugins { id 'groovy-gradle-plugin' }");
+        write(projectDir, "conventions/src/main/groovy/my-conventions.gradle",
+          "plugins { id 'java' }\ntasks.withType(Test).configureEach { useJUnitPlatform() }");
+        write(projectDir, "app/settings.gradle", "pluginManagement { includeBuild('../conventions') }");
+        write(projectDir, "app/build.gradle", "plugins { id 'my-conventions' }");
+
+        OpenRewriteModel model = OpenRewriteModelBuilder.forProjectDirectory(projectDir.resolve("app").toFile(), null,
+          OpenRewriteModelBuilder.generateInitScriptFromManifest());
+
+        assertThat(model.getGradleProject().getTestFrameworks()).isEqualTo(Map.of("test", "junit-platform"));
+        assertThat(model.getGradleProject().allTestTasksUseJUnitPlatform()).isTrue();
+    }
+
+    @Test
+    void testFrameworkOtherThanJUnitPlatform(@TempDir Path projectDir) throws Exception {
+        write(projectDir, "settings.gradle", "");
+        write(projectDir, "build.gradle", "plugins { id 'java' }\ntest { useTestNG() }");
+
+        OpenRewriteModel model = OpenRewriteModelBuilder.forProjectDirectory(projectDir.toFile(), null,
+          OpenRewriteModelBuilder.generateInitScriptFromManifest());
+
+        assertThat(model.getGradleProject().getTestFrameworks()).isEqualTo(Map.of("test", "testng"));
+        assertThat(model.getGradleProject().allTestTasksUseJUnitPlatform()).isFalse();
+    }
+
+    private static void write(Path root, String path, String content) throws IOException {
+        Path file = root.resolve(path);
+        Files.createDirectories(file.getParent());
+        Files.write(file, content.getBytes(StandardCharsets.UTF_8));
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
