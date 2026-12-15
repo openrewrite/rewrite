@@ -57,6 +57,11 @@ final class Install {
         LockfileObject wantedLockfile;
 
         /**
+         * The importers the lock listed as it was read (11.28.12).
+         */
+        Set<String> originalImporterIds;
+
+        /**
          * The lock's directory, which importer ids and {@code link:} and {@code file:} paths in it are relative to.
          */
         String lockfileDir;
@@ -235,8 +240,8 @@ final class Install {
      * The lock as it stands, which pnpm writes when no project of the run installs into it.
      */
     Result unchanged(InstallOptions opts) {
-        return new Result(lockFile.text(), null, new PnpmContext(new LockfileObject(), lockDir,
-                Collections.emptyList(), false, CheckPatchedDepPaths.UP_TO_DATE), new StrictInstallOptions(opts,
+        return new Result(lockFile.text(), null, new PnpmContext(new LockfileObject(),
+                Collections.emptySet(), lockDir, Collections.emptyList(), false, CheckPatchedDepPaths.UP_TO_DATE), new StrictInstallOptions(opts,
                 Collections.emptyList(), null),
                 Collections.emptyList(), Collections.emptyMap());
     }
@@ -274,6 +279,8 @@ final class Install {
         }
         LockfileObject wantedLockfile = read.getLockfile();
         boolean existsWantedLockfile = lockText != null;
+        Set<String> originalImporterIds = existsWantedLockfile ?
+                new LinkedHashSet<>(wantedLockfile.getImporters().keySet()) : Collections.emptySet();
         for (Verification.Project project : projects) {
             if (!wantedLockfile.getImporters().containsKey(project.getId())) {
                 wantedLockfile.getImporters().put(project.getId(), new ProjectSnapshot());
@@ -305,8 +312,8 @@ final class Install {
         String patchedDepPathsStatus = !release.checksThePatchHashesOfTheLock() ? CheckPatchedDepPaths.UP_TO_DATE :
                 read.isHadConflicts() ? CheckPatchedDepPaths.INDETERMINATE :
                         CheckPatchedDepPaths.checkPatchedDepPaths(wantedLockfile, release);
-        PnpmContext ctx = new PnpmContext(wantedLockfile, lockDir, projects, read.isHadConflicts(),
-                patchedDepPathsStatus);
+        PnpmContext ctx = new PnpmContext(wantedLockfile, originalImporterIds, lockDir, projects,
+                read.isHadConflicts(), patchedDepPathsStatus);
 
         Object packageExtensions = options.get("packageExtensions");
         String packageExtensionsChecksum = release.hashesWithSha256() ?
@@ -838,6 +845,7 @@ final class Install {
 
         ResolveDependencies.ResolutionContext ctx = new ResolveDependencies.ResolutionContext(wantedLockfile,
                 install.getCtx().getLockfileDir(), requester);
+        ctx.setOriginalImporterIds(install.getCtx().getOriginalImporterIds());
         ctx.setAutoInstallPeers(autoInstallPeers);
         ctx.setAutoInstallPeersFromHighestMatch(options.isTrue("autoInstallPeersFromHighestMatch"));
         ctx.setCatalogs(catalogs);

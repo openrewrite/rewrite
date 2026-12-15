@@ -743,6 +743,12 @@ final class ResolveDependencies {
         private final Map<String, List<ChildId>> childrenByParentId = new LinkedHashMap<>();
         private final List<PendingNode> pendingNodes = new ArrayList<>();
         private LockfileObject wantedLockfile;
+
+        /**
+         * {@code originalImporterIds} (11.28.12): the importers the lock listed as it was read, null where no read
+         * lock says ({@link LockedPeerVersions.ByImporter}).
+         */
+        private @Nullable Set<String> originalImporterIds;
         private boolean injectWorkspacePackages;
         private double linkWorkspacePackagesDepth = -1;
         private String lockfileDir;
@@ -867,8 +873,10 @@ final class ResolveDependencies {
                                                             ctx.getAllPreferredVersions() != null &&
                                                             ctx.getRelease().demotesALockfileOnlyPeerVersion() ?
                     getLockfileOnlyVersions(ctx.getAllPreferredVersions()) : null;
+            LockedPeerVersions.ByImporter lockedPeerVersions = new LockedPeerVersions.ByImporter(
+                    ctx.getWantedLockfile(), ctx.getOriginalImporterIds(), ctx.getResolvedPkgsById().values());
             WorkspaceRootDeps workspaceRootDeps = new WorkspaceRootDeps(new ArrayList<>(), new ArrayList<>(),
-                    lockfileOnlyVersions);
+                    lockfileOnlyVersions, lockedPeerVersions);
             int rootImporterIndex = -1;
             if (ctx.isResolvePeersFromWorkspaceRoot() && ctx.getRelease().hoistsPeersFromTheWorkspaceRoot()) {
                 for (int i = 0; i < importers.size(); i++) {
@@ -878,7 +886,7 @@ final class ResolveDependencies {
                         // (PnpmRelease#copiesTheRootDependenciesPeersAreHoistedAs)
                         List<PkgAddress> live = byImporters.get(i).getPkgAddresses();
                         workspaceRootDeps = new WorkspaceRootDeps(live, hoistableRootDeps(ctx, importers.get(i),
-                                live), lockfileOnlyVersions);
+                                live), lockfileOnlyVersions, lockedPeerVersions);
                         break;
                     }
                 }
@@ -961,9 +969,11 @@ final class ResolveDependencies {
             return hoistOptionalPeers(ctx, importers.get(index), byImporters.get(index),
                     allMissingOptionalPeersByImporters.get(index), workspaceRootDeps, publishedBy, candidatePeers,
                     providedPeerVersions, rootDepVersions[0],
-                    ctx.getRelease().picksAnOptionalPeerByLockfileTiers() ? LockedPeerVersions
-                            .getImporterLockedPeerVersions(ctx.getWantedLockfile(),
-                                    importers.get(index).getOptions().getParentIds().get(0)) : null);
+                    workspaceRootDeps.getLockedPeerVersions() != null &&
+                    ctx.getRelease().picksAnOptionalPeerByLockfileTiers() ?
+                            workspaceRootDeps.getLockedPeerVersions().ofOptionalPeers(
+                                    importers.get(index).getOptions().getParentIds().get(0),
+                                    allMissingOptionalPeersByImporters.get(index).keySet(), ctx.getRelease()) : null);
         };
         Promise<Boolean> root;
         if (rootImporterIndex == -1) {
@@ -1140,7 +1150,8 @@ final class ResolveDependencies {
             if (version == null) {
                 String spec = workspaceRootDeps.hoistPeers(ctx.isAutoInstallPeers(), ctx.getAllPreferredVersions(),
                         Collections.singletonList(new AbstractMap.SimpleEntry<>(name,
-                                new MissingPeerInfo(range, false))), overrider(ctx, importer), release).get(name);
+                                new MissingPeerInfo(range, false))), overrider(ctx, importer),
+                        importer.getOptions().getParentIds().get(0), release).get(name);
                 version = spec == null ? OptionalPeerCandidates.HoistedVersion.UNKNOWN :
                         OptionalPeerCandidates.pickHoistedVersion(detachedPeers,
                                 (n, v) -> getPeersOfCandidate.apply(n, v) != null, name, spec);
@@ -1277,7 +1288,8 @@ final class ResolveDependencies {
                 return Promise.resolved(ctx.getLoop(), null);
             }
             Map<String, String> dependencies = workspaceRootDeps.hoistPeers(ctx.isAutoInstallPeers(),
-                    ctx.getAllPreferredVersions(), missingRequiredPeers, overrider(ctx, importer), ctx.getRelease());
+                    ctx.getAllPreferredVersions(), missingRequiredPeers, overrider(ctx, importer),
+                    importer.getOptions().getParentIds().get(0), ctx.getRelease());
             List<String> nextMissingOptionalPeers = new ArrayList<>();
             Map<String, String> optionalDependencies = new LinkedHashMap<>();
             for (String name : missingOptionalPeerNames) {
@@ -1364,7 +1376,8 @@ final class ResolveDependencies {
                 return Promise.resolved(ctx.getLoop(), allMissingOptionalPeers);
             }
             Map<String, String> dependencies = workspaceRootDeps.hoistPeers(ctx.isAutoInstallPeers(),
-                    ctx.getAllPreferredVersions(), missingRequiredPeers, overrider(ctx, importer), ctx.getRelease());
+                    ctx.getAllPreferredVersions(), missingRequiredPeers, overrider(ctx, importer),
+                    importer.getOptions().getParentIds().get(0), ctx.getRelease());
             if (dependencies.isEmpty()) {
                 return Promise.resolved(ctx.getLoop(), allMissingOptionalPeers);
             }
@@ -4018,6 +4031,8 @@ final class ResolveDependencies {
         @Nullable
         Map<String, Set<String>> lockfileOnlyVersions;
 
+        LockedPeerVersions.@Nullable ByImporter lockedPeerVersions;
+
         /**
          * {@code hoistPeers} over the root's list as it is now, and from 11.12.0 over the copy
          * ({@link PnpmRelease#copiesTheRootDependenciesPeersAreHoistedAs}), asked where the two hoist otherwise.
@@ -4026,11 +4041,14 @@ final class ResolveDependencies {
                                        @Nullable Map<String, Map<String, PreferredVersions.Selector>> allPreferred,
                                        List<Map.Entry<String, MissingPeerInfo>> missingRequiredPeers,
                                        @Nullable BiFunction<String, String, @Nullable String> overrideBareSpecifier,
-                                       PnpmRelease release) {
+                                       String importerId, PnpmRelease release) {
+            Function<String, @Nullable Set<String>> lockedVersions = peerName -> lockedPeerVersions == null ? null :
+                    lockedPeerVersions.of(importerId).get(peerName);
             Map<String, String> overCopy = ResolveDependencies.hoistPeers(autoInstallPeers, allPreferred, copy,
-                    missingRequiredPeers, overrideBareSpecifier, lockfileOnlyVersions, release);
+                    missingRequiredPeers, overrideBareSpecifier, lockfileOnlyVersions, lockedVersions, release);
             Map<String, String> overLive = ResolveDependencies.hoistPeers(autoInstallPeers, allPreferred,
-                    rootDepsOf(live), missingRequiredPeers, overrideBareSpecifier, lockfileOnlyVersions, release);
+                    rootDepsOf(live), missingRequiredPeers, overrideBareSpecifier, lockfileOnlyVersions,
+                    lockedVersions, release);
             return overCopy.equals(overLive) || release.copiesTheRootDependenciesPeersAreHoistedAs() ? overCopy :
                     overLive;
         }
@@ -4044,7 +4062,7 @@ final class ResolveDependencies {
                                           List<PkgAddress> workspaceRootDeps,
                                           List<Map.Entry<String, MissingPeerInfo>> missingRequiredPeers) {
         return hoistPeers(autoInstallPeers, allPreferred, rootDepsOf(workspaceRootDeps), missingRequiredPeers, null,
-                null, PnpmRelease.PORTED);
+                PnpmRelease.PORTED);
     }
 
     /**
@@ -4062,7 +4080,7 @@ final class ResolveDependencies {
                                           @Nullable BiFunction<String, String, @Nullable String> overrideBareSpecifier,
                                           PnpmRelease release) {
         return hoistPeers(autoInstallPeers, allPreferred, workspaceRootDeps, missingRequiredPeers,
-                overrideBareSpecifier, null, release);
+                overrideBareSpecifier, null, peerName -> null, release);
     }
 
     static Map<String, String> hoistPeers(boolean autoInstallPeers,
@@ -4071,6 +4089,7 @@ final class ResolveDependencies {
                                           List<Map.Entry<String, MissingPeerInfo>> missingRequiredPeers,
                                           @Nullable BiFunction<String, String, @Nullable String> overrideBareSpecifier,
                                           @Nullable Map<String, Set<String>> lockfileOnlyVersions,
+                                          Function<String, @Nullable Set<String>> lockedVersions,
                                           PnpmRelease release) {
         Map<String, String> dependencies = new LinkedHashMap<>();
         for (Map.Entry<String, MissingPeerInfo> peer : missingRequiredPeers) {
@@ -4092,7 +4111,7 @@ final class ResolveDependencies {
                     continue;
                 }
                 hoistMissingPeer(dependencies, autoInstallPeers, allPreferred, peerName, range,
-                    lockfileOnlyVersions == null ? null : lockfileOnlyVersions.get(peerName), release);
+                        lockfileOnlyVersions, lockedVersions, release);
                 continue;
             }
             RootDep rootDepByAlias = null;
@@ -4110,7 +4129,7 @@ final class ResolveDependencies {
                 continue;
             }
             hoistMissingPeer(dependencies, autoInstallPeers, allPreferred, peerName, range,
-                    lockfileOnlyVersions == null ? null : lockfileOnlyVersions.get(peerName), release);
+                    lockfileOnlyVersions, lockedVersions, release);
         }
         return dependencies;
     }
@@ -4119,10 +4138,15 @@ final class ResolveDependencies {
     // is hoisted as written, under autoInstallPeers alone (PnpmRelease#hoistsAPeerOfASourceAsWritten)
     private static void hoistMissingPeer(Map<String, String> dependencies, boolean autoInstallPeers,
                                          @Nullable Map<String, Map<String, PreferredVersions.Selector>> allPreferred,
-                                         String peerName, String range, @Nullable Set<String> lockfileOnly,
+                                         String peerName, String range,
+                                         @Nullable Map<String, Set<String>> lockfileOnlyVersions,
+                                         Function<String, @Nullable Set<String>> lockedVersions,
                                          PnpmRelease release) {
         Map<String, String> hoisted = new LinkedHashMap<>();
-        hoistFromPreferred(hoisted, autoInstallPeers, allPreferred, peerName, range, lockfileOnly, release);
+        RequiredPeerTiers tiers = new RequiredPeerTiers(lockfileOnlyVersions == null ? null :
+                lockfileOnlyVersions.get(peerName), lockfileOnlyVersions == null ? () -> null :
+                () -> lockedVersions.apply(peerName));
+        hoistFromPreferred(hoisted, autoInstallPeers, allPreferred, peerName, range, tiers, release);
         String spec = hoisted.get(peerName);
         if (range.contains(":") || range.contains("/") || range.contains("\\")) {
             String asWritten = autoInstallPeers ? range : null;
@@ -4137,7 +4161,7 @@ final class ResolveDependencies {
     // autoInstallPeers its range
     private static void hoistFromPreferred(Map<String, String> dependencies, boolean autoInstallPeers,
                                            @Nullable Map<String, Map<String, PreferredVersions.Selector>> allPreferred,
-                                           String peerName, String range, @Nullable Set<String> lockfileOnly,
+                                           String peerName, String range, RequiredPeerTiers tiers,
                                            PnpmRelease release) {
         Map<String, PreferredVersions.Selector> preferred = allPreferred == null ? null :
                 allPreferred.get(peerName);
@@ -4190,12 +4214,12 @@ final class ResolveDependencies {
                     versions, range, NodeSemver.Options.INCLUDE_PRERELEASE.release(semver))) : null;
             String hoisted = exactSatisfying != null ? join(exactSatisfying, nonVersions) :
                     isExactVersion && autoInstallPeers ? range : highest(versions, nonVersions);
-            String inRange = inRange(range, range, versions, nonVersions, lockfileOnly, autoInstallPeers, release);
+            String inRange = inRange(range, range, versions, nonVersions, tiers, autoInstallPeers, release);
             // 11.14.0 matches the range getPeerVersionRange reads out of the spec, writing the spec itself where
             // it installs a range (PnpmRelease#readsAPeerRangeOutOfItsSpecifier)
             String rangeForMatch = ReadPackageHook.getPeerVersionRange(range, release);
             String inRangeForMatch = rangeForMatch.equals(range) ? inRange :
-                    inRange(range, rangeForMatch, versions, nonVersions, lockfileOnly, autoInstallPeers, release);
+                    inRange(range, rangeForMatch, versions, nonVersions, tiers, autoInstallPeers, release);
             String chosen = !Objects.equals(inRange, inRangeForMatch) &&
                             release.readsAPeerRangeOutOfItsSpecifier() ? inRangeForMatch :
                     Objects.equals(hoisted, inRange) || release.hoistsAPeerInRange() ? inRange : hoisted;
@@ -4259,29 +4283,56 @@ final class ResolveDependencies {
     // version it satisfies, else (versions there being) the spec itself under autoInstallPeers or nothing; where it
     // is none, the highest of all; a version beside the preferred specs that are no versions
     private static @Nullable String inRange(String range, String rangeForMatch, List<String> versions,
-                                            List<String> nonVersions, @Nullable Set<String> lockfileOnly,
+                                            List<String> nonVersions, RequiredPeerTiers tiers,
                                             boolean autoInstallPeers, PnpmRelease release) {
         boolean isSemverRange = release.underSemver(semver -> NodeSemver.validRange(rangeForMatch,
                 NodeSemver.Options.INCLUDE_PRERELEASE.release(semver))) != null;
         String rangeSatisfying = isSemverRange ?
-                maxSatisfyingDemotingLockfileOnly(versions, lockfileOnly, rangeForMatch, release) : null;
+                tiers.pick(versions, rangeForMatch, release) : null;
         return rangeSatisfying != null ? join(rangeSatisfying, nonVersions) :
                 isSemverRange && !versions.isEmpty() ? autoInstallPeers ? range : null :
                         highest(versions, nonVersions);
     }
 
-    // maxSatisfyingDemotingLockfileOnly (11.28.5): a version only the lock holds only where no other satisfies
-    private static @Nullable String maxSatisfyingDemotingLockfileOnly(List<String> versions,
-                                                                      @Nullable Set<String> lockfileOnly,
-                                                                      String range, PnpmRelease release) {
-        List<String> resolved = new ArrayList<>(versions);
-        if (lockfileOnly != null) {
+    /**
+     * {@code getRequiredPeerTiers}: from 11.28.5 the versions of a peer this install resolved go before those only the
+     * lock holds, and from 11.28.12 the importer's own pins of it between the two.
+     */
+    @Value
+    private static class RequiredPeerTiers {
+        @Nullable
+        Set<String> lockfileOnly;
+
+        Supplier<@Nullable Set<String>> lockedVersions;
+
+        @Nullable
+        String pick(List<String> versions, String range, PnpmRelease release) {
+            String highest = highestSatisfying(versions, range, release);
+            if (lockfileOnly == null || highest == null) {
+                return highest;
+            }
+            List<String> resolved = new ArrayList<>(versions);
             resolved.removeAll(lockfileOnly);
+            String satisfying = highestSatisfying(resolved, range, release);
+            if (satisfying != null) {
+                return satisfying;
+            }
+            Set<String> locked = PnpmRelease.maybe(release::prefersAnImportersPinOfARequiredPeer) ?
+                    lockedVersions.get() : null;
+            if (locked == null) {
+                return highest;
+            }
+            List<String> pins = new ArrayList<>(versions);
+            pins.retainAll(locked);
+            String pinned = highestSatisfying(pins, range, release);
+            return pinned == null || pinned.equals(highest) || !release.prefersAnImportersPinOfARequiredPeer() ?
+                    highest : pinned;
         }
-        String satisfying = release.underSemver(semver -> NodeSemver.maxSatisfying(resolved, range,
-                NodeSemver.Options.INCLUDE_PRERELEASE.release(semver)));
-        return satisfying != null ? satisfying : release.underSemver(semver -> NodeSemver.maxSatisfying(versions,
-                range, NodeSemver.Options.INCLUDE_PRERELEASE.release(semver)));
+
+        private static @Nullable String highestSatisfying(List<String> versions, String range, PnpmRelease release) {
+            return release.underSemver(semver -> NodeSemver.maxSatisfying(versions, range,
+                    NodeSemver.Options.INCLUDE_PRERELEASE.release(semver)));
+        }
     }
 
     // getLockfileOnlyVersions: the versions of each package whose selector is the lock's weighted one, which
@@ -4330,7 +4381,7 @@ final class ResolveDependencies {
                                                          Map<String, Map<String, PreferredVersions.Selector>> allPref,
                                                          String pnpmVersion) {
         return getHoistableOptionalPeers(allMissingOptionalPeers, allPref, pnpmVersion,
-                new WorkspaceRootDeps(new ArrayList<>(), new ArrayList<>(), null), PnpmRelease.PORTED);
+                new WorkspaceRootDeps(new ArrayList<>(), new ArrayList<>(), null, null), PnpmRelease.PORTED);
     }
 
     /**

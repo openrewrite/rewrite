@@ -36,6 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -371,7 +372,7 @@ class ResolveDependenciesTest {
         }
         ResolveDependencies.WorkspaceRootDeps workspaceRootDeps = new ResolveDependencies.WorkspaceRootDeps(
           new ArrayList<>(), new ArrayList<>(),
-          lockfileOnly == null ? null : Collections.singletonMap("peer", lockfileOnly));
+          lockfileOnly == null ? null : Collections.singletonMap("peer", lockfileOnly), null);
         return ResolveDependencies.getHoistableOptionalPeers(
           Collections.singletonMap("peer", Collections.singletonList("*")), preferred, "11.28.7", workspaceRootDeps,
           PnpmRelease.of("11.28.7"), (name, version) -> true,
@@ -544,5 +545,39 @@ class ResolveDependenciesTest {
         List<Map.Entry<String, MissingPeerInfo>> missing = Collections.singletonList(
           new SimpleEntry<>(peerName, new MissingPeerInfo(range, false)));
         return ResolveDependencies.hoistPeers(autoInstallPeers, preferred, Collections.emptyList(), missing);
+    }
+
+    /**
+     * hoistPeers.test.ts of 11.28.12 (pnpm/pnpm#18016): the versions the install resolved, then the importer's pin,
+     * then the highest the lock holds.
+     */
+    @ParameterizedTest
+    @CsvSource(nullValues = "none", value = {
+      "11.28.12, none, *, 1.0.0", "11.28.12, 2.0.0, *, 2.0.0", "11.28.12, 1.0.0 2.0.0, *, 2.0.0",
+      "11.28.12, none, ^2.0.0, 2.0.0", "11.28.11, none, *, 2.0.0"})
+    void anImportersPinOfARequiredPeerIsAFallbackForResolvedVersionsFrom112812(
+      String release, @Nullable String resolved, String range, String expected) {
+        Set<String> lockfileOnly = new HashSet<>(Arrays.asList("1.0.0", "2.0.0"));
+        if (resolved != null) {
+            lockfileOnly.removeAll(Arrays.asList(resolved.split(" ")));
+        }
+        assertThat(hoistPinnedPeer(release, range, lockfileOnly, peer -> Collections.singleton("1.0.0")))
+          .containsExactly(entry("peer", expected));
+    }
+
+    @Test
+    void anImportersPinsAreNotReadWhereAResolvedVersionSatisfiesThePeer() {
+        assertThat(hoistPinnedPeer("11.28.12", "*", Collections.emptySet(), peer -> {
+            throw new AssertionError("unexpected importer pin lookup");
+        })).containsExactly(entry("peer", "2.0.0"));
+    }
+
+    private static Map<String, String> hoistPinnedPeer(String release, String range, Set<String> lockfileOnly,
+                                                       Function<String, @Nullable Set<String>> lockedVersions) {
+        Map<String, Map<String, Selector>> preferred = preferred("peer", "1.0.0", Selector.of("version"));
+        preferred.get("peer").put("2.0.0", Selector.of("version"));
+        return ResolveDependencies.hoistPeers(true, preferred, Collections.emptyList(), Collections.singletonList(
+            new SimpleEntry<>("peer", new MissingPeerInfo(range, false))), null,
+          Collections.singletonMap("peer", lockfileOnly), lockedVersions, PnpmRelease.of(release));
     }
 }

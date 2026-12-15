@@ -2130,4 +2130,84 @@ class Pnpm11Test {
     void anOptionalPeerIsNotBoundToAHoistedProviderOutOfItsRangeFrom112813(String recording, String version) {
         PnpmRecording.assertRecorded("pnpm11/" + recording, version);
     }
+
+    /**
+     * A required peer that no version the install resolved satisfies: from 11.28.12 each project, and one new to the
+     * lock by every package's, has it at the version its lock entries pin it at, before at the highest the lock holds
+     * (pnpm/pnpm#18016).
+     */
+    @ParameterizedTest
+    @CsvSource({"importer-pin-of-a-required-peer, 11.28.11", "importer-pin-of-a-required-peer, 11.28.12",
+      "importer-pin-of-another-packages-peer, 11.28.11", "importer-pin-of-another-packages-peer, 11.28.12",
+      "new-importer-pin-of-a-required-peer, 11.28.11", "new-importer-pin-of-a-required-peer, 11.28.12"})
+    void aMissingRequiredPeerIsHoistedAtTheProjectsPinFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * An auto-installed peer whose locked version a project's range records, beside another project's new range that
+     * rejects it: from 11.28.12 it stays, unless that project names another version exactly (pnpm/pnpm#18044).
+     */
+    @ParameterizedTest
+    @CsvSource({"peer-pin-in-a-projects-range, 11.28.11", "peer-pin-in-a-projects-range, 11.28.12",
+      "peer-pin-in-a-projects-range-with-a-cycle, 11.28.11", "peer-pin-in-a-projects-range-with-a-cycle, 11.28.12",
+      "peer-pin-overruled-by-an-exact-version, 11.28.12"})
+    void aPeerPinAProjectsRangeRecordsStaysFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A project the lock does not list, whose optional peer packages of other projects are locked with: from 11.28.12
+     * it is bound to the version they are pinned at, by a hashed suffix too (pnpm/pnpm#18053).
+     */
+    @ParameterizedTest
+    @CsvSource({"new-importer-pins-of-peers, 11.28.11", "new-importer-pins-of-peers, 11.28.12",
+      "new-importer-pins-of-hashed-peers, 11.28.11", "new-importer-pins-of-hashed-peers, 11.28.12",
+      "locked-cyclic-peers-hashed, 11.28.12"})
+    void aNewProjectTakesThePeerPinsOfTheWholeLockFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * A peer provider the lock records for a package, still in the graph below dependencies that resolved as before:
+     * from 11.28.12 it is kept though the project has a provider of its own, where that one did not change; where the
+     * provider moved into a cycle it is not (pnpm/pnpm#18045).
+     */
+    @ParameterizedTest
+    @CsvSource({"locked-provider-of-an-unchanged-importer, 11.28.11",
+      "locked-provider-of-an-unchanged-importer, 11.28.12", "locked-provider-without-peer-dedupe, 11.28.11",
+      "locked-provider-without-peer-dedupe, 11.28.12", "locked-provider-in-a-cycle, 11.28.11",
+      "locked-provider-in-a-cycle, 11.28.12"})
+    void aLockedPeerProviderIsKeptWhereItIsStillReachableFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * An aliased package below which another version of it provides a peer: from 11.28.12 its dep path names that
+     * peer, before it was taken for the package itself (pnpm/pnpm#18047).
+     */
+    @ParameterizedTest
+    @CsvSource({"peer-of-its-own-name, 11.28.11", "peer-of-its-own-name, 11.28.12",
+      "peer-of-its-own-name-without-peer-dedupe, 11.28.11", "peer-of-its-own-name-without-peer-dedupe, 11.28.12",
+      "peer-of-its-own-name-hashed, 11.28.11", "peer-of-its-own-name-hashed, 11.28.12"})
+    void anotherVersionOfAPackageIsNotItsOwnPeerFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
+
+    /**
+     * Packages whose peers form a cycle: from 11.28.12 each dep path names what the rest of its cycle is bound to, so
+     * that two bound otherwise no longer share one (pnpm/pnpm#18048).
+     */
+    @ParameterizedTest
+    @CsvSource({"cyclic-peer-of-a-moved-provider, 11.28.11", "cyclic-peer-of-a-moved-provider, 11.28.12",
+      "cyclic-peer-of-a-moved-provider-hashed, 11.28.11", "cyclic-peer-of-a-moved-provider-hashed, 11.28.12",
+      "cyclic-peers-of-two-importers, 11.28.11", "cyclic-peers-of-two-importers, 11.28.12",
+      "cyclic-peers-without-peer-dedupe, 11.28.11", "cyclic-peers-without-peer-dedupe, 11.28.12",
+      "cyclic-peers-through-ancestors, 11.28.11", "cyclic-peers-through-ancestors, 11.28.12",
+      "cyclic-peer-by-alias, 11.28.11", "cyclic-peer-by-alias, 11.28.12",
+      "cyclic-optional-peers, 11.28.11", "cyclic-optional-peers, 11.28.12",
+      "cyclic-peers-of-a-shared-provider, 11.28.11", "cyclic-peers-of-a-shared-provider, 11.28.12"})
+    void theDepPathOfACyclicPeerNamesWhatItsCycleIsBoundToFrom112812(String recording, String version) {
+        PnpmRecording.assertRecorded("pnpm11/" + recording, version);
+    }
 }
