@@ -763,6 +763,7 @@ final class ResolveDependencies {
          * ({@link PnpmRelease#overridesAHoistedPeer}).
          */
         private ReadPackageHook.@Nullable DependencyOverrider overrideBareSpecifier;
+        private List<ParseOverrides.VersionOverride> parsedOverrides = Collections.emptyList();
 
         /**
          * {@code pnpmVersion}, the install's {@code packageManager.version}: the release that installs, a range
@@ -3113,7 +3114,24 @@ final class ResolveDependencies {
                 ((PnpmError) e).hintIfNone(OPTIONAL_DEPENDENCY_NOT_SKIPPED);
             }
         }
-        throw e;
+        PnpmError overrideError = "ERR_PNPM_NO_MATCHING_VERSION".equals(code) ?
+                toOverrideNoMatchingVersionError(wanted, ctx.getParsedOverrides()) : null;
+        throw overrideError != null && ctx.getRelease().namesTheOverrideOfAMissingVersion() ? overrideError : e;
+    }
+
+    // overrideNoMatchingVersionError.ts (11.29.0), without its hint: null where no override asked for the version
+    private static @Nullable PnpmError toOverrideNoMatchingVersionError(
+            WantedDependency wantedDependency, List<ParseOverrides.VersionOverride> parsedOverrides) {
+        for (ParseOverrides.VersionOverride override : parsedOverrides) {
+            String name = override.getTargetPkg().getName();
+            if (name.equals(wantedDependency.getAlias()) &&
+                override.getNewBareSpecifier().equals(wantedDependency.getBareSpecifier())) {
+                return new PnpmError("NO_MATCHING_VERSION", PnpmError.redactUrlCredentials("Override \"" +
+                        override.getSelector() + "\": \"" + override.getNewBareSpecifier() +
+                        "\" targets a version of " + name + " that does not exist on the registry."));
+            }
+        }
+        return null;
     }
 
     private static final String OPTIONAL_DEPENDENCY_NOT_SKIPPED = "This optional dependency is not skipped, because " +

@@ -94,6 +94,38 @@ final class ProjectsGraph {
         return new Result(graph, projectsGraph.unmatched, projectsGraph.unknown);
     }
 
+    /**
+     * {@link #createProjectsGraph(List, boolean, Boolean, Map, PnpmRelease)} of the projects as {@code overrides}
+     * leave them ({@link PnpmRelease#appliesTheOverridesToTheProjectsGraph}), asked where they make another graph.
+     */
+    static Result createProjectsGraph(List<Verification.Project> projects, boolean ignoreDevDeps,
+                                      @Nullable Boolean linkWorkspacePackages,
+                                      Map<String, @Nullable Map<String, @Nullable Object>> catalogs,
+                                      Map<String, String> overrides, PnpmRelease release) {
+        Result declared = createProjectsGraph(projects, ignoreDevDeps, linkWorkspacePackages, catalogs, release);
+        if (overrides.isEmpty()) {
+            return declared;
+        }
+        Result overridden;
+        try {
+            ReadPackageHook overrideManifest = ReadPackageHook.versionsOverrider(
+                    ParseOverrides.parseOverrides(overrides, catalogs, release), catalogs, Main.WORKSPACE_DIR, release);
+            List<Verification.Project> overriddenProjects = new ArrayList<>();
+            for (Verification.Project project : projects) {
+                overriddenProjects.add(new Verification.Project(project.getRootDir(), project.getId(),
+                        overrideManifest.apply(project.getManifest(), project.getRootDir())));
+            }
+            overridden = createProjectsGraph(overriddenProjects, ignoreDevDeps, linkWorkspacePackages, catalogs,
+                    release);
+        } catch (PnpmError | JsError e) {
+            if (release.appliesTheOverridesToTheProjectsGraph()) {
+                throw e;
+            }
+            return declared;
+        }
+        return overridden.equals(declared) || !release.appliesTheOverridesToTheProjectsGraph() ? declared : overridden;
+    }
+
     @SuppressWarnings("unchecked")
     private List<String> createNode(Verification.Project project, boolean ignoreDevDeps,
                                     @Nullable Boolean linkWorkspacePackages) {
